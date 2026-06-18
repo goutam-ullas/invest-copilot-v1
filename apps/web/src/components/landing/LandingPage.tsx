@@ -1,4 +1,5 @@
 import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
+import { HeroVideo } from "./HeroVideo";
 
 // ─── Static data ────────────────────────────────────────────────────────────
 // NOTE: pricing stays hidden during beta — access is not price-gated yet.
@@ -247,6 +248,25 @@ export function LandingPage() {
             </p>
           </div>
         </div>
+      </section>
+
+      {/* ── See it in action (real product recording) ── */}
+      <section className="landingSection" style={{ paddingTop: 8 }}>
+        <h2 className="landingSectionTitle">Watch Dawo do the work.</h2>
+        <p className="landingSectionSub">
+          A real research run in the live product — Dawo reads the filings, values the business, checks the
+          accounting, and ranks the opportunities. No narration; just the work.
+        </p>
+        <div
+          style={{
+            maxWidth: 980, margin: "24px auto 0", borderRadius: 14, overflow: "hidden",
+            border: "1px solid var(--border-soft)", boxShadow: "var(--elev-2)",
+            background: "var(--card)", lineHeight: 0,
+          }}
+        >
+          <HeroVideo src="/dawo-demo.mp4" poster="/dawo-demo-poster.jpg" />
+        </div>
+        <p className="landingDemoDisclaimer">Recorded in the live product. Illustrative — not a recommendation.</p>
       </section>
 
       {/* ── How it works ──────────────────────────────────────── */}
