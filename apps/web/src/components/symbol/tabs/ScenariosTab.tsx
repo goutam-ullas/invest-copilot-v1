@@ -31,6 +31,8 @@ import { humanizeConsistencyFlag } from "@/lib/format";
 // in one line; ViewPosture above the walkthrough gives a 3-column
 // at-a-glance read of bear/base/bull catalysts.
 import { CoherentThesisNarrative } from "../thesis/CoherentThesisNarrative";
+import { ConvictionTimeline } from "../ConvictionTimeline";
+import { EquityGrantsSection } from "../PositionBlock";
 import { ScenarioWalkthrough } from "../scenarios/ScenarioWalkthrough";
 import { MethodologySummary } from "../scenarios/MethodologySummary";
 import { ViewPosture } from "../scenarios/ViewPosture";
@@ -197,6 +199,10 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
         />
       )}
 
+      {/* How Dawo's view evolved — the conviction/verdict timeline (trust
+          signal). Self-fetches; renders nothing until ≥2 tracked runs. */}
+      <ConvictionTimeline symbol={symbol} />
+
       {/* What would change our view — 3-column bear / base / bull. */}
       {hasPosture && (
         <Section title="What would change our view">
@@ -324,6 +330,20 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
           </Section>
         );
       })()}
+
+      {/* Your equity grants — track unvested RSU/ESPP so concentration counts
+          your true exposure (held names only). Re-homed here from the legacy
+          SymbolCard so it's visible on the default deep-dive. */}
+      {held && (
+        <Section
+          title="Your equity grants"
+          subtitle="Track unvested RSUs/ESPP so Dawo counts your true single-name exposure — not just the broker-reported shares."
+          collapsible
+          defaultCollapsed
+        >
+          <EquityGrantsSection symbol={symbol} />
+        </Section>
+      )}
 
       {/* Sources & independence — the single canonical home for the full
           source cards (the thesis prose now carries inline citation chips

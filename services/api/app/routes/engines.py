@@ -4223,6 +4223,91 @@ def analyst_deep_dive_list(
     return {"count": len(shaped), "results": shaped}
 
 
+@router.get("/analyst/history/{symbol}")
+def analyst_conviction_history(
+    symbol: str,
+    region: str | None = None,
+    limit: int = 12,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Per-symbol conviction + verdict TIMELINE — how Dawo's view evolved over
+    the latest N Lead Analyst runs, with the change + a heuristic trigger reason
+    per step ("Dawo was 75% POSITIVE on TSLA in March; what changed?"). Surfaces
+    already-persisted `analyst_research` rows; runs no new analysis. Free (a
+    trust signal, shown-not-hidden). Never raises → empty timeline on error.
+    """
+    from ..db import get_engine
+    from datetime import date as _date
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        raise HTTPException(status_code=400, detail="symbol required")
+    n = max(2, min(int(limit or 12), 40))
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = list(conn.execute(text("""
+                SELECT run_ts, view, conviction, upside_pct
+                FROM analyst_research
+                WHERE UPPER(symbol) = :sym
+                  AND model_version = 'lead_analyst:v1'
+                  AND view IS NOT NULL
+                ORDER BY run_ts DESC
+                LIMIT :n
+            """), {"sym": sym, "n": n}).mappings().all())
+            earn = conn.execute(text("""
+                SELECT reported_at FROM earnings_actuals
+                WHERE UPPER(symbol) = :sym AND reported_at IS NOT NULL
+                ORDER BY reported_at DESC LIMIT 12
+            """), {"sym": sym}).fetchall()
+        earn_dates = [str(r[0])[:10] for r in earn if r[0]]
+    except Exception as e:
+        log.warning("analyst/history(%s) failed: %s", sym, e)
+        return {"symbol": sym, "count": 0, "points": []}
+
+    points: list[dict[str, Any]] = []
+    for i, r in enumerate(rows):  # newest-first
+        older = rows[i + 1] if i + 1 < len(rows) else None
+        view = str(r.get("view") or "")
+        conv = r.get("conviction")
+        ups = r.get("upside_pct")
+        change = None
+        if older is not None:
+            ov = str(older.get("view") or "")
+            oc = older.get("conviction")
+            cd = int(round(float(conv) - float(oc))) if conv is not None and oc is not None else None
+            view_changed = bool(view and ov and view != ov)
+            change = {
+                "view_prev": ov or None, "view_now": view or None,
+                "conviction_delta": cd, "view_changed": view_changed,
+            }
+            if view_changed:
+                trigger = f"Verdict {ov} → {view}"
+            elif cd is not None and abs(cd) >= 5:
+                trigger = f"Conviction {'+' if cd > 0 else ''}{cd}"
+            else:
+                trigger = "Refresh — view held"
+            # Heuristic causality (v1, no migration): flag a nearby earnings report.
+            try:
+                run_d = str(r.get("run_ts"))[:10]
+                for ed in earn_dates:
+                    if ed <= run_d and (_date.fromisoformat(run_d) - _date.fromisoformat(ed)).days <= 6:
+                        trigger += " · around earnings"
+                        break
+            except Exception:
+                pass
+        else:
+            trigger = "First tracked view"
+        points.append({
+            "run_ts": str(r.get("run_ts")),
+            "view": view or None,
+            "conviction": int(conv) if conv is not None else None,
+            "upside_pct": float(ups) if ups is not None else None,
+            "change": change,
+            "trigger_reason": trigger,
+        })
+    return {"symbol": sym, "count": len(points), "points": points}
+
+
 @router.post("/analyst/industry/run")
 def analyst_industry_run(
     req: IndustryAnalystReq,

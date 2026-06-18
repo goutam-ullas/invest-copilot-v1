@@ -1889,6 +1889,28 @@ export async function deleteEquityGrant(id: number) {
   );
 }
 
+/* Conviction-history timeline — how Dawo's verdict + conviction evolved. */
+export interface ConvictionPoint {
+  run_ts: string;
+  view: string | null;
+  conviction: number | null;
+  upside_pct: number | null;
+  change: {
+    view_prev: string | null;
+    view_now: string | null;
+    conviction_delta: number | null;
+    view_changed: boolean;
+  } | null;
+  trigger_reason: string | null;
+}
+
+export async function getConvictionHistory(symbol: string, limit = 12) {
+  return fetchJson<{ symbol: string; count: number; points: ConvictionPoint[] }>(
+    `/engines/analyst/history/${encodeURIComponent(symbol)}?limit=${limit}`,
+    undefined, { directBackend: true },
+  );
+}
+
 export async function portfolioChat(
   query: string,
   accountId?: string | null,
