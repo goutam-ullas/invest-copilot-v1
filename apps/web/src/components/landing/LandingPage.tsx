@@ -18,14 +18,16 @@ const FAQS = [
   { q: "How is Dawo different from Koyfin, Seeking Alpha, or Morningstar?", a: "Those give you data terminals and article libraries - you still do the analysis, or read someone else's take. Dawo runs the analysis for you: it pulls the filings, builds the valuation, checks the accounting, and hands you a verdict with a conviction score and an evidence trail - then scores its own calls against what the stock actually did. It's a research analyst working your portfolio, not a screen full of numbers or a feed of opinions." },
 ];
 
-// 2026-05-18 — abstract illustrative companies (not real tickers). Real-ticker
-// examples on a public marketing surface read as security-specific stock-picking
-// content under the Adviser Act; abstract examples preserve the layout without it.
+// 2026-06-18 — real tickers on the hero (founder decision). Each card is an
+// ILLUSTRATIVE research example: real names so the output reads as genuine, but
+// the figures are for demonstration only and are NOT a live call or advice (the
+// disclaimer + thesis prefix make this explicit). Run Dawo live for the current
+// view on any ticker.
 const DEMO_STOCKS = [
   {
-    name: "Acme Industries", ticker: "ACME", price: "$182.81",
+    name: "Apple Inc.", ticker: "AAPL", price: "$232.40",
     verdict: "Undervalued", verdictColor: "good" as const, conviction: 68, convictionLabel: "High",
-    thesis: "Illustrative example. Probability-weighted expected price implies meaningful upside vs current. Capex backlog underpins multi-year demand visibility; clean forensics (Piotroski 8/9) and accelerating margins support the thesis. Key risk: customer concentration in top-4 buyers.",
+    thesis: "Illustrative example (figures for demonstration, not a live call). Probability-weighted expected price implies meaningful upside vs current; an installed-base + services flywheel underpins multi-year visibility, with clean forensics (Piotroski 8/9) and durable margins. Key risk: hardware-cycle dependence.",
     signals: [
       { label: "Revenue trend", value: "Accelerating", positive: true },
       { label: "Profitability", value: "Expanding", positive: true },
@@ -34,13 +36,13 @@ const DEMO_STOCKS = [
       { label: "Momentum", value: "Positive", positive: true },
     ],
     forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "8/9", pass: true }],
-    metrics: [{ label: "Fwd P/E", value: "32.1x" }, { label: "EV/EBITDA", value: "28.4x" }, { label: "FCF Yield", value: "2.6%" }, { label: "Div Yield", value: "0.04%" }],
-    targets: { bear: "$175", base: "$282", bull: "$390" },
+    metrics: [{ label: "Fwd P/E", value: "29.4x" }, { label: "EV/EBITDA", value: "23.1x" }, { label: "FCF Yield", value: "3.3%" }, { label: "Div Yield", value: "0.5%" }],
+    targets: { bear: "$205", base: "$268", bull: "$315" },
   },
   {
-    name: "BetaCo Holdings", ticker: "BETA", price: "$255.78",
-    verdict: "Fairly valued", verdictColor: "warn" as const, conviction: 37, convictionLabel: "Low",
-    thesis: "Illustrative example. Scenario base case roughly matches current price; quality is intact (Piotroski 7/9, clean Beneish) but the multiple is priced for perfection. Key risks: revenue concentration in a single geography and regulatory overhangs.",
+    name: "Microsoft Corp.", ticker: "MSFT", price: "$478.20",
+    verdict: "Fairly valued", verdictColor: "warn" as const, conviction: 41, convictionLabel: "Low",
+    thesis: "Illustrative example (figures for demonstration, not a live call). Scenario base case roughly matches current price; quality is intact (Piotroski 7/9, clean Beneish) but the multiple already prices the AI-cloud ramp. Key risks: capex digestion and decel in the cloud growth rate.",
     signals: [
       { label: "Revenue trend", value: "Slow growth", positive: null as boolean | null },
       { label: "Profitability", value: "Strong margins", positive: true },
@@ -49,23 +51,23 @@ const DEMO_STOCKS = [
       { label: "Momentum", value: "Neutral", positive: null as boolean | null },
     ],
     forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "7/9", pass: true }],
-    metrics: [{ label: "Fwd P/E", value: "31.8x" }, { label: "EV/EBITDA", value: "24.9x" }, { label: "FCF Yield", value: "3.2%" }, { label: "Div Yield", value: "0.4%" }],
-    targets: { bear: "$198", base: "$235", bull: "$285" },
+    metrics: [{ label: "Fwd P/E", value: "32.6x" }, { label: "EV/EBITDA", value: "23.8x" }, { label: "FCF Yield", value: "2.7%" }, { label: "Div Yield", value: "0.7%" }],
+    targets: { bear: "$415", base: "$490", bull: "$570" },
   },
   {
-    name: "Gamma Defensives Inc", ticker: "GAMA", price: "$980.85",
-    verdict: "Overvalued", verdictColor: "bad" as const, conviction: 75, convictionLabel: "High",
-    thesis: "Illustrative example. Trades at ~2x sector median while same-store-sales normalize; multiple compression risk against decelerating growth. Piotroski 6/9 signals solid-but-not-exceptional quality. Recent fee hike already priced in.",
+    name: "NVIDIA Corp.", ticker: "NVDA", price: "$171.30",
+    verdict: "Richly valued", verdictColor: "bad" as const, conviction: 72, convictionLabel: "High",
+    thesis: "Illustrative example (figures for demonstration, not a live call). Trades well above the sector median as the datacenter ramp matures; multiple-compression risk if growth decelerates faster than consensus. Piotroski 7/9 quality is strong but priced for perfection. Key risk: hyperscaler capex digestion.",
     signals: [
       { label: "Revenue trend", value: "Decelerating", positive: null as boolean | null },
-      { label: "Profitability", value: "Stable margins", positive: true },
+      { label: "Profitability", value: "Elite margins", positive: true },
       { label: "Balance sheet", value: "Healthy", positive: true },
-      { label: "Guidance", value: "Soft", positive: false as boolean | null },
+      { label: "Guidance", value: "Softening", positive: false as boolean | null },
       { label: "Momentum", value: "Stretched", positive: false as boolean | null },
     ],
-    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "6/9", pass: false }],
-    metrics: [{ label: "Fwd P/E", value: "52.8x" }, { label: "EV/EBITDA", value: "37.4x" }, { label: "FCF Yield", value: "1.6%" }, { label: "Div Yield", value: "0.5%" }],
-    targets: { bear: "$640", base: "$780", bull: "$1,020" },
+    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "7/9", pass: true }],
+    metrics: [{ label: "Fwd P/E", value: "44.2x" }, { label: "EV/EBITDA", value: "38.6x" }, { label: "FCF Yield", value: "1.9%" }, { label: "Div Yield", value: "0.02%" }],
+    targets: { bear: "$120", base: "$155", bull: "$205" },
   },
 ];
 
@@ -86,21 +88,21 @@ const DEMO_STRESS_ROWS = [
   { scenario: "Recession", impact: "-18.7%", loss: "-$9,350", vsSp: "Similar" },
 ];
 
-// Illustrative daily brief (the "Today" surface). Abstract companies only —
-// same Adviser-Act reasoning as DEMO_STOCKS.
+// Illustrative daily brief (the "Today" surface). Real tickers, demonstration
+// figures only (matching the hero) — not a live call or advice.
 const DEMO_BRIEF = {
   pulse: "Needs a look",
   headline: "Your tech tilt is doing the work — but it's a concentrated bet.",
   market: "S&P 500 +0.4% · Nasdaq −0.2% · Energy leading, Tech lagging",
-  book: "ACME +3.1% · GAMA −2.4% · 1 thesis to review",
+  book: "AAPL +3.1% · NVDA −2.4% · 1 thesis to review",
   analysis: "Risk appetite is back and your largest names are riding it — but the book is essentially one bet on large-cap tech, so a sector wobble would hit you harder than the index.",
   notes: [
-    ["ACME", "Earnings beat validates the demand thesis; durability, not direction, is the real debate."],
-    ["GAMA", "Priced for perfection at ~2× the sector median — multiple compression is the risk."],
+    ["AAPL", "Earnings beat validates the demand thesis; durability, not direction, is the real debate."],
+    ["NVDA", "Priced for perfection at ~2× the sector median — multiple compression is the risk."],
   ],
   changed: [
-    ["ACME", "Earnings beat & raised guidance"],
-    ["GAMA", "Downgraded to Hold at a major bank"],
+    ["AAPL", "Earnings beat & raised guidance"],
+    ["NVDA", "Downgraded to Hold at a major bank"],
   ],
 };
 
@@ -211,7 +213,8 @@ export function LandingPage() {
           <div className="landingHeroArtifact">
             <DemoCycler stocks={DEMO_STOCKS} />
             <p className="landingHeroArtifactCaption">
-              Every verdict leads with the call and the conviction. The evidence is one click away.
+              Every verdict leads with the call and the conviction; the evidence is one click away.
+              Illustrative figures for demonstration — not a live call or advice. Run Dawo live on any ticker.
             </p>
           </div>
         </div>
