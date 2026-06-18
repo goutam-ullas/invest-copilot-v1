@@ -352,12 +352,15 @@ export function ScenarioDistribution({
               <YAxis hide domain={[0, "dataMax"]} />
               <Tooltip
                 contentStyle={{
-                  background: "rgba(20,22,26,0.96)",
+                  background: "var(--card2, var(--card))",
                   border: "1px solid var(--border)",
                   borderRadius: 8,
                   fontSize: 12,
                   padding: "6px 10px",
+                  boxShadow: "var(--elev-2)",
+                  color: "var(--text)",
                 }}
+                itemStyle={{ color: "var(--text)" }}
                 formatter={(value: any, _name: any, payload: any) => {
                   // Single combined tooltip: show the price + density.
                   return [
