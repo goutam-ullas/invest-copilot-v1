@@ -197,17 +197,18 @@ def test_xray_concentration_single_stock(db_engine, monkeypatch):
 def test_xray_hhi_high_concentration(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
-        # Equal weights = low HHI
+        # Equal weights across many names = low HHI
         _seed_positions(conn, [
             {"symbol": f"SYM{i}", "mkt_value": 1000}
-            for i in range(10)
+            for i in range(11)
         ])
         conn.commit()
 
     result = compute_portfolio_xray("u1")
     assert result["ok"] is True
-    # 10 equal positions: HHI = 10 * (0.1)^2 * 10000 = 1000
-    assert result["xray"]["concentration"]["hhi"] == 1000
+    # 11 equal positions: HHI = 11 * (1/11)^2 * 10000 ≈ 909, below the
+    # 1000 "Moderate" floor (1000/2000/3000 ladder) → "Low".
+    assert result["xray"]["concentration"]["hhi"] == 909
     assert result["xray"]["concentration"]["hhi_label"] == "Low"
 
 
