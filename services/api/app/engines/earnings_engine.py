@@ -19,6 +19,11 @@ log = logging.getLogger(__name__)
 EARNINGS_ENGINE_ENABLED = os.getenv("EARNINGS_ENGINE_ENABLED", "1").lower() in ("1", "true", "yes")
 EARNINGS_PREVIEW_DAYS_AHEAD = int(os.getenv("EARNINGS_PREVIEW_DAYS_AHEAD", "3"))
 EARNINGS_CALENDAR_SOURCE = os.getenv("EARNINGS_CALENDAR_SOURCE", "fmp").lower()
+# Earnings-season recap (post-earnings: actual vs estimate + Dawo's pre-earnings
+# view + guidance credibility). Default on; recap shows the most recent report
+# within this window (≈ one quarter, so it's still useful off-season).
+EARNINGS_SEASON_MODE_ENABLED = os.getenv("EARNINGS_SEASON_MODE_ENABLED", "1").lower() in ("1", "true", "yes")
+EARNINGS_RECAP_MAX_DAYS = int(os.getenv("EARNINGS_RECAP_MAX_DAYS", "120"))
 
 # Module-level import so tests can monkeypatch cleanly
 try:
@@ -665,6 +670,88 @@ def process_earnings_actuals(
 # ---------------------------------------------------------------------------
 # Public fetch
 # ---------------------------------------------------------------------------
+
+def get_earnings_recap(symbol: str) -> dict | None:
+    """Post-earnings recap for a symbol: the most recent report (within ≈ one
+    quarter) — actual vs estimate (beat/miss) — paired with Dawo's PRE-earnings
+    view + conviction (the analyst_research row just before the report), whether
+    the view has shifted since, and management's guidance-credibility band. The
+    "how did my holdings do, and was Dawo right?" read. Returns None when off,
+    no recent report, or on error. Never raises.
+    """
+    if not EARNINGS_SEASON_MODE_ENABLED:
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    try:
+        eng = get_engine()
+        cut = (datetime.now(tz=timezone.utc) - timedelta(days=EARNINGS_RECAP_MAX_DAYS)).strftime("%Y-%m-%d")
+        with eng.connect() as conn:
+            ea = conn.execute(text("""
+                SELECT actual_eps, estimated_eps, surprise_pct, surprise_dir, reported_at
+                FROM earnings_actuals
+                WHERE UPPER(symbol) = :sym AND reported_at IS NOT NULL AND reported_at >= :cut
+                ORDER BY reported_at DESC LIMIT 1
+            """), {"sym": sym, "cut": cut}).mappings().fetchone()
+            if not ea:
+                return None
+            rep = str(ea["reported_at"])
+            # Dawo's view JUST BEFORE the report (the call going in).
+            pre = conn.execute(text("""
+                SELECT view, conviction FROM analyst_research
+                WHERE UPPER(symbol) = :sym AND model_version = 'lead_analyst:v1'
+                  AND view IS NOT NULL AND run_ts <= :rep
+                ORDER BY run_ts DESC LIMIT 1
+            """), {"sym": sym, "rep": rep}).mappings().fetchone()
+            # Dawo's current view (did the print move it?).
+            now = conn.execute(text("""
+                SELECT view, conviction FROM analyst_research
+                WHERE UPPER(symbol) = :sym AND model_version = 'lead_analyst:v1' AND view IS NOT NULL
+                ORDER BY run_ts DESC LIMIT 1
+            """), {"sym": sym}).mappings().fetchone()
+            guidance: dict = {}
+            try:
+                from .quant_briefing import get_guidance_track_record
+                guidance = get_guidance_track_record(sym, conn) or {}
+            except Exception:
+                guidance = {}
+
+        pre_view = pre["view"] if pre else None
+        now_view = now["view"] if now else None
+
+        def _f(v):
+            try:
+                return float(v) if v is not None else None
+            except (TypeError, ValueError):
+                return None
+
+        def _i(v):
+            try:
+                return int(v) if v is not None else None
+            except (TypeError, ValueError):
+                return None
+
+        return {
+            "symbol": sym,
+            "reported_at": rep[:10],
+            "actual_eps": _f(ea["actual_eps"]),
+            "estimated_eps": _f(ea["estimated_eps"]),
+            "surprise_pct": _f(ea["surprise_pct"]),
+            "surprise_dir": ea["surprise_dir"],
+            "pre_view": pre_view,
+            "pre_conviction": _i(pre["conviction"]) if pre else None,
+            "now_view": now_view,
+            "now_conviction": _i(now["conviction"]) if now else None,
+            "view_changed": bool(pre_view and now_view and str(pre_view) != str(now_view)),
+            "guidance_band": guidance.get("guidance_credibility_band"),
+            "guidance_reliability": guidance.get("reliability_score"),
+            "guidance_streak": guidance.get("recent_streak"),
+        }
+    except Exception as e:
+        log.warning("get_earnings_recap(%s) failed: %s", sym, e)
+        return None
+
 
 def fetch_latest_earnings_event(symbol: str) -> dict | None:
     """Return the most recent earnings_events row for symbol. None on miss/error."""

@@ -4351,6 +4351,19 @@ def compare_symbols_route(
     return res.get("result") or {}
 
 
+@router.get("/earnings/recap/{symbol}")
+def earnings_recap_route(
+    symbol: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Post-earnings recap for a symbol — most recent report (actual vs
+    estimate / beat-miss) + Dawo's pre-earnings view & whether it shifted +
+    management's guidance credibility. `{recap: {...} | null}`. Free; never
+    raises (null when no recent report)."""
+    from ..engines.earnings_engine import get_earnings_recap
+    return {"recap": get_earnings_recap((symbol or "").upper())}
+
+
 @router.post("/analyst/industry/run")
 def analyst_industry_run(
     req: IndustryAnalystReq,

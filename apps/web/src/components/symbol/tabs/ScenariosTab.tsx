@@ -32,6 +32,7 @@ import { humanizeConsistencyFlag } from "@/lib/format";
 // at-a-glance read of bear/base/bull catalysts.
 import { CoherentThesisNarrative } from "../thesis/CoherentThesisNarrative";
 import { ConvictionTimeline } from "../ConvictionTimeline";
+import { EarningsRecap } from "../EarningsRecap";
 import { EquityGrantsSection } from "../PositionBlock";
 import { ScenarioWalkthrough } from "../scenarios/ScenarioWalkthrough";
 import { MethodologySummary } from "../scenarios/MethodologySummary";
@@ -202,6 +203,10 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
       {/* How Dawo's view evolved — the conviction/verdict timeline (trust
           signal). Self-fetches; renders nothing until ≥2 tracked runs. */}
       <ConvictionTimeline symbol={symbol} />
+
+      {/* Earnings-season recap — last print vs Dawo's pre-earnings call.
+          Self-fetches; renders nothing without a recent report. */}
+      <EarningsRecap symbol={symbol} />
 
       {/* What would change our view — 3-column bear / base / bull. */}
       {hasPosture && (

@@ -1911,6 +1911,31 @@ export async function getConvictionHistory(symbol: string, limit = 12) {
   );
 }
 
+/* Post-earnings recap — actual vs estimate + Dawo's pre-earnings view. */
+export interface EarningsRecap {
+  symbol: string;
+  reported_at: string;
+  actual_eps: number | null;
+  estimated_eps: number | null;
+  surprise_pct: number | null;
+  surprise_dir: string | null;   // 'beat' | 'miss' | 'in_line'
+  pre_view: string | null;
+  pre_conviction: number | null;
+  now_view: string | null;
+  now_conviction: number | null;
+  view_changed: boolean;
+  guidance_band: string | null;
+  guidance_reliability: number | null;
+  guidance_streak: string | null;
+}
+
+export async function getEarningsRecap(symbol: string) {
+  return fetchJson<{ recap: EarningsRecap | null }>(
+    `/engines/earnings/recap/${encodeURIComponent(symbol)}`,
+    undefined, { directBackend: true },
+  );
+}
+
 /* Head-to-head compare (the #compare/A,B route) — drives compare_symbols. */
 export async function compareSymbols(
   symbols: string[], dimensions?: string[], region?: string,
