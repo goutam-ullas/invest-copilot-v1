@@ -139,7 +139,7 @@ function BriefMock({ brief, compact = false }: { brief: typeof DEMO_BRIEF; compa
   return (
     <div
       style={{
-        width: "100%", maxWidth: compact ? 440 : 600, margin: compact ? "0" : "22px auto 0",
+        width: "100%", maxWidth: compact ? 440 : 600, margin: 0,
         background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 14,
         padding: "16px 18px", boxShadow: "var(--elev-1)",
       }}
@@ -297,11 +297,8 @@ export function LandingPage() {
           <div>
             <DemoCycler stocks={DEMO_STOCKS} />
           </div>
-          {/* Right — then ask Dawo anything about it */}
+          {/* Right — ask Dawo anything about it (label-free; the section title already says "then ask anything") */}
           <div>
-            <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 12 }}>
-              Then ask Dawo anything about it
-            </div>
             <div className="landingChatWrap">
               <div className="landingChatBubbleUser">
                 Is NVDA still worth holding after the run-up, or is it priced for perfection?
@@ -354,22 +351,21 @@ export function LandingPage() {
         </p>
       </section>
 
-      {/* ── Portfolio use case (clearly separated) ──────────────── */}
+      {/* ── Two peers: your portfolio (risk-desk view) + your morning brief ── */}
       <section className="landingSection">
-        <h2 className="landingSectionTitle">Already invested? See your portfolio the way a risk desk would.</h2>
-        <p className="landingSectionSub">
-          Connect your brokerage read-only or upload a CSV. Dawo merges every account into one view, scores
-          six health dimensions, and stress-tests it against real scenarios — so that RSU-heavy tech tilt is
-          something you see coming, not a surprise.
-        </p>
         <div
           style={{
             display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(330px, 1fr))",
-            gap: 28, alignItems: "start", maxWidth: 1180, margin: "24px auto 0",
+            gap: 28, alignItems: "start", maxWidth: 1180, margin: "0 auto",
           }}
         >
           {/* Left — portfolio health + stress (the risk-desk view) */}
           <div>
+          <h2 className="landingColTitle">Already invested? See your portfolio the way a risk desk would.</h2>
+          <p className="landingColSub">
+            Connect your brokerage read-only or upload a CSV. Dawo scores six health dimensions and
+            stress-tests your holdings against real market scenarios.
+          </p>
           <div className="landingHealthGrid">
             {DEMO_HEALTH_TILES.map((tile) => (
               <div key={tile.label} className="landingHealthTile">
@@ -397,14 +393,12 @@ export function LandingPage() {
           </table>
           <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
           </div>
-          {/* Right — your morning brief, sized to match the risk-desk view */}
+          {/* Right — your morning brief (peer title + image, matching the left) */}
           <div>
-            <h3 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text)", margin: "0 0 6px" }}>
-              Your morning brief, written for you
-            </h3>
-            <p style={{ fontSize: "0.92rem", color: "var(--text-2)", lineHeight: 1.6, margin: "0 0 16px", maxWidth: 460 }}>
+            <h2 className="landingColTitle">Your morning brief, written for you.</h2>
+            <p className="landingColSub">
               Every morning Dawo reads your holdings and the day&apos;s filings, ratings, and moves — then writes
-              you a brief: what changed, what it means, and which theses are worth a second look.
+              what changed, what it means, and which theses to revisit.
             </p>
             <BriefMock brief={DEMO_BRIEF} />
             <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>Illustrative brief — yours is written from your actual holdings.</p>
