@@ -612,6 +612,20 @@ def send_user_digest(user_id: str, email: str, cadence: str = "weekly", depth: s
             log.warning("digest_email: narrative fetch failed (non-blocking): %s", e)
             narrative = None
 
+    # Weekly cadence → replace the daily note with a TRUE week-in-review
+    # (week-windowed context, same voice/schema/renderer). Falls back to the
+    # daily note fetched above when the weekly author returns empty, so the
+    # Monday email reads as a week recap, not Monday-morning's snapshot.
+    if cadence == "weekly":
+        try:
+            from .brief_synthesis import WEEKLY_REVIEW_ENABLED, generate_weekly_review
+            if WEEKLY_REVIEW_ENABLED:
+                wk = generate_weekly_review(user_id)
+                if wk.get("ok") and wk.get("narrative"):
+                    narrative = wk["narrative"]
+        except Exception as e:
+            log.warning("digest_email: weekly review fetch failed (non-blocking): %s", e)
+
     # Mirror the morning-brief route's Pro gate: the email bypasses the route, so
     # for Starter users (when plan gating is on) collapse the thesis dashboard to
     # the same gated count shape the frontend shows. Copy the brief — never mutate
