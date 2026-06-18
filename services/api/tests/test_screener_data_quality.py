@@ -1,6 +1,6 @@
 """Grade-A screener data-quality fixes (2026-05-22):
 
-  A-i  — clamp ROE + ebitda_margin to ±1.0 before building quality_raw,
+  A-i  — clamp ROE + ebitda_margin to ±100.0 (percentage points) before building quality_raw,
          so thin-equity accounting artifacts (distressed airlines) don't
          blow out the quality factor (AAL ranked #3 at +8.8σ pre-fix).
   A-ii — re-apply MIN_MARKET_CAP after the late shares×price market_cap
@@ -39,39 +39,39 @@ def _quality_raw(res: pd.DataFrame) -> pd.Series:
 
 
 def test_quality_clamp_caps_extreme_roe():
-    """A distressed-airline-style ROE of 25.0 (2500%) gets clamped to 1.0,
+    """A thin-equity ROE artifact of 2500 (2500%) gets clamped to 100,
     so its quality_raw is bounded, not astronomical."""
     df = pd.DataFrame({
-        "roe": [25.0, 0.15, 0.20, 0.10, 0.18],       # row 0 = AAL-like artifact
-        "ebitda_margin": [0.05, 0.20, 0.25, 0.15, 0.22],
+        "roe": [2500.0, 15.0, 20.0, 10.0, 18.0],     # row 0 = AAL-like artifact (pp)
+        "ebitda_margin": [5.0, 20.0, 25.0, 15.0, 22.0],
         "net_debt_ebitda": [3.0, 1.0, 0.5, 2.0, 1.5],
     })
     q = _quality_raw(df)
-    # AAL-like row: 0.6*1.0 + 0.4*0.05 - 0.2*3.0 = 0.6 + 0.02 - 0.6 = 0.02
-    assert q.iloc[0] == pytest.approx(0.02, abs=1e-6)
-    # Without clamp it would have been 0.6*25 + ... = ~14.4
-    assert q.iloc[0] < 1.0
+    # AAL-like row clamped: 0.6*100 + 0.4*5 - 0.2*3.0 = 60 + 2 - 0.6 = 61.4
+    assert q.iloc[0] == pytest.approx(61.4, abs=1e-6)
+    # Without clamp it would have been 0.6*2500 + ... ≈ 1500
+    assert q.iloc[0] < 100.0
 
 
 def test_quality_clamp_no_op_on_normal_roe():
-    """ROE within [-1, 1] is untouched."""
+    """ROE within ±100 (percentage points) is untouched."""
     df = pd.DataFrame({
-        "roe": [0.15, 0.30, -0.10],
-        "ebitda_margin": [0.20, 0.25, 0.05],
+        "roe": [15.0, 30.0, -10.0],
+        "ebitda_margin": [20.0, 25.0, 5.0],
         "net_debt_ebitda": [1.0, 0.5, 2.0],
     })
     q = _quality_raw(df)
-    # Row 0: 0.6*0.15 + 0.4*0.20 - 0.2*1.0 = 0.09 + 0.08 - 0.20 = -0.03
-    assert q.iloc[0] == pytest.approx(-0.03, abs=1e-6)
+    # Row 0: 0.6*15 + 0.4*20 - 0.2*1.0 = 9 + 8 - 0.2 = 16.8
+    assert q.iloc[0] == pytest.approx(16.8, abs=1e-6)
 
 
 def test_quality_clamp_prevents_extreme_zscore():
     """The clamp keeps the extreme symbol from dominating the z-score."""
-    # 20 normal companies + 1 thin-equity artifact
-    roe = [0.15] * 20 + [25.0]
+    # 20 normal companies + 1 thin-equity artifact (pp)
+    roe = [15.0] * 20 + [2500.0]
     df = pd.DataFrame({
         "roe": roe,
-        "ebitda_margin": [0.20] * 21,
+        "ebitda_margin": [20.0] * 21,
         "net_debt_ebitda": [1.0] * 21,
     })
     q = _quality_raw(df)
@@ -192,8 +192,8 @@ def test_momentum_clamp_prevents_zscore_contamination():
 # ---------------------------------------------------------------------------
 
 def test_clamp_defaults():
-    assert scr.SCREENER_ROE_CLAMP == 1.0
-    assert scr.SCREENER_MARGIN_CLAMP == 1.0
+    assert scr.SCREENER_ROE_CLAMP == 100.0
+    assert scr.SCREENER_MARGIN_CLAMP == 100.0
     assert scr.SCREENER_MOM_CLAMP_HI == 5.0
 
 

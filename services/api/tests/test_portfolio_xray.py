@@ -292,9 +292,9 @@ def test_xray_valuation_weighted(db_engine, monkeypatch):
     assert v["pe"] == pytest.approx(38.0, abs=0.1)
 
     q = result["xray"]["quality"]
-    # ROE is stored as fraction in screener (30 = 0.30 = 30%), engine multiplies by 100.
-    # Weighted ROE: (30*100)*0.7 + (10*100)*0.3 = 2400
-    assert q["roe"] == pytest.approx(2400.0, abs=0.1)
+    # ROE stored as percentage points (30 = 30%).
+    # Weighted ROE: 30*0.7 + 10*0.3 = 24.0
+    assert q["roe"] == pytest.approx(24.0, abs=0.1)
 
 
 # ---------------------------------------------------------------------------

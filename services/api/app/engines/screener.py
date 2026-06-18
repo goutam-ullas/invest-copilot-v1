@@ -74,8 +74,8 @@ SCREENER_RETENTION_DAYS = int(os.getenv("SCREENER_RETENTION_DAYS", "30"))
 # base-price symbols (e.g. a reported 5,000% 1y return) from contaminating
 # the universe-wide z-score. All are tunable; defaults cover any
 # legitimate value.
-SCREENER_ROE_CLAMP = float(os.getenv("SCREENER_ROE_CLAMP", "1.0"))       # ±100% ROE
-SCREENER_MARGIN_CLAMP = float(os.getenv("SCREENER_MARGIN_CLAMP", "1.0")) # ±100% margin
+SCREENER_ROE_CLAMP = float(os.getenv("SCREENER_ROE_CLAMP", "100.0"))       # ±100% ROE (percentage points)
+SCREENER_MARGIN_CLAMP = float(os.getenv("SCREENER_MARGIN_CLAMP", "100.0")) # ±100% margin (percentage points)
 SCREENER_MOM_CLAMP_HI = float(os.getenv("SCREENER_MOM_CLAMP_HI", "5.0")) # +500% 1y return ceiling
 SCREENER_DB_INSERT_CHUNK_SIZE = max(50, min(int(os.getenv("SCREENER_DB_INSERT_CHUNK_SIZE", "200") or "200"), 1000))
 SCREENER_FINNHUB_ENRICH = os.getenv("SCREENER_FINNHUB_ENRICH", "1").lower() in {"1", "true", "yes"}
@@ -1610,19 +1610,19 @@ def run_hybrid_screener_configurable(
                 if equity_last is not None and equity_last > 0 and np.isfinite(net_income):
                     roe_v = _safe_div(net_income, equity_last)
                     if roe_v is not None:
-                        roe = roe_v
+                        roe = roe_v * 100.0
 
                 # Prefer operating income (EBIT ≈ EBITDA proxy) over net income for margin
                 op_income = _sec_last_annual_series_value_any(facts, SEC_OPERATING_INCOME_KEYS)
                 if op_income is not None and np.isfinite(op_income) and revenue_last is not None and revenue_last > 0:
                     margin_v = _safe_div(op_income, revenue_last)
                     if margin_v is not None:
-                        ebitda_margin = margin_v
+                        ebitda_margin = margin_v * 100.0
                 elif revenue_last is not None and revenue_last > 0 and np.isfinite(net_income):
                     # Fall back to net margin if no operating income
                     margin_v = _safe_div(net_income, revenue_last)
                     if margin_v is not None:
-                        ebitda_margin = margin_v
+                        ebitda_margin = margin_v * 100.0
 
                 # Net Debt / EBIT (operating income as EBITDA proxy)
                 lt_debt = _sec_last_annual_series_value_any(facts, SEC_LT_DEBT_KEYS)

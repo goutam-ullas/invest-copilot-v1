@@ -860,7 +860,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   // Quality fallback chain: ROE → EBITDA margin → quality_score
   const roeRaw = xray?.quality?.roe;
-  const roe = roeRaw && roeRaw > 1 ? roeRaw : null;
+  const roe = roeRaw != null && isFinite(roeRaw) && roeRaw !== 0 ? roeRaw : null;
   const ebitdaMargin = xray?.quality?.ebitda_margin || null;
   const qualityScore = xray?.style?.quality_score || null;
 
@@ -1243,7 +1243,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   {a.pe_fwd != null && <MiniMetric label="P/E" value={Number(a.pe_fwd).toFixed(1)} />}
                   {a.fcf_yield != null && <MiniMetric label="FCF Yield" value={`${(Number(a.fcf_yield) * 100).toFixed(1)}%`} />}
                   {a.revenue_growth != null && <MiniMetric label="Growth" value={`${(Number(a.revenue_growth) * 100).toFixed(0)}%`} />}
-                  {a.ebitda_margin != null && <MiniMetric label="Margin" value={`${(Number(a.ebitda_margin) * 100).toFixed(0)}%`} />}
+                  {a.ebitda_margin != null && <MiniMetric label="Margin" value={`${Number(a.ebitda_margin).toFixed(0)}%`} />}
                   {a.beta != null && <MiniMetric label="Beta" value={Number(a.beta).toFixed(2)} />}
                   {a.piotroski_f != null && <MiniMetric label="Piotroski" value={String(a.piotroski_f)} />}
                   <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
