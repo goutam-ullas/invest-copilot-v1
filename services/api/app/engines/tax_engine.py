@@ -237,18 +237,22 @@ def compute_unrealized_gains(
 
             for row in lots:
                 m = dict(row._mapping)
-                rem_qty = m["remaining_qty"] or m["qty"]
+                # Coerce to float — Postgres returns NUMERIC columns as Decimal,
+                # and mixing Decimal with float (or with the float summary)
+                # raises TypeError. (Pre-existing bug: surfaced only with real
+                # lots on Postgres; SQLite returns floats so tests missed it.)
+                rem_qty = float(m["remaining_qty"] if m["remaining_qty"] is not None else (m["qty"] or 0))
                 if rem_qty <= 0:
                     continue
-                mkt_price = m["mkt_price"]
-                if mkt_price is None:
+                if m["mkt_price"] is None:
                     continue
+                mkt_price = float(m["mkt_price"])
 
                 buy_date = _parse_date(m["trade_date"])
                 if buy_date is None:
                     continue
 
-                buy_price = m["price"]
+                buy_price = float(m["price"] or 0)
                 gain_per_share = mkt_price - buy_price
                 total_gain = round(gain_per_share * rem_qty, 2)
                 days = _holding_days(buy_date, today)
