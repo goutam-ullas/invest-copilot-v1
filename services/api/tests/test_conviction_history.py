@@ -95,6 +95,31 @@ def test_history_earnings_proximity(db_engine):
     assert "around earnings" in res["points"][0]["trigger_reason"]
 
 
+def test_history_collapses_same_day_reruns(db_engine):
+    """Multiple runs on one day collapse to the day's LAST view (no intra-day
+    flapping in the timeline)."""
+    day = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%d")
+    prior_day = (datetime.now(timezone.utc) - timedelta(days=22)).strftime("%Y-%m-%d")
+    with db_engine.connect() as conn:
+        # Three runs on the SAME calendar day (flapping); the day's latest
+        # (14:45) is POSITIVE@80 and must be the one that survives.
+        for view, conv, hhmm in [("NEGATIVE", 50, "09:00:00"), ("NEUTRAL", 60, "11:30:00"), ("POSITIVE", 80, "14:45:00")]:
+            conn.execute(text(
+                "INSERT INTO analyst_research (symbol, region, view, conviction, upside_pct, run_ts, model_version) "
+                "VALUES ('TSLA','us',:v,:c,0.2,:ts,'lead_analyst:v1')"
+            ), {"v": view, "c": conv, "ts": f"{day} {hhmm}"})
+        conn.execute(text(
+            "INSERT INTO analyst_research (symbol, region, view, conviction, upside_pct, run_ts, model_version) "
+            "VALUES ('TSLA','us','NEUTRAL',55,0.1,:ts,'lead_analyst:v1')"
+        ), {"ts": f"{prior_day} 12:00:00"})
+        conn.commit()
+    from app.routes.engines import analyst_conviction_history
+    res = analyst_conviction_history(symbol="TSLA", region="us", limit=12, user_id="u1")
+    # One point per day → 2 points, today's = the latest same-day run.
+    assert res["count"] == 2
+    assert res["points"][0]["view"] == "POSITIVE" and res["points"][0]["conviction"] == 80
+
+
 def test_history_empty_safe(db_engine):
     from app.routes.engines import analyst_conviction_history
     res = analyst_conviction_history(symbol="NONE", region="us", limit=12, user_id="u1")

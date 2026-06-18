@@ -4245,15 +4245,30 @@ def analyst_conviction_history(
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            rows = list(conn.execute(text("""
+            # Fetch a generous window then collapse to ONE row per calendar day
+            # (the day's latest run) — analyst_research accrues several re-runs
+            # per day (batch + event-driven), and a timeline of intra-day
+            # verdict flapping is noise, not evolution. Day-dedup in Python keeps
+            # this dialect-portable (no DISTINCT ON / window fns).
+            raw = list(conn.execute(text("""
                 SELECT run_ts, view, conviction, upside_pct
                 FROM analyst_research
                 WHERE UPPER(symbol) = :sym
                   AND model_version = 'lead_analyst:v1'
                   AND view IS NOT NULL
                 ORDER BY run_ts DESC
-                LIMIT :n
-            """), {"sym": sym, "n": n}).mappings().all())
+                LIMIT 300
+            """), {"sym": sym}).mappings().all())
+            rows: list = []
+            seen_days: set[str] = set()
+            for r in raw:  # newest-first → first seen per day is the day's latest
+                day = str(r.get("run_ts"))[:10]
+                if day in seen_days:
+                    continue
+                seen_days.add(day)
+                rows.append(r)
+                if len(rows) >= n:
+                    break
             earn = conn.execute(text("""
                 SELECT reported_at FROM earnings_actuals
                 WHERE UPPER(symbol) = :sym AND reported_at IS NOT NULL
