@@ -4012,6 +4012,31 @@ def notifications_mark_dismissed(
     return mark_dismissed(notif_id, user_id)
 
 
+class _PushTokenBody(BaseModel):
+    platform: str           # 'web' | 'expo'
+    token: str              # Expo token, or JSON-encoded web-push subscription
+
+
+@router.post("/notifications/push-token")
+def register_push_token(
+    body: _PushTokenBody,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Register a device for push (web VAPID or Expo). Stored regardless of
+    PUSH_FANOUT_ENABLED; delivery is gated by that flag + creds (shipped dark)."""
+    from ..engines.push_fanout import register_token
+    return {"ok": register_token(user_id, body.platform, body.token)}
+
+
+@router.delete("/notifications/push-token")
+def revoke_push_token(
+    token: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.push_fanout import revoke_token
+    return {"ok": revoke_token(user_id, token)}
+
+
 @router.get("/thesis-health")
 def thesis_health_route(
     symbols: str | None = None,

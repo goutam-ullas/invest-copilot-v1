@@ -1048,6 +1048,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260617_0185",
         module="app.migrations.versions.v20260617_0186_equity_grants",
     ),
+    Migration(
+        revision="20260618_0187",
+        down_revision="20260617_0186",
+        module="app.migrations.versions.v20260618_0187_user_push_tokens",
+    ),
 ]
 
 

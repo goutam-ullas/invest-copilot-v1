@@ -1088,6 +1088,69 @@ export async function dismissNotification(notifId: number): Promise<void> {
   }
 }
 
+/**
+ * Register a device for push notifications (Item 11 — shipped DARK).
+ *
+ * Stores a token so the backend's engagement-notifier can later fan a
+ * material-event notification out to this browser/device. Delivery is gated
+ * server-side by PUSH_FANOUT_ENABLED + VAPID creds, so this is a no-op end-to-end
+ * until that flag is flipped. NOT auto-invoked anywhere yet — a future opt-in UI
+ * (Settings → Notifications "Enable browser push") will call it after
+ * `Notification.requestPermission()` + a service-worker subscription. Kept here so
+ * the wiring exists when the flag goes live.
+ */
+export async function registerPushToken(
+  platform: "web" | "expo",
+  token: string,
+): Promise<boolean> {
+  try {
+    const r = await fetchJson<{ ok?: boolean }>(
+      `/engines/notifications/push-token`,
+      { method: "POST", body: JSON.stringify({ platform, token }) },
+      { directBackend: true, timeoutMs: 10_000 },
+    );
+    return !!r?.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Subscribe this browser to web-push and register the resulting subscription.
+ * Scaffold only — NOT auto-called. Returns false (gracefully) when the browser
+ * lacks Push support, the user denies permission, or no VAPID public key is
+ * configured (NEXT_PUBLIC_VAPID_PUBLIC_KEY). Safe to wire to an opt-in toggle
+ * once the backend flag is live.
+ */
+export async function enableBrowserPush(): Promise<boolean> {
+  try {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      return false;
+    }
+    const vapid = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    if (!vapid) return false; // no key configured → push not live yet
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") return false;
+    const reg = await navigator.serviceWorker.register("/sw-push.js");
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: _urlBase64ToUint8Array(vapid) as BufferSource,
+    });
+    return await registerPushToken("web", JSON.stringify(sub));
+  } catch {
+    return false;
+  }
+}
+
+function _urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const out = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
 let _stagesCache: AnalystProgressStage[] | null = null;
 export async function analystProgressStages(): Promise<AnalystProgressStage[]> {
   if (_stagesCache) return _stagesCache;
