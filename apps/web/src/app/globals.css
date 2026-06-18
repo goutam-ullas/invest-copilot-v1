@@ -1241,11 +1241,11 @@ html { scroll-behavior: smooth; }
 /* ── Redesign 2026-06-08: hero grid, jargon gloss, vs-ChatGPT, trust hero ── */
 .landingHeroGrid {
   display: grid;
-  grid-template-columns: 1.05fr 1fr;
+  grid-template-columns: 0.92fr 1.12fr;
   gap: 40px;
   align-items: center;
   text-align: left;
-  max-width: 1180px;
+  max-width: 1260px;
   margin: 0 auto;
 }
 .landingHeroGrid .landingH1,

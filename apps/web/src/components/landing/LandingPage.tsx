@@ -281,22 +281,57 @@ export function LandingPage() {
 
       {/* ── One stock, end to end (the card + its plain-English legend) ── */}
       <section id="depth" className="landingSection">
-        <h2 className="landingSectionTitle">One stock, end to end.</h2>
+        <h2 className="landingSectionTitle">One stock, end to end — then ask anything.</h2>
         <p className="landingSectionSub">
           Point Dawo at any ticker for the full read — verdict, conviction, a fair-value range, accounting
-          checks, and Wall Street&apos;s consensus — and wake up to the same analysis across your whole book.
+          checks, and Wall Street&apos;s consensus. Then ask follow-ups in plain English and get a plan, the
+          work, and a conclusion — every number from a real tool run you can open.
         </p>
         <div
           style={{
             display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(330px, 1fr))",
-            gap: 20, alignItems: "start", maxWidth: 1180, margin: "24px auto 0",
+            gap: 24, alignItems: "start", maxWidth: 1180, margin: "24px auto 0",
           }}
         >
+          {/* Left — the full single-stock research card */}
           <div>
             <DemoCycler stocks={DEMO_STOCKS} />
           </div>
-          <div style={{ display: "flex", justifyContent: "center" }}>
-            <BriefMock brief={DEMO_BRIEF} compact />
+          {/* Right — then ask Dawo anything about it */}
+          <div>
+            <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 12 }}>
+              Then ask Dawo anything about it
+            </div>
+            <div className="landingChatWrap">
+              <div className="landingChatBubbleUser">
+                Is NVDA still worth holding after the run-up, or is it priced for perfection?
+              </div>
+              <div className="landingChatBubbleBot">
+                <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>
+                  Plan · 3 of 3 done
+                </div>
+                <ul style={{ margin: "0 0 14px", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4 }}>
+                  <li><span style={{ color: "var(--tone-good)" }}>✓</span> Pulled the latest filing + guidance</li>
+                  <li><span style={{ color: "var(--tone-good)" }}>✓</span> Built a DCF and back-solved the market&apos;s implied growth</li>
+                  <li><span style={{ color: "var(--tone-good)" }}>✓</span> Checked valuation vs peers and stress-tested the bear case</li>
+                </ul>
+                <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12 }}>
+                  <strong>Bottom line:</strong> The price already bakes in growth above consensus. The quality holds
+                  up — clean forensics, expanding margins — but you&apos;re paying a premium that needs the datacenter
+                  ramp to keep compounding. Worth holding if you believe the ramp; the multiple is the risk, not the
+                  business.
+                </div>
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-soft)", fontSize: "0.82rem", color: "var(--muted)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                  <span><strong>What would change it:</strong> a guidance cut, or datacenter growth halving</span>
+                  <span style={{ color: "var(--accent-text)", fontWeight: 600 }}>3 sources</span>
+                </div>
+              </div>
+            </div>
+            <div className="landingChatPills">
+              <span className="landingChatPill">Show the reverse-DCF math</span>
+              <span className="landingChatPill">Compare NVDA to AMD and AVGO</span>
+              <span className="landingChatPill">What if datacenter growth halves?</span>
+            </div>
           </div>
         </div>
         <div style={{ maxWidth: 720, margin: "28px auto 0", display: "grid", gap: 10 }}>
@@ -327,7 +362,14 @@ export function LandingPage() {
           six health dimensions, and stress-tests it against real scenarios — so that RSU-heavy tech tilt is
           something you see coming, not a surprise.
         </p>
-        <div style={{ maxWidth: 760, margin: "22px auto 0" }}>
+        <div
+          style={{
+            display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(330px, 1fr))",
+            gap: 28, alignItems: "start", maxWidth: 1180, margin: "24px auto 0",
+          }}
+        >
+          {/* Left — portfolio health + stress (the risk-desk view) */}
+          <div>
           <div className="landingHealthGrid">
             {DEMO_HEALTH_TILES.map((tile) => (
               <div key={tile.label} className="landingHealthTile">
@@ -353,47 +395,20 @@ export function LandingPage() {
               ))}
             </tbody>
           </table>
-          <p className="landingDemoDisclaimer">Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
-        </div>
-      </section>
-
-      {/* ── Conversational / agentic flow (research-framed) ─────── */}
-      <section className="landingSection">
-        <h2 className="landingSectionTitle">Ask in plain English. Get a plan, the work, and a conclusion.</h2>
-        <p className="landingSectionSub">
-          Complex questions get a visible plan, step-by-step execution against live data, and a structured
-          answer with next steps. Either way, every number comes from a real tool run you can open — not a
-          plausible-sounding paragraph.
-        </p>
-        <div className="landingChatWrap">
-          <div className="landingChatBubbleUser">
-            Is NVDA still worth holding after the run-up, or is it priced for perfection?
+          <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
           </div>
-          <div className="landingChatBubbleBot">
-            <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>
-              Plan · 3 of 3 done
-            </div>
-            <ul style={{ margin: "0 0 14px", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4 }}>
-              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Pulled the latest filing + guidance</li>
-              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Built a DCF and back-solved the market&apos;s implied growth</li>
-              <li><span style={{ color: "var(--tone-good)" }}>✓</span> Checked valuation vs peers and stress-tested the bear case</li>
-            </ul>
-            <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12 }}>
-              <strong>Bottom line:</strong> The price already bakes in growth above consensus. The quality holds
-              up — clean forensics, expanding margins — but you&apos;re paying a premium that needs the datacenter
-              ramp to keep compounding. Worth holding if you believe the ramp; the multiple is the risk, not the
-              business.
-            </div>
-            <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-soft)", fontSize: "0.82rem", color: "var(--muted)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-              <span><strong>What would change it:</strong> a guidance cut, or datacenter growth halving</span>
-              <span style={{ color: "var(--accent-text)", fontWeight: 600 }}>3 sources</span>
-            </div>
+          {/* Right — your morning brief, sized to match the risk-desk view */}
+          <div>
+            <h3 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text)", margin: "0 0 6px" }}>
+              Your morning brief, written for you
+            </h3>
+            <p style={{ fontSize: "0.92rem", color: "var(--text-2)", lineHeight: 1.6, margin: "0 0 16px", maxWidth: 460 }}>
+              Every morning Dawo reads your holdings and the day&apos;s filings, ratings, and moves — then writes
+              you a brief: what changed, what it means, and which theses are worth a second look.
+            </p>
+            <BriefMock brief={DEMO_BRIEF} />
+            <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>Illustrative brief — yours is written from your actual holdings.</p>
           </div>
-        </div>
-        <div className="landingChatPills">
-          <span className="landingChatPill">Show the reverse-DCF math</span>
-          <span className="landingChatPill">Compare NVDA to AMD and AVGO</span>
-          <span className="landingChatPill">What if datacenter growth halves?</span>
         </div>
       </section>
 
