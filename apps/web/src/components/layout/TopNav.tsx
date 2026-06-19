@@ -173,7 +173,9 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
                 after navigating away. Hidden when 0 runs are active. */}
             <RunningAnalysesBadge />
             <NotificationBell />
-            <WorkspaceSwitcher />
+            {/* Mobile bar is cramped: only surface workspaces to users who have
+                created one (matches the desktop rail's hideWhenEmpty gating). */}
+            <WorkspaceSwitcher hideWhenEmpty />
             {onSetGoal && (
               <button className="topNavActionBtn" onClick={onSetGoal} title="Set an investment goal">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

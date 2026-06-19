@@ -5308,6 +5308,14 @@ html { scroll-behavior: smooth; }
   flex-direction: column;
   justify-content: center;
 }
+/* No-message empty state: the scroll area is a plain block, so the empty-state
+   heading + suggestion cards sized to content and sat at the TOP, leaving a big
+   void below — most obvious on the full-height mobile chat. Make the area a flex
+   column so .chatEmpty's flex:1 fills it and centers the cards (kills the void). */
+.copilotMessages:has(.chatEmpty) {
+  display: flex;
+  flex-direction: column;
+}
 /* Phase D8 (2026-05-15) — was max-width: 800px on the inner blocks
    when expanded so wall-of-text reading stayed in a comfortable
    column. User asked for TRULY full-screen width when expanded, so
