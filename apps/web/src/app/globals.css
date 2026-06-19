@@ -1241,7 +1241,7 @@ html { scroll-behavior: smooth; }
 /* ── Redesign 2026-06-08: hero grid, jargon gloss, vs-ChatGPT, trust hero ── */
 .landingHeroGrid {
   display: grid;
-  grid-template-columns: 0.78fr 1.22fr;
+  grid-template-columns: 0.9fr 1.16fr;
   gap: 36px;
   align-items: center;
   text-align: left;
