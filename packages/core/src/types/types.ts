@@ -2014,6 +2014,10 @@ export type MorningBrief = {
   empty?: boolean;
   skipped?: boolean;
   reason?: string;
+  /** No-holdings users: a market-only brief (market_snapshot + narrative market
+   *  parts, no portfolio_recap) — Today renders the market read + Dawo's market
+   *  note + a connect CTA. */
+  market_only?: boolean;
   pulse?: "strong" | "steady" | "attention";
   portfolio_recap?: {
     total_value?: number;

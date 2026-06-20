@@ -296,9 +296,40 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
 
   if (!brief?.ok || brief.empty || brief.skipped) return null;
 
-  const { portfolio_recap: recapRaw, thesis_dashboard, calendar, pulse } = brief;
   const narrative = brief.narrative;
   const marketSnapshot = brief.market_snapshot;
+
+  // No-holdings: a market-only Today — the market read + Dawo's market note + a
+  // connect CTA. (Ideas render below, fetched independently by UpdatesScreen.)
+  if (brief.market_only) {
+    const marketHeadline = (narrative?.headline || marketSnapshot?.headline || "Here's the market today").trim();
+    return (
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ marginBottom: 14 }}>
+          <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{marketHeadline}</div>
+          <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 4 }}>The market today — your personalized brief unlocks when you add holdings.</div>
+        </div>
+        {marketSnapshot && (
+          <div style={{ marginBottom: 16 }}><MarketCard snap={marketSnapshot} onOpenSymbol={onOpenSymbol} onNavigate={onNavigate} /></div>
+        )}
+        {narrative && (
+          <div style={{ marginBottom: 16 }}>
+            <div style={LABEL}>Dawo&apos;s analysis</div>
+            <AnalystNoteBlock note={narrative} onOpenSymbol={onOpenSymbol} />
+          </div>
+        )}
+        <button
+          onClick={() => onNavigate?.("portfolio")}
+          style={{ display: "block", width: "100%", textAlign: "left", cursor: "pointer", padding: "12px 14px", borderRadius: 10, border: "1px solid var(--accent-border)", background: "var(--accent-bg)", color: "var(--text)", fontFamily: "inherit" }}
+        >
+          <strong style={{ color: "var(--accent)", fontSize: "0.88rem" }}>Connect your portfolio →</strong>
+          <div style={{ color: "var(--muted)", marginTop: 2, fontSize: "0.8rem" }}>Import or link your holdings to get your own daily brief — thesis health, your movers, and what changed.</div>
+        </button>
+      </div>
+    );
+  }
+
+  const { portfolio_recap: recapRaw, thesis_dashboard, calendar, pulse } = brief;
 
   const recap = { ...recapRaw };
   if (portfolioValue != null) recap.total_value = portfolioValue;

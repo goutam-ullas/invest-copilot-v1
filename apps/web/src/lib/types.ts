@@ -1848,6 +1848,10 @@ export type MorningBrief = {
   empty?: boolean;
   skipped?: boolean;
   reason?: string;
+  /** No-holdings users: a market-only brief (market_snapshot + narrative market
+   *  parts, no portfolio_recap). The Today surface renders the market read +
+   *  Dawo's market note + a connect CTA. */
+  market_only?: boolean;
   portfolio_recap: {
     total_value: number;
     day_change: number;

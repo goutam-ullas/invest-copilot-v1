@@ -48,6 +48,8 @@ WEEKLY_REVIEW_LOOKBACK_DAYS = int(os.getenv("WEEKLY_REVIEW_LOOKBACK_DAYS", "7"))
 _note_cache: dict[tuple[str, str], tuple[dict, float]] = {}
 # Separate per-user/iso-week cache for the weekly review.
 _week_note_cache: dict[tuple[str, str], tuple[dict, float]] = {}
+# Market-wide (shared, no per-user) cache for the no-holdings market-only note.
+_market_note_cache: dict[str, tuple[dict, float]] = {}
 
 # Fire-and-forget authoring guard so the request path never blocks on the
 # ~30s Sonnet call and we don't spawn duplicate authors for one user.
@@ -161,6 +163,25 @@ WEEKLY_REVIEW_PREAMBLE = (
     "decision/falsifier for each.\n"
     "- market_news: the week's defining macro/market stories (from the list).\n"
     "Everything still ties to their holdings; cite only facts in the context.\n\n"
+)
+
+# Market-only framing (no-holdings users). Prepended to the UNCHANGED
+# ANALYST_VOICE_PROMPT — same voice; the reader just has no portfolio yet, so
+# the note is about the BROAD MARKET and portfolio-specific fields stay empty.
+MARKET_ONLY_PREAMBLE = (
+    "THIS READER HAS NO PORTFOLIO YET — write a MARKET-ONLY note about the broad "
+    "market, NOT about any holdings. Author ONLY these fields; leave every "
+    "portfolio-specific field EMPTY:\n"
+    "- headline: the one thing that matters in the market today (6-12 words).\n"
+    "- market_take: the lede — the single most important thing happening in the "
+    "broad market today (macro / Fed / rates / sector rotation), 1-2 sentences. "
+    "This is the market read, not a portfolio read.\n"
+    "- market_news: the 3 stories MOST moving the market, each with a sharp "
+    "one-line read. Use the TOP MARKET NEWS list only; never invent a story.\n"
+    "- watch_items: 0-3 forward MARKET catalysts (Fed meeting, CPI, jobs report) "
+    "with the decision window — market-level, no holdings.\n"
+    "- portfolio_read: EMPTY string. stock_notes: EMPTY list. idea_pitch: {}.\n"
+    "Cite only facts in the CONTEXT below.\n\n"
 )
 
 
@@ -738,6 +759,162 @@ def ensure_note_async(user_id: str) -> None:
         log.warning("brief_synthesis: could not start async author: %s", e)
         with _inflight_lock:
             _inflight.discard(user_id)
+
+
+# ---------------------------------------------------------------------------
+# Market-only note — for no-holdings users. Same voice; the broad-market read
+# with no portfolio. Market-wide cached (shared across users); cache-only, no
+# persistence (it's identical for everyone with no holdings).
+# ---------------------------------------------------------------------------
+
+def _market_note_get(region: str) -> dict | None:
+    entry = _market_note_cache.get(region)
+    if entry is None:
+        return None
+    note, ts = entry
+    if time.time() - ts > BRIEF_SYNTHESIS_CACHE_TTL:
+        _market_note_cache.pop(region, None)
+        return None
+    return note
+
+
+def _assemble_market_only_context(region: str = "us") -> str:
+    """Market-only LLM context: macro/geo backdrop + the structured market
+    snapshot + the top market-news pool. NO portfolio — mirrors the MARKET
+    BACKDROP + market-news blocks of _assemble_note_context."""
+    parts: list[str] = ["## BROAD MARKET (the reader has no portfolio yet)"]
+
+    macro = geo = snap = None
+    try:
+        from .macro_regime import get_latest_regime
+        macro = get_latest_regime()
+    except Exception:
+        pass
+    try:
+        from .geopolitics_engine import get_latest_geopolitics
+        geo = get_latest_geopolitics()
+    except Exception:
+        pass
+    try:
+        from .market_snapshot import build_market_snapshot
+        snap = build_market_snapshot(region=region)
+        if not snap.get("available"):
+            snap = None
+    except Exception:
+        snap = None
+
+    if macro:
+        sig = ", ".join(str(s) for s in (macro.get("active_signals") or [])[:4])
+        parts.append(
+            f"Regime: {macro.get('regime', 'n/a')} · recession-prob "
+            f"{macro.get('recession_prob')} · rate trend {macro.get('rate_trend', 'n/a')}"
+            + (f" · signals: {sig}" if sig else "")
+        )
+    if snap:
+        idx = snap.get("index") or {}
+        if idx:
+            parts.append("Index today: " + ", ".join(f"{s} {v['change_pct']:+.1f}%" for s, v in idx.items()))
+        b = snap.get("breadth") or {}
+        if b.get("read"):
+            parts.append("Breadth: " + str(b["read"]))
+        rot = snap.get("rotation")
+        if rot and (rot.get("leading") or rot.get("lagging")):
+            parts.append(
+                f"Sector rotation — leading: {', '.join(rot.get('leading') or [])}; "
+                f"lagging: {', '.join(rot.get('lagging') or [])}"
+            )
+        v = snap.get("vix")
+        if v and v.get("band"):
+            parts.append(f"VIX {v.get('value')} ({v.get('band')})")
+        nm = snap.get("notable_moves") or []
+        if nm:
+            parts.append("Notable moves: " + ", ".join(
+                f"{m.get('symbol')} {m.get('change_pct', 0):+.1f}%" for m in nm[:6]
+            ))
+    if geo and geo.get("stress_score") is not None:
+        themes = ", ".join(
+            t.get("theme", "") for t in (geo.get("active_themes") or [])[:3] if isinstance(t, dict)
+        )
+        parts.append(
+            f"Geopolitical stress: {geo.get('stress_score')}/100"
+            + (f" · themes: {themes}" if themes else "")
+        )
+
+    try:
+        from .news_summarizer import render_market_news_block
+        mnb = render_market_news_block(lookback_days=2, limit=18)
+        if mnb:
+            parts.append("\n" + mnb)
+    except Exception:
+        pass
+
+    parts.append(
+        "\n## YOUR TASK\nWrite today's MARKET note as the structured JSON note — "
+        "the broad-market read a strategist leads the morning with. Market-only; "
+        "no portfolio. Cite only the facts above. Research, not advice."
+    )
+    return "\n".join(parts)
+
+
+def generate_market_only_note(region: str = "us") -> dict:
+    """Author the no-holdings MARKET note (market_take + market_news + watch).
+    Market-wide cached; never raises. Returns {ok, narrative} or {ok: False}."""
+    if not BRIEF_SYNTHESIS_ENABLED:
+        return {"ok": False, "reason": "feature_disabled"}
+    cached = _market_note_get(region)
+    if cached:
+        return {"ok": True, "narrative": cached, "cached": True}
+    try:
+        context = _assemble_market_only_context(region)
+        from ..integrations.openai_llm import _call_claude
+        raw = _call_claude(
+            system=ANALYST_VOICE_PROMPT + "\n\n" + MARKET_ONLY_PREAMBLE,
+            user=context,
+            schema_hint=NOTE_SCHEMA,
+            model=BRIEF_SYNTHESIS_MODEL,
+        )
+        note = _normalize_note(raw, {})
+        if note is None:
+            return {"ok": False, "reason": "invalid_response_schema"}
+        _market_note_cache[region] = (note, time.time())
+        log.info("brief_synthesis: market-only note authored (region=%s)", region)
+        return {"ok": True, "narrative": note}
+    except Exception as e:
+        log.warning("brief_synthesis: market-only note failed: %s", e)
+        return {"ok": False, "reason": str(e)}
+
+
+def get_cached_market_note(region: str = "us") -> dict | None:
+    """Non-blocking read of the cached market-only note (None if cold)."""
+    return _market_note_get(region)
+
+
+def ensure_market_note_async(region: str = "us") -> None:
+    """Warm the shared market-only note in the background (fire-and-forget),
+    so the request path never blocks on the Sonnet call."""
+    if not BRIEF_SYNTHESIS_ENABLED:
+        return
+    key = f"__market__:{region}"
+    with _inflight_lock:
+        if key in _inflight:
+            return
+        _inflight.add(key)
+
+    def _run():
+        try:
+            generate_market_only_note(region)
+        except Exception as e:
+            log.warning("brief_synthesis: async market note failed: %s", e)
+        finally:
+            with _inflight_lock:
+                _inflight.discard(key)
+
+    try:
+        threading.Thread(target=_run, daemon=True, name="brief-market-note").start()
+    except Exception as e:
+        log.warning("brief_synthesis: could not start market note author: %s", e)
+        with _inflight_lock:
+            _inflight.discard(key)
 
 
 # ---------------------------------------------------------------------------

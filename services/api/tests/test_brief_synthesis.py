@@ -15,8 +15,10 @@ import app.engines.brief_synthesis as bs
 @pytest.fixture(autouse=True)
 def _clear_cache():
     bs._note_cache.clear()
+    bs._market_note_cache.clear()
     yield
     bs._note_cache.clear()
+    bs._market_note_cache.clear()
 
 
 _VALID_RAW = {
@@ -93,6 +95,49 @@ def test_advice_filter_keeps_analysis_verbs():
     assert bs._contains_advice("the thesis is under pressure") is False
     assert bs._contains_advice("you should sell your position") is True
     assert bs._contains_advice("price target of $420") is True
+
+
+# --- Market-only note (no-holdings users) ---------------------------------
+
+_MARKET_RAW = {
+    "headline": "Rates settle, tech firms, energy leads",
+    "market_take": "Yields eased after a cooler CPI print, lifting rate-sensitive growth while energy held the bid.",
+    "market_news": [
+        {"headline": "CPI cooler than expected", "analysis": "Eases the rate path; supports duration-sensitive growth."},
+    ],
+    "portfolio_read": "",
+    "stock_notes": [],
+    "idea_pitch": {},
+    "watch_items": [{"symbol": None, "body": "Fed minutes Wednesday set the next leg for rates."}],
+}
+
+
+def test_market_only_disabled(monkeypatch):
+    monkeypatch.setattr(bs, "BRIEF_SYNTHESIS_ENABLED", False)
+    res = bs.generate_market_only_note()
+    assert res["ok"] is False and res["reason"] == "feature_disabled"
+
+
+def test_market_only_note_authors_and_caches(monkeypatch):
+    monkeypatch.setattr(bs, "BRIEF_SYNTHESIS_ENABLED", True)
+    monkeypatch.setattr(bs, "_assemble_market_only_context", lambda region="us": "CTX")
+    calls = {"n": 0}
+
+    def _llm(**kw):
+        calls["n"] += 1
+        return dict(_MARKET_RAW)
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", _llm)
+
+    res = bs.generate_market_only_note()
+    assert res["ok"] is True
+    n = res["narrative"]
+    assert n["market_take"]
+    assert len(n["market_news"]) >= 1
+    assert n["stock_notes"] == [] and n["portfolio_read"] == ""  # portfolio fields empty
+    # Second call hits the shared market-wide cache (no second LLM call).
+    res2 = bs.generate_market_only_note()
+    assert res2.get("cached") is True
+    assert calls["n"] == 1
 
 
 def test_successful_note_persists_and_refs(db_engine, monkeypatch):

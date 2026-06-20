@@ -25,6 +25,10 @@ MORNING_BRIEF_CACHE_TTL = int(os.getenv("MORNING_BRIEF_CACHE_TTL", "14400"))
 # (rewards daily opens, which behavioral-finance evidence says harms
 # investors). Off by default; the table is left intact (additive rule).
 MORNING_BRIEF_STREAKS_ENABLED = os.getenv("MORNING_BRIEF_STREAKS_ENABLED", "0").lower() in ("1", "true", "yes")
+# No-holdings users get a MARKET-ONLY Today (the market read + Dawo's market note
+# + ideas the frontend already fetches) instead of an empty state. Default off —
+# ship dark, dogfood, then flip.
+BRIEF_MARKET_ONLY_ENABLED = os.getenv("BRIEF_MARKET_ONLY_ENABLED", "0").lower() in ("1", "true", "yes")
 _ZERO_STREAK = {"current": 0, "longest": 0, "last_read_date": None, "frost_available": False}
 
 # In-process brief cache: {(user_id, date_str): (brief_dict, timestamp)}
@@ -711,6 +715,25 @@ def _attach_market_snapshot(user_id: str, brief: dict, held_symbols: list | None
         log.warning("morning_brief: attach market snapshot failed (non-blocking): %s", e)
 
 
+def _attach_market_only_narrative(brief: dict) -> None:
+    """For a no-holdings (market-only) brief: attach Dawo's shared market note if
+    it's warm, else warm it in the background. Non-blocking; the deterministic
+    market_snapshot headline carries the first (cold) load. Best-effort."""
+    try:
+        from .brief_synthesis import (
+            BRIEF_SYNTHESIS_ENABLED, ensure_market_note_async, get_cached_market_note,
+        )
+        if not BRIEF_SYNTHESIS_ENABLED:
+            return
+        note = get_cached_market_note()
+        if note:
+            brief["narrative"] = note
+        else:
+            ensure_market_note_async()
+    except Exception as e:
+        log.warning("morning_brief: attach market-only narrative failed (non-blocking): %s", e)
+
+
 def generate_morning_brief(user_id: str) -> dict:
     """Assemble the full morning brief. Returns structured dict. Never raises."""
     if not MORNING_BRIEF_ENABLED:
@@ -737,6 +760,14 @@ def generate_morning_brief(user_id: str) -> dict:
                     "reason": "no_positions",
                     "generated_at": datetime.now(timezone.utc).isoformat(),
                 }
+                if BRIEF_MARKET_ONLY_ENABLED:
+                    # Market read + Dawo's market note + (ideas come from the
+                    # frontend's own opportunities fetch). The market data is
+                    # holdings-independent; the import CTA stays on the frontend.
+                    brief["empty"] = False
+                    brief["market_only"] = True
+                    _attach_market_snapshot(user_id, brief, held_symbols=[])
+                    _attach_market_only_narrative(brief)
                 return brief
 
             symbols = [m["symbol"] for m in recap["top_movers"]]

@@ -54,12 +54,27 @@ def _seed_prices(conn):
 
 
 def test_generate_brief_no_positions(db_engine, monkeypatch):
-    """No portfolio → empty brief."""
+    """No portfolio → empty brief (flag off, the default)."""
     monkeypatch.setattr("app.engines.morning_brief.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.thesis_health.get_engine", lambda: db_engine)
     result = generate_morning_brief("u1")
     assert result["ok"] is True
     assert result.get("empty") is True
+
+
+def test_generate_brief_no_positions_market_only(db_engine, monkeypatch):
+    """No portfolio + BRIEF_MARKET_ONLY_ENABLED → a market-only brief instead of
+    the empty state. The market snapshot + note attaches are mocked (best-effort
+    helpers); we assert the branch flags the brief market_only, not empty."""
+    monkeypatch.setattr("app.engines.morning_brief.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.thesis_health.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.morning_brief.BRIEF_MARKET_ONLY_ENABLED", True)
+    monkeypatch.setattr("app.engines.morning_brief._attach_market_snapshot", lambda *a, **k: None)
+    monkeypatch.setattr("app.engines.morning_brief._attach_market_only_narrative", lambda b: None)
+    result = generate_morning_brief("u1")
+    assert result["ok"] is True
+    assert result.get("market_only") is True
+    assert result.get("empty") is False
 
 
 def test_generate_brief_with_positions(db_engine, monkeypatch):

@@ -183,6 +183,23 @@ export default function TodayScreen() {
             actionLabel="Go to Portfolio"
             onAction={() => router.push("/portfolio")}
           />
+        ) : brief?.market_only ? (
+          <>
+            {snap && snap.available ? (
+              <MarketCard t={t} snap={snap} onOpenSymbol={openSymbol} onNavigate={() => router.push("/opportunities")} />
+            ) : null}
+            {brief.narrative ? (
+              <AnalystNoteSection t={t} note={brief.narrative} onOpenSymbol={openSymbol} />
+            ) : null}
+            <Card>
+              <Pressable onPress={() => router.push("/portfolio")}>
+                <Txt weight="700" tone="accent">Connect your portfolio →</Txt>
+                <Txt variant="small" tone="muted" style={{ marginTop: 4 }}>
+                  Import or link your holdings to get your own daily brief — thesis health, your movers, and what changed.
+                </Txt>
+              </Pressable>
+            </Card>
+          </>
         ) : briefUsable ? (
           <>
             <Hero t={t} brief={brief} updatesCount={feedItems.length} />
