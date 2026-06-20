@@ -5315,20 +5315,23 @@ html { scroll-behavior: smooth; }
    the cards just above the composer (the standard mobile pattern — suggestions by
    your thumb, the empty space becomes normal scrollback at the top). Mobile-only;
    the desktop side-panel keeps its compact centered layout. */
+/* Mobile chat empty state. Two problems it solves (verified on a real device):
+   (1) iOS Safari collapses the flex:1 message list when it's empty, so the
+       EmptyState greeting + cards were invisible (clipped in a 0-height area).
+       Size the message area to its content instead so the cards always show at
+       the top, under the header.
+   (2) The composer + its tool-chip row must sit at the bottom — margin-top:auto
+       on the chip row pushes them down; the gap above reads as normal scrollback. */
 .mobileChatScreen .copilotMessages:has(.chatEmpty) {
-  display: flex;
-  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: block;
 }
 .mobileChatScreen .chatEmpty {
-  justify-content: flex-end;
-  padding-bottom: 14px;
+  justify-content: flex-start;
+  padding: 18px 20px;
 }
-/* The actual mobile bug (verified against a real-device screenshot): when the
-   conversation is empty the message list collapses instead of filling, so the
-   suggestion chips + composer were stranded at the TOP under the header with a
-   large empty void BELOW them. Shove the persistent chip row (and the composer
-   right after it) to the bottom of the panel; the empty space becomes normal
-   conversation scrollback at the top. No-op when the message list does fill. */
 .mobileChatScreen .copilotPanel > .copilotChips {
   margin-top: auto;
 }

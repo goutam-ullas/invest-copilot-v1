@@ -72,6 +72,9 @@ type Props = {
   onChangeView?: (v: ViewId) => void;
   boardSymbol?: string | null;
   onCloseBoard?: () => void;
+  // The standalone mobile chat tab has no "current page" to adapt to, so its
+  // empty state is pinned to one screen (Today) instead of the open view.
+  emptyScreenOverride?: Screen;
 };
 
 // Concise single-line prompts — the previous dual-example strings
@@ -262,7 +265,7 @@ function deriveTodayInsight(b: _BriefLite | null | undefined): TodayInsight | nu
   return { text: "Quiet on your holdings — a good day to look at what you're missing.", items: [], kind: "quiet" };
 }
 
-export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, showSessions: showSessionsControlled, onSetShowSessions, metrics, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol }: Props) {
+export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, showSessions: showSessionsControlled, onSetShowSessions, metrics, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, emptyScreenOverride }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -1006,7 +1009,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         {messages.length === 0 && !sessionLoading && (
           <EmptyState
             screen={
-              rightView === "ipo" ? "ipo" as any
+              emptyScreenOverride ? emptyScreenOverride
+                : rightView === "ipo" ? "ipo" as any
                 : rightView === "ideas" ? "opportunities"
                 : rightView === "board" && boardSymbol ? "research"
                 : rightView === "positions" ? "positions" as any
@@ -1014,7 +1018,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                 : rightView === "saved" ? "saved" as any
                 : screen
             }
-            currentSymbol={rightView === "board" ? boardSymbol : currentSymbolForChat}
+            currentSymbol={emptyScreenOverride ? null : (rightView === "board" ? boardSymbol : currentSymbolForChat)}
             holdings={portfolioSymbols}
             hasPortfolio={portfolioSymbols.length > 0 || isDemoSession}
             isDemoSession={isDemoSession}
@@ -1542,7 +1546,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       <div className="copilotChips">
         {contextualSuggestions({
           screen:
-            rightView === "ipo" ? "ipo"
+            emptyScreenOverride ? emptyScreenOverride
+              : rightView === "ipo" ? "ipo"
               : rightView === "ideas" ? "opportunities"
               : rightView === "board" && boardSymbol ? "research"
               : rightView === "positions" ? "positions"
@@ -1553,7 +1558,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               : screen,
           isDemoSession,
           holdings: portfolioSymbols,
-          currentSymbol: rightView === "board" ? boardSymbol : currentSymbolForChat,
+          currentSymbol: emptyScreenOverride ? null : (rightView === "board" ? boardSymbol : currentSymbolForChat),
           messageCount: messages.length,
           completedTools: completedToolsSet,
           streaming,
