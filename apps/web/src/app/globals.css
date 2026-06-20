@@ -6176,9 +6176,13 @@ html { scroll-behavior: smooth; }
   .mobileChatScreenActive {
     display: flex !important;
   }
-  /* Hide the 28px sidebar strip inside copilotPanel on mobile chat */
+  /* Hide the desktop portfolio-metrics strip inside copilotPanel on mobile chat.
+     NB: target the strip by class, NOT > div:first-child — the strip only renders
+     when portfolio value > 0, so the blind first-child selector was hiding the
+     whole message area (EmptyState greeting + cards) whenever the strip was
+     absent (demo, pre-load, $0). That's the "no message/cards on mobile" bug. */
   .mobileChatScreen .copilotPanel { padding-left: 0 !important; }
-  .mobileChatScreen .copilotPanel > div:first-child { display: none !important; }
+  .mobileChatScreen .copilotPanel > .copilotMetricsStrip { display: none !important; }
   /* Hide floating FAB on mobile — chat has its own tab */
   .mobileChatFab { display: none !important; }
   .feedbackContainer { display: none !important; }
