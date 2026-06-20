@@ -6138,6 +6138,12 @@ html { scroll-behavior: smooth; }
   font-size: 0.82rem; color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.mobileMenuSheetSignout {
+  margin-left: auto; flex-shrink: 0;
+  background: none; border: none; cursor: pointer; font-family: inherit;
+  color: var(--tone-bad); font-size: 0.8rem; font-weight: 600; padding: 4px 6px;
+  -webkit-tap-highlight-color: transparent;
+}
 
 /* ── Mobile: Actions Drawer Overlay ──────────────────────────── */
 .mobileActionsOverlay {
@@ -6383,8 +6389,61 @@ html { scroll-behavior: smooth; }
     overflow-y: auto;
   }
   .mobileChatHome .mobileMenuSheetHandle { display: none; }
-  /* Airier chat-home empty state — let the greeting breathe (Claude-style). */
-  .mobileChatHome .mobileChatScreen .chatEmpty { padding-top: 4vh; }
+  /* Airier chat-home empty state — center the greeting in the open space so it
+     reads like the native app home (no top-stuck title + big void below). The
+     :has(.chatEmpty) guard means in-conversation messages are untouched. */
+  .mobileChatHome .mobileChatScreen .copilotMessages:has(.chatEmpty) {
+    display: flex; flex-direction: column; justify-content: center; flex: 1 1 auto;
+  }
+  /* Let .chatEmpty hug its content (don't grow to fill) so the parent's
+     justify-content:center actually centers the greeting in the open space. */
+  .mobileChatHome .mobileChatScreen .chatEmpty { padding-top: 0; flex: 0 0 auto; justify-content: center; }
+
+  /* ── Mobile chat surface v2 (founder feedback 2026-06-20) ──────────
+     Make it read like the native app's chat home: minimal top bar, one
+     prompt set, a single scrolling tool-chip row, and no peek-through. */
+
+  /* (1) Drop the Quick/Auto/Deep depth selector + slash hint — Auto is the
+     default (depth state stays 'auto', so sends pick Auto automatically). */
+  .mobileChatScreen .copilotDepthToggle,
+  .mobileChatScreen .copilotSlashHint { display: none !important; }
+  .mobileChatScreen .copilotInputMeta:not(:has(.copilotUsage)) { display: none; }
+
+  /* (2) The tool-shortcut chips (Crash test / What if / Find stocks / Check the
+     books) fit on ONE horizontal scrolling line instead of wrapping. */
+  .mobileChatScreen .copilotToolShortcuts {
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .mobileChatScreen .copilotToolShortcuts::-webkit-scrollbar { display: none; }
+  .mobileChatScreen .copilotToolShortcut { flex: 0 0 auto; }
+  /* Suggestion chips also ride one horizontal scrolling line (app-like). */
+  .mobileChatScreen .copilotChips {
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .mobileChatScreen .copilotChips::-webkit-scrollbar { display: none; }
+  .mobileChatScreen .copilotChips > * { flex: 0 0 auto; }
+
+  /* (4) Hide the screen rendered BEHIND the chat overlay so nothing peeks
+     through when the browser's bottom toolbar collapses on scroll. */
+  .mobileChatHome:has(.mobileChatScreenActive) .mobileContentZone { display: none !important; }
+
+  /* (3) Strip the top bar to a minimal hamburger + bell; the wordmark, badges,
+     and the account/avatar move into the side drawer. Demo controls stay. */
+  .mobileChatHome .topNavLogo,
+  .mobileChatHome .topNavBadge,
+  .mobileChatHome .topNavDemoBadge,
+  .mobileChatHome .topNavAvatar,
+  .mobileChatHome .topNavRight .navRailBtn { display: none !important; }
+
+  /* (5) Native-app look: greeting + chips + composer. Drop the big stacked
+     cards (redundant with the chips) and warm up the greeting (serif). */
+  .mobileChatScreen .chatEmptyCards { display: none !important; }
+  .mobileChatScreen .chatEmptyTitle {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.55rem; font-weight: 600; text-align: center; line-height: 1.25;
+  }
 }
 
 @keyframes mobileFadeIn {

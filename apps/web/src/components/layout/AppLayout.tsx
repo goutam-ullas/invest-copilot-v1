@@ -1381,11 +1381,17 @@ export function AppLayout() {
               Settings
             </a>
             {MOBILE_CHAT_HOME && email && (
-              <a href="/settings" className="mobileMenuSheetAccount" onClick={() => setMobileMoreOpen(false)}>
+              <div className="mobileMenuSheetAccount">
                 <span className="mobileMenuSheetAccountAvatar">{(email[0] || "D").toUpperCase()}</span>
                 <span className="mobileMenuSheetAccountEmail">{email}</span>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ marginLeft: "auto", color: "var(--muted)" }}><polyline points="9 18 15 12 9 6"/></svg>
-              </a>
+                {!isDemoSession && (
+                  <button
+                    type="button"
+                    className="mobileMenuSheetSignout"
+                    onClick={() => { setMobileMoreOpen(false); supabase.auth.signOut().then(() => window.location.reload()); }}
+                  >Sign out</button>
+                )}
+              </div>
             )}
           </div>
         </>
