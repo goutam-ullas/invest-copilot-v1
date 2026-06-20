@@ -5124,7 +5124,7 @@ html { scroll-behavior: smooth; }
   box-shadow: var(--elev-1);
 }
 .copilotSendBtn.copilotSendIcon svg { stroke: #fff; }
-.copilotSendBtn.copilotSendIcon:not(:disabled):hover { background: #2a77b8; color: #fff; border: none; }
+.copilotSendBtn.copilotSendIcon:not(:disabled):hover { background: var(--accent-hover); color: #fff; border: none; }
 .copilotSendBtn.copilotSendIcon:disabled { opacity: 0.35; box-shadow: none; }
 .copilotAttachBtn { width: 38px; height: 38px; }
 
@@ -6114,6 +6114,31 @@ html { scroll-behavior: smooth; }
 }
 .mobileTabMore span { display: none; } /* icon-only three-dot */
 
+/* ── Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME) — base styles ──── */
+/* The hamburger lives in the TopNav; hidden on desktop, shown ≤768px. */
+.topNavMobileMenu { display: none; }
+.mobileMenuSheetBrand { padding: 4px 14px 10px; }
+.mobileMenuSheetWordmark { font-size: 1.2rem; font-weight: 700; color: var(--text); font-family: Georgia, "Times New Roman", serif; }
+.mobileMenuSheetTag { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+.mobileMenuSheetDivider { height: 1px; background: var(--border-soft, var(--border)); margin: 6px 12px; }
+.mobileMenuSheetAccount {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: auto; padding: 12px 14px;
+  border-top: 1px solid var(--border-soft, var(--border));
+  text-decoration: none; color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+}
+.mobileMenuSheetAccountAvatar {
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--accent-bg); color: var(--accent);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0.72rem; font-weight: 800; flex-shrink: 0;
+}
+.mobileMenuSheetAccountEmail {
+  font-size: 0.82rem; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
 /* ── Mobile: Actions Drawer Overlay ──────────────────────────── */
 .mobileActionsOverlay {
   display: none;
@@ -6327,6 +6352,39 @@ html { scroll-behavior: smooth; }
   .demoBannerLink { display: none; }
   .demoBannerExit { display: none; }
   .demoBannerBtn { display: none; }
+
+  /* ── Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME) overrides ──────
+     Chat is the landing; the 5-tab bottom bar is replaced by a single
+     hamburger menu (left, in TopNav) that opens a left slide-in drawer
+     holding every destination. Everything here is gated on .mobileChatHome
+     so the flag-off (no class) path is byte-identical. */
+  .mobileChatHome .topNavMobileMenu {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; margin: 0 2px 0 -4px;
+    background: none; border: none; color: var(--text); cursor: pointer;
+    border-radius: 8px; -webkit-tap-highlight-color: transparent;
+  }
+  .mobileChatHome .mobileBottomBar { display: none !important; }
+  /* No bottom bar → chat overlay + scroll containers reclaim the bottom. */
+  .mobileChatHome .mobileChatScreen { bottom: env(safe-area-inset-bottom, 0px); }
+  .mobileChatHome .mobileContentZone { padding-bottom: calc(env(safe-area-inset-bottom, 4px) + 16px); }
+  .mobileChatHome .contentZone { padding-bottom: calc(env(safe-area-inset-bottom, 4px) + 16px); }
+  .mobileChatHome .anRoot { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  /* The menu = a left slide-in drawer (account pinned at the bottom via the
+     base rule's display:flex column + .mobileMenuSheetAccount margin-top:auto). */
+  .mobileChatHome .mobileMenuSheet {
+    top: 0; bottom: 0; left: 0; right: auto;
+    width: min(86vw, 330px);
+    border-top: none; border-right: 1px solid var(--border);
+    border-radius: 0 16px 16px 0;
+    padding: 14px 8px calc(env(safe-area-inset-bottom, 8px) + 8px);
+    box-shadow: 8px 0 30px rgba(0,0,0,0.35);
+    animation: mobileDrawerIn 0.2s ease-out;
+    overflow-y: auto;
+  }
+  .mobileChatHome .mobileMenuSheetHandle { display: none; }
+  /* Airier chat-home empty state — let the greeting breathe (Claude-style). */
+  .mobileChatHome .mobileChatScreen .chatEmpty { padding-top: 4vh; }
 }
 
 @keyframes mobileFadeIn {
@@ -6336,6 +6394,10 @@ html { scroll-behavior: smooth; }
 @keyframes mobileSheetUp {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
+}
+@keyframes mobileDrawerIn {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
 }
 
 /* ── Fix 4: Intermediate breakpoint at 640px ─────────────────── */

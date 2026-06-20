@@ -103,6 +103,13 @@ function buildPortfolioOverview(holdings: any[]): Record<string, any> | null {
   };
 }
 
+// 2026-06-20 — Mobile-web AI-native redesign. When on (default), mobile lands
+// in the conversation (chat overlay as home) and the bottom tab bar is replaced
+// by a single hamburger menu holding every destination. Strictly ≤768px-gated
+// (a root `.mobileChatHome` class + matchMedia) so desktop is untouched.
+// Set NEXT_PUBLIC_MOBILE_CHAT_HOME=0 to revert to the 5-tab bottom bar.
+const MOBILE_CHAT_HOME = process.env.NEXT_PUBLIC_MOBILE_CHAT_HOME !== "0";
+
 export function AppLayout() {
   // 2026-06-14 — Default landing is the "Today" surface, not Portfolio.
   // A specific hash (#portfolio, #symbol/…) is still honoured; only a
@@ -158,7 +165,7 @@ export function AppLayout() {
     return () => { alive = false; window.removeEventListener("portfolio-imported", load); };
   }, []);
   const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, pinnedArtifacts, lastFocusProposal, consumeFocusProposal, dispatch: panelDispatch } = usePanelCommand();
-  const { planTier, isDemoSession, endDemoSession } = useAuth();
+  const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
   // home for action-verb / personalized-recommendation surfaces, so it lives
   // behind the Advisor tier. Non-Advisor users see silent absence — no
@@ -300,6 +307,11 @@ export function AppLayout() {
       // Esc: dismiss Board
       if (e.key === "Escape" && boardSymbol) {
         setBoardSymbol(null);
+      }
+      // Esc: close the mobile menu drawer (chat-home). Unconditional setter is a
+      // no-op when already closed, so no extra dep on mobileMoreOpen is needed.
+      if (e.key === "Escape") {
+        setMobileMoreOpen(false);
       }
     };
     window.addEventListener("keydown", handler);
@@ -705,6 +717,29 @@ export function AppLayout() {
     }
   }, [screen, isDemoSession]);
 
+  // Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME): open the conversation
+  // overlay as the landing surface, starting a fresh session. Used by the
+  // hamburger menu's "New chat" + the brand wordmark on mobile.
+  const goChatHome = useCallback(() => {
+    setMobileMoreOpen(false);
+    setSelectedSymbol(null);
+    setCompareSyms(null);
+    newSession();
+    if (!chatDrawerOpen) toggleChatDrawer();
+  }, [chatDrawerOpen, toggleChatDrawer, newSession]);
+
+  // On mobile, land in the conversation when arriving at the default (no
+  // deep-link to a symbol/compare/explicit screen). Desktop + flag-off: no-op.
+  // Runs once on mount; the overlay is mobile-only CSS so desktop is untouched.
+  useEffect(() => {
+    if (!MOBILE_CHAT_HOME || typeof window === "undefined") return;
+    const isMobile = window.matchMedia("(max-width: 768px)").matches;
+    if (isMobile && _noInitialHash && !selectedSymbol && !compareSyms && !chatDrawerOpen) {
+      toggleChatDrawer();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // 2026-06-16 — the left rail's primary nav must drive BOTH surfaces: the
   // `screen` (mobile content zone + the #hash + the updates→view effect) AND
   // the desktop right panel, which is `rightView`-driven. navigate() alone
@@ -808,7 +843,7 @@ export function AppLayout() {
   return (
     <WatchlistProvider>
     <AnalysisRunsProvider>
-    <div className={`appLayout${leftRail ? " hasRail" : ""}`}>
+    <div className={`appLayout${leftRail ? " hasRail" : ""}${MOBILE_CHAT_HOME ? " mobileChatHome" : ""}`}>
       {/* 2026-05-20 — Phase C.1 background-mode UX. The
           AnalysisCompletionToast renders once when a backgrounded LA
           run finishes (driven by AnalysisRunsProvider). The
@@ -832,6 +867,8 @@ export function AppLayout() {
         onImportCsv={() => setShowCsvModal(true)}
         onConnectBroker={handleConnectBroker}
         onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+        onMobileMenu={MOBILE_CHAT_HOME ? () => setMobileMoreOpen(true) : undefined}
+        onMobileHome={MOBILE_CHAT_HOME ? goChatHome : undefined}
         onOpenDemoTour={isDemoSession ? () => {
           trackEvent("demo_tour_reopened", { source: "topnav" });
           setDemoTourOpen(true);
@@ -1295,6 +1332,32 @@ export function AppLayout() {
           <div className="mobileMenuScrim" onClick={() => setMobileMoreOpen(false)} />
           <div className="mobileMenuSheet">
             <div className="mobileMenuSheetHandle" />
+            {MOBILE_CHAT_HOME && (
+              <>
+                <div className="mobileMenuSheetBrand">
+                  <span className="mobileMenuSheetWordmark">Dawo</span>
+                  <span className="mobileMenuSheetTag">Research, not advice</span>
+                </div>
+                <button className="mobileMenuSheetItem" onClick={goChatHome}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  New chat
+                </button>
+                <div className="mobileMenuSheetDivider" />
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("updates"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                  Today
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+                  Portfolio
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("opportunities"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+                  Markets
+                </button>
+                <div className="mobileMenuSheetDivider" />
+              </>
+            )}
             <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
               Set Goal
@@ -1317,6 +1380,13 @@ export function AppLayout() {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
               Settings
             </a>
+            {MOBILE_CHAT_HOME && email && (
+              <a href="/settings" className="mobileMenuSheetAccount" onClick={() => setMobileMoreOpen(false)}>
+                <span className="mobileMenuSheetAccountAvatar">{(email[0] || "D").toUpperCase()}</span>
+                <span className="mobileMenuSheetAccountEmail">{email}</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ marginLeft: "auto", color: "var(--muted)" }}><polyline points="9 18 15 12 9 6"/></svg>
+              </a>
+            )}
           </div>
         </>
       )}

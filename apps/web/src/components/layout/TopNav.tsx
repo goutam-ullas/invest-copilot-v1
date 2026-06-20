@@ -20,6 +20,10 @@ type Props = {
   onConnectBroker?: () => void;
   onSetGoal?: () => void;
   onOpenDemoTour?: () => void;
+  // Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME): a hamburger that opens the
+  // full menu, + a home action so the wordmark returns to the conversation.
+  onMobileMenu?: () => void;
+  onMobileHome?: () => void;
   // Metrics (merged from MetricsStrip)
   metrics?: { totalValue: number; dayChange: number; dayChangePct: number; positionCount: number } | null;
   // View selector (merged from ViewSelector)
@@ -49,7 +53,7 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
   { key: "opportunities", label: "Opportunities" },
 ];
 
-export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour, metrics, rightView, onChangeView, boardSymbol, onCloseBoard }: Props) {
+export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour, metrics, rightView, onChangeView, boardSymbol, onCloseBoard, onMobileMenu, onMobileHome }: Props) {
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -83,10 +87,33 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
     window.location.href = "/";
   };
 
+  // Logo: on mobile chat-home, the wordmark returns to the conversation;
+  // on desktop (or flag-off) it keeps its existing Portfolio behavior.
+  const handleLogoClick = () => {
+    if (isDemoSession) return handleExitDemo();
+    if (onMobileHome && typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches) {
+      return onMobileHome();
+    }
+    onNavigate("portfolio");
+  };
+
   return (
     <header className="topNav">
       <div className="topNavLeft">
-        <span className="topNavLogo" onClick={isDemoSession ? handleExitDemo : () => onNavigate("portfolio")} title={isDemoSession ? "Exit demo" : "Dawo"}>
+        {onMobileMenu && (
+          <button
+            type="button"
+            className="topNavMobileMenu"
+            onClick={onMobileMenu}
+            aria-label="Open menu"
+            title="Menu"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+          </button>
+        )}
+        <span className="topNavLogo" onClick={handleLogoClick} title={isDemoSession ? "Exit demo" : "Dawo"}>
           Dawo
         </span>
         {planTier && planTier !== "starter" && !isDemoSession && (
