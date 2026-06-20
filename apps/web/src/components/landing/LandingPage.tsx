@@ -225,7 +225,7 @@ export function LandingPage() {
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
             <h1 className="landingH1">
-              Make sharp investment decisions with <span style={{ color: "var(--accent)" }}>institutional-grade research</span>
+              Make sharper investment decisions with <span style={{ color: "var(--accent)" }}>institutional-grade research</span>
             </h1>
             <p className="landingSub">
               You&apos;ve got RSUs, a few high-conviction bets, and a nagging sense you&apos;re missing what a real
