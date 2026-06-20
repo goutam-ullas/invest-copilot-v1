@@ -7216,7 +7216,12 @@ html { scroll-behavior: smooth; }
      the padding + the single bottom divider — box-model-matched to the left
      panel's `.copilotMetricsStrip` line so the two align. (2026-06-17) */
 }
-.portfolioScreen > section { scroll-margin-top: 120px; }
+/* Section-tab scroll anchors — land the heading just below the sticky tab bar.
+   Covers the ref'd <section>s AND the embedded AnalysisTerminal divs
+   (#exposure / #risk / #findings) that the section tabs scrollIntoView to. */
+.portfolioScreen > section,
+.portfolioScrollAnchor,
+#exposure, #risk, #findings { scroll-margin-top: 72px; }
 
 /* ── Portfolio Empty State ───────────────────────────────────── */
 .portfolioEmptyState {

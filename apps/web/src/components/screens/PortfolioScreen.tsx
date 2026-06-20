@@ -195,32 +195,31 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   };
 
   const scrollToSection = (id: SectionId) => {
-    if (id === "overview") {
-      const scrollParent = findScrollParent(stickyHeaderRef.current);
-      if (scrollParent) scrollParent.scrollTo({ top: 0, behavior: "smooth" });
-      return;
-    }
+    // Overview/Health/Holdings have local refs; Exposure/Risk/Findings are
+    // rendered by the embedded <AnalysisTerminal> and resolve by id only once
+    // it has finished its own data load. The previous hand-rolled
+    // findScrollParent + scrollTo assumed a specific scroll container, which the
+    // left-rail relayout changed — so those three tabs silently no-op'd. Use
+    // native scrollIntoView (the browser finds the real scrollable ancestor
+    // itself) and offset the landing via CSS scroll-margin-top. Retry briefly so
+    // a click during the embedded sections' load still lands once they mount.
     const ownedRefs: Partial<Record<SectionId, React.RefObject<HTMLElement | null>>> = {
+      overview: overviewRef,
       health: healthRef,
       holdings: holdingsRef,
     };
-    const refEl = ownedRefs[id]?.current ?? null;
-    // For embedded-AnalysisTerminal sections (performance / exposure /
-    // risk / findings), no local ref exists — fall back to id lookup.
-    const el: HTMLElement | null = refEl ?? (typeof document !== "undefined" ? document.getElementById(id) : null);
-    if (!el) return;
-    const scrollParent = findScrollParent(el);
-    if (scrollParent) {
-      const headerHeight = stickyHeaderRef.current?.getBoundingClientRect().height || 110;
-      const elRect = el.getBoundingClientRect();
-      const parentRect = scrollParent.getBoundingClientRect();
-      scrollParent.scrollTo({
-        top: scrollParent.scrollTop + (elRect.top - parentRect.top) - headerHeight,
-        behavior: "smooth",
-      });
-    } else {
+    let attempts = 0;
+    const go = () => {
+      const el: HTMLElement | null =
+        ownedRefs[id]?.current ??
+        (typeof document !== "undefined" ? document.getElementById(id) : null);
+      if (!el) {
+        if (attempts++ < 12) requestAnimationFrame(go);
+        return;
+      }
       el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    };
+    go();
   };
 
   // Resolve userId from supabase session — used to namespace the
@@ -241,8 +240,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // owns refs for overview/health/holdings; embedded AnalysisTerminal
   // contributes performance/exposure/risk/findings via id lookups.
   useEffect(() => {
-    const root = findScrollParent(overviewRef.current as HTMLElement | null);
-    if (!root) return;
     const sectionEls = (): { id: SectionId; el: HTMLElement | null }[] => [
       { id: "overview", el: overviewRef.current },
       { id: "health", el: healthRef.current },
@@ -252,17 +249,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       { id: "findings", el: document.getElementById("findings") },
       { id: "holdings", el: holdingsRef.current },
     ];
+    // Viewport-relative so the active tab tracks regardless of WHICH element
+    // actually scrolls (the left-rail relayout changed the scroll container).
     const handleScroll = () => {
-      const rootRect = root.getBoundingClientRect();
-      const offset = 80; // account for sticky header
+      const offset = 100; // just below the sticky tab bar
       const entries = sectionEls();
       let active: SectionId = "overview";
       for (let i = entries.length - 1; i >= 0; i--) {
         const el = entries[i].el;
-        if (el) {
-          const elRect = el.getBoundingClientRect();
-          const relativeTop = elRect.top - rootRect.top;
-          if (relativeTop <= offset) {
+        if (el && el.offsetParent !== null) {
+          if (el.getBoundingClientRect().top <= offset) {
             active = entries[i].id;
             break;
           }
@@ -270,9 +266,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       }
       setActiveSection(active);
     };
-    root.addEventListener("scroll", handleScroll, { passive: true });
+    // Listen on the detected scroll container AND window (capture) so scroll
+    // events bubble up from whichever element is the real scroller.
+    const root = findScrollParent(overviewRef.current as HTMLElement | null);
+    root?.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("scroll", handleScroll, { passive: true, capture: true });
     handleScroll();
-    return () => root.removeEventListener("scroll", handleScroll);
+    return () => {
+      root?.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("scroll", handleScroll, { capture: true } as EventListenerOptions);
+    };
   }, [loading]);
 
   // Keep the scroll-spy active tab centered in the horizontally-scrollable
@@ -1376,7 +1379,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       {/* All non-holdings sections — hidden when holdingsOnly */}
       {!holdingsOnly && <>
-      <section ref={overviewRef}>
+      <section className="portfolioScrollAnchor" ref={overviewRef}>
         <PerformanceChart
           onUploadCSV={onUploadCSV}
           // 2026-05-19 — keep PerformanceSection's tiles in sync with
@@ -1403,7 +1406,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       {/* ══════════════════════════════════════════
           SECTION 3: PORTFOLIO HEALTH SCORECARD
           ══════════════════════════════════════════ */}
-      <section className="strategySection" ref={healthRef}>
+      <section className="strategySection portfolioScrollAnchor" ref={healthRef}>
         <h2 className="strategySectionTitle">Health</h2>
         <div className="healthScorecard">
           <MetricTile
@@ -1541,6 +1544,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         onOpenResearch={onOpenResearch}
         onDataReady={onAnalysisDataReady}
       />
+      {/* Trailing scroll room so the last section tabs (Risk / Findings) can
+          scroll their heading up under the sticky tab bar. */}
+      <div aria-hidden style={{ height: "50vh", flexShrink: 0 }} />
       </>}
 
       {/* ══════════════════════════════════════════
