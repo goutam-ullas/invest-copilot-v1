@@ -41,7 +41,7 @@ type Props = {
   updatesInsight?: TodayInsight | null;
   /** Today tab: a one-line pulse teaser (pulse + top mover + at-risk count) that
    *  taps through to the full Today brief. Rendered only on the `updates` screen. */
-  todaySnapshot?: { pulse?: string; mover?: { symbol?: string; change_pct?: number } | null; atRisk: number } | null;
+  todaySnapshot?: { pulse?: string; headline?: string; mover?: { symbol?: string; change_pct?: number } | null; atRisk: number } | null;
   onOpenToday?: () => void;
   onSend: (message: string) => void;
   onUpload: () => void;
@@ -300,6 +300,9 @@ export function EmptyState(props: Props) {
         </div>
       )}
       <div className="chatEmptyTitle">{heading}</div>
+      {props.screen === "updates" && props.todaySnapshot?.headline && (
+        <div className="chatTodayHeadline">{props.todaySnapshot.headline}</div>
+      )}
       {props.screen === "updates" && props.todaySnapshot && props.onOpenToday && (
         <button type="button" className="chatTodayPulse" onClick={props.onOpenToday} aria-label="Open Today">
           <span className={`chatTodayPulseDot pulse-${props.todaySnapshot.pulse || "steady"}`} />

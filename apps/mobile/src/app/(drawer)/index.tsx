@@ -102,6 +102,18 @@ export default function HomeScreen() {
             </Txt>
           </View>
 
+          {/* Dawo's authored read of the day (above the pulse pill) */}
+          {briefUsable && brief?.narrative?.headline ? (
+            <Txt
+              variant="small"
+              tone="muted"
+              numberOfLines={2}
+              style={{ textAlign: "center", marginBottom: space.sm, paddingHorizontal: space.sm }}
+            >
+              {brief.narrative.headline}
+            </Txt>
+          ) : null}
+
           {/* One-line Today pulse — tap → the Today brief */}
           {briefUsable ? (
             <Pressable

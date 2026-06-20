@@ -218,10 +218,11 @@ const TOOL_SHORTCUTS: {
 type _BriefLite = {
   ok?: boolean; empty?: boolean; skipped?: boolean;
   pulse?: string;
+  narrative?: { headline?: string } | null;
   portfolio_recap?: { top_movers?: { symbol?: string; change_pct?: number }[] };
   thesis_dashboard?: { symbol?: string; status?: string; reason?: string }[] | { gated?: boolean; count?: number };
 };
-type _TodaySnapshot = { pulse?: string; mover?: { symbol?: string; change_pct?: number } | null; atRisk: number };
+type _TodaySnapshot = { pulse?: string; headline?: string; mover?: { symbol?: string; change_pct?: number } | null; atRisk: number };
 
 // A short reason fragment for a thesis row, falling back gracefully.
 function _thesisReason(t: { reason?: string; status?: string }): string {
@@ -326,6 +327,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           const td = Array.isArray(lite.thesis_dashboard) ? lite.thesis_dashboard : [];
           setTodaySnapshot({
             pulse: lite.pulse,
+            headline: lite.narrative?.headline,
             mover: lite.portfolio_recap?.top_movers?.[0] ?? null,
             atRisk: td.filter((t) => t.status === "threatened" || t.status === "watch").length,
           });

@@ -3878,6 +3878,12 @@ html { scroll-behavior: smooth; }
   letter-spacing: -0.02em;
 }
 
+/* Today tab: Dawo's authored one-liner read of the day, above the pulse pill. */
+.chatTodayHeadline {
+  align-self: center; max-width: 34ch; margin: 8px auto 2px;
+  text-align: center; font-size: 0.95rem; line-height: 1.4;
+  color: var(--text-2); font-weight: 500;
+}
 /* Today tab: a one-line pulse teaser that taps through to the full Today brief. */
 .chatTodayPulse {
   display: inline-flex; align-items: center; gap: 8px; align-self: center;
@@ -6454,7 +6460,16 @@ html { scroll-behavior: smooth; }
   .mobileChatHome .topNavBadge,
   .mobileChatHome .topNavDemoBadge,
   .mobileChatHome .topNavAvatar,
+  .mobileChatHome .topNavActionBtn,
   .mobileChatHome .topNavRight .navRailBtn { display: none !important; }
+  /* Float the burger + bell over the background — no white top banner. The
+     transparent strip sits over the same --bg as the chat below, so it reads
+     as one continuous surface with the controls floating on top. */
+  .mobileChatHome .topNav {
+    background: transparent !important;
+    border-bottom: none !important;
+    box-shadow: none !important;
+  }
 
   /* (5) Native-app look: greeting + chips + composer. Drop the big stacked
      cards (redundant with the chips) and warm up the greeting (serif). */
