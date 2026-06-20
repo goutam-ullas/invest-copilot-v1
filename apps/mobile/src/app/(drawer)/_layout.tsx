@@ -26,7 +26,11 @@ import { useAuth } from "../../auth/AuthProvider";
 const NAV_ITEMS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { name: "today", label: "Today", icon: "today-outline" },
   { name: "portfolio", label: "Portfolio", icon: "briefcase-outline" },
-  { name: "opportunities", label: "Opportunities", icon: "bulb-outline" },
+  { name: "opportunities", label: "Ideas", icon: "bulb-outline" },
+  { name: "saved", label: "Saved", icon: "bookmark-outline" },
+  { name: "ipos", label: "IPOs", icon: "rocket-outline" },
+  { name: "sectors", label: "Sectors", icon: "pie-chart-outline" },
+  { name: "market", label: "Market backdrop", icon: "pulse-outline" },
   { name: "settings", label: "Settings", icon: "settings-outline" },
 ];
 
@@ -200,7 +204,11 @@ export default function DrawerLayout() {
       <Drawer.Screen name="index" options={{ title: "" }} />
       <Drawer.Screen name="today" options={{ title: "Today" }} />
       <Drawer.Screen name="portfolio" options={{ title: "Portfolio" }} />
-      <Drawer.Screen name="opportunities" options={{ title: "Opportunities" }} />
+      <Drawer.Screen name="opportunities" options={{ title: "Ideas" }} />
+      <Drawer.Screen name="saved" options={{ title: "Saved" }} />
+      <Drawer.Screen name="ipos" options={{ title: "IPOs" }} />
+      <Drawer.Screen name="sectors" options={{ title: "Sectors" }} />
+      <Drawer.Screen name="market" options={{ title: "Market backdrop" }} />
       <Drawer.Screen name="settings" options={{ title: "Settings" }} />
     </Drawer>
   );

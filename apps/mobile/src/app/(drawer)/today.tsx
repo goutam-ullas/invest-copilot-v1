@@ -186,7 +186,7 @@ export default function TodayScreen() {
         ) : brief?.market_only ? (
           <>
             {snap && snap.available ? (
-              <MarketCard t={t} snap={snap} onOpenSymbol={openSymbol} onNavigate={() => router.push("/opportunities")} />
+              <MarketCard t={t} snap={snap} onOpenSymbol={openSymbol} onNavigate={() => router.push("/market")} />
             ) : null}
             {brief.narrative ? (
               <AnalystNoteSection t={t} note={brief.narrative} onOpenSymbol={openSymbol} />
@@ -204,7 +204,7 @@ export default function TodayScreen() {
           <>
             <Hero t={t} brief={brief} updatesCount={feedItems.length} />
             {snap && snap.available ? (
-              <MarketCard t={t} snap={snap} onOpenSymbol={openSymbol} onNavigate={() => router.push("/opportunities")} />
+              <MarketCard t={t} snap={snap} onOpenSymbol={openSymbol} onNavigate={() => router.push("/market")} />
             ) : null}
             <PortfolioCard t={t} brief={brief} onOpenSymbol={openSymbol} />
             {brief.narrative ? (

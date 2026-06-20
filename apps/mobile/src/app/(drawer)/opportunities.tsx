@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import { ScrollView, View, Pressable, ActivityIndicator, FlatList, TextInput, StyleSheet } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -9,46 +9,43 @@ import {
 } from "@dawo/core";
 import { radius, space, fontSize } from "@dawo/tokens";
 import {
-  Screen, Section, Card, Txt, Pill, Button, useTheme,
+  Screen, Card, Txt, Pill, Button, useTheme,
   SearchBar, SegmentedControl,
 } from "../../ui";
 import { OpportunityCard } from "../../components/OpportunityCard";
 import { WatchlistRow } from "../../components/WatchlistRow";
 
-type Tab = "ideas" | "saved" | "screen" | "sectors" | "ipos";
+type Tab = "ideas" | "screen";
+type OnlySegment = "saved" | "sectors" | "ipos" | "macro";
+
+// The Ideas surface keeps the screener inline as a second tab. Saved / IPOs /
+// Sectors / Market backdrop are now their own drawer menu items — separate
+// routes rendered via <OpportunitiesView only="…" /> (no in-view tabs).
 const TABS = [
   { key: "ideas" as const, label: "Ideas" },
-  { key: "saved" as const, label: "Saved" },
   { key: "screen" as const, label: "Screen" },
-  { key: "sectors" as const, label: "Sectors" },
-  { key: "ipos" as const, label: "IPOs" },
 ];
 
-export default function OpportunitiesScreen() {
+export function OpportunitiesView({ only }: { only?: OnlySegment }) {
   const t = useTheme();
   const router = useRouter();
+  const locked = !!only;
   const [tab, setTab] = useState<Tab>("ideas");
   const [search, setSearch] = useState("");
-  const [showMacro, setShowMacro] = useState(false);
 
-  // Use the opportunities feed (current analyst_research POSITIVE pool) — same source
-  // as the Today strip. `ideasToday` reads the legacy analyst_rankings table, which is
-  // empty for most users and left this tab blank.
-  const ideas = useQuery({ queryKey: ["opportunities", "ideas"], queryFn: () => opportunities(20) });
-  const saved = useQuery({ queryKey: ["watchlist"], queryFn: () => watchlistGet("us"), enabled: tab === "saved" });
-  const sectors = useQuery({ queryKey: ["sector-research"], queryFn: () => sectorResearch(), enabled: tab === "sectors" });
-  const ipos = useQuery({ queryKey: ["ipo-calendar"], queryFn: () => ipoCalendar(), enabled: tab === "ipos" });
+  // Ideas feed (current analyst_research POSITIVE pool) — same source as the
+  // Today strip. The Saved / Sectors / IPOs / Market-backdrop queries only run
+  // on their own dedicated routes (each its own drawer menu item).
+  const ideas = useQuery({ queryKey: ["opportunities", "ideas"], queryFn: () => opportunities(20), enabled: !locked });
+  const saved = useQuery({ queryKey: ["watchlist"], queryFn: () => watchlistGet("us"), enabled: only === "saved" });
+  const sectors = useQuery({ queryKey: ["sector-research"], queryFn: () => sectorResearch(), enabled: only === "sectors" });
+  const ipos = useQuery({ queryKey: ["ipo-calendar"], queryFn: () => ipoCalendar(), enabled: only === "ipos" });
+  const macro = useQuery({ queryKey: ["macro-snapshot"], queryFn: () => fetchMacroSnapshot(), enabled: only === "macro" });
 
   const lookupQ = useQuery({
     queryKey: ["symbol-lookup", search],
     queryFn: () => symbolLookup(search),
-    enabled: search.trim().length >= 1,
-  });
-
-  const macro = useQuery({
-    queryKey: ["macro-snapshot"],
-    queryFn: () => fetchMacroSnapshot(),
-    enabled: showMacro,
+    enabled: !locked && search.trim().length >= 1,
   });
 
   // NL screener — state lifted to the screen so it survives tab switches.
@@ -57,7 +54,7 @@ export default function OpportunitiesScreen() {
   const screenQ = useQuery({
     queryKey: ["nl-screen", screenQuery],
     queryFn: () => nlScreen(screenQuery),
-    enabled: tab === "screen" && screenQuery.trim().length > 0,
+    enabled: !locked && tab === "screen" && screenQuery.trim().length > 0,
   });
   const runScreen = (text: string) => {
     const v = text.trim();
@@ -72,6 +69,35 @@ export default function OpportunitiesScreen() {
   const sectorList: any[] = sectors.data?.sectors ?? [];
 
   const showLookup = search.trim().length >= 1;
+
+  // ── Dedicated segment routes (Saved / Sectors / IPOs / Market backdrop) ──
+  // Each is its own drawer menu item; render only that segment — no tabs.
+  if (only) {
+    return (
+      <Screen edges={[]}>
+        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
+          {only === "saved" ? (
+            <SavedTab items={savedList} loading={saved.isLoading} error={saved.isError} refetch={() => saved.refetch()} theme={t} />
+          ) : only === "sectors" ? (
+            <SectorsTab sectors={sectorList} loading={sectors.isLoading} error={sectors.isError} theme={t} />
+          ) : only === "ipos" ? (
+            <IpoTab data={ipos.data} loading={ipos.isLoading} error={ipos.isError} theme={t} />
+          ) : only === "macro" ? (
+            macro.isLoading ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <ActivityIndicator size="small" color={t.accent} />
+                <Txt tone="muted" variant="small">Loading macro…</Txt>
+              </View>
+            ) : macro.isError || !macro.data ? (
+              <Card><Txt tone="muted" variant="small">Couldn't load macro data</Txt></Card>
+            ) : (
+              <Card><MacroCard data={macro.data} theme={t} /></Card>
+            )
+          ) : null}
+        </ScrollView>
+      </Screen>
+    );
+  }
 
   return (
     <Screen edges={[]}>
@@ -127,9 +153,7 @@ export default function OpportunitiesScreen() {
 
             {tab === "ideas" ? (
               <IdeasTab ideas={ideaList} loading={ideas.isLoading} error={ideas.isError} theme={t} />
-            ) : tab === "saved" ? (
-              <SavedTab items={savedList} loading={saved.isLoading} error={saved.isError} refetch={() => saved.refetch()} theme={t} />
-            ) : tab === "screen" ? (
+            ) : (
               <ScreenTab
                 theme={t}
                 input={screenInput}
@@ -140,36 +164,17 @@ export default function OpportunitiesScreen() {
                 error={screenQ.isError}
                 data={screenQ.data}
               />
-            ) : tab === "sectors" ? (
-              <SectorsTab sectors={sectorList} loading={sectors.isLoading} error={sectors.isError} theme={t} />
-            ) : (
-              <IpoTab data={ipos.data} loading={ipos.isLoading} error={ipos.isError} theme={t} />
             )}
-
-            {/* Market backdrop */}
-            <Section title="Market backdrop">
-              <Pressable onPress={() => setShowMacro(m => !m)}>
-                <Card>
-                  {!showMacro ? (
-                    <Txt tone="muted" variant="small">Tap to load macro snapshot</Txt>
-                  ) : macro.isLoading ? (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <ActivityIndicator size="small" color={t.accent} />
-                      <Txt tone="muted" variant="small">Loading macro…</Txt>
-                    </View>
-                  ) : macro.isError || !macro.data ? (
-                    <Txt tone="muted" variant="small">Couldn't load macro data</Txt>
-                  ) : (
-                    <MacroCard data={macro.data} theme={t} />
-                  )}
-                </Card>
-              </Pressable>
-            </Section>
           </>
         ) : null}
       </ScrollView>
     </Screen>
   );
+}
+
+// The "opportunities" route is the Ideas surface.
+export default function OpportunitiesScreen() {
+  return <OpportunitiesView />;
 }
 
 function IdeasTab({ ideas, loading, error, theme }: { ideas: any[]; loading: boolean; error: boolean; theme: ReturnType<typeof useTheme> }) {
