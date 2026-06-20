@@ -5323,6 +5323,15 @@ html { scroll-behavior: smooth; }
   justify-content: flex-end;
   padding-bottom: 14px;
 }
+/* The actual mobile bug (verified against a real-device screenshot): when the
+   conversation is empty the message list collapses instead of filling, so the
+   suggestion chips + composer were stranded at the TOP under the header with a
+   large empty void BELOW them. Shove the persistent chip row (and the composer
+   right after it) to the bottom of the panel; the empty space becomes normal
+   conversation scrollback at the top. No-op when the message list does fill. */
+.mobileChatScreen .copilotPanel > .copilotChips {
+  margin-top: auto;
+}
 /* Phase D8 (2026-05-15) — was max-width: 800px on the inner blocks
    when expanded so wall-of-text reading stayed in a comfortable
    column. User asked for TRULY full-screen width when expanded, so
