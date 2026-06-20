@@ -3878,6 +3878,25 @@ html { scroll-behavior: smooth; }
   letter-spacing: -0.02em;
 }
 
+/* Today tab: a one-line pulse teaser that taps through to the full Today brief. */
+.chatTodayPulse {
+  display: inline-flex; align-items: center; gap: 8px; align-self: center;
+  margin: 2px auto 0; padding: 7px 14px; max-width: 100%;
+  background: var(--card); border: 1px solid var(--border-soft, var(--border));
+  border-radius: 999px; cursor: pointer; font-family: inherit;
+  font-size: 0.82rem; color: var(--text); box-shadow: var(--elev-1);
+}
+.chatTodayPulse:hover { background: var(--card2); }
+.chatTodayPulseDot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--tone-warn); }
+.chatTodayPulseDot.pulse-strong { background: var(--tone-good); }
+.chatTodayPulseDot.pulse-attention { background: var(--tone-bad); }
+.chatTodayPulseText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chatTodayPulseDim { color: var(--muted); }
+.chatTodayPulseSym { color: var(--text); font-weight: 600; }
+.chatTodayUp { color: var(--tone-good); font-weight: 700; }
+.chatTodayDown { color: var(--tone-bad); font-weight: 700; }
+.chatTodayPulseChevron { color: var(--muted); font-size: 1.1rem; line-height: 1; margin-left: 2px; }
+
 /* Today tab: clickable rows under the subjective insight — name the
    theses/movers it's about AND the reason each is worth a look; clicking one
    asks Dawo about it. */

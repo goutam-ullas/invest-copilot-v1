@@ -39,10 +39,17 @@ type Props = {
   /** Today tab: a short subjective read of the day (Dawo's take on YOUR book),
    *  distinct from the market-news headline the Today hero already shows. */
   updatesInsight?: TodayInsight | null;
+  /** Today tab: a one-line pulse teaser (pulse + top mover + at-risk count) that
+   *  taps through to the full Today brief. Rendered only on the `updates` screen. */
+  todaySnapshot?: { pulse?: string; mover?: { symbol?: string; change_pct?: number } | null; atRisk: number } | null;
+  onOpenToday?: () => void;
   onSend: (message: string) => void;
   onUpload: () => void;
   setArtifact?: (a: any) => void;
 };
+
+const PULSE_LABEL: Record<string, string> = { strong: "On track", steady: "Steady", attention: "Needs a look" };
+const fmtPct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 
 const CSV_TEMPLATE = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\n";
 function downloadTemplate() {
@@ -293,6 +300,27 @@ export function EmptyState(props: Props) {
         </div>
       )}
       <div className="chatEmptyTitle">{heading}</div>
+      {props.screen === "updates" && props.todaySnapshot && props.onOpenToday && (
+        <button type="button" className="chatTodayPulse" onClick={props.onOpenToday} aria-label="Open Today">
+          <span className={`chatTodayPulseDot pulse-${props.todaySnapshot.pulse || "steady"}`} />
+          <span className="chatTodayPulseText">
+            <strong>{PULSE_LABEL[props.todaySnapshot.pulse || ""] || "Today"}</strong>
+            {props.todaySnapshot.mover?.symbol && (
+              <span className="chatTodayPulseDim">
+                {" · "}
+                <span className="chatTodayPulseSym">{props.todaySnapshot.mover.symbol}</span>{" "}
+                <span className={(props.todaySnapshot.mover.change_pct ?? 0) >= 0 ? "chatTodayUp" : "chatTodayDown"}>
+                  {fmtPct(props.todaySnapshot.mover.change_pct ?? 0)}
+                </span>
+              </span>
+            )}
+            {props.todaySnapshot.atRisk > 0 && (
+              <span className="chatTodayPulseDim">{` · ${props.todaySnapshot.atRisk} to review`}</span>
+            )}
+          </span>
+          <span className="chatTodayPulseChevron" aria-hidden="true">›</span>
+        </button>
+      )}
       {props.screen === "updates" && (props.updatesInsight?.items.length ?? 0) > 0 && (
         <div className="chatEmptyInsightList">
           {props.updatesInsight!.items.map((it) => (

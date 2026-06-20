@@ -56,15 +56,6 @@ function HeaderActions() {
           </View>
         ) : null}
       </Pressable>
-      <Pressable
-        onPress={() => router.push("/chat")}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel="Ask Dawo"
-        style={{ padding: 6 }}
-      >
-        <Ionicons name="sparkles-outline" size={22} color={t.text} />
-      </Pressable>
     </View>
   );
 }

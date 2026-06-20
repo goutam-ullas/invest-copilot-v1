@@ -217,9 +217,11 @@ const TOOL_SHORTCUTS: {
 // when there's nothing notable (the empty-state then shows an inviting fallback).
 type _BriefLite = {
   ok?: boolean; empty?: boolean; skipped?: boolean;
+  pulse?: string;
   portfolio_recap?: { top_movers?: { symbol?: string; change_pct?: number }[] };
   thesis_dashboard?: { symbol?: string; status?: string; reason?: string }[] | { gated?: boolean; count?: number };
 };
+type _TodaySnapshot = { pulse?: string; mover?: { symbol?: string; change_pct?: number } | null; atRisk: number };
 
 // A short reason fragment for a thesis row, falling back gracefully.
 function _thesisReason(t: { reason?: string; status?: string }): string {
@@ -311,11 +313,26 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   // Fetches the (server-cached) morning brief only while on Today; the
   // empty-state shows an inviting fallback until it resolves.
   const [todayInsight, setTodayInsight] = useState<TodayInsight | null>(null);
+  const [todaySnapshot, setTodaySnapshot] = useState<_TodaySnapshot | null>(null);
   useEffect(() => {
-    if (screen !== "updates") { setTodayInsight(null); return; }
+    if (screen !== "updates") { setTodayInsight(null); setTodaySnapshot(null); return; }
     let cancelled = false;
     fetchMorningBrief()
-      .then((b) => { if (!cancelled) setTodayInsight(deriveTodayInsight(b as _BriefLite)); })
+      .then((b) => {
+        if (cancelled) return;
+        const lite = b as _BriefLite;
+        setTodayInsight(deriveTodayInsight(lite));
+        if (lite && lite.ok && !lite.empty && !lite.skipped) {
+          const td = Array.isArray(lite.thesis_dashboard) ? lite.thesis_dashboard : [];
+          setTodaySnapshot({
+            pulse: lite.pulse,
+            mover: lite.portfolio_recap?.top_movers?.[0] ?? null,
+            atRisk: td.filter((t) => t.status === "threatened" || t.status === "watch").length,
+          });
+        } else {
+          setTodaySnapshot(null);
+        }
+      })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [screen]);
@@ -1023,6 +1040,8 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             hasPortfolio={portfolioSymbols.length > 0 || isDemoSession}
             isDemoSession={isDemoSession}
             updatesInsight={todayInsight}
+            todaySnapshot={todaySnapshot}
+            onOpenToday={() => onNavigate("updates")}
             onSend={(msg) => { sendWithContext(msg); setChatSendCount((c) => c + 1); }}
             onUpload={() => fileInputRef.current?.click()}
             setArtifact={setArtifact}
