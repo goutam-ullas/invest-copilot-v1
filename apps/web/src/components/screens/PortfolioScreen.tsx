@@ -178,6 +178,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const healthRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  // Mobile: the section tabs share one row with the title and scroll
+  // horizontally, so keep the scroll-spy active tab in view.
+  const sectionTabsRef = useRef<HTMLElement>(null);
   // Scroll to section on tab click — find the scrollable .contentZone ancestor
   // Find the nearest scrollable ancestor
   const findScrollParent = (el: HTMLElement | null): HTMLElement | null => {
@@ -271,6 +274,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     handleScroll();
     return () => root.removeEventListener("scroll", handleScroll);
   }, [loading]);
+
+  // Keep the scroll-spy active tab centered in the horizontally-scrollable
+  // mobile tab strip so the user always sees which section they're in.
+  useEffect(() => {
+    const nav = sectionTabsRef.current;
+    if (!nav) return;
+    const active = nav.querySelector<HTMLElement>(".portfolioSectionTabActive");
+    if (!active) return;
+    const target = active.offsetLeft - nav.clientWidth / 2 + active.clientWidth / 2;
+    nav.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
+  }, [activeSection]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1292,7 +1306,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           <span className="viewHeaderTitle">{holdingsOnly ? "Positions" : "Portfolio"}</span>
           {/* Positions (holdingsOnly) is a flat holdings list — no section tabs. */}
           {!holdingsOnly && (
-            <nav className="portfolioSectionTabs">
+            <nav className="portfolioSectionTabs" ref={sectionTabsRef}>
               {SECTIONS.map((s) => (
                 <button
                   key={s.id}
