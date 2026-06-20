@@ -1,28 +1,31 @@
 /**
- * Drawer navigation (ChatGPT/Claude-style).
+ * Drawer navigation (Claude-style).
  *
- * Top-left burger opens a slide-in menu (Today · Portfolio · Opportunities ·
- * Settings). The top bar carries the section title (center) and, on the right,
- * the notification bell + the Analyst (✦) shortcut which opens the chat
- * (a top-level modal at /chat). Replaces the old bottom-tab navigator.
+ * The app opens on the conversation home (the `index` route — greeting +
+ * composer). The burger opens a clean slide-in menu: the Dawo wordmark, New
+ * chat, recent conversations, then the surfaces (Today · Portfolio ·
+ * Opportunities · Settings), with the account pinned at the bottom. The top
+ * bar carries the section title (center) + the notification bell + the ✦
+ * shortcut to /chat on the right.
  */
 import { Drawer } from "expo-router/drawer";
-import { View, Pressable, Text } from "react-native";
+import { View, Pressable, Text, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { getNotifications } from "@dawo/core";
-import { radius } from "@dawo/tokens";
+import { getNotifications, listChatSessions } from "@dawo/core";
+import { radius, space } from "@dawo/tokens";
 import { useTheme } from "../../theme/ThemeProvider";
-import { Txt } from "../../ui";
+import { Txt, Divider } from "../../ui";
+import { useAuth } from "../../auth/AuthProvider";
 
 // SDK 56's expo-router forbids importing @react-navigation/drawer directly, so the
 // menu is rendered from the props the Drawer passes (navigation + state) — no RN-nav
 // import. NAV_ITEMS mirrors the Drawer.Screen routes below. Monochrome Ionicons outlines.
 const NAV_ITEMS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { name: "today", label: "Today", icon: "today-outline" },
-  { name: "index", label: "Portfolio", icon: "briefcase-outline" },
+  { name: "portfolio", label: "Portfolio", icon: "briefcase-outline" },
   { name: "opportunities", label: "Opportunities", icon: "bulb-outline" },
   { name: "settings", label: "Settings", icon: "settings-outline" },
 ];
@@ -69,15 +72,76 @@ function HeaderActions() {
 // props typed loosely — the Drawer passes { navigation, state, descriptors }.
 function DrawerContent(props: any) {
   const t = useTheme();
+  const router = useRouter();
+  const { session } = useAuth();
+  const email = session?.user?.email ?? "";
   const routeNames: string[] = props?.state?.routeNames ?? [];
   const activeName: string | undefined = routeNames[props?.state?.index ?? -1];
+
+  const sessionsQ = useQuery({ queryKey: ["chat", "sessions"], queryFn: () => listChatSessions() });
+  const recents = (sessionsQ.data?.sessions ?? []).slice(0, 4);
+
+  const goHome = () => props.navigation.navigate("index");
+  const openSession = (id: string) => { props.navigation.closeDrawer?.(); router.push(`/chat?session=${id}`); };
+
   return (
     <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: t.card }}>
-      <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 18 }}>
-        <Txt variant="title" weight="800">Dawo</Txt>
-        <Txt variant="caption" tone="muted">Research, not advice</Txt>
-      </View>
-      <View style={{ paddingHorizontal: 8, gap: 2 }}>
+      {/* Wordmark — taps to the conversation home */}
+      <Pressable
+        onPress={goHome}
+        accessibilityRole="button"
+        accessibilityLabel="Dawo home"
+        style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16 }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+          <Ionicons name="sparkles" size={18} color={t.accentText} />
+          <Txt variant="title" weight="700" serif>Dawo</Txt>
+        </View>
+        <Txt variant="caption" tone="muted" style={{ marginTop: 2 }}>Research, not advice</Txt>
+      </Pressable>
+
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 8 }}>
+        {/* New chat */}
+        <Pressable
+          onPress={goHome}
+          accessibilityRole="button"
+          accessibilityLabel="New conversation"
+          style={{
+            flexDirection: "row", alignItems: "center", gap: 12,
+            paddingVertical: 12, paddingHorizontal: 12, borderRadius: radius.md,
+          }}
+        >
+          <Ionicons name="create-outline" size={20} color={t.text} />
+          <Txt variant="label" weight="600">New chat</Txt>
+        </Pressable>
+
+        {/* Recents */}
+        {recents.length > 0 ? (
+          <View style={{ marginTop: space.sm, marginBottom: space.xs }}>
+            <Txt variant="caption" tone="muted" weight="700" style={{ paddingHorizontal: 12, paddingBottom: 4, textTransform: "uppercase", letterSpacing: 0.6 }}>
+              Recents
+            </Txt>
+            {recents.map((s) => (
+              <Pressable
+                key={s.id}
+                onPress={() => openSession(s.id)}
+                style={{ paddingVertical: 9, paddingHorizontal: 12, borderRadius: radius.md }}
+              >
+                <Txt variant="small" numberOfLines={1}>{s.title || "Conversation"}</Txt>
+              </Pressable>
+            ))}
+            <Pressable
+              onPress={() => { props.navigation.closeDrawer?.(); router.push("/chat"); }}
+              style={{ paddingVertical: 7, paddingHorizontal: 12 }}
+            >
+              <Txt variant="caption" tone="accent" weight="600">See all →</Txt>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <Divider style={{ marginVertical: space.sm, marginHorizontal: 12 }} />
+
+        {/* Surfaces */}
         {NAV_ITEMS.map((it) => {
           const active = it.name === activeName;
           return (
@@ -97,7 +161,28 @@ function DrawerContent(props: any) {
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
+
+      {/* Account — pinned at the bottom (Claude-style) */}
+      <Pressable
+        onPress={() => props.navigation.navigate("settings")}
+        accessibilityRole="button"
+        accessibilityLabel="Account settings"
+        style={{
+          flexDirection: "row", alignItems: "center", gap: 10,
+          marginHorizontal: 8, marginTop: 4, paddingVertical: 12, paddingHorizontal: 12,
+          borderTopColor: t.borderSoft, borderTopWidth: 1,
+        }}
+      >
+        <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: t.accentBg, alignItems: "center", justifyContent: "center" }}>
+          <Txt variant="small" weight="800" tone="accent">{(email[0] || "D").toUpperCase()}</Txt>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Txt variant="small" weight="600" numberOfLines={1}>{email || "Account"}</Txt>
+          <Txt variant="caption" tone="muted">Settings</Txt>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={t.muted} />
+      </Pressable>
     </SafeAreaView>
   );
 }
@@ -113,7 +198,7 @@ export default function DrawerLayout() {
         headerTintColor: t.text,
         headerShadowVisible: false,
         headerRight: () => <HeaderActions />,
-        drawerStyle: { backgroundColor: t.card, width: 280 },
+        drawerStyle: { backgroundColor: t.card, width: 288 },
         drawerActiveTintColor: t.accentText,
         drawerInactiveTintColor: t.text,
         drawerActiveBackgroundColor: t.accentBg,
@@ -121,8 +206,9 @@ export default function DrawerLayout() {
       }}
     >
       {/* drawer items are rendered by the custom DrawerContent above; these just set the header title */}
+      <Drawer.Screen name="index" options={{ title: "" }} />
       <Drawer.Screen name="today" options={{ title: "Today" }} />
-      <Drawer.Screen name="index" options={{ title: "Portfolio" }} />
+      <Drawer.Screen name="portfolio" options={{ title: "Portfolio" }} />
       <Drawer.Screen name="opportunities" options={{ title: "Opportunities" }} />
       <Drawer.Screen name="settings" options={{ title: "Settings" }} />
     </Drawer>

@@ -12,6 +12,7 @@ import {
   View,
   Text,
   Pressable,
+  Platform,
   StyleSheet,
   type ViewStyle,
   type TextStyle,
@@ -22,6 +23,11 @@ import { fontSize, radius, space, type ThemeTokens } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
 
 type Tone = "good" | "warn" | "bad" | "info" | "accent" | "muted";
+
+/** Platform serif for warm, Claude-style display type (greeting + wordmark).
+ *  Georgia ships on iOS; "serif" maps to Noto Serif on Android. No font load,
+ *  no flash, no dependency. */
+export const SERIF_FONT = Platform.select({ ios: "Georgia", android: "serif", default: "serif" });
 
 function toneText(t: ThemeTokens, tone?: Tone): string {
   switch (tone) {
@@ -42,6 +48,7 @@ export function Txt({
   variant = "body",
   tone,
   weight,
+  serif,
   style,
   numberOfLines,
 }: {
@@ -49,6 +56,8 @@ export function Txt({
   variant?: TxtVariant;
   tone?: Tone;
   weight?: TextStyle["fontWeight"];
+  /** Render in the platform serif (greeting / wordmark display type). */
+  serif?: boolean;
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
 }) {
@@ -59,11 +68,25 @@ export function Txt({
       style={[
         { fontSize: fontSize[variant], color: toneText(t, tone), lineHeight: fontSize[variant] * 1.35 },
         weight ? { fontWeight: weight } : null,
+        serif ? { fontFamily: SERIF_FONT } : null,
         style,
       ]}
     >
       {children}
     </Text>
+  );
+}
+
+/* ── Divider — hairline rule for flat, whitespace-separated sections ── */
+export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
+  const t = useTheme();
+  return (
+    <View
+      style={[
+        { height: StyleSheet.hairlineWidth, backgroundColor: t.borderSoft },
+        style,
+      ]}
+    />
   );
 }
 
@@ -85,7 +108,8 @@ export function Card({
       style={[
         {
           backgroundColor: t.card,
-          borderColor: t.border,
+          // Soft outline + elevation = cards that float (Claude-style), not boxed.
+          borderColor: t.borderSoft,
           borderWidth: StyleSheet.hairlineWidth,
           borderRadius: radius.lg,
           padding: padded ? space.lg : 0,

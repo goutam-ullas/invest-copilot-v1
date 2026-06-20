@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   View,
-  TextInput,
   Pressable,
   ScrollView,
   KeyboardAvoidingView,
@@ -28,7 +27,7 @@ import {
   type ChatSession,
   type TodayInsight,
 } from "@dawo/core";
-import { Screen, Txt, Pill, Card, useTheme, BottomSheet } from "../../ui";
+import { Screen, Txt, Pill, Card, Composer, useTheme, BottomSheet } from "../../ui";
 import { streamAdvisorMessage, type ChatTurn } from "../../lib/advisorStream";
 import { haptic } from "../../lib/haptic";
 import type GorhomBottomSheet from "@gorhom/bottom-sheet";
@@ -146,7 +145,7 @@ const MSGS_KEY = (id: string) => `dawo_chat_msgs_${id}`;
 export default function ChatScreen() {
   const t = useTheme();
   const router = useRouter();
-  const { ask, symbol } = useLocalSearchParams<{ ask?: string; symbol?: string }>();
+  const { ask, symbol, session: sessionParam } = useLocalSearchParams<{ ask?: string; symbol?: string; session?: string }>();
   const activeSymbol = typeof symbol === "string" && symbol ? symbol.toUpperCase() : null;
   const screen = "chat";
 
@@ -161,6 +160,7 @@ export default function ChatScreen() {
   const scrollRef = useRef<ScrollView>(null);
   const cancelRef = useRef<(() => void) | null>(null);
   const autoSentRef = useRef<string | null>(null);
+  const autoLoadedRef = useRef<string | null>(null);
   const historyRef = useRef<GorhomBottomSheet>(null);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -436,6 +436,17 @@ export default function ChatScreen() {
     }
   }, [ask, send]);
 
+  // Auto-load a conversation from a deep link (drawer "Recents")
+  useEffect(() => {
+    if (typeof sessionParam !== "string" || !sessionParam) return;
+    if (autoLoadedRef.current === sessionParam) return;
+    const match = sessions.find((s) => s.id === sessionParam);
+    if (match) {
+      autoLoadedRef.current = sessionParam;
+      switchSession(match);
+    }
+  }, [sessionParam, sessions, switchSession]);
+
   return (
     <Screen edges={["top"]}>
       <KeyboardAvoidingView
@@ -546,42 +557,14 @@ export default function ChatScreen() {
         ) : null}
 
         {/* Composer */}
-        <View
-          style={{
-            flexDirection: "row", alignItems: "flex-end", gap: 8,
-            padding: space.md, paddingBottom: space.lg,
-            borderTopColor: t.border, borderTopWidth: StyleSheet.hairlineWidth,
-            backgroundColor: t.bg,
-          }}
-        >
-          <TextInput
-            value={input}
-            onChangeText={setInput}
-            placeholder="Ask Dawo…"
-            placeholderTextColor={t.muted}
-            multiline
-            style={{
-              flex: 1, maxHeight: 120,
-              backgroundColor: t.inputBg, borderColor: t.border,
-              borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg,
-              paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10,
-              fontSize: fontSize.body, color: t.text,
-            }}
-          />
-          <Pressable
-            onPress={() => send(input)}
-            disabled={!input.trim() || streaming}
-            style={{
-              backgroundColor: !input.trim() || streaming ? t.card2 : t.accent,
-              borderRadius: radius.lg,
-              paddingHorizontal: 16, paddingVertical: 12,
-            }}
-          >
-            <Txt weight="800" style={{ color: !input.trim() || streaming ? t.muted : "#fff" }}>
-              {streaming ? "…" : "Send"}
-            </Txt>
-          </Pressable>
-        </View>
+        <Composer
+          value={input}
+          onChangeText={setInput}
+          onSubmit={send}
+          sending={streaming}
+          placeholder="Ask Dawo…"
+          style={{ paddingHorizontal: space.md, paddingTop: space.xs, paddingBottom: space.lg }}
+        />
       </KeyboardAvoidingView>
 
       {/* History bottom sheet */}

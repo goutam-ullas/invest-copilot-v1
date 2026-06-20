@@ -19,3 +19,4 @@ export { ChartFrame } from "./ChartFrame";
 export { SwipeAction } from "./SwipeAction";
 export { FilterSheet } from "./FilterSheet";
 export { ToastProvider, useToast } from "./Toast";
+export { Composer } from "./Composer";

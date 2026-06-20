@@ -181,7 +181,7 @@ export default function TodayScreen() {
             title="Nothing on your book yet"
             subtitle="Import or connect a portfolio to get your morning brief"
             actionLabel="Go to Portfolio"
-            onAction={() => router.push("/")}
+            onAction={() => router.push("/portfolio")}
           />
         ) : briefUsable ? (
           <>
