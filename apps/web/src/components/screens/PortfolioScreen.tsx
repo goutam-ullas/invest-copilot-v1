@@ -178,6 +178,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const healthRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  // Root of THIS PortfolioScreen instance. PortfolioScreen is mounted in
+  // multiple AppLayout containers (desktop + a display:none mobile zone), so
+  // section lookups must be scoped here — a global document.getElementById can
+  // resolve to a hidden instance's #exposure/#risk/#findings and the scroll
+  // would silently no-op.
+  const rootRef = useRef<HTMLDivElement>(null);
   // Mobile: the section tabs share one row with the title and scroll
   // horizontally, so keep the scroll-spy active tab in view.
   const sectionTabsRef = useRef<HTMLElement>(null);
@@ -210,11 +216,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     };
     let attempts = 0;
     const go = () => {
+      // Scope the id lookup to THIS instance's root (not global) so we never
+      // target a hidden duplicate. Retry briefly while the embedded
+      // <AnalysisTerminal> sections mount.
       const el: HTMLElement | null =
         ownedRefs[id]?.current ??
-        (typeof document !== "undefined" ? document.getElementById(id) : null);
+        (rootRef.current?.querySelector<HTMLElement>(`#${id}`) ?? null);
       if (!el) {
-        if (attempts++ < 12) requestAnimationFrame(go);
+        if (attempts++ < 20) requestAnimationFrame(go);
         return;
       }
       el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -240,13 +249,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // owns refs for overview/health/holdings; embedded AnalysisTerminal
   // contributes performance/exposure/risk/findings via id lookups.
   useEffect(() => {
+    const q = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel) ?? null;
     const sectionEls = (): { id: SectionId; el: HTMLElement | null }[] => [
       { id: "overview", el: overviewRef.current },
       { id: "health", el: healthRef.current },
       // Performance section retired — PerformanceSection renders inside Overview.
-      { id: "exposure", el: document.getElementById("exposure") },
-      { id: "risk", el: document.getElementById("risk") },
-      { id: "findings", el: document.getElementById("findings") },
+      // Scoped to this instance's root (not global) — see scrollToSection.
+      { id: "exposure", el: q("#exposure") },
+      { id: "risk", el: q("#risk") },
+      { id: "findings", el: q("#findings") },
       { id: "holdings", el: holdingsRef.current },
     ];
     // Viewport-relative so the active tab tracks regardless of WHICH element
@@ -1283,7 +1294,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   };
 
   return (
-    <div className="portfolioScreen">
+    <div className="portfolioScreen" ref={rootRef}>
       {!holdingsOnly && !isDemoSession && (
         <WelcomeCard
           hasRealPortfolio={!sampleActive && !isSampleHoldings(holdings) && holdings.length > 0}
