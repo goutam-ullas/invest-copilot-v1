@@ -30,15 +30,18 @@ import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 
-type OppView = "ideas" | "saved" | "sectors" | "macro" | "ipo";
+export type OppView = "ideas" | "saved" | "sectors" | "macro" | "ipo";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   // Deep-link landing (legacy #research/watchlist → saved, #research/macro → macro).
   initialView?: OppView;
+  // Mobile: each segment is its own drawer menu item, so the in-view segment
+  // tab row is hidden and the active segment is driven by `initialView`.
+  hideTabs?: boolean;
 };
 
-export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: Props) {
+export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hideTabs = false }: Props) {
   const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
   const { isHighlighted: panelHighlighted, pinnedResult, lastNavigate, consumeNavigate } = usePanelCommand();
   const askDawo = useCallback((prompt: string) => {
@@ -64,6 +67,11 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
   // Ideas · Saved · Market backdrop — one segmented view. Saved + Market
   // backdrop were absorbed from the retired Research tab.
   const [view, setView] = useState<OppView>(initialView);
+  // Re-sync the active segment when the parent changes initialView — mobile
+  // navigates between Ideas / Saved / IPOs / Sectors / Market backdrop via the
+  // drawer (one persisted screen, no in-view tabs). On desktop initialView is
+  // constant, so this is a no-op and never overrides a manual tab click.
+  useEffect(() => { setView(initialView); }, [initialView]);
   const [wlItems, setWlItems] = useState<WatchlistItem[]>([]);
   const [wlLoading, setWlLoading] = useState(false);
 
@@ -192,14 +200,18 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas" }: P
         </div>
       )}
 
-      {/* ── Ideas · Saved · Market backdrop segment ──────────────── */}
-      <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4, flexWrap: "wrap" }}>
-        {(["ideas", "ipo", "saved", "sectors", "macro"] as OppView[]).map((v) => (
-          <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
-            {v === "ideas" ? "Ideas" : v === "ipo" ? "IPOs" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
-          </button>
-        ))}
-      </div>
+      {/* ── Ideas · Saved · Market backdrop segment ────────────────
+          Hidden on mobile (hideTabs): each segment is its own drawer menu
+          item there, so the in-view tab row would be redundant. */}
+      {!hideTabs && (
+        <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4, flexWrap: "wrap" }}>
+          {(["ideas", "ipo", "saved", "sectors", "macro"] as OppView[]).map((v) => (
+            <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
+              {v === "ideas" ? "Ideas" : v === "ipo" ? "IPOs" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* ── Saved (watchlist) ────────────────────────────────────── */}
       {view === "saved" &&

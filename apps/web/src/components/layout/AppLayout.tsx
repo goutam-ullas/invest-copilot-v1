@@ -11,7 +11,7 @@ import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 // 2026-06-14 — UpdatesScreen re-mounted as the de-gamified "Today" surface.
 import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
-import { OpportunitiesScreen } from "@/components/screens/OpportunitiesScreen";
+import { OpportunitiesScreen, type OppView } from "@/components/screens/OpportunitiesScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { CanvasPanel } from "@/components/canvas/CanvasPanel";
@@ -221,6 +221,10 @@ export function AppLayout() {
   const [connectError, setConnectError] = useState<string | null>(null);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  // Mobile: which Opportunities segment the drawer last navigated to. Each of
+  // Ideas / Saved / IPOs / Sectors / Market backdrop is its own menu item
+  // (the in-view segment tabs are hidden on mobile via hideTabs).
+  const [mobileOppView, setMobileOppView] = useState<OppView>("ideas");
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   // 2026-05-20 — Mobile Updates unread badge + polling retired with
   // the Updates tab. Restore alongside the redesigned Updates surface.
@@ -728,6 +732,16 @@ export function AppLayout() {
     if (!chatDrawerOpen) toggleChatDrawer();
   }, [chatDrawerOpen, toggleChatDrawer, newSession]);
 
+  // Mobile drawer → an Opportunities segment (Ideas / Saved / IPOs / Sectors /
+  // Market backdrop). Each is a top-level menu item; the in-view tab row is
+  // hidden on mobile, so the segment is driven by `mobileOppView`.
+  const goOpp = useCallback((v: OppView) => {
+    setMobileMoreOpen(false);
+    setMobileOppView(v);
+    navigate("opportunities");
+    if (chatDrawerOpen) toggleChatDrawer();
+  }, [navigate, chatDrawerOpen, toggleChatDrawer]);
+
   // On mobile, land in the conversation when arriving at the default (no
   // deep-link to a symbol/compare/explicit screen). Desktop + flag-off: no-op.
   // Runs once on mount; the overlay is mobile-only CSS so desktop is untouched.
@@ -967,7 +981,12 @@ export function AppLayout() {
                 />
               )}
               {screen === "opportunities" && (
-                <OpportunitiesScreen key={refreshKey} onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })} />
+                <OpportunitiesScreen
+                  key={refreshKey}
+                  initialView={mobileOppView}
+                  hideTabs
+                  onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })}
+                />
               )}
               {screen === "updates" && (
                 <UpdatesScreen onOpenResearch={(sym) => openResearch(sym, { source: "holding" })} />
@@ -1351,9 +1370,25 @@ export function AppLayout() {
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
                   Portfolio
                 </button>
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("opportunities"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                <button className="mobileMenuSheetItem" onClick={() => goOpp("ideas")}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
-                  Markets
+                  Ideas
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => goOpp("saved")}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                  Saved
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => goOpp("ipo")}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>
+                  IPOs
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => goOpp("sectors")}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+                  Sectors
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => goOpp("macro")}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  Market backdrop
                 </button>
                 <div className="mobileMenuSheetDivider" />
               </>
@@ -1430,6 +1465,7 @@ export function AppLayout() {
         <button
           className={`mobileTab ${screen === "opportunities" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
           onClick={() => {
+            setMobileOppView("ideas");
             navigate("opportunities");
             if (chatDrawerOpen) toggleChatDrawer();
             setMobileActionsOpen(false);
@@ -1439,7 +1475,7 @@ export function AppLayout() {
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>
           </svg>
-          <span>Markets</span>
+          <span>Ideas</span>
         </button>
         <button
           className={`mobileTab mobileTabDawo ${chatDrawerOpen ? "mobileTabActive" : ""}`}
