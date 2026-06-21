@@ -6038,30 +6038,11 @@ def get_research(
 
     safe_row = _json_safe(dict(row))
 
-    # Phase X — lazy-compute the Monte Carlo price distribution for rows
-    # written before the feature shipped (existing analyst_research rows
-    # lack `price_distribution` in checklist_json). Pure-function compute,
-    # ~50ms, never raises. Result is attached to the response payload but
-    # NOT persisted back — read path stays stateless. New rows written by
-    # persist_verdict include the distribution from the start; this is
-    # purely a back-fill on reads.
     try:
         checklist = safe_row.get("checklist_json")
         if isinstance(checklist, dict) and not checklist.get("price_distribution"):
-            from .price_distribution import compute_price_distribution
             ps = safe_row.get("price_snapshot")
-            current_price: float | None = None
-            if isinstance(ps, dict):
-                try:
-                    current_price = float(ps.get("price")) if ps.get("price") is not None else None
-                except (TypeError, ValueError):
-                    current_price = None
-            pd_payload = compute_price_distribution(checklist, current_price)
-            if pd_payload:
-                # Stable seed (symbol + run_ts) keeps repeated reads visually
-                # identical between sessions; the function would otherwise
-                # use a fresh RNG and KDE bins would jitter.
-                checklist["price_distribution"] = pd_payload
+            _lazy_price_distribution(checklist, ps)
     except Exception as _pd_e:
         log.debug("get_research(%s): lazy price_distribution compute failed: %s", sym, _pd_e)
 
@@ -6242,6 +6223,24 @@ def _first_text(val: Any, *keys: str) -> str | None:
     return None
 
 
+def _lazy_price_distribution(checklist: dict, price_snapshot: Any) -> dict | None:
+    """Return existing price_distribution or compute on-the-fly (~50ms)."""
+    pd = checklist.get("price_distribution")
+    if pd:
+        return pd
+    try:
+        from .price_distribution import compute_price_distribution
+        cp: float | None = None
+        if isinstance(price_snapshot, dict) and price_snapshot.get("price") is not None:
+            cp = float(price_snapshot["price"])
+        result = compute_price_distribution(checklist, cp)
+        if result:
+            checklist["price_distribution"] = result
+        return result
+    except Exception:
+        return None
+
+
 def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
     checklist = row.get("checklist_json") or {}
     if not isinstance(checklist, dict):
@@ -6416,10 +6415,7 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
         # Base 50% $100 | Bear 20% $80" instead of a bare probability bar.
         "scenario_probabilities": scenario_probs,
         "per_scenario_blended_prices": per_scenario_blended_prices,
-        # Monte-Carlo KDE (computed per LA run / lazily in get_research). Passing
-        # it through lets the opportunity card plot the SAME density curve as the
-        # Valuation tab instead of a 3-point approximation.
-        "price_distribution": checklist.get("price_distribution"),
+        "price_distribution": _lazy_price_distribution(checklist, price_snapshot),
         "variant_perception": variant_perception,
         "thesis": thesis,
     }
