@@ -1836,6 +1836,31 @@ export async function exportFullModel(symbol: string, formulas = false) {
   });
 }
 
+/**
+ * Round-trip: upload the edited model workbook (the user changed the Inputs
+ * sheet in Excel) → Dawo parses their assumptions, reprices via the anchored
+ * re-blend, and returns the `compare_my_assumptions` diff (ModelDiffCard shape).
+ */
+export async function importModel(symbol: string, file: File) {
+  const sym = symbol.trim().toUpperCase();
+  const { data: { session } } = await supabase.auth.getSession();
+  const demoToken = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+  const bearer = session?.access_token ?? demoToken;
+  const headers: Record<string, string> = {};
+  if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${STREAM_BASE}/engines/import/model/${encodeURIComponent(sym)}`, {
+    method: "POST", headers, body: form,
+  });
+  if (!res.ok) {
+    const err = new Error(`Model import failed: ${res.status}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
 /** GDPR / data-portability: download the user's full data bundle as JSON. */
 export async function downloadMyData() {
   const today = new Date().toISOString().slice(0, 10);

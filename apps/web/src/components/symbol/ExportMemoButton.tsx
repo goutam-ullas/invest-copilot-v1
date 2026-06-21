@@ -11,18 +11,22 @@
  * is explained rather than failing silently.
  */
 
-import { useState, useCallback } from "react";
-import { exportMemo, exportFullModel } from "@/lib/client";
+import { useState, useCallback, useRef } from "react";
+import { exportMemo, exportFullModel, importModel } from "@/lib/client";
+import { ModelDiffCard } from "@/components/chat/ModelDiffCard";
 
 type Status = { kind: "idle" | "working" | "pro" | "none" | "error"; msg?: string };
 
 export function ExportMemoButton({ symbol }: { symbol: string }) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const [diff, setDiff] = useState<any | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const handle = useCallback((e: any) => {
     const code = e?.status;
     if (code === 403) setStatus({ kind: "pro", msg: "This is a Pro feature." });
     else if (code === 404) setStatus({ kind: "none", msg: "Run an analysis on this stock first, then export." });
+    else if (code === 400) setStatus({ kind: "error", msg: "Couldn't read an Inputs sheet — export the model, edit it, then re-upload." });
     else setStatus({ kind: "error", msg: "Export failed — please try again." });
   }, []);
 
@@ -43,9 +47,23 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
     } catch (e: any) { handle(e); }
   }, [symbol, handle]);
 
+  // Round-trip: re-upload the edited model → reprice + diff vs Dawo's base case.
+  const onUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (e.target) e.target.value = "";  // allow re-selecting the same file
+    if (!file) return;
+    setStatus({ kind: "working" }); setDiff(null);
+    try {
+      const result = await importModel(symbol, file);
+      setDiff(result);
+      setStatus({ kind: "idle" });
+    } catch (err: any) { handle(err); }
+  }, [symbol, handle]);
+
   const working = status.kind === "working";
 
   return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
         Export memo
@@ -69,6 +87,16 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
       <button type="button" onClick={() => runModel(true)} disabled={working} style={btnStyle(working)} title="Download a live-formula model — edit an assumption and the valuation recomputes in Excel">
         {working ? "…" : "Editable (live)"}
       </button>
+      <button type="button" onClick={() => fileRef.current?.click()} disabled={working} style={btnStyle(working)} title="Re-upload the model after editing its Inputs sheet — Dawo reprices and shows the diff vs its base case">
+        {working ? "…" : "Import edited ↑"}
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        onChange={onUpload}
+        style={{ display: "none" }}
+      />
       {status.msg && (
         <span
           style={{
@@ -84,6 +112,8 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
           )}
         </span>
       )}
+    </div>
+    {diff && <ModelDiffCard result={diff} />}
     </div>
   );
 }
