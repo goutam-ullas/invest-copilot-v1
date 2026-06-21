@@ -50,10 +50,7 @@ export type ScenarioDistributionProps = {
   bearPrice?: number | null;
 };
 
-const TONE_GOOD = "#4ade80";
-const TONE_BAD = "#f87171";
-const ACCENT = "#1A8FD4";
-const MUTED = "#64748b"; /* theme-neutral slate: readable on dark + light */
+const _MUTED = "var(--muted, #64748b)";
 
 function fmtPrice(n: number | null | undefined, decimals = 0): string {
   if (n == null || !Number.isFinite(n)) return "—";
@@ -155,7 +152,7 @@ function NowLabel(props: any) {
     <text
       x={x + dx}
       y={y}
-      fill={"#1A8FD4"}
+      fill="var(--text)"
       fontSize={10}
       fontWeight={600}
       textAnchor={textAnchor}
@@ -331,12 +328,12 @@ export function ScenarioDistribution({
         <div
           style={{
             fontSize: "0.74rem",
-            color: MUTED,
+            color: _MUTED,
             lineHeight: 1.5,
             padding: "8px 12px",
             background: "var(--bg-inset)",
             border: "1px solid var(--border)",
-            borderLeft: `2px solid ${ACCENT}`,
+            borderLeft: "2px solid var(--accent, #1A8FD4)",
             borderRadius: 6,
           }}
         >
@@ -377,7 +374,7 @@ export function ScenarioDistribution({
                   const v = payload?.value;
                   const fill = cp != null && typeof v === "number"
                     ? v < cp - 0.01 ? "var(--tone-bad)" : v > cp + 0.01 ? "var(--tone-good)" : "var(--tone-warn)"
-                    : MUTED;
+                    : _MUTED;
                   return (
                     <text x={tx} y={ty + 12} textAnchor="middle" fill={fill} fontSize={11}>
                       {fmtPrice(v)}
@@ -429,9 +426,9 @@ export function ScenarioDistribution({
               <Area
                 type="monotone"
                 dataKey="y_below"
-                stroke={TONE_BAD}
+                stroke="var(--tone-bad)"
                 strokeWidth={1.5}
-                fill={TONE_BAD}
+                fill="var(--tone-bad)"
                 fillOpacity={0.28}
                 isAnimationActive={false}
                 connectNulls={false}
@@ -439,9 +436,9 @@ export function ScenarioDistribution({
               <Area
                 type="monotone"
                 dataKey="y_above"
-                stroke={TONE_GOOD}
+                stroke="var(--tone-good)"
                 strokeWidth={1.5}
-                fill={TONE_GOOD}
+                fill="var(--tone-good)"
                 fillOpacity={0.28}
                 isAnimationActive={false}
                 connectNulls={false}
@@ -494,8 +491,9 @@ export function ScenarioDistribution({
               {cp != null && (
                 <ReferenceLine
                   x={cp}
-                  stroke={ACCENT}
+                  stroke="var(--text)"
                   strokeWidth={1.4}
+                  strokeDasharray="4 3"
                   label={<NowLabel text={`Now ${fmtPrice(cp)}`} side={nowSide} />}
                 />
               )}
@@ -506,7 +504,7 @@ export function ScenarioDistribution({
                   x={bearPrice}
                   y={0}
                   r={4}
-                  fill={TONE_BAD}
+                  fill="var(--tone-bad)"
                   stroke="none"
                   isFront
                 />
@@ -516,7 +514,7 @@ export function ScenarioDistribution({
                   x={basePrice}
                   y={0}
                   r={4}
-                  fill={ACCENT}
+                  fill="var(--text)"
                   stroke="none"
                   isFront
                 />
@@ -526,7 +524,7 @@ export function ScenarioDistribution({
                   x={bullPrice}
                   y={0}
                   r={4}
-                  fill={TONE_GOOD}
+                  fill="var(--tone-good)"
                   stroke="none"
                   isFront
                 />
@@ -542,23 +540,23 @@ export function ScenarioDistribution({
             justifyContent: "center",
             gap: 18,
             fontSize: "0.72rem",
-            color: MUTED,
+            color: _MUTED,
             marginTop: 4,
           }}
         >
           {typeof bearPrice === "number" && (
-            <span>
-              <span style={{ color: TONE_BAD }}>● </span>Bear {fmtPrice(bearPrice)}
+            <span style={{ color: "var(--tone-bad)" }}>
+              ● Bear {fmtPrice(bearPrice)}
             </span>
           )}
           {typeof basePrice === "number" && (
-            <span>
-              <span style={{ color: ACCENT }}>● </span>Base {fmtPrice(basePrice)}
+            <span style={{ color: "var(--text)" }}>
+              ● Base {fmtPrice(basePrice)}
             </span>
           )}
           {typeof bullPrice === "number" && (
-            <span>
-              <span style={{ color: TONE_GOOD }}>● </span>Bull {fmtPrice(bullPrice)}
+            <span style={{ color: "var(--tone-good)" }}>
+              ● Bull {fmtPrice(bullPrice)}
             </span>
           )}
         </div>
@@ -601,7 +599,7 @@ export function ScenarioDistribution({
       <div
         style={{
           fontSize: "0.7rem",
-          color: MUTED,
+          color: _MUTED,
           marginTop: 2,
           lineHeight: 1.5,
         }}
@@ -629,7 +627,7 @@ function ProbTile({
   tone: "good" | "bad" | "neutral";
 }) {
   const color =
-    tone === "good" ? TONE_GOOD : tone === "bad" ? TONE_BAD : "var(--text)";
+    tone === "good" ? "var(--tone-good)" : tone === "bad" ? "var(--tone-bad)" : "var(--text)";
   return (
     <div
       style={{
@@ -639,7 +637,7 @@ function ProbTile({
         padding: "10px 12px",
       }}
     >
-      <div style={{ fontSize: "0.66rem", color: MUTED, fontWeight: 500, marginBottom: 4 }}>
+      <div style={{ fontSize: "0.66rem", color: "var(--muted)", fontWeight: 500, marginBottom: 4 }}>
         {label}
       </div>
       <div style={{ fontSize: "1.1rem", fontWeight: 700, color }}>
