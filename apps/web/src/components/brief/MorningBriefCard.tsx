@@ -187,13 +187,14 @@ function MarketCard({ snap, onOpenSymbol, onNavigate }: {
 }
 
 // ── Tier 2b: the Portfolio card (your facts) ─────────────────────────────
-function PortfolioCard({ recap, thesisDashboard, isGated, calendar, positioning, onOpenSymbol }: {
+function PortfolioCard({ recap, thesisDashboard, isGated, calendar, positioning, onOpenSymbol, useWtd }: {
   recap: MorningBrief["portfolio_recap"];
   thesisDashboard: MorningBrief["thesis_dashboard"];
   isGated: boolean;
   calendar: CalendarEvent[];
   positioning?: string;
   onOpenSymbol?: (s: string) => void;
+  useWtd?: boolean;
 }) {
   const movers = (recap?.top_movers || []).slice(0, 4);
   const atRisk: ThesisHealthItem[] = !isGated && Array.isArray(thesisDashboard)
@@ -212,12 +213,15 @@ function PortfolioCard({ recap, thesisDashboard, isGated, calendar, positioning,
       {movers.length > 0 && (
         <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 8 }}>
           <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>Movers:</span>
-          {movers.map((m: TopMover) => (
-            <button key={m.symbol} onClick={() => onOpenSymbol?.(m.symbol)} style={{ ...symLink, display: "inline-flex", gap: 4, alignItems: "baseline" }}>
-              <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--text)" }}>{m.symbol}</span>
-              <span style={{ fontSize: "0.74rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tone(m.change_pct) }}>{pct(m.change_pct)}</span>
-            </button>
-          ))}
+          {movers.map((m: TopMover) => {
+            const mPct = useWtd && m.wtd_change_pct != null ? m.wtd_change_pct : m.change_pct;
+            return (
+              <button key={m.symbol} onClick={() => onOpenSymbol?.(m.symbol)} style={{ ...symLink, display: "inline-flex", gap: 4, alignItems: "baseline" }}>
+                <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--text)" }}>{m.symbol}</span>
+                <span style={{ fontSize: "0.74rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tone(mPct) }}>{pct(mPct)}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -354,8 +358,15 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
 
   const dayPct = typeof recap.day_change_pct === "number" ? recap.day_change_pct : null;
   const spyPct = typeof recap.spy_change_pct === "number" ? recap.spy_change_pct : null;
-  const relPct = dayPct != null && spyPct != null ? dayPct - spyPct : null;
   const hasValue = typeof recap.total_value === "number" && recap.total_value > 0;
+
+  // Market-context-aware labeling: show WTD on weekends/holidays
+  const mctx = recap.market_context as { is_market_open?: boolean; period_label?: string; period_type?: string } | undefined;
+  const showWtd = mctx?.period_type === "week" && typeof recap.wtd_change_pct === "number";
+  const primaryPct = showWtd ? (recap.wtd_change_pct as number) : dayPct;
+  const periodLabel = mctx?.period_label || "Today";
+  const primarySpyPct = showWtd && typeof recap.spy_wtd_change_pct === "number" ? recap.spy_wtd_change_pct : spyPct;
+  const relPct = primaryPct != null && primarySpyPct != null ? primaryPct - primarySpyPct : null;
 
   return (
     <div style={{ marginBottom: 14 }}>
@@ -364,12 +375,15 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
         <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 6 }}>
           <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, background: verdictTone }} />
           <span style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: verdictTone }}>{verdict}</span>
+          {mctx && !mctx.is_market_open && (
+            <span style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--muted)", background: "var(--surface, var(--card2))", padding: "2px 7px", borderRadius: 4, marginLeft: "auto" }}>Markets closed</span>
+          )}
         </div>
         <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{heroLine}</div>
-        {(hasValue || dayPct != null || relPct != null) && (
+        {(hasValue || primaryPct != null || relPct != null) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(106px, 1fr))", gap: 10, marginTop: 12 }}>
             {hasValue && <Metric label="Portfolio" value={`$${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} />}
-            {dayPct != null && <Metric label="Today" value={pct(dayPct)} color={tone(dayPct)} />}
+            {primaryPct != null && <Metric label={periodLabel} value={pct(primaryPct)} color={tone(primaryPct)} />}
             {relPct != null && <Metric label="vs S&P 500" value={pct(relPct)} color={tone(relPct)} />}
           </div>
         )}
@@ -385,6 +399,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
           calendar={calendar}
           positioning={marketSnapshot?.positioning}
           onOpenSymbol={onOpenSymbol}
+          useWtd={showWtd}
         />
       </div>
       {isThesisGated && (

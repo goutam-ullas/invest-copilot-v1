@@ -1793,6 +1793,16 @@ export type TopMover = {
   symbol: string;
   change_pct: number;
   change_value: number;
+  wtd_change_pct?: number;
+};
+
+export type MarketContext = {
+  is_trading_day: boolean;
+  is_market_open: boolean;
+  market_status: "open" | "pre_market" | "after_hours" | "closed_weekend" | "closed_holiday";
+  last_trading_date: string;
+  period_label: string;
+  period_type: "today" | "last_day" | "week";
 };
 
 export type ThesisHealthItem = {
@@ -1856,9 +1866,13 @@ export type MorningBrief = {
     total_value: number;
     day_change: number;
     day_change_pct: number;
+    wtd_change?: number;
+    wtd_change_pct?: number;
     spy_change_pct: number;
+    spy_wtd_change_pct?: number;
     top_movers: TopMover[];
     position_count: number;
+    market_context?: MarketContext;
   };
   thesis_dashboard: ThesisHealthItem[] | ThesisHealthGated;
   calendar: CalendarEvent[];

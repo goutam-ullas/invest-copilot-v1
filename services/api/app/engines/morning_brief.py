@@ -70,7 +70,15 @@ def _json_loads_safe(val):
 # ---------------------------------------------------------------------------
 
 def _build_portfolio_recap(conn, user_id: str) -> dict:
-    """Portfolio value, day change, top movers, SPY comparison."""
+    """Portfolio value, day change, WTD change, top movers, SPY comparison, market context."""
+    from .market_calendar import get_market_status, previous_week_last_close_date
+    from datetime import date as _date
+
+    market_ctx = get_market_status()
+    wtd_baseline_date = previous_week_last_close_date(
+        _date.fromisoformat(market_ctx["last_trading_date"])
+    )
+
     positions = conn.execute(text(
         "SELECT symbol, qty, avg_cost, mkt_price "
         "FROM portfolio_positions "
@@ -79,7 +87,10 @@ def _build_portfolio_recap(conn, user_id: str) -> dict:
 
     if not positions:
         return {"total_value": 0, "day_change": 0, "day_change_pct": 0,
-                "spy_change_pct": 0, "top_movers": [], "position_count": 0}
+                "wtd_change": None, "wtd_change_pct": None,
+                "spy_change_pct": 0, "spy_wtd_change_pct": None,
+                "top_movers": [], "position_count": 0,
+                "market_context": market_ctx}
 
     holdings = []
 
@@ -88,38 +99,58 @@ def _build_portfolio_recap(conn, user_id: str) -> dict:
         qty = float(row[1] or 0)
         holdings.append({"symbol": sym, "qty": qty})
 
-    # Use market_price_daily as the single price source for both
-    # total_value and day_change so the numbers are consistent.
-    # Previous logic mixed broker mkt_price (denominator) with daily
-    # closes (numerator), and divided by today's value instead of
-    # yesterday's — both caused the % to diverge from the header.
     movers = []
     total_day_change = 0.0
     total_prev_value = 0.0
     total_value = 0.0
+    total_wtd_change = 0.0
+    total_wtd_baseline_value = 0.0
+    has_wtd = False
     for h in holdings:
         sym = h["symbol"]
         try:
             rows = conn.execute(text(
-                "SELECT close FROM market_price_daily "
-                "WHERE symbol = :sym ORDER BY ts DESC LIMIT 2"
+                "SELECT ts, close FROM market_price_daily "
+                "WHERE symbol = :sym ORDER BY ts DESC LIMIT 6"
             ), {"sym": sym}).fetchall()
             if len(rows) >= 2:
-                today_close = float(rows[0][0])
-                prev_close = float(rows[1][0])
+                today_close = float(rows[0][1])
+                prev_close = float(rows[1][1])
                 change_pct = ((today_close - prev_close) / prev_close * 100) if prev_close else 0
                 day_change_val = (today_close - prev_close) * h["qty"]
                 total_day_change += day_change_val
                 total_prev_value += prev_close * h["qty"]
                 total_value += today_close * h["qty"]
+
+                # WTD: find the row matching wtd_baseline_date
+                wtd_baseline_close = None
+                for r in rows:
+                    row_date = str(r[0])[:10]
+                    if row_date == wtd_baseline_date.isoformat():
+                        wtd_baseline_close = float(r[1])
+                        break
+                # Fallback: use the oldest row if it predates this week
+                if wtd_baseline_close is None and len(rows) >= 3:
+                    oldest_date = str(rows[-1][0])[:10]
+                    if oldest_date <= wtd_baseline_date.isoformat():
+                        wtd_baseline_close = float(rows[-1][1])
+
+                wtd_pct = None
+                if wtd_baseline_close and wtd_baseline_close > 0:
+                    wtd_pct = round((today_close - wtd_baseline_close) / wtd_baseline_close * 100, 2)
+                    total_wtd_change += (today_close - wtd_baseline_close) * h["qty"]
+                    total_wtd_baseline_value += wtd_baseline_close * h["qty"]
+                    has_wtd = True
+
                 movers.append({
                     "symbol": sym,
                     "change_pct": round(change_pct, 2),
                     "change_value": round(day_change_val, 2),
+                    "wtd_change_pct": wtd_pct,
                 })
             elif len(rows) == 1:
-                total_value += float(rows[0][0]) * h["qty"]
-                total_prev_value += float(rows[0][0]) * h["qty"]
+                total_value += float(rows[0][1]) * h["qty"]
+                total_prev_value += float(rows[0][1]) * h["qty"]
         except Exception:
             pass
 
@@ -127,29 +158,44 @@ def _build_portfolio_recap(conn, user_id: str) -> dict:
     movers.sort(key=lambda m: abs(m["change_pct"]), reverse=True)
     top_movers = movers[:5]
 
-    # SPY comparison
+    # SPY comparison (day + WTD)
     spy_change = 0.0
+    spy_wtd_change = None
     try:
         spy_rows = conn.execute(text(
-            "SELECT close FROM market_price_daily "
-            "WHERE symbol = 'SPY' ORDER BY ts DESC LIMIT 2"
+            "SELECT ts, close FROM market_price_daily "
+            "WHERE symbol = 'SPY' ORDER BY ts DESC LIMIT 6"
         )).fetchall()
         if len(spy_rows) >= 2:
             spy_change = round(
-                (float(spy_rows[0][0]) - float(spy_rows[1][0])) / float(spy_rows[1][0]) * 100, 2
+                (float(spy_rows[0][1]) - float(spy_rows[1][1])) / float(spy_rows[1][1]) * 100, 2
             )
+            # SPY WTD
+            for r in spy_rows:
+                if str(r[0])[:10] == wtd_baseline_date.isoformat():
+                    baseline = float(r[1])
+                    if baseline > 0:
+                        spy_wtd_change = round(
+                            (float(spy_rows[0][1]) - baseline) / baseline * 100, 2
+                        )
+                    break
     except Exception:
         pass
 
     day_change_pct = round((total_day_change / total_prev_value * 100) if total_prev_value else 0, 2)
+    wtd_change_pct = round((total_wtd_change / total_wtd_baseline_value * 100) if total_wtd_baseline_value else 0, 2) if has_wtd else None
 
     return {
         "total_value": round(total_value, 2),
         "day_change": round(total_day_change, 2),
         "day_change_pct": day_change_pct,
+        "wtd_change": round(total_wtd_change, 2) if has_wtd else None,
+        "wtd_change_pct": wtd_change_pct,
         "spy_change_pct": spy_change,
+        "spy_wtd_change_pct": spy_wtd_change,
         "top_movers": top_movers,
         "position_count": len(holdings),
+        "market_context": market_ctx,
     }
 
 
