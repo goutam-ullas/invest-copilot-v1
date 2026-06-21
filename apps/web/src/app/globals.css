@@ -6465,8 +6465,15 @@ html { scroll-behavior: smooth; }
   /* Float the burger + bell over the background — no white top banner. The
      transparent strip sits over the same --bg as the chat below, so it reads
      as one continuous surface with the controls floating on top. */
-  .mobileChatHome .topNav {
-    background: transparent !important;
+  .mobileChatHome .topNav,
+  [data-theme="light"] .mobileChatHome .topNav {
+    /* Match the page (--bg) exactly so the bar reads as part of the screen,
+       not a floating banner. Solid (not transparent) so scrolled content
+       doesn't peek under it. The [data-theme="light"] selector (specificity
+       0,3,0) is required to beat the light-mode frosted-glass `.topNav` rule. */
+    background: var(--bg) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
     border-bottom: none !important;
     box-shadow: none !important;
   }
