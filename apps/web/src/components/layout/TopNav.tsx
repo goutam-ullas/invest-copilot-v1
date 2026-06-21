@@ -130,15 +130,26 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
           display:none. Redundant with .persistentHeader below the nav on
           mobile, where this block otherwise overflowed the header and pushed
           the Exit-demo button off-screen. */}
-      {metrics && metrics.totalValue > 0 && (
-        <div className="topNavMetrics">
-          <span style={{ color: "var(--text)", fontWeight: 600 }}>${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-          <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
-            {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
-          </span>
-          <span style={{ color: "var(--muted)" }}>{metrics.positionCount} pos</span>
-        </div>
-      )}
+      {metrics && metrics.totalValue > 0 && (() => {
+        const mctx = metrics.marketContext;
+        const showWtd = mctx?.period_type === "week" && metrics.wtdChangePct != null;
+        return (
+          <div className="topNavMetrics">
+            <span style={{ color: "var(--text)", fontWeight: 600 }}>${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            {showWtd && (
+              <span style={{ color: (metrics.wtdChangePct ?? 0) >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
+                {(metrics.wtdChangePct ?? 0) >= 0 ? "+" : ""}{(metrics.wtdChangePct ?? 0).toFixed(1)}% this week
+              </span>
+            )}
+            {!showWtd && (
+              <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
+                {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
+              </span>
+            )}
+            <span style={{ color: "var(--muted)" }}>{metrics.positionCount} pos</span>
+          </div>
+        );
+      })()}
 
       <div style={{ flex: 1 }} />
 

@@ -946,15 +946,25 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     <div className={`copilotPanel ${expanded ? "copilotExpanded" : ""}`} style={{ position: "relative" }}>
       {/* New-chat / History moved to the left rail (AppRail). */}
       {/* Always-on portfolio metrics — relocated from the top header (2026-06-16). */}
-      {metrics && metrics.totalValue > 0 && (
-        <div className="copilotMetricsStrip">
-          <span className="cmsValue">${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-          <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
-            {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
-          </span>
-          <span className="cmsCount">{metrics.positionCount} pos</span>
-        </div>
-      )}
+      {metrics && metrics.totalValue > 0 && (() => {
+        const mctx = metrics.marketContext;
+        const showWtd = mctx?.period_type === "week" && metrics.wtdChangePct != null;
+        return (
+          <div className="copilotMetricsStrip">
+            <span className="cmsValue">${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            {showWtd ? (
+              <span style={{ color: (metrics.wtdChangePct ?? 0) >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
+                {(metrics.wtdChangePct ?? 0) >= 0 ? "+" : ""}{(metrics.wtdChangePct ?? 0).toFixed(1)}% this week
+              </span>
+            ) : (
+              <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
+                {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
+              </span>
+            )}
+            <span className="cmsCount">{metrics.positionCount} pos</span>
+          </div>
+        );
+      })()}
 
       {/* View tabs relocated to the left rail (AppRail) — 2026-06-16. The board /
           symbol surface has its own close affordance (SymbolDetailScreen back + Esc). */}

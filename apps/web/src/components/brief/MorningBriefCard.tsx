@@ -60,10 +60,10 @@ const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 const tone = (n: number) => (n >= 0 ? "var(--tone-good)" : "var(--tone-bad)");
 const _DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const _lastTradingDayLabel = (isoDate?: string) => {
-  if (!isoDate) return "Friday";
+  if (!isoDate) return "Last close";
   const d = new Date(isoDate + "T12:00:00");
-  const name = _DAY_NAMES[d.getDay()] || "Friday";
-  return `${name} ${d.getMonth() + 1}/${d.getDate()}`;
+  const name = _DAY_NAMES[d.getDay()] || "Fri";
+  return `Last close · ${name} ${d.getMonth() + 1}/${d.getDate()}`;
 };
 
 // ── Tier 1: a single metric tile ─────────────────────────────────────────
