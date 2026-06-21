@@ -4,7 +4,7 @@ import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 const POSTS = [
   {
     slug: "nvidia-valuation-decomposition",
-    title: "Nvidia at $4.9 Trillion: A Valuation Decomposition",
+    title: "Nvidia at $5 Trillion: A Valuation Decomposition",
     date: "2026-06-15",
     author: "project_owner Mahapatra",
     description:

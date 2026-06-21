@@ -4,7 +4,10 @@ export const metadata: Metadata = {
   title: { default: "Blog — Dawo", template: "%s — Dawo Blog" },
   description:
     "Valuation decompositions, research methodology, and market analysis from Dawo.",
-  alternates: { canonical: "/blog" },
+  alternates: {
+    canonical: "/blog",
+    types: { "application/rss+xml": "/blog/rss.xml" },
+  },
   openGraph: {
     title: "Blog — Dawo",
     description: "Valuation decompositions, research methodology, and market analysis.",

@@ -35,13 +35,29 @@ export default function NvdaValuationPost() {
           <Link href="/blog" style={{ fontSize: "0.82rem", color: "var(--accent-text, #1A8FD4)", textDecoration: "none", fontWeight: 500 }}>
             ← Back to Blog
           </Link>
-          <h1>Nvidia at $4.9 Trillion: A Valuation Decomposition</h1>
+          <h1>Nvidia at $5 Trillion: A Valuation Decomposition</h1>
           <div className="blogMeta">
             <span>project_owner Mahapatra</span>
             <span>·</span>
             <time dateTime="2026-06-15">June 15, 2026</time>
+            <span>·</span>
+            <span className="blogReadTime">10 min read</span>
           </div>
         </header>
+
+        <nav className="blogToc">
+          <div className="blogTocTitle">In this post</div>
+          <ol className="blogTocList">
+            <li><a href="#implied-growth">Where the current price implies the company is going</a></li>
+            <li><a href="#base-case">The base case</a></li>
+            <li><a href="#vs-consensus">Where I differ from consensus</a></li>
+            <li><a href="#bear-case">What the bear case actually looks like</a></li>
+            <li><a href="#bull-case">What the bull case looks like</a></li>
+            <li><a href="#variant-perception">The variant perception worth holding</a></li>
+            <li><a href="#change-my-mind">What would change my mind</a></li>
+            <li><a href="#conviction">A note on conviction</a></li>
+          </ol>
+        </nav>
 
         <p className="blogLead">
           The first time I tried to value Nvidia, in mid-2023, I anchored on the wrong question. I asked <em>&ldquo;is this expensive?&rdquo;</em>, which is the question almost every retail commentary asks, and got the predictable answer: yes, very. The forward multiple was 50x, peers were trading at 22x, and the easy frame was &ldquo;this is the next Cisco.&rdquo;
@@ -60,10 +76,10 @@ export default function NvdaValuationPost() {
           <a href="https://dawo.ai/#symbol/NVDA">dawo.ai/symbol/NVDA</a>. If you want to override my assumptions and see how the fair value moves, the interactive sliders are there.
         </p>
 
-        <h2>Where the current price implies the company is going</h2>
+        <h2 id="implied-growth">Where the current price implies the company is going</h2>
 
         <p>
-          At $208, Nvidia trades at a market cap of roughly $4.9 trillion. Trailing twelve-month revenue is $215.9 billion (88% two-year CAGR), EBITDA margin is 60.4%, ROIC is in the high-60s, and free cash flow is $96.7 billion against a net cash balance sheet.
+          At $208, Nvidia trades at a market cap of roughly $5 trillion. Trailing twelve-month revenue is $215.9 billion (88% two-year CAGR), EBITDA margin is 60.4%, ROIC is in the high-60s, and free cash flow is $96.7 billion against a net cash balance sheet.
         </p>
 
         <p>
@@ -87,7 +103,7 @@ export default function NvdaValuationPost() {
           The question is whether the assumption holds <em>given the specific structural risks Nvidia faces</em>, which are different from the structural risks Microsoft or Apple faced. That is the entire analytical question.
         </p>
 
-        <h2>The base case</h2>
+        <h2 id="base-case">The base case</h2>
 
         <p>
           I land on a probability-weighted expected value of <strong>$315</strong>, with the distribution decomposed roughly as:
@@ -145,7 +161,7 @@ export default function NvdaValuationPost() {
           Consensus, for what it&rsquo;s worth, is in roughly the same neighborhood: 42 Buys, 4 Holds, 1 Sell among 47 analysts, with a mean price target of $309.72. I&rsquo;m directionally aligned with the Street here. Where I differ is in <em>the shape of the distribution</em>, not the central tendency.
         </p>
 
-        <h2>Where I differ from consensus</h2>
+        <h2 id="vs-consensus">Where I differ from consensus</h2>
 
         <p>
           The Street&rsquo;s collective view, when you decompose it, looks more like $290 with a 70% probability and Bear/Bull tails of 15% each. Mine has wider tails, 24% bear weight and 38% bull weight, for two specific reasons.
@@ -180,7 +196,7 @@ export default function NvdaValuationPost() {
           <figcaption>Same central tendency, different uncertainty distribution</figcaption>
         </figure>
 
-        <h2>What the bear case actually looks like</h2>
+        <h2 id="bear-case">What the bear case actually looks like</h2>
 
         <p>
           I want to take the bear case seriously, because it is the case I am most likely to be wrong about.
@@ -212,7 +228,7 @@ export default function NvdaValuationPost() {
           The bear case I am <em>least</em> worried about is the one most retail commentary fixates on: &ldquo;another Cisco moment.&rdquo; Nvidia&rsquo;s position is materially different from Cisco&rsquo;s in 2000. Cisco&rsquo;s customers were enterprises buying routers for finite use cases. Nvidia&rsquo;s customers are buying compute for a use case (AI inference) that scales with the <em>number of model invocations</em>, which is growing exponentially. Cisco&rsquo;s gross margins were 65%; Nvidia&rsquo;s are 75%+. Cisco had 50+ credible competitors; Nvidia has 3&ndash;5. The shape of the demand curve and the shape of the competitive landscape are both different. The Cisco analogy is intuitive and wrong.
         </p>
 
-        <h2>What the bull case looks like</h2>
+        <h2 id="bull-case">What the bull case looks like</h2>
 
         <p>
           The bull case is the one I think the Street under-credits.
@@ -227,10 +243,10 @@ export default function NvdaValuationPost() {
         </p>
 
         <p>
-          The bull case I find least compelling is the &ldquo;AGI changes everything&rdquo; framing. Whether or not AGI arrives in 2027 or 2032, the cash flow trajectory needed to justify $4.9T does not require AGI. It requires deployed AI applications to scale with the internet. That&rsquo;s a more boring and more defensible bull case than the speculative one.
+          The bull case I find least compelling is the &ldquo;AGI changes everything&rdquo; framing. Whether or not AGI arrives in 2027 or 2032, the cash flow trajectory needed to justify $5T does not require AGI. It requires deployed AI applications to scale with the internet. That&rsquo;s a more boring and more defensible bull case than the speculative one.
         </p>
 
-        <h2>The variant perception worth holding</h2>
+        <h2 id="variant-perception">The variant perception worth holding</h2>
 
         <p>
           If I had to compress the analytical disagreement with consensus to a single line, it&rsquo;s this:
@@ -248,7 +264,7 @@ export default function NvdaValuationPost() {
           If you frame Nvidia as momentum, you&rsquo;re a seller the first time growth normalizes. If you frame it as a quality compounder, you&rsquo;re a holder through the normalization. My base case assumes the <em>quality</em> frame eventually dominates, which is why my expected value sits above the current price even though I assume substantial deceleration in the base case.
         </p>
 
-        <h2>What would change my mind</h2>
+        <h2 id="change-my-mind">What would change my mind</h2>
 
         <p>I am building this view on a 12-month horizon. What would shift it:</p>
 
@@ -264,7 +280,7 @@ export default function NvdaValuationPost() {
           <strong>Toward &ldquo;no view&rdquo;:</strong> Any combination of conflicting signals where the bear case is materializing in margins but the bull case is materializing in revenue. This is the scenario I would not have high conviction about, Nvidia becomes a value-vs-growth debate that I&rsquo;d want to sit out until the signals clarify.
         </p>
 
-        <h2>A note on conviction</h2>
+        <h2 id="conviction">A note on conviction</h2>
 
         <p>
           I have high conviction about the analytical framework here and lower conviction about the point estimate. That&rsquo;s the honest summary. If I had to bet, I would bet that the next 12 months produce a result somewhere between $250 and $375, but the dispersion within that range is wider than I&rsquo;d usually be comfortable with. I&rsquo;m holding my position because I think the asymmetric upside justifies the volatility, not because I think the point estimate is precise.
@@ -287,6 +303,18 @@ export default function NvdaValuationPost() {
             project_owner Mahapatra is the founder of <a href="https://dawo.ai">Dawo</a>, an AI research engine that runs this kind of analysis automatically across the stocks you own. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.
           </em>
         </p>
+
+        <div className="blogSubscribe">
+          <div className="blogSubscribeTitle">Get the next analysis</div>
+          <div className="blogSubscribeDesc">
+            New valuation decompositions and market analysis, delivered when they&rsquo;re ready.
+          </div>
+          <form className="blogSubscribeForm" action="https://dawo.ai/api/subscribe" method="POST">
+            <input className="blogSubscribeInput" type="email" name="email" placeholder="contact@example.com" required />
+            <button className="blogSubscribeBtn" type="submit">Subscribe</button>
+          </form>
+          <a href="/blog/rss.xml" className="blogRssLink">RSS feed</a>
+        </div>
 
         <div className="blogCta">
           <p style={{ fontWeight: 600, marginBottom: 8, color: "var(--text)" }}>

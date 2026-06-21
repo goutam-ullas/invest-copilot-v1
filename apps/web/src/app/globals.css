@@ -10670,7 +10670,103 @@ body {
 }
 .blogCtaButton:hover { opacity: 0.88; }
 
+.blogReadTime {
+  font-size: 0.82rem;
+  color: var(--muted);
+  background: var(--card);
+  padding: 2px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.blogToc {
+  margin: 0 0 2.5em;
+  padding: 20px 24px;
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+}
+.blogTocTitle {
+  font-size: 0.76rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.blogTocList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.blogTocList li a {
+  font-size: 0.9rem;
+  color: var(--text-2);
+  text-decoration: none;
+  line-height: 1.5;
+}
+.blogTocList li a:hover { color: var(--accent-text, #1A8FD4); }
+.blogSubscribe {
+  margin: 3em 0 0;
+  padding: 24px 28px;
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  text-align: center;
+}
+.blogSubscribeTitle {
+  font-size: 1.05rem;
+  font-weight: 650;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+.blogSubscribeDesc {
+  font-size: 0.88rem;
+  color: var(--text-2);
+  margin-bottom: 16px;
+}
+.blogSubscribeForm {
+  display: flex;
+  gap: 8px;
+  max-width: 400px;
+  margin: 0 auto;
+}
+.blogSubscribeInput {
+  flex: 1;
+  padding: 9px 14px;
+  font-size: 0.88rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg, var(--bg));
+  color: var(--text);
+  outline: none;
+}
+.blogSubscribeInput:focus { border-color: var(--accent-text, #1A8FD4); }
+.blogSubscribeBtn {
+  padding: 9px 18px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  background: var(--accent-text, #1A8FD4);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.blogSubscribeBtn:hover { opacity: 0.88; }
+.blogRssLink {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+.blogRssLink:hover { color: var(--accent-text, #1A8FD4); }
+
 @media (max-width: 600px) {
   .blogArticle { padding: 100px 16px 60px; font-size: 1rem; }
   .blogHeader h1 { font-size: 1.6rem; }
+  .blogSubscribeForm { flex-direction: column; }
 }

@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: { absolute: "Nvidia at $4.9 Trillion: A Valuation Decomposition — Dawo Blog" },
+  title: { absolute: "Nvidia at $5 Trillion: A Valuation Decomposition — Dawo Blog" },
   description:
     "A reverse-DCF and scenario-weighted look at Nvidia at $208, where consensus is right, where it's understating the tails, and what would change the view.",
   alternates: { canonical: "/blog/nvidia-valuation-decomposition" },
   openGraph: {
-    title: "Nvidia at $4.9 Trillion: A Valuation Decomposition",
+    title: "Nvidia at $5 Trillion: A Valuation Decomposition",
     description:
       "A reverse-DCF and scenario-weighted look at Nvidia at $208, where consensus is right, where it's understating the tails, and what would change the view.",
     type: "article",
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Nvidia at $4.9 Trillion: A Valuation Decomposition",
+    title: "Nvidia at $5 Trillion: A Valuation Decomposition",
     description:
       "A reverse-DCF and scenario-weighted look at Nvidia at $208 - where consensus is right and where it's understating the tails.",
     images: ["https://www.dawo.ai/blog/nvda/scenario-distribution.png"],
