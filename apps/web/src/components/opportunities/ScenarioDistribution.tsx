@@ -108,20 +108,24 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
   const cx = cp != null ? x(cp) : null;
   const pct = (v: number) => Math.round(v * 100);
 
-  // Gradient anchored to current price: red → amber at current → green.
+  // Gradient: red on left, narrow amber band at current price, green on right.
   const cpFrac = cp != null ? (x(cp) - PADX) / (W - 2 * PADX) : 0.5;
-  const cpPctStr = `${Math.max(5, Math.min(95, cpFrac * 100)).toFixed(0)}%`;
+  const cpVal = Math.max(5, Math.min(95, cpFrac * 100));
+  const bandL = `${Math.max(2, cpVal - 4).toFixed(0)}%`;
+  const bandC = `${cpVal.toFixed(0)}%`;
+  const bandR = `${Math.min(98, cpVal + 4).toFixed(0)}%`;
 
   return (
     <div style={{ margin: "8px 0" }}>
       <svg viewBox={`0 0 ${W} ${H + 12}`} width="100%" height={H + 12} preserveAspectRatio="none"
         style={{ display: "block", overflow: "visible" }}>
         <defs>
-          {/* tone-bad → tone-warn (at current price) → tone-good */}
           <linearGradient id={gid} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" style={{ stopColor: "var(--tone-bad, #f87171)" }} stopOpacity="0.35" />
-            <stop offset={cpPctStr} style={{ stopColor: "var(--tone-warn, #fbbf24)" }} stopOpacity="0.22" />
-            <stop offset="100%" style={{ stopColor: "var(--tone-good, #4ade80)" }} stopOpacity="0.35" />
+            <stop offset="0%" style={{ stopColor: "var(--tone-bad, #f87171)" }} stopOpacity="0.32" />
+            <stop offset={bandL} style={{ stopColor: "var(--tone-bad, #f87171)" }} stopOpacity="0.25" />
+            <stop offset={bandC} style={{ stopColor: "var(--tone-warn, #fbbf24)" }} stopOpacity="0.18" />
+            <stop offset={bandR} style={{ stopColor: "var(--tone-good, #4ade80)" }} stopOpacity="0.25" />
+            <stop offset="100%" style={{ stopColor: "var(--tone-good, #4ade80)" }} stopOpacity="0.32" />
           </linearGradient>
         </defs>
         <path d={area} fill={`url(#${gid})`} stroke="rgba(148,163,184,0.5)" strokeWidth="0.75" />
