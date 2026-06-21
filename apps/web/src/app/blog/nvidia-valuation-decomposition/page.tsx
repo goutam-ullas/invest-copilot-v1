@@ -95,6 +95,7 @@ export default function NvdaValuationPost() {
           <img
             src="/blog/nvda/reverse-dcf-sensitivity.png"
             alt="Reverse-DCF sensitivity: what 10-year growth rate is the market pricing in at different discount rates"
+            width={1440} height={800} loading="lazy"
             style={{ width: "100%", height: "auto", borderRadius: 8 }}
           />
           <figcaption>Reverse-DCF: what 10-year growth is the market pricing in?</figcaption>
@@ -135,6 +136,7 @@ export default function NvdaValuationPost() {
           <img
             src="/blog/nvda/scenario-distribution.png"
             alt="Scenario-weighted price distribution showing bear, base, and bull outcomes over a 12-month horizon"
+            width={1440} height={800} loading="lazy"
             style={{ width: "100%", height: "auto", borderRadius: 8 }}
           />
           <figcaption>Scenario-weighted price distribution, 12-month horizon</figcaption>
@@ -192,6 +194,7 @@ export default function NvdaValuationPost() {
           <img
             src="/blog/nvda/view-vs-consensus.png"
             alt="Comparison of my probability distribution vs Street consensus: same central tendency, wider tails"
+            width={1440} height={800} loading="lazy"
             style={{ width: "100%", height: "auto", borderRadius: 8 }}
           />
           <figcaption>Same central tendency, different uncertainty distribution</figcaption>
@@ -334,6 +337,24 @@ export default function NvdaValuationPost() {
         </div>
       </article>
       </div>
+
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "BlogPosting",
+            headline: "Nvidia at $5 Trillion: A Valuation Decomposition",
+            description: "A reverse-DCF and scenario-weighted look at Nvidia at $208, where consensus is right, where it's understating the tails, and what would change the view.",
+            image: "https://www.dawo.ai/blog/nvda/scenario-distribution.png",
+            datePublished: "2026-06-15T00:00:00Z",
+            dateModified: "2026-06-21T00:00:00Z",
+            author: { "@type": "Person", name: "project_owner Mahapatra", url: "https://www.dawo.ai" },
+            publisher: { "@type": "Organization", name: "Dawo", url: "https://www.dawo.ai", logo: { "@type": "ImageObject", url: "https://www.dawo.ai/favicon.ico" } },
+            mainEntityOfPage: { "@type": "WebPage", "@id": "https://www.dawo.ai/blog/nvidia-valuation-decomposition" },
+          }),
+        }}
+      />
 
       <footer className="landingFooter" style={{ marginTop: 80 }}>
         <div className="landingFooterLinks">

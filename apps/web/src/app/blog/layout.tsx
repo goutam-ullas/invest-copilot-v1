@@ -12,7 +12,12 @@ export const metadata: Metadata = {
     title: "Blog — Dawo",
     description: "Valuation decompositions, research methodology, and market analysis.",
     type: "website",
-    url: "/blog",
+    url: "https://www.dawo.ai/blog",
+  },
+  twitter: {
+    card: "summary",
+    title: "Blog — Dawo",
+    description: "Valuation decompositions, research methodology, and market analysis from Dawo.",
   },
 };
 
