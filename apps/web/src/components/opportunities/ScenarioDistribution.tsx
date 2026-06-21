@@ -112,14 +112,6 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
   const cpFrac = cp != null ? (x(cp) - PADX) / (W - 2 * PADX) : 0.5;
   const cpPctStr = `${Math.max(5, Math.min(95, cpFrac * 100)).toFixed(0)}%`;
 
-  // Color a scenario price relative to current price
-  const toneFor = (price: number) => {
-    if (cp == null) return "#94a3b8";
-    if (price < cp - 0.01) return "#f87171";
-    if (price > cp + 0.01) return "#4ade80";
-    return "#fbbf24";
-  };
-
   return (
     <div style={{ margin: "8px 0" }}>
       <svg viewBox={`0 0 ${W} ${H + 12}`} width="100%" height={H + 12} preserveAspectRatio="none"
@@ -134,19 +126,19 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
         <path d={area} fill={`url(#${gid})`} stroke="rgba(148,163,184,0.5)" strokeWidth="0.75" />
         {cx != null && (
           <>
-            <line x1={cx} y1={TOP - 3} x2={cx} y2={BASE} stroke="#fbbf24" strokeWidth="1.2"
-              strokeDasharray="2 2" opacity="0.8" />
-            <text x={cx} y={BASE + 10} textAnchor="middle" fill="#fbbf24" fontSize="7" fontWeight="600">
+            <line x1={cx} y1={TOP - 3} x2={cx} y2={BASE} stroke="var(--text)" strokeWidth="1.2"
+              strokeDasharray="2 2" opacity="0.55" />
+            <text x={cx} y={BASE + 10} textAnchor="middle" fill="var(--text)" fontSize="7" fontWeight="600" opacity="0.7">
               Now {formatPrice(cp!)}
             </text>
           </>
         )}
       </svg>
-      {/* Scenario legend — colored relative to current price */}
+      {/* Scenario legend: bear=red, base=black, bull=green */}
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 3, fontSize: "0.64rem", fontWeight: 600 }}>
-        <span style={{ color: toneFor(bearP) }}>Bear {formatPrice(bearP)} · {pct(pbe)}%</span>
-        <span style={{ color: toneFor(baseP) }}>Base {formatPrice(baseP)} · {pct(pba)}%</span>
-        <span style={{ color: toneFor(bullP) }}>Bull {formatPrice(bullP)} · {pct(pb)}%</span>
+        <span style={{ color: "var(--tone-bad, #f87171)" }}>Bear {formatPrice(bearP)} · {pct(pbe)}%</span>
+        <span style={{ color: "var(--text)" }}>Base {formatPrice(baseP)} · {pct(pba)}%</span>
+        <span style={{ color: "var(--tone-good, #4ade80)" }}>Bull {formatPrice(bullP)} · {pct(pb)}%</span>
       </div>
     </div>
   );
