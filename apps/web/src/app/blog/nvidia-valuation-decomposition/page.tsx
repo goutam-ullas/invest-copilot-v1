@@ -47,7 +47,7 @@ export default function NvdaValuationPost() {
 
         <nav className="blogToc">
           <div className="blogTocTitle">In this post</div>
-          <ol className="blogTocList">
+          <ul className="blogTocList">
             <li><a href="#implied-growth">Where the current price implies the company is going</a></li>
             <li><a href="#base-case">The base case</a></li>
             <li><a href="#vs-consensus">Where I differ from consensus</a></li>
@@ -56,7 +56,7 @@ export default function NvdaValuationPost() {
             <li><a href="#variant-perception">The variant perception worth holding</a></li>
             <li><a href="#change-my-mind">What would change my mind</a></li>
             <li><a href="#conviction">A note on conviction</a></li>
-          </ol>
+          </ul>
         </nav>
 
         <p className="blogLead">
