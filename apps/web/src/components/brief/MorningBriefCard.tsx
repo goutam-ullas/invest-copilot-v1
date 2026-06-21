@@ -391,7 +391,13 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
         <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{heroLine}</div>
         {(hasValue || dayPct != null) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(106px, 1fr))", gap: 10, marginTop: 12 }}>
-            {hasValue && <Metric label="Portfolio" value={`$${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} />}
+            {hasValue && (() => {
+              const changeAmt = showWtd ? (recap.wtd_change ?? recap.day_change) : recap.day_change;
+              const changeSub = typeof changeAmt === "number" && changeAmt !== 0
+                ? `${changeAmt >= 0 ? "+" : ""}$${Math.abs(changeAmt).toLocaleString(undefined, { maximumFractionDigits: 0 })} ${showWtd ? "this week" : "today"}`
+                : undefined;
+              return <Metric label="Portfolio" value={`$${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} sub={changeSub} />;
+            })()}
             {showWtd && wtdPct != null ? (
               <>
                 <Metric label="This week" value={pct(wtdPct)} color={tone(wtdPct)} sub={wtdRelPct != null ? `vs S&P 500 ${pct(wtdRelPct)}` : undefined} />
