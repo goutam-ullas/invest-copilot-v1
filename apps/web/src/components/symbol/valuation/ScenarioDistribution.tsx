@@ -575,7 +575,7 @@ export function ScenarioDistribution({
           }}
         >
           <ProbTile
-            label="P(price ≥ current)"
+            label="Probability price will be higher than current"
             value={distribution.prob_above_current}
             tone={
               distribution.prob_above_current != null && distribution.prob_above_current >= 0.5
@@ -584,12 +584,12 @@ export function ScenarioDistribution({
             }
           />
           <ProbTile
-            label="P(return ≥ +10%)"
+            label="Probability return will exceed +10%"
             value={distribution.prob_return_above_10pct}
             tone="good"
           />
           <ProbTile
-            label="P(return ≤ −10%)"
+            label="Probability return will fall below −10%"
             value={distribution.prob_return_below_minus10pct}
             tone="bad"
           />
