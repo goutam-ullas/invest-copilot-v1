@@ -10661,7 +10661,7 @@ body {
   display: inline-block;
   padding: 10px 22px;
   background: var(--accent-text, #1A8FD4);
-  color: #fff;
+  color: #fff !important;
   font-weight: 600;
   font-size: 0.92rem;
   border-radius: 8px;
