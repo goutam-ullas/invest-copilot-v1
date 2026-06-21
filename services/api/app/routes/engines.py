@@ -10251,6 +10251,41 @@ def export_memo(
     )
 
 
+@router.get("/export/model/{symbol}")
+def export_full_model(
+    symbol: str,
+    formulas: int = Query(0, description="1 = live Excel formulas (Tier 2); 0 = static values"),
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Export the FULL Damodaran-style valuation model for a symbol as a
+    multi-sheet .xlsx (year-by-year DCF, WACC build-up, terminal value,
+    bear/base/bull scenarios, sensitivity, and the DCF→blended-headline
+    reconciliation). Gated by MODEL_XLSX_EXPORT_ENABLED (ships dark until
+    the workbook is verified against prod data)."""
+    import os
+    from fastapi.responses import Response
+    if os.getenv("MODEL_XLSX_EXPORT_ENABLED", "0").lower() not in ("1", "true", "yes"):
+        raise HTTPException(status_code=404, detail="Full-model export is not available.")
+    from ..engines.model_export import build_full_model
+    from ..engines.model_xlsx import model_to_xlsx
+
+    sym = (symbol or "").strip().upper()
+    fm = build_full_model(sym, user_id)
+    if not fm:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No analysis on file for {sym}. Open its page to run one first.",
+        )
+    xb = model_to_xlsx(fm, formulas=bool(formulas))
+    if not xb:
+        raise HTTPException(status_code=500, detail="The model export is unavailable right now.")
+    return Response(
+        content=xb,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{sym}-model-full.xlsx"'},
+    )
+
+
 @router.post("/export/comparison")
 def export_comparison(
     body: dict = Body(...),

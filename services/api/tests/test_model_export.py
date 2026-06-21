@@ -9,6 +9,7 @@ synthetic `historical` dict.
 from __future__ import annotations
 
 import copy
+import io
 
 from app.engines.forward_model import _project_scenario
 
@@ -76,3 +77,68 @@ def test_projection_shape_and_reconciliation():
     assert bridge["intrinsic_equity"] == r["intrinsic_value"]
     # The summary `present_value_fcfs` equals the bridge pv_fcfs.
     assert bridge["pv_fcfs"] == r["present_value_fcfs"]
+
+
+def _synthetic_full_model() -> dict:
+    """A FullModel dict built from a real engine projection (no DB) — exercises
+    the workbook renderer end-to-end."""
+    hist = _synthetic_historical()
+    scenarios = {}
+    for sc in ("bear", "base", "bull"):
+        r = _project_scenario(copy.deepcopy(hist), sc, None, wacc=0.09, return_projection=True)
+        scenarios[sc] = {
+            "probability": {"bear": 0.25, "base": 0.5, "bull": 0.25}[sc],
+            "wacc": 0.09,
+            "drivers": {"revenue_growth_cagr": 0.12, "margin_y5": 0.30,
+                        "wacc_override": 0.09, "terminal_growth": 0.025, "exit_multiple": 16},
+            "projection": r["_projection"],
+            "implied_price": r["implied_price"],
+            "effective_tax_rate": r["effective_tax_rate"],
+            "verdict_price": r["implied_price"],
+        }
+    return {
+        "symbol": "TEST", "view": "POSITIVE", "conviction": 72,
+        "thesis_one_liner": "synthetic", "generated_at": "2026-06-21",
+        "currency": "USD", "current_price": 100.0,
+        "wacc_buildup": {"risk_free": 0.042, "beta": 1.1, "erp": 0.05,
+                         "size_premium": 0.0, "cost_of_equity": 0.097,
+                         "cost_of_debt": 0.05, "effective_tax_rate": 0.21,
+                         "equity_weight": 0.85, "debt_weight": 0.15,
+                         "wacc_method": "after_tax", "wacc": 0.09},
+        "scenarios": scenarios,
+        "blend": {"dcf_base_price": scenarios["base"]["implied_price"],
+                  "probability_weighted_dcf": 110.0, "headline_target": 120.0,
+                  "upside_pct": 20.0, "note": "blend note"},
+        "sensitivity": {"wacc_values": [0.07, 0.08, 0.09, 0.10, 0.11],
+                        "terminal_growth_values": [0.015, 0.02, 0.025, 0.03, 0.035],
+                        "grid": [[150, 140, 130, 120, 110]] * 5},
+        "sources": {"buckets": [{"title": "Filings", "items": ["10-K 2025"]}]},
+        "disclaimer": "Research, not advice.",
+    }
+
+
+def test_model_to_xlsx_produces_a_valid_workbook():
+    """The renderer yields openable bytes with the expected sheets and the
+    base-case implied price written on the Scenarios sheet."""
+    try:
+        from openpyxl import load_workbook
+    except Exception:
+        import pytest
+        pytest.skip("openpyxl not installed")
+    from app.engines.model_xlsx import model_to_xlsx
+
+    fm = _synthetic_full_model()
+    xb = model_to_xlsx(fm, formulas=False)
+    assert xb and isinstance(xb, bytes) and len(xb) > 1000
+
+    wb = load_workbook(io.BytesIO(xb))
+    for sheet in ("Cover", "Inputs", "DCF Projection", "WACC build-up",
+                  "Terminal Value", "Blend & Reconciliation", "Scenarios", "Sensitivity"):
+        assert sheet in wb.sheetnames, f"missing sheet {sheet}"
+    # year-by-year present
+    assert wb["DCF Projection"]["A3"].value == 1  # first year row under the header
+    # base implied price reconciles between FullModel and the Scenarios sheet
+    base_price = fm["scenarios"]["base"]["implied_price"]
+    scn = wb["Scenarios"]
+    found = [scn.cell(row=r, column=2).value for r in range(2, 6)]
+    assert base_price in found

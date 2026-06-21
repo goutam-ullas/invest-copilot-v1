@@ -1,0 +1,271 @@
+# app/engines/model_xlsx.py
+"""Render a FullModel dict (from model_export.build_full_model) into a
+Damodaran-style multi-sheet Excel workbook.
+
+Tier 1 = values (every cell a literal number straight from the engine, so the
+workbook matches Dawo exactly). Tier 2 (`formulas=True`) will write live Excel
+formulas keyed off the Inputs sheet; until then it falls back to values.
+
+Sheets: Cover · Inputs · DCF Projection · WACC build-up · Terminal Value ·
+Blend / Reconciliation · Scenarios · Sensitivity.
+
+Never raises — returns None on failure (e.g. openpyxl missing).
+"""
+from __future__ import annotations
+
+import io
+import logging
+
+log = logging.getLogger(__name__)
+
+_PCT = "0.0%"
+_MONEY = "$#,##0"
+_MONEY2 = "$#,##0.00"
+_MULT = '0.0"×"'
+_FACT = "0.0000"
+
+_SCEN_LABEL = {"bear": "Bear", "base": "Base", "bull": "Bull"}
+
+
+def model_to_xlsx(full_model: dict, formulas: bool = False) -> bytes | None:
+    if not isinstance(full_model, dict) or not full_model.get("symbol"):
+        return None
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, Alignment, PatternFill
+    except Exception as e:  # pragma: no cover
+        log.warning("model_xlsx: openpyxl unavailable: %s", e)
+        return None
+
+    try:
+        m = full_model
+        sym = m["symbol"]
+        bold = Font(bold=True)
+        head = Font(bold=True, color="FFFFFF")
+        head_fill = PatternFill("solid", fgColor="1A8FD4")
+        title = Font(bold=True, size=14)
+        muted = Font(color="667085", italic=True)
+
+        wb = Workbook()
+
+        def hrow(ws, r: int, cols: list[str], start_col: int = 1):
+            for i, c in enumerate(cols):
+                cell = ws.cell(row=r, column=start_col + i, value=c)
+                cell.font = head
+                cell.fill = head_fill
+                cell.alignment = Alignment(horizontal="center")
+
+        def put(ws, r: int, c: int, v, fmt: str | None = None, font=None):
+            cell = ws.cell(row=r, column=c, value=v)
+            if fmt:
+                cell.number_format = fmt
+            if font:
+                cell.font = font
+            return cell
+
+        # ── Cover ─────────────────────────────────────────────────────────
+        cov = wb.active
+        cov.title = "Cover"
+        cov.column_dimensions["A"].width = 26
+        cov.column_dimensions["B"].width = 70
+        put(cov, 1, 1, f"{sym} — Dawo valuation model", font=title)
+        rows = [
+            ("View", m.get("view")),
+            ("Conviction", m.get("conviction")),
+            ("Generated", m.get("generated_at")),
+            ("Current price", m.get("current_price")),
+            ("Headline target", (m.get("blend") or {}).get("headline_target")),
+            ("Thesis", m.get("thesis_one_liner")),
+        ]
+        r = 3
+        for label, val in rows:
+            put(cov, r, 1, label, font=bold)
+            fmt = _MONEY2 if label in ("Current price", "Headline target") else None
+            put(cov, r, 2, val, fmt=fmt)
+            r += 1
+        r += 1
+        put(cov, r, 1, "How to use", font=bold)
+        put(cov, r, 2, "Edit the Inputs sheet to change assumptions. In the values "
+            "export the cells are fixed; the live-formula export recomputes in Excel.")
+        r += 2
+        put(cov, r, 1, "Research, not advice", font=bold)
+        put(cov, r, 2, m.get("disclaimer"), font=muted)
+        r += 2
+        # Sources appendix
+        srcs = m.get("sources") or {}
+        buckets = srcs.get("buckets") if isinstance(srcs, dict) else None
+        if buckets:
+            put(cov, r, 1, "Sources", font=bold); r += 1
+            for b in buckets:
+                put(cov, r, 1, (b.get("title") or "").strip()); r += 1
+                for it in (b.get("items") or [])[:12]:
+                    txt = it if isinstance(it, str) else (it.get("label") or it.get("title") or str(it))
+                    put(cov, r, 2, str(txt)[:120]); r += 1
+
+        scenarios = m.get("scenarios") or {}
+        order = [s for s in ("base", "bull", "bear") if s in scenarios]
+
+        # ── Inputs ────────────────────────────────────────────────────────
+        inp = wb.create_sheet("Inputs")
+        for col, w in (("A", 30), ("B", 14), ("C", 14), ("D", 14)):
+            inp.column_dimensions[col].width = w
+        hrow(inp, 1, ["Driver", "Bear", "Base", "Bull"])
+        drv_rows = [
+            ("Revenue growth (CAGR)", "revenue_growth_cagr", _PCT),
+            ("Operating margin (Y5)", "margin_y5", _PCT),
+            ("Discount rate (WACC)", "wacc_override", _PCT),
+            ("Terminal growth", "terminal_growth", _PCT),
+            ("Exit multiple (EV/EBITDA)", "exit_multiple", _MULT),
+        ]
+        for i, (label, key, fmt) in enumerate(drv_rows):
+            rr = 2 + i
+            put(inp, rr, 1, label, font=bold)
+            for j, sc in enumerate(("bear", "base", "bull")):
+                d = (scenarios.get(sc) or {}).get("drivers") or {}
+                put(inp, rr, 2 + j, d.get(key), fmt=fmt)
+
+        # ── DCF Projection (per scenario, year-by-year) ───────────────────
+        proj = wb.create_sheet("DCF Projection")
+        for col, w in (("A", 6), ("B", 11), ("C", 14), ("D", 11), ("E", 14),
+                       ("F", 14), ("G", 14), ("H", 11), ("I", 12), ("J", 14)):
+            proj.column_dimensions[col].width = w
+        pr = 1
+        for sc in order:
+            s = scenarios[sc]
+            pjt = s.get("projection") or {}
+            years = pjt.get("years") or []
+            put(proj, pr, 1, f"{_SCEN_LABEL.get(sc, sc)} scenario", font=title); pr += 1
+            hrow(proj, pr, ["Year", "Growth", "Revenue", "Margin", "EBITDA",
+                            "Reinvest", "FCF", "WACC", "Disc.", "PV(FCF)"]); pr += 1
+            for y in years:
+                put(proj, pr, 1, y.get("year"))
+                put(proj, pr, 2, y.get("growth"), fmt=_PCT)
+                put(proj, pr, 3, y.get("revenue"), fmt=_MONEY)
+                put(proj, pr, 4, y.get("margin"), fmt=_PCT)
+                put(proj, pr, 5, y.get("ebitda"), fmt=_MONEY)
+                put(proj, pr, 6, y.get("reinvestment"), fmt=_MONEY)
+                put(proj, pr, 7, y.get("fcf"), fmt=_MONEY)
+                put(proj, pr, 8, y.get("wacc"), fmt=_PCT)
+                put(proj, pr, 9, y.get("discount_factor"), fmt=_FACT)
+                put(proj, pr, 10, y.get("pv_fcf"), fmt=_MONEY)
+                pr += 1
+            br = pjt.get("bridge") or {}
+            put(proj, pr, 1, "PV of FCFs", font=bold); put(proj, pr, 3, br.get("pv_fcfs"), fmt=_MONEY); pr += 1
+            put(proj, pr, 1, "PV of terminal value", font=bold); put(proj, pr, 3, br.get("pv_terminal"), fmt=_MONEY); pr += 1
+            put(proj, pr, 1, "Enterprise value", font=bold); put(proj, pr, 3, br.get("intrinsic_ev"), fmt=_MONEY); pr += 1
+            put(proj, pr, 1, "(−) Net debt", font=bold); put(proj, pr, 3, br.get("net_debt"), fmt=_MONEY); pr += 1
+            put(proj, pr, 1, "Equity value", font=bold); put(proj, pr, 3, br.get("intrinsic_equity"), fmt=_MONEY); pr += 1
+            put(proj, pr, 1, "(÷) Diluted shares", font=bold); put(proj, pr, 3, br.get("diluted_shares"), fmt=_MONEY); pr += 1
+            put(proj, pr, 1, "Implied price / share", font=bold); put(proj, pr, 3, br.get("implied_price"), fmt=_MONEY2); pr += 2
+
+        # ── WACC build-up ─────────────────────────────────────────────────
+        ws = wb.create_sheet("WACC build-up")
+        ws.column_dimensions["A"].width = 30
+        ws.column_dimensions["B"].width = 14
+        wb_ = m.get("wacc_buildup") or {}
+        put(ws, 1, 1, "WACC build-up (base scenario)", font=title)
+        wrows = [
+            ("Risk-free rate", "risk_free", _PCT),
+            ("Beta", "beta", "0.00"),
+            ("Equity risk premium", "erp", _PCT),
+            ("Size premium", "size_premium", _PCT),
+            ("= Cost of equity", "cost_of_equity", _PCT),
+            ("Cost of debt (pre-tax)", "cost_of_debt", _PCT),
+            ("Effective tax rate", "effective_tax_rate", _PCT),
+            ("Equity weight", "equity_weight", _PCT),
+            ("Debt weight", "debt_weight", _PCT),
+            ("= After-tax WACC", "wacc", _PCT),
+        ]
+        for i, (label, key, fmt) in enumerate(wrows):
+            put(ws, 3 + i, 1, label, font=(bold if label.startswith("=") else None))
+            put(ws, 3 + i, 2, wb_.get(key), fmt=fmt)
+        put(ws, 3 + len(wrows) + 1, 1, f"Method: {wb_.get('wacc_method') or 'n/a'}", font=muted)
+
+        # ── Terminal Value (per scenario) ─────────────────────────────────
+        tv = wb.create_sheet("Terminal Value")
+        for col, w in (("A", 30), ("B", 14), ("C", 14), ("D", 14)):
+            tv.column_dimensions[col].width = w
+        hrow(tv, 1, ["", "Bear", "Base", "Bull"])
+        tv_rows = [
+            ("Terminal WACC", "wacc_terminal", _PCT),
+            ("Terminal growth", "terminal_growth", _PCT),
+            ("Terminal margin", "terminal_margin", _PCT),
+            ("Year-N FCF", "yearN_fcf", _MONEY),
+            ("Gordon TV", "tv_gordon", _MONEY),
+            ("Exit-multiple TV", "tv_exit_multiple", _MONEY),
+            ("Exit multiple", "exit_multiple", _MULT),
+            ("Blended terminal value", "terminal_value", _MONEY),
+            ("PV of terminal value", "pv_terminal", _MONEY),
+        ]
+        for i, (label, key, fmt) in enumerate(tv_rows):
+            put(tv, 2 + i, 1, label, font=bold)
+            for j, sc in enumerate(("bear", "base", "bull")):
+                t = ((scenarios.get(sc) or {}).get("projection") or {}).get("terminal") or {}
+                put(tv, 2 + i, 2 + j, t.get(key), fmt=fmt)
+
+        # ── Blend / Reconciliation ────────────────────────────────────────
+        bl = wb.create_sheet("Blend & Reconciliation")
+        bl.column_dimensions["A"].width = 34
+        bl.column_dimensions["B"].width = 16
+        blend = m.get("blend") or {}
+        put(bl, 1, 1, "From DCF to Dawo's headline", font=title)
+        put(bl, 3, 1, "DCF fair value (base scenario)", font=bold)
+        put(bl, 3, 2, blend.get("dcf_base_price"), fmt=_MONEY2)
+        put(bl, 4, 1, "Probability-weighted DCF (bear/base/bull)", font=bold)
+        put(bl, 4, 2, blend.get("probability_weighted_dcf"), fmt=_MONEY2)
+        put(bl, 5, 1, "Dawo headline target (blended)", font=bold)
+        put(bl, 5, 2, blend.get("headline_target"), fmt=_MONEY2)
+        put(bl, 6, 1, "Upside vs current", font=bold)
+        up = blend.get("upside_pct")
+        put(bl, 6, 2, (up / 100.0) if isinstance(up, (int, float)) else None, fmt=_PCT)
+        put(bl, 8, 1, blend.get("note"), font=muted)
+        # scenario price × probability table
+        hrow(bl, 11, ["Scenario", "Implied price", "Probability"])
+        rr = 12
+        for sc in ("bear", "base", "bull"):
+            s = scenarios.get(sc)
+            if not s:
+                continue
+            put(bl, rr, 1, _SCEN_LABEL.get(sc, sc))
+            put(bl, rr, 2, s.get("implied_price"), fmt=_MONEY2)
+            put(bl, rr, 3, s.get("probability"), fmt=_PCT)
+            rr += 1
+
+        # ── Scenarios summary ─────────────────────────────────────────────
+        scn = wb.create_sheet("Scenarios")
+        for col, w in (("A", 16), ("B", 16), ("C", 14), ("D", 16)):
+            scn.column_dimensions[col].width = w
+        hrow(scn, 1, ["Scenario", "DCF implied", "Probability", "Verdict price"])
+        rr = 2
+        for sc in ("bear", "base", "bull"):
+            s = scenarios.get(sc)
+            if not s:
+                continue
+            put(scn, rr, 1, _SCEN_LABEL.get(sc, sc), font=bold)
+            put(scn, rr, 2, s.get("implied_price"), fmt=_MONEY2)
+            put(scn, rr, 3, s.get("probability"), fmt=_PCT)
+            put(scn, rr, 4, s.get("verdict_price"), fmt=_MONEY2)
+            rr += 1
+
+        # ── Sensitivity ───────────────────────────────────────────────────
+        sens = m.get("sensitivity") or {}
+        sg = sens.get("grid") or []
+        if sg:
+            sw = wb.create_sheet("Sensitivity")
+            sw.column_dimensions["A"].width = 16
+            put(sw, 1, 1, "Implied price: WACC (rows) × terminal growth (cols)", font=title)
+            tgs = sens.get("terminal_growth_values") or []
+            waccs = sens.get("wacc_values") or []
+            hrow(sw, 3, [""] + [f"{t*100:.1f}%" for t in tgs])
+            for i, w in enumerate(waccs):
+                put(sw, 4 + i, 1, w, fmt=_PCT, font=bold)
+                rowv = sg[i] if i < len(sg) else []
+                for j, val in enumerate(rowv):
+                    put(sw, 4 + i, 2 + j, val, fmt=_MONEY2)
+
+        out = io.BytesIO()
+        wb.save(out)
+        return out.getvalue()
+    except Exception as e:
+        log.warning("model_xlsx render failed: %s", e)
+        return None

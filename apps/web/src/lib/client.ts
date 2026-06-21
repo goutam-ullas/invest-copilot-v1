@@ -1824,6 +1824,18 @@ export async function exportMemo(symbol: string, format: "md" | "pdf" | "xlsx" =
   return downloadFile(base, { query: "format=md", filename: `${sym}-memo.md` });
 }
 
+/** Download the FULL Damodaran-style valuation model as a multi-sheet .xlsx
+ * (year-by-year DCF, WACC build-up, terminal value, scenarios, sensitivity).
+ * `formulas` requests the live-formula (editable-in-Excel) variant. Gated by
+ * MODEL_XLSX_EXPORT_ENABLED on the backend (404 until enabled). */
+export async function exportFullModel(symbol: string, formulas = false) {
+  const sym = symbol.trim().toUpperCase();
+  return downloadFile(`/engines/export/model/${encodeURIComponent(sym)}`, {
+    query: `formulas=${formulas ? 1 : 0}`,
+    filename: `${sym}-model-full.xlsx`,
+  });
+}
+
 /** GDPR / data-portability: download the user's full data bundle as JSON. */
 export async function downloadMyData() {
   const today = new Date().toISOString().slice(0, 10);
