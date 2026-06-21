@@ -107,15 +107,26 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
   const cx = currentPrice != null ? x(currentPrice) : null;
   const pct = (v: number) => Math.round(v * 100);
 
+  // Gradient anchored to current price: red left of current, green right.
+  // Express the current-price position as a 0–1 fraction across the SVG width.
+  const cpFrac = currentPrice != null ? (x(currentPrice) - PADX) / (W - 2 * PADX) : 0.5;
+  const cpPct = `${Math.max(5, Math.min(95, cpFrac * 100)).toFixed(0)}%`;
+
+  // Color a scenario price relative to current price
+  const toneFor = (price: number) =>
+    currentPrice != null
+      ? price < currentPrice ? "var(--tone-bad, #f87171)" : price > currentPrice ? "var(--tone-good, #4ade80)" : "var(--muted, #94a3b8)"
+      : "var(--muted, #94a3b8)";
+
   return (
     <div style={{ margin: "8px 0" }}>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none"
         style={{ display: "block", overflow: "visible" }}>
         <defs>
           <linearGradient id={gid} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#f87171" stopOpacity="0.4" />
-            <stop offset="50%" stopColor="#fbbf24" stopOpacity="0.4" />
-            <stop offset="100%" stopColor="#4ade80" stopOpacity="0.4" />
+            <stop offset="0%" stopColor="#f87171" stopOpacity="0.35" />
+            <stop offset={cpPct} stopColor="#94a3b8" stopOpacity="0.15" />
+            <stop offset="100%" stopColor="#4ade80" stopOpacity="0.35" />
           </linearGradient>
         </defs>
         <path d={area} fill={`url(#${gid})`} stroke="rgba(148,163,184,0.5)" strokeWidth="0.75" />
@@ -124,11 +135,11 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
             strokeDasharray="2 2" opacity="0.55" />
         )}
       </svg>
-      {/* Scenario legend — price + probability, low → high left to right */}
+      {/* Scenario legend — colored relative to current price */}
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 3, fontSize: "0.64rem", fontWeight: 600 }}>
-        <span style={{ color: "var(--tone-bad, #f87171)" }}>{formatPrice(bearP)} · {pct(pbe)}%</span>
-        <span style={{ color: "var(--tone-warn, #fbbf24)" }}>{formatPrice(baseP)} · {pct(pba)}%</span>
-        <span style={{ color: "var(--tone-good, #4ade80)" }}>{formatPrice(bullP)} · {pct(pb)}%</span>
+        <span style={{ color: toneFor(bearP) }}>{formatPrice(bearP)} · {pct(pbe)}%</span>
+        <span style={{ color: toneFor(baseP) }}>{formatPrice(baseP)} · {pct(pba)}%</span>
+        <span style={{ color: toneFor(bullP) }}>{formatPrice(bullP)} · {pct(pb)}%</span>
       </div>
     </div>
   );

@@ -372,8 +372,18 @@ export function ScenarioDistribution({
                 type="number"
                 domain={[xMin, xMax]}
                 ticks={ticks}
-                tickFormatter={(v) => fmtPrice(v)}
-                tick={{ fill: MUTED, fontSize: 11 }}
+                tick={(props: any) => {
+                  const { x: tx, y: ty, payload } = props;
+                  const v = payload?.value;
+                  const fill = cp != null && typeof v === "number"
+                    ? v < cp ? TONE_BAD : v > cp ? TONE_GOOD : MUTED
+                    : MUTED;
+                  return (
+                    <text x={tx} y={ty + 12} textAnchor="middle" fill={fill} fontSize={11}>
+                      {fmtPrice(v)}
+                    </text>
+                  );
+                }}
                 axisLine={{ stroke: cc.grid }}
                 tickLine={{ stroke: cc.grid }}
               />
