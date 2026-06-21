@@ -117,10 +117,11 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
       <svg viewBox={`0 0 ${W} ${H + 12}`} width="100%" height={H + 12} preserveAspectRatio="none"
         style={{ display: "block", overflow: "visible" }}>
         <defs>
+          {/* tone-bad → tone-warn (at current price) → tone-good */}
           <linearGradient id={gid} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#f87171" stopOpacity="0.35" />
-            <stop offset={cpPctStr} stopColor="#fbbf24" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#4ade80" stopOpacity="0.35" />
+            <stop offset="0%" style={{ stopColor: "var(--tone-bad, #f87171)" }} stopOpacity="0.35" />
+            <stop offset={cpPctStr} style={{ stopColor: "var(--tone-warn, #fbbf24)" }} stopOpacity="0.22" />
+            <stop offset="100%" style={{ stopColor: "var(--tone-good, #4ade80)" }} stopOpacity="0.35" />
           </linearGradient>
         </defs>
         <path d={area} fill={`url(#${gid})`} stroke="rgba(148,163,184,0.5)" strokeWidth="0.75" />
