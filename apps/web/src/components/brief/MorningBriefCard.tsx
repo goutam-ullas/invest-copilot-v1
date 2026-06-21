@@ -59,10 +59,11 @@ const symLink: React.CSSProperties = {
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 const tone = (n: number) => (n >= 0 ? "var(--tone-good)" : "var(--tone-bad)");
 const _DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const _lastTradingDayName = (isoDate?: string) => {
+const _lastTradingDayLabel = (isoDate?: string) => {
   if (!isoDate) return "Friday";
   const d = new Date(isoDate + "T12:00:00");
-  return _DAY_NAMES[d.getDay()] || "Friday";
+  const name = _DAY_NAMES[d.getDay()] || "Friday";
+  return `${name} ${d.getMonth() + 1}/${d.getDate()}`;
 };
 
 // ── Tier 1: a single metric tile ─────────────────────────────────────────
@@ -372,7 +373,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   const showWtd = mctx?.period_type === "week" && typeof recap.wtd_change_pct === "number";
   const wtdPct = typeof recap.wtd_change_pct === "number" ? recap.wtd_change_pct : null;
   const spyWtdPct = typeof recap.spy_wtd_change_pct === "number" ? recap.spy_wtd_change_pct : null;
-  const dayLabel = mctx && !mctx.is_market_open ? (mctx.period_label === "This week" ? _lastTradingDayName(mctx.last_trading_date) : (mctx.period_label || "Friday")) : "Today";
+  const dayLabel = mctx && !mctx.is_market_open ? (mctx.period_label === "This week" ? _lastTradingDayLabel(mctx.last_trading_date) : (mctx.period_label || "Friday")) : "Today";
   const dayRelPct = dayPct != null && spyPct != null ? dayPct - spyPct : null;
   const wtdRelPct = wtdPct != null && spyWtdPct != null ? wtdPct - spyWtdPct : null;
 
