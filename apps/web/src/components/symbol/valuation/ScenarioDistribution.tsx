@@ -376,7 +376,7 @@ export function ScenarioDistribution({
                   const { x: tx, y: ty, payload } = props;
                   const v = payload?.value;
                   const fill = cp != null && typeof v === "number"
-                    ? v < cp ? TONE_BAD : v > cp ? TONE_GOOD : MUTED
+                    ? v < cp - 0.01 ? TONE_BAD : v > cp + 0.01 ? TONE_GOOD : "#fbbf24"
                     : MUTED;
                   return (
                     <text x={tx} y={ty + 12} textAnchor="middle" fill={fill} fontSize={11}>

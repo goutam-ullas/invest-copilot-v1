@@ -104,42 +104,49 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
     ];
   }
   const area = `${smooth(curve)} Z`;
-  const cx = currentPrice != null ? x(currentPrice) : null;
+  const cp = currentPrice ?? null;
+  const cx = cp != null ? x(cp) : null;
   const pct = (v: number) => Math.round(v * 100);
 
-  // Gradient anchored to current price: red left of current, green right.
-  // Express the current-price position as a 0–1 fraction across the SVG width.
-  const cpFrac = currentPrice != null ? (x(currentPrice) - PADX) / (W - 2 * PADX) : 0.5;
-  const cpPct = `${Math.max(5, Math.min(95, cpFrac * 100)).toFixed(0)}%`;
+  // Gradient anchored to current price: red → amber at current → green.
+  const cpFrac = cp != null ? (x(cp) - PADX) / (W - 2 * PADX) : 0.5;
+  const cpPctStr = `${Math.max(5, Math.min(95, cpFrac * 100)).toFixed(0)}%`;
 
   // Color a scenario price relative to current price
-  const toneFor = (price: number) =>
-    currentPrice != null
-      ? price < currentPrice ? "var(--tone-bad, #f87171)" : price > currentPrice ? "var(--tone-good, #4ade80)" : "var(--muted, #94a3b8)"
-      : "var(--muted, #94a3b8)";
+  const toneFor = (price: number) => {
+    if (cp == null) return "#94a3b8";
+    if (price < cp - 0.01) return "#f87171";
+    if (price > cp + 0.01) return "#4ade80";
+    return "#fbbf24";
+  };
 
   return (
     <div style={{ margin: "8px 0" }}>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none"
+      <svg viewBox={`0 0 ${W} ${H + 12}`} width="100%" height={H + 12} preserveAspectRatio="none"
         style={{ display: "block", overflow: "visible" }}>
         <defs>
           <linearGradient id={gid} x1="0" y1="0" x2="1" y2="0">
             <stop offset="0%" stopColor="#f87171" stopOpacity="0.35" />
-            <stop offset={cpPct} stopColor="#94a3b8" stopOpacity="0.15" />
+            <stop offset={cpPctStr} stopColor="#fbbf24" stopOpacity="0.22" />
             <stop offset="100%" stopColor="#4ade80" stopOpacity="0.35" />
           </linearGradient>
         </defs>
         <path d={area} fill={`url(#${gid})`} stroke="rgba(148,163,184,0.5)" strokeWidth="0.75" />
         {cx != null && (
-          <line x1={cx} y1={TOP - 3} x2={cx} y2={BASE} stroke="var(--text)" strokeWidth="1"
-            strokeDasharray="2 2" opacity="0.55" />
+          <>
+            <line x1={cx} y1={TOP - 3} x2={cx} y2={BASE} stroke="#fbbf24" strokeWidth="1.2"
+              strokeDasharray="2 2" opacity="0.8" />
+            <text x={cx} y={BASE + 10} textAnchor="middle" fill="#fbbf24" fontSize="7" fontWeight="600">
+              Now {formatPrice(cp!)}
+            </text>
+          </>
         )}
       </svg>
       {/* Scenario legend — colored relative to current price */}
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 3, fontSize: "0.64rem", fontWeight: 600 }}>
-        <span style={{ color: toneFor(bearP) }}>{formatPrice(bearP)} · {pct(pbe)}%</span>
-        <span style={{ color: toneFor(baseP) }}>{formatPrice(baseP)} · {pct(pba)}%</span>
-        <span style={{ color: toneFor(bullP) }}>{formatPrice(bullP)} · {pct(pb)}%</span>
+        <span style={{ color: toneFor(bearP) }}>Bear {formatPrice(bearP)} · {pct(pbe)}%</span>
+        <span style={{ color: toneFor(baseP) }}>Base {formatPrice(baseP)} · {pct(pba)}%</span>
+        <span style={{ color: toneFor(bullP) }}>Bull {formatPrice(bullP)} · {pct(pb)}%</span>
       </div>
     </div>
   );
