@@ -28,11 +28,13 @@ export const metadata: Metadata = {
     type: "website",
     siteName: "Dawo",
     url: SITE_URL,
+    images: [{ url: `${SITE_URL}/og-image.png`, width: 2400, height: 1260, alt: "Dawo — institutional-grade investment research, through conversation" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Dawo - Equity Research & Portfolio Analysis",
     description: DESCRIPTION,
+    images: [`${SITE_URL}/og-image.png`],
   },
 };
 
