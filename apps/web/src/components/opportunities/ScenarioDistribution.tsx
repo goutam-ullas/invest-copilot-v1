@@ -58,7 +58,7 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
   const sum = pb + pba + pbe;
   if (sum < 0.95 || sum > 1.05) return null;
 
-  const W = 240, H = 42, PADX = 6, BASE = H - 4, TOP = 5;
+  const W = 240, H = 56, PADX = 6, BASE = H - 4, TOP = 4;
 
   // Prefer the server-computed Monte-Carlo KDE (the exact data the Valuation
   // tab plots) so the card's shape matches the deep-dive. Legacy rows without

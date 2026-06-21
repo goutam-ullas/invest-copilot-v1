@@ -518,7 +518,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
              Wrapped in a fixed-height slot — with a placeholder when scenario
              data is absent — so the chart and every row below it align across
              cards. */}
-      <div style={{ height: 76, overflow: "hidden", display: "flex", alignItems: "center" }}>
+      <div style={{ height: 92, overflow: "hidden", display: "flex", alignItems: "center" }}>
         {hasScenario ? (
           <div style={{ width: "100%" }}>
             <ScenarioDistribution
