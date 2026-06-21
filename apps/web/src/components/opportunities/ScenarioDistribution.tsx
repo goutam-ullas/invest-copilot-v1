@@ -80,6 +80,26 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
   const d1 = hi + span * 0.06;
   const x = (price: number) => PADX + ((price - d0) / (d1 - d0)) * (W - 2 * PADX);
 
+  // Synthesize a smooth density curve from 3 scenario points by summing
+  // Gaussian-shaped peaks centered at each scenario price, weighted by
+  // probability. Produces ~40 points — a proper bell shape even when
+  // probabilities are similar (where the old 3-point spline looked flat).
+  function synthDensity(scenarios: { price: number; prob: number }[], domain0: number, domain1: number, nPts = 40): { px: number; density: number }[] {
+    const range = domain1 - domain0 || 1;
+    const sigma = range * 0.12;
+    const pts: { px: number; density: number }[] = [];
+    for (let i = 0; i <= nPts; i++) {
+      const px = domain0 + (range * i) / nPts;
+      let density = 0;
+      for (const s of scenarios) {
+        const z = (px - s.price) / sigma;
+        density += s.prob * Math.exp(-0.5 * z * z);
+      }
+      pts.push({ px, density });
+    }
+    return pts;
+  }
+
   let curve: [number, number][];
   if (haveKde) {
     const maxY = Math.max(...kde!.y) || 1;
@@ -90,16 +110,16 @@ export function ScenarioDistribution({ probabilities, prices, distribution, curr
       [x(d1), BASE],
     ];
   } else {
-    const maxP = Math.max(pb, pba, pbe) || 1;
-    const y = (prob: number) => BASE - (prob / maxP) * (BASE - TOP);
-    const peaks = [
+    const scenarios = [
       { price: bearP, prob: pbe },
       { price: baseP, prob: pba },
       { price: bullP, prob: pb },
-    ].sort((a, b) => a.price - b.price);
+    ];
+    const synth = synthDensity(scenarios, d0, d1);
+    const maxD = Math.max(...synth.map(s => s.density)) || 1;
     curve = [
       [x(d0), BASE],
-      ...peaks.map((p) => [x(p.price), y(p.prob)] as [number, number]),
+      ...synth.map(s => [x(s.px), BASE - (s.density / maxD) * (BASE - TOP)] as [number, number]),
       [x(d1), BASE],
     ];
   }
