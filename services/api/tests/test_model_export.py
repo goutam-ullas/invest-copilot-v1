@@ -146,3 +146,31 @@ def test_model_to_xlsx_produces_a_valid_workbook():
     scn = wb["Scenarios"]
     found = [scn.cell(row=r, column=2).value for r in range(2, 6)]
     assert base_price in found
+
+
+def test_inputs_roundtrip_parse():
+    """Export → edit the Inputs sheet Base column → parse_inputs_sheet reads the
+    edit back into canonical keys (the round-trip 'file back')."""
+    try:
+        from openpyxl import load_workbook
+    except Exception:
+        import pytest
+        pytest.skip("openpyxl not installed")
+    from app.engines.model_xlsx import model_to_xlsx
+    from app.engines.model_export import parse_inputs_sheet
+
+    xb = model_to_xlsx(_synthetic_full_model(), formulas=False)
+    wb = load_workbook(io.BytesIO(xb))
+    ws = wb["Inputs"]
+    # Row 2 = "Revenue growth (CAGR)", Base column = C(3). Edit it.
+    assert str(ws.cell(row=2, column=1).value).startswith("Revenue growth")
+    ws.cell(row=2, column=3).value = 0.18
+    ws.cell(row=4, column=3).value = 0.085  # WACC row
+    edited = io.BytesIO()
+    wb.save(edited)
+
+    drivers = parse_inputs_sheet(edited.getvalue())
+    assert drivers.get("revenue_growth_cagr") == 0.18
+    assert drivers.get("wacc_override") == 0.085
+    # untouched rows still parsed
+    assert "margin_y5" in drivers

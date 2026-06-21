@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import json
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Header, Query, Body
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Header, Query, Body, UploadFile, File
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -10284,6 +10284,44 @@ def export_full_model(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{sym}-model-full.xlsx"'},
     )
+
+
+@router.post("/import/model/{symbol}")
+async def import_full_model(
+    symbol: str,
+    file: UploadFile = File(...),
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Round-trip: the user edits the model's Inputs sheet in Excel and uploads
+    it back. We parse their assumptions, reprice via Dawo's anchored re-blend
+    (the same `compare_my_assumptions` the chat uses), persist them as the user's
+    saved model, and return the diff. Gated by MODEL_XLSX_EXPORT_ENABLED."""
+    import os
+    if os.getenv("MODEL_XLSX_EXPORT_ENABLED", "0").lower() not in ("1", "true", "yes"):
+        raise HTTPException(status_code=404, detail="Full-model round-trip is not available.")
+    from ..engines.model_export import parse_inputs_sheet
+    from ..engines.copilot_tools import _compare_my_assumptions
+    from ..engines.valuation_edits import save_valuation_edits
+
+    sym = (symbol or "").strip().upper()
+    try:
+        content = await file.read()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Could not read the uploaded file.")
+    drivers = parse_inputs_sheet(content)
+    if not drivers:
+        raise HTTPException(
+            status_code=400,
+            detail="Couldn't read an Inputs sheet from that workbook. Export the "
+                   "model from Dawo, edit the Inputs sheet, and re-upload it.",
+        )
+    result = _compare_my_assumptions({"symbol": sym, "user_assumptions": drivers}, user_id)
+    if isinstance(result, dict) and result.get("ok"):
+        try:
+            save_valuation_edits(user_id, sym, assumptions=drivers)
+        except Exception:
+            pass
+    return result
 
 
 @router.post("/export/comparison")

@@ -65,6 +65,46 @@ def _to_engine_assumptions(scenario: str, drivers: dict) -> dict:
     return out
 
 
+# Inputs-sheet label → canonical override key (must match model_xlsx's drv_rows).
+_INPUT_LABEL_TO_KEY = {
+    "Revenue growth (CAGR)": "revenue_growth_cagr",
+    "Operating margin (Y5)": "margin_y5",
+    "Discount rate (WACC)": "wacc_override",
+    "Terminal growth": "terminal_growth",
+    "Exit multiple (EV/EBITDA)": "exit_multiple",
+}
+
+
+def parse_inputs_sheet(content: bytes) -> dict:
+    """Read the BASE column of an uploaded model workbook's Inputs sheet into
+    canonical override keys (the round-trip "file back"). Label-driven so it is
+    robust to row shifts. Returns {} on any failure."""
+    try:
+        import io as _io
+        from openpyxl import load_workbook
+    except Exception as e:  # pragma: no cover
+        log.warning("parse_inputs_sheet: openpyxl unavailable: %s", e)
+        return {}
+    try:
+        wb = load_workbook(_io.BytesIO(content), data_only=True, read_only=True)
+        if "Inputs" not in wb.sheetnames:
+            return {}
+        ws = wb["Inputs"]
+        out: dict = {}
+        for row in ws.iter_rows(min_row=2, max_row=20, min_col=1, max_col=3, values_only=True):
+            label = row[0]
+            base_val = row[2] if len(row) > 2 else None  # Base column
+            if not label:
+                continue
+            key = _INPUT_LABEL_TO_KEY.get(str(label).strip())
+            if key and isinstance(base_val, (int, float)):
+                out[key] = float(base_val)
+        return out
+    except Exception as e:
+        log.warning("parse_inputs_sheet failed: %s", e)
+        return {}
+
+
 def build_full_model(symbol: str, user_id: str | None = None,
                      user_overrides: dict | None = None) -> dict | None:
     """Assemble the complete, transparent valuation model for `symbol`.
