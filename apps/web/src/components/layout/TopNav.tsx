@@ -25,7 +25,7 @@ type Props = {
   onMobileMenu?: () => void;
   onMobileHome?: () => void;
   // Metrics (merged from MetricsStrip)
-  metrics?: { totalValue: number; dayChange: number; dayChangePct: number; positionCount: number } | null;
+  metrics?: { totalValue: number; dayChange: number; dayChangePct: number; wtdChange?: number | null; wtdChangePct?: number | null; marketContext?: { is_market_open?: boolean; period_type?: string; period_label?: string } | null; positionCount: number } | null;
   // View selector (merged from ViewSelector)
   rightView?: ViewId;
   onChangeView?: (v: ViewId) => void;
@@ -130,15 +130,21 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
           display:none. Redundant with .persistentHeader below the nav on
           mobile, where this block otherwise overflowed the header and pushed
           the Exit-demo button off-screen. */}
-      {metrics && metrics.totalValue > 0 && (
-        <div className="topNavMetrics">
-          <span style={{ color: "var(--text)", fontWeight: 600 }}>${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-          <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
-            {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
-          </span>
-          <span style={{ color: "var(--muted)" }}>{metrics.positionCount} pos</span>
-        </div>
-      )}
+      {metrics && metrics.totalValue > 0 && (() => {
+        const mctx = metrics.marketContext;
+        const useWtd = mctx?.period_type === "week" && metrics.wtdChange != null;
+        const change = useWtd ? metrics.wtdChange! : metrics.dayChange;
+        const changePct = useWtd ? (metrics.wtdChangePct ?? metrics.dayChangePct) : metrics.dayChangePct;
+        return (
+          <div className="topNavMetrics">
+            <span style={{ color: "var(--text)", fontWeight: 600 }}>${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            <span style={{ color: change >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
+              {change >= 0 ? "+" : ""}{change.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({changePct >= 0 ? "+" : ""}{changePct.toFixed(1)}%)
+            </span>
+            <span style={{ color: "var(--muted)" }}>{metrics.positionCount} pos</span>
+          </div>
+        );
+      })()}
 
       <div style={{ flex: 1 }} />
 

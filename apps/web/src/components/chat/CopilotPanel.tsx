@@ -62,7 +62,7 @@ type Props = {
   showSessions?: boolean;
   onSetShowSessions?: (v: boolean) => void;
   // Always-on portfolio metrics, rendered at the panel top.
-  metrics?: { totalValue: number; dayChange: number; dayChangePct: number; positionCount: number } | null;
+  metrics?: { totalValue: number; dayChange: number; dayChangePct: number; wtdChange?: number | null; wtdChangePct?: number | null; marketContext?: { is_market_open?: boolean; period_type?: string; period_label?: string } | null; positionCount: number } | null;
   expanded?: boolean;
   onToggleExpand?: () => void;
   onSetGoal?: () => void;
@@ -946,15 +946,21 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     <div className={`copilotPanel ${expanded ? "copilotExpanded" : ""}`} style={{ position: "relative" }}>
       {/* New-chat / History moved to the left rail (AppRail). */}
       {/* Always-on portfolio metrics — relocated from the top header (2026-06-16). */}
-      {metrics && metrics.totalValue > 0 && (
-        <div className="copilotMetricsStrip">
-          <span className="cmsValue">${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-          <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
-            {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%)
-          </span>
-          <span className="cmsCount">{metrics.positionCount} pos</span>
-        </div>
-      )}
+      {metrics && metrics.totalValue > 0 && (() => {
+        const mctx = metrics.marketContext;
+        const useWtd = mctx?.period_type === "week" && metrics.wtdChange != null;
+        const change = useWtd ? metrics.wtdChange! : metrics.dayChange;
+        const changePct = useWtd ? (metrics.wtdChangePct ?? metrics.dayChangePct) : metrics.dayChangePct;
+        return (
+          <div className="copilotMetricsStrip">
+            <span className="cmsValue">${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            <span style={{ color: change >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
+              {change >= 0 ? "+" : ""}{change.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({changePct >= 0 ? "+" : ""}{changePct.toFixed(1)}%)
+            </span>
+            <span className="cmsCount">{metrics.positionCount} pos</span>
+          </div>
+        );
+      })()}
 
       {/* View tabs relocated to the left rail (AppRail) — 2026-06-16. The board /
           symbol surface has its own close affordance (SymbolDetailScreen back + Esc). */}

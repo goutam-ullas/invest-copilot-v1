@@ -839,6 +839,9 @@ export function AppLayout() {
         totalValue: briefRecap.total_value,
         dayChange: briefRecap.day_change,
         dayChangePct: briefRecap.day_change_pct,
+        wtdChange: briefRecap.wtd_change ?? null,
+        wtdChangePct: briefRecap.wtd_change_pct ?? null,
+        marketContext: briefRecap.market_context ?? null,
         positionCount: briefRecap.position_count || enrichedHoldings.length || 0,
       }
     : (() => {
