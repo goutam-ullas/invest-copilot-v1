@@ -8528,6 +8528,11 @@ html { scroll-behavior: smooth; }
    "1fr" column past the container and clips off the right edge at
    375px. No effect on desktop, where the track is already wide enough. */
 .researchCardGrid > * { min-width: 0; }
+/* When an odd number of cards leaves one orphan in the last row of
+   a 2-column grid, stretch it across both columns so there's no gap. */
+@media (min-width: 560px) {
+  .researchCardGrid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 
 /* OpportunitiesScreen page gutter. 28px on desktop (matches the
    original inline padding); tightened on mobile so the single-column
