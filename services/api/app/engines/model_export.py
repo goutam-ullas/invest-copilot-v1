@@ -146,13 +146,18 @@ def build_full_model(symbol: str, user_id: str | None = None,
                     "probability": probability,
                     "wacc": round(scen_wacc, 4),
                     "drivers": drivers,
+                    # The transparent DCF-only result of re-running this scenario.
+                    # For the BASE case this ties to ~Dawo's headline; for bear/
+                    # bull it is a pure-DCF archetype that is intentionally wider
+                    # than Dawo's PUBLISHED scenario (which blends sell-side /
+                    # peer / forward-PE). The published price is authoritative.
                     "projection": result.get("_projection"),
-                    "implied_price": result.get("implied_price"),
+                    "dcf_implied": result.get("implied_price"),
+                    "published_price": (vs or {}).get("price") if isinstance(vs, dict) else None,
                     "effective_tax_rate": result.get("effective_tax_rate"),
                     "capex_pct_revenue": result.get("capex_pct_revenue"),
                     "nwc_delta_pct_revenue": result.get("nwc_delta_pct_revenue"),
                     "share_dilution_annual": result.get("share_dilution_annual"),
-                    "verdict_price": (vs or {}).get("price") if isinstance(vs, dict) else None,
                 }
 
             if "base" not in scenarios:
@@ -182,15 +187,18 @@ def build_full_model(symbol: str, user_id: str | None = None,
         log.warning("model_export DB recompute failed for %s: %s", sym, e)
         return None
 
-    # Blend / reconciliation: DCF base → probability-weighted DCF → headline.
+    # Reconciliation: the PUBLISHED scenario prices are authoritative — each
+    # blends the DCF with sell-side targets / peer regression / forward-P&E, and
+    # they probability-weight to Dawo's headline. (A raw DCF re-run of bear/bull
+    # is intentionally wider, so we do NOT use it for the headline.)
     headline = _num(v.get("expected_price"))
     prob_weighted = None
     pw_num, pw_den = 0.0, 0.0
     for sc, s in scenarios.items():
         p = _num(s.get("probability"))
-        ip = _num(s.get("implied_price"))
-        if p is not None and ip is not None:
-            pw_num += p * ip
+        pp = _num(s.get("published_price"))
+        if p is not None and pp is not None:
+            pw_num += p * pp
             pw_den += p
     if pw_den > 0:
         prob_weighted = round(pw_num / pw_den, 2)
@@ -218,16 +226,19 @@ def build_full_model(symbol: str, user_id: str | None = None,
         },
         "scenarios": scenarios,
         "blend": {
-            "dcf_base_price": _num(scenarios["base"].get("implied_price")),
-            "probability_weighted_dcf": prob_weighted,
+            "dcf_base_price": _num(scenarios["base"].get("dcf_implied")),
+            "published_base_price": _num(scenarios["base"].get("published_price")),
+            "probability_weighted_published": prob_weighted,
             "headline_target": headline,
             "upside_pct": _num(v.get("upside_pct")),
             "note": (
-                "Dawo's headline target blends this DCF with sell-side price "
-                "targets, forward P/E, PEG, and a peer regression, then weights "
-                "the bear/base/bull scenarios by probability. The DCF model "
-                "above is one input — the headline is the blended, "
-                "probability-weighted result."
+                "The DCF model on the projection sheet is the transparent base "
+                "case. Dawo's PUBLISHED base scenario blends that DCF with "
+                "sell-side price targets, forward P/E, PEG, and a peer "
+                "regression; probability-weighting the bear/base/bull published "
+                "scenarios gives the headline target. The bear/bull figures here "
+                "are Dawo's published (blended) scenarios — a raw DCF would be "
+                "wider."
             ),
         },
         "sensitivity": {

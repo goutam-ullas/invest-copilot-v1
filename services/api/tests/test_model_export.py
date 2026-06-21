@@ -92,9 +92,9 @@ def _synthetic_full_model() -> dict:
             "drivers": {"revenue_growth_cagr": 0.12, "margin_y5": 0.30,
                         "wacc_override": 0.09, "terminal_growth": 0.025, "exit_multiple": 16},
             "projection": r["_projection"],
-            "implied_price": r["implied_price"],
+            "dcf_implied": r["implied_price"],
+            "published_price": r["implied_price"],
             "effective_tax_rate": r["effective_tax_rate"],
-            "verdict_price": r["implied_price"],
         }
     return {
         "symbol": "TEST", "view": "POSITIVE", "conviction": 72,
@@ -106,8 +106,9 @@ def _synthetic_full_model() -> dict:
                          "equity_weight": 0.85, "debt_weight": 0.15,
                          "wacc_method": "after_tax", "wacc": 0.09},
         "scenarios": scenarios,
-        "blend": {"dcf_base_price": scenarios["base"]["implied_price"],
-                  "probability_weighted_dcf": 110.0, "headline_target": 120.0,
+        "blend": {"dcf_base_price": scenarios["base"]["dcf_implied"],
+                  "published_base_price": scenarios["base"]["published_price"],
+                  "probability_weighted_published": 110.0, "headline_target": 120.0,
                   "upside_pct": 20.0, "note": "blend note"},
         "sensitivity": {"wacc_values": [0.07, 0.08, 0.09, 0.10, 0.11],
                         "terminal_growth_values": [0.015, 0.02, 0.025, 0.03, 0.035],
@@ -135,10 +136,13 @@ def test_model_to_xlsx_produces_a_valid_workbook():
     for sheet in ("Cover", "Inputs", "DCF Projection", "WACC build-up",
                   "Terminal Value", "Blend & Reconciliation", "Scenarios", "Sensitivity"):
         assert sheet in wb.sheetnames, f"missing sheet {sheet}"
-    # year-by-year present
-    assert wb["DCF Projection"]["A3"].value == 1  # first year row under the header
-    # base implied price reconciles between FullModel and the Scenarios sheet
-    base_price = fm["scenarios"]["base"]["implied_price"]
+    # year-by-year present: column A of the DCF Projection sheet contains the
+    # year index 1 somewhere (under the note + header).
+    proj_ws = wb["DCF Projection"]
+    col_a = [proj_ws.cell(row=r, column=1).value for r in range(1, 40)]
+    assert 1 in col_a, "year-1 row missing from DCF Projection"
+    # published base price reconciles between FullModel and the Scenarios sheet
+    base_price = fm["scenarios"]["base"]["published_price"]
     scn = wb["Scenarios"]
     found = [scn.cell(row=r, column=2).value for r in range(2, 6)]
     assert base_price in found

@@ -130,7 +130,13 @@ def model_to_xlsx(full_model: dict, formulas: bool = False) -> bytes | None:
                        ("F", 14), ("G", 14), ("H", 11), ("I", 12), ("J", 14)):
             proj.column_dimensions[col].width = w
         pr = 1
-        for sc in order:
+        put(proj, pr, 1, "Transparent base-case DCF. Dawo's published bear/base/"
+            "bull scenario prices (which blend the DCF with sell-side, peer, and "
+            "forward-P/E) are on the Scenarios sheet.", font=muted); pr += 2
+        # Only the BASE case gets a year-by-year table — it reconciles to ~the
+        # headline. Rendering a raw DCF of bear/bull would mislead (those are
+        # pure-DCF archetypes, much wider than the published blended scenarios).
+        for sc in (["base"] if "base" in scenarios else []):
             s = scenarios[sc]
             pjt = s.get("projection") or {}
             years = pjt.get("years") or []
@@ -209,25 +215,27 @@ def model_to_xlsx(full_model: dict, formulas: bool = False) -> bytes | None:
         bl.column_dimensions["B"].width = 16
         blend = m.get("blend") or {}
         put(bl, 1, 1, "From DCF to Dawo's headline", font=title)
-        put(bl, 3, 1, "DCF fair value (base scenario)", font=bold)
+        put(bl, 3, 1, "1. Base-case DCF (transparent model)", font=bold)
         put(bl, 3, 2, blend.get("dcf_base_price"), fmt=_MONEY2)
-        put(bl, 4, 1, "Probability-weighted DCF (bear/base/bull)", font=bold)
-        put(bl, 4, 2, blend.get("probability_weighted_dcf"), fmt=_MONEY2)
-        put(bl, 5, 1, "Dawo headline target (blended)", font=bold)
-        put(bl, 5, 2, blend.get("headline_target"), fmt=_MONEY2)
-        put(bl, 6, 1, "Upside vs current", font=bold)
+        put(bl, 4, 1, "2. Dawo published base scenario (blended)", font=bold)
+        put(bl, 4, 2, blend.get("published_base_price"), fmt=_MONEY2)
+        put(bl, 5, 1, "3. Probability-weighted published scenarios", font=bold)
+        put(bl, 5, 2, blend.get("probability_weighted_published"), fmt=_MONEY2)
+        put(bl, 6, 1, "= Dawo headline target", font=bold)
+        put(bl, 6, 2, blend.get("headline_target"), fmt=_MONEY2)
+        put(bl, 7, 1, "Upside vs current", font=bold)
         up = blend.get("upside_pct")
-        put(bl, 6, 2, (up / 100.0) if isinstance(up, (int, float)) else None, fmt=_PCT)
-        put(bl, 8, 1, blend.get("note"), font=muted)
-        # scenario price × probability table
-        hrow(bl, 11, ["Scenario", "Implied price", "Probability"])
-        rr = 12
+        put(bl, 7, 2, (up / 100.0) if isinstance(up, (int, float)) else None, fmt=_PCT)
+        put(bl, 9, 1, blend.get("note"), font=muted)
+        # published scenario price × probability table (ties to the headline)
+        hrow(bl, 12, ["Scenario", "Published price", "Probability"])
+        rr = 13
         for sc in ("bear", "base", "bull"):
             s = scenarios.get(sc)
             if not s:
                 continue
             put(bl, rr, 1, _SCEN_LABEL.get(sc, sc))
-            put(bl, rr, 2, s.get("implied_price"), fmt=_MONEY2)
+            put(bl, rr, 2, s.get("published_price"), fmt=_MONEY2)
             put(bl, rr, 3, s.get("probability"), fmt=_PCT)
             rr += 1
 
@@ -235,17 +243,20 @@ def model_to_xlsx(full_model: dict, formulas: bool = False) -> bytes | None:
         scn = wb.create_sheet("Scenarios")
         for col, w in (("A", 16), ("B", 16), ("C", 14), ("D", 16)):
             scn.column_dimensions[col].width = w
-        hrow(scn, 1, ["Scenario", "DCF implied", "Probability", "Verdict price"])
+        hrow(scn, 1, ["Scenario", "Published price", "Probability", "DCF-only (illustrative)"])
         rr = 2
         for sc in ("bear", "base", "bull"):
             s = scenarios.get(sc)
             if not s:
                 continue
             put(scn, rr, 1, _SCEN_LABEL.get(sc, sc), font=bold)
-            put(scn, rr, 2, s.get("implied_price"), fmt=_MONEY2)
+            put(scn, rr, 2, s.get("published_price"), fmt=_MONEY2)
             put(scn, rr, 3, s.get("probability"), fmt=_PCT)
-            put(scn, rr, 4, s.get("verdict_price"), fmt=_MONEY2)
+            put(scn, rr, 4, s.get("dcf_implied"), fmt=_MONEY2)
             rr += 1
+        put(scn, rr + 1, 1, "Published prices are Dawo's blended scenarios (DCF + "
+            "sell-side + peer + forward-P/E) and probability-weight to the headline. "
+            "DCF-only is the pure discounted-cash-flow value.", font=muted)
 
         # ── Sensitivity ───────────────────────────────────────────────────
         sens = m.get("sensitivity") or {}
