@@ -58,11 +58,11 @@ const symLink: React.CSSProperties = {
 
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 const tone = (n: number) => (n >= 0 ? "var(--tone-good)" : "var(--tone-bad)");
-const _DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const _DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const _lastTradingDayLabel = (isoDate?: string) => {
   if (!isoDate) return "Last close";
   const d = new Date(isoDate + "T12:00:00");
-  const name = _DAY_NAMES[d.getDay()] || "Fri";
+  const name = _DAY_SHORT[d.getDay()] || "Fri";
   return `Last close · ${name} ${d.getMonth() + 1}/${d.getDate()}`;
 };
 
