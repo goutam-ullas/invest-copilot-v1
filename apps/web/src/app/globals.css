@@ -10718,35 +10718,46 @@ body {
   line-height: 1.5;
 }
 .blogTocList li a:hover { color: var(--accent-text, #1A8FD4); }
+.blogCtaRow {
+  display: flex;
+  gap: 16px;
+  margin-top: 2.5em;
+}
+.blogCtaRow > * {
+  flex: 1;
+  min-width: 0;
+}
 .blogSubscribe {
-  margin: 3em 0 0;
-  padding: 24px 28px;
+  padding: 20px;
   background: var(--card);
   border: 1px solid var(--border-soft);
-  border-radius: 12px;
-  text-align: center;
+  border-radius: 10px;
 }
 .blogSubscribeTitle {
-  font-size: 1.05rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.95rem;
   font-weight: 650;
   color: var(--text);
-  margin-bottom: 6px;
+  margin-bottom: 12px;
 }
-.blogSubscribeDesc {
-  font-size: 0.88rem;
-  color: var(--text-2);
-  margin-bottom: 16px;
+.blogRssIcon {
+  color: var(--muted);
+  text-decoration: none;
+  display: inline-flex;
+  transition: color 0.15s;
 }
+.blogRssIcon:hover { color: var(--accent-text, #1A8FD4); }
 .blogSubscribeForm {
   display: flex;
   gap: 8px;
-  max-width: 400px;
-  margin: 0 auto;
 }
 .blogSubscribeInput {
   flex: 1;
-  padding: 9px 14px;
-  font-size: 0.88rem;
+  min-width: 0;
+  padding: 8px 12px;
+  font-size: 0.85rem;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--input-bg, var(--bg));
@@ -10755,8 +10766,8 @@ body {
 }
 .blogSubscribeInput:focus { border-color: var(--accent-text, #1A8FD4); }
 .blogSubscribeBtn {
-  padding: 9px 18px;
-  font-size: 0.88rem;
+  padding: 8px 14px;
+  font-size: 0.85rem;
   font-weight: 600;
   background: var(--accent-text, #1A8FD4);
   color: #fff;
@@ -10766,14 +10777,13 @@ body {
   white-space: nowrap;
 }
 .blogSubscribeBtn:hover { opacity: 0.88; }
-.blogRssLink {
-  display: inline-block;
-  margin-top: 10px;
-  font-size: 0.78rem;
-  color: var(--muted);
-  text-decoration: none;
+.blogCta {
+  margin-top: 0;
+  padding: 20px;
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
 }
-.blogRssLink:hover { color: var(--accent-text, #1A8FD4); }
 
 @media (max-width: 960px) {
   .blogToc { display: none; }
@@ -10783,5 +10793,6 @@ body {
   .blogLayout { padding: 100px 16px 0; }
   .blogArticle { font-size: 1rem; }
   .blogHeader h1 { font-size: 1.6rem; }
+  .blogCtaRow { flex-direction: column; }
   .blogSubscribeForm { flex-direction: column; }
 }

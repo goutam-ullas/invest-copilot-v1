@@ -305,28 +305,31 @@ export default function NvdaValuationPost() {
           </em>
         </p>
 
-        <div className="blogSubscribe">
-          <div className="blogSubscribeTitle">Get the next analysis</div>
-          <div className="blogSubscribeDesc">
-            New valuation decompositions and market analysis, delivered when they&rsquo;re ready.
+        <div className="blogCtaRow">
+          <div className="blogSubscribe">
+            <div className="blogSubscribeTitle">
+              Get the next analysis
+              <a href="/blog/rss.xml" className="blogRssIcon" title="RSS feed" aria-label="RSS feed">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="6.18" cy="17.82" r="2.18"/><path d="M4 4.44v2.83c7.03 0 12.73 5.7 12.73 12.73h2.83c0-8.59-6.97-15.56-15.56-15.56z"/><path d="M4 10.1v2.83c3.9 0 7.07 3.17 7.07 7.07h2.83c0-5.47-4.43-9.9-9.9-9.9z"/></svg>
+              </a>
+            </div>
+            <form className="blogSubscribeForm" action="https://dawo.ai/api/subscribe" method="POST">
+              <input className="blogSubscribeInput" type="email" name="email" placeholder="contact@example.com" required />
+              <button className="blogSubscribeBtn" type="submit">Subscribe</button>
+            </form>
           </div>
-          <form className="blogSubscribeForm" action="https://dawo.ai/api/subscribe" method="POST">
-            <input className="blogSubscribeInput" type="email" name="email" placeholder="contact@example.com" required />
-            <button className="blogSubscribeBtn" type="submit">Subscribe</button>
-          </form>
-          <a href="/blog/rss.xml" className="blogRssLink">RSS feed</a>
-        </div>
 
-        <div className="blogCta">
-          <p style={{ fontWeight: 600, marginBottom: 8, color: "var(--text)" }}>
-            Run the live NVDA analysis yourself
-          </p>
-          <p style={{ color: "var(--text-2)", marginBottom: 16, fontSize: "0.92rem" }}>
-            Override the growth assumptions, change the scenario weights, stress-test the bear case with your own numbers.
-          </p>
-          <a href="https://dawo.ai/#symbol/NVDA" className="blogCtaButton">
-            Open NVDA on Dawo →
-          </a>
+          <div className="blogCta">
+            <p style={{ fontWeight: 600, marginBottom: 6, color: "var(--text)", fontSize: "0.95rem" }}>
+              Run the live NVDA analysis
+            </p>
+            <p style={{ color: "var(--text-2)", marginBottom: 12, fontSize: "0.85rem" }}>
+              Override assumptions, change scenario weights, stress-test with your own numbers.
+            </p>
+            <a href="https://dawo.ai/#symbol/NVDA" className="blogCtaButton">
+              Open NVDA on Dawo →
+            </a>
+          </div>
         </div>
       </article>
       </div>
