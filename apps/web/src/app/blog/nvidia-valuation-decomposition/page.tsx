@@ -291,7 +291,7 @@ export default function NvdaValuationPost() {
         </p>
 
         <p>
-          The asset to be most suspicious of in this analysis is my own bull case for sovereign AI demand. I have been writing about it for six months and the announced spending has materialized more slowly than I expected. If it doesn&rsquo;t show up by Q4 2026, the bull weight needs to come down and the central estimate moves toward $280.
+          The asset to be most suspicious of in this analysis is my own bull case for sovereign AI demand. If it doesn&rsquo;t show up by Q4 2026, the bull weight needs to come down and the central estimate moves toward $280.
         </p>
 
         <p>I&rsquo;d rather be transparent about that than offer a clean number.</p>
