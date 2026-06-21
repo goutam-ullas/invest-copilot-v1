@@ -21,6 +21,7 @@ export default function NvdaValuationPost() {
         </span>
         <div className="landingNavLinks">
           <a href="/#how" className="landingNavLink">How it works</a>
+          <a href="/#depth" className="landingNavLink">What&apos;s behind a verdict</a>
           <a href="/methodology" className="landingNavLink">Methodology</a>
           <a href="/blog" className="landingNavLink" style={{ color: "var(--text)" }}>Blog</a>
           <a href="/login" className="landingNavLink">Sign in</a>
@@ -47,7 +48,7 @@ export default function NvdaValuationPost() {
         </p>
 
         <p>
-          That frame was wrong, and being wrong about it for the last two years has been instructive. The right question, then and now, is not whether Nvidia is expensive against a static comp set. It is whether the cash flow trajectory implied by the current price is achievable, and what would have to be true at the margin&thinsp;&mdash;&thinsp;on growth durability, on margin compression, on competitive substitution&thinsp;&mdash;&thinsp;for the implied trajectory to be reasonable.
+          That frame was wrong, and being wrong about it for the last two years has been instructive. The right question, then and now, is not whether Nvidia is expensive against a static comp set. It is whether the cash flow trajectory implied by the current price is achievable, and what would have to be true at the margin - on growth durability, on margin compression, on competitive substitution - for the implied trajectory to be reasonable.
         </p>
 
         <p>
@@ -70,7 +71,7 @@ export default function NvdaValuationPost() {
         </p>
 
         <p>
-          That is a serious assumption to underwrite. It is not, however, an impossible one. Companies like Microsoft (2010&ndash;2020) and Apple (2007&ndash;2017) achieved comparable cash flow expansions over similar periods, and Nvidia&rsquo;s current position&thinsp;&mdash;&thinsp;pricing power, gross margins, customer concentration in the largest, fastest-growing customers in the economy&thinsp;&mdash;&thinsp;is meaningfully better than either of those at the equivalent point.
+          That is a serious assumption to underwrite. It is not, however, an impossible one. Companies like Microsoft (2010&ndash;2020) and Apple (2007&ndash;2017) achieved comparable cash flow expansions over similar periods, and Nvidia&rsquo;s current position - pricing power, gross margins, customer concentration in the largest, fastest-growing customers in the economy - is meaningfully better than either of those at the equivalent point.
         </p>
 
         <figure className="blogFigure">
@@ -137,7 +138,7 @@ export default function NvdaValuationPost() {
         </p>
 
         <p>
-          That&rsquo;s a ~51% expected return from the current $208, which sounds large until you account for the time horizon (12 months to realize most of the price discovery) and the probability of the bear case actually playing out (24% is meaningful&thinsp;&mdash;&thinsp;this is not a high-conviction call).
+          That&rsquo;s a ~51% expected return from the current $208, which sounds large until you account for the time horizon (12 months to realize most of the price discovery) and the probability of the bear case actually playing out (24% is meaningful - this is not a high-conviction call).
         </p>
 
         <p>
@@ -147,7 +148,7 @@ export default function NvdaValuationPost() {
         <h2>Where I differ from consensus</h2>
 
         <p>
-          The Street&rsquo;s collective view, when you decompose it, looks more like $290 with a 70% probability and Bear/Bull tails of 15% each. Mine has wider tails&thinsp;&mdash;&thinsp;24% bear weight and 38% bull weight&thinsp;&mdash;&thinsp;for two specific reasons.
+          The Street&rsquo;s collective view, when you decompose it, looks more like $290 with a 70% probability and Bear/Bull tails of 15% each. Mine has wider tails -24% bear weight and 38% bull weight - for two specific reasons.
         </p>
 
         <p>
@@ -159,7 +160,7 @@ export default function NvdaValuationPost() {
         </p>
 
         <p>
-          <strong>The bull weight is higher than consensus because the sovereign-AI and inference-at-scale catalysts are not in the numbers yet.</strong> Saudi Arabia&rsquo;s $40B announced AI infrastructure commitment, the UAE&rsquo;s similar commitment, India&rsquo;s IndiaAI mission, and the EU&rsquo;s stated sovereign capacity are real spending events that haven&rsquo;t fully landed in consensus revenue models. The $200B CPU TAM via Grace is similarly absent from most sell-side models&thinsp;&mdash;&thinsp;analysts treat it as optionality rather than baseline.
+          <strong>The bull weight is higher than consensus because the sovereign-AI and inference-at-scale catalysts are not in the numbers yet.</strong> Saudi Arabia&rsquo;s $40B announced AI infrastructure commitment, the UAE&rsquo;s similar commitment, India&rsquo;s IndiaAI mission, and the EU&rsquo;s stated sovereign capacity are real spending events that haven&rsquo;t fully landed in consensus revenue models. The $200B CPU TAM via Grace is similarly absent from most sell-side models - analysts treat it as optionality rather than baseline.
         </p>
 
         <p>
@@ -199,7 +200,7 @@ export default function NvdaValuationPost() {
             <strong>Pricing pressure showing up in gross margin.</strong> Current gross margins are 75%+, abnormally high for hardware. If Q3 or Q4 2026 prints come in 200&ndash;400bps lower than expected, even with revenue growth intact, that&rsquo;s the leading indicator. Margins are how you see the pricing fight before it shows up in the revenue line.
           </li>
           <li>
-            <strong>Inventory and channel signals.</strong> Hyperscalers reducing their forward inventory orders, or component suppliers (SK Hynix on HBM, TSMC on CoWoS capacity) reporting softer demand&thinsp;&mdash;&thinsp;these are the early signals of a demand inflection that would not show up in Nvidia&rsquo;s own reported numbers until two quarters later.
+            <strong>Inventory and channel signals.</strong> Hyperscalers reducing their forward inventory orders, or component suppliers (SK Hynix on HBM, TSMC on CoWoS capacity) reporting softer demand - these are the early signals of a demand inflection that would not show up in Nvidia&rsquo;s own reported numbers until two quarters later.
           </li>
         </ol>
 
@@ -218,7 +219,7 @@ export default function NvdaValuationPost() {
         </p>
 
         <p>
-          The specific bullish thing happening is that <em>inference is decoupling from training in customer minds</em>. Two years ago, hyperscaler capex was almost entirely training-oriented&thinsp;&mdash;&thinsp;building bigger models. Today, the per-token cost of inference is the bottleneck for every deployed application, and inference workloads scale with <em>application usage</em>, not with <em>model size</em>. This is a structural change. Training capex eventually flattens (you can&rsquo;t make models infinitely larger faster than you can train them); inference capex scales with the user base of every model deployed, which is approximately the internet.
+          The specific bullish thing happening is that <em>inference is decoupling from training in customer minds</em>. Two years ago, hyperscaler capex was almost entirely training-oriented - building bigger models. Today, the per-token cost of inference is the bottleneck for every deployed application, and inference workloads scale with <em>application usage</em>, not with <em>model size</em>. This is a structural change. Training capex eventually flattens (you can&rsquo;t make models infinitely larger faster than you can train them); inference capex scales with the user base of every model deployed, which is approximately the internet.
         </p>
 
         <p>
@@ -236,7 +237,7 @@ export default function NvdaValuationPost() {
         </p>
 
         <blockquote className="blogBlockquote">
-          Consensus treats Nvidia as a momentum stock with strong fundamental backing. The actual setup is a <strong>high-quality compounder at a price that requires sustained hyper-growth</strong>&thinsp;&mdash;&thinsp;subtly different.
+          Consensus treats Nvidia as a momentum stock with strong fundamental backing. The actual setup is a <strong>high-quality compounder at a price that requires sustained hyper-growth</strong> - subtly different.
         </blockquote>
 
         <p>
@@ -260,7 +261,7 @@ export default function NvdaValuationPost() {
         </p>
 
         <p>
-          <strong>Toward &ldquo;no view&rdquo;:</strong> Any combination of conflicting signals where the bear case is materializing in margins but the bull case is materializing in revenue. This is the scenario I would not have high conviction about&thinsp;&mdash;&thinsp;Nvidia becomes a value-vs-growth debate that I&rsquo;d want to sit out until the signals clarify.
+          <strong>Toward &ldquo;no view&rdquo;:</strong> Any combination of conflicting signals where the bear case is materializing in margins but the bull case is materializing in revenue. This is the scenario I would not have high conviction about - Nvidia becomes a value-vs-growth debate that I&rsquo;d want to sit out until the signals clarify.
         </p>
 
         <h2>A note on conviction</h2>

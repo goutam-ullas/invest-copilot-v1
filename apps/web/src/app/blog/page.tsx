@@ -31,6 +31,7 @@ export default function BlogIndex() {
         </span>
         <div className="landingNavLinks">
           <a href="/#how" className="landingNavLink">How it works</a>
+          <a href="/#depth" className="landingNavLink">What&apos;s behind a verdict</a>
           <a href="/methodology" className="landingNavLink">Methodology</a>
           <a href="/blog" className="landingNavLink" style={{ color: "var(--text)" }}>Blog</a>
           <a href="/login" className="landingNavLink">Sign in</a>
