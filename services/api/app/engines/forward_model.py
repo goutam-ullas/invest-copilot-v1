@@ -894,6 +894,8 @@ def _project_scenario(
     midyear: bool | None = None,
     normalized_terminal_margin: bool | None = None,
     sector_exit_multiple: bool | None = None,
+    *,
+    return_projection: bool = False,
 ) -> dict:
     """
     Pure function. Projects 5-year DCF for one scenario.
@@ -1146,6 +1148,10 @@ def _project_scenario(
     # N-year FCF projection (5yr for mature, 10yr for high-growth)
     fcf_list: list[float] = []
     pv_fcfs = 0.0
+    # Per-year rows for the full-model spreadsheet export — populated ONLY when
+    # return_projection=True. The flag-off path is byte-identical (this list
+    # stays empty and the `_projection` key is never added to the result).
+    _proj_years: list[dict] = []
     revenue_t = rev0
     margin_t = margin_start
 
@@ -1186,12 +1192,29 @@ def _project_scenario(
             reinvest_rate_t = _clamp(growth_t / _roic, 0.0, 2.0)
             reinvestment_t = max(nopat_t * reinvest_rate_t, revenue_t * capex_pct)
             fcf_t = ebitda_t * (1.0 - tax_rate) - reinvestment_t
+            _reinv_t = reinvestment_t
         else:
             capex_t = revenue_t * capex_pct
             nwc_delta_t = revenue_t * nwc_pct
             fcf_t = ebitda_t * (1.0 - tax_rate) - capex_t - nwc_delta_t
+            _reinv_t = capex_t + nwc_delta_t
         fcf_list.append(fcf_t)
         pv_fcfs += fcf_t / ((1.0 + _wacc_at(t)) ** _disc_exp(t))
+        if return_projection:
+            _wt = _wacc_at(t)
+            _disc = (1.0 + _wt) ** _disc_exp(t)
+            _proj_years.append({
+                "year": t,
+                "growth": round(growth_t, 4),
+                "revenue": round(revenue_t, 0),
+                "margin": round(margin_t, 4),
+                "ebitda": round(ebitda_t, 0),
+                "reinvestment": round(_reinv_t, 0),
+                "fcf": round(fcf_t, 0),
+                "wacc": round(_wt, 4),
+                "discount_factor": round(1.0 / _disc, 4),
+                "pv_fcf": round(fcf_t / _disc, 0),
+            })
 
     yearN_fcf = fcf_list[-1] if fcf_list else 0.0
     year1_revenue = rev0 * (1.0 + rev_cagr)
@@ -1355,7 +1378,7 @@ def _project_scenario(
         else:
             reinvestment_consistency = {"hist_roic": None, "flag": "unknown"}
 
-    return {
+    result = {
         "revenue_cagr": round(rev_cagr, 4),
         "reinvestment_consistency": reinvestment_consistency,
         "year1_revenue": round(year1_revenue, 0),
@@ -1380,6 +1403,36 @@ def _project_scenario(
         "implied_price": round(implied_price, 2) if implied_price is not None else None,
         "levered_equity_unstable": levered_equity_unstable,
     }
+    # Full-model export: attach the granular table the spreadsheet needs.
+    # Additive — only present when the caller opts in; flag-off result is
+    # byte-identical to the pre-change return.
+    if return_projection:
+        result["_projection"] = {
+            "years": _proj_years,
+            "terminal": {
+                "wacc_terminal": round(wacc_terminal, 4),
+                "terminal_growth": round(tg_eff, 4),
+                "terminal_margin": round(terminal_margin_eff, 4),
+                "yearN_fcf": round(yearN_fcf, 0),
+                "tv_gordon": round(tv_gordon, 0),
+                "tv_exit_multiple": round(tv_exit, 0),
+                "exit_multiple": exit_multiple,
+                "tv_weight_gordon": 0.3 if is_high_growth else 0.5,
+                "tv_weight_exit": 0.7 if is_high_growth else 0.5,
+                "terminal_value": round(terminal_value, 0),
+                "pv_terminal": round(pv_terminal, 0),
+            },
+            "bridge": {
+                "pv_fcfs": round(pv_fcfs, 0),
+                "pv_terminal": round(pv_terminal, 0),
+                "intrinsic_ev": round(intrinsic_ev, 0),
+                "net_debt": round(net_debt, 0),
+                "intrinsic_equity": round(intrinsic_equity, 0),
+                "diluted_shares": round(price_shares, 0) if price_shares else None,
+                "implied_price": round(implied_price, 2) if implied_price is not None else None,
+            },
+        }
+    return result
 
 
 # ---------------------------------------------------------------------------
