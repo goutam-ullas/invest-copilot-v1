@@ -274,6 +274,71 @@ def model_to_xlsx(full_model: dict, formulas: bool = False) -> bytes | None:
                 for j, val in enumerate(rowv):
                     put(sw, 4 + i, 2 + j, val, fmt=_MONEY2)
 
+        # ── Live DCF (editable formulas) — Tier 2 ─────────────────────────
+        # Self-contained: ALL formulas reference cells on THIS sheet only, so
+        # there is no cross-sheet fragility. Edit the highlighted cells and the
+        # implied price recomputes in Excel. This is the transparent (simplified)
+        # DCF — flat WACC, end-year discounting, FCF = EBITDA·(1−tax) − capex −
+        # ΔNWC — so the value will be within a few percent of Dawo's headline.
+        bm = m.get("base_model") or {}
+        years_m = bm.get("years") or []
+        if formulas and years_m and bm.get("rev0") is not None:
+            edit_fill = PatternFill("solid", fgColor="FFF7CC")
+
+            def ein(r, c, v, fmt=None):
+                cell = put(ld, r, c, v, fmt=fmt)
+                cell.fill = edit_fill
+                return cell
+
+            ld = wb.create_sheet("Live DCF (editable)")
+            ld.column_dimensions["A"].width = 26
+            for col in "BCDEFGH":
+                ld.column_dimensions[col].width = 14
+            put(ld, 1, 1, "Live DCF — edit the highlighted cells; the implied "
+                "price recomputes in Excel.", font=title)
+            put(ld, 2, 1, "Transparent simplified model (flat WACC, end-year "
+                "discounting). Dawo's headline applies extra refinements, so this "
+                "lands within a few % — it's for pressure-testing, not the exact "
+                "published number.", font=muted)
+            # Inputs block (B3..B11)
+            ein(3, 2, bm.get("rev0"), _MONEY);  put(ld, 3, 1, "Revenue (latest FY)", font=bold)
+            ein(4, 2, bm.get("wacc"), _PCT);    put(ld, 4, 1, "Discount rate (WACC)", font=bold)
+            ein(5, 2, bm.get("terminal_growth"), _PCT); put(ld, 5, 1, "Terminal growth", font=bold)
+            ein(6, 2, bm.get("exit_multiple"), _MULT);  put(ld, 6, 1, "Exit multiple (EV/EBITDA)", font=bold)
+            ein(7, 2, bm.get("tax_rate"), _PCT);  put(ld, 7, 1, "Effective tax rate", font=bold)
+            ein(8, 2, bm.get("capex_pct"), _PCT); put(ld, 8, 1, "Capex % of revenue", font=bold)
+            ein(9, 2, bm.get("nwc_pct"), _PCT);   put(ld, 9, 1, "ΔNWC % of revenue", font=bold)
+            ein(10, 2, bm.get("net_debt"), _MONEY); put(ld, 10, 1, "Net debt", font=bold)
+            ein(11, 2, bm.get("diluted_shares"), _MONEY); put(ld, 11, 1, "Diluted shares", font=bold)
+            # Projection table
+            HDR = 14
+            hrow(ld, HDR, ["Year", "Growth", "Margin", "Revenue", "EBITDA",
+                           "FCF", "Disc.", "PV(FCF)"])
+            first = HDR + 1
+            for idx, y in enumerate(years_m):
+                r = first + idx
+                put(ld, r, 1, y.get("year"))
+                ein(r, 2, y.get("growth"), _PCT)
+                ein(r, 3, y.get("margin"), _PCT)
+                rev = f"=$B$3*(1+B{r})" if idx == 0 else f"=D{r-1}*(1+B{r})"
+                put(ld, r, 4, rev, fmt=_MONEY)
+                put(ld, r, 5, f"=D{r}*C{r}", fmt=_MONEY)
+                put(ld, r, 6, f"=E{r}*(1-$B$7)-D{r}*$B$8-D{r}*$B$9", fmt=_MONEY)
+                put(ld, r, 7, f"=1/(1+$B$4)^A{r}", fmt=_FACT)
+                put(ld, r, 8, f"=F{r}*G{r}", fmt=_MONEY)
+            last = first + len(years_m) - 1
+            wg = bm.get("tv_weight_gordon") or 0.5
+            we = bm.get("tv_weight_exit") or 0.5
+            sr = last + 2
+            put(ld, sr, 1, "PV of FCFs", font=bold);     put(ld, sr, 2, f"=SUM(H{first}:H{last})", fmt=_MONEY)
+            put(ld, sr+1, 1, f"Terminal value (Gordon×{wg:g} + Exit×{we:g})", font=bold)
+            put(ld, sr+1, 2, f"=(F{last}*(1+$B$5)/($B$4-$B$5))*{wg}+(E{last}*$B$6)*{we}", fmt=_MONEY)
+            put(ld, sr+2, 1, "PV of terminal value", font=bold); put(ld, sr+2, 2, f"=B{sr+1}/(1+$B$4)^A{last}", fmt=_MONEY)
+            put(ld, sr+3, 1, "Enterprise value", font=bold);     put(ld, sr+3, 2, f"=B{sr}+B{sr+2}", fmt=_MONEY)
+            put(ld, sr+4, 1, "(−) Net debt", font=bold);         put(ld, sr+4, 2, "=$B$10", fmt=_MONEY)
+            put(ld, sr+5, 1, "Equity value", font=bold);         put(ld, sr+5, 2, f"=B{sr+3}-B{sr+4}", fmt=_MONEY)
+            put(ld, sr+6, 1, "Implied price / share", font=title); put(ld, sr+6, 2, f"=B{sr+5}/$B$11", fmt=_MONEY2)
+
         out = io.BytesIO()
         wb.save(out)
         return out.getvalue()

@@ -227,6 +227,38 @@ def build_full_model(symbol: str, user_id: str | None = None,
         log.warning("model_export DB recompute failed for %s: %s", sym, e)
         return None
 
+    # Base-case model parameters for the LIVE-FORMULA workbook (Tier 2). The
+    # per-year growth/margin are seeded from the engine's exact path so the
+    # unchanged formula model reproduces the engine's revenue/EBITDA; the
+    # discount/FCF/terminal formulas are the transparent (simplified) DCF.
+    _bs = scenarios["base"]
+    _bp = _bs.get("projection") or {}
+    _byears = _bp.get("years") or []
+    _bterm = _bp.get("terminal") or {}
+    _bbridge = _bp.get("bridge") or {}
+    _rev0 = None
+    if _byears:
+        _y1 = _byears[0]
+        _g1 = _y1.get("growth")
+        if _y1.get("revenue") is not None and _g1 is not None and (1 + _g1) != 0:
+            _rev0 = round(_y1["revenue"] / (1 + _g1), 0)
+    base_model = {
+        "rev0": _rev0,
+        "n_years": len(_byears),
+        "tax_rate": _bs.get("effective_tax_rate"),
+        "capex_pct": _bs.get("capex_pct_revenue"),
+        "nwc_pct": _bs.get("nwc_delta_pct_revenue"),
+        "net_debt": _bbridge.get("net_debt"),
+        "diluted_shares": _bbridge.get("diluted_shares"),
+        "wacc": _bs.get("wacc"),
+        "terminal_growth": (_bs.get("drivers") or {}).get("terminal_growth") or _bterm.get("terminal_growth"),
+        "exit_multiple": _bterm.get("exit_multiple"),
+        "tv_weight_gordon": _bterm.get("tv_weight_gordon"),
+        "tv_weight_exit": _bterm.get("tv_weight_exit"),
+        "years": [{"year": y.get("year"), "growth": y.get("growth"), "margin": y.get("margin")}
+                  for y in _byears],
+    }
+
     # Reconciliation: the PUBLISHED scenario prices are authoritative — each
     # blends the DCF with sell-side targets / peer regression / forward-P&E, and
     # they probability-weight to Dawo's headline. (A raw DCF re-run of bear/bull
@@ -289,4 +321,5 @@ def build_full_model(symbol: str, user_id: str | None = None,
         "sources": _build_sources(v),
         "disclaimer": DISCLAIMER,
         "user_overrides": overrides or None,
+        "base_model": base_model,
     }
