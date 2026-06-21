@@ -58,13 +58,20 @@ const symLink: React.CSSProperties = {
 
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 const tone = (n: number) => (n >= 0 ? "var(--tone-good)" : "var(--tone-bad)");
+const _DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const _lastTradingDayName = (isoDate?: string) => {
+  if (!isoDate) return "Friday";
+  const d = new Date(isoDate + "T12:00:00");
+  return _DAY_NAMES[d.getDay()] || "Friday";
+};
 
 // ── Tier 1: a single metric tile ─────────────────────────────────────────
-function Metric({ label, value, color }: { label: string; value: string; color?: string }) {
+function Metric({ label, value, color, sub }: { label: string; value: string; color?: string; sub?: string }) {
   return (
     <div style={{ background: "var(--card2, var(--bg-inset))", borderRadius: 8, padding: "8px 12px" }}>
       <div style={{ fontSize: "0.68rem", color: "var(--muted)" }}>{label}</div>
       <div style={{ fontSize: "1.05rem", fontWeight: 600, color: color || "var(--text)", fontVariantNumeric: "tabular-nums" }}>{value}</div>
+      {sub && <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{sub}</div>}
     </div>
   );
 }
@@ -360,13 +367,14 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   const spyPct = typeof recap.spy_change_pct === "number" ? recap.spy_change_pct : null;
   const hasValue = typeof recap.total_value === "number" && recap.total_value > 0;
 
-  // Market-context-aware labeling: show WTD on weekends/holidays
-  const mctx = recap.market_context as { is_market_open?: boolean; period_label?: string; period_type?: string } | undefined;
+  // Market-context-aware labeling
+  const mctx = recap.market_context as { is_market_open?: boolean; period_label?: string; period_type?: string; last_trading_date?: string } | undefined;
   const showWtd = mctx?.period_type === "week" && typeof recap.wtd_change_pct === "number";
-  const primaryPct = showWtd ? (recap.wtd_change_pct as number) : dayPct;
-  const periodLabel = mctx?.period_label || "Today";
-  const primarySpyPct = showWtd && typeof recap.spy_wtd_change_pct === "number" ? recap.spy_wtd_change_pct : spyPct;
-  const relPct = primaryPct != null && primarySpyPct != null ? primaryPct - primarySpyPct : null;
+  const wtdPct = typeof recap.wtd_change_pct === "number" ? recap.wtd_change_pct : null;
+  const spyWtdPct = typeof recap.spy_wtd_change_pct === "number" ? recap.spy_wtd_change_pct : null;
+  const dayLabel = mctx && !mctx.is_market_open ? (mctx.period_label === "This week" ? _lastTradingDayName(mctx.last_trading_date) : (mctx.period_label || "Friday")) : "Today";
+  const dayRelPct = dayPct != null && spyPct != null ? dayPct - spyPct : null;
+  const wtdRelPct = wtdPct != null && spyWtdPct != null ? wtdPct - spyWtdPct : null;
 
   return (
     <div style={{ marginBottom: 14 }}>
@@ -380,11 +388,20 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
           )}
         </div>
         <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{heroLine}</div>
-        {(hasValue || primaryPct != null || relPct != null) && (
+        {(hasValue || dayPct != null) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(106px, 1fr))", gap: 10, marginTop: 12 }}>
             {hasValue && <Metric label="Portfolio" value={`$${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} />}
-            {primaryPct != null && <Metric label={periodLabel} value={pct(primaryPct)} color={tone(primaryPct)} />}
-            {relPct != null && <Metric label="vs S&P 500" value={pct(relPct)} color={tone(relPct)} />}
+            {showWtd && wtdPct != null ? (
+              <>
+                <Metric label="This week" value={pct(wtdPct)} color={tone(wtdPct)} sub={wtdRelPct != null ? `vs S&P 500 ${pct(wtdRelPct)}` : undefined} />
+                {dayPct != null && <Metric label={dayLabel} value={pct(dayPct)} color={tone(dayPct)} sub={dayRelPct != null ? `vs S&P 500 ${pct(dayRelPct)}` : undefined} />}
+              </>
+            ) : (
+              <>
+                {dayPct != null && <Metric label="Today" value={pct(dayPct)} color={tone(dayPct)} />}
+                {dayRelPct != null && <Metric label="vs S&P 500" value={pct(dayRelPct)} color={tone(dayRelPct)} />}
+              </>
+            )}
           </div>
         )}
       </div>
