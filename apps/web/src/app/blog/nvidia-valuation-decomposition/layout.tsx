@@ -13,12 +13,14 @@ export const metadata: Metadata = {
     url: "/blog/nvidia-valuation-decomposition",
     publishedTime: "2026-06-15T00:00:00Z",
     authors: ["project_owner Mahapatra"],
+    images: [{ url: "https://www.dawo.ai/blog/nvda/scenario-distribution.png", width: 1440, height: 800, alt: "Scenario-weighted price distribution: Bear $176, Base $290, Bull $429" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Nvidia at $4.9 Trillion: A Valuation Decomposition",
     description:
-      "A reverse-DCF and scenario-weighted look at Nvidia at $208 — where consensus is right and where it's understating the tails.",
+      "A reverse-DCF and scenario-weighted look at Nvidia at $208 - where consensus is right and where it's understating the tails.",
+    images: ["https://www.dawo.ai/blog/nvda/scenario-distribution.png"],
   },
 };
 
