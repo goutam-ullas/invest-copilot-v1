@@ -300,7 +300,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         const picks: UnifiedOpportunity[] = [];
         const seen = new Set<string>();
         const add = (o?: UnifiedOpportunity) => {
-          if (o && !seen.has(o.symbol) && picks.length < 5) { seen.add(o.symbol); picks.push(o); }
+          if (o && !seen.has(o.symbol) && picks.length < 6) { seen.add(o.symbol); picks.push(o); }
         };
         add(byScore[0]);                                       // keep the top opportunity
         for (const ch of [...CHANNEL_PRIORITY, ...topByChannel.keys()]) add(topByChannel.get(ch)); // + each other channel's best
@@ -319,7 +319,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
                 See all →
               </button>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 12 }}>
+            <div className="researchCardGrid" style={{ gap: 12 }}>
               {picks.map((o) => (
                 <OpportunityCard
                   key={o.symbol}
