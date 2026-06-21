@@ -12,25 +12,36 @@
  */
 
 import { useState, useCallback } from "react";
-import { exportMemo } from "@/lib/client";
+import { exportMemo, exportFullModel } from "@/lib/client";
 
 type Status = { kind: "idle" | "working" | "pro" | "none" | "error"; msg?: string };
 
 export function ExportMemoButton({ symbol }: { symbol: string }) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
+  const handle = useCallback((e: any) => {
+    const code = e?.status;
+    if (code === 403) setStatus({ kind: "pro", msg: "This is a Pro feature." });
+    else if (code === 404) setStatus({ kind: "none", msg: "Run an analysis on this stock first, then export." });
+    else setStatus({ kind: "error", msg: "Export failed — please try again." });
+  }, []);
+
   const run = useCallback(async (format: "md" | "pdf" | "xlsx") => {
     setStatus({ kind: "working" });
     try {
       await exportMemo(symbol, format);
       setStatus({ kind: "idle" });
-    } catch (e: any) {
-      const code = e?.status;
-      if (code === 403) setStatus({ kind: "pro", msg: "Memo export is a Pro feature." });
-      else if (code === 404) setStatus({ kind: "none", msg: "Run an analysis on this stock first, then export." });
-      else setStatus({ kind: "error", msg: "Export failed — please try again." });
-    }
-  }, [symbol]);
+    } catch (e: any) { handle(e); }
+  }, [symbol, handle]);
+
+  // Full Damodaran-style model workbook — static values or live Excel formulas.
+  const runModel = useCallback(async (formulas: boolean) => {
+    setStatus({ kind: "working" });
+    try {
+      await exportFullModel(symbol, formulas);
+      setStatus({ kind: "idle" });
+    } catch (e: any) { handle(e); }
+  }, [symbol, handle]);
 
   const working = status.kind === "working";
 
@@ -47,6 +58,16 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
       </button>
       <button type="button" onClick={() => run("pdf")} disabled={working} style={btnStyle(working)} title="Open a print-ready page — save as PDF from the print dialog">
         {working ? "…" : "PDF"}
+      </button>
+      <span style={{ width: 1, height: 16, background: "var(--border)", margin: "0 2px" }} aria-hidden />
+      <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+        Full model
+      </span>
+      <button type="button" onClick={() => runModel(false)} disabled={working} style={btnStyle(working)} title="Download the full multi-sheet valuation model — year-by-year DCF, WACC build-up, terminal value, scenarios, sensitivity">
+        {working ? "…" : "Spreadsheet"}
+      </button>
+      <button type="button" onClick={() => runModel(true)} disabled={working} style={btnStyle(working)} title="Download a live-formula model — edit an assumption and the valuation recomputes in Excel">
+        {working ? "…" : "Editable (live)"}
       </button>
       {status.msg && (
         <span
