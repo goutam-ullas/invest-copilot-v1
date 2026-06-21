@@ -30,6 +30,21 @@ export default function NvdaValuationPost() {
         <MobileMenuToggle />
       </nav>
 
+      <div className="blogLayout">
+        <nav className="blogToc">
+          <div className="blogTocTitle">In this post</div>
+          <ul className="blogTocList">
+            <li><a href="#implied-growth">Where the current price implies the company is going</a></li>
+            <li><a href="#base-case">The base case</a></li>
+            <li><a href="#vs-consensus">Where I differ from consensus</a></li>
+            <li><a href="#bear-case">What the bear case actually looks like</a></li>
+            <li><a href="#bull-case">What the bull case looks like</a></li>
+            <li><a href="#variant-perception">The variant perception worth holding</a></li>
+            <li><a href="#change-my-mind">What would change my mind</a></li>
+            <li><a href="#conviction">A note on conviction</a></li>
+          </ul>
+        </nav>
+
       <article className="blogArticle">
         <header className="blogHeader">
           <Link href="/blog" style={{ fontSize: "0.82rem", color: "var(--accent-text, #1A8FD4)", textDecoration: "none", fontWeight: 500 }}>
@@ -44,20 +59,6 @@ export default function NvdaValuationPost() {
             <span className="blogReadTime">10 min read</span>
           </div>
         </header>
-
-        <nav className="blogToc">
-          <div className="blogTocTitle">In this post</div>
-          <ul className="blogTocList">
-            <li><a href="#implied-growth">Where the current price implies the company is going</a></li>
-            <li><a href="#base-case">The base case</a></li>
-            <li><a href="#vs-consensus">Where I differ from consensus</a></li>
-            <li><a href="#bear-case">What the bear case actually looks like</a></li>
-            <li><a href="#bull-case">What the bull case looks like</a></li>
-            <li><a href="#variant-perception">The variant perception worth holding</a></li>
-            <li><a href="#change-my-mind">What would change my mind</a></li>
-            <li><a href="#conviction">A note on conviction</a></li>
-          </ul>
-        </nav>
 
         <p className="blogLead">
           The first time I tried to value Nvidia, in mid-2023, I anchored on the wrong question. I asked <em>&ldquo;is this expensive?&rdquo;</em>, which is the question almost every retail commentary asks, and got the predictable answer: yes, very. The forward multiple was 50x, peers were trading at 22x, and the easy frame was &ldquo;this is the next Cisco.&rdquo;
@@ -328,6 +329,7 @@ export default function NvdaValuationPost() {
           </a>
         </div>
       </article>
+      </div>
 
       <footer className="landingFooter" style={{ marginTop: 80 }}>
         <div className="landingFooterLinks">
