@@ -270,13 +270,15 @@ function Hero({ t, brief, updatesCount }: { t: ThemeTokens; brief: MorningBrief;
   const wtdPct = recap.wtd_change_pct;
   const dayRel = typeof dayPct === "number" && typeof spyPct === "number" ? dayPct - spyPct : null;
 
-  // Market-status-aware labelling: when the market is closed the day metric is
-  // the last close (never "Today"), and pre-open / weekend shows the weekly view
-  // so figures stay stable from Friday's close until the next session opens.
+  // Market-status-aware labelling. The two-tile [week + day] template is the
+  // default whenever a meaningful week exists (open hours, after-close, weekend,
+  // mid-week): the day metric is today's LIVE move when open and the last close
+  // when closed. Only the genuine 1-session-this-week case (period_type
+  // "last_day") falls back to a single day + vs-S&P.
   const mctx = recap.market_context;
   const closed = mctx?.is_market_open === false;
-  const showWtd = mctx?.period_type === "week" && typeof wtdPct === "number";
-  const weekLabel = mctx?.period_label ?? "This week";
+  const showWtd = typeof wtdPct === "number" && mctx != null && mctx.period_type !== "last_day";
+  const weekLabel = mctx?.period_type === "week" ? (mctx?.period_label ?? "This week") : "This week";
   let dayLabel = "Today";
   if (closed) {
     const iso = mctx?.last_trading_date;

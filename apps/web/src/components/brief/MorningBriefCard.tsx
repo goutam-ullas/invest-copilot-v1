@@ -368,16 +368,21 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   const spyPct = typeof recap.spy_change_pct === "number" ? recap.spy_change_pct : null;
   const hasValue = typeof recap.total_value === "number" && recap.total_value > 0;
 
-  // Market-context-aware labeling
+  // Market-context-aware labeling. The two-tile [week + day] template is the
+  // default whenever a meaningful week exists — open hours, after-close, weekend,
+  // mid-week — so the layout is consistent across the day. Only the genuine
+  // 1-session-this-week case (period_type "last_day", e.g. Tue pre-open after a
+  // lone Mon session) falls back to the single-day [day · vs S&P] layout, where
+  // the week would just duplicate that one day.
   const mctx = recap.market_context as { is_market_open?: boolean; period_label?: string; period_type?: string; last_trading_date?: string } | undefined;
-  const showWtd = mctx?.period_type === "week" && typeof recap.wtd_change_pct === "number";
+  const showWtd = typeof recap.wtd_change_pct === "number" && mctx != null && mctx.period_type !== "last_day";
   const wtdPct = typeof recap.wtd_change_pct === "number" ? recap.wtd_change_pct : null;
   const spyWtdPct = typeof recap.spy_wtd_change_pct === "number" ? recap.spy_wtd_change_pct : null;
-  // Single-day metric label: while the market is closed it's the last close
-  // ("Last close · Thu 6/18"), never "Today". The weekly label (This/Last week)
-  // is handled separately by period_label.
+  // Day-metric label: today's LIVE move when the market is open, otherwise the
+  // last close ("Last close · Thu 6/18"). Week-metric label: "This week", except
+  // the Monday-pre-open / holiday case where the completed prior week is "Last week".
   const dayLabel = mctx && !mctx.is_market_open ? _lastTradingDayLabel(mctx.last_trading_date) : "Today";
-  const weekLabel = mctx?.period_label || "This week";
+  const weekLabel = mctx?.period_type === "week" ? (mctx?.period_label || "This week") : "This week";
   const dayRelPct = dayPct != null && spyPct != null ? dayPct - spyPct : null;
   const wtdRelPct = wtdPct != null && spyWtdPct != null ? wtdPct - spyWtdPct : null;
 
@@ -396,8 +401,11 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
         {(hasValue || dayPct != null) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(106px, 1fr))", gap: 10, marginTop: 12 }}>
             {hasValue && (() => {
-              const changeAmt = showWtd ? (recap.wtd_change ?? recap.day_change) : recap.day_change;
-              const periodWord = showWtd ? weekLabel.toLowerCase() : (mctx && mctx.is_market_open === false ? "" : "today");
+              // The $ sub pairs with the primary figure: today's $ while open,
+              // the week's $ while closed-weekly, bare $ in the closed 1-day case.
+              const valueUsesWeek = showWtd && mctx?.is_market_open === false;
+              const changeAmt = valueUsesWeek ? (recap.wtd_change ?? recap.day_change) : recap.day_change;
+              const periodWord = valueUsesWeek ? weekLabel.toLowerCase() : (mctx && mctx.is_market_open === false ? "" : "today");
               const changeSub = typeof changeAmt === "number" && changeAmt !== 0
                 ? `${changeAmt >= 0 ? "+" : ""}$${Math.abs(changeAmt).toLocaleString(undefined, { maximumFractionDigits: 0 })}${periodWord ? ` ${periodWord}` : ""}`
                 : undefined;
