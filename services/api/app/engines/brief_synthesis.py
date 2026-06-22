@@ -379,14 +379,24 @@ def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
     # ---- Render the context string ----
     parts: list[str] = []
     parts.append("## PORTFOLIO SNAPSHOT")
+    _mc = recap.get("market_context") or {}
+    _closed = _mc.get("is_market_open") is False
     parts.append(
         f"Value ${recap.get('total_value', 0):,.0f} · day {recap.get('day_change_pct', 0):+.1f}% "
         f"vs SPY {recap.get('spy_change_pct', 0):+.1f}% · {recap.get('position_count', 0)} positions · "
         f"holdings: {', '.join(held) if held else 'none'}"
     )
+    if _closed:
+        # Market closed: the figures above are last-close values, not live moves.
+        # Tell the author so the prose never frames a stale figure as "today's".
+        parts.append(
+            f"NOTE: the US market is closed ({_mc.get('market_status', 'closed')}); the figures "
+            f"above are as of the last close ({_mc.get('last_trading_date', 'n/a')}). Frame them as "
+            "the last session / the week so far — never as today's move."
+        )
     movers = recap.get("top_movers") or []
     if movers:
-        parts.append("Today's movers: " + ", ".join(
+        parts.append(("Recent movers (last close): " if _closed else "Today's movers: ") + ", ".join(
             f"{m['symbol']} {m['change_pct']:+.1f}%" for m in movers[:6]
         ))
 
@@ -414,7 +424,7 @@ def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
         if snap:
             idx = snap.get("index") or {}
             if idx:
-                parts.append("Index today: " + ", ".join(f"{s} {v['change_pct']:+.1f}%" for s, v in idx.items()))
+                parts.append(("Index (last close): " if _closed else "Index today: ") + ", ".join(f"{s} {v['change_pct']:+.1f}%" for s, v in idx.items()))
             b = snap.get("breadth") or {}
             if b.get("read"):
                 parts.append("Breadth: " + str(b["read"]))

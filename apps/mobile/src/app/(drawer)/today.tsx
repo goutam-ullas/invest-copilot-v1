@@ -32,6 +32,7 @@ import { haptic } from "../../lib/haptic";
 
 /* ── constants (ported from web UpdatesScreen / MorningBriefCard) ─────── */
 const PULSE_LABEL: Record<string, string> = { strong: "On track", steady: "Steady", attention: "Needs a look" };
+const _SHORT_DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const STATUS_RANK: Record<string, number> = { threatened: 0, watch: 1, playing_out: 2, on_track: 3 };
 const INDEX_LABEL: Record<string, string> = { SPY: "S&P 500", QQQ: "Nasdaq", DIA: "Dow" };
 const CHANNEL_PRIORITY = ["highest_upside", "portfolio_fit", "contrarian", "goal_alignment"];
@@ -266,7 +267,22 @@ function Hero({ t, brief, updatesCount }: { t: ThemeTokens; brief: MorningBrief;
   const value = recap.total_value;
   const dayPct = recap.day_change_pct;
   const spyPct = recap.spy_change_pct;
-  const relPct = typeof dayPct === "number" && typeof spyPct === "number" ? dayPct - spyPct : null;
+  const wtdPct = recap.wtd_change_pct;
+  const dayRel = typeof dayPct === "number" && typeof spyPct === "number" ? dayPct - spyPct : null;
+
+  // Market-status-aware labelling: when the market is closed the day metric is
+  // the last close (never "Today"), and pre-open / weekend shows the weekly view
+  // so figures stay stable from Friday's close until the next session opens.
+  const mctx = recap.market_context;
+  const closed = mctx?.is_market_open === false;
+  const showWtd = mctx?.period_type === "week" && typeof wtdPct === "number";
+  const weekLabel = mctx?.period_label ?? "This week";
+  let dayLabel = "Today";
+  if (closed) {
+    const iso = mctx?.last_trading_date;
+    const d = iso ? new Date(iso + "T12:00:00") : null;
+    dayLabel = d ? `${_SHORT_DAY[d.getDay()] ?? "Last"} close` : "Last close";
+  }
 
   return (
     <View style={{ gap: 10 }}>
@@ -275,12 +291,24 @@ function Hero({ t, brief, updatesCount }: { t: ThemeTokens; brief: MorningBrief;
         <Txt variant="caption" weight="700" style={{ color: dot, textTransform: "uppercase", letterSpacing: 0.6 }}>
           {PULSE_LABEL[pulse] ?? "Steady"}
         </Txt>
+        {closed ? (
+          <Txt variant="caption" weight="600" style={{ color: t.muted, marginLeft: "auto" }}>Markets closed</Txt>
+        ) : null}
       </View>
       <Txt variant="body" weight="700">{headline}</Txt>
       <View style={{ flexDirection: "row", gap: space.sm }}>
         {typeof value === "number" && value > 0 ? <Metric t={t} label="Portfolio" value={fmtUsd(value)} /> : null}
-        {typeof dayPct === "number" ? <Metric t={t} label="Today" value={pct(dayPct)} color={toneFor(t, dayPct)} /> : null}
-        {relPct !== null ? <Metric t={t} label="vs S&P 500" value={pct(relPct)} color={toneFor(t, relPct)} /> : null}
+        {showWtd && typeof wtdPct === "number" ? (
+          <>
+            <Metric t={t} label={weekLabel} value={pct(wtdPct)} color={toneFor(t, wtdPct)} />
+            {typeof dayPct === "number" ? <Metric t={t} label={dayLabel} value={pct(dayPct)} color={toneFor(t, dayPct)} /> : null}
+          </>
+        ) : (
+          <>
+            {typeof dayPct === "number" ? <Metric t={t} label={dayLabel} value={pct(dayPct)} color={toneFor(t, dayPct)} /> : null}
+            {dayRel !== null ? <Metric t={t} label="vs S&P 500" value={pct(dayRel)} color={toneFor(t, dayRel)} /> : null}
+          </>
+        )}
       </View>
     </View>
   );

@@ -144,9 +144,15 @@ def get_market_status(now_utc: datetime | None = None) -> dict:
         # Count trading days completed in TODAY's ISO week
         this_week_start = today_et - timedelta(days=today_et.weekday())
         if last_trade < this_week_start:
-            # Last trade was in a prior week — show that day's name
-            period_label = _DAY_NAMES[last_trade.weekday()]
-            period_type = "last_day"
+            # The current week hasn't opened yet (weekend just ended, Monday
+            # pre-market, or a holiday-shortened start). Nothing has traded since
+            # last week, so show the *completed prior week* instead of flipping to
+            # a single day's move the instant the ISO week rolls over. The figures
+            # match what the weekend showed (only the label rolls "This week" ->
+            # "Last week"); they stay stable from the last close until the next
+            # session actually opens.
+            period_label = "Last week"
+            period_type = "week"
         else:
             week_days = _count_trading_days_this_week(today_et, last_trade)
             if week_days >= 2:

@@ -373,7 +373,11 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   const showWtd = mctx?.period_type === "week" && typeof recap.wtd_change_pct === "number";
   const wtdPct = typeof recap.wtd_change_pct === "number" ? recap.wtd_change_pct : null;
   const spyWtdPct = typeof recap.spy_wtd_change_pct === "number" ? recap.spy_wtd_change_pct : null;
-  const dayLabel = mctx && !mctx.is_market_open ? (mctx.period_label === "This week" ? _lastTradingDayLabel(mctx.last_trading_date) : (mctx.period_label || "Friday")) : "Today";
+  // Single-day metric label: while the market is closed it's the last close
+  // ("Last close · Thu 6/18"), never "Today". The weekly label (This/Last week)
+  // is handled separately by period_label.
+  const dayLabel = mctx && !mctx.is_market_open ? _lastTradingDayLabel(mctx.last_trading_date) : "Today";
+  const weekLabel = mctx?.period_label || "This week";
   const dayRelPct = dayPct != null && spyPct != null ? dayPct - spyPct : null;
   const wtdRelPct = wtdPct != null && spyWtdPct != null ? wtdPct - spyWtdPct : null;
 
@@ -393,19 +397,20 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(106px, 1fr))", gap: 10, marginTop: 12 }}>
             {hasValue && (() => {
               const changeAmt = showWtd ? (recap.wtd_change ?? recap.day_change) : recap.day_change;
+              const periodWord = showWtd ? weekLabel.toLowerCase() : (mctx && mctx.is_market_open === false ? "" : "today");
               const changeSub = typeof changeAmt === "number" && changeAmt !== 0
-                ? `${changeAmt >= 0 ? "+" : ""}$${Math.abs(changeAmt).toLocaleString(undefined, { maximumFractionDigits: 0 })} ${showWtd ? "this week" : "today"}`
+                ? `${changeAmt >= 0 ? "+" : ""}$${Math.abs(changeAmt).toLocaleString(undefined, { maximumFractionDigits: 0 })}${periodWord ? ` ${periodWord}` : ""}`
                 : undefined;
               return <Metric label="Portfolio" value={`$${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} sub={changeSub} />;
             })()}
             {showWtd && wtdPct != null ? (
               <>
-                <Metric label="This week" value={pct(wtdPct)} color={tone(wtdPct)} sub={wtdRelPct != null ? `vs S&P 500 ${pct(wtdRelPct)}` : undefined} />
+                <Metric label={weekLabel} value={pct(wtdPct)} color={tone(wtdPct)} sub={wtdRelPct != null ? `vs S&P 500 ${pct(wtdRelPct)}` : undefined} />
                 {dayPct != null && <Metric label={dayLabel} value={pct(dayPct)} color={tone(dayPct)} sub={dayRelPct != null ? `vs S&P 500 ${pct(dayRelPct)}` : undefined} />}
               </>
             ) : (
               <>
-                {dayPct != null && <Metric label="Today" value={pct(dayPct)} color={tone(dayPct)} />}
+                {dayPct != null && <Metric label={dayLabel} value={pct(dayPct)} color={tone(dayPct)} />}
                 {dayRelPct != null && <Metric label="vs S&P 500" value={pct(dayRelPct)} color={tone(dayRelPct)} />}
               </>
             )}

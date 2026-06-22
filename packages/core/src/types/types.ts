@@ -2023,9 +2023,21 @@ export type MorningBrief = {
     total_value?: number;
     day_change?: number;
     day_change_pct?: number;
+    wtd_change?: number | null;
+    wtd_change_pct?: number | null;
     spy_change_pct?: number;
+    spy_wtd_change_pct?: number | null;
     top_movers?: TopMover[];
     position_count?: number;
+    /** US market status — drives whether Today shows a single-day or weekly view
+     * and how the period is labelled (so a closed market never reads "Today"). */
+    market_context?: {
+      is_market_open?: boolean;
+      market_status?: string;
+      last_trading_date?: string;
+      period_label?: string;
+      period_type?: string;
+    } | null;
   };
   thesis_dashboard?: ThesisHealthItem[] | ThesisHealthGated;
   calendar?: MorningBriefCalendarEvent[];

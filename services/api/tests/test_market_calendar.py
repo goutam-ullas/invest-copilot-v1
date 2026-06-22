@@ -102,9 +102,33 @@ class TestGetMarketStatus:
         assert s["market_status"] == "pre_market"
         # Pre-market: last trading day is previous Fri 6/12
         assert s["last_trading_date"] == "2026-06-12"
-        # Only 0 trading days completed this week yet → show day name
+        # The current week hasn't traded yet → keep the prior week's view (the
+        # same thing the weekend showed), NOT a stale single-day "Today".
+        assert s["period_type"] == "week"
+        assert s["period_label"] == "Last week"
+
+    def test_weekend_and_monday_preopen_are_consistent(self):
+        """Nothing trades between Fri close and Mon open, so the Today surface
+        must show the same period across the weekend → Monday-pre-open boundary
+        (the reported bug: it flipped weekly→single-day the instant the ISO week
+        rolled over). Anchored on the Juneteenth week (last trade Thu 6/18)."""
+        sat = get_market_status(datetime(2026, 6, 20, 14, 0, 0, tzinfo=timezone.utc))   # Sat 10:00 ET
+        mon_pre = get_market_status(datetime(2026, 6, 22, 9, 0, 0, tzinfo=timezone.utc))  # Mon 05:00 ET
+        for s in (sat, mon_pre):
+            assert s["is_market_open"] is False
+            assert s["last_trading_date"] == "2026-06-18"
+            assert s["period_type"] == "week"
+        assert sat["market_status"] == "closed_weekend"
+        assert mon_pre["market_status"] == "pre_market"
+
+    def test_tuesday_preopen_after_one_session_shows_that_day(self):
+        """When the current week HAS traded (Mon 6/22), Tue-pre-open shows that
+        single completed session — a genuine 'last_day', not a stale week."""
+        s = get_market_status(datetime(2026, 6, 23, 9, 0, 0, tzinfo=timezone.utc))  # Tue 05:00 ET
+        assert s["is_market_open"] is False
         assert s["period_type"] == "last_day"
-        assert s["period_label"] == "Friday"
+        assert s["last_trading_date"] == "2026-06-22"
+        assert s["period_label"] == "Monday"
 
     def test_holiday_shows_closed_holiday(self):
         # Juneteenth 6/19 at noon ET = 4pm UTC
