@@ -2,9 +2,12 @@
 
 /**
  * ExportMemoButton — "save to your world" affordance on a symbol page.
- * Exports the Lead Analyst verdict as a portable investment memo:
- *   • Markdown (.md) — opens in Word / Notion / Obsidian, edit & share
- *   • PDF — print-ready HTML that auto-opens the browser print dialog
+ * One artifact per use case (no more "which .xlsx do I pick?"):
+ *   • Memo — the writeup: Markdown (.md, edit in Word/Notion/Obsidian) or PDF
+ *     (print-ready HTML that auto-opens the print dialog).
+ *   • Model — the numbers: a single live-formula valuation workbook (.xlsx),
+ *     editable in Excel and round-trippable via "Import edited ↑". The same
+ *     model can be edited live in-app (valuation panel → "Compare to Dawo").
  *
  * Server-side Pro-gated. Follows show-don't-hide: always visible; a Starter
  * click surfaces an inline upgrade nudge (403), and "no analysis yet" (404)
@@ -30,7 +33,7 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
     else setStatus({ kind: "error", msg: "Export failed — please try again." });
   }, []);
 
-  const run = useCallback(async (format: "md" | "pdf" | "xlsx") => {
+  const run = useCallback(async (format: "md" | "pdf") => {
     setStatus({ kind: "working" });
     try {
       await exportMemo(symbol, format);
@@ -38,11 +41,13 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
     } catch (e: any) { handle(e); }
   }, [symbol, handle]);
 
-  // Full Damodaran-style model workbook — static values or live Excel formulas.
-  const runModel = useCallback(async (formulas: boolean) => {
+  // Full Damodaran-style model workbook — always the live-formula (editable)
+  // build: it's the superset (a static snapshot is just this without formulas)
+  // and it's what the round-trip Import edits.
+  const runModel = useCallback(async () => {
     setStatus({ kind: "working" });
     try {
-      await exportFullModel(symbol, formulas);
+      await exportFullModel(symbol, true);
       setStatus({ kind: "idle" });
     } catch (e: any) { handle(e); }
   }, [symbol, handle]);
@@ -66,26 +71,20 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-        Export memo
+        Memo
       </span>
-      <button type="button" onClick={() => run("md")} disabled={working} style={btnStyle(working)} title="Download as Markdown — opens in Word, Notion, Obsidian">
+      <button type="button" onClick={() => run("md")} disabled={working} style={btnStyle(working)} title="The writeup as Markdown — edit in Word, Notion, Obsidian">
         {working ? "…" : "Markdown"}
       </button>
-      <button type="button" onClick={() => run("xlsx")} disabled={working} style={btnStyle(working)} title="Download an editable Excel model — tweak the assumptions and re-import to reprice">
-        {working ? "…" : "Excel"}
-      </button>
-      <button type="button" onClick={() => run("pdf")} disabled={working} style={btnStyle(working)} title="Open a print-ready page — save as PDF from the print dialog">
+      <button type="button" onClick={() => run("pdf")} disabled={working} style={btnStyle(working)} title="The writeup as a print-ready page — save as PDF from the print dialog">
         {working ? "…" : "PDF"}
       </button>
       <span style={{ width: 1, height: 16, background: "var(--border)", margin: "0 2px" }} aria-hidden />
       <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-        Full model
+        Model
       </span>
-      <button type="button" onClick={() => runModel(false)} disabled={working} style={btnStyle(working)} title="Download the full multi-sheet valuation model — year-by-year DCF, WACC build-up, terminal value, scenarios, sensitivity">
-        {working ? "…" : "Spreadsheet"}
-      </button>
-      <button type="button" onClick={() => runModel(true)} disabled={working} style={btnStyle(working)} title="Download a live-formula model — edit an assumption and the valuation recomputes in Excel">
-        {working ? "…" : "Editable (live)"}
+      <button type="button" onClick={() => runModel()} disabled={working} style={btnStyle(working)} title="The full valuation model (.xlsx) — year-by-year DCF, WACC build-up, terminal value, scenarios, sensitivity. Live Excel formulas: edit an assumption and it recomputes. Edit it live in Dawo instead via the valuation panel.">
+        {working ? "…" : "Model (Excel)"}
       </button>
       <button type="button" onClick={() => fileRef.current?.click()} disabled={working} style={btnStyle(working)} title="Re-upload the model after editing its Inputs sheet — Dawo reprices and shows the diff vs its base case">
         {working ? "…" : "Import edited ↑"}

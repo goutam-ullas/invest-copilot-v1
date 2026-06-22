@@ -18,29 +18,7 @@
  */
 
 import React from "react";
-import { exportComparison } from "@/lib/client";
-
-type Diff = {
-  key: string;
-  label: string;
-  analyst_value: number;
-  your_value: number;
-  is_pct?: boolean;
-  direction?: "higher" | "lower";
-};
-
-type CompareResult = {
-  ok?: boolean;
-  symbol?: string;
-  matches?: boolean;
-  diffs?: Diff[];
-  analyst_expected?: number | null;
-  new_expected?: number | null;
-  answer?: string;
-  overrides?: { scenario?: string; deltas?: Record<string, number>; label?: string };
-  error?: string;
-  reason?: string;
-};
+import { exportComparison, type CompareResult } from "@/lib/client";
 
 function fmtVal(v: number, isPct?: boolean): string {
   if (v == null || !Number.isFinite(v)) return "—";

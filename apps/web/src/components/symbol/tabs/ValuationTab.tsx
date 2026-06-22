@@ -49,6 +49,8 @@ import { MethodWeightBar } from "@/components/canvas/MethodWeightBar";
 import { ScenarioProbabilityDials } from "@/components/canvas/ScenarioProbabilityDials";
 import { ScenarioAssumptionEditor } from "@/components/canvas/ScenarioAssumptionEditor";
 import { SensitivityHeatmap } from "@/components/canvas/SensitivityHeatmap";
+import { ModelDiffCard } from "@/components/chat/ModelDiffCard";
+import { compareAssumptions, type CompareResult } from "@/lib/client";
 
 export type ValuationTabProps = {
   data: any;
@@ -169,6 +171,24 @@ export function ValuationTab(props: ValuationTabProps) {
     assumptions?: Record<string, Record<string, number>>;
   }>({});
 
+  // "Compare to Dawo" — diff the user's edited base-case assumptions against
+  // Dawo's base and reprice in-app (same engine as the Excel round-trip, no
+  // download). Driven by the base overrides captured from the editor below.
+  const [cmpOverrides, setCmpOverrides] = React.useState<Record<string, number>>({});
+  const [cmpDiff, setCmpDiff] = React.useState<CompareResult | null>(null);
+  const [comparing, setComparing] = React.useState(false);
+  const runCompare = React.useCallback(async () => {
+    if (!symbol || symbol === "???" || comparing) return;
+    setComparing(true);
+    try {
+      setCmpDiff(await compareAssumptions(symbol, cmpOverrides));
+    } catch {
+      setCmpDiff(null);
+    } finally {
+      setComparing(false);
+    }
+  }, [symbol, comparing, cmpOverrides]);
+
   React.useEffect(() => {
     if (!symbol || symbol === "???") { setSavedEdits(null); editsRef.current = {}; return; }
     let cancelled = false;
@@ -202,6 +222,8 @@ export function ValuationTab(props: ValuationTabProps) {
   }, [touchEdits]);
   const captureAssumptions = React.useCallback((ov: Record<string, Record<string, number>>) => {
     editsRef.current.assumptions = ov && Object.keys(ov).length ? ov : undefined;
+    setCmpOverrides(ov?.base ?? {});   // base case drives "Compare to Dawo"
+    setCmpDiff(null);                  // edited assumptions → stale diff cleared
     touchEdits();
   }, [touchEdits]);
   const handleSaveModel = React.useCallback(async () => {
@@ -394,6 +416,28 @@ export function ValuationTab(props: ValuationTabProps) {
                 >
                   {saveState === "saving" ? "Saving…" : saveState === "saved" ? "✓ Saved" : "Save my model"}
                 </button>
+                {/* Compare to Dawo — diff the edited base-case assumptions vs
+                    Dawo's and reprice in-app (no spreadsheet). Shown once the
+                    user has actually changed a base-case assumption. */}
+                {Object.keys(cmpOverrides).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={runCompare}
+                    disabled={comparing}
+                    title="Diff your edited assumptions against Dawo's base case and reprice — no spreadsheet needed"
+                    style={{
+                      fontSize: "0.74rem", fontWeight: 600,
+                      color: "var(--accent)",
+                      background: "var(--accent-bg, var(--card2))",
+                      border: "1px solid var(--accent-border, var(--border))",
+                      borderRadius: 7, padding: "5px 12px",
+                      cursor: comparing ? "default" : "pointer",
+                      opacity: comparing ? 0.6 : 1, fontFamily: "inherit",
+                    }}
+                  >
+                    {comparing ? "Comparing…" : "Compare to Dawo"}
+                  </button>
+                )}
                 <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>
                   {saveState === "error"
                     ? "Couldn't save — try again."
@@ -402,6 +446,11 @@ export function ValuationTab(props: ValuationTabProps) {
                       : "Keeps your weights, odds & assumptions on your account."}
                 </span>
               </div>
+              {cmpDiff && (
+                <div style={{ marginTop: 12 }}>
+                  <ModelDiffCard result={cmpDiff} />
+                </div>
+              )}
             </div>
           )}
         </>

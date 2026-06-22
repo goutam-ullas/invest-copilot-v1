@@ -3969,6 +3969,46 @@ export async function blendValuation(
   });
 }
 
+// ── Compare to Dawo (in-app diff) ───────────────────────────────
+// Diff the user's edited base-case assumptions against Dawo's analyst base and
+// reprice — the same `compare_my_assumptions` result the Excel round-trip
+// returns, but with no download/upload. Rendered by ModelDiffCard.
+export type AssumptionDiff = {
+  key: string;
+  label: string;
+  analyst_value: number;
+  your_value: number;
+  is_pct?: boolean;
+  direction?: "higher" | "lower";
+};
+
+export type CompareResult = {
+  ok?: boolean;
+  symbol?: string;
+  matches?: boolean;
+  diffs?: AssumptionDiff[];
+  analyst_expected?: number | null;
+  new_expected?: number | null;
+  answer?: string;
+  overrides?: { scenario?: string; deltas?: Record<string, number>; label?: string };
+  error?: string;
+  reason?: string;
+};
+
+/** Compare the user's edited assumptions (canonical paramKeys, only-changed is
+ *  fine) to Dawo's base case and reprice. `save` is off by default — Compare is
+ *  informational, not a "Save my model" action. */
+export async function compareAssumptions(
+  symbol: string,
+  assumptions: Record<string, number>,
+  opts: { save?: boolean } = {},
+): Promise<CompareResult> {
+  return fetchJson<CompareResult>("/engines/valuation/compare", {
+    method: "POST",
+    body: JSON.stringify({ symbol: symbol.trim().toUpperCase(), assumptions, save: opts.save ?? false }),
+  });
+}
+
 // ── Valuation edits (persist "my model") ────────────────────────
 export type SavedValuationEdits = {
   found?: boolean;

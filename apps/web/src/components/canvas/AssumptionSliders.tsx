@@ -11,9 +11,12 @@ type Props = {
   defaults?: Record<string, number>;
   originalPrice?: number | null;
   onRecalcResult?: (result: DCFRecalcResult) => void;
+  /** Emits the only-changed assumptions (paramKey-based) vs the analyst seed on
+   *  every change, so a parent can diff/persist them ("Compare to Dawo"). */
+  onAssumptionsChange?: (overrides: Record<string, number>) => void;
 };
 
-export function AssumptionSliders({ symbol, scenario = "base", defaults, originalPrice, onRecalcResult }: Props) {
+export function AssumptionSliders({ symbol, scenario = "base", defaults, originalPrice, onRecalcResult, onAssumptionsChange }: Props) {
   // The analyst's own assumptions — the baseline we let the user reset to.
   const analystValues = useMemo(() => computeInitial(defaults), [defaults]);
   const [values, setValues] = useState<Record<string, number>>(analystValues);
@@ -51,6 +54,21 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
     () => SLIDERS.some((s) => Math.abs((values[s.key] ?? 0) - (analystValues[s.key] ?? 0)) > 1e-9),
     [values, analystValues]
   );
+
+  // Bubble the only-changed assumptions (paramKey-based) to the parent so it can
+  // diff/persist them. Kept in a ref (like onRecalcRef) so an inline callback
+  // doesn't churn this effect.
+  const onAssumptionsChangeRef = useRef(onAssumptionsChange);
+  onAssumptionsChangeRef.current = onAssumptionsChange;
+  useEffect(() => {
+    const overrides: Record<string, number> = {};
+    for (const s of SLIDERS) {
+      const cur = values[s.key];
+      const seed = analystValues[s.key];
+      if (cur != null && Math.abs(cur - seed) > 1e-9) overrides[s.paramKey] = cur;
+    }
+    onAssumptionsChangeRef.current?.(overrides);
+  }, [values, analystValues]);
 
   // Debounced auto-recalc whenever an assumption changes. Deps deliberately
   // exclude onRecalcResult (see ref above) so the debounce can settle.

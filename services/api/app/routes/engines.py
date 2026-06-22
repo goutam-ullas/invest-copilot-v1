@@ -10324,6 +10324,54 @@ async def import_full_model(
     return result
 
 
+class CompareAssumptionsRequest(BaseModel):
+    symbol: str
+    assumptions: dict           # {canonical_key: value} — only-changed keys is fine
+    save: bool = False          # Compare is informational; persist only on request
+    region: str = "us"
+
+
+@router.post("/valuation/compare")
+def compare_assumptions_route(
+    req: CompareAssumptionsRequest,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """In-app 'Compare to Dawo': diff the user's edited base-case assumptions
+    (dialed in on the valuation editor) against Dawo's analyst base and reprice
+    via the same anchored re-blend the chat/import paths use. Returns the
+    `compare_my_assumptions` shape (the ModelDiffCard contract) — the
+    no-download path to the same diff the Excel round-trip produces.
+
+    Pro-gated; deliberately NOT gated by MODEL_XLSX_EXPORT_ENABLED (no spreadsheet
+    is involved). `_compare_my_assumptions` skips keys it isn't given, so sending
+    only the changed assumptions is the intended usage."""
+    from ..engines.copilot_tools import _compare_my_assumptions
+    from ..engines.valuation_edits import save_valuation_edits, get_valuation_edits
+
+    sym = (req.symbol or "").strip().upper()
+    result = _compare_my_assumptions(
+        {"symbol": sym, "user_assumptions": req.assumptions or {}}, user_id
+    )
+    # Optional persist (off by default). save_valuation_edits replaces the whole
+    # row, so re-pass any existing method weights / probabilities to avoid
+    # clobbering them; store assumptions per-scenario ({"base": ...}) to match the
+    # frontend's savedOverrides rehydration shape.
+    if req.save and isinstance(result, dict) and result.get("ok"):
+        try:
+            prior = get_valuation_edits(user_id, sym, region=req.region) or {}
+            save_valuation_edits(
+                user_id=user_id,
+                symbol=sym,
+                assumptions={"base": req.assumptions},
+                method_weights=prior.get("method_weights"),
+                probabilities=prior.get("probabilities"),
+                region=req.region,
+            )
+        except Exception:
+            pass
+    return result
+
+
 @router.post("/export/comparison")
 def export_comparison(
     body: dict = Body(...),

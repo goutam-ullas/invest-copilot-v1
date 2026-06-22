@@ -8,7 +8,8 @@ import { ScenarioAssumptionEditor } from "./ScenarioAssumptionEditor";
 import { SensitivityHeatmap } from "./SensitivityHeatmap";
 import { ScenarioDistribution } from "@/components/symbol/valuation/ScenarioDistribution";
 import { VerdictTrustLine } from "@/components/symbol/shared/VerdictTrustLine";
-import { analystResearch } from "@/lib/client";
+import { ModelDiffCard } from "@/components/chat/ModelDiffCard";
+import { analystResearch, compareAssumptions, type CompareResult } from "@/lib/client";
 import type { PriceDistribution, ModelingFrame } from "@/lib/symbolTypes";
 import type { WhatIfOverrides } from "@/providers/PanelCommandProvider";
 
@@ -59,6 +60,24 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch, whatif
   const [frame, setFrame] = useState<ModelingFrame | null>(null);
   // Persisted per-scenario assumptions — seed the per-scenario editor (Phase 3).
   const [psa, setPsa] = useState<Record<string, Record<string, unknown>> | null>(null);
+  // "Compare to Dawo" — the user's current base-case edits (paramKey → value,
+  // only-changed), the repriced diff result, and an in-flight guard. Closes the
+  // edit→diff loop in-app (same engine as the Excel round-trip, no download).
+  const [baseOverrides, setBaseOverrides] = useState<Record<string, number>>({});
+  const [diff, setDiff] = useState<CompareResult | null>(null);
+  const [comparing, setComparing] = useState(false);
+
+  const runCompare = useCallback(async () => {
+    if (comparing) return;
+    setComparing(true);
+    try {
+      setDiff(await compareAssumptions(sym, baseOverrides));
+    } catch {
+      setDiff(null);
+    } finally {
+      setComparing(false);
+    }
+  }, [comparing, sym, baseOverrides]);
 
   useEffect(() => {
     if (!sym || sym === "???") return;
@@ -287,6 +306,7 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch, whatif
           perScenarioAssumptions={psa}
           appliedOverrides={appliedOverrides}
           onResult={(r) => setLiveEstimate(r.display_expected_price ?? r.per_scenario?.base?.display_price ?? null)}
+          onAssumptionsChange={(byScen) => { setBaseOverrides(byScen.base ?? {}); setDiff(null); }}
         />
       ) : (
         <AssumptionSliders
@@ -295,7 +315,39 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch, whatif
           defaults={defaults}
           originalPrice={originalPrice}
           onRecalcResult={(r) => setLiveEstimate(n(r?.implied_price))}
+          onAssumptionsChange={(ov) => { setBaseOverrides(ov); setDiff(null); }}
         />
+      )}
+
+      {/* Close the loop in-app: diff the edited base-case assumptions against
+          Dawo's analyst base and reprice — the same engine as the Excel
+          round-trip, with no download/upload. Appears once the user actually
+          moves a base-case assumption. */}
+      {Object.keys(baseOverrides).length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <button
+            type="button"
+            onClick={runCompare}
+            disabled={comparing}
+            title="Diff your edited assumptions against Dawo's base case and reprice — no spreadsheet needed"
+            style={{
+              alignSelf: "flex-start",
+              padding: "4px 12px",
+              borderRadius: 6,
+              fontSize: "0.7rem",
+              fontWeight: 600,
+              border: "1px solid var(--accent-border, var(--border))",
+              background: "var(--accent-bg)",
+              color: "var(--accent)",
+              cursor: comparing ? "default" : "pointer",
+              opacity: comparing ? 0.6 : 1,
+              fontFamily: "inherit",
+            }}
+          >
+            {comparing ? "Comparing…" : "Compare to Dawo"}
+          </button>
+          {diff && <ModelDiffCard result={diff} />}
+        </div>
       )}
 
       {/* Sensitivity heatmap toggle */}
