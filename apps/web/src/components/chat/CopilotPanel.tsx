@@ -195,6 +195,7 @@ const PROMOTE_WHITELIST = new Set<string>([
 const PROMOTE_WHITELIST_RD = new Set<string>([
   "natural_language_screen",
   "forensic_check",
+  "run_research_plan",
 ]);
 
 function isRedesignOn(): boolean {
@@ -203,6 +204,53 @@ function isRedesignOn(): boolean {
 
 function isPromotableTool(tool: string): boolean {
   return PROMOTE_WHITELIST.has(tool) || (isRedesignOn() && PROMOTE_WHITELIST_RD.has(tool));
+}
+
+// A promotable tool still stays inline when its result is an error / gated /
+// empty shell — those aren't worth the stage. The auto-promote effect and each
+// converted bespoke block consult this so we never push a non-card to the
+// working surface (a gated research plan, an errored sweep, etc.).
+function isStageWorthy(result: any): boolean {
+  if (!result || typeof result !== "object") return false;
+  if (result.ok === false || result.error || result.gated) return false;
+  return true;
+}
+
+// Redesign ([data-rd="1"]) — a promoted tool's chat row becomes a compact chip;
+// the full card lives ONCE on the stage (the no-duplication contract). Mirrors
+// the generic promotable chip header (✓ + label + summary + "↗ panel"). The
+// caller wraps this in a `chatToolEvent chatToolDone` div so it can append a
+// NextActionsBar exactly like the generic render path.
+function PromotedToolChipHeader({
+  toolName,
+  summary,
+  result,
+  onOpen,
+  chipLabel = "↗ panel",
+}: {
+  toolName: string;
+  summary?: string;
+  result?: any;
+  onOpen: () => void;
+  chipLabel?: string;
+}) {
+  return (
+    <div
+      className="chatToolHeader"
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); }
+      }}
+    >
+      <span className="chatToolIcon">✓</span>
+      <span><strong>{toolLabel(toolName)}</strong> — {cleanToolSummary(toolName, summary, result)}</span>
+      <span className="chatToolViewBtn" aria-hidden="true" style={{ fontSize: "0.66rem", color: "var(--muted)" }}>
+        {chipLabel}
+      </span>
+    </div>
+  );
 }
 
 import { parseMessageContent } from "@/lib/chatParser";
@@ -426,6 +474,9 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       const tr = (m as any).result;
       const id = (m as any).toolId || m.id;
       if (!tr || !isPromotableTool(tn) || autoPromotedRef.current.has(id)) continue;
+      // Error / gated / empty results stay inline — never steal the stage for a
+      // non-card (e.g. a Pro-gated research plan or an errored what-if).
+      if (!isStageWorthy(tr)) continue;
       autoPromotedRef.current.add(id);
       panelDispatch({
         action: "propose_focus",
@@ -1320,6 +1371,41 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             // card; "Open in panel →" mounts the same card on the working surface.
             if (toolName === "run_research_plan") {
               const r = (m as any).result || {};
+              // Redesign ([data-rd="1"]): promote to the stage — the chat row is
+              // a compact chip and the full ResearchPlanCard renders ONCE on the
+              // working surface (no-duplication contract). The auto-promote
+              // effect pushes it; the chip re-focuses. Flag-off keeps the inline
+              // card below (additive + reversible).
+              if (!isMobile && isPromotableTool(toolName) && isStageWorthy(r)) {
+                return (
+                  <div key={m.id} className="chatToolEvent chatToolDone">
+                    <PromotedToolChipHeader
+                      toolName={toolName}
+                      summary={(m as any).summary}
+                      result={r}
+                      onOpen={() =>
+                        panelDispatch({
+                          action: "focus_artifact",
+                          panel: {
+                            id: toolId,
+                            type: toolName,
+                            tool: toolName,
+                            data: r,
+                            title: toolLabel(toolName),
+                          },
+                        })
+                      }
+                    />
+                    {!streaming && r?.next_actions?.length > 0 && (
+                      <NextActionsBar
+                        actions={r.next_actions}
+                        stage={r.workflow_stage}
+                        onActionClick={(q: string) => sendWithContext(q)}
+                      />
+                    )}
+                  </div>
+                );
+              }
               const openPanel =
                 !isMobile && r?.ok !== false && !r?.gated
                   ? () =>
