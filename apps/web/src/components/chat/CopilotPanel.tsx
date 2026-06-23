@@ -121,6 +121,7 @@ const TOOL_LABELS: Record<string, string> = {
   compare_symbols: "Comparing stocks side by side",
   compare_my_assumptions: "Comparing your model to ours",
   run_research_plan: "Building your research plan",
+  sensitivity_analysis: "Testing the assumptions",
   estimate_momentum: "Checking earnings expectations",
   earnings_prediction: "Predicting earnings surprise",
   options_deep_dive: "Reading options market",
@@ -196,6 +197,7 @@ const PROMOTE_WHITELIST_RD = new Set<string>([
   "natural_language_screen",
   "forensic_check",
   "run_research_plan",
+  "sensitivity_analysis",
 ]);
 
 function isRedesignOn(): boolean {
@@ -1435,6 +1437,36 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             }
             if (toolName === "sensitivity_analysis") {
               const r = (m as any).result || {};
+              // Redesign ([data-rd="1"]): promote to the stage — chip in chat,
+              // full SensitivityCard once on the working surface (no double
+              // render). Flag-off keeps the inline card (additive + reversible).
+              if (!isMobile && isPromotableTool(toolName) && isStageWorthy(r)) {
+                return (
+                  <div key={m.id} className="chatToolEvent chatToolDone">
+                    <PromotedToolChipHeader
+                      toolName={toolName}
+                      summary={(m as any).summary}
+                      result={r}
+                      onOpen={() =>
+                        panelDispatch({
+                          action: "focus_artifact",
+                          panel: {
+                            id: toolId,
+                            type: toolName,
+                            tool: toolName,
+                            data: r,
+                            symbol: r?.symbol ? String(r.symbol).toUpperCase() : undefined,
+                            title: toolLabel(toolName),
+                          },
+                        })
+                      }
+                    />
+                    {!streaming && r?.next_actions?.length > 0 && (
+                      <NextActionsBar actions={r.next_actions} stage={r.workflow_stage} onActionClick={(q: string) => sendWithContext(q)} />
+                    )}
+                  </div>
+                );
+              }
               return (
                 <div key={m.id} className="chatToolEvent chatToolDone">
                   <SensitivityCard result={r} />
