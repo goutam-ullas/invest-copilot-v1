@@ -1,41 +1,29 @@
 "use client";
 
 /**
- * CoherentThesisNarrative — single flowing thesis section that absorbs
- * the three previously-parallel panels:
+ * CoherentThesisNarrative — single flowing thesis section.
  *
- *   • VariantPerceptionBanner ("what consensus is missing")
- *   • WhyNowCallout
- *   • thesis-prose ResearchSection
+ *   • WhyNowCallout (inline "Why now" kicker)
+ *   • thesis-prose ResearchSection (CitedProse body)
  *
- * Phase Q2 (May 2026) redesign — those three panels used to compete for
- * visual weight (all tinted, all left-bordered, all roughly the same
- * size), so the reader couldn't tell which was the lede. Now they read
- * as one continuous narrative inside a single `ResearchSection`:
+ * The variant perception ("what consensus is missing") used to lead this
+ * section too, but it's the hero's job now (AnalystVoiceLede: "What I think
+ * consensus is missing") — rendering it here as well ("Where we differ from
+ * consensus") was a duplicate, so it was removed (2026-06-23). The thesis now
+ * opens on Why-now + the prose:
  *
  *   ┌────────────────────────────────────────────────┐
  *   │ OUR THESIS                                     │
- *   │                                                │
- *   │ │ Where we differ from consensus: the          │  ← variant lede
- *   │ │ market is pricing X but the data shows Y …   │    (italic, 3px
- *   │                                                │     accent bar)
  *   │ Why now — the [N-day] catalyst window…         │  ← why-now graf
- *   │                                                │    (inline header)
  *   │ POSITIVE — at current price our scenario       │  ← body
  *   │ triad screens as POSITIVE [^1]. The DCF        │    (CitedProse)
  *   │ blends 5y revenue CAGR of 14%[^2] with…        │
- *   │                                                │
- *   │ Cited evidence                                 │  ← consolidated
- *   │ [1] consensus_estimate · …                     │    bibliography
- *   │ [2] xbrl · …                                   │
  *   └────────────────────────────────────────────────┘
  *
- * Citations are pooled — the bibliography is rendered only on the body
- * (which scans the variant + why-now `[^N]` markers via extraCitedIds).
- *
- * Graceful degradation: any of (variant / why_now / body) being empty
- * just omits that paragraph; if all three are empty, returns null and
- * the parent should suppress the section header.
+ * Citations are pooled — the body scans the why-now `[^N]` markers via
+ * extraCitedIds. Graceful degradation: why_now / body being empty omits that
+ * paragraph; if both are empty, returns null and the parent suppresses the
+ * section header.
  */
 
 import React from "react";
@@ -44,7 +32,6 @@ import { ResearchSection } from "@/components/research/ResearchSection";
 import { TYPE, tone, toneTint } from "../system/tokens";
 
 export type CoherentThesisNarrativeProps = {
-  variantPerception?: string | null;
   whyNow?: string | null;
   /** Body thesis prose (post-rebase). */
   thesis?: string | null;
@@ -74,17 +61,13 @@ function scanCitedIds(prose: string | null | undefined): number[] {
 }
 
 export function CoherentThesisNarrative(props: CoherentThesisNarrativeProps) {
-  const variant = typeof props.variantPerception === "string" ? props.variantPerception.trim() : "";
   const whyNow = typeof props.whyNow === "string" ? props.whyNow.trim() : "";
   const body = typeof props.thesis === "string" ? props.thesis.trim() : "";
   const citations = Array.isArray(props.citations) ? props.citations : [];
 
-  if (!variant && !whyNow && !body) return null;
+  if (!whyNow && !body) return null;
 
-  const extraIds = [
-    ...scanCitedIds(variant),
-    ...scanCitedIds(whyNow),
-  ];
+  const extraIds = scanCitedIds(whyNow);
 
   const days =
     typeof props.timeToCatalystDays === "number" &&
@@ -96,14 +79,9 @@ export function CoherentThesisNarrative(props: CoherentThesisNarrativeProps) {
   return (
     <ResearchSection id="thesis-narrative" title="Our thesis">
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {variant && (
-          <VariantLede
-            text={variant}
-            citations={citations}
-            symbol={props.symbol}
-          />
-        )}
-
+        {/* The variant perception ("what consensus is missing") leads the hero
+            (AnalystVoiceLede) — rendering it here too duplicated it, so the
+            thesis opens directly on Why-now + the prose. */}
         {whyNow && (
           <WhyNowParagraph
             text={whyNow}
@@ -131,60 +109,6 @@ export function CoherentThesisNarrative(props: CoherentThesisNarrativeProps) {
             per-thesis bibliography here — that duplicated the same cards. */}
       </div>
     </ResearchSection>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// VariantLede — italic lede with subtle accent left bar. Inline header is
-// part of the paragraph so it reads as natural prose, NOT a banner.
-// ---------------------------------------------------------------------------
-
-function VariantLede({
-  text,
-  citations,
-  symbol,
-}: {
-  text: string;
-  citations: Citation[];
-  symbol: string;
-}) {
-  const hasMarkers = /\[\^\d/.test(text);
-  return (
-    <div
-      style={{
-        paddingLeft: 14,
-        borderLeft: "3px solid var(--accent-text, #1A8FD4)",
-        display: "flex",
-        flexDirection: "column",
-        gap: 4,
-      }}
-    >
-      <div style={{ ...TYPE.microLabel, color: "var(--accent-text, #1A8FD4)" }}>
-        Where we differ from consensus
-      </div>
-      <div
-        style={{
-          ...TYPE.body,
-          fontStyle: "italic",
-        }}
-      >
-        {hasMarkers && citations.length > 0 ? (
-          <CitedProse
-            prose={text}
-            citations={citations}
-            symbol={symbol}
-            hideBibliography
-            // 2026-05-15 — match the body's excludeKinds so markers in
-            // the variant lede don't point to bibliography entries the
-            // body has filtered out. Without this, clicking such a
-            // marker would silently fail (URL changes, nothing scrolls).
-            excludeKinds={["internal scenario", "scenario_"]}
-          />
-        ) : (
-          text
-        )}
-      </div>
-    </div>
   );
 }
 

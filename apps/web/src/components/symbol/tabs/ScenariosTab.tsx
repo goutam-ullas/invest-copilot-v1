@@ -176,10 +176,10 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
         </Card>
       )}
 
-      {/* The thesis answer — variant perception + why-now + prose. */}
+      {/* The thesis answer — why-now + prose. (Variant perception leads the
+          hero, not here — see CoherentThesisNarrative.) */}
       {hasNarrative && (
         <CoherentThesisNarrative
-          variantPerception={ck?.variant_perception}
           whyNow={whyNowProse}
           thesis={rebasedThesisProse}
           citations={narrative?.citations || []}
