@@ -158,6 +158,7 @@ function DawoScenarioRail({
               {m.label}
             </span>
             <span
+              className="rd-num"
               style={{
                 color: m.key === "now" ? "var(--text)" : "var(--muted)",
                 fontWeight: 600,
@@ -225,6 +226,7 @@ export function DawoCallCard(props: DawoCallCardProps) {
         {/* Row 1 — verdict + target + upside (matches Street card row 1) */}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}>
           <span
+            className="rd-display"
             style={{
               display: "inline-flex",
               padding: "2px 8px",
@@ -254,6 +256,7 @@ export function DawoCallCard(props: DawoCallCardProps) {
               {isBlended ? "Blended target" : "12-mo target"}
             </span>
             <span
+              className="rd-num"
               style={{
                 fontSize: "0.9rem",
                 fontWeight: 700,
@@ -264,7 +267,7 @@ export function DawoCallCard(props: DawoCallCardProps) {
               {typeof baseTargetPrice === "number" ? `$${baseTargetPrice.toFixed(2)}` : "—"}
             </span>
             {hasUpside && (
-              <span style={{ fontSize: "0.72rem", fontWeight: 700, color: upsideColor, fontVariantNumeric: "tabular-nums" }}>
+              <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 700, color: upsideColor, fontVariantNumeric: "tabular-nums" }}>
                 {upsidePct! >= 0 ? "+" : ""}
                 {upsidePct!.toFixed(1)}%
               </span>
