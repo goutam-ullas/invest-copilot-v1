@@ -63,10 +63,14 @@ function fmtMoney(v: number | null | undefined): string {
 export function WhatIfResultCard({
   result,
   onOpenPanel,
+  openLabel = "Open in valuation panel →",
 }: {
   result: WhatIfResult;
   /** Desktop only — opens the ValuationPanel with the overrides pre-applied. */
   onOpenPanel?: () => void;
+  /** Label for the open affordance — overridden to "Apply in the brief →"
+   *  when an on-screen brief will consume the overrides instead of a canvas. */
+  openLabel?: string;
 }) {
   const prior = result?.prior_expected;
   const next = result?.new_expected;
@@ -210,7 +214,7 @@ export function WhatIfResultCard({
             color: "var(--accent)",
           }}
         >
-          Open in valuation panel →
+          {openLabel}
         </button>
       )}
     </div>

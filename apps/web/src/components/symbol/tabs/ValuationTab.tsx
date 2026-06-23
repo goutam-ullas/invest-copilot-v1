@@ -52,6 +52,8 @@ import { SensitivityHeatmap } from "@/components/canvas/SensitivityHeatmap";
 import { ModelDiffCard } from "@/components/chat/ModelDiffCard";
 import { compareAssumptions, type CompareResult } from "@/lib/client";
 import type { YourViewSummary } from "../hero/YourViewCard";
+import { usePanelCommand, type WhatIfOverrides } from "@/providers/PanelCommandProvider";
+import { scrollToSection } from "../SectionRail";
 
 export type ValuationTabProps = {
   data: any;
@@ -157,6 +159,29 @@ export function ValuationTab(props: ValuationTabProps) {
   // from the read-only MethodologyFrame's "Adjust →" affordance. Opens on
   // mount when the user arrived via the hero "Adjust the assumptions" CTA.
   const [adjustWeights, setAdjustWeights] = React.useState(autoExpand ?? false);
+
+  // Chat ↔ brief "one whole": a what-if/compare run in chat (while this brief
+  // is open) routes its overrides HERE via the command bus instead of spawning
+  // a competing canvas. We pre-apply them into the live editors, expand the
+  // editor block, and scroll this section into view.
+  const { lastApplyWhatif, consumeApplyWhatif } = usePanelCommand();
+  const [injected, setInjected] = React.useState<WhatIfOverrides | null>(null);
+  React.useEffect(() => {
+    if (!lastApplyWhatif || !symbol) return;
+    if (lastApplyWhatif.symbol?.toUpperCase() !== symbol.toUpperCase()) return;
+    setInjected(lastApplyWhatif.overrides || null);
+    setAdjustWeights(true);
+    consumeApplyWhatif();
+    // Let the editor block mount/expand before scrolling it into view.
+    requestAnimationFrame(() => scrollToSection("valuation"));
+  }, [lastApplyWhatif, symbol, consumeApplyWhatif]);
+  // Map the injected what-if into the editors' "applied" props (same shape the
+  // canvas ValuationPanel builds from `panel.whatif`). Injected wins over the
+  // user's persisted saved edits while a chat what-if is live.
+  const injectedApplied =
+    injected?.deltas && injected?.scenario && Object.keys(injected.deltas).length > 0
+      ? { scenario: injected.scenario, deltas: injected.deltas, label: injected.label }
+      : null;
 
   // "Save my model" — persist the user's reworked valuation (method weights /
   // scenario odds / per-scenario assumptions) to their account; rehydrate the
@@ -410,7 +435,7 @@ export function ValuationTab(props: ValuationTabProps) {
                 }
                 methodLimits={scenarioDetail.modeling_frame.method_limits}
                 variant="inline"
-                appliedWeights={savedEdits?.method_weights ?? undefined}
+                appliedWeights={injected?.weights ?? savedEdits?.method_weights ?? undefined}
                 onResult={captureWeights}
               />
               {/* Scenario odds — same canvas component; reprices the expected
@@ -423,7 +448,7 @@ export function ValuationTab(props: ValuationTabProps) {
                   bear: probs?.bear ?? scenarios?.bear?.weight ?? null,
                 }}
                 variant="inline"
-                appliedProbabilities={savedEdits?.probabilities ?? undefined}
+                appliedProbabilities={injected?.probabilities ?? savedEdits?.probabilities ?? undefined}
                 onResult={captureProbs}
               />
               {/* Per-scenario assumption editor — edit bear/base/bull DCF
@@ -432,6 +457,7 @@ export function ValuationTab(props: ValuationTabProps) {
                 symbol={symbol}
                 perScenarioAssumptions={scenarioDetail.per_scenario_assumptions}
                 variant="inline"
+                appliedOverrides={injectedApplied ?? undefined}
                 savedOverrides={savedEdits?.assumptions ?? undefined}
                 onAssumptionsChange={captureAssumptions}
               />

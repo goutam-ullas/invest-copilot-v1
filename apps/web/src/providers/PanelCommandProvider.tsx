@@ -81,6 +81,10 @@ export type PanelCommand =
   // wins), a proposal is *vetoable* — AppLayout honors it only if the user
   // hasn't explicitly opened a symbol board ("don't steal focus").
   | { action: "propose_focus"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
+  // Route a chat what-if/compare INTO an already-open brief (instead of a
+  // competing canvas): the brief's Valuation section subscribes and pre-applies
+  // the overrides into its live editors. The "chat + brief as one whole" path.
+  | { action: "apply_whatif"; symbol: string; overrides: WhatIfOverrides }
   | { action: "clear_focus" }
   // Pin strip (PR3) — keep a few artifacts a click away from refocusing.
   | { action: "pin_artifact"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
@@ -101,6 +105,8 @@ type PanelCommandContextValue = {
   lastFocusProposal: CanvasPanel | null;
   lastNavigate: (PanelCommand & { action: "navigate" }) | null;
   lastScrollTo: (PanelCommand & { action: "scroll_to" }) | null;
+  /** A chat what-if/compare to pre-apply into the open brief's editors, or null. */
+  lastApplyWhatif: (PanelCommand & { action: "apply_whatif" }) | null;
   /** The board section the user is currently reading (scroll-spy), or null. */
   activeContext: ActiveResearchContext | null;
   setActiveContext: (c: ActiveResearchContext | null) => void;
@@ -109,6 +115,7 @@ type PanelCommandContextValue = {
   consumeNavigate: () => void;
   consumeScrollTo: () => void;
   consumeFocusProposal: () => void;
+  consumeApplyWhatif: () => void;
 };
 
 const PanelCommandContext = createContext<PanelCommandContextValue>({
@@ -120,6 +127,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   lastFocusProposal: null,
   lastNavigate: null,
   lastScrollTo: null,
+  lastApplyWhatif: null,
   activeContext: null,
   setActiveContext: () => {},
   dispatch: () => {},
@@ -127,6 +135,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   consumeNavigate: () => {},
   consumeScrollTo: () => {},
   consumeFocusProposal: () => {},
+  consumeApplyWhatif: () => {},
 });
 
 export function usePanelCommand() {
@@ -146,6 +155,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [lastFocusProposal, setLastFocusProposal] = useState<CanvasPanel | null>(null);
   const [lastNavigate, setLastNavigate] = useState<(PanelCommand & { action: "navigate" }) | null>(null);
   const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
+  const [lastApplyWhatif, setLastApplyWhatif] = useState<(PanelCommand & { action: "apply_whatif" }) | null>(null);
   const [activeContext, setActiveContext] = useState<ActiveResearchContext | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const userScrollingRef = useRef(false);
@@ -239,6 +249,10 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setLastFocusProposal({ ...cmd.panel, minimized: false, ts: Date.now() });
         break;
 
+      case "apply_whatif":
+        setLastApplyWhatif({ ...cmd });
+        break;
+
       case "clear_focus":
         setFocusArtifact(null);
         break;
@@ -298,6 +312,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const consumeNavigate = useCallback(() => setLastNavigate(null), []);
   const consumeScrollTo = useCallback(() => setLastScrollTo(null), []);
   const consumeFocusProposal = useCallback(() => setLastFocusProposal(null), []);
+  const consumeApplyWhatif = useCallback(() => setLastApplyWhatif(null), []);
 
   return (
     <PanelCommandContext.Provider value={{
@@ -309,6 +324,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       lastFocusProposal,
       lastNavigate,
       lastScrollTo,
+      lastApplyWhatif,
       activeContext,
       setActiveContext,
       dispatch,
@@ -316,6 +332,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       consumeNavigate,
       consumeScrollTo,
       consumeFocusProposal,
+      consumeApplyWhatif,
     }}>
       {children}
     </PanelCommandContext.Provider>

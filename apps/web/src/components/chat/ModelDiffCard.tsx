@@ -34,10 +34,14 @@ function fmtMoney(v: number | null | undefined): string {
 export function ModelDiffCard({
   result,
   onOpenPanel,
+  openLabel = "Open in valuation panel →",
 }: {
   result: CompareResult;
   /** Desktop only — opens the ValuationPanel with the user's deltas pre-applied. */
   onOpenPanel?: () => void;
+  /** Label for the open affordance — overridden when an on-screen brief
+   *  consumes the deltas instead of a canvas. */
+  openLabel?: string;
 }) {
   // Graceful failure (no verdict on file / no assumptions) — plain message.
   if (result?.ok === false) {
@@ -176,7 +180,7 @@ export function ModelDiffCard({
             color: "var(--accent)",
           }}
         >
-          Open in valuation panel →
+          {openLabel}
         </button>
       )}
     </div>

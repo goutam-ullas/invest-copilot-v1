@@ -1177,9 +1177,16 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             if (toolName === "whatif_valuation") {
               const r = (m as any).result || {};
               const wsym = r?.symbol ? String(r.symbol).toUpperCase() : undefined;
+              // One whole: if the brief for this symbol is already open, route the
+              // overrides INTO its live editors (apply_whatif) instead of a
+              // competing canvas. Else mount the canvas ValuationPanel as before.
+              const briefOpen = !!boardSymbol && !!wsym && boardSymbol.toUpperCase() === wsym;
               const openPanel =
-                !isMobile && r?.ok !== false
-                  ? () =>
+                isMobile || r?.ok === false
+                  ? undefined
+                  : briefOpen && r?.overrides
+                  ? () => panelDispatch({ action: "apply_whatif", symbol: wsym!, overrides: r.overrides })
+                  : () =>
                       panelDispatch({
                         action: "focus_artifact",
                         panel: {
@@ -1191,11 +1198,10 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                           title: wsym ? `${wsym} valuation — your what-if` : "Valuation — your what-if",
                           whatif: r.overrides || undefined,
                         },
-                      })
-                  : undefined;
+                      });
               return (
                 <div key={m.id} className="chatToolEvent chatToolDone">
-                  <WhatIfResultCard result={r} onOpenPanel={openPanel} />
+                  <WhatIfResultCard result={r} onOpenPanel={openPanel} openLabel={briefOpen && r?.overrides ? "Apply in the brief →" : undefined} />
                   {!streaming && r?.next_actions?.length > 0 && (
                     <NextActionsBar
                       actions={r.next_actions}
@@ -1212,9 +1218,13 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             if (toolName === "compare_my_assumptions") {
               const r = (m as any).result || {};
               const wsym = r?.symbol ? String(r.symbol).toUpperCase() : undefined;
+              const briefOpen = !!boardSymbol && !!wsym && boardSymbol.toUpperCase() === wsym;
               const openPanel =
-                !isMobile && r?.ok !== false && !r?.matches && r?.overrides
-                  ? () =>
+                isMobile || r?.ok === false || r?.matches || !r?.overrides
+                  ? undefined
+                  : briefOpen
+                  ? () => panelDispatch({ action: "apply_whatif", symbol: wsym!, overrides: r.overrides })
+                  : () =>
                       panelDispatch({
                         action: "focus_artifact",
                         panel: {
@@ -1226,11 +1236,10 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                           title: wsym ? `${wsym} valuation — your model` : "Valuation — your model",
                           whatif: r.overrides || undefined,
                         },
-                      })
-                  : undefined;
+                      });
               return (
                 <div key={m.id} className="chatToolEvent chatToolDone">
-                  <ModelDiffCard result={r} onOpenPanel={openPanel} />
+                  <ModelDiffCard result={r} onOpenPanel={openPanel} openLabel={briefOpen ? "Apply in the brief →" : undefined} />
                   {!streaming && r?.next_actions?.length > 0 && (
                     <NextActionsBar
                       actions={r.next_actions}
