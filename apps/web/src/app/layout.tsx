@@ -1,6 +1,6 @@
 // apps/web/src/app/layout.tsx
 import "./globals.css";
-import { Inter } from "next/font/google";
+import { Inter, Space_Grotesk } from "next/font/google";
 import type { Metadata, Viewport } from "next";
 import { ConsentProvider } from "@/providers/ConsentProvider";
 import { PostHogProvider } from "@/providers/PostHogProvider";
@@ -10,6 +10,20 @@ const inter = Inter({
   display: "swap",
   variable: "--font-inter",
 });
+
+// Redesign display/UI face ("Editorial Terminal", 2026-06-23). Loaded always
+// (cheap); only APPLIED by redesign components via --font-grotesk + .rd-* under
+// [data-rd="1"]. Legacy screens keep Inter.
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  display: "swap",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-grotesk",
+});
+
+// Build-time redesign flag (mirrors NEXT_PUBLIC_LEFT_RAIL). A dev-only
+// localStorage override (dawo_redesign="1") is applied in the bootstrap script.
+const REDESIGN_ON = process.env.NEXT_PUBLIC_REDESIGN === "1";
 
 const SITE_URL = "https://www.dawo.ai";
 const DESCRIPTION = "Institutional-grade equity research with an evidence trail \u2014 valuation, forensic, and scenario analysis on any stock and across your portfolio. SEC filings, sell-side consensus, earnings-call signals, and forensic checks on every research view. Scenario-anchored, not predictions. Take charge of your investments with institutional-grade research.";
@@ -47,13 +61,13 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable}`} data-rd={REDESIGN_ON ? "1" : undefined} suppressHydrationWarning>
       <head>
         {/* Theme bootstrap (runs before paint, no flash):
             - explicit pref (dark/light/system) is honored everywhere
             - no pref + logged in  → follow the OS (app meets you where your OS is)
             - no pref + logged out → light (the marketing landing stays light) */}
-        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var t=localStorage.getItem("dawo_theme");var od=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var r;if(t==="dark"){r="dark";}else if(t==="light"){r="light";}else if(t==="system"){r=od?"dark":"light";}else{var li=false;try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("-auth-token")!==-1){li=true;break;}}}catch(e){}if(!li&&document.cookie.indexOf("-auth-token")!==-1){li=true;}r=(li&&od)?"dark":"light";}document.documentElement.dataset.theme=r;}catch(e){document.documentElement.dataset.theme="light";}})();` }} />
+        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var t=localStorage.getItem("dawo_theme");var od=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var r;if(t==="dark"){r="dark";}else if(t==="light"){r="light";}else if(t==="system"){r=od?"dark":"light";}else{var li=false;try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf("-auth-token")!==-1){li=true;break;}}}catch(e){}if(!li&&document.cookie.indexOf("-auth-token")!==-1){li=true;}r=(li&&od)?"dark":"light";}document.documentElement.dataset.theme=r;if(localStorage.getItem("dawo_redesign")==="1"){document.documentElement.dataset.rd="1";}}catch(e){document.documentElement.dataset.theme="light";}})();` }} />
       </head>
       <body>
         {/* PostHog mounts at the ROOT (inside consent) so EVERY visitor is

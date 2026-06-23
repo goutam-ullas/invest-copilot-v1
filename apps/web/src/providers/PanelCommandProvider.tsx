@@ -85,6 +85,11 @@ export type PanelCommand =
   // competing canvas): the brief's Valuation section subscribes and pre-applies
   // the overrides into its live editors. The "chat + brief as one whole" path.
   | { action: "apply_whatif"; symbol: string; overrides: WhatIfOverrides }
+  // Editor → chat echo (redesign Phase 0): a visual control (slider/dial/chip)
+  // dispatches a one-line narration so the conversation log faithfully records
+  // gesture-driven changes — the reverse of apply_whatif. "Touching is talking
+  // to Dawo." Consumed by the chat rail, which appends it as a Dawo line.
+  | { action: "narrate_change"; text: string; symbol?: string }
   | { action: "clear_focus" }
   // Pin strip (PR3) — keep a few artifacts a click away from refocusing.
   | { action: "pin_artifact"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
@@ -107,6 +112,8 @@ type PanelCommandContextValue = {
   lastScrollTo: (PanelCommand & { action: "scroll_to" }) | null;
   /** A chat what-if/compare to pre-apply into the open brief's editors, or null. */
   lastApplyWhatif: (PanelCommand & { action: "apply_whatif" }) | null;
+  /** A one-line gesture narration to append to the chat log, or null. */
+  lastNarration: { text: string; symbol?: string; ts: number } | null;
   /** The board section the user is currently reading (scroll-spy), or null. */
   activeContext: ActiveResearchContext | null;
   setActiveContext: (c: ActiveResearchContext | null) => void;
@@ -116,6 +123,7 @@ type PanelCommandContextValue = {
   consumeScrollTo: () => void;
   consumeFocusProposal: () => void;
   consumeApplyWhatif: () => void;
+  consumeNarration: () => void;
 };
 
 const PanelCommandContext = createContext<PanelCommandContextValue>({
@@ -128,6 +136,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   lastNavigate: null,
   lastScrollTo: null,
   lastApplyWhatif: null,
+  lastNarration: null,
   activeContext: null,
   setActiveContext: () => {},
   dispatch: () => {},
@@ -136,6 +145,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   consumeScrollTo: () => {},
   consumeFocusProposal: () => {},
   consumeApplyWhatif: () => {},
+  consumeNarration: () => {},
 });
 
 export function usePanelCommand() {
@@ -156,6 +166,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [lastNavigate, setLastNavigate] = useState<(PanelCommand & { action: "navigate" }) | null>(null);
   const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
   const [lastApplyWhatif, setLastApplyWhatif] = useState<(PanelCommand & { action: "apply_whatif" }) | null>(null);
+  const [lastNarration, setLastNarration] = useState<{ text: string; symbol?: string; ts: number } | null>(null);
   const [activeContext, setActiveContext] = useState<ActiveResearchContext | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const userScrollingRef = useRef(false);
@@ -253,6 +264,10 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setLastApplyWhatif({ ...cmd });
         break;
 
+      case "narrate_change":
+        setLastNarration({ text: cmd.text, symbol: cmd.symbol, ts: Date.now() });
+        break;
+
       case "clear_focus":
         setFocusArtifact(null);
         break;
@@ -292,6 +307,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setLastFocusProposal(null);
         setLastNavigate(null);
         setLastScrollTo(null);
+        setLastNarration(null);
         break;
     }
   }, []);
@@ -313,6 +329,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const consumeScrollTo = useCallback(() => setLastScrollTo(null), []);
   const consumeFocusProposal = useCallback(() => setLastFocusProposal(null), []);
   const consumeApplyWhatif = useCallback(() => setLastApplyWhatif(null), []);
+  const consumeNarration = useCallback(() => setLastNarration(null), []);
 
   return (
     <PanelCommandContext.Provider value={{
@@ -325,6 +342,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       lastNavigate,
       lastScrollTo,
       lastApplyWhatif,
+      lastNarration,
       activeContext,
       setActiveContext,
       dispatch,
@@ -333,6 +351,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       consumeScrollTo,
       consumeFocusProposal,
       consumeApplyWhatif,
+      consumeNarration,
     }}>
       {children}
     </PanelCommandContext.Provider>

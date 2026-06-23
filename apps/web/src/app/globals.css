@@ -10802,3 +10802,76 @@ body {
   .blogCtaRow { flex-direction: column; }
   .blogSubscribeForm { flex-direction: column; }
 }
+
+/* ============================================================================
+   REDESIGN — "Editorial Terminal" identity layer (Phase 0, 2026-06-23)
+   --------------------------------------------------------------------------
+   Activated by [data-rd="1"] on <html> (set when NEXT_PUBLIC_REDESIGN=1 at
+   build time, or localStorage dawo_redesign="1" for dev). OVERRIDES the
+   existing token NAMES so the whole app adopts the warmed palette when on;
+   OFF = today, byte-identical. Co-equal dark (default) + light
+   ([data-theme="light"]). Type = Space Grotesk (via --font-grotesk), opted
+   into by new components through .rd-display / .rd-num (we do NOT remap the
+   global --title/--sans yet, so legacy screens keep Inter under the flag).
+   Reversible: delete this block + the data-rd bootstrap to fully revert.
+   ============================================================================ */
+[data-rd="1"] {
+  --bg: #0c0d10;            --bg-rgb: 12, 13, 16;
+  --card: #15171c;          --card-rgb: 21, 23, 28;
+  --card2: #1b1e25;         --card-hover: #20242c;
+  --surface: #1b1e25;       --input-bg: #0e1014;
+  --border: rgba(245, 240, 230, 0.08);
+  --border-soft: rgba(245, 240, 230, 0.05);
+  --border-strong: rgba(245, 240, 230, 0.16);
+  --overlay-rgb: 245, 240, 230;
+  --text: #f4f1ea;          --text-2: #b6afa3;          --muted: #847d71;   --fg: #f4f1ea;
+  --accent: #5aa9ec;        --accent-2: #5aa9ec;        --accent-rgb: 90, 169, 236;
+  --accent-hover: #3f93da;  --accent-text: #7cc0f2;     --accent-subtle: rgba(90, 169, 236, 0.13);
+  --brand-blue: #5aa9ec;    --brand-blue-hover: #3f93da;
+  --tone-good: #5fd39a;     --tone-warn: #ecb84e;       --tone-bad: #ef7470;
+  --tone-good-bg: rgba(95, 211, 154, 0.14);  --tone-good-border: rgba(95, 211, 154, 0.30);
+  --tone-warn-bg: rgba(236, 184, 78, 0.14);  --tone-warn-border: rgba(236, 184, 78, 0.30);
+  --tone-bad-bg: rgba(239, 116, 112, 0.14);  --tone-bad-border: rgba(239, 116, 112, 0.30);
+  --tone-good-bg-1: rgba(95, 211, 154, 0.07); --tone-good-bg-2: rgba(95, 211, 154, 0.15); --tone-good-bg-3: rgba(95, 211, 154, 0.25);
+  --tone-bad-bg-1: rgba(239, 116, 112, 0.07); --tone-bad-bg-2: rgba(239, 116, 112, 0.15); --tone-bad-bg-3: rgba(239, 116, 112, 0.25);
+  --accent-bg: rgba(90, 169, 236, 0.16);  --accent-border: rgba(90, 169, 236, 0.30);
+  --bg-inset: rgba(245, 240, 230, 0.04);
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.40);
+  --elev-2: 0 12px 30px -18px rgba(0, 0, 0, 0.90);
+  --elev-3: 0 28px 72px -34px rgba(0, 0, 0, 0.95);
+  --scrim: rgba(0, 0, 0, 0.66);
+  --tooltip-bg: #20242c;    --tooltip-text: #f4f1ea;    --tooltip-border: rgba(245, 240, 230, 0.12);
+}
+[data-rd="1"][data-theme="light"] {
+  --bg: #f5f1e9;            --bg-rgb: 245, 241, 233;
+  --card: #ffffff;          --card-rgb: 255, 255, 255;
+  --card2: #fbf8f1;         --card-hover: #f0ece2;
+  --surface: #ffffff;       --input-bg: #ffffff;
+  --border: rgba(28, 24, 16, 0.10);
+  --border-soft: rgba(28, 24, 16, 0.07);
+  --border-strong: rgba(28, 24, 16, 0.18);
+  --overlay-rgb: 28, 24, 16;
+  --text: #181410;          --text-2: #5c554a;          --muted: #8a8275;   --fg: #181410;
+  --accent: #1577c2;        --accent-2: #1577c2;        --accent-rgb: 21, 119, 194;
+  --accent-hover: #1162a6;  --accent-text: #0f6bb0;     --accent-subtle: rgba(21, 119, 194, 0.12);
+  --brand-blue: #1577c2;    --brand-blue-hover: #1162a6;
+  --tone-good: #1c9b5f;     --tone-warn: #a9760f;       --tone-bad: #cc3f3c;
+  --tone-good-bg: #dcf2e3;  --tone-good-border: #a6dab8;
+  --tone-warn-bg: #fceacb;  --tone-warn-border: #eecf93;
+  --tone-bad-bg: #fbdddd;   --tone-bad-border: #f0aeae;
+  --tone-good-bg-1: rgba(28, 155, 95, 0.08); --tone-good-bg-2: rgba(28, 155, 95, 0.16); --tone-good-bg-3: rgba(28, 155, 95, 0.26);
+  --tone-bad-bg-1: rgba(204, 63, 60, 0.08);  --tone-bad-bg-2: rgba(204, 63, 60, 0.16);  --tone-bad-bg-3: rgba(204, 63, 60, 0.26);
+  --accent-bg: #dcecfb;     --accent-border: #a9cdee;
+  --bg-inset: rgba(28, 24, 16, 0.05);
+  --elev-1: 0 1px 2px rgba(28, 24, 16, 0.06);
+  --elev-2: 0 14px 34px -20px rgba(21, 119, 194, 0.10), 0 2px 6px rgba(28, 24, 16, 0.07);
+  --elev-3: 0 26px 64px -26px rgba(21, 119, 194, 0.13), 0 6px 18px rgba(28, 24, 16, 0.09);
+  --scrim: rgba(28, 24, 16, 0.42);
+  --tooltip-bg: #181410;    --tooltip-text: #faf8f3;    --tooltip-border: rgba(28, 24, 16, 0.18);
+}
+/* Identity utilities — new redesign components opt in (no global type remap). */
+.rd-display { font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif; letter-spacing: -0.01em; font-weight: 600; }
+.rd-num { font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.rd-pane { background: var(--card); border: 0.5px solid var(--border); border-radius: 12px; }
+.rd-motion { transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s cubic-bezier(0.2, 0.6, 0.2, 1), opacity 0.25s ease; }
+@media (prefers-reduced-motion: reduce) { .rd-motion { transition: none; } }
