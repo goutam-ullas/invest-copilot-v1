@@ -182,6 +182,29 @@ const PROMOTE_WHITELIST = new Set<string>([
   "get_la_verdict",
 ]);
 
+// Redesign-only ("Editorial Terminal", [data-rd="1"]) promotions. These tools
+// already have rich CanvasPanel stage renderers (ScreenerResultsTable /
+// ForensicResultCard) and flow through the GENERIC chat-render path — so
+// promoting them yields a chip-in-chat + a full render on the stage (the
+// no-duplication contract), with zero raw-JSON risk. Gated behind the flag so
+// non-redesign users keep today's inline behavior (additive + reversible).
+// NOTE: tools with a BESPOKE early-return inline block (run_research_plan,
+// whatif_valuation, sensitivity_analysis, reverse_dcf, assumption_sweep, …)
+// are deliberately NOT here — whitelisting them would double-render (inline
+// card + auto-promoted stage panel). Converting those is a separate slice.
+const PROMOTE_WHITELIST_RD = new Set<string>([
+  "natural_language_screen",
+  "forensic_check",
+]);
+
+function isRedesignOn(): boolean {
+  return typeof document !== "undefined" && document.documentElement.dataset.rd === "1";
+}
+
+function isPromotableTool(tool: string): boolean {
+  return PROMOTE_WHITELIST.has(tool) || (isRedesignOn() && PROMOTE_WHITELIST_RD.has(tool));
+}
+
 import { parseMessageContent } from "@/lib/chatParser";
 import { useAuth } from "@/providers/AuthProvider";
 import { getAdvisorUsage, portfolioEnrichedHoldings, fetchMorningBrief } from "@/lib/client";
@@ -402,7 +425,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       const tn = (m as any).tool;
       const tr = (m as any).result;
       const id = (m as any).toolId || m.id;
-      if (!tr || !PROMOTE_WHITELIST.has(tn) || autoPromotedRef.current.has(id)) continue;
+      if (!tr || !isPromotableTool(tn) || autoPromotedRef.current.has(id)) continue;
       autoPromotedRef.current.add(id);
       panelDispatch({
         action: "propose_focus",
@@ -1385,7 +1408,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             // full card is NOT rendered inline — this avoids the double-render
             // that sank the earlier canvas. Non-promotable tools keep the inline
             // expand/collapse card plus a manual "⤢ open in panel" control.
-            const isPromotable = !isMobile && !!toolResult && PROMOTE_WHITELIST.has(toolName);
+            const isPromotable = !isMobile && !!toolResult && isPromotableTool(toolName);
             const openInPanel = () => panelDispatch({
               action: "focus_artifact",
               panel: {
