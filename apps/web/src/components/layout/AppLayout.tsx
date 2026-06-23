@@ -22,6 +22,8 @@ import { ViewHeader } from "@/components/views/ViewHeader";
 import { viewTitle } from "@/components/views/viewTitles";
 import { IdeasView } from "@/components/views/IdeasView";
 import { SavedView } from "@/components/views/SavedView";
+import { IdeaStudio } from "@/components/studio/IdeaStudio";
+import { useRedesign } from "@/lib/useRedesign";
 import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { ResearchChecklist } from "@/components/board/ResearchChecklist";
@@ -117,6 +119,11 @@ export function AppLayout() {
   const _noInitialHash = typeof window !== "undefined" && (!window.location.hash || window.location.hash === "#");
   const _initialScreen: Screen = _noInitialHash ? "updates" : screenFromHash();
   const [screen, setScreen] = useState<Screen>(_initialScreen);
+
+  // "Editorial Terminal" redesign flag — gates the Idea Studio (Flow A). When
+  // on, the desktop Ideas/Saved/Sectors segments collapse into one steerable
+  // field; flag-off renders today's tabs unchanged (additive + reversible).
+  const rd = useRedesign();
 
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   // Symbol detail — rendered as an overlay inside contentZone so chat (left)
@@ -1062,9 +1069,22 @@ export function AppLayout() {
             {!focusArtifact && (<>
             {/* Shared sticky title header for the simple views. Today owns its
                 own (it needs the refresh action); Portfolio/Positions fold the
-                title into their sticky tab bar; board has its own back-bar. */}
-            {(rightView === "ideas" || rightView === "ipo" || rightView === "sectors" || rightView === "saved") && (
+                title into their sticky tab bar; board has its own back-bar.
+                Under the redesign, the Idea Studio (ideas/sectors/saved) brings
+                its own market-pulse header, so suppress the plain title there —
+                IPOs keep theirs (still a separate tab in this phase). */}
+            {(rightView === "ipo" || (!rd && (rightView === "ideas" || rightView === "sectors" || rightView === "saved"))) && (
               <ViewHeader title={viewTitle(rightView, boardSymbol)} />
+            )}
+            {/* Idea Studio (Flow A) — one steerable field replacing the
+                Ideas/Saved/Sectors segments under the flag. Reversible: drop
+                the `rd &&` guard here and the `!rd &&` guards below to restore. */}
+            {rd && (rightView === "ideas" || rightView === "sectors" || rightView === "saved") && (
+              <IdeaStudio
+                onOpenSymbol={openBoard}
+                onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
+                initialView={rightView as "ideas" | "sectors" | "saved"}
+              />
             )}
             {rightView === "updates" && (
               <UpdatesScreen onOpenResearch={openBoard} />
@@ -1079,7 +1099,7 @@ export function AppLayout() {
                 onAnalysisDataReady={handleAnalysisDataReady}
               />
             )}
-            {rightView === "ideas" && (
+            {rightView === "ideas" && !rd && (
               <IdeasView onOpenSymbol={openBoard} />
             )}
             {rightView === "board" && boardSymbol && (
@@ -1104,7 +1124,7 @@ export function AppLayout() {
                 holdingsOnly
               />
             )}
-            {rightView === "sectors" && (
+            {rightView === "sectors" && !rd && (
               <div style={{ padding: "12px 16px" }}>
                 {selectedSector ? (
                   <SectorDetailPage
@@ -1129,7 +1149,7 @@ export function AppLayout() {
             {rightView === "ipo" && (
               <IpoPanel onOpenResearch={openBoard} />
             )}
-            {rightView === "saved" && (
+            {rightView === "saved" && !rd && (
               <SavedView onOpenSymbol={openBoard} />
             )}
             {rightView === "board" && !boardSymbol && (

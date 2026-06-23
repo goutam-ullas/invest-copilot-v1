@@ -10892,3 +10892,132 @@ body {
   border-color: var(--accent);
   color: var(--accent-text);
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Idea Studio (Flow A — "Editorial Terminal" redesign, Part 4)
+   One steerable idea field. Scoped to [data-rd="1"]; the component only
+   mounts under the flag, so these are inert for everyone else. Token-only:
+   tone owns meaning, accent owns affordance/touch, the neutral ramp carries
+   the rest.
+   ───────────────────────────────────────────────────────────────────────── */
+
+/* ── Market-pulse header ── */
+[data-rd="1"] .ideaPulse {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  padding: 10px 12px; margin-bottom: 2px;
+  background: var(--card2, var(--card)); border: 1px solid var(--border-soft, var(--border));
+  border-radius: 12px;
+}
+[data-rd="1"] .ideaPulseRegime {
+  display: inline-flex; align-items: baseline; gap: 8px; min-width: 0;
+  font-size: 0.78rem; color: var(--text-2); max-width: 460px;
+}
+[data-rd="1"] .ideaPulseDot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+  align-self: center; flex-shrink: 0;
+  box-shadow: 0 0 0 3px var(--accent-bg);
+}
+[data-rd="1"] .ideaPulseRead {
+  color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[data-rd="1"] .ideaPulseSectors { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+[data-rd="1"] .ideaSectorTile {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-inset);
+  font-size: 0.72rem; font-family: inherit; white-space: nowrap;
+  transition: border-color 0.15s ease, transform 0.1s ease;
+}
+[data-rd="1"] .ideaSectorTile:hover { transform: translateY(-1px); }
+[data-rd="1"] .ideaSectorTileActive { box-shadow: 0 0 0 1px currentColor inset; }
+[data-rd="1"] .ideaPulseMoves { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+[data-rd="1"] .ideaPulseMovesLabel {
+  font-size: 0.58rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted);
+}
+[data-rd="1"] .ideaPulseMove {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 8px; border-radius: 8px; cursor: pointer; font-family: inherit;
+  border: 1px solid var(--border); background: var(--bg-inset);
+  font-size: 0.72rem; transition: border-color 0.15s ease;
+}
+[data-rd="1"] .ideaPulseMove:hover { border-color: var(--border-strong, var(--accent)); }
+
+/* ── Control bar ── */
+[data-rd="1"] .ideaControls {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px;
+  padding: 12px; margin-top: 8px;
+  background: var(--card, #12121e); border: 1px solid var(--border-soft, var(--border));
+  border-radius: 12px;
+}
+[data-rd="1"] .ideaCtl { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+[data-rd="1"] .ideaCtlLabel {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 0.6rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted);
+}
+[data-rd="1"] .ideaCtlVal { color: var(--text); font-weight: 700; letter-spacing: 0; text-transform: none; }
+[data-rd="1"] .ideaSlider {
+  width: 150px; max-width: 40vw; height: 4px; cursor: pointer;
+  accent-color: var(--accent);
+}
+[data-rd="1"] .ideaSeg {
+  display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+  background: var(--bg-inset);
+}
+[data-rd="1"] .ideaSegBtn {
+  padding: 5px 11px; font-size: 0.72rem; font-family: inherit; cursor: pointer;
+  background: transparent; border: none; color: var(--muted);
+  border-right: 1px solid var(--border); transition: background 0.15s ease, color 0.15s ease;
+}
+[data-rd="1"] .ideaSegBtn:last-child { border-right: none; }
+[data-rd="1"] .ideaSegBtnOn { background: var(--accent-bg); color: var(--accent-text); font-weight: 700; }
+[data-rd="1"] .ideaChips { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+[data-rd="1"] .ideaChip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 10px; border-radius: 14px; font-size: 0.72rem; font-family: inherit; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--text-2);
+  white-space: nowrap; transition: background 0.15s ease, border-color 0.15s ease;
+}
+[data-rd="1"] .ideaChip:hover { border-color: var(--border-strong, var(--accent)); }
+[data-rd="1"] .ideaChipOn { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent-text); font-weight: 700; }
+[data-rd="1"] .ideaSavedToggle {
+  align-self: flex-end; padding: 6px 12px; border-radius: 10px; cursor: pointer; font-family: inherit;
+  font-size: 0.74rem; font-weight: 600;
+  border: 1px solid var(--border); background: transparent; color: var(--text-2);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+[data-rd="1"] .ideaSavedToggleOn { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-bg); }
+[data-rd="1"] .ideaBuildPlan {
+  align-self: flex-end; margin-left: auto; padding: 7px 16px; border-radius: 10px; cursor: pointer;
+  font-family: inherit; font-size: 0.78rem; font-weight: 700; letter-spacing: -0.005em;
+  border: 1px solid var(--accent); background: var(--accent); color: #fff;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+[data-rd="1"] .ideaBuildPlan:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
+/* ── Clear / compare affordances ── */
+[data-rd="1"] .ideaStudioClear {
+  font-size: 0.7rem; color: var(--muted); background: transparent;
+  border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-family: inherit;
+}
+[data-rd="1"] .ideaStudioClear:hover { color: var(--text); border-color: var(--border-strong, var(--accent)); }
+[data-rd="1"] .ideaCompareBar {
+  position: sticky; bottom: 8px; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-top: 12px; padding: 10px 14px;
+  background: var(--card, #12121e); border: 1px solid var(--accent-border, var(--border));
+  border-radius: 12px; box-shadow: var(--elev-3, 0 8px 24px rgba(0,0,0,0.3));
+}
+[data-rd="1"] .ideaCompareGo {
+  padding: 6px 14px; border-radius: 9px; cursor: pointer; font-family: inherit;
+  font-size: 0.74rem; font-weight: 700; border: 1px solid var(--accent); background: var(--accent); color: #fff;
+}
+[data-rd="1"] .ideaCompareGo:disabled { opacity: 0.55; cursor: default; }
+
+/* Narrow column / mobile — let the header moves wrap below, controls stack. */
+@media (max-width: 560px) {
+  [data-rd="1"] .ideaPulseMoves { margin-left: 0; }
+  [data-rd="1"] .ideaBuildPlan { margin-left: 0; width: 100%; }
+  [data-rd="1"] .ideaSlider { max-width: 60vw; }
+}
