@@ -120,6 +120,51 @@ const CHART_COLORS_LIGHT = {
   seriesMuted: "#64748b",
 };
 
+/* ── Redesign ("Editorial Terminal") chart house-style — gated behind
+   [data-rd="1"]. Principle 5: tone owns meaning, the accent owns touch, and
+   the neutral ramp carries the rest. So the PRIMARY data series becomes a
+   neutral ink (was the saturated accent blue) — the tone-colored series
+   (good/bad/warn) and verdict/risk surfaces become the only saturated marks.
+   Surfaces/grid/axis + tones are aligned to the warmed redesign tokens. The
+   categorical SECTOR_COLORS palette is intentionally NOT changed (distinct
+   sector identity is a legitimate exception to "no rainbow"). */
+const CHART_COLORS_RD_DARK = {
+  ...CHART_COLORS_DARK,
+  accent: "#5aa9ec", accentLight: "rgba(90,169,236,0.25)", accentFaint: "rgba(90,169,236,0.08)",
+  negative: "#ef7470", negativeFaint: "rgba(239,116,112,0.15)",
+  positive: "#5fd39a", positiveFaint: "rgba(95,211,154,0.12)",
+  warning: "#ecb84e", warningFaint: "rgba(236,184,78,0.12)",
+  info: "#5aa9ec", infoFaint: "rgba(90,169,236,0.10)",
+  muted: "#847d71", axis: "#847d71",
+  mutedBar: "rgba(245,240,230,0.12)",
+  grid: "rgba(245,240,230,0.06)", gridStrong: "rgba(245,240,230,0.12)",
+  bg: "#15171c", cardBg: "rgba(245,240,230,0.03)", cardBorder: "rgba(245,240,230,0.08)",
+  labelStroke: "#0c0d10", labelFill: "#f4f1ea",
+  cursor: "rgba(245,240,230,0.18)", referenceLine: "rgba(245,240,230,0.25)",
+  volumeBar: "rgba(245,240,230,0.20)", eventDot: "rgba(245,240,230,0.55)",
+  // House-style: primary data is a NEUTRAL INK; accent reserved for affordance.
+  seriesPrimary: "#b6afa3",
+  seriesPositive: "#5fd39a", seriesNegative: "#ef7470", seriesWarning: "#ecb84e",
+  seriesInfo: "#5aa9ec", seriesMuted: "#847d71",
+};
+
+const CHART_COLORS_RD_LIGHT = {
+  ...CHART_COLORS_LIGHT,
+  accent: "#1577c2", accentLight: "rgba(21,119,194,0.22)", accentFaint: "rgba(21,119,194,0.08)",
+  negative: "#cc3f3c", negativeFaint: "rgba(204,63,60,0.14)",
+  positive: "#1c9b5f", positiveFaint: "rgba(28,155,95,0.12)",
+  warning: "#a9760f", warningFaint: "rgba(169,118,15,0.12)",
+  info: "#1577c2", infoFaint: "rgba(21,119,194,0.10)",
+  muted: "#8a8275", axis: "#8a8275",
+  grid: "rgba(28,24,16,0.08)", gridStrong: "rgba(28,24,16,0.16)",
+  bg: "#ffffff", cardBg: "rgba(28,24,16,0.02)", cardBorder: "rgba(28,24,16,0.10)",
+  labelStroke: "#f5f1e9", labelFill: "#181410",
+  // House-style: primary data is a NEUTRAL INK; accent reserved for affordance.
+  seriesPrimary: "#5c554a",
+  seriesPositive: "#1c9b5f", seriesNegative: "#cc3f3c", seriesWarning: "#a9760f",
+  seriesInfo: "#1577c2", seriesMuted: "#8a8275",
+};
+
 const TOOLTIP_STYLE_LIGHT = {
   contentStyle: {
     background: "#ffffff",
@@ -142,8 +187,18 @@ function isLightMode(): boolean {
   return typeof window !== "undefined" && document.documentElement.dataset.theme === "light";
 }
 
-/** Returns theme-aware chart colors (call at render time, not module scope). */
+/** Redesign ("Editorial Terminal") flag — mirrors the [data-rd="1"] gate the
+ *  rest of the redesign uses, so the chart house-style is reversible and a
+ *  no-op for users without the flag. */
+function isRedesign(): boolean {
+  return typeof window !== "undefined" && document.documentElement.dataset.rd === "1";
+}
+
+/** Returns theme-aware chart colors (call at render time, not module scope).
+ *  When the redesign flag is on, returns the neutral-ink "Editorial Terminal"
+ *  house-style palette; otherwise the current palette (prod unchanged). */
 export function getChartColors() {
+  if (isRedesign()) return isLightMode() ? CHART_COLORS_RD_LIGHT : CHART_COLORS_RD_DARK;
   return isLightMode() ? CHART_COLORS_LIGHT : CHART_COLORS_DARK;
 }
 
