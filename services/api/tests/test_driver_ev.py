@@ -83,7 +83,9 @@ def db_engine(tmp_path, monkeypatch):
     run_migrations(engine=eng)
     ck = {
         "modeling_frame": {"valuation_method_weights": {"dcf": 0.3, "forward_pe": 0.3, "peer": 0.2, "consensus_pt": 0.2}},
-        "expected_price": 182.0,
+        # Real rows store the blended expected under stress_summary (not top-level)
+        # — exercises the resolver in the route + the whatif driver-only path.
+        "stress_summary": {"expected_price": 182.0},
         "narrative_sensitivity": _DRIVERS,
     }
     with eng.begin() as conn:

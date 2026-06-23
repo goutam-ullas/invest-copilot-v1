@@ -10447,7 +10447,11 @@ def driver_compare_route(
 
     ck = _ld(row._mapping["checklist_json"])
     drivers = ck.get("narrative_sensitivity") or []
+    # Published expected price: top-level (test/simple rows) → stress_summary
+    # (the canonical persisted location) → verdict fallback.
     published = ck.get("expected_price")
+    if published is None:
+        published = (ck.get("stress_summary") or {}).get("expected_price")
     if published is None:
         try:
             from ..engines.copilot_tools import _get_la_verdict

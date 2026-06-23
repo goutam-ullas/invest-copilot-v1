@@ -4998,7 +4998,10 @@ def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
         note = new.get("note") if isinstance(new, dict) else None
     else:
         # Driver-only: anchor on the persisted expected price; no blend re-run.
+        # Real rows store it under stress_summary; top-level is the test/simple shape.
         prior_exp = ck.get("expected_price")
+        if prior_exp is None:
+            prior_exp = (ck.get("stress_summary") or {}).get("expected_price")
         new_exp = prior_exp
 
     # Driver-EV overlay composes on top of the post-blend expected price.
