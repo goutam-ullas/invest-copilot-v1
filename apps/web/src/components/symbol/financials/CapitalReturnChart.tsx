@@ -156,14 +156,14 @@ export function CapitalReturnChart({ data }: CapitalReturnChartProps) {
             >
               <span style={{ width: 10, height: 10, borderRadius: 2, background: s.color }} />
               <span style={{ fontWeight: 500, color: "var(--text)" }}>{s.label}</span>
-              <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+              <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                 {fmtUsdShort((latest as any)[s.key])}
               </span>
             </span>
           ))}
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.72rem" }}>
             <span style={{ fontWeight: 500, color: "var(--muted)" }}>Total returned</span>
-            <span style={{ color: "var(--text)", fontVariantNumeric: "tabular-nums", fontWeight: 700 }}>
+            <span className="rd-num" style={{ color: "var(--text)", fontVariantNumeric: "tabular-nums", fontWeight: 700 }}>
               {fmtUsdShort(latest.total)}
             </span>
           </span>
@@ -201,10 +201,10 @@ function CRTooltip({ active, payload, label }: any) {
             >
               <span style={{ width: 10, height: 10, borderRadius: 2, background: p.color }} />
               <span>{series?.label || p.dataKey}</span>
-              <span style={{ color: "var(--muted)", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
+              <span className="rd-num" style={{ color: "var(--muted)", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
                 {pct.toFixed(0)}%
               </span>
-              <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, minWidth: 56, textAlign: "right" }}>
+              <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, minWidth: 56, textAlign: "right" }}>
                 {fmtUsdShort(p.value)}
               </span>
             </div>
@@ -222,7 +222,7 @@ function CRTooltip({ active, payload, label }: any) {
         }}
       >
         <span>Total</span>
-        <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmtUsdShort(total)}</span>
+        <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums" }}>{fmtUsdShort(total)}</span>
       </div>
     </div>
   );

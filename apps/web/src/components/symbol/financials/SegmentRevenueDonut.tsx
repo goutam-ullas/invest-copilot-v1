@@ -131,6 +131,7 @@ export function SegmentRevenueDonut({ segments }: SegmentRevenueDonutProps) {
                 {d.name}
               </span>
               <span
+                className="rd-num"
                 style={{
                   color: "var(--muted)",
                   fontSize: "0.72rem",
@@ -140,6 +141,7 @@ export function SegmentRevenueDonut({ segments }: SegmentRevenueDonutProps) {
                 ${(d.value / 1e9).toFixed(1)}B
               </span>
               <span
+                className="rd-num"
                 style={{
                   color: "var(--text)",
                   fontWeight: 700,

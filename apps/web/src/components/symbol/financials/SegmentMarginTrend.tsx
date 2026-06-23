@@ -158,7 +158,7 @@ export function SegmentMarginTrend({ history }: SegmentMarginTrendProps) {
               >
                 <span style={{ width: 10, height: 10, borderRadius: 2, background: colorForSegment(seg, allSegments) }} />
                 <span style={{ fontWeight: 500 }}>{seg}</span>
-                <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                   {fmtPct(typeof v === "number" ? v : null)}
                 </span>
               </span>
@@ -195,7 +195,7 @@ function MarginTooltip({ active, payload, label }: any) {
           >
             <span style={{ width: 10, height: 10, borderRadius: 2, background: p.color }} />
             <span>{p.dataKey}</span>
-            <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{fmtPct(p.value)}</span>
+            <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{fmtPct(p.value)}</span>
           </div>
         ))}
       </div>

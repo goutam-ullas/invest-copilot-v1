@@ -99,6 +99,7 @@ export function SegmentMixTrend({ history }: SegmentMixTrendProps) {
                 })}
               </div>
               <span
+                className="rd-num"
                 style={{
                   fontSize: "0.68rem",
                   color: "var(--text)",

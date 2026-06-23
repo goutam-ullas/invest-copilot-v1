@@ -171,7 +171,7 @@ export function MarginsTrajectoryChart({ data }: MarginsTrajectoryChartProps) {
               >
                 <span style={{ width: 10, height: 10, borderRadius: 2, background: s.color }} />
                 <span style={{ fontWeight: 500 }}>{s.label}</span>
-                <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                   {fmtPct(latest)}
                 </span>
               </span>
@@ -232,7 +232,7 @@ function MarginTooltip({ active, payload, label }: any) {
             >
               <span style={{ width: 10, height: 10, borderRadius: 2, background: p.color }} />
               <span>{series?.label || p.dataKey}</span>
-              <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
+              <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
                 {fmtPct(p.value)}
               </span>
             </div>

@@ -546,17 +546,17 @@ export function ScenarioDistribution({
         >
           {typeof bearPrice === "number" && (
             <span style={{ color: "var(--tone-bad)" }}>
-              ● Bear {fmtPrice(bearPrice)}
+              ● Bear <span className="rd-num">{fmtPrice(bearPrice)}</span>
             </span>
           )}
           {typeof basePrice === "number" && (
             <span style={{ color: "var(--text)" }}>
-              ● Base {fmtPrice(basePrice)}
+              ● Base <span className="rd-num">{fmtPrice(basePrice)}</span>
             </span>
           )}
           {typeof bullPrice === "number" && (
             <span style={{ color: "var(--tone-good)" }}>
-              ● Bull {fmtPrice(bullPrice)}
+              ● Bull <span className="rd-num">{fmtPrice(bullPrice)}</span>
             </span>
           )}
         </div>
@@ -604,13 +604,13 @@ export function ScenarioDistribution({
           lineHeight: 1.5,
         }}
       >
-        Most-likely outcome <strong style={{ color: "var(--text)" }}>
+        Most-likely outcome <strong className="rd-num" style={{ color: "var(--text)" }}>
           {fmtPrice(distribution.mean)}
         </strong> · 80% of simulated outcomes fall between{" "}
-        <strong style={{ color: "var(--text)" }}>{fmtPrice(distribution.p10)}</strong>{" "}
+        <strong className="rd-num" style={{ color: "var(--text)" }}>{fmtPrice(distribution.p10)}</strong>{" "}
         and{" "}
-        <strong style={{ color: "var(--text)" }}>{fmtPrice(distribution.p90)}</strong>{" "}
-        — the "reasonable range." {distribution.samples_count.toLocaleString()}{" "}
+        <strong className="rd-num" style={{ color: "var(--text)" }}>{fmtPrice(distribution.p90)}</strong>{" "}
+        — the "reasonable range." <span className="rd-num">{distribution.samples_count.toLocaleString()}</span>{" "}
         simulated paths, weighted by our scenario probabilities.
       </div>
     </div>
@@ -640,7 +640,7 @@ function ProbTile({
       <div style={{ fontSize: "0.66rem", color: "var(--muted)", fontWeight: 500, marginBottom: 4 }}>
         {label}
       </div>
-      <div style={{ fontSize: "1.1rem", fontWeight: 700, color }}>
+      <div className="rd-num" style={{ fontSize: "1.1rem", fontWeight: 700, color }}>
         {fmtPct(value)}
       </div>
     </div>

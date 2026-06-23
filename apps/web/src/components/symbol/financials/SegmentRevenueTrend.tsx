@@ -221,7 +221,7 @@ export function SegmentRevenueTrend({ history }: SegmentRevenueTrendProps) {
                   }}
                 />
                 <span style={{ fontWeight: 500 }}>{seg}</span>
-                <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                   {fmtUsdShort(latestVal)}
                 </span>
               </span>
@@ -300,6 +300,7 @@ function SegmentTooltip({
               />
               <span style={{ color: "var(--text)" }}>{p.dataKey}</span>
               <span
+                className="rd-num"
                 style={{
                   color: "var(--muted)",
                   fontVariantNumeric: "tabular-nums",
@@ -309,6 +310,7 @@ function SegmentTooltip({
                 {pct.toFixed(1)}%
               </span>
               <span
+                className="rd-num"
                 style={{
                   color: "var(--text)",
                   fontVariantNumeric: "tabular-nums",
@@ -335,7 +337,7 @@ function SegmentTooltip({
         }}
       >
         <span>Total</span>
-        <span style={{ fontVariantNumeric: "tabular-nums" }}>
+        <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums" }}>
           {fmtUsdShort(total)}
         </span>
       </div>

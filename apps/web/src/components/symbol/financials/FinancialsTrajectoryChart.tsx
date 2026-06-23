@@ -281,7 +281,7 @@ function GroupedTooltip({ active, payload, label }: any) {
             >
               <span style={{ width: 10, height: 10, borderRadius: 2, background: p.color }} />
               <span>{series?.label || p.dataKey}</span>
-              <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
+              <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
                 {fmtUsdShort(p.value)}
               </span>
             </div>

@@ -111,6 +111,7 @@ export function FootballFieldChart({ methods, currentPrice, onMethodClick }: Foo
               <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{m.name}</span>
               {isMobile && (
                 <span
+                  className="rd-num"
                   style={{
                     fontSize: "0.66rem",
                     color: "var(--muted)",
@@ -146,6 +147,7 @@ export function FootballFieldChart({ methods, currentPrice, onMethodClick }: Foo
             </div>
             {!isMobile && (
               <div
+                className="rd-num"
                 style={{
                   fontSize: "0.66rem",
                   color: "var(--muted)",
@@ -188,10 +190,11 @@ export function FootballFieldChart({ methods, currentPrice, onMethodClick }: Foo
         >
           {!isMobile && <span />}
           <div style={{ position: "relative", height: 16 }}>
-            <span style={{ position: "absolute", left: 0, fontSize: "0.6rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+            <span className="rd-num" style={{ position: "absolute", left: 0, fontSize: "0.6rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
               ${minP.toFixed(0)}
             </span>
             <span
+              className="rd-num"
               style={{
                 position: "absolute",
                 right: 0,
@@ -231,7 +234,7 @@ export function FootballFieldChart({ methods, currentPrice, onMethodClick }: Foo
                   zIndex: 2,
                 }}
               >
-                Now ${currentPrice.toFixed(0)}
+                Now <span className="rd-num">${currentPrice.toFixed(0)}</span>
               </div>
             )}
           </div>

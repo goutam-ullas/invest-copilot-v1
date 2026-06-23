@@ -161,7 +161,7 @@ export function SegmentCapexTrend({ history }: SegmentCapexTrendProps) {
               >
                 <span style={{ width: 10, height: 10, borderRadius: 2, background: colorForSegment(seg, allSegments) }} />
                 <span style={{ fontWeight: 500 }}>{seg}</span>
-                <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                   {fmtUsdShort(latestVal)}
                 </span>
               </span>
@@ -201,10 +201,10 @@ function CapexTooltip({ active, payload, label }: any) {
             >
               <span style={{ width: 10, height: 10, borderRadius: 2, background: p.color }} />
               <span>{p.dataKey}</span>
-              <span style={{ color: "var(--muted)", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
+              <span className="rd-num" style={{ color: "var(--muted)", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
                 {pct.toFixed(0)}%
               </span>
-              <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, minWidth: 56, textAlign: "right" }}>
+              <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, minWidth: 56, textAlign: "right" }}>
                 {fmtUsdShort(p.value)}
               </span>
             </div>
@@ -222,7 +222,7 @@ function CapexTooltip({ active, payload, label }: any) {
         }}
       >
         <span>Total capex</span>
-        <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmtUsdShort(total)}</span>
+        <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums" }}>{fmtUsdShort(total)}</span>
       </div>
     </div>
   );

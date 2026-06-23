@@ -278,15 +278,15 @@ export function TornadoChart({
               >
                 {hasBaseline && upDollar != null && downDollar != null && !(row as any)._display_clamped ? (
                   <>
-                    <span style={{ color: upDollar >= 0 ? "var(--tone-good, #4ade80)" : "var(--tone-bad, #f87171)" }}>
+                    <span className="rd-num" style={{ color: upDollar >= 0 ? "var(--tone-good, #4ade80)" : "var(--tone-bad, #f87171)" }}>
                       {fmtSignedDollar(upDollar)}
                     </span>
-                    <span style={{ color: downDollar < 0 ? "var(--tone-bad, #f87171)" : "var(--tone-good, #4ade80)" }}>
+                    <span className="rd-num" style={{ color: downDollar < 0 ? "var(--tone-bad, #f87171)" : "var(--tone-good, #4ade80)" }}>
                       {fmtSignedDollar(downDollar)}
                     </span>
                   </>
                 ) : (
-                  <span style={{ color: (row as any)._display_clamped ? "var(--tone-warn, #fbbf24)" : "var(--muted)" }}>
+                  <span className="rd-num" style={{ color: (row as any)._display_clamped ? "var(--tone-warn, #fbbf24)" : "var(--muted)" }}>
                     ±{(row.span_pct / 2).toFixed(0)}%
                     {(row as any)._display_clamped ? "*" : ""}
                   </span>

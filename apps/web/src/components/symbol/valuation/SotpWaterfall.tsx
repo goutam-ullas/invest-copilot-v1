@@ -120,6 +120,7 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
                 return (
                   <div
                     key={seg.name + i}
+                    className="rd-num"
                     title={`${seg.name}: ${pct.toFixed(1)}%`}
                     style={{
                       flexBasis: `${pct}%`,
@@ -189,13 +190,14 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
                   {seg.name}
                 </span>
                 {!isMobile && (
-                  <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums", fontSize: "0.72rem" }}>
+                  <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums", fontSize: "0.72rem" }}>
                     {typeof seg.current_revenue === "number"
                       ? `$${(seg.current_revenue / 1e9).toFixed(1)}B rev`
                       : ""}
                   </span>
                 )}
                 <span
+                  className="rd-num"
                   style={{
                     color: "var(--text)",
                     fontWeight: 600,
@@ -257,7 +259,7 @@ function SummaryTile({
       <span style={{ fontSize: "0.58rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
         {label}
       </span>
-      <span style={{ fontSize: "0.92rem", fontWeight: 700, color, fontVariantNumeric: "tabular-nums" }}>
+      <span className="rd-num" style={{ fontSize: "0.92rem", fontWeight: 700, color, fontVariantNumeric: "tabular-nums" }}>
         {value}
       </span>
     </div>

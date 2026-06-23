@@ -163,13 +163,13 @@ export function NarrativeSensitivityChart({
             </span>
             {typeof published === "number" && (
               <>
-                <span style={{ fontSize: "0.84rem", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{fmtMoney(published)}</span>
+                <span className="rd-num" style={{ fontSize: "0.84rem", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{fmtMoney(published)}</span>
                 <span style={{ color: "var(--muted)" }}>→</span>
               </>
             )}
-            <span style={{ fontSize: "1.05rem", fontWeight: 700, color: moveColor, fontVariantNumeric: "tabular-nums" }}>{fmtMoney(yourView)}</span>
+            <span className="rd-num" style={{ fontSize: "1.05rem", fontWeight: 700, color: moveColor, fontVariantNumeric: "tabular-nums" }}>{fmtMoney(yourView)}</span>
             {movePct != null && Math.abs(movePct) >= 0.1 && (
-              <span style={{ fontSize: "0.78rem", fontWeight: 600, color: moveColor }}>({movePct > 0 ? "+" : ""}{movePct.toFixed(0)}%)</span>
+              <span className="rd-num" style={{ fontSize: "0.78rem", fontWeight: 600, color: moveColor }}>({movePct > 0 ? "+" : ""}{movePct.toFixed(0)}%)</span>
             )}
             <button
               type="button"
@@ -278,7 +278,7 @@ function SensitivityRow({
           )}
         </div>
         {/* Signed dollar magnitude */}
-        <div style={{ fontSize: "0.74rem", fontFamily: "var(--mono, ui-monospace, monospace)", fontVariantNumeric: "tabular-nums", fontWeight: 700, color, textAlign: "right" }}>
+        <div className="rd-num" style={{ fontSize: "0.74rem", fontFamily: "var(--mono, ui-monospace, monospace)", fontVariantNumeric: "tabular-nums", fontWeight: 700, color, textAlign: "right" }}>
           {fmtSignedDollar(d.magnitude_dollar)}
         </div>
       </div>
@@ -296,17 +296,17 @@ function SensitivityRow({
             onChange={(e) => onProb?.(parseFloat(e.target.value))}
             style={{ flex: 1, accentColor: "var(--accent, #1578B5)" }}
           />
-          <span style={{ width: 40, textAlign: "right", fontSize: "0.7rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: movedProb ? "var(--accent)" : "var(--text)" }}>
+          <span className="rd-num" style={{ width: 40, textAlign: "right", fontSize: "0.7rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: movedProb ? "var(--accent)" : "var(--text)" }}>
             {Math.round((prob ?? baseProb ?? 0.5) * 100)}%
           </span>
-          <span style={{ width: 72, textAlign: "right", fontSize: "0.68rem", fontVariantNumeric: "tabular-nums", color: typeof contribution === "number" ? (contribution > 0 ? "var(--tone-good)" : contribution < 0 ? "var(--tone-bad)" : "var(--muted)") : "var(--muted)" }}>
+          <span className="rd-num" style={{ width: 72, textAlign: "right", fontSize: "0.68rem", fontVariantNumeric: "tabular-nums", color: typeof contribution === "number" ? (contribution > 0 ? "var(--tone-good)" : contribution < 0 ? "var(--tone-bad)" : "var(--muted)") : "var(--muted)" }}>
             {typeof contribution === "number" && Math.abs(contribution) >= 0.5 ? fmtSignedDollar(contribution) : ""}
           </span>
         </div>
       )}
       {editable && movedProb && baseProb != null && (
         <div style={{ fontSize: "0.6rem", color: "var(--muted)", paddingLeft: isMobile ? 0 : 4 }}>
-          Dawo: {Math.round(baseProb * 100)}% likely
+          Dawo: <span className="rd-num">{Math.round(baseProb * 100)}%</span> likely
         </div>
       )}
 

@@ -77,13 +77,13 @@ export function SensitivityHeatmap({ symbol, scenario, onCellClick }: Props) {
         {/* Header row */}
         <div style={cornerStyle}>WACC ↓ / TG →</div>
         {tg_values.map((tg) => (
-          <div key={tg} style={headerCellStyle}>{tg}%</div>
+          <div key={tg} className="rd-num" style={headerCellStyle}>{tg}%</div>
         ))}
 
         {/* Data rows */}
         {grid.map((row, ri) => (
           <React.Fragment key={ri}>
-            <div style={rowHeaderStyle}>{wacc_values[ri]}%</div>
+            <div className="rd-num" style={rowHeaderStyle}>{wacc_values[ri]}%</div>
             {row.map((price, ci) => {
               const upside = price && current_price ? ((price / current_price - 1) * 100) : 0;
               const bg = cellBg(upside);
@@ -92,6 +92,7 @@ export function SensitivityHeatmap({ symbol, scenario, onCellClick }: Props) {
                 <button
                   key={ci}
                   type="button"
+                  className="rd-num"
                   onClick={() => onCellClick?.(wacc_values[ri] / 100, tg_values[ci] / 100)}
                   style={{
                     background: bg,
@@ -122,7 +123,7 @@ export function SensitivityHeatmap({ symbol, scenario, onCellClick }: Props) {
 
       {current_price && (
         <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: 6 }}>
-          Current price: ${current_price.toLocaleString(undefined, { maximumFractionDigits: 0 })} · Center cell = base case · Click any cell to set sliders
+          Current price: <span className="rd-num">${current_price.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span> · Center cell = base case · Click any cell to set sliders
         </div>
       )}
     </div>

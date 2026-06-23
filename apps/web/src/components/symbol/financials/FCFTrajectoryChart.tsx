@@ -179,21 +179,21 @@ export function FCFTrajectoryChart({ data }: FCFTrajectoryChartProps) {
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.72rem" }}>
             <span style={{ width: 10, height: 10, borderRadius: 2, background: "#4ade80" }} />
             <span style={{ fontWeight: 500, color: "var(--text)" }}>FCF (bars)</span>
-            <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+            <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
               {fmtUsdShort(latest.fcf)}
             </span>
           </span>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.72rem" }}>
             <span style={{ width: 10, height: 10, borderRadius: 2, background: "#fbbf24" }} />
             <span style={{ fontWeight: 500, color: "var(--text)" }}>Operating cash flow (line)</span>
-            <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+            <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
               {fmtUsdShort(latest.op_cash_flow)}
             </span>
           </span>
           {latest.conversion != null && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.72rem" }}>
               <span style={{ fontWeight: 500, color: "var(--muted)" }}>FCF / Net income</span>
-              <span style={{ color: "var(--text)", fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
+              <span className="rd-num" style={{ color: "var(--text)", fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>
                 {(latest.conversion * 100).toFixed(0)}%
               </span>
             </span>
@@ -241,7 +241,7 @@ function Row({ label, value, color, bold }: { label: string; value: number; colo
     <div style={{ display: "grid", gridTemplateColumns: "10px 1fr auto", gap: 8, alignItems: "center" }}>
       <span style={{ width: 10, height: 10, borderRadius: 2, background: color }} />
       <span>{label}</span>
-      <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: bold ? 700 : 600 }}>
+      <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums", fontWeight: bold ? 700 : 600 }}>
         {fmtUsdShort(value)}
       </span>
     </div>
