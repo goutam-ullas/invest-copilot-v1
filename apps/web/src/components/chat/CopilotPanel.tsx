@@ -124,6 +124,7 @@ const TOOL_LABELS: Record<string, string> = {
   sensitivity_analysis: "Testing the assumptions",
   reverse_dcf: "Reading what the price implies",
   whatif_valuation: "Running your what-if",
+  assumption_sweep: "Sweeping the assumptions",
   estimate_momentum: "Checking earnings expectations",
   earnings_prediction: "Predicting earnings surprise",
   options_deep_dive: "Reading options market",
@@ -202,6 +203,7 @@ const PROMOTE_WHITELIST_RD = new Set<string>([
   "sensitivity_analysis",
   "reverse_dcf",
   "whatif_valuation",
+  "assumption_sweep",
 ]);
 
 function isRedesignOn(): boolean {
@@ -1573,6 +1575,36 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             }
             if (toolName === "assumption_sweep") {
               const r = (m as any).result || {};
+              // Redesign ([data-rd="1"]): promote to the stage — chip in chat,
+              // full SweepCard once on the working surface (no double render).
+              // Flag-off keeps the inline card (additive + reversible).
+              if (!isMobile && isPromotableTool(toolName) && isStageWorthy(r)) {
+                return (
+                  <div key={m.id} className="chatToolEvent chatToolDone">
+                    <PromotedToolChipHeader
+                      toolName={toolName}
+                      summary={(m as any).summary}
+                      result={r}
+                      onOpen={() =>
+                        panelDispatch({
+                          action: "focus_artifact",
+                          panel: {
+                            id: toolId,
+                            type: toolName,
+                            tool: toolName,
+                            data: r,
+                            symbol: r?.symbol ? String(r.symbol).toUpperCase() : undefined,
+                            title: toolLabel(toolName),
+                          },
+                        })
+                      }
+                    />
+                    {!streaming && r?.next_actions?.length > 0 && (
+                      <NextActionsBar actions={r.next_actions} stage={r.workflow_stage} onActionClick={(q: string) => sendWithContext(q)} />
+                    )}
+                  </div>
+                );
+              }
               return (
                 <div key={m.id} className="chatToolEvent chatToolDone">
                   <SweepCard result={r} />
