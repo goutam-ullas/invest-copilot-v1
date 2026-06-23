@@ -92,11 +92,12 @@ function SensitivityExplorer({ symbol, data, initiallyOpen }: { symbol: string; 
 
   return (
     <div style={{
-      background: "var(--card)",
-      border: "1px solid var(--border)",
+      background: open ? "var(--accent-bg, var(--card))" : "var(--card)",
+      border: `1px solid ${open ? "var(--accent-border, var(--border))" : "var(--border)"}`,
       borderRadius: 12,
-      padding: "12px 16px",
+      padding: "14px 16px",
       marginTop: 8,
+      transition: "background 0.2s, border-color 0.2s",
     }}>
       <button
         type="button"
@@ -104,32 +105,40 @@ function SensitivityExplorer({ symbol, data, initiallyOpen }: { symbol: string; 
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 8,
+          gap: 10,
           width: "100%",
           background: "transparent",
           border: "none",
           cursor: "pointer",
           fontFamily: "inherit",
           padding: 0,
+          textAlign: "left",
         }}
       >
-        <span style={{
-          fontSize: "0.82rem",
-          fontWeight: 600,
-          color: "var(--text)",
-        }}>
-          Explore assumptions
-        </span>
-        <span style={{
-          fontSize: "0.68rem",
-          color: "var(--muted)",
-        }}>
-          — adjust any input and see the impact on fair value
+        <span style={{ display: "block" }}>
+          <span className="rd-display" style={{
+            display: "block",
+            fontSize: "0.95rem",
+            fontWeight: 700,
+            color: "var(--text)",
+            letterSpacing: "-0.01em",
+          }}>
+            Play with the valuation
+          </span>
+          <span style={{
+            display: "block",
+            fontSize: "0.7rem",
+            color: "var(--muted)",
+            marginTop: 1,
+          }}>
+            Drag any assumption — Dawo recomputes the fair value live.
+          </span>
         </span>
         <span style={{
           marginLeft: "auto",
-          fontSize: "0.74rem",
-          color: "var(--muted)",
+          fontSize: "0.78rem",
+          fontWeight: 600,
+          color: open ? "var(--accent)" : "var(--muted)",
         }}>
           {open ? "▴" : "▾"}
         </span>
