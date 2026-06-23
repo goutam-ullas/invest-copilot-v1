@@ -124,6 +124,22 @@ def model_to_xlsx(full_model: dict, formulas: bool = False) -> bytes | None:
                 d = (scenarios.get(sc) or {}).get("drivers") or {}
                 put(inp, rr, 2 + j, d.get(key), fmt=fmt)
 
+        # Full-numeric DCF inputs (full-model editability). These are the same
+        # across scenarios (base_model-derived), so only the Base column is
+        # written — the round-trip re-import (parse_inputs_sheet) reads Base.
+        bm_in = m.get("base_model") or {}
+        extra_rows = [
+            ("Tax rate", "tax_rate", _PCT),
+            ("Capex (% of revenue)", "capex_pct", _PCT),
+            ("ΔNWC (% of revenue)", "nwc_pct", _PCT),
+            ("Net debt", "net_debt", _MONEY),
+            ("Diluted shares", "diluted_shares", _MONEY),
+        ]
+        for i, (label, key, fmt) in enumerate(extra_rows):
+            rr = 2 + len(drv_rows) + i
+            put(inp, rr, 1, label, font=bold)
+            put(inp, rr, 3, bm_in.get(key), fmt=fmt)  # Base column (C)
+
         # ── DCF Projection (per scenario, year-by-year) ───────────────────
         proj = wb.create_sheet("DCF Projection")
         for col, w in (("A", 6), ("B", 11), ("C", 14), ("D", 11), ("E", 14),

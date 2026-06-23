@@ -702,6 +702,9 @@ export type NarrativeSensitivityDriver = {
   direction: "up" | "down";
   source: "optionality" | "risk_factor" | "opportunity" | "scenario_delta" | "macro";
   probability_band?: "low" | "medium" | "high" | null;
+  /** Numeric likelihood (0-1) this driver plays out — drives the EV "your view"
+   *  overlay. Backfilled from the band server-side when the LA omits it. */
+  probability?: number | null;
   evidence?: string | null;
 };
 

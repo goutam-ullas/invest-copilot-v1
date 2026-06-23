@@ -511,7 +511,12 @@ export function ValuationTab(props: ValuationTabProps) {
           ±10% shocks second. Together: "what would change my view." */}
       {hasSensitivities && <TabSectionDivider label="Sensitivities" />}
       {hasNarrativeDrivers && (
-        <NarrativeSensitivityChart drivers={scenarioDetail?.narrative_sensitivity} />
+        <NarrativeSensitivityChart
+          drivers={scenarioDetail?.narrative_sensitivity}
+          editable
+          symbol={symbol ?? undefined}
+          publishedExpected={expectedPrice}
+        />
       )}
       {(ck?.sensitivity_analysis || hasNarrativeDrivers) && (
         <TornadoChart

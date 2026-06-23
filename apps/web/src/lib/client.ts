@@ -3926,14 +3926,17 @@ export type DCFRecalcResult = {
   wacc_used: number;
   terminal_value: number | null;
   fcf_projections: number[] | null;
-  overrides_applied: Record<string, number>;
+  /** Dawo's current values for the full-numeric inputs (seed for Advanced inputs). */
+  baseline?: Record<string, number> | null;
+  overrides_applied: Record<string, number | number[]>;
   error?: string;
 };
 
 export async function recalcDCF(
   symbol: string,
   scenario: string,
-  overrides: Record<string, number>,
+  // number[] for per-year arrays (growth_path / margin_path).
+  overrides: Record<string, number | number[]>,
 ): Promise<DCFRecalcResult> {
   return fetchJson<DCFRecalcResult>("/engines/valuation/dcf-recalc", {
     method: "POST",
@@ -3976,10 +3979,12 @@ export async function blendValuation(
 export type AssumptionDiff = {
   key: string;
   label: string;
-  analyst_value: number;
+  analyst_value: number | null;
   your_value: number;
   is_pct?: boolean;
-  direction?: "higher" | "lower";
+  direction?: "higher" | "lower" | null;
+  /** Catalyst-odds path only: $ EV contribution = (your − Dawo) × magnitude. */
+  contribution?: number;
 };
 
 export type CompareResult = {
@@ -3991,9 +3996,24 @@ export type CompareResult = {
   new_expected?: number | null;
   answer?: string;
   overrides?: { scenario?: string; deltas?: Record<string, number>; label?: string };
+  /** Catalyst-odds path only: per-driver EV contributions. */
+  contributions?: { name: string; baseline_prob: number; your_prob: number; magnitude_dollar: number; contribution: number }[];
   error?: string;
   reason?: string;
 };
+
+/** Catalyst-odds "Compare to Dawo": re-set named drivers' likelihoods and
+ *  reprice the expected value via the EV overlay. Returns the same CompareResult
+ *  shape (diffs carry an extra per-row `contribution`). */
+export async function driverCompare(
+  symbol: string,
+  driverOverrides: Record<string, number>,
+): Promise<CompareResult> {
+  return fetchJson<CompareResult>("/engines/valuation/driver-compare", {
+    method: "POST",
+    body: JSON.stringify({ symbol: symbol.trim().toUpperCase(), driver_overrides: driverOverrides }),
+  });
+}
 
 /** Compare the user's edited assumptions (canonical paramKeys, only-changed is
  *  fine) to Dawo's base case and reprice. `save` is off by default — Compare is

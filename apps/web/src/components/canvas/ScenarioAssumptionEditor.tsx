@@ -20,10 +20,11 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { blendValuation } from "@/lib/client";
+import { blendValuation, recalcDCF } from "@/lib/client";
 import type { BlendResult } from "@/lib/symbolTypes";
 import { Jargon } from "@/components/shared/Jargon";
 import { SLIDERS, seedFromScenarioAssumptions } from "./assumptionFields";
+import { AdvancedInputs } from "./AdvancedInputs";
 
 const SCEN = ["bear", "base", "bull"] as const;
 type Scen = (typeof SCEN)[number];
@@ -137,6 +138,18 @@ export function ScenarioAssumptionEditor({
   const [result, setResult] = useState<BlendResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Full-numeric "Advanced inputs" — company-level structural overrides applied
+  // across scenarios + Dawo's current values (seed) fetched once via dcf-recalc.
+  const [adv, setAdv] = useState<Record<string, number>>({});
+  const [baseline, setBaseline] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    if (!symbol || symbol === "???") { setBaseline(null); return; }
+    let cancelled = false;
+    recalcDCF(symbol, "base", {})
+      .then((r) => { if (!cancelled && r?.baseline) setBaseline(r.baseline); })
+      .catch(() => { /* seed stays null → Advanced shows "loading" */ });
+    return () => { cancelled = true; };
+  }, [symbol]);
 
   // Re-seed when the persisted assumptions (re)load, the symbol changes, or a
   // new what-if is applied. The applied deltas survive the async psa load by
@@ -167,19 +180,33 @@ export function ScenarioAssumptionEditor({
     return out;
   }, [values, seeds]);
 
-  // Emit the current per-scenario overrides so a parent can persist them.
+  // Fold the company-level Advanced inputs into EVERY scenario's overrides so
+  // each scenario's DCF reflects them (and the active-scenario readout shows the
+  // effect regardless of which tab is open). The per-scenario slider dirty/reset
+  // UI keeps using `changedByScen` (sliders only).
+  const changedWithAdv = useMemo(() => {
+    if (!Object.keys(adv).length) return changedByScen;
+    const out: Record<string, Record<string, number>> = {};
+    for (const s of SCEN) {
+      const merged = { ...(changedByScen[s] || {}), ...adv };
+      if (Object.keys(merged).length) out[s] = merged;
+    }
+    return out;
+  }, [changedByScen, adv]);
+
+  // Emit the current per-scenario overrides so a parent can persist/compare them.
   const onAssumptionsChangeRef = useRef(onAssumptionsChange);
   onAssumptionsChangeRef.current = onAssumptionsChange;
   useEffect(() => {
-    onAssumptionsChangeRef.current?.(changedByScen);
-  }, [changedByScen]);
+    onAssumptionsChangeRef.current?.(changedWithAdv);
+  }, [changedWithAdv]);
 
   // Build the scenarios payload (only scenarios with real edits).
   const scenariosPayload = useMemo(() => {
     const p: Record<string, { assumption_overrides: Record<string, number> }> = {};
-    for (const s of Object.keys(changedByScen)) p[s] = { assumption_overrides: changedByScen[s] };
+    for (const s of Object.keys(changedWithAdv)) p[s] = { assumption_overrides: changedWithAdv[s] };
     return p;
-  }, [changedByScen]);
+  }, [changedWithAdv]);
   const payloadKey = useMemo(() => JSON.stringify(scenariosPayload), [scenariosPayload]);
 
   const reqIdRef = useRef(0);
@@ -396,9 +423,12 @@ export function ScenarioAssumptionEditor({
         <div style={{ fontSize: "0.66rem", color: "var(--muted)", marginTop: 2 }}>
           Probability-weighted expected:{" "}
           <strong style={{ color: "var(--text-2)" }}>{fmtPrice(result.display_expected_price)}</strong>
-          {dirty && <span> (reflects your edits across scenarios)</span>}
+          {(dirty || Object.keys(adv).length > 0) && <span> (reflects your edits across scenarios)</span>}
         </div>
       )}
+
+      {/* Full-numeric structural inputs — company-level, applied across scenarios. */}
+      <AdvancedInputs seed={baseline} onChange={setAdv} />
     </div>
   );
 }

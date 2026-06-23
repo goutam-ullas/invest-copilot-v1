@@ -10017,6 +10017,13 @@ async def dcf_recalc(
                 assumptions["exit_multiple"] = overrides["exit_multiple"]
             if "terminal_growth" in overrides:
                 assumptions["terminal_growth"] = overrides["terminal_growth"]
+            # Full-numeric DCF inputs (kernel reads these straight from the dict).
+            for _k in ("tax_rate", "capex_pct", "nwc_pct", "net_debt", "diluted_shares"):
+                if overrides.get(_k) is not None:
+                    assumptions[_k] = overrides[_k]
+            # Per-year arrays are kernel kwargs.
+            _growth_path = overrides.get("growth_path") if isinstance(overrides.get("growth_path"), list) else None
+            _margin_path = overrides.get("margin_path") if isinstance(overrides.get("margin_path"), list) else None
 
             wacc = overrides.get("wacc_override", base_wacc)
 
@@ -10026,6 +10033,8 @@ async def dcf_recalc(
                 consensus_anchor=consensus,
                 wacc=wacc,
                 assumptions=assumptions if assumptions else None,
+                growth_path=_growth_path,
+                margin_path=_margin_path,
             )
 
             # Get current price
@@ -10035,6 +10044,17 @@ async def dcf_recalc(
             current_price = float(price_row._mapping["close"]) if price_row else None
 
             implied = result.get("implied_price") or result.get("implied_price_per_share")
+            # Dawo's current values for the full-numeric inputs, so the frontend
+            # can seed the "Advanced inputs" controls + show them as the baseline.
+            _net_debt = (float(historical.get("total_debt") or 0)
+                         - float(historical.get("cash_and_equivalents") or historical.get("cash") or 0))
+            baseline = {
+                "tax_rate": historical.get("effective_tax_rate"),
+                "capex_pct": historical.get("capex_pct_rev_avg"),
+                "nwc_pct": historical.get("nwc_delta_approx"),
+                "net_debt": _net_debt,
+                "diluted_shares": historical.get("shares_outstanding"),
+            }
             return {
                 "ok": True,
                 "symbol": symbol,
@@ -10047,6 +10067,7 @@ async def dcf_recalc(
                 "wacc_used": round(wacc, 4),
                 "terminal_value": result.get("terminal_value"),
                 "fcf_projections": result.get("fcf_projections"),
+                "baseline": baseline,
                 "overrides_applied": overrides,
             }
     except HTTPException:
@@ -10370,6 +10391,97 @@ def compare_assumptions_route(
         except Exception:
             pass
     return result
+
+
+class DriverCompareRequest(BaseModel):
+    symbol: str
+    driver_overrides: dict      # {driver_name: probability 0-1}
+    region: str = "us"
+
+
+@router.post("/valuation/driver-compare")
+def driver_compare_route(
+    req: DriverCompareRequest,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """In-app 'Compare to Dawo' for catalyst odds: re-set named drivers'
+    likelihoods and reprice the expected value via the EV overlay
+    (your_view = published + Σ (your_prob − Dawo_prob) × magnitude). Returns the
+    ModelDiffCard contract (with an extra per-row `contribution`). Pro-gated; not
+    MODEL_XLSX-gated (no spreadsheet)."""
+    import json as _json
+    from sqlalchemy import text as _text
+    from ..db import get_engine
+    from ..engines.driver_ev import compute_driver_ev_view
+
+    sym = (req.symbol or "").strip().upper()
+
+    def _ld(v):
+        if isinstance(v, dict):
+            return v
+        try:
+            return _json.loads(v) if isinstance(v, str) else {}
+        except Exception:
+            return {}
+
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(_text(
+                "SELECT checklist_json FROM analyst_research "
+                "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": sym}).fetchone()
+    except Exception as e:
+        return {"type": "driver_compare", "ok": False, "symbol": sym, "error": str(e)}
+
+    if not row:
+        return {
+            "type": "driver_compare", "ok": False, "symbol": sym,
+            "reason": "no_recent_verdict",
+            "answer": (
+                f"I don't have a Dawo Research valuation on file for {sym} yet, so I "
+                "can't reprice its catalysts. Open its page to analyze it first."
+            ),
+        }
+
+    ck = _ld(row._mapping["checklist_json"])
+    drivers = ck.get("narrative_sensitivity") or []
+    published = ck.get("expected_price")
+    if published is None:
+        try:
+            from ..engines.copilot_tools import _get_la_verdict
+            v = _get_la_verdict({"symbol": sym, "depth": "summary"}, user_id=user_id)
+            if isinstance(v, dict):
+                published = v.get("expected_price")
+        except Exception:
+            pass
+
+    ev = compute_driver_ev_view(published, drivers, req.driver_overrides or {})
+    if not ev.get("ok"):
+        return {**ev, "symbol": sym}
+
+    pub, yv = ev.get("published"), ev.get("your_view")
+    if ev.get("matches"):
+        answer = f"Your catalyst odds for {sym} line up with ours — fair value unchanged."
+    else:
+        def _m(x):
+            return f"${x:,.0f}" if isinstance(x, (int, float)) else "—"
+        pct = ((yv / pub - 1) * 100) if (isinstance(pub, (int, float)) and pub) else None
+        tail = f" ({pct:+.0f}%)" if pct is not None else ""
+        answer = f"Your catalyst odds move {sym} {_m(pub)}→{_m(yv)}{tail}."
+
+    return {
+        "type": "driver_compare",
+        "ok": True,
+        "symbol": sym,
+        "matches": ev.get("matches"),
+        "analyst_expected": pub,
+        "new_expected": yv,
+        "diffs": ev.get("diffs"),
+        "contributions": ev.get("contributions"),
+        "answer": answer,
+    }
 
 
 @router.post("/export/comparison")

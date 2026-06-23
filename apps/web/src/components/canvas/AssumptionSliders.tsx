@@ -4,6 +4,7 @@ import React, { useState, useCallback, useRef, useEffect, useMemo } from "react"
 import { recalcDCF, type DCFRecalcResult } from "@/lib/client";
 import { Jargon } from "@/components/shared/Jargon";
 import { SLIDERS, computeInitial } from "./assumptionFields";
+import { AdvancedInputs } from "./AdvancedInputs";
 
 type Props = {
   symbol: string;
@@ -24,6 +25,10 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
   const [result, setResult] = useState<DCFRecalcResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Full-numeric "Advanced inputs": only-changed structural overrides + Dawo's
+  // current values (seed) surfaced by the recalc `baseline` block.
+  const [advOverrides, setAdvOverrides] = useState<Record<string, number>>({});
+  const [dawoBaseline, setDawoBaseline] = useState<Record<string, number> | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Keep the callback in a ref so it is NOT an effect dependency. Passing an
   // inline onRecalcResult would change identity every render, reset the
@@ -67,8 +72,10 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
       const seed = analystValues[s.key];
       if (cur != null && Math.abs(cur - seed) > 1e-9) overrides[s.paramKey] = cur;
     }
+    // Fold in the full-numeric advanced overrides (canonical keys already).
+    Object.assign(overrides, advOverrides);
     onAssumptionsChangeRef.current?.(overrides);
-  }, [values, analystValues]);
+  }, [values, analystValues, advOverrides]);
 
   // Debounced auto-recalc whenever an assumption changes. Deps deliberately
   // exclude onRecalcResult (see ref above) so the debounce can settle.
@@ -82,9 +89,11 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
         for (const s of SLIDERS) {
           overrides[s.paramKey] = values[s.key];
         }
+        Object.assign(overrides, advOverrides);  // full-numeric advanced inputs
         const r = await recalcDCF(symbol, scenario, overrides);
         if (r && r.ok && r.implied_price != null) {
           setResult(r);
+          if (r.baseline) setDawoBaseline(r.baseline);  // seed Advanced inputs
           if (baselineRef.current == null) baselineRef.current = r.implied_price;
           const baseline = baselineRef.current;
           const displayedVal = (originalPrice != null && baseline)
@@ -102,7 +111,7 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
       }
     }, 250);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
-  }, [values, symbol, scenario]);
+  }, [values, symbol, scenario, advOverrides]);
 
   // Anchor the displayed fair value to the analyst base; show the user's
   // assumption changes as a proportional delta FROM that base (not vs market).
@@ -276,6 +285,8 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
           </div>
         );
       })}
+
+      <AdvancedInputs seed={dawoBaseline} onChange={setAdvOverrides} />
     </div>
   );
 }

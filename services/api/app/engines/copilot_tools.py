@@ -13,6 +13,7 @@ the analysis, the copilot maps to tools, runs them, and presents results.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import time
 from typing import Any
@@ -4618,7 +4619,16 @@ _WHATIF_BANDS: dict[str, tuple[float, float]] = {
     "wacc_override": (0.05, 0.18),
     "terminal_growth": (0.0, 0.05),
     "exit_multiple": (8.0, 35.0),
+    # Full-numeric DCF editability — fraction bands only.
+    "tax_rate": (0.0, 0.50),
+    "capex_pct": (0.0, 0.40),
+    "nwc_pct": (-0.10, 0.25),
 }
+# Override keys honored by the DCF reprice paths. Extends the banded set with
+# two large-absolute inputs (net_debt, diluted_shares) that have NO clamp band —
+# they get finite/positive guards in _clamp_band instead. Used by the override
+# loops in _compare_my_assumptions + _whatif_valuation so these flow through too.
+_OVERRIDE_KEYS: tuple[str, ...] = tuple(_WHATIF_BANDS) + ("net_debt", "diluted_shares")
 _WHATIF_METHODS = ("dcf", "forward_pe", "peer", "consensus_pt", "peg")
 _WHATIF_SCENS = ("bear", "base", "bull")
 
@@ -4630,6 +4640,13 @@ def _clamp_band(key: str, value: Any) -> float | None:
         v = float(value)
     except (TypeError, ValueError):
         return None
+    if not math.isfinite(v):
+        return None
+    # Large absolutes have no band — only sanity guards.
+    if key == "diluted_shares":
+        return v if v > 0 else None
+    if key == "net_debt":
+        return v
     band = _WHATIF_BANDS.get(key)
     if not band:
         return v
@@ -4646,6 +4663,11 @@ _ASSUMPTION_ALIASES: dict[str, tuple[str, ...]] = {
     "wacc_override": ("wacc_override", "wacc"),
     "terminal_growth": ("terminal_growth",),
     "exit_multiple": ("exit_multiple",),
+    "tax_rate": ("tax_rate", "effective_tax_rate"),
+    "capex_pct": ("capex_pct", "capex_pct_rev_avg", "capex_pct_rev"),
+    "nwc_pct": ("nwc_pct", "nwc_delta_approx", "nwc_delta_pct"),
+    "net_debt": ("net_debt",),
+    "diluted_shares": ("diluted_shares", "shares_outstanding"),
 }
 # Per-key materiality threshold — "did the user actually change this".
 _ASSUMPTION_EPS: dict[str, float] = {
@@ -4654,6 +4676,11 @@ _ASSUMPTION_EPS: dict[str, float] = {
     "wacc_override": 0.0010,
     "terminal_growth": 0.0010,
     "exit_multiple": 0.10,
+    "tax_rate": 0.0025,
+    "capex_pct": 0.0025,
+    "nwc_pct": 0.0025,
+    "net_debt": 1.0,        # $ — any whole-dollar change is material
+    "diluted_shares": 1.0,  # shares
 }
 _ASSUMPTION_LABEL: dict[str, str] = {
     "revenue_growth_cagr": "Revenue growth (5y CAGR)",
@@ -4661,8 +4688,14 @@ _ASSUMPTION_LABEL: dict[str, str] = {
     "wacc_override": "Discount rate (WACC)",
     "terminal_growth": "Terminal growth",
     "exit_multiple": "Exit multiple",
+    "tax_rate": "Tax rate",
+    "capex_pct": "Capex (% of revenue)",
+    "nwc_pct": "ΔNWC (% of revenue)",
+    "net_debt": "Net debt",
+    "diluted_shares": "Diluted shares",
 }
-_ASSUMPTION_IS_PCT = {"revenue_growth_cagr", "margin_y5", "wacc_override", "terminal_growth"}
+_ASSUMPTION_IS_PCT = {"revenue_growth_cagr", "margin_y5", "wacc_override", "terminal_growth",
+                      "tax_rate", "capex_pct", "nwc_pct"}
 
 
 def _normalize_base_assumptions(base: Any) -> dict[str, float]:
@@ -4722,8 +4755,10 @@ def _map_whatif_clause(clause: str, symbol: str, context: dict) -> dict:
     for d in (drivers if isinstance(drivers, list) else [])[:8]:
         if not isinstance(d, dict):
             continue
+        _p = d.get("probability")
+        _plabel = f", currently ~{round(float(_p) * 100)}% likely" if isinstance(_p, (int, float)) else ""
         drv_lines.append(
-            f"- {d.get('name')}: {d.get('direction')} {d.get('magnitude_dollar')}/sh "
+            f"- {d.get('name')}: {d.get('direction')} {d.get('magnitude_dollar')}/sh{_plabel} "
             f"— {d.get('mechanism')}"
         )
     scen_lines: list[str] = []
@@ -4746,7 +4781,11 @@ def _map_whatif_clause(clause: str, symbol: str, context: dict) -> dict:
         "values as decimals (growth 0.08 = 8%, margin 0.22 = 22%). Leave "
         "method_weight_overrides and probability_overrides as {} unless the "
         "clause is explicitly about weighting methods or how LIKELY a scenario "
-        "is. Be conservative and realistic."
+        "is. If the clause changes the LIKELIHOOD of a SPECIFIC named driver "
+        "above (e.g. 'lower the odds of Saudi sovereign AI funding to 20%'), put "
+        "it in driver_probability_overrides keyed by the driver's EXACT name → a "
+        "0-1 probability — do NOT force it into the DCF deltas. Be conservative "
+        "and realistic."
     )
     user = (
         f"Symbol: {symbol}\n"
@@ -4766,6 +4805,7 @@ def _map_whatif_clause(clause: str, symbol: str, context: dict) -> dict:
         ),
         "method_weight_overrides": "object — {} unless the clause is about weighting methods; else {dcf, forward_pe, peer, consensus_pt, peg} fractions.",
         "probability_overrides": "object — {} unless the clause shifts scenario LIKELIHOOD; else {bull, base, bear} fractions.",
+        "driver_probability_overrides": "object — {} unless the clause changes a SPECIFIC named driver's likelihood; else {<exact driver name>: 0-1 probability}.",
         "rationale": "string — one sentence: why these deltas follow from the clause, citing the analyst grounding.",
         "interpretation": "string — plain-English restatement of the change (e.g. 'Base revenue growth cut from 14% to 8%, near the bear path').",
     }
@@ -4851,7 +4891,7 @@ def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
     raw_deltas = mapped.get("assumption_deltas")
     raw_deltas = raw_deltas if isinstance(raw_deltas, dict) else {}
     deltas: dict[str, float] = {}
-    for k in _WHATIF_BANDS:
+    for k in _OVERRIDE_KEYS:
         if raw_deltas.get(k) is not None:
             cv = _clamp_band(k, raw_deltas[k])
             if cv is not None:
@@ -4883,45 +4923,38 @@ def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
                 probs[k] = pv
     probs_out: dict | None = probs or None
 
-    if not deltas and not weights_out and not probs_out:
+    # Driver-probability overrides → EV "your view" overlay. Match the LLM's keys
+    # against the analyst's actual named drivers (exact name, case-insensitive).
+    raw_dp = mapped.get("driver_probability_overrides")
+    raw_dp = raw_dp if isinstance(raw_dp, dict) else {}
+    driver_overrides: dict[str, float] = {}
+    _drivers_ctx = context.get("narrative_sensitivity") or []
+    if raw_dp and isinstance(_drivers_ctx, list):
+        from .driver_ev import coerce_prob
+        _names = {
+            str(d.get("name")).strip().lower(): str(d.get("name")).strip()
+            for d in _drivers_ctx if isinstance(d, dict) and d.get("name")
+        }
+        for k, v in raw_dp.items():
+            p = coerce_prob(v)
+            canon = _names.get(k.strip().lower()) if isinstance(k, str) else None
+            if p is not None and canon:
+                driver_overrides[canon] = p
+
+    if not deltas and not weights_out and not probs_out and not driver_overrides:
         return {
             "type": "whatif_valuation", "ok": False, "symbol": symbol, "clause": clause,
             "error": "no_mappable_change",
             "answer": (
                 f"That what-if didn't map to a concrete valuation change for {symbol}. Try "
-                "naming the driver (growth, margins, discount rate) or give a number."
+                "naming the driver (growth, margins, discount rate), a catalyst's odds, or a number."
             ),
         }
 
-    # 4. Reprice via the SHARED blend service (prior = no overrides; new = with).
-    from .valuation_blend import compute_blend, BlendNotFound
-
-    if deltas:
-        mode = "reassume"
-        scenarios = {target: {"assumption_overrides": deltas}}
-    elif probs_out and not weights_out:
-        mode = "reprobability"
-        scenarios = None
-    else:
-        mode = "reweight"
-        scenarios = None
-
-    try:
-        prior = compute_blend(symbol, mode="reweight")
-        new = compute_blend(
-            symbol, mode=mode, method_weights=weights_out,
-            probabilities=probs_out, scenarios=scenarios,
-        )
-    except BlendNotFound:
-        return {
-            "type": "whatif_valuation", "ok": False, "symbol": symbol,
-            "reason": "no_recent_verdict",
-            "answer": f"No valuation on file for {symbol} to reprice.",
-        }
-    except Exception as e:
-        log.warning("whatif_valuation blend failed for %s: %s", symbol, e)
-        return {"type": "whatif_valuation", "ok": False, "symbol": symbol, "error": str(e)}
-
+    # 4. Reprice. DCF/weights/odds go through the SHARED blend service; a
+    # driver-likelihood change layers an EV overlay on top (disjoint inputs → no
+    # double count). A driver-ONLY clause skips the blend entirely and overlays on
+    # the persisted expected price.
     def _exp(r: Any) -> Any:
         if not isinstance(r, dict):
             return None
@@ -4932,8 +4965,49 @@ def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
             v = cell.get("display_price")
         return v
 
-    prior_exp = _exp(prior)
-    new_exp = _exp(new)
+    has_blend_change = bool(deltas or weights_out or probs_out)
+    note = None
+    if has_blend_change:
+        from .valuation_blend import compute_blend, BlendNotFound
+        if deltas:
+            mode = "reassume"
+            scenarios = {target: {"assumption_overrides": deltas}}
+        elif probs_out and not weights_out:
+            mode = "reprobability"
+            scenarios = None
+        else:
+            mode = "reweight"
+            scenarios = None
+        try:
+            prior = compute_blend(symbol, mode="reweight")
+            new = compute_blend(
+                symbol, mode=mode, method_weights=weights_out,
+                probabilities=probs_out, scenarios=scenarios,
+            )
+        except BlendNotFound:
+            return {
+                "type": "whatif_valuation", "ok": False, "symbol": symbol,
+                "reason": "no_recent_verdict",
+                "answer": f"No valuation on file for {symbol} to reprice.",
+            }
+        except Exception as e:
+            log.warning("whatif_valuation blend failed for %s: %s", symbol, e)
+            return {"type": "whatif_valuation", "ok": False, "symbol": symbol, "error": str(e)}
+        prior_exp = _exp(prior)
+        new_exp = _exp(new)
+        note = new.get("note") if isinstance(new, dict) else None
+    else:
+        # Driver-only: anchor on the persisted expected price; no blend re-run.
+        prior_exp = ck.get("expected_price")
+        new_exp = prior_exp
+
+    # Driver-EV overlay composes on top of the post-blend expected price.
+    driver_ev = None
+    if driver_overrides:
+        from .driver_ev import compute_driver_ev_view
+        driver_ev = compute_driver_ev_view(new_exp, _drivers_ctx, driver_overrides)
+        if driver_ev.get("ok") and driver_ev.get("your_view") is not None:
+            new_exp = driver_ev["your_view"]
 
     # 5. One-line answer + structured overrides for the canvas pre-apply.
     interpretation = str(mapped.get("interpretation") or "").strip()
@@ -4948,6 +5022,7 @@ def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
         "deltas": deltas,
         "weights": weights_out,
         "probabilities": probs_out,
+        "driver_probabilities": driver_overrides or None,
         "label": _whatif_label(clause),
     }
 
@@ -4963,8 +5038,9 @@ def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
         "overrides": overrides,
         "prior_expected": prior_exp,
         "new_expected": new_exp,
+        "driver_contributions": (driver_ev.get("contributions") if isinstance(driver_ev, dict) else None),
         "verdict": verdict if isinstance(verdict, dict) and verdict.get("ok") else None,
-        "note": (new.get("note") if isinstance(new, dict) else None),
+        "note": note,
     }
 
 
@@ -5293,19 +5369,20 @@ def _compare_my_assumptions(params: dict, user_id: str | None = None) -> dict:
         }
 
     # 2. Clamp the user's values to the safe bands + diff vs analyst (material only).
+    #    The user only sends keys they changed, so a key with no analyst baseline
+    #    (e.g. tax/capex/ΔNWC/net_debt/diluted_shares — not in base_assumptions)
+    #    still reprices; its diff shows analyst "—" and no direction.
     diffs: list[dict] = []
     changed: dict[str, float] = {}
-    for k in _WHATIF_BANDS:
+    for k in _OVERRIDE_KEYS:
         if ua.get(k) is None:
             continue
         uv = _clamp_band(k, ua[k])
         if uv is None:
             continue
         av = analyst.get(k)
-        if av is None:
-            continue
-        if abs(uv - av) <= _ASSUMPTION_EPS.get(k, 1e-6):
-            continue
+        if av is not None and abs(uv - av) <= _ASSUMPTION_EPS.get(k, 1e-6):
+            continue  # immaterial vs a known baseline
         changed[k] = uv
         diffs.append({
             "key": k,
@@ -5313,7 +5390,7 @@ def _compare_my_assumptions(params: dict, user_id: str | None = None) -> dict:
             "analyst_value": av,
             "your_value": uv,
             "is_pct": k in _ASSUMPTION_IS_PCT,
-            "direction": "higher" if uv > av else "lower",
+            "direction": (None if av is None else ("higher" if uv > av else "lower")),
         })
 
     if not changed:

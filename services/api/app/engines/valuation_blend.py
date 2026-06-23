@@ -205,10 +205,19 @@ def compute_blend(
                         a["exit_multiple"] = ov["exit_multiple"]
                     if "terminal_growth" in ov:
                         a["terminal_growth"] = ov["terminal_growth"]
+                    # Full-numeric DCF inputs — read directly from the
+                    # assumptions dict by the kernel (override-preferring).
+                    for _k in ("tax_rate", "capex_pct", "nwc_pct", "net_debt", "diluted_shares"):
+                        if ov.get(_k) is not None:
+                            a[_k] = ov[_k]
+                    # Per-year arrays are kernel kwargs, not assumptions-dict keys.
+                    _growth_path = ov.get("growth_path") if isinstance(ov.get("growth_path"), list) else None
+                    _margin_path = ov.get("margin_path") if isinstance(ov.get("margin_path"), list) else None
                     wacc = ov.get("wacc_override", base_wacc)
                     live = _project_scenario(
                         historical=historical, scenario=scen,
                         consensus_anchor=consensus, wacc=wacc, assumptions=a or None,
+                        growth_path=_growth_path, margin_path=_margin_path,
                     )
                     base = _project_scenario(
                         historical=historical, scenario=scen,

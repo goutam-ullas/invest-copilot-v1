@@ -7039,13 +7039,23 @@ def _validate_narrative_drivers(
                           "theme_cascade"):
             source = "scenario_delta"  # safe default rather than reject
 
+        # Numeric probability (0–1) drives the EV "your view" overlay. Backfill
+        # from the categorical band when omitted, so legacy/omitted drivers always
+        # carry a value. Non-fatal — always present on output.
+        from .driver_ev import band_to_prob, coerce_prob
+        band = (d.get("probability_band") or "").lower() or None
+        prob = coerce_prob(d.get("probability"))
+        if prob is None:
+            prob = band_to_prob(band)
+
         cleaned.append({
             "name": name,
             "mechanism": mech,
             "magnitude_dollar": round(mag, 2),
             "direction": direction,
             "source": source,
-            "probability_band": (d.get("probability_band") or "").lower() or None,
+            "probability_band": band,
+            "probability": round(prob, 3),
             "evidence": (d.get("evidence") or "").strip() or None,
         })
 
@@ -7174,6 +7184,15 @@ _register(
                             "type": "string",
                             "enum": ["optionality", "risk_factor", "opportunity",
                                      "scenario_delta", "macro"],
+                        },
+                        "probability": {
+                            "type": "number",
+                            "description": (
+                                "Likelihood this driver plays out, 0-1. The base "
+                                "case implicitly assumes this; users can re-set it "
+                                "to reprice the delta x magnitude. Falls back to "
+                                "the band if omitted (low~0.2/med~0.5/high~0.8)."
+                            ),
                         },
                         "probability_band": {
                             "type": "string",
@@ -9617,6 +9636,15 @@ _register(
                             "type": "string",
                             "enum": ["optionality", "risk_factor",
                                      "opportunity", "scenario_delta", "macro"],
+                        },
+                        "probability": {
+                            "type": "number",
+                            "description": (
+                                "Likelihood this driver plays out, 0-1. The base "
+                                "case implicitly assumes this; users can re-set it "
+                                "to reprice the delta x magnitude. Falls back to "
+                                "the band if omitted (low~0.2/med~0.5/high~0.8)."
+                            ),
                         },
                         "probability_band": {
                             "type": "string",

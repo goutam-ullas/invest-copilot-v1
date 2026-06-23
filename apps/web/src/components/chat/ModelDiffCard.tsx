@@ -20,7 +20,7 @@
 import React from "react";
 import { exportComparison, type CompareResult } from "@/lib/client";
 
-function fmtVal(v: number, isPct?: boolean): string {
+function fmtVal(v: number | null | undefined, isPct?: boolean): string {
   if (v == null || !Number.isFinite(v)) return "—";
   if (isPct) return `${(v * 100).toFixed(1)}%`;
   return `${v.toFixed(v < 100 ? 1 : 0)}×`;
@@ -65,6 +65,7 @@ export function ModelDiffCard({
   const dir = movePct == null ? "flat" : movePct > 0.1 ? "up" : movePct < -0.1 ? "down" : "flat";
   const moveColor = dir === "up" ? "var(--tone-good)" : dir === "down" ? "var(--tone-bad)" : "var(--text)";
   const diffs = result?.diffs || [];
+  const hasContrib = diffs.some((d) => typeof d.contribution === "number");
 
   return (
     <div
@@ -107,20 +108,23 @@ export function ModelDiffCard({
         </div>
       </div>
 
-      {/* Diff table: assumption · Dawo · you */}
+      {/* Diff table: assumption · Dawo · you (+ $ impact for catalyst odds) */}
       {diffs.length > 0 && (
         <div style={{ padding: "4px 13px 10px", borderTop: "1px solid var(--border-soft, var(--border))" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.74rem" }}>
             <thead>
               <tr style={{ color: "var(--muted)", textAlign: "left" }}>
-                <th style={{ fontWeight: 600, padding: "6px 0", fontSize: "0.64rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Assumption</th>
+                <th style={{ fontWeight: 600, padding: "6px 0", fontSize: "0.64rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>{hasContrib ? "Driver" : "Assumption"}</th>
                 <th style={{ fontWeight: 600, padding: "6px 8px", textAlign: "right", fontSize: "0.64rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Dawo</th>
                 <th style={{ fontWeight: 600, padding: "6px 0", textAlign: "right", fontSize: "0.64rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>You</th>
+                {hasContrib && <th style={{ fontWeight: 600, padding: "6px 0 6px 8px", textAlign: "right", fontSize: "0.64rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>$ impact</th>}
               </tr>
             </thead>
             <tbody>
               {diffs.map((d) => {
                 const c = d.direction === "higher" ? "var(--tone-good)" : d.direction === "lower" ? "var(--tone-bad)" : "var(--text)";
+                const contrib = d.contribution;
+                const cc = typeof contrib === "number" ? (contrib > 0 ? "var(--tone-good)" : contrib < 0 ? "var(--tone-bad)" : "var(--text-2)") : "var(--text-2)";
                 return (
                   <tr key={d.key} style={{ borderTop: "1px solid var(--border-soft, var(--border))" }}>
                     <td style={{ padding: "6px 0", color: "var(--text-2)" }}>{d.label}</td>
@@ -130,6 +134,11 @@ export function ModelDiffCard({
                     <td style={{ padding: "6px 0", textAlign: "right", color: c, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
                       {d.direction === "higher" ? "↑ " : d.direction === "lower" ? "↓ " : ""}{fmtVal(d.your_value, d.is_pct)}
                     </td>
+                    {hasContrib && (
+                      <td style={{ padding: "6px 0 6px 8px", textAlign: "right", color: cc, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                        {typeof contrib === "number" ? `${contrib > 0 ? "+" : contrib < 0 ? "−" : ""}$${Math.abs(contrib).toFixed(0)}` : "—"}
+                      </td>
+                    )}
                   </tr>
                 );
               })}

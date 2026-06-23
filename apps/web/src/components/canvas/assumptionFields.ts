@@ -65,6 +65,48 @@ export const SLIDERS: SliderDef[] = [
   },
 ];
 
+// ── Advanced (full-numeric) DCF inputs ──────────────────────────────────────
+// Beyond the 5 primary drivers: structural inputs that Dawo normally reads from
+// historicals/calibration. Surfaced under an "Advanced inputs" disclosure so the
+// primary sliders stay legible. Keys match the backend override-key space
+// (_OVERRIDE_KEYS in copilot_tools.py): tax_rate, capex_pct, nwc_pct (fractions,
+// banded) + net_debt, diluted_shares (large absolutes, free numeric input).
+export type AdvancedField = {
+  key: string;                 // canonical override key
+  label: string;
+  kind: "slider" | "number";
+  min?: number;
+  max?: number;
+  step?: number;
+  format: (v: number) => string;     // display
+  /** Parse a free-text number input back to the canonical value (number kind). */
+  parse?: (s: string) => number | null;
+  term?: GlossaryTerm;
+};
+
+const _fmtBillions = (v: number) => `$${(v / 1e9).toFixed(2)}B`;
+const _fmtShares = (v: number) => `${(v / 1e9).toFixed(3)}B sh`;
+const _parseBillions = (s: string) => {
+  const x = Number(String(s).replace(/[^0-9.\-]/g, ""));
+  return Number.isFinite(x) ? x * 1e9 : null;   // input is in $B
+};
+const _parseShares = (s: string) => {
+  const x = Number(String(s).replace(/[^0-9.\-]/g, ""));
+  return Number.isFinite(x) && x > 0 ? x * 1e9 : null;  // input is in B shares
+};
+
+export const ADVANCED_FIELDS: AdvancedField[] = [
+  { key: "tax_rate", label: "Tax rate", kind: "slider", min: 0, max: 0.50, step: 0.005,
+    format: (v) => `${(v * 100).toFixed(1)}%` },
+  { key: "capex_pct", label: "Capex (% rev)", kind: "slider", min: 0, max: 0.40, step: 0.005,
+    format: (v) => `${(v * 100).toFixed(1)}%` },
+  { key: "nwc_pct", label: "ΔNWC (% rev)", kind: "slider", min: -0.10, max: 0.25, step: 0.005,
+    format: (v) => `${(v * 100).toFixed(1)}%` },
+  { key: "net_debt", label: "Net debt ($B)", kind: "number", format: _fmtBillions, parse: _parseBillions },
+  { key: "diluted_shares", label: "Diluted shares (B)", kind: "number", format: _fmtShares, parse: _parseShares },
+];
+
+
 function num(v: unknown): number | null {
   if (v == null || v === "") return null;
   const x = typeof v === "number" ? v : Number(v);

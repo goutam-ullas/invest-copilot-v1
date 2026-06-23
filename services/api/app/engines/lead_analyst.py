@@ -454,6 +454,11 @@ Stage 4's blended — explain it.
       • each name has >=2 words and is business-specific
       • each `mechanism` is >=20 chars (explain WHAT changes)
       • each `magnitude_dollar` has |value| > $0.50, signed
+      • each `probability` ∈ [0,1] — the likelihood THIS driver plays out as
+        described. The base case already IMPLICITLY assumes this probability, so
+        a user who later re-sets it reprices only the delta × magnitude. Map your
+        conviction if unsure: low ≈ 0.2, medium ≈ 0.5, high ≈ 0.8. (Omitting it
+        falls back to the band, but author it explicitly.)
       • `direction` ∈ {{up, down}}, sign matches magnitude
       • `source` ∈ {{optionality, risk_factor, opportunity,
                      scenario_delta, macro}}
@@ -472,19 +477,19 @@ Stage 4's blended — explain it.
     ```
     "narrative_sensitivity_drivers": [
       {{"name": "Datacenter rev growth FY27", "direction": "up",
-        "magnitude_dollar": 28.50, "source": "scenario_delta",
+        "magnitude_dollar": 28.50, "source": "scenario_delta", "probability": 0.40,
         "mechanism": "Bull case models 45% datacenter CAGR vs base 32%; +13pp lifts FY27 rev $18B at 75% GM."}},
       {{"name": "Blackwell ASP discount risk", "direction": "down",
-        "magnitude_dollar": -14.20, "source": "risk_factor",
+        "magnitude_dollar": -14.20, "source": "risk_factor", "probability": 0.35,
         "mechanism": "Custom-silicon competition forces 8-12% Blackwell ASP cuts; compresses gross profit ~3pp."}},
       {{"name": "Gross margin (75% vs 72%)", "direction": "up",
-        "magnitude_dollar": 9.80, "source": "scenario_delta",
+        "magnitude_dollar": 9.80, "source": "scenario_delta", "probability": 0.50,
         "mechanism": "Software/services mix lifts blended GM 300bps over plan; FCF expansion compounds in terminal."}},
       {{"name": "AI capex deceleration FY27", "direction": "down",
-        "magnitude_dollar": -11.40, "source": "risk_factor",
+        "magnitude_dollar": -11.40, "source": "risk_factor", "probability": 0.30,
         "mechanism": "Hyperscaler digestion phase cuts industry capex 15% YoY; revenue growth steps down to 18%."}},
       {{"name": "Software attach rate", "direction": "up",
-        "magnitude_dollar": 6.30, "source": "opportunity",
+        "magnitude_dollar": 6.30, "source": "opportunity", "probability": 0.45,
         "mechanism": "CUDA + DGX Cloud attach climbs 8pp; recurring software adds 200bps to terminal margin."}}
     ]
     ```
@@ -493,19 +498,19 @@ Stage 4's blended — explain it.
     ```
     "narrative_sensitivity_drivers": [
       {{"name": "Net interest margin compression", "direction": "down",
-        "magnitude_dollar": -18.40, "source": "scenario_delta",
+        "magnitude_dollar": -18.40, "source": "scenario_delta", "probability": 0.40,
         "mechanism": "Fed cuts 75bps faster than base; NIM drops 30bps over 2026; pretax NII falls ~$4B."}},
       {{"name": "Capital markets revenue rebound", "direction": "up",
-        "magnitude_dollar": 12.10, "source": "opportunity",
+        "magnitude_dollar": 12.10, "source": "opportunity", "probability": 0.50,
         "mechanism": "IB fees normalize to 5y average +18% YoY; trading rev re-rates on volatility regime shift."}},
       {{"name": "Credit cycle deterioration FY27", "direction": "down",
-        "magnitude_dollar": -9.80, "source": "risk_factor",
+        "magnitude_dollar": -9.80, "source": "risk_factor", "probability": 0.30,
         "mechanism": "Card net charge-offs climb 90bps as labor market softens; provisions absorb $5B of pretax."}},
       {{"name": "CCAR capital return acceleration", "direction": "up",
-        "magnitude_dollar": 7.50, "source": "scenario_delta",
+        "magnitude_dollar": 7.50, "source": "scenario_delta", "probability": 0.55,
         "mechanism": "Basel III endgame final rule lighter than proposed; buyback pace climbs 25%; EPS accretes 4-5%."}},
       {{"name": "CRE office portfolio mark", "direction": "down",
-        "magnitude_dollar": -4.30, "source": "risk_factor",
+        "magnitude_dollar": -4.30, "source": "risk_factor", "probability": 0.35,
         "mechanism": "Office vacancy >18% in major MSAs forces additional CRE reserves; ROTCE shaved ~120bps."}}
     ]
     ```

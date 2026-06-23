@@ -62,16 +62,26 @@ def _to_engine_assumptions(scenario: str, drivers: dict) -> dict:
         out["exit_multiple"] = drivers["exit_multiple"]
     if drivers.get("terminal_growth") is not None:
         out["terminal_growth"] = drivers["terminal_growth"]
+    # Full-numeric DCF inputs — kernel reads these straight from the dict.
+    for _k in ("tax_rate", "capex_pct", "nwc_pct", "net_debt", "diluted_shares"):
+        if drivers.get(_k) is not None:
+            out[_k] = drivers[_k]
     return out
 
 
-# Inputs-sheet label → canonical override key (must match model_xlsx's drv_rows).
+# Inputs-sheet label → canonical override key (must match model_xlsx's drv_rows
+# AND extra_rows). The bottom five are the full-numeric DCF inputs (Base column).
 _INPUT_LABEL_TO_KEY = {
     "Revenue growth (CAGR)": "revenue_growth_cagr",
     "Operating margin (Y5)": "margin_y5",
     "Discount rate (WACC)": "wacc_override",
     "Terminal growth": "terminal_growth",
     "Exit multiple (EV/EBITDA)": "exit_multiple",
+    "Tax rate": "tax_rate",
+    "Capex (% of revenue)": "capex_pct",
+    "ΔNWC (% of revenue)": "nwc_pct",
+    "Net debt": "net_debt",
+    "Diluted shares": "diluted_shares",
 }
 
 

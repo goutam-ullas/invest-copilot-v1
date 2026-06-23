@@ -890,6 +890,7 @@ def _project_scenario(
     reinvest_roic: bool | None = None,
     reinvest_scale: bool | None = None,
     growth_path: list[float] | None = None,
+    margin_path: list[float] | None = None,
     growth_path_v2: bool | None = None,
     midyear: bool | None = None,
     normalized_terminal_margin: bool | None = None,
@@ -950,12 +951,21 @@ def _project_scenario(
     margin_avg = historical.get("ebitda_margin_avg") or 0.15
     margin_latest = historical.get("ebitda_margin_latest") or margin_avg
     margin_trend = historical.get("ebitda_margin_trend") or 0.0
-    capex_pct = historical.get("capex_pct_rev_avg") or 0.04
-    nwc_pct = historical.get("nwc_delta_approx") or 0.02
-    tax_rate = historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE
+    # User/calibrator overrides take precedence over the historical defaults
+    # (full-numeric DCF editability). Each falls through to history when absent,
+    # so flag-off / no-override behavior is bit-identical. Explicit None checks
+    # (not `or`) so a deliberate 0 — e.g. tax_rate=0 — is honored.
+    capex_pct = a["capex_pct"] if a.get("capex_pct") is not None else (historical.get("capex_pct_rev_avg") or 0.04)
+    nwc_pct = a["nwc_pct"] if a.get("nwc_pct") is not None else (historical.get("nwc_delta_approx") or 0.02)
+    tax_rate = a["tax_rate"] if a.get("tax_rate") is not None else (historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE)
     share_growth = historical.get("share_growth_annual") or 0.0
     rev0 = historical.get("latest_revenue") or 1.0
-    shares = historical.get("shares_outstanding")
+    shares = a["diluted_shares"] if a.get("diluted_shares") is not None else historical.get("shares_outstanding")
+    # A user-supplied diluted share count is the as-is terminal count — do not
+    # re-inflate it by projected dilution (that compounding is for the historical
+    # base count only).
+    if a.get("diluted_shares") is not None:
+        share_growth = 0.0
 
     # Use latest margin as starting point if materially different from average.
     # This handles companies with profitability inflections (e.g. high-growth
@@ -1177,7 +1187,12 @@ def _project_scenario(
     for t in range(1, n_years + 1):
         growth_t = _growth_at(t)
         revenue_t = revenue_t * (1.0 + growth_t)
-        margin_t = margin_t + margin_delta_per_yr
+        # Absolute per-year margin override (margin_path) takes precedence over
+        # the baseline trajectory; else advance the trajectory as before.
+        if margin_path and t <= len(margin_path) and margin_path[t - 1] is not None:
+            margin_t = float(margin_path[t - 1])
+        else:
+            margin_t = margin_t + margin_delta_per_yr
         # Apply transient-shock curve on top of the baseline trajectory.
         margin_t = margin_t + _margin_curve_bps(t) / 10000.0
         margin_t = _clamp(margin_t, bear_margin_floor, 0.60)
@@ -1309,10 +1324,12 @@ def _project_scenario(
 
     intrinsic_ev = pv_fcfs + pv_terminal
 
-    # Subtract net debt to get equity value (EV - net_debt = equity)
+    # Subtract net debt to get equity value (EV - net_debt = equity).
+    # A direct net_debt override bypasses the total_debt − cash computation
+    # (full-numeric DCF editability); else fall through to the historical bridge.
     total_debt = historical.get("total_debt") or 0
     cash = historical.get("cash_and_equivalents") or historical.get("cash") or 0
-    net_debt = total_debt - cash
+    net_debt = float(a["net_debt"]) if a.get("net_debt") is not None else (total_debt - cash)
     intrinsic_equity = intrinsic_ev - net_debt
 
     # Use diluted shares for implied price (accounts for SBC, options, convertibles)
