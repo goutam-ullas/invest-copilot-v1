@@ -214,6 +214,15 @@ function isPromotableTool(tool: string): boolean {
   return PROMOTE_WHITELIST.has(tool) || (isRedesignOn() && PROMOTE_WHITELIST_RD.has(tool));
 }
 
+// Shared high-water mark across BOTH CopilotPanel mounts (desktop + mobile are
+// both in the tree, one hidden via CSS). A narrate_change is dispatched once,
+// but each mounted consumer's effect fires before the other's consumeNarration()
+// null-update lands — a per-instance ref can't see the sibling's consume, so the
+// line appends twice. This module-level guard is shared by every instance, so a
+// gesture narrates exactly once. (Exposed prominently by the Idea Studio, which
+// fires frequent narrations; the symbol-brief editors double the same way.)
+let _lastConsumedNarrationTs = 0;
+
 // A promotable tool still stays inline when its result is an error / gated /
 // empty shell — those aren't worth the stage. The auto-promote effect and each
 // converted bespoke block consult this so we never push a non-card to the
@@ -361,10 +370,9 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   // editor dispatches narrate_change; append it as a one-line Dawo narration so
   // the conversation log faithfully records the gesture (the round-trip's
   // reverse direction). Deduped by ts; no-op until an editor dispatches.
-  const lastNarrTsRef = useRef<number>(0);
   useEffect(() => {
-    if (lastNarration && lastNarration.ts !== lastNarrTsRef.current) {
-      lastNarrTsRef.current = lastNarration.ts;
+    if (lastNarration && lastNarration.ts !== _lastConsumedNarrationTs) {
+      _lastConsumedNarrationTs = lastNarration.ts;
       addLocalMessage("assistant", lastNarration.text);
       consumeNarration();
     }
