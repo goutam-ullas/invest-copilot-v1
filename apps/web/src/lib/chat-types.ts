@@ -31,6 +31,10 @@ export type UnifiedMessage =
   | { id: string; type: "tool_complete"; tool: string; toolId: string; result: any; summary: string; ts: number }
   | { id: string; type: "tool_error"; tool: string; toolId: string; error: string; ts: number }
   | { id: string; type: "suggestions"; items: string[]; ts: number }
+  // Board greeting — the analyst opener posted when a symbol board opens.
+  // Rendered as a Today-style card (verdict dot + label + headline + deep-dive
+  // chips) rather than a plain prose bubble, so it matches the Today surface.
+  | { id: string; type: "board_greeting"; headline: string; view?: string; conviction?: string | null; items: string[]; ts: number }
   | { id: string; type: "system"; content: string; ts: number };
 
 // Legacy compat — CopilotPanel still references ChatMessage in some places

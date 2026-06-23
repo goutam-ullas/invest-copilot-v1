@@ -105,8 +105,8 @@ type ChatContextValue = {
   investigationId: string | null;
   sendMessage: (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string; screen?: string; currentSymbol?: string; greeting?: boolean; documentContext?: string }) => void;
   addLocalMessage: (role: "user" | "assistant", content: string) => void;
-  /** Post a templated analyst opener + suggested-move chips (no network). */
-  postGreeting: (text: string, chips?: string[]) => void;
+  /** Post the board greeting as a Today-style card (no network). */
+  postGreeting: (g: { headline: string; view?: string; conviction?: string | null; chips?: string[] }) => void;
   stopStreaming: () => void;
   retryLastMessage: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
@@ -331,9 +331,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           updated_at: sess.updatedAt,
         }).catch((e) => console.warn("[chat-sync] session:", e.message));
       }
-      // Sync messages (filter system messages, strip streaming state)
+      // Sync messages (filter system messages, strip streaming state). The board
+      // greeting is an ephemeral local opener (regenerated on board open) — never
+      // synced, like suggestions.
       const toSync = messages
-        .filter((m) => m.type !== "system" && m.type !== "suggestions")
+        .filter((m) => m.type !== "system" && m.type !== "suggestions" && m.type !== "board_greeting")
         .map((m) => {
           const base: any = { id: m.id, type: m.type, ts: m.ts };
           if ("content" in m) base.content = m.content;
@@ -437,14 +439,21 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   // (+ suggested-move chips) when a symbol board opens, so research starts
   // mid-conversation instead of cold. The caller (SymbolPage) de-dups per
   // (symbol, session).
-  const postGreeting = useCallback((text: string, chips?: string[]) => {
-    if (!text?.trim()) return;
+  const postGreeting = useCallback((g: { headline: string; view?: string; conviction?: string | null; chips?: string[] }) => {
+    if (!g?.headline?.trim()) return;
     setMessages((prev) => {
-      const base: UnifiedMessage[] = prev.filter((m) => m.type !== "suggestions");
-      base.push({ id: genId(), type: "assistant", content: text, streaming: false, ts: Date.now() });
-      if (chips && chips.length) {
-        base.push({ id: genId(), type: "suggestions", items: chips, ts: Date.now() });
-      }
+      // Replace any prior greeting/loose chips so switching symbols doesn't stack
+      // greeting cards; the user's real Q&A stays.
+      const base: UnifiedMessage[] = prev.filter((m) => m.type !== "suggestions" && m.type !== "board_greeting");
+      base.push({
+        id: genId(),
+        type: "board_greeting",
+        headline: g.headline,
+        view: g.view,
+        conviction: g.conviction ?? null,
+        items: g.chips ?? [],
+        ts: Date.now(),
+      });
       return base;
     });
   }, []);

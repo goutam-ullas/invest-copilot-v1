@@ -1063,6 +1063,36 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           if (m.type === "user") return (
             <div key={m.id} className="chatMsg user"><div className="chatMsgBubble">{m.content}</div></div>
           );
+          // Board greeting — a Today-style card (verdict dot + label + headline +
+          // deep-dive chips), matching the Today surface's hero treatment.
+          if (m.type === "board_greeting") {
+            const v = String(m.view || "").toUpperCase();
+            const toneColor =
+              v === "POSITIVE" ? "var(--tone-good)" : v === "NEGATIVE" ? "var(--tone-bad)" : "var(--tone-warn)";
+            const label =
+              v === "POSITIVE" ? "Constructive" : v === "NEGATIVE" ? "Cautious" : v ? "Balanced" : "My read";
+            return (
+              <div key={m.id} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12, padding: "14px 16px", margin: "2px 0 6px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 6 }}>
+                  <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, background: toneColor }} />
+                  <span style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: toneColor }}>{label}</span>
+                  {m.conviction && (
+                    <span style={{ fontSize: "0.66rem", fontWeight: 500, color: "var(--muted)" }}>· {m.conviction} conviction</span>
+                  )}
+                </div>
+                <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>
+                  {parseMessageContent(m.headline, false)}
+                </div>
+                {m.items.length > 0 && (
+                  <div className="copilotChips" style={{ marginTop: 12 }}>
+                    {m.items.map((s, i) => (
+                      <button key={i} className="copilotChip" onClick={() => { sendWithContext(s); setChatSendCount((c) => c + 1); }} disabled={streaming}>{s}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          }
           if (m.type === "assistant") return (
             <div
               key={m.id}

@@ -218,7 +218,7 @@ export function SymbolPage({
     const g = buildBoardGreeting(symbol, research, context);
     if (!g) return;
     greetedRef.current.add(key);
-    postGreeting(g.text, g.chips);
+    postGreeting(g);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, currentSessionId, research, loading]);
 
