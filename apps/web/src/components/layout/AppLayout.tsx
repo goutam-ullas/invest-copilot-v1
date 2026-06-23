@@ -192,16 +192,20 @@ export function AppLayout() {
     (_noInitialHash || _initialScreen === "updates") ? "updates" : "portfolio"
   );
   const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
+  // Pitch context carried into the desktop board (why_now/channel) so the deep
+  // dive opens mid-thread referencing why the idea was surfaced.
+  const [boardContext, setBoardContext] = useState<ResearchContext | null>(null);
   const [selectedSector, setSelectedSector] = useState<string | null>(null);
   const [prevView, setPrevView] = useState<ViewId>("portfolio");
 
   // When board symbol changes, switch to board view. Explicit navigation
   // clears any focused tool artifact (the whiteboard surface) — explicit
   // user navigation always wins over a conversation-promoted artifact.
-  const openBoard = useCallback((sym: string) => {
+  const openBoard = useCallback((sym: string, context?: ResearchContext | null) => {
     panelDispatch({ action: "clear_focus" });
     setPrevView(rightView === "board" ? prevView : rightView);
     setBoardSymbol(sym);
+    setBoardContext(context ?? null);
     setRightView("board");
   }, [rightView, prevView, panelDispatch]);
 
@@ -1018,7 +1022,7 @@ export function AppLayout() {
               rightView={rightView}
               onChangeView={changeView}
               boardSymbol={boardSymbol}
-              onCloseBoard={() => { setBoardSymbol(null); setRightView(prevView); }}
+              onCloseBoard={() => { setBoardSymbol(null); setBoardContext(null); setRightView(prevView); }}
             />
           </div>
         </div>
@@ -1082,8 +1086,8 @@ export function AppLayout() {
               <>
                 <ResearchChecklist symbol={boardSymbol} onRunAnalysis={(prompt) => sendMessage(prompt)} />
                 <SymbolDetailScreen
-                  selection={{ symbol: boardSymbol, returnTo: { screen: "portfolio", scrollY: 0 } }}
-                  onBack={() => { setBoardSymbol(null); setRightView(prevView); }}
+                  selection={{ symbol: boardSymbol, returnTo: { screen: "portfolio", scrollY: 0 }, context: boardContext }}
+                  onBack={() => { setBoardSymbol(null); setBoardContext(null); setRightView(prevView); }}
                   onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
                   onAskDawo={(prompt) => sendMessage(prompt)}
                 />

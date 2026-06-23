@@ -30,6 +30,8 @@ import { IdentityRow } from "./IdentityRow";
 import { PositionStrip } from "./PositionStrip";
 import { DawoCallCard } from "./DawoCallCard";
 import { StreetConsensusCard } from "./StreetConsensusCard";
+import { YourViewCard, type YourViewSummary } from "./YourViewCard";
+import { AnalystVoiceLede } from "./AnalystVoiceLede";
 import ChartMovesPanel from "./ChartMovesPanel";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { SuperinvestorLine } from "./SuperinvestorLine";
@@ -79,6 +81,11 @@ export type SymbolHeroProps = {
   /** Per-run progress snapshot; when present StaleVerdictBanner renders
    *  the live 7-stage checklist + a server-anchored timer. */
   progress?: import("@/lib/client").AnalystProgressResponse | null;
+  /** The user's repriced "Your View" counter-thesis (from the Valuation tab
+   *  editors). When present + hasEdits, the hero shows the Your View twin. */
+  yourView?: YourViewSummary | null;
+  /** Jump to the Valuation tab editors (where Save lives). */
+  onAdjustYourView?: () => void;
 };
 
 // Phase 7.38 — the range-first hero is a desktop-only experience. On
@@ -237,6 +244,8 @@ export function SymbolHero({
   reanalysis,
   triggerReanalysis,
   progress,
+  yourView,
+  onAdjustYourView,
 }: SymbolHeroProps) {
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -803,6 +812,11 @@ export function SymbolHero({
           stacked on mobile. Replaces the prior TargetStrip / ViewRibbon /
           ViewPanel / ConsensusSparklines mix (which tangled Dawo + Street
           data on the same rails with no source labels). */}
+
+      {/* Analyst-voice lede — "what the Street is missing" + track record, the
+          hook that frames the call as an analyst's work product. */}
+      <AnalystVoiceLede symbol={symbol} variantPerception={ck?.variant_perception} />
+
       <div
         style={{
           display: "grid",
@@ -831,6 +845,11 @@ export function SymbolHero({
           status={consensusTrendStatus}
         />
         </div>
+        {/* "Your View" — the user's reworked counter-thesis, beside Dawo's call.
+            Appears once they've edited the model + compared. */}
+        {yourView?.hasEdits && (
+          <YourViewCard symbol={symbol} yourView={yourView} currentPrice={price} onAdjust={onAdjustYourView} />
+        )}
         <SuperinvestorLine
           superinvestor={data?.superinvestor}
           gated={data?.gated}

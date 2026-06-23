@@ -105,6 +105,8 @@ type ChatContextValue = {
   investigationId: string | null;
   sendMessage: (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string; screen?: string; currentSymbol?: string; greeting?: boolean; documentContext?: string }) => void;
   addLocalMessage: (role: "user" | "assistant", content: string) => void;
+  /** Post a templated analyst opener + suggested-move chips (no network). */
+  postGreeting: (text: string, chips?: string[]) => void;
   stopStreaming: () => void;
   retryLastMessage: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
@@ -429,6 +431,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       ? { id: genId(), type: "assistant" as const, content, streaming: false, ts: Date.now() }
       : { id: genId(), type: "user" as const, content, ts: Date.now() }
     ]);
+  }, []);
+
+  // Unified analyst workspace — post a templated, network-free analyst opener
+  // (+ suggested-move chips) when a symbol board opens, so research starts
+  // mid-conversation instead of cold. The caller (SymbolPage) de-dups per
+  // (symbol, session).
+  const postGreeting = useCallback((text: string, chips?: string[]) => {
+    if (!text?.trim()) return;
+    setMessages((prev) => {
+      const base: UnifiedMessage[] = prev.filter((m) => m.type !== "suggestions");
+      base.push({ id: genId(), type: "assistant", content: text, streaming: false, ts: Date.now() });
+      if (chips && chips.length) {
+        base.push({ id: genId(), type: "suggestions", items: chips, ts: Date.now() });
+      }
+      return base;
+    });
   }, []);
 
   // ── Send message via agentic stream ─────────────────────────────────
@@ -857,7 +875,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       value={{
         messages, sessions, currentSessionId, sessionLoading, streaming, thinking, thinkingSlow, thinkingText, streamError,
         chatLimitReached, artifact, recentArtifacts, vizPanelOpen, chatDrawerOpen, investigationId,
-        sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
+        sendMessage, addLocalMessage, postGreeting, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
         newSession, switchSession, deleteSession, removeArtifact,
         clearSuggestions, setInvestigationId,
         onFindingsUpdate: onFindingsUpdateCb,

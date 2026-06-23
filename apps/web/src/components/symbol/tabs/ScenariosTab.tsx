@@ -41,6 +41,7 @@ import { approachDescription } from "../scenarios/approachHelpers";
 import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
 import { SourcesIndependencePanel } from "../shared/SourcesIndependencePanel";
 import { Section } from "../system/Section";
+import { SectionActions } from "../SectionActions";
 import { Card } from "../system/Card";
 import { TYPE, SPACE, tone } from "../system/tokens";
 import type { BullBearCase } from "../thesis/bullBearTypes";
@@ -51,9 +52,10 @@ export type ScenariosTabProps = {
   data: any;
   held: boolean;
   symbol: string;
+  onAskDawo?: (prompt: string) => void;
 };
 
-export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
+export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProps) {
   const research = data?.research || {};
   const narrative = data?.narrative || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -210,7 +212,12 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
 
       {/* What would change our view — 3-column bear / base / bull. */}
       {hasPosture && (
-        <Section title="What would change our view">
+        <Section
+          title="What would change our view"
+          id="view_conditions"
+          label="what would change the view"
+          actions={<SectionActions sectionId="view_conditions" label="what would change the view" symbol={symbol} onAskDawo={onAskDawo} />}
+        >
           <ViewPosture
             bearCatalyst={bearCatalyst}
             baseCatalyst={baseCatalyst}
@@ -224,6 +231,9 @@ export function ScenariosTab({ data, held, symbol }: ScenariosTabProps) {
         <Section
           title="Scenarios in depth"
           subtitle="Bull, base and bear — each with its catalyst, assumptions, evidence and valuation."
+          id="scenarios"
+          label="the scenarios"
+          actions={<SectionActions sectionId="scenarios" label="the scenarios" symbol={symbol} onAskDawo={onAskDawo} />}
         >
           <ScenarioWalkthrough
             bullCases={bullCases}

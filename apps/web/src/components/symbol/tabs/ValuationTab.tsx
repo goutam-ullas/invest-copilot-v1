@@ -51,6 +51,7 @@ import { ScenarioAssumptionEditor } from "@/components/canvas/ScenarioAssumption
 import { SensitivityHeatmap } from "@/components/canvas/SensitivityHeatmap";
 import { ModelDiffCard } from "@/components/chat/ModelDiffCard";
 import { compareAssumptions, type CompareResult } from "@/lib/client";
+import type { YourViewSummary } from "../hero/YourViewCard";
 
 export type ValuationTabProps = {
   data: any;
@@ -60,6 +61,9 @@ export type ValuationTabProps = {
   // When the user arrives via the hero "Adjust the assumptions" CTA, open the
   // interactive editors (method weights / odds dials / sliders) on mount.
   autoExpand?: boolean;
+  // Unified workspace — bubble the user's repriced "Your View" up to the hero
+  // twin (null when they have no material edits / haven't compared yet).
+  onYourViewChange?: (v: YourViewSummary | null) => void;
 };
 
 // 2026-05-16 — slimmed back to pure valuation work after promoting a
@@ -235,6 +239,40 @@ export function ValuationTab(props: ValuationTabProps) {
       setSaveState("saved");
     } catch { setSaveState("error"); }
   }, [symbol]);
+
+  // Unified workspace — bubble "Your View" to the hero twin. Driven by the
+  // Compare-to-Dawo result (the user's repriced model). Null when no material
+  // edit, so the twin only appears once the user has made the call their own.
+  const onYourViewChange = props.onYourViewChange;
+  React.useEffect(() => {
+    if (!onYourViewChange) return;
+    if (cmpDiff && cmpDiff.ok !== false && cmpDiff.new_expected != null && !cmpDiff.matches) {
+      onYourViewChange({
+        expected: cmpDiff.new_expected ?? null,
+        dawoExpected: cmpDiff.analyst_expected ?? null,
+        changed: cmpDiff.diffs ?? [],
+        hasEdits: true,
+        saved: saveState === "saved" || !!savedEdits?.found,
+      });
+    } else {
+      onYourViewChange(null);
+    }
+  }, [cmpDiff, saveState, savedEdits, onYourViewChange]);
+
+  // Rehydrate Your View on reload: when saved edits load with base assumptions,
+  // reprice once so the hero twin reflects the user's persisted model.
+  const rehydratedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (rehydratedRef.current || !symbol || symbol === "???") return;
+    const base = savedEdits?.assumptions?.base;
+    if (savedEdits?.found && base && Object.keys(base).length) {
+      rehydratedRef.current = true;
+      setCmpOverrides(base);
+      (async () => {
+        try { setCmpDiff(await compareAssumptions(symbol, base)); } catch { /* ignore */ }
+      })();
+    }
+  }, [savedEdits, symbol]);
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
   const scenarios = data?.scenarios || {};

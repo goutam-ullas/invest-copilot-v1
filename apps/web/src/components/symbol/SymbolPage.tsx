@@ -18,8 +18,12 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { useChat } from "@/providers/ChatProvider";
 import { useSymbolData } from "./useSymbolData";
+import { useSectionSpy } from "./useSectionSpy";
+import { buildBoardGreeting } from "./buildBoardGreeting";
 import { SymbolHero } from "./hero/SymbolHero";
+import type { YourViewSummary } from "./hero/YourViewCard";
 import { ExportMemoButton } from "./ExportMemoButton";
 import { AnalysisProgressPanel } from "./hero/AnalysisProgressPanel";
 import { TabBar, useHashTab } from "./tabs/TabBar";
@@ -95,6 +99,9 @@ export function SymbolPage({
   // Hero "Adjust the assumptions" CTA opens the Valuation tab with the
   // interactive editors auto-expanded (see goCustomize below).
   const [autoExpandValuation, setAutoExpandValuation] = useState(false);
+  // "Your View" — the user's repriced counter-thesis, bubbled up from the
+  // Valuation tab editors to the hero twin.
+  const [yourView, setYourView] = useState<YourViewSummary | null>(null);
 
   // Phase X — scroll tab content to the top when the user clicks a
   // different tab. Without this, switching from a long Thesis tab
@@ -135,7 +142,36 @@ export function SymbolPage({
   }, []);
 
   // Panel sketchboard — chat can navigate to a specific tab
-  const { lastNavigate, consumeNavigate } = usePanelCommand();
+  const { lastNavigate, consumeNavigate, setActiveContext } = usePanelCommand();
+
+  // Unified analyst workspace — tell the chat rail which section the user is
+  // reading (scroll-spy, desktop-only). Clear it when leaving the board so the
+  // rail doesn't stay pinned to a stale symbol/section.
+  useSectionSpy(symbol, tab, tabContentRef);
+  useEffect(() => () => setActiveContext(null), [setActiveContext]);
+
+  // Rail greeting — when a board opens and its verdict resolves, the analyst
+  // posts a templated opener (call + what the Street misses + suggested moves)
+  // so research starts mid-conversation. Fire once per (symbol, session); skip
+  // if the user has already messaged about this symbol in the session.
+  const { postGreeting, currentSessionId, messages } = useChat();
+  const greetedRef = useRef<Set<string>>(new Set());
+  const research = (data as any)?.research;
+  useEffect(() => {
+    if (loading || (data as any)?.status === "pending" || !research) return;
+    const key = `${symbol}:${currentSessionId}`;
+    if (greetedRef.current.has(key)) return;
+    const alreadyDiscussed = messages.some(
+      (m: any) => m?.type === "user" && typeof m.content === "string" &&
+        m.content.toUpperCase().includes(symbol.toUpperCase()),
+    );
+    if (alreadyDiscussed) { greetedRef.current.add(key); return; }
+    const g = buildBoardGreeting(symbol, research, context);
+    if (!g) return;
+    greetedRef.current.add(key);
+    postGreeting(g.text, g.chips);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, currentSessionId, research, loading]);
   useEffect(() => {
     if (!lastNavigate || lastNavigate.screen !== "symbol") return;
     if (lastNavigate.symbol && lastNavigate.symbol.toUpperCase() !== symbol.toUpperCase()) return;
@@ -187,6 +223,8 @@ export function SymbolPage({
         reanalysis={reanalysis}
         triggerReanalysis={triggerReanalysis}
         progress={progress}
+        yourView={yourView}
+        onAdjustYourView={goCustomize}
       />
 
       {/* For ETFs, the equity tabs (Thesis/Valuation/Risks/Catalysts/
@@ -259,10 +297,10 @@ export function SymbolPage({
               (top: 44 back-bar + ~44 tab bar height). */}
           <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
             {tab === "thesis" && (
-              <ScenariosTab data={data} held={held} symbol={symbol} />
+              <ScenariosTab data={data} held={held} symbol={symbol} onAskDawo={onAskDawo} />
             )}
             {tab === "valuation" && (
-              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} autoExpand={autoExpandValuation} />
+              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} autoExpand={autoExpandValuation} onYourViewChange={setYourView} />
             )}
             {tab === "quality" && (
               <QualityTab

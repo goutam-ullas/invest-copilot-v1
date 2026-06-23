@@ -14,6 +14,17 @@ export type HighlightTarget =
   | { type: "opportunity_card"; symbols: string[] }
   | { type: "section"; id: string };
 
+/** What the user is currently reading on the symbol board — the "what's the
+ *  conversation about" bus. A scroll-spy on the board writes it; the chat rail
+ *  reads it to tailor quick-chips and ground its answers in the on-screen
+ *  section. Null when not on a symbol board. */
+export type ActiveResearchContext = {
+  symbol: string;
+  tab: SymbolTab;
+  sectionId: string;
+  sectionLabel: string;
+};
+
 // ─── Canvas panel types ─────────────────────────────────────────────
 
 /** NL what-if overrides plumbed from the copilot `whatif_valuation` result so
@@ -90,6 +101,9 @@ type PanelCommandContextValue = {
   lastFocusProposal: CanvasPanel | null;
   lastNavigate: (PanelCommand & { action: "navigate" }) | null;
   lastScrollTo: (PanelCommand & { action: "scroll_to" }) | null;
+  /** The board section the user is currently reading (scroll-spy), or null. */
+  activeContext: ActiveResearchContext | null;
+  setActiveContext: (c: ActiveResearchContext | null) => void;
   dispatch: (cmd: PanelCommand) => void;
   isHighlighted: (type: HighlightTarget["type"], key: string) => boolean;
   consumeNavigate: () => void;
@@ -106,6 +120,8 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   lastFocusProposal: null,
   lastNavigate: null,
   lastScrollTo: null,
+  activeContext: null,
+  setActiveContext: () => {},
   dispatch: () => {},
   isHighlighted: () => false,
   consumeNavigate: () => {},
@@ -130,6 +146,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [lastFocusProposal, setLastFocusProposal] = useState<CanvasPanel | null>(null);
   const [lastNavigate, setLastNavigate] = useState<(PanelCommand & { action: "navigate" }) | null>(null);
   const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
+  const [activeContext, setActiveContext] = useState<ActiveResearchContext | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const userScrollingRef = useRef(false);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -292,6 +309,8 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       lastFocusProposal,
       lastNavigate,
       lastScrollTo,
+      activeContext,
+      setActiveContext,
       dispatch,
       isHighlighted,
       consumeNavigate,

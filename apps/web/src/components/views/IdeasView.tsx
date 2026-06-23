@@ -4,13 +4,14 @@ import React, { useState, useEffect, useCallback } from "react";
 import { opportunities } from "@/lib/client";
 import { useChat } from "@/providers/ChatProvider";
 import { useWatchlist } from "@/providers/WatchlistProvider";
-import { OpportunityCard } from "@/components/opportunities/OpportunityCard";
+import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/ResearchSearchBar";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { SCREEN_PRESETS, fmtFilterChip } from "@/lib/screenerFilters";
 
 type Props = {
-  onOpenSymbol: (symbol: string) => void;
+  // Carries the idea's pitch context so the deep dive opens mid-thread.
+  onOpenSymbol: (symbol: string, context?: ResearchContext) => void;
 };
 
 const clearBtn: React.CSSProperties = {
