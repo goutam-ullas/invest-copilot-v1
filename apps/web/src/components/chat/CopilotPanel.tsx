@@ -123,6 +123,7 @@ const TOOL_LABELS: Record<string, string> = {
   run_research_plan: "Building your research plan",
   sensitivity_analysis: "Testing the assumptions",
   reverse_dcf: "Reading what the price implies",
+  whatif_valuation: "Running your what-if",
   estimate_momentum: "Checking earnings expectations",
   earnings_prediction: "Predicting earnings surprise",
   options_deep_dive: "Reading options market",
@@ -200,6 +201,7 @@ const PROMOTE_WHITELIST_RD = new Set<string>([
   "run_research_plan",
   "sensitivity_analysis",
   "reverse_dcf",
+  "whatif_valuation",
 ]);
 
 function isRedesignOn(): boolean {
@@ -1302,6 +1304,45 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               // overrides INTO its live editors (apply_whatif) instead of a
               // competing canvas. Else mount the canvas ValuationPanel as before.
               const briefOpen = !!boardSymbol && !!wsym && boardSymbol.toUpperCase() === wsym;
+              // Redesign ([data-rd="1"]): chip in chat, full WhatIfResultCard
+              // once on the stage (no double render). PRESERVES the special
+              // branch — when the symbol's brief is already open, the chip
+              // routes the overrides INTO its live editors (apply_whatif)
+              // instead of a competing stage panel; the auto-promote proposal is
+              // vetoed by AppLayout while a board is open, so nothing competes.
+              // Otherwise the WhatIfResultCard promotes to the stage. ok:false
+              // (friendly error) falls through to the inline message below.
+              if (!isMobile && isPromotableTool(toolName) && isStageWorthy(r)) {
+                const onChip =
+                  briefOpen && r?.overrides
+                    ? () => panelDispatch({ action: "apply_whatif", symbol: wsym!, overrides: r.overrides })
+                    : () =>
+                        panelDispatch({
+                          action: "focus_artifact",
+                          panel: {
+                            id: toolId,
+                            type: toolName,
+                            tool: toolName,
+                            data: r,
+                            symbol: wsym,
+                            title: toolLabel(toolName),
+                          },
+                        });
+                return (
+                  <div key={m.id} className="chatToolEvent chatToolDone">
+                    <PromotedToolChipHeader
+                      toolName={toolName}
+                      summary={(m as any).summary}
+                      result={r}
+                      onOpen={onChip}
+                      chipLabel={briefOpen && r?.overrides ? "↗ apply in brief" : "↗ panel"}
+                    />
+                    {!streaming && r?.next_actions?.length > 0 && (
+                      <NextActionsBar actions={r.next_actions} stage={r.workflow_stage} onActionClick={(q: string) => sendWithContext(q)} />
+                    )}
+                  </div>
+                );
+              }
               const openPanel =
                 isMobile || r?.ok === false
                   ? undefined
