@@ -196,8 +196,8 @@ function HeroAnalysisProgress({
       style={{
         margin: "8px 0 4px",
         padding: "14px 16px",
-        background: "rgba(26, 143, 212, 0.06)",
-        border: "1px solid rgba(26, 143, 212, 0.25)",
+        background: "var(--accent-bg)",
+        border: "1px solid var(--accent-border)",
         borderRadius: 10,
         display: "flex",
         flexDirection: "column",

@@ -18,19 +18,6 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 
 export type ChallengeItem = { label: string; prompt: string };
 
-const chip: React.CSSProperties = {
-  fontSize: "0.66rem",
-  fontWeight: 600,
-  color: "var(--text-2, var(--muted))",
-  background: "var(--card2, var(--card))",
-  border: "1px solid var(--border)",
-  borderRadius: 6,
-  padding: "2px 8px",
-  cursor: "pointer",
-  fontFamily: "inherit",
-  whiteSpace: "nowrap",
-};
-
 export function SectionActions({
   sectionId,
   label,
@@ -75,10 +62,10 @@ export function SectionActions({
 
   return (
     <div style={{ position: "relative", display: "inline-flex", gap: 6, alignItems: "center" }}>
-      <button type="button" onClick={() => fire(askPrompt)} style={chip} title={`Ask Dawo about ${label}`}>
+      <button type="button" className="dawoChip" onClick={() => fire(askPrompt)} title={`Ask Dawo about ${label}`}>
         Ask
       </button>
-      <button type="button" onClick={() => setOpen((o) => !o)} style={chip} title="Push back on the analyst">
+      <button type="button" className="dawoChip" onClick={() => setOpen((o) => !o)} title="Push back on the analyst">
         Challenge ▾
       </button>
       {open && (

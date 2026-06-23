@@ -1,16 +1,14 @@
 "use client";
 
 /**
- * SymbolPage — Phase 7 top-level orchestrator for the per-symbol page.
+ * SymbolPage — the single flowing research brief (2026-06-23 redesign).
  *
- * Owns:
- *   - The hero (SymbolHero: identity + compass + verdict)
- *   - The tab bar (5 tabs; PR1 only Thesis renders content)
- *   - Per-tab content. PR1 drops the legacy SymbolCard body under Thesis
- *     unchanged. PR2+ replaces each tab with its own dedicated content.
- *
- * Kept in one file for PR1 so review is easy; expect this to thin out
- * as each tab gets its own component in subsequent PRs.
+ * Replaces the old hero + 4-tab structure with ONE scrollable narrative —
+ * Overview → Why → How it's valued → Business quality → What's next — and a
+ * sticky SectionRail that scroll-spies + jumps. Each section is a rail anchor
+ * (`data-rail-section`) with an inline [Ask]/[Challenge] affordance, so the
+ * brief reads as one analyst story and every part leads back to the chat.
+ * ETF / IPO symbols keep their dedicated bodies.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,11 +24,9 @@ import { SymbolHero } from "./hero/SymbolHero";
 import type { YourViewSummary } from "./hero/YourViewCard";
 import { ExportMemoButton } from "./ExportMemoButton";
 import { AnalysisProgressPanel } from "./hero/AnalysisProgressPanel";
-import { TabBar, useHashTab } from "./tabs/TabBar";
-// 2026-05-15 IA redesign: 5 tabs collapsed to 3. ScenariosTab replaces
-// ThesisTab (and absorbs the LA-authored downside from RisksTab);
-// ValuationTab absorbs FinancialsTab content; CatalystsTab absorbs
-// filing-extracted risks + opportunities.
+import { SectionRail, scrollToSection, readSectionFromHash } from "./SectionRail";
+import { SectionActions, type ChallengeItem } from "./SectionActions";
+import { LazyMount } from "./LazyMount";
 import { ScenariosTab } from "./tabs/ScenariosTab";
 import { ValuationTab } from "./tabs/ValuationTab";
 import { QualityTab } from "./tabs/QualityTab";
@@ -47,6 +43,76 @@ type Props = {
   onClose?: () => void;
   onCompare?: (symbols: string[]) => void;
 };
+
+// One flowing section: a rail anchor (data-rail-section) + a sentence-case
+// header with inline Ask/Challenge, + the section body (optionally deferred).
+function FlowSection({
+  id,
+  label,
+  title,
+  symbol,
+  onAskDawo,
+  challenges,
+  lazy,
+  children,
+}: {
+  id: string;
+  label: string;
+  title: string;
+  symbol: string;
+  onAskDawo?: (prompt: string) => void;
+  challenges?: ChallengeItem[];
+  lazy?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      data-rail-section={id}
+      data-section-label={label}
+      style={{ scrollMarginTop: 96, paddingTop: 18, marginTop: 6, borderTop: "1px solid var(--border-soft, var(--border))" }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+        <h2 style={{ margin: 0 }}>{title}</h2>
+        {onAskDawo && (
+          <SectionActions sectionId={id} label={label} symbol={symbol} onAskDawo={onAskDawo} challenges={challenges} />
+        )}
+      </div>
+      {lazy ? <LazyMount>{children}</LazyMount> : children}
+    </div>
+  );
+}
+
+const CHALLENGES: Record<string, ChallengeItem[]> = {
+  why: [
+    { label: "Argue the bear", prompt: "" },
+    { label: "What would flip you to NEGATIVE?", prompt: "" },
+    { label: "Where could you be wrong?", prompt: "" },
+  ],
+  valuation: [
+    { label: "Why these method weights?", prompt: "" },
+    { label: "What's priced in at today's price?", prompt: "" },
+    { label: "Which assumption matters most?", prompt: "" },
+  ],
+  quality: [
+    { label: "Is the earnings quality real?", prompt: "" },
+    { label: "Any accounting red flags?", prompt: "" },
+    { label: "Does management deliver?", prompt: "" },
+  ],
+  next: [
+    { label: "What's the single biggest risk?", prompt: "" },
+    { label: "What would flip you to NEGATIVE?", prompt: "" },
+    { label: "Which catalyst matters most?", prompt: "" },
+  ],
+};
+// Fill in the prompt strings from the label (keeps SectionActions' grounded form).
+function challengesFor(sectionId: string, symbol: string, label: string): ChallengeItem[] {
+  const base = CHALLENGES[sectionId];
+  if (!base) return [];
+  return base.map((c) => ({
+    label: c.label,
+    prompt: `On ${symbol}'s ${label}: ${c.label.replace(/\?$/, "")}? Be specific and cite the evidence.`,
+  }));
+}
 
 export function SymbolPage({
   symbol,
@@ -86,79 +152,62 @@ export function SymbolPage({
     etfData,
   } = useSymbolData(symbol, held);
 
-  // Phase J2 — the price chart in the hero needs past earnings + guidance
-  // direction to render its event-dot overlay. Hero is always visible
-  // (no IntersectionObserver gating), so we trigger both lazy-loads on
-  // mount. lazyLoad is idempotent — calling it from ThesisTab too is fine.
+  // Hero price chart needs past earnings + guidance for its event dots.
   useEffect(() => {
     lazyLoad("earnings_history");
     lazyLoad("guidance_trajectory");
   }, [lazyLoad]);
 
-  const [tab, setTab] = useHashTab("thesis");
-  // Hero "Adjust the assumptions" CTA opens the Valuation tab with the
-  // interactive editors auto-expanded (see goCustomize below).
-  const [autoExpandValuation, setAutoExpandValuation] = useState(false);
   // "Your View" — the user's repriced counter-thesis, bubbled up from the
-  // Valuation tab editors to the hero twin.
+  // Valuation section editors to the hero twin.
   const [yourView, setYourView] = useState<YourViewSummary | null>(null);
 
-  // Phase X — scroll tab content to the top when the user clicks a
-  // different tab. Without this, switching from a long Thesis tab
-  // (where the user might be scrolled mid-content) to Valuation
-  // lands the new tab mid-view. We scroll the tab content section
-  // to the TOP of the viewport (just below the sticky tab bar).
+  // The single scroll container for the flowing brief (drives the scroll-spy).
   const tabContentRef = useRef<HTMLDivElement | null>(null);
-  const isInitialMountRef = useRef(true);
-  const handleTabChange = useCallback(
-    (next: typeof tab) => {
-      setTab(next);
-      // Defer the scroll a tick so the DOM has rendered the new tab
-      // content before we measure / scroll to it.
-      requestAnimationFrame(() => {
-        const el = tabContentRef.current;
-        if (!el) return;
-        // `block: "start"` aligns the top of the section to the top
-        // of the scroll container's visible area. The sticky tab bar
-        // remains visible above.
-        el.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    },
-    [setTab],
-  );
 
-  // Hero "Adjust the assumptions" CTA → jump to the Valuation tab with the
-  // interactive editors (method weights, scenario odds, assumption sliders)
-  // auto-expanded, so the user lands directly on a model they can drive.
-  const goCustomize = useCallback(() => {
-    setAutoExpandValuation(true);
-    handleTabChange("valuation");
-  }, [handleTabChange]);
+  const isIpo = !!(data as any)?.is_ipo;
+  const status = (data as any)?.status;
+  // The flowing brief renders only for resolved equities (not ETF/IPO/pending).
+  const ready = !loading && status !== "pending" && !isEtf && !isIpo;
 
-  // On initial mount (or hash-sync entry), don't scroll — the user
-  // arrives at the top of the page and should see the hero first.
-  useEffect(() => {
-    isInitialMountRef.current = false;
-  }, []);
-
-  // Panel sketchboard — chat can navigate to a specific tab
   const { lastNavigate, consumeNavigate, setActiveContext } = usePanelCommand();
 
-  // Unified analyst workspace — tell the chat rail which section the user is
-  // reading (scroll-spy, desktop-only). Clear it when leaving the board so the
-  // rail doesn't stay pinned to a stale symbol/section.
-  useSectionSpy(symbol, tab, tabContentRef);
+  // Scroll-spy → activeContext (which section is being read). Desktop-only.
+  useSectionSpy(symbol, tabContentRef, ready);
   useEffect(() => () => setActiveContext(null), [setActiveContext]);
 
-  // Rail greeting — when a board opens and its verdict resolves, the analyst
-  // posts a templated opener (call + what the Street misses + suggested moves)
-  // so research starts mid-conversation. Fire once per (symbol, session); skip
-  // if the user has already messaged about this symbol in the session.
+  // Hero "Adjust the assumptions" CTA → scroll to the Valuation section.
+  const goCustomize = useCallback(() => scrollToSection("valuation"), []);
+
+  // Deep-link / hash → section: on mount + hashchange, map a legacy tab hash to
+  // the flowing section and scroll there (rAF so layout is ready + the bus's
+  // user-scroll guard doesn't swallow it).
+  useEffect(() => {
+    if (!ready) return;
+    const apply = () => {
+      const sec = readSectionFromHash(typeof window !== "undefined" ? window.location.hash : "");
+      if (sec && sec !== "overview") requestAnimationFrame(() => scrollToSection(sec));
+    };
+    apply();
+    window.addEventListener("hashchange", apply);
+    return () => window.removeEventListener("hashchange", apply);
+  }, [ready]);
+
+  // Chat → section navigation (replaces the old chat → tab switch).
+  useEffect(() => {
+    if (!lastNavigate || lastNavigate.screen !== "symbol") return;
+    if (lastNavigate.symbol && lastNavigate.symbol.toUpperCase() !== symbol.toUpperCase()) return;
+    consumeNavigate();
+    const sec = lastNavigate.tab ? readSectionFromHash(String(lastNavigate.tab)) : null;
+    if (sec) scrollToSection(sec);
+  }, [lastNavigate]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Rail greeting — once per (symbol, session) when the verdict resolves.
   const { postGreeting, currentSessionId, messages } = useChat();
   const greetedRef = useRef<Set<string>>(new Set());
   const research = (data as any)?.research;
   useEffect(() => {
-    if (loading || (data as any)?.status === "pending" || !research) return;
+    if (loading || status === "pending" || !research) return;
     const key = `${symbol}:${currentSessionId}`;
     if (greetedRef.current.has(key)) return;
     const alreadyDiscussed = messages.some(
@@ -172,25 +221,11 @@ export function SymbolPage({
     postGreeting(g.text, g.chips);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, currentSessionId, research, loading]);
-  useEffect(() => {
-    if (!lastNavigate || lastNavigate.screen !== "symbol") return;
-    if (lastNavigate.symbol && lastNavigate.symbol.toUpperCase() !== symbol.toUpperCase()) return;
-    consumeNavigate();
-    const targetTab = lastNavigate.tab;
-    if (targetTab && targetTab !== tab) {
-      handleTabChange(targetTab as typeof tab);
-    }
-  }, [lastNavigate]);
 
   if (loading) {
     return <LoadingState message={`Analyzing ${symbol}...`} variant="card" showProgress />;
   }
-  // Phase A (2026-05-20) — replaced static "Refresh shortly" LoadingState
-  // with the polling-aware AnalysisProgressPanel. useSymbolData seeds the
-  // reanalysis state machine to "polling" when the initial response is
-  // status:"pending", which both shows the live elapsed-time UI here and
-  // makes the page auto-refresh when the verdict lands (no manual reload).
-  if ((data as any)?.status === "pending") {
+  if (status === "pending") {
     return (
       <AnalysisProgressPanel
         symbol={symbol}
@@ -201,53 +236,41 @@ export function SymbolPage({
     );
   }
 
-  // A freshly-listed IPO (the read path returns is_ipo + ipo_research): the
-  // standard equity tabs have no consensus/forensic/segment data to show, so
-  // render the IPO-specific body instead (mirrors the ETF branch).
-  const isIpo = !!(data as any)?.is_ipo;
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-      {/* ───────────────── Hero ───────────────── */}
-      <SymbolHero
-        symbol={symbol}
-        data={data}
-        priceSeries={priceSeries}
-        priceSeriesError={priceSeriesError}
-        holding={holding}
-        onCatalystClick={() => handleTabChange("catalysts")}
-        onRefresh={onRefresh}
-        onClose={onClose}
-        earningsHistory={earningsHistory}
-        guidanceTrajectory={guidanceTrajectory}
-        reanalysis={reanalysis}
-        triggerReanalysis={triggerReanalysis}
-        progress={progress}
-        yourView={yourView}
-        onAdjustYourView={goCustomize}
-      />
+      {/* ───────────────── Overview (the call) ───────────────── */}
+      <div data-rail-section="overview" data-section-label="Overview" style={{ scrollMarginTop: 96 }}>
+        <SymbolHero
+          symbol={symbol}
+          data={data}
+          priceSeries={priceSeries}
+          priceSeriesError={priceSeriesError}
+          holding={holding}
+          onCatalystClick={() => scrollToSection("next")}
+          onRefresh={onRefresh}
+          onClose={onClose}
+          earningsHistory={earningsHistory}
+          guidanceTrajectory={guidanceTrajectory}
+          reanalysis={reanalysis}
+          triggerReanalysis={triggerReanalysis}
+          progress={progress}
+          yourView={yourView}
+          onAdjustYourView={goCustomize}
+        />
+      </div>
 
-      {/* For ETFs, the equity tabs (Thesis/Valuation/Risks/Catalysts/
-          Financials) render mostly empty because the backing data —
-          DCF, Item 1A, transcripts, segments, forensic — does not
-          apply. Render an ETF-specific body instead. */}
       {isEtf ? (
-        <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
+        <div style={{ paddingTop: 12, scrollMarginTop: 96 }}>
           <EtfBody symbol={symbol} etfData={etfData} />
         </div>
       ) : isIpo ? (
-        <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
+        <div style={{ paddingTop: 12, scrollMarginTop: 96 }}>
           <IpoSymbolBody research={(data as any).research} onAskDawo={onAskDawo} />
         </div>
       ) : (
         <>
-          {/* "Make it yours" — the analysis is a model the user can drive, not
-              a fixed report. This accent CTA (+ the signpost line) is the
-              first-screen invitation that the discoverability audit found
-              missing; it jumps to the Valuation tab with the editors open.
-              The export-memo button (the "save to your world" file bridge)
-              sits beside it. */}
-          <div style={{ padding: "8px 0 4px" }}>
+          {/* "Make it yours" CTA — now scrolls to the Valuation section's editors. */}
+          <div style={{ padding: "10px 0 4px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <button
                 type="button"
@@ -288,21 +311,20 @@ export function SymbolPage({
             </div>
           </div>
 
-          {/* ───────────────── Tab bar (sticky) ───────────────── */}
-          <TabBar active={tab} onChange={handleTabChange} />
+          {/* ───────────────── Section rail (sticky) ───────────────── */}
+          <SectionRail />
 
-          {/* ───────────────── Tab content ───────────────── */}
-          {/* Phase X — scrollMarginTop offsets the scrollIntoView() target
-              so the first row of tab content lands BELOW the sticky tab bar
-              (top: 44 back-bar + ~44 tab bar height). */}
-          <div ref={tabContentRef} style={{ paddingTop: 12, scrollMarginTop: 96 }}>
-            {tab === "thesis" && (
+          {/* ───────────────── The flowing brief ───────────────── */}
+          <div ref={tabContentRef} style={{ paddingTop: 4 }}>
+            <FlowSection id="why" label="the thesis" title="Why" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("why", symbol, "the thesis")}>
               <ScenariosTab data={data} held={held} symbol={symbol} onAskDawo={onAskDawo} />
-            )}
-            {tab === "valuation" && (
-              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} autoExpand={autoExpandValuation} onYourViewChange={setYourView} />
-            )}
-            {tab === "quality" && (
+            </FlowSection>
+
+            <FlowSection id="valuation" label="the valuation" title="How it's valued" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("valuation", symbol, "the valuation")}>
+              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} autoExpand onYourViewChange={setYourView} />
+            </FlowSection>
+
+            <FlowSection id="quality" label="the business quality" title="Business quality" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("quality", symbol, "the business quality")} lazy>
               <QualityTab
                 data={data}
                 forensic={forensic}
@@ -314,8 +336,9 @@ export function SymbolPage({
                 lazyLoad={lazyLoad}
                 symbol={symbol}
               />
-            )}
-            {tab === "catalysts" && (
+            </FlowSection>
+
+            <FlowSection id="next" label="the catalysts & risks" title="What's next" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("next", symbol, "the catalysts & risks")} lazy>
               <CatalystsTab
                 data={data}
                 catalystsPlus={catalystsPlus}
@@ -323,11 +346,10 @@ export function SymbolPage({
                 filingOpportunities={filingOpportunities}
                 lazyLoad={lazyLoad}
               />
-            )}
+            </FlowSection>
           </div>
         </>
       )}
     </div>
   );
 }
-

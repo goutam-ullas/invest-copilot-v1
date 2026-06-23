@@ -35,9 +35,7 @@ import { ConvictionTimeline } from "../ConvictionTimeline";
 import { EarningsRecap } from "../EarningsRecap";
 import { EquityGrantsSection } from "../PositionBlock";
 import { ScenarioWalkthrough } from "../scenarios/ScenarioWalkthrough";
-import { MethodologySummary } from "../scenarios/MethodologySummary";
 import { ViewPosture } from "../scenarios/ViewPosture";
-import { approachDescription } from "../scenarios/approachHelpers";
 import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
 import { SourcesIndependencePanel } from "../shared/SourcesIndependencePanel";
 import { Section } from "../system/Section";
@@ -159,12 +157,6 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
     bearCases.length > 0 ||
     baseCases.length > 0;
 
-  // Methodology one-liner — bridges to the full breakdown on Valuation.
-  const modelingFrame = data?.scenario_detail?.modeling_frame || null;
-  const triadSource: string | null =
-    ck?.canonical_targets?.source || ck?.triad_source || null;
-  const approachText = approachDescription(triadSource, !!expectedPrice);
-
   // Per-scenario catalysts for the ViewPosture strip.
   const sa = data?.scenario_detail?.per_scenario_assumptions || null;
   const bearCatalyst: string | null = sa?.bear?.catalyst ?? null;
@@ -173,11 +165,10 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
   const hasPosture = !!(bearCatalyst || baseCatalyst || bullCatalyst);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: SPACE.xl, padding: "16px 0 32px" }}>
-      {/* Methodology one-liner — framing context. Full breakdown lives on
-          the Valuation tab. The hero already carries the verdict (view /
-          conviction / target / R/R), so the tab never restates it. */}
-      <MethodologySummary frame={modelingFrame} approachDescription={approachText} />
+    <div style={{ display: "flex", flexDirection: "column", gap: SPACE.xl, padding: "4px 0 32px" }}>
+      {/* (Methodology one-liner removed in the flowing-brief redesign — the full
+          methodology block lives in the Valuation section just below, so showing
+          a one-liner here would duplicate it in the same scroll.) */}
 
       {/* View ↔ target divergence — the "fair value with large upside"
           tension (e.g. NEUTRAL but +46% expected), shown honestly. */}
