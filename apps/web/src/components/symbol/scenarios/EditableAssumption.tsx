@@ -73,6 +73,7 @@ export function EditableAssumption({
         type="button"
         onClick={() => setEditing(true)}
         title={hint || `Tap to test your own ${label}`}
+        className="rd-num"
         style={{
           background: isModified ? "var(--accent-bg, rgba(26,143,212,0.14))" : "var(--accent-bg, rgba(26,143,212,0.07))",
           border: "1px solid var(--accent-border, rgba(26,143,212,0.35))",
@@ -191,7 +192,7 @@ export function EditableAssumption({
             }}>
               {format(min)}
             </span>
-            <span style={{
+            <span className="rd-num" style={{
               fontSize: "0.84rem",
               fontWeight: 700,
               fontVariantNumeric: "tabular-nums",

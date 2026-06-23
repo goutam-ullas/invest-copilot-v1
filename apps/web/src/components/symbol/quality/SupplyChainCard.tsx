@@ -48,7 +48,7 @@ function PartyList({ title, parties }: { title: string; parties: SupplyChainPart
           >
             {p.name}
             {p.concentration_pct != null && Number.isFinite(p.concentration_pct) && (
-              <span style={{ color: "var(--text-2)", marginLeft: 5 }}>{Math.round(p.concentration_pct)}%</span>
+              <span className="rd-num" style={{ color: "var(--text-2)", marginLeft: 5 }}>{Math.round(p.concentration_pct)}%</span>
             )}
           </span>
         ))}
@@ -106,7 +106,7 @@ export function SupplyChainCard({
         </span>
         {(supplyChain.customer_count != null || supplyChain.supplier_count != null) && (
           <span style={{ fontSize: "0.6rem", color: "var(--muted)", marginLeft: "auto" }}>
-            {supplyChain.customer_count ?? 0} customers · {supplyChain.supplier_count ?? 0} suppliers
+            <span className="rd-num">{supplyChain.customer_count ?? 0}</span> customers · <span className="rd-num">{supplyChain.supplier_count ?? 0}</span> suppliers
           </span>
         )}
       </div>
@@ -117,7 +117,7 @@ export function SupplyChainCard({
       </div>
       {single > 0 && (
         <div style={{ fontSize: "0.72rem", color: "var(--tone-warn, #f59e0b)", marginTop: 4 }}>
-          {single} single-source supplier {single === 1 ? "dependency" : "dependencies"} flagged.
+          <span className="rd-num">{single}</span> single-source supplier {single === 1 ? "dependency" : "dependencies"} flagged.
         </div>
       )}
 

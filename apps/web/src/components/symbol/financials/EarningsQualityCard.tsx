@@ -84,6 +84,8 @@ type Row = {
   caption?: string;
   tone?: Tone;
   hint?: string;
+  /** true when `value` is a figure (ratio/pct) vs a qualitative word tag */
+  numeric?: boolean;
 };
 
 export function EarningsQualityCard(props: EarningsQualityCardProps) {
@@ -94,6 +96,7 @@ export function EarningsQualityCard(props: EarningsQualityCardProps) {
     rows.push({
       label: "Accruals ratio",
       value: props.accrualsRatio.toFixed(3),
+      numeric: true,
       caption: c.caption,
       tone: c.tone,
       hint: "(Net income − cash from operations) / total assets. > 0.10 flags earnings-quality risk.",
@@ -104,6 +107,7 @@ export function EarningsQualityCard(props: EarningsQualityCardProps) {
     rows.push({
       label: "Cash conversion",
       value: fmtRatio(props.cashConversionRatio),
+      numeric: true,
       caption: c.caption,
       tone: c.tone,
       hint: "Operating cash flow / net income. >1.10× = cash flow validates earnings.",
@@ -117,6 +121,7 @@ export function EarningsQualityCard(props: EarningsQualityCardProps) {
     rows.push({
       label: "EPS beat rate" + lookbackText,
       value: fmtPct(props.beatRate * 100, 0),
+      numeric: true,
       caption: c.caption,
       tone: c.tone,
       hint: "Fraction of quarters where reported EPS exceeded consensus.",
@@ -127,6 +132,7 @@ export function EarningsQualityCard(props: EarningsQualityCardProps) {
     rows.push({
       label: "AR vs revenue growth",
       value: `${props.receivablesVsRevenue > 0 ? "+" : ""}${props.receivablesVsRevenue.toFixed(1)}pp`,
+      numeric: true,
       caption: c.caption,
       tone: c.tone,
       hint: "Receivables growth minus revenue growth (pp). Positive = customers paying slower OR aggressive bookings.",
@@ -174,7 +180,7 @@ function Row(r: Row) {
   return (
     <div className="cardKvcRow" title={r.hint}>
       <div className="cardKvcRowLabel">{r.label}</div>
-      <div className="cardKvcRowValue">{r.value}</div>
+      <div className={r.numeric ? "cardKvcRowValue rd-num" : "cardKvcRowValue"}>{r.value}</div>
       {r.caption && (
         <div className="cardKvcRowCaption" style={{ color: captionColor }}>
           {r.caption}

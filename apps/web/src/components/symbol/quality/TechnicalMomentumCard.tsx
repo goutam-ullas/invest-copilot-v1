@@ -178,7 +178,7 @@ export function TechnicalMomentumCard({
                       <span style={{ color: "var(--muted)" }}>
                         <Jargon term="bollinger_bands" />
                       </span>
-                      <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                      <span className="rd-num" style={{ fontWeight: 600, color: "var(--text)" }}>
                         %B: {technicals.bb_pct_b.toFixed(2)}
                         {technicals.bb_squeeze ? " (squeeze)" : ""}
                       </span>
@@ -202,7 +202,7 @@ export function TechnicalMomentumCard({
                       <span style={{ color: "var(--muted)" }}>
                         <Jargon term="stochastic" />
                       </span>
-                      <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                      <span className="rd-num" style={{ fontWeight: 600, color: "var(--text)" }}>
                         {fmtStoch(technicals.stoch_k, technicals.stoch_d)}
                       </span>
                       <span />
@@ -222,7 +222,7 @@ export function TechnicalMomentumCard({
                       <span style={{ color: "var(--muted)" }}>
                         <Jargon term="pivot_levels" />
                       </span>
-                      <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                      <span className="rd-num" style={{ fontWeight: 600, color: "var(--text)" }}>
                         S1: {fmtPrice(technicals.pivot_s1)} / R1: {fmtPrice(technicals.pivot_r1)}
                       </span>
                       <span />

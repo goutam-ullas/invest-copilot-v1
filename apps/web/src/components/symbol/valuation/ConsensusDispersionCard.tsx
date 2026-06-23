@@ -165,7 +165,7 @@ export function ConsensusDispersionCard({
                     dispersion.eps_est_low != null && (
                       <>
                         <span style={{ color: "var(--muted)" }}>EPS range</span>
-                        <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                        <span className="rd-num" style={{ fontWeight: 600, color: "var(--text)" }}>
                           {fmtEps(dispersion.eps_est_low)} – {fmtEps(dispersion.eps_est_high)}
                         </span>
                         <span style={{ color: "var(--muted)", fontSize: "0.64rem" }}>
@@ -176,7 +176,7 @@ export function ConsensusDispersionCard({
                   {dispersion.eps_dispersion != null && (
                     <>
                       <span style={{ color: "var(--muted)" }}>Dispersion</span>
-                      <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                      <span className="rd-num" style={{ fontWeight: 600, color: "var(--text)" }}>
                         {dispersion.eps_dispersion.toFixed(2)}
                       </span>
                       <span style={{ color: "var(--muted)", fontSize: "0.64rem" }}>
@@ -187,7 +187,7 @@ export function ConsensusDispersionCard({
                   {dispersion.num_analysts != null && (
                     <>
                       <span style={{ color: "var(--muted)" }}>Analysts covering</span>
-                      <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                      <span className="rd-num" style={{ fontWeight: 600, color: "var(--text)" }}>
                         {dispersion.num_analysts}
                       </span>
                       <span />

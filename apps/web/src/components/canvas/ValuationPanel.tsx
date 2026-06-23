@@ -204,17 +204,17 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch, whatif
             background: view === "POSITIVE" ? "var(--tone-good-bg, rgba(74,222,128,0.15))" : view === "NEGATIVE" ? "var(--tone-bad-bg, rgba(248,113,113,0.15))" : "var(--card2, rgba(127,127,127,0.08))",
             color: view === "POSITIVE" ? "var(--tone-good)" : view === "NEGATIVE" ? "var(--tone-bad)" : "var(--text)",
             border: `1px solid ${view === "POSITIVE" ? "var(--tone-good-border, rgba(74,222,128,0.3))" : view === "NEGATIVE" ? "var(--tone-bad-border, rgba(248,113,113,0.3))" : "var(--border)"}`,
-          }}>
+          }} className="rd-display">
             {view}
           </span>
           {conviction != null && (
             <span style={{ fontSize: "0.74rem", color: "var(--text-2)" }}>
-              Conviction: <strong>{Math.round(conviction)}%</strong>
+              Conviction: <strong className="rd-num">{Math.round(conviction)}%</strong>
             </span>
           )}
           {originalPrice != null && (
             <span style={{ fontSize: "0.74rem", color: "var(--text-2)" }}>
-              Base target: <strong>${originalPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}</strong>
+              Base target: <strong className="rd-num">${originalPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}</strong>
             </span>
           )}
         </div>
@@ -239,9 +239,9 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch, whatif
                 color: p.label === "bull" ? "var(--tone-good)" : p.label === "bear" ? "var(--tone-bad)" : "var(--text-2)",
                 marginBottom: 4,
               }}>
-                {p.label} {p.prob != null && `(${Math.round(p.prob * 100)}%)`}
+                {p.label} {p.prob != null && <span className="rd-num">{`(${Math.round(p.prob * 100)}%)`}</span>}
               </div>
-              <div style={{ fontSize: "0.95rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
+              <div className="rd-num" style={{ fontSize: "0.95rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
                 ${p.price.toLocaleString(undefined, { maximumFractionDigits: 0 })}
               </div>
             </div>
@@ -447,23 +447,23 @@ function ScenarioCurve({
         <div style={{ position: "relative", height: 26 }}>
           {sorted.map((p) => (
             <div key={p.label} style={{ position: "absolute", left: `${xPct(p.price)}%`, transform: "translateX(-50%)", textAlign: "center", whiteSpace: "nowrap" }}>
-              <div style={{ fontSize: "0.66rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+              <div className="rd-num" style={{ fontSize: "0.66rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
                 ${p.price.toLocaleString(undefined, { maximumFractionDigits: 0 })}
               </div>
               <div style={{ fontSize: "0.54rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                {p.label}{p.prob != null ? ` ${Math.round(p.prob * 100)}%` : ""}
+                {p.label}{p.prob != null ? <span className="rd-num">{` ${Math.round(p.prob * 100)}%`}</span> : ""}
               </div>
             </div>
           ))}
         </div>
         {showYou && (
           <div style={{ fontSize: "0.6rem", color: "var(--accent)", marginTop: 2, fontWeight: 600 }}>
-            ▎Your estimate: ${Math.round(youEstimate!).toLocaleString()} — moves live as you adjust assumptions below
+            ▎Your estimate: <span className="rd-num">${Math.round(youEstimate!).toLocaleString()}</span> — moves live as you adjust assumptions below
           </div>
         )}
         {expected != null && (
           <div style={{ fontSize: "0.58rem", color: "var(--muted)", marginTop: 1 }}>
-            ┊ Analyst expected ≈ ${expected.toLocaleString(undefined, { maximumFractionDigits: 0 })} (probability-weighted)
+            ┊ Analyst expected ≈ <span className="rd-num">${expected.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span> (probability-weighted)
           </div>
         )}
       </div>

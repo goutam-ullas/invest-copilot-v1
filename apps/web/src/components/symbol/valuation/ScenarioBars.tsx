@@ -185,7 +185,7 @@ export function ScenarioBars(props: ScenarioBarsProps) {
           {rows.map((r) => (
             <div key={r.name} style={{ lineHeight: 1.4, minWidth: 0, overflowWrap: "anywhere" }}>
               <span style={{ color: r.color, fontWeight: 700 }}>{r.name}</span>
-              {r.prob !== null ? <span> · {(r.prob * 100).toFixed(0)}%</span> : null}
+              {r.prob !== null ? <span> · <span className="rd-num">{(r.prob * 100).toFixed(0)}%</span></span> : null}
               {r.trigger ? <div>{r.trigger}</div> : null}
             </div>
           ))}

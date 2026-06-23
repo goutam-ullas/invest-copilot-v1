@@ -110,7 +110,7 @@ function RatingsSection({ history }: { history: ConsensusTrendRatingSlot[] }) {
                 <div style={{ flex: 1, background: "var(--bg-inset)", borderRadius: 2, height: 14, overflow: "hidden" }}>
                   <div style={{ width: `${pct}%`, height: "100%", background: v > 0 ? "var(--accent, #1A8FD4)" : "transparent", opacity: slot.partial ? 0.4 : 0.85 }} />
                 </div>
-                <span style={{ fontSize: "0.74rem", color: "var(--text)", minWidth: 22, textAlign: "right" }}>{v}</span>
+                <span className="rd-num" style={{ fontSize: "0.74rem", color: "var(--text)", minWidth: 22, textAlign: "right" }}>{v}</span>
               </div>
             );
           })}
@@ -180,7 +180,7 @@ function EstimateTrendsSection({ trends }: { trends: ConsensusTrendEstimateTrend
             ].map((row) => (
               <div key={row.label} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: "0.76rem" }}>
                 <span style={{ color: "var(--muted)" }}>{row.label}</span>
-                <span style={{ color: "var(--text)", fontWeight: 600 }}>
+                <span className="rd-num" style={{ color: "var(--text)", fontWeight: 600 }}>
                   {row.v != null ? `$${row.v.toFixed(2)}` : "—"}
                 </span>
               </div>
@@ -376,11 +376,12 @@ function PriceTargetTable({ pt }: { pt: NonNullable<ConsensusTrendResponse["pric
                 {r.label}
               </span>
               <span style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                <span style={{ color: "var(--text)", fontWeight: 600 }}>
+                <span className="rd-num" style={{ color: "var(--text)", fontWeight: 600 }}>
                   {r.value != null ? fmtC(r.value) : "—"}
                 </span>
                 {pctVsCurrent != null && (
                   <span
+                    className="rd-num"
                     style={{
                       fontSize: "0.72rem",
                       fontWeight: 600,

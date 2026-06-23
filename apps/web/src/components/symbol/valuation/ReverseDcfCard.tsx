@@ -133,6 +133,7 @@ function StatTile({
         {label}
       </div>
       <div
+        className="rd-num"
         style={{
           fontSize: "1.4rem",
           fontWeight: 700,
@@ -208,6 +209,7 @@ function DivergenceBar({
       )}
       {/* Gap annotation */}
       <div
+        className="rd-num"
         style={{
           position: "absolute",
           top: -2,
@@ -271,7 +273,7 @@ function Marker({
           whiteSpace: "nowrap",
         }}
       >
-        {label} {sub}
+        {label} <span className="rd-num">{sub}</span>
       </div>
     </div>
   );

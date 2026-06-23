@@ -199,6 +199,7 @@ function Tile(t: Tile) {
         {t.term && <Jargon term={t.term} iconOnly />}
       </div>
       <div
+        className="rd-num"
         style={{
           fontSize: "1rem",
           fontWeight: 700,

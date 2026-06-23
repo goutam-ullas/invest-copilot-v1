@@ -214,6 +214,7 @@ function MetricTile({ label, value, hint, caption, captionTone, isMobile, term, 
         {term && <Jargon term={term} iconOnly />}
       </div>
       <div
+        className="rd-num"
         style={{
           fontSize: "1rem",
           fontWeight: 700,

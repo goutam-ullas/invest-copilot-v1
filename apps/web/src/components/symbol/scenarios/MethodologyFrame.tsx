@@ -252,6 +252,7 @@ export function MethodologyFrame({ frame, approachDescription, onAdjustWeights, 
                 >
                   <span>{prettyMethod(k)}</span>
                   <span
+                    className="rd-num"
                     style={{
                       fontVariantNumeric: "tabular-nums",
                       color: "var(--muted)",

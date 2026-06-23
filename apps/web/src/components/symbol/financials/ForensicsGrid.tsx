@@ -116,6 +116,7 @@ function ForensicCard({
         </span>
       </div>
       <div
+        className="rd-num"
         style={{
           fontSize: "1.75rem",
           fontWeight: 700,

@@ -96,6 +96,8 @@ type Row = {
   caption?: string;
   tone?: Tone;
   hint?: string;
+  /** true when `value` is a figure (price/pct/ratio) vs a qualitative word tag */
+  numeric?: boolean;
 };
 
 export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
@@ -113,6 +115,7 @@ export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
     rows.push({
       label: "Shareholder yield (div + buyback)",
       value: fmtPct(total),
+      numeric: true,
       tone,
       caption: total >= 5 ? "strong return" : total >= 2 ? "balanced" : "thin",
       hint: "Combined dividend + buyback yield. >5% suggests shareholder-friendly capital allocation.",
@@ -124,6 +127,7 @@ export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
     rows.push({
       label: "Dividend yield",
       value: fmtPct(props.divYield, 2),
+      numeric: true,
       caption: c.caption,
       tone: c.tone,
     });
@@ -133,6 +137,7 @@ export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
     rows.push({
       label: "Buyback yield (TTM)",
       value: fmtPct(props.buybackYield),
+      numeric: true,
       caption: c.caption,
       tone: c.tone,
       hint: "Net buyback as % of market cap. Positive = shares retired; negative = net issuance.",
@@ -153,6 +158,7 @@ export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
     rows.push({
       label: "Capex intensity",
       value: fmtPct(props.capexIntensity * 100),
+      numeric: true,
       caption: c.caption + trendNote,
       tone: c.tone,
       hint: "Capex / revenue. Higher = more capital-intensive (manufacturing, energy, REITs).",
@@ -163,6 +169,7 @@ export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
     rows.push({
       label: "R&D intensity",
       value: fmtPct(props.rdIntensity * 100),
+      numeric: true,
       caption: c.caption,
       tone: c.tone,
       hint: "R&D / revenue. >15% common in software / biotech; <2% in mature consumer staples.",
@@ -173,6 +180,7 @@ export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
     rows.push({
       label: "Reinvestment rate",
       value: fmtPct(props.reinvestmentRate * 100),
+      numeric: true,
       caption: c.caption,
       tone: c.tone,
       hint: "Fraction of operating cash flow reinvested in capex + R&D vs returned to shareholders.",
@@ -183,6 +191,7 @@ export function CapitalAllocationCard(props: CapitalAllocationCardProps) {
     rows.push({
       label: "Effective tax rate",
       value: fmtPct(props.effectiveTaxRate * 100),
+      numeric: true,
       caption: c.caption,
       tone: c.tone,
     });
@@ -220,7 +229,7 @@ function Row(r: Row) {
   return (
     <div className="cardKvcRow" title={r.hint}>
       <div className="cardKvcRowLabel">{r.label}</div>
-      <div className="cardKvcRowValue">{r.value}</div>
+      <div className={r.numeric ? "cardKvcRowValue rd-num" : "cardKvcRowValue"}>{r.value}</div>
       {r.caption && (
         <div className="cardKvcRowCaption" style={{ color: captionColor }}>
           {r.caption}

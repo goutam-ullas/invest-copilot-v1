@@ -205,6 +205,7 @@ export function ScenarioCard({
         </span>
 
         <span
+          className="rd-num"
           style={{
             fontSize: "1.1rem",
             fontWeight: 700,
@@ -217,6 +218,7 @@ export function ScenarioCard({
 
         {typeof probability === "number" && (
           <span
+            className="rd-num"
             style={{
               fontSize: "0.72rem",
               color: "var(--muted)",
@@ -229,6 +231,7 @@ export function ScenarioCard({
 
         {typeof deltaPct === "number" && (
           <span
+            className="rd-num"
             style={{
               marginLeft: "auto",
               fontSize: "0.76rem",
@@ -359,14 +362,14 @@ export function ScenarioCard({
                   fontVariantNumeric: "tabular-nums",
                   color: "var(--text-2)",
                 }}>
-                  Fair value: <span style={{
+                  Fair value: <span className="rd-num" style={{
                     fontWeight: 600,
                     color: recalcPrice > (blendedPrice || 0) ? "var(--tone-good)" : "var(--tone-bad)",
                   }}>
                     ${recalcPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </span>
                   <span style={{ color: "var(--muted)", marginLeft: 6 }}>
-                    was ${(blendedPrice || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    was <span className="rd-num">${(blendedPrice || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
                   </span>
                   <button
                     type="button"
@@ -466,7 +469,7 @@ export function ScenarioCard({
                         m.label
                       )}
                     </span>
-                    <span style={methodValueStyle}>
+                    <span className="rd-num" style={methodValueStyle}>
                       {typeof m.price === "number" ? `$${m.price.toFixed(2)}` : "—"}
                     </span>
                   </div>
@@ -584,7 +587,7 @@ function ScenarioEvidence({ assumptions }: { assumptions: ScenarioAssumptions | 
           <div style={{ ...TYPE.body, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
             {indep?.has_independent ? (
               <span style={{ color: "var(--text)" }}>
-                <strong>{ratioPct}%</strong> of the support for this scenario comes from
+                <strong className="rd-num">{ratioPct}%</strong> of the support for this scenario comes from
                 independent or market sources
               </span>
             ) : (

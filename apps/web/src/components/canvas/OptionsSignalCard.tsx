@@ -23,10 +23,11 @@ export function OptionsSignalCard({ data, symbol }: Props) {
       {iv && (
         <Section label="Implied Volatility Surface">
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
-            <MetricTile label="30d IV" value={iv.atm_iv_30d != null ? `${(iv.atm_iv_30d * 100).toFixed(1)}%` : "—"} />
-            <MetricTile label="90d IV" value={iv.atm_iv_90d != null ? `${(iv.atm_iv_90d * 100).toFixed(1)}%` : "—"} />
+            <MetricTile label="30d IV" valueNum value={iv.atm_iv_30d != null ? `${(iv.atm_iv_30d * 100).toFixed(1)}%` : "—"} />
+            <MetricTile label="90d IV" valueNum value={iv.atm_iv_90d != null ? `${(iv.atm_iv_90d * 100).toFixed(1)}%` : "—"} />
             <MetricTile
               label="Term Structure"
+              valueNum
               value={iv.term_structure_slope != null ? `${iv.term_structure_slope > 0 ? "+" : ""}${(iv.term_structure_slope * 100).toFixed(1)}pp` : "—"}
               sublabel={iv.term_structure_slope > 0 ? "Contango (calm)" : iv.term_structure_slope < 0 ? "Backwardation (stressed)" : "Flat"}
             />
@@ -35,7 +36,7 @@ export function OptionsSignalCard({ data, symbol }: Props) {
             <SkewBadge label={iv.skew_label} />
             {iv.risk_reversal_25d != null && (
               <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
-                25Δ Risk Reversal: {(iv.risk_reversal_25d * 100).toFixed(1)} vol pts
+                25Δ Risk Reversal: <span className="rd-num">{(iv.risk_reversal_25d * 100).toFixed(1)}</span> vol pts
               </span>
             )}
           </div>
@@ -48,6 +49,7 @@ export function OptionsSignalCard({ data, symbol }: Props) {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
             <MetricTile
               label="Net Gamma"
+              valueNum
               value={gamma.net_gamma_usd != null ? `$${abbreviate(gamma.net_gamma_usd)}` : "—"}
               tone={gamma.gamma_label === "positive_gamma" ? "good" : "bad"}
             />
@@ -59,6 +61,7 @@ export function OptionsSignalCard({ data, symbol }: Props) {
             />
             <MetricTile
               label="Flip Point"
+              valueNum
               value={gamma.flip_point != null ? `$${gamma.flip_point.toFixed(0)}` : "—"}
               sublabel="Price magnet"
             />
@@ -90,16 +93,18 @@ export function OptionsSignalCard({ data, symbol }: Props) {
             />
             <MetricTile
               label="Unusual Call $"
+              valueNum
               value={flow.call_unusual_prem_usd ? `$${abbreviate(flow.call_unusual_prem_usd)}` : "—"}
             />
             <MetricTile
               label="Unusual Put $"
+              valueNum
               value={flow.put_unusual_prem_usd ? `$${abbreviate(flow.put_unusual_prem_usd)}` : "—"}
             />
           </div>
           {flow.put_call_volume_ratio != null && (
             <span style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 4 }}>
-              Put/Call ratio: {flow.put_call_volume_ratio.toFixed(2)}
+              Put/Call ratio: <span className="rd-num">{flow.put_call_volume_ratio.toFixed(2)}</span>
               {flow.put_call_volume_ratio > 1.2 ? " (elevated put demand)" : flow.put_call_volume_ratio < 0.7 ? " (call-heavy)" : ""}
             </span>
           )}
@@ -121,6 +126,7 @@ export function OptionsSignalCard({ data, symbol }: Props) {
               <>
                 <MetricTile
                   label="BAA-AAA Spread"
+                  valueNum
                   value={regime.baa_aaa_spread_bps != null ? `${regime.baa_aaa_spread_bps} bps` : "—"}
                 />
                 <MetricTile
@@ -164,11 +170,12 @@ function Section({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
-function MetricTile({ label, value, sublabel, tone }: {
+function MetricTile({ label, value, sublabel, tone, valueNum }: {
   label: string;
   value: string;
   sublabel?: string;
   tone?: "good" | "bad";
+  valueNum?: boolean;
 }) {
   const color = tone === "good" ? "var(--tone-good)" : tone === "bad" ? "var(--tone-bad)" : "var(--text)";
   return (
@@ -181,7 +188,7 @@ function MetricTile({ label, value, sublabel, tone }: {
       <div style={{ fontSize: "0.6rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
         {label}
       </div>
-      <div style={{ fontSize: "0.82rem", fontWeight: 600, color, fontVariantNumeric: "tabular-nums", marginTop: 2 }}>
+      <div className={valueNum ? "rd-num" : undefined} style={{ fontSize: "0.82rem", fontWeight: 600, color, fontVariantNumeric: "tabular-nums", marginTop: 2 }}>
         {value}
       </div>
       {sublabel && (
@@ -228,7 +235,7 @@ function GammaLadder({ ladder, currentPrice }: { ladder: { strike: number; gamma
         const isCurrentStrike = currentPrice && Math.abs(r.strike - currentPrice) < currentPrice * 0.02;
         return (
           <div key={r.strike} style={{ display: "flex", alignItems: "center", gap: 4, height: 18 }}>
-            <span style={{
+            <span className="rd-num" style={{
               width: 44,
               fontSize: "0.62rem",
               fontWeight: isCurrentStrike ? 700 : 500,
@@ -250,7 +257,7 @@ function GammaLadder({ ladder, currentPrice }: { ladder: { strike: number; gamma
               }} />
               <div style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: "var(--border)" }} />
             </div>
-            <span style={{
+            <span className="rd-num" style={{
               width: 52,
               fontSize: "0.58rem",
               fontVariantNumeric: "tabular-nums",

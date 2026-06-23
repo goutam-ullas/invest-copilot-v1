@@ -103,17 +103,17 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
         <>
           {/* Price + verdict */}
           <div style={{ padding: "8px 10px 4px", display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: "1.0rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
+            <span className="rd-num" style={{ fontSize: "1.0rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
               {price ? `$${price.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : "—"}
             </span>
             {dayPct != null && (
-              <span style={{ fontSize: "0.72rem", fontWeight: 500, color: dayPct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+              <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 500, color: dayPct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
                 {dayPct >= 0 ? "+" : ""}{dayPct.toFixed(1)}%
               </span>
             )}
             {targetBase != null && (
               <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
-                Target: ${typeof targetBase === "number" ? targetBase.toFixed(0) : targetBase}
+                Target: <span className="rd-num">${typeof targetBase === "number" ? targetBase.toFixed(0) : targetBase}</span>
               </span>
             )}
           </div>
@@ -126,7 +126,7 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
                 {verdict}
               </span>
               {conviction != null && (
-                <span style={{ fontSize: "0.64rem", color: "var(--muted)" }}>{conviction}%</span>
+                <span className="rd-num" style={{ fontSize: "0.64rem", color: "var(--muted)" }}>{conviction}%</span>
               )}
             </div>
           )}
@@ -143,8 +143,8 @@ export function CanvasCard({ item, onRemove, onExpand, onAskDawo }: Props) {
           {targetLow != null && targetHigh != null && price != null && (
             <div style={{ padding: "6px 10px", borderTop: "1px solid var(--border)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.58rem", color: "var(--muted)", marginBottom: 3 }}>
-                <span>Bear ${typeof targetLow === "number" ? targetLow.toFixed(0) : targetLow}</span>
-                <span>Bull ${typeof targetHigh === "number" ? targetHigh.toFixed(0) : targetHigh}</span>
+                <span>Bear <span className="rd-num">${typeof targetLow === "number" ? targetLow.toFixed(0) : targetLow}</span></span>
+                <span>Bull <span className="rd-num">${typeof targetHigh === "number" ? targetHigh.toFixed(0) : targetHigh}</span></span>
               </div>
               <div style={{ height: 4, background: "var(--border)", borderRadius: 2, position: "relative" }}>
                 {(() => {
@@ -233,7 +233,7 @@ function Cell({ label, value, border }: { label: string; value: string; border?:
       <div style={{ fontSize: "0.56rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
         {label}
       </div>
-      <div style={{ fontSize: "0.78rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
+      <div className="rd-num" style={{ fontSize: "0.78rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>
         {value}
       </div>
     </div>
