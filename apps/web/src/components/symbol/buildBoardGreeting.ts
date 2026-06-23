@@ -1,9 +1,9 @@
 /**
  * buildBoardGreeting — the templated, network-free analyst opener the chat rail
- * posts when a symbol board opens. Turns a cold board into a started
- * conversation: the call, the one thing the Street is missing, the next
- * catalyst, and a few suggested moves. When the user arrived from an idea, it
- * leads with the pitch (why_now) so the deep-dive opens mid-thread.
+ * posts when a symbol board opens. Keeps it to ONE short headline (the call +
+ * conviction + next catalyst) and offers the deep-dive as tap-able chips —
+ * never a wall of text. The thing the Street is missing, the bear/bull case,
+ * the falsifiers and the model are all one chip away, not dumped up front.
  *
  * Pure — reads only the already-loaded verdict fields. No LLM call.
  */
@@ -13,7 +13,7 @@ import type { ResearchContext } from "@/components/opportunities/OpportunityCard
 export function buildBoardGreeting(
   symbol: string,
   research: any,
-  context?: ResearchContext | null,
+  _context?: ResearchContext | null,
 ): { text: string; chips: string[] } | null {
   if (!research) return null;
   const view = String(research.analyst_view || research.view || "").toUpperCase();
@@ -31,23 +31,19 @@ export function buildBoardGreeting(
     typeof conviction === "number"
       ? ` — ${conviction >= 70 ? "high" : conviction >= 45 ? "medium" : "low"} conviction`
       : "";
+  const catalystClause =
+    typeof ttc === "number" && ttc > 0 ? `, next catalyst ~${ttc} days out` : "";
 
-  const lines: string[] = [];
-  if (context?.source === "opportunity" && context?.why_now) {
-    lines.push(`You opened **${symbol}** from your ideas — ${context.why_now}`);
-  }
-  lines.push(`${verdictPhrase} on **${symbol}**${convPhrase}.`);
-  if (variant) lines.push(`What I think consensus is missing: ${variant}`);
-  if (typeof ttc === "number" && ttc > 0) lines.push(`Next catalyst is ~${ttc} days out.`);
-  lines.push(
-    "Ask me anything, push back on the call, or play with the model — I'll show how the fair value moves.",
-  );
+  // One headline. Everything else is a chip.
+  const text = `${verdictPhrase} on **${symbol}**${convPhrase}${catalystClause}.`;
 
+  const oppositeCase = view === "NEGATIVE" ? "Make the bull case" : "Make the bear case";
   const chips = [
-    `What's the bear case for ${symbol}?`,
-    `What would flip you to NEGATIVE on ${symbol}?`,
-    `Test a scenario on ${symbol} and reprice the fair value`,
+    ...(variant ? ["What's the Street missing?"] : []),
+    oppositeCase,
+    "What would flip your view?",
+    "Test a scenario & reprice",
   ];
 
-  return { text: lines.join("\n\n"), chips };
+  return { text, chips };
 }
