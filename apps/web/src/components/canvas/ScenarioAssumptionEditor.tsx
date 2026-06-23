@@ -291,11 +291,11 @@ export function ScenarioAssumptionEditor({
             {display != null ? (
               <>
                 {SCEN_LABEL[active]} fair value:{" "}
-                <span style={{ color: moved ? (deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--text)" }}>
+                <span className="rd-num" style={{ color: moved ? (deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--text)" }}>
                   {fmtPrice(display)}
                 </span>
                 {moved ? (
-                  <span style={{ fontSize: "0.74rem", fontWeight: 400, marginLeft: 6, color: deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                  <span className="rd-num" style={{ fontSize: "0.74rem", fontWeight: 400, marginLeft: 6, color: deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
                     ({deltaPct! > 0 ? "+" : ""}{deltaPct!.toFixed(1)}% vs analyst)
                   </span>
                 ) : (
@@ -381,7 +381,7 @@ export function ScenarioAssumptionEditor({
                     : "var(--accent, #1578B5)",
                 }}
               />
-              <span style={{
+              <span className="rd-num" style={{
                 width: 52, flexShrink: 0, textAlign: "right", fontSize: "0.72rem", fontWeight: 600,
                 fontVariantNumeric: "tabular-nums",
                 color: caution?.level === "bad" ? "var(--tone-bad, #f87171)" : "var(--text)",
@@ -422,7 +422,7 @@ export function ScenarioAssumptionEditor({
       {result?.ok && result.display_expected_price != null && (
         <div style={{ fontSize: "0.66rem", color: "var(--muted)", marginTop: 2 }}>
           Probability-weighted expected:{" "}
-          <strong style={{ color: "var(--text-2)" }}>{fmtPrice(result.display_expected_price)}</strong>
+          <strong className="rd-num" style={{ color: "var(--text-2)" }}>{fmtPrice(result.display_expected_price)}</strong>
           {(dirty || Object.keys(adv).length > 0) && <span> (reflects your edits across scenarios)</span>}
         </div>
       )}

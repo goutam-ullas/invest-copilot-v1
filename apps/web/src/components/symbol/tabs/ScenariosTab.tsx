@@ -281,15 +281,15 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
                   <span key={c.k} style={{ ...TYPE.microLabel, color: tone(c.tn), textAlign: "right" }}>{c.label}</span>
                 ))}
                 <span style={rowLabel}>Historical base rate</span>
-                {cols.map((c) => <span key={c.k} style={cell}>{pct(t.prior![c.k])}</span>)}
+                {cols.map((c) => <span key={c.k} className="rd-num" style={cell}>{pct(t.prior![c.k])}</span>)}
                 <span style={rowLabel}>Our adjusted view</span>
                 {cols.map((c) => {
                   const d = Math.round(((t.final?.[c.k] ?? 0) - (t.prior?.[c.k] ?? 0)) * 100);
                   return (
-                    <span key={c.k} style={cell}>
+                    <span key={c.k} className="rd-num" style={cell}>
                       {pct(t.final![c.k])}
                       {d !== 0 && (
-                        <span style={{ ...TYPE.caption, color: d > 0 ? tone("good") : tone("bad"), marginLeft: 4 }}>
+                        <span className="rd-num" style={{ ...TYPE.caption, color: d > 0 ? tone("good") : tone("bad"), marginLeft: 4 }}>
                           {d > 0 ? "+" : "−"}{Math.abs(d)}
                         </span>
                       )}

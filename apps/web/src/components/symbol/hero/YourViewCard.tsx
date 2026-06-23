@@ -93,17 +93,17 @@ export function YourViewCard({
       </div>
 
       <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
-        <span style={{
+        <span className="rd-display" style={{
           padding: "3px 10px", borderRadius: 6, fontSize: "0.74rem", fontWeight: 700,
           background: toneBg, color: toneColor, border: `1px solid ${toneBorder}`,
         }}>
           {label}
         </span>
-        <span style={{ fontSize: "1.12rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+        <span className="rd-num" style={{ fontSize: "1.12rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
           {fmtMoney(yourView.expected)}
         </span>
         {upsidePct != null && (
-          <span style={{ fontSize: "0.8rem", fontWeight: 600, color: upsidePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontVariantNumeric: "tabular-nums" }}>
+          <span className="rd-num" style={{ fontSize: "0.8rem", fontWeight: 600, color: upsidePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontVariantNumeric: "tabular-nums" }}>
             {upsidePct > 0 ? "+" : ""}{upsidePct.toFixed(0)}% vs price
           </span>
         )}
@@ -111,7 +111,7 @@ export function YourViewCard({
 
       {dawo != null && (
         <div style={{ fontSize: "0.74rem", color: "var(--text-2)" }}>
-          Dawo: <strong style={{ color: "var(--text)" }}>{fmtMoney(dawo)}</strong>
+          Dawo: <strong className="rd-num" style={{ color: "var(--text)" }}>{fmtMoney(dawo)}</strong>
           {deltaVsDawo != null && Math.abs(deltaVsDawo) >= 0.5 && (
             <span style={{ marginLeft: 6, color: deltaVsDawo >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
               (you&apos;re {deltaVsDawo >= 0 ? "+" : ""}{deltaVsDawo.toFixed(0)}%)
@@ -147,8 +147,8 @@ export function YourViewCard({
                   return (
                     <tr key={d.key} style={{ borderTop: "1px solid var(--border-soft, var(--border))" }}>
                       <td style={{ padding: "4px 0", color: "var(--text-2)" }}>{d.label}</td>
-                      <td style={{ padding: "4px 8px", textAlign: "right", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{fmtVal(d.analyst_value, d.is_pct)}</td>
-                      <td style={{ padding: "4px 0", textAlign: "right", color: c, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                      <td className="rd-num" style={{ padding: "4px 8px", textAlign: "right", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{fmtVal(d.analyst_value, d.is_pct)}</td>
+                      <td className="rd-num" style={{ padding: "4px 0", textAlign: "right", color: c, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
                         {d.direction === "higher" ? "↑ " : d.direction === "lower" ? "↓ " : ""}{fmtVal(d.your_value, d.is_pct)}
                       </td>
                     </tr>

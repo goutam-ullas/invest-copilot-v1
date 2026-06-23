@@ -176,13 +176,13 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
           }}>
             {anchored != null ? (
               <>
-                Your fair value: <span style={{
+                Your fair value: <span className="rd-num" style={{
                   color: moved ? (deltaVsBasePct! > 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--text)",
                 }}>
                   ${anchored.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                 </span>
                 {moved ? (
-                  <span style={{
+                  <span className="rd-num" style={{
                     fontSize: "0.74rem",
                     fontWeight: 400,
                     marginLeft: 6,
@@ -251,7 +251,7 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
                       : "var(--accent, #1578B5)",
                 }}
               />
-              <span style={{
+              <span className="rd-num" style={{
                 width: 52,
                 fontSize: "0.72rem",
                 fontWeight: 600,

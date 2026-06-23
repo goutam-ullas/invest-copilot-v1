@@ -477,7 +477,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
               }}
             >
               <span aria-hidden>{trendArrow}</span>
-              <span>
+              <span className="rd-num">
                 {ratingTrend90d.delta_pp >= 0 ? "+" : ""}
                 {ratingTrend90d.delta_pp.toFixed(0)}pp 90d
               </span>
@@ -496,11 +496,11 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
               >
                 Avg target
               </span>
-              <span style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+              <span className="rd-num" style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
                 {fmtC(avgTargetVal!)}
               </span>
               {avgTargetUpside !== null && (
-                <span style={{ fontSize: "0.72rem", fontWeight: 700, color: avgTargetUpsideColor, fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 700, color: avgTargetUpsideColor, fontVariantNumeric: "tabular-nums" }}>
                   {avgTargetUpside >= 0 ? "+" : ""}
                   {avgTargetUpside.toFixed(1)}%
                 </span>
@@ -522,8 +522,8 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
         >
           <Sparkline
             title="Target $"
-            primary={hasAvgTarget ? fmtC(avgTargetVal!) : "—"}
-            secondary={!thinHistory && earliest.target_mean != null ? `from ${fmtC(earliest.target_mean)}` : ""}
+            primary={<span className="rd-num">{hasAvgTarget ? fmtC(avgTargetVal!) : "—"}</span>}
+            secondary={!thinHistory && earliest.target_mean != null ? <span className="rd-num">{`from ${fmtC(earliest.target_mean)}`}</span> : ""}
             tooltip={`12-month history of sell-side average price target. Latest ${hasAvgTarget ? fmtC(avgTargetVal!) : "—"}; 12mo ago ${earliest.target_mean != null ? fmtC(earliest.target_mean) : "—"}. Click for full Street history.`}
             onClick={() => {
               window.location.hash = `#symbol/${symbol.toUpperCase()}/valuation`;
@@ -541,7 +541,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
             }
             secondary={
               latest.consensus_rating != null
-                ? `${latest.consensus_rating.toFixed(1)}/5`
+                ? <span className="rd-num">{`${latest.consensus_rating.toFixed(1)}/5`}</span>
                 : ""
             }
             tooltip={`12-month history of consensus_rating (1-5 scale, higher = more bullish). Latest ${latest.consensus_rating?.toFixed(2) ?? "—"}. Click for full Street history.`}
@@ -555,12 +555,12 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
           <Sparkline
             title="Buy share"
             primary={
-              <span style={{ color: "var(--tone-good)" }}>
+              <span className="rd-num" style={{ color: "var(--tone-good)" }}>
                 {latestBuyShare != null ? `${Math.round(latestBuyShare * 100)}%` : "—"}
               </span>
             }
             secondary={
-              !thinHistory && earliestBuyShare != null ? `from ${Math.round(earliestBuyShare * 100)}%` : ""
+              !thinHistory && earliestBuyShare != null ? <span className="rd-num">{`from ${Math.round(earliestBuyShare * 100)}%`}</span> : ""
             }
             tooltip={`12-month history of (Strong Buy + Buy) as share of all rated analysts. Latest ${latestBuyShare != null ? Math.round(latestBuyShare * 100) + "%" : "—"}. Click for full Street history.`}
             onClick={() => {

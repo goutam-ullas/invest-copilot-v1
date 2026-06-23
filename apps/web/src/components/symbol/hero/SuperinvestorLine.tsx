@@ -58,7 +58,7 @@ export function SuperinvestorLine({
         title="Famous institutional investors holding this stock (from quarterly 13F filings)"
       >
         <span>
-          <strong style={{ color: "var(--text)" }}>{count}</strong>{" "}
+          <strong className="rd-num" style={{ color: "var(--text)" }}>{count}</strong>{" "}
           tracked investor{count !== 1 ? "s" : ""} hold this stock
         </span>
         {changeTone && changeLabel && (

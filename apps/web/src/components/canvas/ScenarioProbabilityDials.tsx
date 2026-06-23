@@ -219,11 +219,11 @@ export function ScenarioProbabilityDials({
             {expected != null ? (
               <>
                 Expected value:{" "}
-                <span style={{ color: moved ? (deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--text)" }}>
+                <span className="rd-num" style={{ color: moved ? (deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--text)" }}>
                   {fmtPrice(expected)}
                 </span>
                 {moved ? (
-                  <span style={{ fontSize: "0.74rem", fontWeight: 400, marginLeft: 6, color: deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                  <span className="rd-num" style={{ fontSize: "0.74rem", fontWeight: 400, marginLeft: 6, color: deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
                     ({deltaPct! > 0 ? "+" : ""}{deltaPct!.toFixed(1)}% vs analyst)
                   </span>
                 ) : (
@@ -269,14 +269,14 @@ export function ScenarioProbabilityDials({
                 onChange={(e) => onSlide(s, parseFloat(e.target.value))}
                 style={{ flex: 1, accentColor: "var(--accent, #1578B5)" }}
               />
-              <span style={{
+              <span className="rd-num" style={{
                 width: 40, flexShrink: 0, textAlign: "right", fontSize: "0.74rem",
                 fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)",
               }}>
                 {Math.round(probs[s] * 100)}%
               </span>
               {scenPrice != null && (
-                <span style={{ width: 56, flexShrink: 0, textAlign: "right", fontSize: "0.66rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ width: 56, flexShrink: 0, textAlign: "right", fontSize: "0.66rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                   {fmtPrice(scenPrice)}
                 </span>
               )}
@@ -289,13 +289,13 @@ export function ScenarioProbabilityDials({
       {result?.ok && (result.upside_pct != null || rr != null) && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: "0.66rem", color: "var(--muted)", marginTop: 2 }}>
           {result.upside_pct != null && (
-            <span>Upside <strong style={{ color: "var(--tone-good)" }}>{fmtPct(result.upside_pct)}</strong></span>
+            <span>Upside <strong className="rd-num" style={{ color: "var(--tone-good)" }}>{fmtPct(result.upside_pct)}</strong></span>
           )}
           {result.downside_pct != null && (
-            <span>Downside <strong style={{ color: "var(--tone-bad)" }}>{fmtPct(-Math.abs(result.downside_pct))}</strong></span>
+            <span>Downside <strong className="rd-num" style={{ color: "var(--tone-bad)" }}>{fmtPct(-Math.abs(result.downside_pct))}</strong></span>
           )}
           {rr != null && (
-            <span>Risk/reward <strong style={{ color: "var(--text-2)" }}>{rr.toFixed(2)}×</strong></span>
+            <span>Risk/reward <strong className="rd-num" style={{ color: "var(--text-2)" }}>{rr.toFixed(2)}×</strong></span>
           )}
         </div>
       )}

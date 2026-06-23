@@ -69,7 +69,7 @@ export function PositionStrip({ holding }: PositionStripProps) {
       </span>
 
       <span>
-        <strong style={{ color: "var(--text)", fontWeight: 700 }}>
+        <strong className="rd-num" style={{ color: "var(--text)", fontWeight: 700 }}>
           {holding.qty} {holding.qty === 1 ? "share" : "shares"}
         </strong>
         {(holding.avg_cost_adj ?? holding.avg_cost) != null && (
@@ -83,9 +83,10 @@ export function PositionStrip({ holding }: PositionStripProps) {
                 : undefined
             }
           >
-            @ {fmtMoney(holding.avg_cost_adj ?? holding.avg_cost, 2)}
+            @ <span className="rd-num">{fmtMoney(holding.avg_cost_adj ?? holding.avg_cost, 2)}</span>
             {holding.avg_cost_adj != null && holding.avg_cost != null && (
               <span
+                className="rd-num"
                 style={{
                   marginLeft: 4,
                   fontSize: "0.78em",
@@ -102,7 +103,7 @@ export function PositionStrip({ holding }: PositionStripProps) {
 
       {holding.mkt_value != null && (
         <span>
-          <strong style={{ color: "var(--text)", fontWeight: 600 }}>
+          <strong className="rd-num" style={{ color: "var(--text)", fontWeight: 600 }}>
             {fmtMoney(holding.mkt_value, 0)}
           </strong>{" "}
           value
@@ -110,7 +111,7 @@ export function PositionStrip({ holding }: PositionStripProps) {
       )}
 
       {pnl != null && (
-        <span style={{ color: pnlColor, fontWeight: 600 }}>
+        <span className="rd-num" style={{ color: pnlColor, fontWeight: 600 }}>
           {pnl >= 0 ? "+" : ""}
           {fmtMoney(pnl, 0)}
           {pnlPct != null && (
@@ -123,7 +124,7 @@ export function PositionStrip({ holding }: PositionStripProps) {
       )}
 
       {holding.weight_pct != null && (
-        <span>{holding.weight_pct.toFixed(1)}% of portfolio</span>
+        <span><span className="rd-num">{holding.weight_pct.toFixed(1)}%</span> of portfolio</span>
       )}
 
       {/* Phase 7.33 — "looks pre-split" hint. Only renders when the

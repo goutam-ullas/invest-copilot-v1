@@ -128,6 +128,7 @@ export function ViewGauge({
             )}
           </div>
           <div
+            className="rd-num"
             style={{
               width: valueWidth,
               textAlign: "right",
@@ -211,6 +212,7 @@ export function ViewGauge({
           }}
         >
           <div
+            className="rd-num"
             style={{
               fontSize: "1.35rem",
               fontWeight: 800,

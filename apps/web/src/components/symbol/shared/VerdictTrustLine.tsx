@@ -70,8 +70,8 @@ export function VerdictTrustLine({ symbol }: { symbol: string }) {
         title="How Dawo's past calls on this stock have actually played out"
       >
         <span>Dawo&apos;s {symbol} calls:</span>
-        <strong style={{ color }}>{hits} of {n} right</strong>
-        <span style={{ color: "var(--muted)" }}>({pct(hr)} · {open ? "hide" : "details"})</span>
+        <strong className="rd-num" style={{ color }}>{hits} of {n} right</strong>
+        <span style={{ color: "var(--muted)" }}>(<span className="rd-num">{pct(hr)}</span> · {open ? "hide" : "details"})</span>
       </button>
       {open && (
         <div style={{
@@ -81,10 +81,10 @@ export function VerdictTrustLine({ symbol }: { symbol: string }) {
           borderRadius: 6, fontSize: "0.68rem", color: "var(--text-2)",
           display: "flex", flexWrap: "wrap", gap: 12, lineHeight: 1.5,
         }}>
-          <span>Hit rate <strong style={{ color }}>{pct(hr)}</strong></span>
-          {tr.reached_target_rate != null && <span>Reached target <strong>{pct(tr.reached_target_rate)}</strong></span>}
-          {tr.median_return != null && <span>Median return <strong>{signedPct(tr.median_return)}</strong></span>}
-          {tr.beat_sp_rate != null && <span>Beat S&amp;P <strong>{pct(tr.beat_sp_rate)}</strong></span>}
+          <span>Hit rate <strong className="rd-num" style={{ color }}>{pct(hr)}</strong></span>
+          {tr.reached_target_rate != null && <span>Reached target <strong className="rd-num">{pct(tr.reached_target_rate)}</strong></span>}
+          {tr.median_return != null && <span>Median return <strong className="rd-num">{signedPct(tr.median_return)}</strong></span>}
+          {tr.beat_sp_rate != null && <span>Beat S&amp;P <strong className="rd-num">{pct(tr.beat_sp_rate)}</strong></span>}
           <span style={{ color: "var(--muted)" }}>~12-month calls, scored vs the published methodology</span>
         </div>
       )}

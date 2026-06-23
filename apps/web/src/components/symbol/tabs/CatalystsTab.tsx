@@ -115,6 +115,7 @@ function NextEventStrip({ items, isMobile }: { items: CatalystTimelineItem[]; is
         }}
       >
         <div
+          className="rd-num"
           style={{
             fontSize: "1.6rem",
             fontWeight: 700,

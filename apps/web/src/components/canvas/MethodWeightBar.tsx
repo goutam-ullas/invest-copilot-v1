@@ -318,11 +318,11 @@ export function MethodWeightBar({
             {headline != null ? (
               <>
                 Blended fair value:{" "}
-                <span style={{ color: moved ? (deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--text)" }}>
+                <span className="rd-num" style={{ color: moved ? (deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--text)" }}>
                   {fmtPrice(headline)}
                 </span>
                 {moved ? (
-                  <span style={{ fontSize: "0.74rem", fontWeight: 400, marginLeft: 6, color: deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                  <span className="rd-num" style={{ fontSize: "0.74rem", fontWeight: 400, marginLeft: 6, color: deltaPct! > 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
                     ({deltaPct! > 0 ? "+" : ""}{deltaPct!.toFixed(1)}% vs analyst base)
                   </span>
                 ) : (
@@ -388,7 +388,7 @@ export function MethodWeightBar({
               }}
             >
               {pct >= 9 && <span>{prettyMethod(k)}</span>}
-              <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--muted)", fontSize: "0.64rem", fontWeight: 700 }}>
+              <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums", color: "var(--muted)", fontSize: "0.64rem", fontWeight: 700 }}>
                 {Math.round(pct)}%
               </span>
             </div>
@@ -478,12 +478,12 @@ export function MethodWeightBar({
                 <span style={{ width: 64, color: "var(--text-2, var(--text))", fontWeight: 500, flexShrink: 0 }}>
                   {prettyMethod(k)}
                 </span>
-                <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                   {price != null ? fmtPrice(price) : "no price"}
                 </span>
                 <span style={{ color: "var(--muted)" }}>×</span>
-                <span style={{ color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{Math.round(w * 100)}%</span>
-                <span style={{ marginLeft: "auto", color: "var(--text)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{Math.round(w * 100)}%</span>
+                <span className="rd-num" style={{ marginLeft: "auto", color: "var(--text)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
                   {contribution != null ? fmtPrice(contribution) : "—"}
                 </span>
               </div>
@@ -491,7 +491,7 @@ export function MethodWeightBar({
           })}
           {rr != null && (
             <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginTop: 2 }}>
-              Risk/reward at these weights: <strong style={{ color: "var(--text-2)" }}>{rr.toFixed(2)}×</strong>
+              Risk/reward at these weights: <strong className="rd-num" style={{ color: "var(--text-2)" }}>{rr.toFixed(2)}×</strong>
             </div>
           )}
         </div>

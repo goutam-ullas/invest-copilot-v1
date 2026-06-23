@@ -185,6 +185,7 @@ export function IdentityRow({
         {price != null && (
           <span style={{ display: "inline-flex", alignItems: "baseline", gap: 8 }}>
             <span
+              className="rd-num"
               style={{
                 fontSize: "1.05rem",
                 fontWeight: 700,
@@ -201,6 +202,7 @@ export function IdentityRow({
                 title={changeTooltip}
               >
                 <span
+                  className="rd-num"
                   style={{
                     fontSize: "0.75rem",
                     fontWeight: 700,
@@ -253,7 +255,7 @@ export function IdentityRow({
             >
               52w
             </span>
-            <span style={{ fontSize: "0.68rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+            <span className="rd-num" style={{ fontSize: "0.68rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
               ${low52.toFixed(0)}
             </span>
             <span
@@ -281,7 +283,7 @@ export function IdentityRow({
                 />
               )}
             </span>
-            <span style={{ fontSize: "0.68rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+            <span className="rd-num" style={{ fontSize: "0.68rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
               ${high52.toFixed(0)}
             </span>
           </span>
@@ -302,6 +304,7 @@ export function IdentityRow({
               Mkt cap
             </span>
             <span
+              className="rd-num"
               style={{
                 fontSize: "0.78rem",
                 fontWeight: 600,
