@@ -34,6 +34,23 @@ function fmtVal(v: number | null | undefined, isPct?: boolean): string {
   return `${v.toFixed(v < 100 ? 1 : 0)}×`;
 }
 
+/** Plain-English summary of which drivers the user moved — "Raised revenue
+ *  growth; cut FY5 margin". Caps at two named drivers + "N more". */
+function summarizeDrivers(changed: AssumptionDiff[]): string {
+  if (!changed.length) return "Reweighted the scenarios";
+  const join = (arr: string[]) =>
+    arr.length <= 2 ? arr.join(" and ") : `${arr.slice(0, 2).join(", ")} and ${arr.length - 2} more`;
+  const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+  const raised = changed.filter((d) => d.direction === "higher").map((d) => lower(d.label));
+  const cut = changed.filter((d) => d.direction === "lower").map((d) => lower(d.label));
+  const parts: string[] = [];
+  if (raised.length) parts.push(`raised ${join(raised)}`);
+  if (cut.length) parts.push(`cut ${join(cut)}`);
+  if (!parts.length) parts.push(`changed ${join(changed.map((d) => lower(d.label)))}`);
+  const s = parts.join("; ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export function YourViewCard({
   symbol,
   yourView,
@@ -55,6 +72,21 @@ export function YourViewCard({
   const dawo = yourView.dawoExpected;
   const deltaVsDawo = (yourView.expected != null && dawo != null && dawo) ? (yourView.expected / dawo - 1) * 100 : null;
   const changed = yourView.changed || [];
+
+  // "What changed" one-liner: which drivers you moved → the impact on fair
+  // value + whether your edit flips the verdict vs Dawo's.
+  const dawoLabel = dawo != null ? verdictFromUpside(dawo, currentPrice).label : null;
+  const flips = dawoLabel != null && label !== dawoLabel;
+  const deltaWord =
+    deltaVsDawo == null
+      ? ""
+      : Math.abs(deltaVsDawo) < 0.5
+        ? "in line with Dawo"
+        : `${Math.abs(deltaVsDawo).toFixed(0)}% ${deltaVsDawo < 0 ? "below" : "above"} Dawo`;
+  const verdictPhrase = flips
+    ? `flips your read to ${label.toLowerCase()} (Dawo: ${(dawoLabel || "").toLowerCase()})`
+    : `keeps it ${label.toLowerCase()}`;
+  const whatChanged = `${summarizeDrivers(changed)} — fair value ${deltaWord}${deltaWord ? ", " : ""}${verdictPhrase}.`;
 
   return (
     <div
@@ -92,31 +124,58 @@ export function YourViewCard({
         )}
       </div>
 
-      <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
-        <span className="rd-display" style={{
-          padding: "3px 10px", borderRadius: 6, fontSize: "0.74rem", fontWeight: 700,
-          background: toneBg, color: toneColor, border: `1px solid ${toneBorder}`,
-        }}>
-          {label}
-        </span>
-        <span className="rd-num" style={{ fontSize: "1.12rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
-          {fmtMoney(yourView.expected)}
-        </span>
-        {upsidePct != null && (
-          <span className="rd-num" style={{ fontSize: "0.8rem", fontWeight: 600, color: upsidePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontVariantNumeric: "tabular-nums" }}>
-            {upsidePct > 0 ? "+" : ""}{upsidePct.toFixed(0)}% vs price
-          </span>
+      {/* Twin readout — Dawo's fair value beside YOUR repriced fair value.
+          This is your counter-thesis vs Dawo; it is separate from (and does
+          not replace) the Dawo-vs-Street consensus grid above. */}
+      <div style={{ display: "flex", alignItems: "stretch", gap: 12, flexWrap: "wrap" }}>
+        {dawo != null && (
+          <>
+            <div style={{ minWidth: 92 }}>
+              <div style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 3 }}>
+                Dawo
+              </div>
+              <div className="rd-num" style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>
+                {fmtMoney(dawo)}
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 1 }}>
+              <span aria-hidden style={{ color: "var(--muted)", fontSize: "0.95rem", lineHeight: 1 }}>→</span>
+              {deltaVsDawo != null && Math.abs(deltaVsDawo) >= 0.5 && (
+                <span className="rd-num" style={{ fontSize: "0.6rem", fontWeight: 700, color: deltaVsDawo >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                  {deltaVsDawo >= 0 ? "+" : ""}{deltaVsDawo.toFixed(0)}%
+                </span>
+              )}
+            </div>
+          </>
         )}
+        <div style={{ minWidth: 130 }}>
+          <div style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--accent)", marginBottom: 3 }}>
+            Your view
+          </div>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+            <span className="rd-num" style={{ fontSize: "1.18rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+              {fmtMoney(yourView.expected)}
+            </span>
+            <span className="rd-display" style={{
+              padding: "2px 8px", borderRadius: 5, fontSize: "0.64rem", fontWeight: 700,
+              background: toneBg, color: toneColor, border: `1px solid ${toneBorder}`,
+            }}>
+              {label}
+            </span>
+            {upsidePct != null && (
+              <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 600, color: upsidePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontVariantNumeric: "tabular-nums" }}>
+                {upsidePct > 0 ? "+" : ""}{upsidePct.toFixed(0)}% vs price
+              </span>
+            )}
+          </div>
+        </div>
       </div>
 
-      {dawo != null && (
-        <div style={{ fontSize: "0.74rem", color: "var(--text-2)" }}>
-          Dawo: <strong className="rd-num" style={{ color: "var(--text)" }}>{fmtMoney(dawo)}</strong>
-          {deltaVsDawo != null && Math.abs(deltaVsDawo) >= 0.5 && (
-            <span style={{ marginLeft: 6, color: deltaVsDawo >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
-              (you&apos;re {deltaVsDawo >= 0 ? "+" : ""}{deltaVsDawo.toFixed(0)}%)
-            </span>
-          )}
+      {/* "What changed" — the plain-English payoff of your edits: which drivers
+          you moved, the impact vs Dawo, and whether it flips the verdict. */}
+      {yourView.hasEdits && (
+        <div style={{ fontSize: "0.74rem", color: "var(--text-2)", lineHeight: 1.5 }}>
+          {whatChanged}
         </div>
       )}
 
