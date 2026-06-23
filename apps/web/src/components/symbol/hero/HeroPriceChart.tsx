@@ -882,7 +882,7 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
               <Line
                 type="monotone"
                 dataKey="close"
-                stroke="var(--accent, #1A8FD4)"
+                stroke={cc.seriesPrimary}
                 strokeWidth={1.6}
                 dot={false}
                 isAnimationActive={false}
