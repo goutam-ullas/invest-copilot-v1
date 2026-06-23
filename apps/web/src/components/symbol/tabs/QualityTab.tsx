@@ -180,7 +180,6 @@ export function QualityTab({
             title="More financial detail"
             subtitle="Free cash flow, capital returns, balance sheet over time"
             collapsible
-            defaultCollapsed
             gap={18}
           >
             <FCFTrajectoryChart data={financialsHistory} />
@@ -201,7 +200,6 @@ export function QualityTab({
             title="Segment detail"
             subtitle="Mix, revenue, operating income, margins and capex by segment"
             collapsible
-            defaultCollapsed
             gap={18}
           >
             <SegmentMixTrend history={history} />

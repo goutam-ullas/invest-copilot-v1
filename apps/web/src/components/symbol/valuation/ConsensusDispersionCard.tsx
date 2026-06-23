@@ -36,7 +36,7 @@ export function ConsensusDispersionCard({
   symbol: string;
   gated?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
 
   if (!dispersion || !dispersion.dispersion_signal) return null;
 

@@ -84,7 +84,7 @@ function toneForCount(
 }
 
 export function TranscriptSignalsPanel({ signals }: TranscriptSignalsPanelProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   if (!signals) {
     return <EmptyState label="No recent transcript signals extracted for this symbol." />;
   }

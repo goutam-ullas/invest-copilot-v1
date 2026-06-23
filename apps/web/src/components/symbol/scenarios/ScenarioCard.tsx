@@ -104,7 +104,7 @@ export function ScenarioCard({
   conditionsLabel,
   conditionsText,
   caveatBullets,
-  defaultExpanded = false,
+  defaultExpanded = true,
   symbol = "",
 }: ScenarioCardProps) {
   const [expanded, setExpanded] = useState<boolean>(defaultExpanded);

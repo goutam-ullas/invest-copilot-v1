@@ -66,7 +66,7 @@ export function SupplyChainCard({
   symbol: string;
   gated?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   if (!supplyChain || !supplyChain.concentration_risk) return null;
 
   const cfg = RISK_CONFIG[supplyChain.concentration_risk] || RISK_CONFIG.MEDIUM;

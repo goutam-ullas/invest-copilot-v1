@@ -256,7 +256,6 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
             title="How we set the odds"
             subtitle="From a historical base rate to our adjusted view."
             collapsible
-            defaultCollapsed
           >
             <Card gap={SPACE.md}>
               <div style={{ ...TYPE.body, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
@@ -334,7 +333,6 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
           title="Your equity grants"
           subtitle="Track unvested RSUs/ESPP so Dawo counts your true single-name exposure — not just the broker-reported shares."
           collapsible
-          defaultCollapsed
         >
           <EquityGrantsSection symbol={symbol} />
         </Section>

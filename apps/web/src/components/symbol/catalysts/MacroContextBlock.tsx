@@ -215,7 +215,7 @@ export function MacroContextBlock({ macro }: MacroContextBlockProps) {
           )}
           {hasGeoThemes && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {geo!.active_themes!.slice(0, 4).map((theme, i) => (
+              {geo!.active_themes!.map((theme, i) => (
                 <span
                   key={i}
                   style={{

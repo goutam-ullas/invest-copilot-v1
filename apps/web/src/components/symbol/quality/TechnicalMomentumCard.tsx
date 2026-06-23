@@ -62,7 +62,7 @@ export function TechnicalMomentumCard({
   technicals?: AdvancedTechnicals | null;
   gated?: boolean;
 }) {
-  const [showRaw, setShowRaw] = useState(false);
+  const [showRaw, setShowRaw] = useState(true);
 
   if (!technicals) return null;
 

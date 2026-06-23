@@ -107,6 +107,10 @@ type ChatContextValue = {
   addLocalMessage: (role: "user" | "assistant", content: string) => void;
   /** Post the board greeting as a Today-style card (no network). */
   postGreeting: (g: { headline: string; view?: string; conviction?: string | null; chips?: string[] }) => void;
+  /** Drop the board greeting (+ trailing chips) IF the user never engaged — so
+   *  leaving a symbol board reverts the chat to the new screen's EmptyState.
+   *  Never touches a real conversation (any user message = engaged). */
+  clearGreetingIfUnengaged: () => void;
   stopStreaming: () => void;
   retryLastMessage: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
@@ -455,6 +459,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         ts: Date.now(),
       });
       return base;
+    });
+  }, []);
+
+  const clearGreetingIfUnengaged = useCallback(() => {
+    setMessages((prev) => {
+      // Any user turn means the conversation is real — never clear it.
+      if (prev.some((m) => m.type === "user")) return prev;
+      if (!prev.some((m) => m.type === "board_greeting")) return prev;
+      // Drop the greeting + its chips so the panel falls back to the new
+      // screen's EmptyState (which only renders when messages.length === 0).
+      return prev.filter((m) => m.type !== "board_greeting" && m.type !== "suggestions");
     });
   }, []);
 
@@ -884,7 +899,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       value={{
         messages, sessions, currentSessionId, sessionLoading, streaming, thinking, thinkingSlow, thinkingText, streamError,
         chatLimitReached, artifact, recentArtifacts, vizPanelOpen, chatDrawerOpen, investigationId,
-        sendMessage, addLocalMessage, postGreeting, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
+        sendMessage, addLocalMessage, postGreeting, clearGreetingIfUnengaged, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
         newSession, switchSession, deleteSession, removeArtifact,
         clearSuggestions, setInvestigationId,
         onFindingsUpdate: onFindingsUpdateCb,

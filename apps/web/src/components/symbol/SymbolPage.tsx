@@ -203,7 +203,7 @@ export function SymbolPage({
   }, [lastNavigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Rail greeting — once per (symbol, session) when the verdict resolves.
-  const { postGreeting, currentSessionId, messages } = useChat();
+  const { postGreeting, clearGreetingIfUnengaged, currentSessionId, messages } = useChat();
   const greetedRef = useRef<Set<string>>(new Set());
   const research = (data as any)?.research;
   useEffect(() => {
@@ -221,6 +221,17 @@ export function SymbolPage({
     postGreeting(g);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, currentSessionId, research, loading]);
+
+  // Leaving the board: if the user never engaged, drop the stale greeting so the
+  // next screen shows its own EmptyState (not a symbol-specific opener). Refs so
+  // the unmount closure sees the current symbol/session without re-running.
+  const greetCtxRef = useRef({ symbol, currentSessionId });
+  greetCtxRef.current = { symbol, currentSessionId };
+  useEffect(() => () => {
+    clearGreetingIfUnengaged();
+    // Forget the de-dup key so returning to this board re-posts a fresh greeting.
+    greetedRef.current.delete(`${greetCtxRef.current.symbol}:${greetCtxRef.current.currentSessionId}`);
+  }, [clearGreetingIfUnengaged]);
 
   if (loading) {
     return <LoadingState message={`Analyzing ${symbol}...`} variant="card" showProgress />;

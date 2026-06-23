@@ -376,7 +376,6 @@ export function RiskHeatmap({
         {items
           .slice()
           .sort((a, b) => severityScore(b.severity) - severityScore(a.severity))
-          .slice(0, 12)
           .map((it, i) => (
             <RiskListItem
               key={`${it.category}-${it.title}-${i}`}
