@@ -164,7 +164,7 @@ export function ValuationTab(props: ValuationTabProps) {
   // is open) routes its overrides HERE via the command bus instead of spawning
   // a competing canvas. We pre-apply them into the live editors, expand the
   // editor block, and scroll this section into view.
-  const { lastApplyWhatif, consumeApplyWhatif } = usePanelCommand();
+  const { lastApplyWhatif, consumeApplyWhatif, dispatch: panelDispatch } = usePanelCommand();
   const [injected, setInjected] = React.useState<WhatIfOverrides | null>(null);
   React.useEffect(() => {
     if (!lastApplyWhatif || !symbol) return;
@@ -283,6 +283,27 @@ export function ValuationTab(props: ValuationTabProps) {
       onYourViewChange(null);
     }
   }, [cmpDiff, saveState, savedEdits, onYourViewChange]);
+
+  // Redesign (Phase 2) — narrate the reprice into the conversation (the
+  // editor→chat half of the round-trip). Gated to [data-rd="1"]; the 1.5s
+  // mount window skips the load/rehydrate-driven cmpDiff so it only fires on a
+  // live user gesture; deduped per rounded $ so a drag doesn't spam the log.
+  const narrMountRef = React.useRef(Date.now());
+  const lastNarratedRef = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (typeof document === "undefined" || document.documentElement.dataset.rd !== "1") return;
+    if (Date.now() - narrMountRef.current < 1500) return;
+    if (!cmpDiff || cmpDiff.ok === false || cmpDiff.matches || cmpDiff.new_expected == null) return;
+    const p = Math.round(cmpDiff.new_expected);
+    if (lastNarratedRef.current === p) return;
+    lastNarratedRef.current = p;
+    const dawo = cmpDiff.analyst_expected;
+    const delta = dawo != null ? p - Math.round(dawo) : null;
+    const d0: any = Array.isArray(cmpDiff.diffs) ? cmpDiff.diffs[0] : null;
+    const driver = d0 && (d0.label || d0.key) ? String(d0.label || d0.key).toLowerCase() : null;
+    const tail = delta != null ? ` (${delta >= 0 ? "+" : ""}$${delta} vs Dawo${dawo != null ? ` $${Math.round(dawo)}` : ""})` : "";
+    panelDispatch({ action: "narrate_change", symbol: symbol ?? undefined, text: `You're steering the model${driver ? ` — ${driver} changed` : ""}: your fair value $${p}${tail}.` });
+  }, [cmpDiff, panelDispatch, symbol]);
 
   // Rehydrate Your View on reload: when saved edits load with base assumptions,
   // reprice once so the hero twin reflects the user's persisted model.

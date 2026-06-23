@@ -277,7 +277,19 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   } = useChat();
   // Expose messages for Cmd+S save handler in AppLayout
   useEffect(() => { (window as any).__dawoChatMessages = messages; }, [messages]);
-  const { dispatch: panelDispatch, canvasPanels } = usePanelCommand();
+  const { dispatch: panelDispatch, canvasPanels, lastNarration, consumeNarration } = usePanelCommand();
+  // Redesign — editor→chat echo: when the user steers a visual control, the
+  // editor dispatches narrate_change; append it as a one-line Dawo narration so
+  // the conversation log faithfully records the gesture (the round-trip's
+  // reverse direction). Deduped by ts; no-op until an editor dispatches.
+  const lastNarrTsRef = useRef<number>(0);
+  useEffect(() => {
+    if (lastNarration && lastNarration.ts !== lastNarrTsRef.current) {
+      lastNarrTsRef.current = lastNarration.ts;
+      addLocalMessage("assistant", lastNarration.text);
+      consumeNarration();
+    }
+  }, [lastNarration, addLocalMessage, consumeNarration]);
   const isMobile = useIsMobile();
   const { planTier, isDemoSession } = useAuth();
   const isStarter = !planTier || planTier === "starter";
