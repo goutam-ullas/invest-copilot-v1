@@ -345,6 +345,7 @@ export function SymbolPage({
                 filingRisks={filingRisks}
                 filingOpportunities={filingOpportunities}
                 lazyLoad={lazyLoad}
+                symbol={symbol}
               />
             </FlowSection>
           </div>

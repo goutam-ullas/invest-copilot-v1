@@ -26,6 +26,7 @@ import { CatalystTimeline, type CatalystTimelineItem } from "../catalysts/Cataly
 // case (the LA-authored bear case lives on the Scenarios tab's bear
 // card now, with its own caveats list).
 import { RiskHeatmap } from "../risks/RiskHeatmap";
+import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
 import { OpportunitiesToWatch } from "../risks/OpportunitiesToWatch";
 import { TabSectionDivider } from "./TabSectionDivider";
 import { useIsMobile } from "@/lib/useIsMobile";
@@ -40,6 +41,10 @@ export type CatalystsTabProps = {
   filingRisks?: any | null;
   filingOpportunities?: any | null;
   lazyLoad: (section: LazySection) => void;
+  /** 2026-06-23 — threaded so the LA primary-risk callout (moved here from
+   *  the thesis section to unify the two risk surfaces) can hover-preview
+   *  its [^N] citations via CitedProse. */
+  symbol?: string | null;
 };
 
 const IMPACT_COLOR: Record<string, string> = {
@@ -185,6 +190,7 @@ export function CatalystsTab({
   filingRisks,
   filingOpportunities,
   lazyLoad,
+  symbol,
 }: CatalystsTabProps) {
   const isMobile = useIsMobile();
   useEffect(() => {
@@ -214,6 +220,13 @@ export function CatalystsTab({
 
   const macroContext = catalystsPlus?.macro_context || null;
 
+  // LA-authored primary risk — moved here (from the thesis section) so the two
+  // risk surfaces (the LA's single biggest break + the filing-flagged risks)
+  // live together in "What's next" instead of being split across the brief.
+  const primaryRisk: string | null =
+    data?.debate?.adjudication?.primary_risk || ck?.primary_risk || null;
+  const citations = data?.narrative?.citations || [];
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
       {/* ─── Macro context ──────────────────────────────────
@@ -232,6 +245,21 @@ export function CatalystsTab({
       {/* Phase N2 — single most-imminent material catalyst */}
       <NextEventStrip items={items} isMobile={isMobile} />
       <CatalystTimeline items={items} />
+
+      {/* ─── The biggest risk (LA-authored) ─────────────────── */}
+      {/* 2026-06-23 — relocated here from the thesis section so risk lives in
+          one place: the LA's single biggest break leads, the filing-flagged
+          risks below are the supporting detail. */}
+      {primaryRisk && (
+        <>
+          <TabSectionDivider label="The biggest risk" />
+          <PrimaryRiskCallout
+            primaryRisk={primaryRisk}
+            citations={citations}
+            symbol={symbol || data?.symbol || undefined}
+          />
+        </>
+      )}
 
       {/* 2026-05-16 IA redesign — "How reliable is guidance?" +
           "Latest earnings call" sections moved to the Quality tab.

@@ -36,7 +36,6 @@ import { EarningsRecap } from "../EarningsRecap";
 import { EquityGrantsSection } from "../PositionBlock";
 import { ScenarioWalkthrough } from "../scenarios/ScenarioWalkthrough";
 import { ViewPosture } from "../scenarios/ViewPosture";
-import { PrimaryRiskCallout } from "../risks/PrimaryRiskCallout";
 import { SourcesIndependencePanel } from "../shared/SourcesIndependencePanel";
 import { Section } from "../system/Section";
 import { SectionActions } from "../SectionActions";
@@ -57,9 +56,6 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
   const research = data?.research || {};
   const narrative = data?.narrative || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
-  const debate = data?.debate || ck?.debate || {};
-  const adj = debate?.adjudication || {};
-
   // ─── View / upside derivation (still needed for thesis-prose rebase) ──
   const serverView: string = research?.analyst_view || research?.view || "NEUTRAL";
   const price: number | null =
@@ -135,7 +131,6 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
   })();
 
   const caveats: Caveat[] | null = Array.isArray(ck?.caveats) ? ck.caveats : null;
-  const primaryRisk: string | null = adj?.primary_risk || ck?.primary_risk || null;
 
   const whyNowProse: string =
     research?.why_now || data?.why_now || narrative?.why_now || "";
@@ -241,14 +236,8 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
         </Section>
       )}
 
-      {/* The biggest risk — canonical home (callout carries its own header). */}
-      {primaryRisk && (
-        <PrimaryRiskCallout
-          primaryRisk={primaryRisk}
-          citations={narrative?.citations || []}
-          symbol={symbol}
-        />
-      )}
+      {/* (The LA-authored primary risk moved to "What's next" so the brief's
+          risk discussion lives in one place — see CatalystsTab.) */}
 
       {/* How we set the odds — secondary detail, collapsed by default. */}
       {data?.probability_trail?.prior && (() => {

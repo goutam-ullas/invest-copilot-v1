@@ -45,6 +45,7 @@ import { QualityNarrative } from "../quality/QualityNarrative";
 import { TechnicalMomentumCard } from "../quality/TechnicalMomentumCard";
 import { SupplyChainCard } from "../quality/SupplyChainCard";
 import { TabSectionDivider } from "./TabSectionDivider";
+import { Section } from "../system/Section";
 import { useIsMobile } from "@/lib/useIsMobile";
 
 export type QualityTabProps = {
@@ -167,27 +168,48 @@ export function QualityTab({
       )}
 
       {/* ─── 2. Trajectory (consolidated trends over time) ──── */}
+      {/* Curated (flowing-brief redesign): growth + quality-of-growth lead;
+          the rest (FCF / capital returns / balance sheet) collapse so the
+          section reads as a story, not an 11-chart wall. */}
       {hasTrajectory && <TabSectionDivider label="Trajectory" />}
       {hasTrajectory && (
         <>
           <FinancialsTrajectoryChart data={financialsHistory} />
           <MarginsTrajectoryChart data={financialsHistory} />
-          <FCFTrajectoryChart data={financialsHistory} />
-          <CapitalReturnChart data={financialsHistory} />
-          <BalanceSheetTrajectoryChart data={financialsHistory} />
+          <Section
+            title="More financial detail"
+            subtitle="Free cash flow, capital returns, balance sheet over time"
+            collapsible
+            defaultCollapsed
+            gap={18}
+          >
+            <FCFTrajectoryChart data={financialsHistory} />
+            <CapitalReturnChart data={financialsHistory} />
+            <BalanceSheetTrajectoryChart data={financialsHistory} />
+          </Section>
         </>
       )}
 
       {/* ─── 3. Segment composition ─────────────────────────── */}
+      {/* The donut answers "where do profits come from?" at a glance; the
+          five per-segment trend charts collapse behind "Segment detail". */}
       {hasSegments && <TabSectionDivider label="Segment composition" />}
       {hasSegments && (
         <>
           <SegmentRevenueDonut segments={latest} />
-          <SegmentMixTrend history={history} />
-          <SegmentRevenueTrend history={history} />
-          <SegmentOperatingIncomeTrend history={history} />
-          <SegmentMarginTrend history={history} />
-          <SegmentCapexTrend history={history} />
+          <Section
+            title="Segment detail"
+            subtitle="Mix, revenue, operating income, margins and capex by segment"
+            collapsible
+            defaultCollapsed
+            gap={18}
+          >
+            <SegmentMixTrend history={history} />
+            <SegmentRevenueTrend history={history} />
+            <SegmentOperatingIncomeTrend history={history} />
+            <SegmentMarginTrend history={history} />
+            <SegmentCapexTrend history={history} />
+          </Section>
         </>
       )}
 
