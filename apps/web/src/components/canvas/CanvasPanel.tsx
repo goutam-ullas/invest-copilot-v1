@@ -9,7 +9,7 @@ import { PortfolioSummaryResult } from "@/components/chat/PortfolioSummaryResult
 import { ForensicResultCard } from "@/components/chat/ForensicResultCard";
 import { GenericToolResult } from "@/components/chat/GenericToolResult";
 import { ResearchPlanCard } from "@/components/chat/ResearchPlanCard";
-import { SensitivityCard } from "@/components/chat/AnalysisResultCards";
+import { SensitivityCard, ReverseDcfCard } from "@/components/chat/AnalysisResultCards";
 import { ValuationPanel } from "./ValuationPanel";
 import { OptionsSignalCard } from "./OptionsSignalCard";
 
@@ -245,6 +245,10 @@ function PanelBody({ panel, onOpenResearch, onAskDawo }: {
 
   if (panel.tool === "sensitivity_analysis") {
     return <SensitivityCard result={data} />;
+  }
+
+  if (panel.tool === "reverse_dcf") {
+    return <ReverseDcfCard result={data} />;
   }
 
   return <GenericToolResult result={data} />;
