@@ -55,6 +55,9 @@ export type IdeaLabProps = {
   data: any;
   lazyLoad?: (section: LazySection) => void;
   onAskDawo?: (prompt: string) => void;
+  /** M5 — forward the Lab's "Your View" up to the Brief so a model edited/saved
+   *  here lights the Brief hero's ThreeWayCompare "You" curve on Lab close. */
+  onYourViewChange?: (v: YourViewSummary | null) => void;
 };
 
 /** A read-only context block heading + a one-line "play below" / "talk to change"
@@ -97,7 +100,7 @@ function LayerHeader({
   );
 }
 
-export function IdeaLab({ symbol, data, lazyLoad, onAskDawo }: IdeaLabProps) {
+export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }: IdeaLabProps) {
   const isMobile = useIsMobile();
 
   // The single shared "Your View" state — ValuationTab's editors bubble it up,
@@ -291,7 +294,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo }: IdeaLabProps) {
           onAskDawo={onAskDawo}
           autoExpand
           labMode
-          onYourViewChange={setYourView}
+          onYourViewChange={(v) => { setYourView(v); onYourViewChange?.(v); }}
         />
       </section>
     </div>

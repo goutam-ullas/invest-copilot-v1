@@ -526,7 +526,7 @@ export function SymbolPage({
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
             Back to the Brief
           </button>
-          <IdeaLab symbol={symbol} data={data} lazyLoad={lazyLoad} onAskDawo={onAskDawo} />
+          <IdeaLab symbol={symbol} data={data} lazyLoad={lazyLoad} onAskDawo={onAskDawo} onYourViewChange={setYourView} />
         </div>
       ) : activeArea === "brief" ? (
         <>
@@ -563,8 +563,11 @@ export function SymbolPage({
             </FlowSection>
 
             <FlowSection id="valuation" label="the valuation" title="How it's valued" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("valuation", symbol, "the valuation")}>
-              {/* Read-only in the Brief — the Idea Lab is the sole edit surface. */}
-              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} readOnly onOpenLab={() => setLabOpen(true)} />
+              {/* Read-only in the Brief — the Idea Lab is the sole edit surface.
+                  M5 — wire onYourViewChange so a SAVED model rehydrates and lights
+                  the Brief hero's ThreeWayCompare "You" curve (ValuationTab's
+                  savedEdits→compare→bubble runs regardless of readOnly). */}
+              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} readOnly onOpenLab={() => setLabOpen(true)} onYourViewChange={setYourView} />
             </FlowSection>
 
             <FlowSection id="next" label="the catalysts & risks" title="What's next" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("next", symbol, "the catalysts & risks")} lazy>
