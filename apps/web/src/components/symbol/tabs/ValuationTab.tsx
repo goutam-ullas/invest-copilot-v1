@@ -55,6 +55,7 @@ import type { YourViewSummary } from "../hero/YourViewCard";
 import { usePanelCommand, type WhatIfOverrides } from "@/providers/PanelCommandProvider";
 import { scrollToSection } from "../SectionRail";
 import { useRedesign } from "@/lib/useRedesign";
+import { ScrollStage } from "../system/ScrollStage";
 
 export type ValuationTabProps = {
   data: any;
@@ -508,53 +509,71 @@ export function ValuationTab(props: ValuationTabProps) {
     </ExportableChart>
   ) : null;
 
+  // Phase-1 ScrollStage adoption (rd only): the "answer" (blended fair value) +
+  // a one-line "how" read as scrolling beats on the left while the scenario
+  // chart pins beside them on the right ("reading is playing"). Phase 2 pulls
+  // the editing playground into this left column.
+  const headlineStatNode = (() => {
+    const headline =
+      typeof expectedPrice === "number" ? expectedPrice : typeof basePrice === "number" ? basePrice : null;
+    if (headline == null || typeof price !== "number" || price <= 0) return null;
+    const up = ((headline - price) / price) * 100;
+    const good = up >= 0;
+    return (
+      <div
+        className="rd-pane rd-motion"
+        style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap", padding: "13px 16px" }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span
+            className="rd-sechead"
+            style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}
+          >
+            {typeof expectedPrice === "number" ? "Blended fair value" : "Base-case fair value"}
+          </span>
+          <span
+            className="rd-display rd-num"
+            style={{ fontSize: "1.55rem", fontWeight: 700, color: "var(--text)", letterSpacing: "-0.01em" }}
+          >
+            ${headline.toFixed(2)}
+          </span>
+        </div>
+        <span className="rd-num" style={{ fontSize: "0.95rem", fontWeight: 600, color: good ? "var(--tone-good)" : "var(--tone-bad)" }}>
+          {good ? "+" : ""}{up.toFixed(0)}%
+          <span style={{ color: "var(--muted)", fontWeight: 400 }}> vs ${price.toFixed(2)} now</span>
+        </span>
+      </div>
+    );
+  })();
+
+  const valuationLede = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <p style={{ fontSize: "0.95rem", lineHeight: 1.6, color: "var(--text)", margin: 0 }}>
+        {approachText ||
+          "We blend several valuation methods, then weight each by how well it fits this company — the chart beside this is the probability-weighted picture."}
+      </p>
+      <p style={{ fontSize: "0.8rem", lineHeight: 1.6, color: "var(--muted)", margin: 0 }}>
+        Read on for the full methodology, then drop into the model to make it your own — the fair value recomputes as you go.
+      </p>
+    </div>
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* Headline fair value — the ONE blended answer, stated once + named
-          consistently ("Blended"), so it's no longer buried as a chart
-          reference-line label. Uses the published prob-weighted expected price
-          (stress_summary.expected_price); falls back to the base-case price.
-          Flag-gated so flag-off stays byte-identical. */}
-      {rd && (() => {
-        const headline =
-          typeof expectedPrice === "number"
-            ? expectedPrice
-            : typeof basePrice === "number"
-            ? basePrice
-            : null;
-        if (headline == null || typeof price !== "number" || price <= 0) return null;
-        const up = ((headline - price) / price) * 100;
-        const good = up >= 0;
-        return (
-          <div
-            className="rd-pane rd-motion"
-            style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap", padding: "13px 16px" }}
-          >
-            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <span
-                className="rd-sechead"
-                style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}
-              >
-                {typeof expectedPrice === "number" ? "Blended fair value" : "Base-case fair value"}
-              </span>
-              <span
-                className="rd-display rd-num"
-                style={{ fontSize: "1.55rem", fontWeight: 700, color: "var(--text)", letterSpacing: "-0.01em" }}
-              >
-                ${headline.toFixed(2)}
-              </span>
-            </div>
-            <span className="rd-num" style={{ fontSize: "0.95rem", fontWeight: 600, color: good ? "var(--tone-good)" : "var(--tone-bad)" }}>
-              {good ? "+" : ""}{up.toFixed(0)}%
-              <span style={{ color: "var(--muted)", fontWeight: 400 }}> vs ${price.toFixed(2)} now</span>
-            </span>
-          </div>
-        );
-      })()}
-
-      {/* Redesign: playground leads — the headline scenario distribution sits
-          ABOVE the methodology so the felt centerpiece is immediately visible. */}
-      {rd && headlineBlock}
+      {/* Phase-1 ScrollStage (rd): the answer (blended fair value) + a one-line
+          "how" scroll as beats on the left while the scenario chart pins beside
+          them on the right. Flag-off keeps the chart in its original slot below
+          the methodology (see {!rd && headlineBlock}). */}
+      {rd && headlineBlock && (
+        <ScrollStage
+          stickyTop={56}
+          beats={[
+            ...(headlineStatNode ? [{ id: "val-answer", content: headlineStatNode }] : []),
+            { id: "val-how", content: valuationLede },
+          ]}
+          figure={() => headlineBlock}
+        />
+      )}
 
       {/* ─── Group 0: Methodology (restored 2026-05-15) ───────── */}
       {scenarioDetail?.modeling_frame && (

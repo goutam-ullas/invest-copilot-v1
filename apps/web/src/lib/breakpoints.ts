@@ -32,6 +32,10 @@ export const BP = {
   MD: 768,
   /** Desktop — Tailwind `lg`. Three-column layout activates above this. */
   LG: 1024,
+  /** Scrollytelling threshold. Below this the symbol-brief ScrollStage
+   *  degrades from sticky-figure + scrolling-prose to a stacked
+   *  figure-then-prose column (a sticky side panel needs the width). */
+  STAGE: 960,
 } as const;
 
 /** CSS media-query strings (matched by `(max-width: N - 1px)` for the
