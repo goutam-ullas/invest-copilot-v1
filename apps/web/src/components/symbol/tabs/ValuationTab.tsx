@@ -582,22 +582,36 @@ export function ValuationTab(props: ValuationTabProps) {
           <MethodologyFrame
             frame={scenarioDetail.modeling_frame}
             approachDescription={approachText}
-            onAdjustWeights={symbol ? () => setAdjustWeights((p) => !p) : undefined}
-            adjusting={adjustWeights}
+            onAdjustWeights={rd ? undefined : (symbol ? () => setAdjustWeights((p) => !p) : undefined)}
+            adjusting={rd ? true : adjustWeights}
           />
-          {/* Inline editable weights — the SAME canvas component the copilot
-              ValuationPanel uses (no forked logic). Reprices the blend live. */}
-          {adjustWeights && symbol && scenarioDetail.modeling_frame.valuation_method_weights && (
+          {/* The playground. Under the redesign it's ALWAYS visible (the point of
+              the brief is that you can play with it) — no "Adjust →" toggle to
+              hunt for; flag-off keeps the toggle-gated behaviour. Reprices the
+              blend live; the stage figure above reflects every drag. */}
+          {(rd || adjustWeights) && symbol && scenarioDetail.modeling_frame.valuation_method_weights && (
             <div
               key={editorKey}
               style={{
-                padding: "4px 18px 14px",
+                padding: rd ? "12px 18px 14px" : "4px 18px 14px",
                 background: "var(--card)",
                 border: "1px solid var(--border)",
                 borderRadius: 10,
-                marginTop: -12,
+                marginTop: rd ? 4 : -12,
               }}
             >
+              {rd && (
+                // Orienting header for the always-visible playground. The live
+                // repriced fair value is shown by the editors' OWN readouts below
+                // (MethodWeightBar's "Blended fair value … matches analyst base"),
+                // which anchor to the published headline correctly — so we don't
+                // duplicate (or re-derive) the number here.
+                <div style={{ marginBottom: 10 }}>
+                  <span className="rd-sechead" style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.03em", color: "var(--text-2)" }}>
+                    Play with the valuation — drag any assumption to reprice
+                  </span>
+                </div>
+              )}
               <MethodWeightBar
                 symbol={symbol}
                 analystWeights={
