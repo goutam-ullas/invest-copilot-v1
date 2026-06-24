@@ -67,6 +67,13 @@ export type ValuationTabProps = {
   // Unified workspace — bubble the user's repriced "Your View" up to the hero
   // twin (null when they have no material edits / haven't compared yet).
   onYourViewChange?: (v: YourViewSummary | null) => void;
+  // L3 Idea Lab — when true (only meaningful under the redesign flag), render
+  // the methodology + editors as a single flat scrolling column WITHOUT the
+  // tab's own internal sticky scenario chart. In the Lab the right-hand column
+  // owns the live output (ThreeWayCompare + Your-View twin), so the embedded
+  // distribution would be redundant. Default false → flag-off byte-identical
+  // and the standalone brief Valuation section is unchanged.
+  labMode?: boolean;
 };
 
 // 2026-05-16 — slimmed back to pure valuation work after promoting a
@@ -163,7 +170,7 @@ function SensitivityExplorer({ symbol, data, initiallyOpen }: { symbol: string; 
 }
 
 export function ValuationTab(props: ValuationTabProps) {
-  const { data, lazyLoad, symbol, autoExpand } = props;
+  const { data, lazyLoad, symbol, autoExpand, labMode } = props;
   const isMobile = useIsMobile();
   // Redesign: lead with the interactive playground (the scenario distribution /
   // bars), with the methodology framing moved BELOW it as evidence-on-demand.
@@ -659,7 +666,15 @@ export function ValuationTab(props: ValuationTabProps) {
           the RIGHT: drag an assumption, the chart reprices beside you. Flag-off
           renders the SAME methodology + editors flat (byte-identical), with the
           chart in its original slot below (see {!rd && headlineBlock}). */}
-      {rd ? (
+      {rd && labMode ? (
+        // L3 Idea Lab — the editors as a single flat column. The Lab's RIGHT
+        // column (ThreeWayCompare + Your-View twin) is the live output, so we
+        // drop this tab's own internal sticky chart to avoid two distributions.
+        <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+          {valuationLede}
+          {methodologyAndPlayground}
+        </div>
+      ) : rd ? (
         <>
           {headlineStatNode}
           {isMobile ? (

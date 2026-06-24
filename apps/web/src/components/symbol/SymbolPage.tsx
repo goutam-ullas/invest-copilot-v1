@@ -22,6 +22,8 @@ import { useSectionSpy } from "./useSectionSpy";
 import { buildBoardGreeting } from "./buildBoardGreeting";
 import { SymbolHero } from "./hero/SymbolHero";
 import type { YourViewSummary } from "./hero/YourViewCard";
+import { IdeaLab } from "./lab/IdeaLab";
+import { useRedesign } from "@/lib/useRedesign";
 import { ExportMemoButton } from "./ExportMemoButton";
 import { AnalysisProgressPanel } from "./hero/AnalysisProgressPanel";
 import { SectionRail, scrollToSection, readSectionFromHash } from "./SectionRail";
@@ -163,6 +165,14 @@ export function SymbolPage({
   // Valuation section editors to the hero twin.
   const [yourView, setYourView] = useState<YourViewSummary | null>(null);
 
+  // L3 (redesign): the symbol is ONE artifact with two modes — Brief (read) ⇄
+  // Idea Lab (play). A segmented toggle at the top of the stage switches them;
+  // the chat companion (AppLayout left rail) persists across both. Default =
+  // Brief. Flag-off: there is no toggle and no Lab — the brief renders exactly
+  // as today (mode is ignored).
+  const rd = useRedesign();
+  const [mode, setMode] = useState<"brief" | "lab">("brief");
+
   // The single scroll container for the flowing brief (drives the scroll-spy).
   const tabContentRef = useRef<HTMLDivElement | null>(null);
 
@@ -177,8 +187,18 @@ export function SymbolPage({
   useSectionSpy(symbol, tabContentRef, ready);
   useEffect(() => () => setActiveContext(null), [setActiveContext]);
 
-  // Hero "Adjust the assumptions" CTA → scroll to the Valuation section.
-  const goCustomize = useCallback(() => scrollToSection("valuation"), []);
+  // Hero "Adjust the assumptions" CTA / Your-View "Adjust" → open the Idea Lab
+  // under the redesign (the play surface); flag-off keeps the original behaviour
+  // of scrolling to the brief's inline Valuation editors.
+  const goCustomize = useCallback(() => {
+    if (rd) {
+      setMode("lab");
+      // Bring the user to the top of the stage so the Lab's live output is in view.
+      requestAnimationFrame(() => scrollToSection("overview"));
+    } else {
+      scrollToSection("valuation");
+    }
+  }, [rd]);
 
   // Deep-link / hash → section: on mount + hashchange, map a legacy tab hash to
   // the flowing section and scroll there (rAF so layout is ready + the bus's
@@ -281,6 +301,73 @@ export function SymbolPage({
         </div>
       ) : (
         <>
+          {/* L3 (rd) — Brief ⇄ Idea Lab mode toggle. The symbol is ONE artifact
+              with two modes: read the Brief, or enter the Idea Lab to build your
+              own view. The chat companion (AppLayout rail) persists across both.
+              Flag-off: this whole block is absent and the brief renders as today. */}
+          {rd && (
+            <div style={{ padding: "12px 0 2px" }}>
+              <div
+                role="tablist"
+                aria-label="Symbol mode"
+                style={{
+                  display: "inline-flex",
+                  gap: 2,
+                  padding: 3,
+                  background: "var(--card2, var(--card))",
+                  border: "1px solid var(--border)",
+                  borderRadius: 10,
+                }}
+              >
+                {([
+                  ["brief", "Brief", "Dawo's research, read top-to-bottom"],
+                  ["lab", "Idea Lab", "Build your own view — play with the model"],
+                ] as const).map(([key, label, title]) => {
+                  const active = mode === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      title={title}
+                      onClick={() => {
+                        setMode(key);
+                        if (key === "lab") requestAnimationFrame(() => scrollToSection("overview"));
+                      }}
+                      style={{
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        fontFamily: "inherit",
+                        padding: "6px 16px",
+                        borderRadius: 7,
+                        cursor: "pointer",
+                        border: "1px solid transparent",
+                        background: active ? "var(--accent-bg)" : "transparent",
+                        color: active ? "var(--accent)" : "var(--muted)",
+                        borderColor: active ? "var(--accent-border, transparent)" : "transparent",
+                        transition: "background 0.12s, color 0.12s",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              {mode === "lab" && (
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 7, lineHeight: 1.5 }}>
+                  This is your playground — drag the method weights, scenario odds and assumptions on
+                  the left; the live distribution and your repriced fair value re-form on the right.
+                  Ask Dawo anything in the chat — it stays with you here.
+                </div>
+              )}
+            </div>
+          )}
+
+          {rd && mode === "lab" ? (
+            <IdeaLab symbol={symbol} data={data} lazyLoad={lazyLoad} onAskDawo={onAskDawo} />
+          ) : (
+          <>
           {/* "Make it yours" CTA — now scrolls to the Valuation section's editors. */}
           <div style={{ padding: "10px 0 4px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -376,6 +463,8 @@ export function SymbolPage({
               </FlowSection>
             )}
           </div>
+          </>
+          )}
         </>
       )}
     </div>
