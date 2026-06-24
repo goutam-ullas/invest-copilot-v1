@@ -571,6 +571,27 @@ export function AppLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Desktop deep-link bridge — a `#symbol/X` hash sets `selectedSymbol`, which
+  // on desktop only renders the brief in `.mobileContentZone` (display:none
+  // ≥768px). The desktop brief is the rightView="board" panel, so mirror a
+  // hash-selected symbol into the board. Without this, desktop deep-links
+  // (incl. the digest email's `#symbol/{sym}` links) showed the prior view with
+  // the brief hidden. Mobile renders `selectedSymbol` directly, so skip there.
+  // Keyed on the last-bridged SELECTION (not boardSymbol) so it fires only when
+  // the hash-selection changes — never when a desktop click sets boardSymbol to
+  // a different symbol (which would otherwise reopen the stale selection).
+  // `onCloseBoard` clears `selectedSymbol`, resetting the ref so a re-deep-link
+  // to the same symbol opens again.
+  const lastBridgedSymRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sym = selectedSymbol?.symbol;
+    if (!sym) { lastBridgedSymRef.current = null; return; }
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches) return;
+    if (lastBridgedSymRef.current === sym) return;
+    lastBridgedSymRef.current = sym;
+    openBoard(sym, selectedSymbol?.context ?? null);
+  }, [selectedSymbol, openBoard]);
+
   // Desktop content is rightView-driven (the `screen`-based mobileContentZone
   // is hidden ≥768px), so mirror the "Today" surface into the right-panel view
   // whenever screen becomes "updates" — covers the mobile tab, #updates
@@ -1028,7 +1049,7 @@ export function AppLayout() {
               rightView={rightView}
               onChangeView={changeView}
               boardSymbol={boardSymbol}
-              onCloseBoard={() => { setBoardSymbol(null); setBoardContext(null); setRightView(prevView); }}
+              onCloseBoard={() => { setBoardSymbol(null); setBoardContext(null); setRightView(prevView); setSelectedSymbol(null); }}
             />
           </div>
         </div>
