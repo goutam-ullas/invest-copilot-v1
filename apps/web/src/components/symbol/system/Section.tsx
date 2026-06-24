@@ -24,6 +24,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
+import { useRedesign } from "@/lib/useRedesign";
 import { TYPE, SPACE } from "./tokens";
 
 export type SectionProps = {
@@ -58,6 +59,7 @@ export function Section({
 }: SectionProps) {
   const [open, setOpen] = useState<boolean>(!defaultCollapsed);
   const isOpen = collapsible ? open : true;
+  const rd = useRedesign();
 
   // Collaboration loop: pulse when the conversation is about this section, and
   // scroll into view when targeted. Both auto-managed by the command bus.
@@ -86,22 +88,44 @@ export function Section({
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={isOpen}
+          className={rd ? "rd-expander" : undefined}
           style={{
             display: "flex", alignItems: "center", gap: SPACE.md, background: "none",
-            border: "none", padding: 0, cursor: "pointer", color: "var(--text)",
+            border: "none", cursor: "pointer", color: "var(--text)",
             fontFamily: "inherit", flex: 1, textAlign: "left",
+            padding: rd ? "6px 8px" : 0, margin: rd ? "-6px -8px" : 0,
+            borderRadius: rd ? 8 : 0,
           }}
         >
           {titleBlock}
-          <span
-            aria-hidden="true"
-            style={{
-              fontSize: "0.8rem", color: "var(--muted)", transition: "transform 0.15s",
-              transform: isOpen ? "rotate(180deg)" : "rotate(0deg)", flexShrink: 0,
-            }}
-          >
-            ▾
-          </span>
+          {rd ? (
+            // Redesign: an obvious labelled toggle (not a far-right micro-chevron)
+            // — reads as a control, sits with a hit-area + hover/focus ring (.rd-expander).
+            <span
+              className="rd-expander-toggle"
+              aria-hidden="true"
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0,
+                fontSize: "0.7rem", fontWeight: 600, color: "var(--accent)",
+                background: "var(--accent-bg, var(--card2))",
+                border: "1px solid var(--accent-border, var(--border))",
+                borderRadius: 999, padding: "3px 10px", whiteSpace: "nowrap",
+              }}
+            >
+              {isOpen ? "Hide" : "Show"}
+              <span style={{ transition: "transform 0.15s", transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }}>▾</span>
+            </span>
+          ) : (
+            <span
+              aria-hidden="true"
+              style={{
+                fontSize: "0.8rem", color: "var(--muted)", transition: "transform 0.15s",
+                transform: isOpen ? "rotate(180deg)" : "rotate(0deg)", flexShrink: 0,
+              }}
+            >
+              ▾
+            </span>
+          )}
         </button>
       ) : (
         titleBlock

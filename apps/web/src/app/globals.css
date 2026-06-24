@@ -10877,6 +10877,13 @@ body {
 .rd-pane { background: var(--card); border: 0.5px solid var(--border); border-radius: 12px; }
 .rd-motion { transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s cubic-bezier(0.2, 0.6, 0.2, 1), opacity 0.25s ease; }
 @media (prefers-reduced-motion: reduce) { .rd-motion { transition: none; } }
+/* SP3 (2026-06-24) — Section's collapsible header reads as a real control under
+   the flag: a labelled Show/Hide toggle (not a far-right micro-chevron), with a
+   hover hit-area + keyboard focus ring. Inline `background:none` is the base, so
+   the hover fill needs !important to win. */
+.rd-expander:hover { background: var(--elev-1, rgba(127, 127, 127, 0.06)) !important; }
+.rd-expander:focus-visible { outline: 2px solid var(--accent-border, var(--accent)); outline-offset: 1px; }
+.rd-expander:hover .rd-expander-toggle { background: var(--accent); color: #fff; border-color: var(--accent); }
 /* A5 (2026-06-24) — brief section sub-headers read sentence-case under the flag.
    The strings are already sentence-case; only an inline textTransform forced the
    ALL-CAPS, so we override it (inline > class → !important) + relax the wide
