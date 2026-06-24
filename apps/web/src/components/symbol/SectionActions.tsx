@@ -10,7 +10,9 @@
  * bus). This is how the read-only board becomes a working session: the user
  * pushes back on the analyst right where they're reading.
  *
- * Neutral house style — no accent on the chips (they're interactive, not risk).
+ * Under the redesign flag the chips read as accent-toned affordances (accent =
+ * "you can act here" — see `[data-rd="1"] .dawoChip` in globals.css); flag-off
+ * keeps the neutral house style. The Challenge menu animates in (.rd-menu-in).
  */
 
 import React, { useState } from "react";
@@ -73,6 +75,7 @@ export function SectionActions({
           <div onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} aria-hidden />
           <div
             role="menu"
+            className="rd-menu-in"
             style={{
               position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 50,
               minWidth: 230, background: "var(--card)", border: "1px solid var(--border)",

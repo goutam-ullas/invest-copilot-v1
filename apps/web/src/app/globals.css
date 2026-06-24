@@ -10884,6 +10884,10 @@ body {
 .rd-expander:hover { background: var(--elev-1, rgba(127, 127, 127, 0.06)) !important; }
 .rd-expander:focus-visible { outline: 2px solid var(--accent-border, var(--accent)); outline-offset: 1px; }
 .rd-expander:hover .rd-expander-toggle { background: var(--accent); color: #fff; border-color: var(--accent); }
+/* SP4 (2026-06-24) — the Challenge dropdown animates in (feedback, not decoration). */
+@keyframes rdMenuIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+.rd-menu-in { animation: rdMenuIn 0.14s cubic-bezier(0.2, 0.6, 0.2, 1); transform-origin: top right; }
+@media (prefers-reduced-motion: reduce) { .rd-menu-in { animation: none; } }
 /* A5 (2026-06-24) — brief section sub-headers read sentence-case under the flag.
    The strings are already sentence-case; only an inline textTransform forced the
    ALL-CAPS, so we override it (inline > class → !important) + relax the wide
