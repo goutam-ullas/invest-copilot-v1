@@ -25,6 +25,8 @@
 import React from "react";
 import { Jargon } from "@/components/shared/Jargon";
 import { humanizeConsistencyFlag } from "@/lib/format";
+import { useRedesign } from "@/lib/useRedesign";
+import { SectionClaim, firstSentence } from "../SectionClaim";
 // 2026-05-15 follow-up: hero `ViewRibbon` is global across all 3 tabs,
 // so the Thesis tab leads with narrative content rather than restating
 // the verdict. MethodologySummary at the top sets the modeling frame
@@ -53,6 +55,7 @@ export type ScenariosTabProps = {
 };
 
 export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProps) {
+  const rd = useRedesign();
   const research = data?.research || {};
   const narrative = data?.narrative || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -165,6 +168,22 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
   const bullCatalyst: string | null = sa?.bull?.catalyst ?? null;
   const hasPosture = !!(bearCatalyst || baseCatalyst || bullCatalyst);
 
+  // Redesign: lead the section with a one-line verdict claim (the analyst's own
+  // first thesis sentence — faithful, not the hero's variant perception), then
+  // the scenario evidence, with the full thesis prose demoted to an expandable
+  // "the detail" at the end. Held in a const so we render the same node either
+  // inline (flag-off) or collapsed (flag-on) without duplicating its wiring.
+  const thesisNode = hasNarrative ? (
+    <CoherentThesisNarrative
+      whyNow={whyNowProse}
+      thesis={rebasedThesisProse}
+      citations={narrative?.citations || []}
+      symbol={symbol}
+      timeToCatalystDays={ck?.time_to_catalyst_days}
+    />
+  ) : null;
+  const whyClaim = rd ? firstSentence(rebasedThesisProse) : "";
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: SPACE.xl, padding: "4px 0 32px" }}>
       {/* (Methodology one-liner removed in the flowing-brief redesign — the full
@@ -182,16 +201,13 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
         </Card>
       )}
 
-      {/* The thesis answer — why-now + prose. (Variant perception leads the
-          hero, not here — see CoherentThesisNarrative.) */}
-      {hasNarrative && (
-        <CoherentThesisNarrative
-          whyNow={whyNowProse}
-          thesis={rebasedThesisProse}
-          citations={narrative?.citations || []}
-          symbol={symbol}
-          timeToCatalystDays={ck?.time_to_catalyst_days}
-        />
+      {/* The thesis answer. Redesign leads with the one-line claim and demotes
+          the full prose to "the detail" at the end; flag-off renders the prose
+          inline here as before. (Variant perception leads the hero, not here.) */}
+      {rd ? (
+        whyClaim && <SectionClaim text={whyClaim} />
+      ) : (
+        thesisNode
       )}
 
       {/* How Dawo's view evolved — the conviction/verdict timeline (trust
@@ -359,6 +375,13 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
             buckets={data.evidence_buckets}
             embedded
           />
+        </Section>
+      )}
+
+      {/* ─── The detail (redesign) — full thesis prose, collapsed ─── */}
+      {rd && thesisNode && (
+        <Section title="The full thesis" collapsible defaultCollapsed>
+          {thesisNode}
         </Section>
       )}
     </div>

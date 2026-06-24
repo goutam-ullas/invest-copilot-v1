@@ -46,7 +46,9 @@ import { TechnicalMomentumCard } from "../quality/TechnicalMomentumCard";
 import { SupplyChainCard } from "../quality/SupplyChainCard";
 import { TabSectionDivider } from "./TabSectionDivider";
 import { Section } from "../system/Section";
+import { SectionClaim, firstSentence } from "../SectionClaim";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { useRedesign } from "@/lib/useRedesign";
 
 export type QualityTabProps = {
   data: any;
@@ -75,6 +77,7 @@ export function QualityTab({
   symbol,
 }: QualityTabProps) {
   const isMobile = useIsMobile();
+  const rd = useRedesign();
 
   useEffect(() => {
     if (!lazyLoad) return;
@@ -149,10 +152,19 @@ export function QualityTab({
   const qualityNarrative = ck?.quality_narrative;
   const runTs = research?.run_ts;
 
+  // Redesign: lead with a one-line plain-English claim (the analyst's own first
+  // sentence — faithful, derived from the quality narrative), evidence next,
+  // and the full prose demoted to an expandable "the detail" at the end.
+  const qualityClaim = rd ? firstSentence(qualityNarrative) : "";
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* ─── 0. LA-authored quality narrative (lede) ────────── */}
-      <QualityNarrative text={qualityNarrative} runTs={runTs} symbol={symbol} />
+      {/* ─── 0. Verdict-first lede ───────────────────────────── */}
+      {rd ? (
+        qualityClaim && <SectionClaim text={qualityClaim} />
+      ) : (
+        <QualityNarrative text={qualityNarrative} runTs={runTs} symbol={symbol} />
+      )}
 
       {/* ─── 1. Scale & growth ──────────────────────────────── */}
       {hasScaleGrowth && <TabSectionDivider label="Scale & growth" />}
@@ -300,6 +312,15 @@ export function QualityTab({
           />
           <TranscriptSignalsPanel signals={transcriptSignals?.signals} />
         </>
+      )}
+
+      {/* ─── The detail (redesign) — full analyst quality read, collapsed ─── */}
+      {/* The claim above leads; the charts are the evidence; the analyst's full
+          prose sits here on demand so the default read stays tight. */}
+      {rd && qualityNarrative && (
+        <Section title="The detail — analyst's quality read" collapsible defaultCollapsed>
+          <QualityNarrative text={qualityNarrative} runTs={runTs} symbol={symbol} />
+        </Section>
       )}
     </div>
   );
