@@ -54,6 +54,7 @@ import { compareAssumptions, type CompareResult } from "@/lib/client";
 import type { YourViewSummary } from "../hero/YourViewCard";
 import { usePanelCommand, type WhatIfOverrides } from "@/providers/PanelCommandProvider";
 import { scrollToSection } from "../SectionRail";
+import { useRedesign } from "@/lib/useRedesign";
 
 export type ValuationTabProps = {
   data: any;
@@ -164,6 +165,9 @@ function SensitivityExplorer({ symbol, data, initiallyOpen }: { symbol: string; 
 export function ValuationTab(props: ValuationTabProps) {
   const { data, lazyLoad, symbol, autoExpand } = props;
   const isMobile = useIsMobile();
+  // Redesign: lead with the interactive playground (the scenario distribution /
+  // bars), with the methodology framing moved BELOW it as evidence-on-demand.
+  const rd = useRedesign();
   // Interactive Valuation Phase 1 — inline editable method weights toggled
   // from the read-only MethodologyFrame's "Adjust →" affordance. Opens on
   // mount when the user arrived via the hero "Adjust the assumptions" CTA.
@@ -434,8 +438,45 @@ export function ValuationTab(props: ValuationTabProps) {
     ck?.canonical_targets?.source || ck?.triad_source || null;
   const approachText = approachDescription(triadSource, !!expectedPrice);
 
+  // ─── Headline target (the interactive playground centerpiece) ─────────
+  // The probability-weighted bull/base/bear picture IS the valuation answer.
+  // Prefer the Monte Carlo density chart when present; fall back to discrete
+  // bull/base/bear bars. Held in a const so the redesign can render it ABOVE
+  // the methodology (playground-first); flag-off keeps it in its original slot.
+  const headlineBlock = hasHeadline ? (
+    <ExportableChart filename={`${symbol || "valuation"}-valuation`}>
+      {data?.price_distribution ? (
+        <ScenarioDistribution
+          distribution={data.price_distribution}
+          currentPrice={price}
+          bullPrice={bullPrice}
+          basePrice={basePrice}
+          bearPrice={bearPrice}
+        />
+      ) : (
+        <ScenarioBars
+          bullPrice={bullPrice}
+          basePrice={basePrice}
+          bearPrice={bearPrice}
+          bullProb={probs?.bull ?? scenarios?.bull?.weight ?? null}
+          baseProb={probs?.base ?? scenarios?.base?.weight ?? null}
+          bearProb={probs?.bear ?? scenarios?.bear?.weight ?? null}
+          currentPrice={price}
+          expectedPrice={expectedPrice}
+          bullTrigger={scenarios?.bull?.trigger}
+          baseTrigger={scenarios?.base?.trigger}
+          bearTrigger={scenarios?.bear?.trigger}
+        />
+      )}
+    </ExportableChart>
+  ) : null;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {/* Redesign: playground leads — the headline scenario distribution sits
+          ABOVE the methodology so the felt centerpiece is immediately visible. */}
+      {rd && headlineBlock}
+
       {/* ─── Group 0: Methodology (restored 2026-05-15) ───────── */}
       {scenarioDetail?.modeling_frame && (
         <>
@@ -550,38 +591,10 @@ export function ValuationTab(props: ValuationTabProps) {
         </>
       )}
 
-      {/* ─── Group 1: Headline target ─────────────────────────── */}
-      {/* The probability-weighted bull/base/bear picture IS the
-          valuation answer. Prefer the Monte Carlo density chart when
-          the backend has computed one; fall back to discrete
-          bull/base/bear bars on legacy / ETF / insufficient-input rows. */}
-      {hasHeadline && (
-        <ExportableChart filename={`${symbol || "valuation"}-valuation`}>
-          {data?.price_distribution ? (
-          <ScenarioDistribution
-            distribution={data.price_distribution}
-            currentPrice={price}
-            bullPrice={bullPrice}
-            basePrice={basePrice}
-            bearPrice={bearPrice}
-          />
-        ) : (
-          <ScenarioBars
-            bullPrice={bullPrice}
-            basePrice={basePrice}
-            bearPrice={bearPrice}
-            bullProb={probs?.bull ?? scenarios?.bull?.weight ?? null}
-            baseProb={probs?.base ?? scenarios?.base?.weight ?? null}
-            bearProb={probs?.bear ?? scenarios?.bear?.weight ?? null}
-            currentPrice={price}
-            expectedPrice={expectedPrice}
-            bullTrigger={scenarios?.bull?.trigger}
-            baseTrigger={scenarios?.base?.trigger}
-            bearTrigger={scenarios?.bear?.trigger}
-          />
-          )}
-        </ExportableChart>
-      )}
+      {/* ─── Group 1: Headline target (flag-off original slot) ──── */}
+      {/* Under the redesign this renders above the methodology (see headlineBlock
+          near the top); flag-off keeps it here so the change is reversible. */}
+      {!rd && headlineBlock}
 
       {/* 2026-05-15 — per-scenario assumptions + method prices live
           on the Thesis tab's walkthrough; cross-link suppressed since
