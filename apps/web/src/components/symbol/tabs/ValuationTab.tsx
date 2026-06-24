@@ -55,7 +55,6 @@ import type { YourViewSummary } from "../hero/YourViewCard";
 import { usePanelCommand, type WhatIfOverrides } from "@/providers/PanelCommandProvider";
 import { scrollToSection } from "../SectionRail";
 import { useRedesign } from "@/lib/useRedesign";
-import { ScrollStage } from "../system/ScrollStage";
 
 export type ValuationTabProps = {
   data: any;
@@ -185,6 +184,14 @@ export function ValuationTab(props: ValuationTabProps) {
   // ignore the persisted saved model, so reset truly goes back to Dawo's call.
   const [editorKey, setEditorKey] = React.useState(0);
   const [suppressSaved, setSuppressSaved] = React.useState(false);
+  // SP2 full Lab — the latest blend result from the editors feeds the sticky
+  // scenario figure beside them. The figure is ALWAYS the live scenario bars
+  // (anchored per-scenario prices, so they read the published values at rest and
+  // reprice as the user drags) — no time/edit-detection heuristic (that was racy
+  // vs the async saved-edits re-seed), so a Reset re-seeds the editors → the bars
+  // snap back to Dawo's baseline on their own.
+  const [labBlend, setLabBlend] = React.useState<any>(null);
+  const onLab = React.useCallback((r: any) => setLabBlend(r), []);
   React.useEffect(() => {
     if (!lastApplyWhatif || !symbol) return;
     if (lastApplyWhatif.symbol?.toUpperCase() !== symbol.toUpperCase()) return;
@@ -239,6 +246,7 @@ export function ValuationTab(props: ValuationTabProps) {
 
   React.useEffect(() => {
     setSuppressSaved(false); // new symbol → drop any prior reset-suppression
+    setLabBlend(null); // new symbol → figure reverts to the published scenario prices
     if (!symbol || symbol === "???") { setSavedEdits(null); editsRef.current = {}; return; }
     let cancelled = false;
     (async () => {
@@ -509,10 +517,9 @@ export function ValuationTab(props: ValuationTabProps) {
     </ExportableChart>
   ) : null;
 
-  // Phase-1 ScrollStage adoption (rd only): the "answer" (blended fair value) +
-  // a one-line "how" read as scrolling beats on the left while the scenario
-  // chart pins beside them on the right ("reading is playing"). Phase 2 pulls
-  // the editing playground into this left column.
+  // The Lab's verdict-first claim (rd only): the blended fair value + upside,
+  // rendered above the grid where the playground (left) sits beside the live
+  // scenario figure (right).
   const headlineStatNode = (() => {
     const headline =
       typeof expectedPrice === "number" ? expectedPrice : typeof basePrice === "number" ? basePrice : null;
@@ -558,150 +565,176 @@ export function ValuationTab(props: ValuationTabProps) {
     </div>
   );
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
-      {/* Phase-1 ScrollStage (rd): the answer (blended fair value) + a one-line
-          "how" scroll as beats on the left while the scenario chart pins beside
-          them on the right. Flag-off keeps the chart in its original slot below
-          the methodology (see {!rd && headlineBlock}). */}
-      {rd && headlineBlock && (
-        <ScrollStage
-          stickyTop={56}
-          beats={[
-            ...(headlineStatNode ? [{ id: "val-answer", content: headlineStatNode }] : []),
-            { id: "val-how", content: valuationLede },
-          ]}
-          figure={() => headlineBlock}
-        />
-      )}
+  // SP2 full Lab — the sticky scenario figure beside the playground. ALWAYS the
+  // live bars (the editing surface the odds/assumption controls drive): at rest
+  // they read the published per-scenario prices; each drag reprices them via the
+  // editors' anchored blend result. Expected stays Dawo's published anchor (a
+  // stable reference the user's repriced scenarios move around). The Monte-Carlo
+  // distribution remains the flag-off / headline view ({!rd && headlineBlock}).
+  const liveFigure = (
+    <ExportableChart filename={`${symbol || "valuation"}-valuation`}>
+      <ScenarioBars
+        bullPrice={labBlend?.per_scenario?.bull?.display_price ?? bullPrice}
+        basePrice={labBlend?.per_scenario?.base?.display_price ?? basePrice}
+        bearPrice={labBlend?.per_scenario?.bear?.display_price ?? bearPrice}
+        bullProb={labBlend?.probability_weights?.bull ?? probs?.bull ?? scenarios?.bull?.weight ?? null}
+        baseProb={labBlend?.probability_weights?.base ?? probs?.base ?? scenarios?.base?.weight ?? null}
+        bearProb={labBlend?.probability_weights?.bear ?? probs?.bear ?? scenarios?.bear?.weight ?? null}
+        currentPrice={price}
+        expectedPrice={expectedPrice}
+        bullTrigger={scenarios?.bull?.trigger}
+        baseTrigger={scenarios?.base?.trigger}
+        bearTrigger={scenarios?.bear?.trigger}
+      />
+    </ExportableChart>
+  );
 
-      {/* ─── Group 0: Methodology (restored 2026-05-15) ───────── */}
-      {scenarioDetail?.modeling_frame && (
-        <>
-          <TabSectionDivider label="Methodology" />
-          <MethodologyFrame
-            frame={scenarioDetail.modeling_frame}
-            approachDescription={approachText}
-            onAdjustWeights={rd ? undefined : (symbol ? () => setAdjustWeights((p) => !p) : undefined)}
-            adjusting={rd ? true : adjustWeights}
+  // Methodology + the always-visible playground, extracted so it can sit in the
+  // Lab's scrolling LEFT column (rd) or render flat (flag-off) without dupes.
+  const methodologyAndPlayground = scenarioDetail?.modeling_frame ? (
+    <>
+      <TabSectionDivider label="Methodology" />
+      <MethodologyFrame
+        frame={scenarioDetail.modeling_frame}
+        approachDescription={approachText}
+        onAdjustWeights={rd ? undefined : (symbol ? () => setAdjustWeights((p) => !p) : undefined)}
+        adjusting={rd ? true : adjustWeights}
+      />
+      {(rd || adjustWeights) && symbol && scenarioDetail.modeling_frame.valuation_method_weights && (
+        <div
+          key={editorKey}
+          style={{
+            padding: rd ? "12px 18px 14px" : "4px 18px 14px",
+            background: "var(--card)",
+            border: "1px solid var(--border)",
+            borderRadius: 10,
+            marginTop: rd ? 4 : -12,
+          }}
+        >
+          {rd && (
+            <div style={{ marginBottom: 10 }}>
+              <span className="rd-sechead" style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.03em", color: "var(--text-2)" }}>
+                Play with the valuation — drag any assumption; the chart beside this reprices
+              </span>
+            </div>
+          )}
+          <MethodWeightBar
+            symbol={symbol}
+            analystWeights={
+              scenarioDetail.modeling_frame.valuation_method_weights as Record<string, number>
+            }
+            methodLimits={scenarioDetail.modeling_frame.method_limits}
+            variant="inline"
+            appliedWeights={injected?.weights ?? (suppressSaved ? undefined : savedEdits?.method_weights) ?? undefined}
+            onResult={(r) => { captureWeights(r); onLab(r); }}
           />
-          {/* The playground. Under the redesign it's ALWAYS visible (the point of
-              the brief is that you can play with it) — no "Adjust →" toggle to
-              hunt for; flag-off keeps the toggle-gated behaviour. Reprices the
-              blend live; the stage figure above reflects every drag. */}
-          {(rd || adjustWeights) && symbol && scenarioDetail.modeling_frame.valuation_method_weights && (
-            <div
-              key={editorKey}
+          <ScenarioProbabilityDials
+            symbol={symbol}
+            analystProbabilities={{
+              bull: probs?.bull ?? scenarios?.bull?.weight ?? null,
+              base: probs?.base ?? scenarios?.base?.weight ?? null,
+              bear: probs?.bear ?? scenarios?.bear?.weight ?? null,
+            }}
+            variant="inline"
+            appliedProbabilities={injected?.probabilities ?? (suppressSaved ? undefined : savedEdits?.probabilities) ?? undefined}
+            onResult={(r) => { captureProbs(r); onLab(r); }}
+          />
+          <ScenarioAssumptionEditor
+            symbol={symbol}
+            perScenarioAssumptions={scenarioDetail.per_scenario_assumptions}
+            variant="inline"
+            appliedOverrides={injectedApplied ?? undefined}
+            savedOverrides={suppressSaved ? undefined : (savedEdits?.assumptions ?? undefined)}
+            onAssumptionsChange={captureAssumptions}
+            onResult={onLab}
+          />
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
+            <button
+              type="button"
+              onClick={handleSaveModel}
+              disabled={saveState === "saving"}
               style={{
-                padding: rd ? "12px 18px 14px" : "4px 18px 14px",
-                background: "var(--card)",
-                border: "1px solid var(--border)",
-                borderRadius: 10,
-                marginTop: rd ? 4 : -12,
+                fontSize: "0.74rem", fontWeight: 600,
+                color: saveState === "saved" ? "var(--tone-good)" : "var(--accent)",
+                background: "var(--accent-bg, var(--card2))",
+                border: `1px solid ${saveState === "saved" ? "var(--tone-good-border, var(--border))" : "var(--accent-border, var(--border))"}`,
+                borderRadius: 7, padding: "5px 12px",
+                cursor: saveState === "saving" ? "default" : "pointer",
+                opacity: saveState === "saving" ? 0.6 : 1, fontFamily: "inherit",
               }}
             >
-              {rd && (
-                // Orienting header for the always-visible playground. The live
-                // repriced fair value is shown by the editors' OWN readouts below
-                // (MethodWeightBar's "Blended fair value … matches analyst base"),
-                // which anchor to the published headline correctly — so we don't
-                // duplicate (or re-derive) the number here.
-                <div style={{ marginBottom: 10 }}>
-                  <span className="rd-sechead" style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.03em", color: "var(--text-2)" }}>
-                    Play with the valuation — drag any assumption to reprice
-                  </span>
-                </div>
-              )}
-              <MethodWeightBar
-                symbol={symbol}
-                analystWeights={
-                  scenarioDetail.modeling_frame.valuation_method_weights as Record<string, number>
-                }
-                methodLimits={scenarioDetail.modeling_frame.method_limits}
-                variant="inline"
-                appliedWeights={injected?.weights ?? (suppressSaved ? undefined : savedEdits?.method_weights) ?? undefined}
-                onResult={captureWeights}
-              />
-              {/* Scenario odds — same canvas component; reprices the expected
-                  value live as the user shifts bull/base/bear likelihoods. */}
-              <ScenarioProbabilityDials
-                symbol={symbol}
-                analystProbabilities={{
-                  bull: probs?.bull ?? scenarios?.bull?.weight ?? null,
-                  base: probs?.base ?? scenarios?.base?.weight ?? null,
-                  bear: probs?.bear ?? scenarios?.bear?.weight ?? null,
+              {saveState === "saving" ? "Saving…" : saveState === "saved" ? "✓ Saved" : "Save my model"}
+            </button>
+            {Object.keys(cmpOverrides).length > 0 && (
+              <button
+                type="button"
+                onClick={runCompare}
+                disabled={comparing}
+                title="Diff your edited assumptions against Dawo's base case and reprice — no spreadsheet needed"
+                style={{
+                  fontSize: "0.74rem", fontWeight: 600,
+                  color: "var(--accent)",
+                  background: "var(--accent-bg, var(--card2))",
+                  border: "1px solid var(--accent-border, var(--border))",
+                  borderRadius: 7, padding: "5px 12px",
+                  cursor: comparing ? "default" : "pointer",
+                  opacity: comparing ? 0.6 : 1, fontFamily: "inherit",
                 }}
-                variant="inline"
-                appliedProbabilities={injected?.probabilities ?? (suppressSaved ? undefined : savedEdits?.probabilities) ?? undefined}
-                onResult={captureProbs}
-              />
-              {/* Per-scenario assumption editor — edit bear/base/bull DCF
-                  inputs; the blended scenario value reprices live. */}
-              <ScenarioAssumptionEditor
-                symbol={symbol}
-                perScenarioAssumptions={scenarioDetail.per_scenario_assumptions}
-                variant="inline"
-                appliedOverrides={injectedApplied ?? undefined}
-                savedOverrides={suppressSaved ? undefined : (savedEdits?.assumptions ?? undefined)}
-                onAssumptionsChange={captureAssumptions}
-              />
+              >
+                {comparing ? "Comparing…" : "Compare to Dawo"}
+              </button>
+            )}
+            <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>
+              {saveState === "error"
+                ? "Couldn't save — try again."
+                : savedEdits?.found
+                  ? "Your saved model is loaded — it reopens with your numbers."
+                  : "Keeps your weights, odds & assumptions on your account."}
+            </span>
+          </div>
+          {cmpDiff && (
+            <div style={{ marginTop: 12 }}>
+              <ModelDiffCard result={cmpDiff} />
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  ) : null;
 
-              {/* Save my model — persist weights / odds / assumptions to the account. */}
-              <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
-                <button
-                  type="button"
-                  onClick={handleSaveModel}
-                  disabled={saveState === "saving"}
-                  style={{
-                    fontSize: "0.74rem", fontWeight: 600,
-                    color: saveState === "saved" ? "var(--tone-good)" : "var(--accent)",
-                    background: "var(--accent-bg, var(--card2))",
-                    border: `1px solid ${saveState === "saved" ? "var(--tone-good-border, var(--border))" : "var(--accent-border, var(--border))"}`,
-                    borderRadius: 7, padding: "5px 12px",
-                    cursor: saveState === "saving" ? "default" : "pointer",
-                    opacity: saveState === "saving" ? 0.6 : 1, fontFamily: "inherit",
-                  }}
-                >
-                  {saveState === "saving" ? "Saving…" : saveState === "saved" ? "✓ Saved" : "Save my model"}
-                </button>
-                {/* Compare to Dawo — diff the edited base-case assumptions vs
-                    Dawo's and reprice in-app (no spreadsheet). Shown once the
-                    user has actually changed a base-case assumption. */}
-                {Object.keys(cmpOverrides).length > 0 && (
-                  <button
-                    type="button"
-                    onClick={runCompare}
-                    disabled={comparing}
-                    title="Diff your edited assumptions against Dawo's base case and reprice — no spreadsheet needed"
-                    style={{
-                      fontSize: "0.74rem", fontWeight: 600,
-                      color: "var(--accent)",
-                      background: "var(--accent-bg, var(--card2))",
-                      border: "1px solid var(--accent-border, var(--border))",
-                      borderRadius: 7, padding: "5px 12px",
-                      cursor: comparing ? "default" : "pointer",
-                      opacity: comparing ? 0.6 : 1, fontFamily: "inherit",
-                    }}
-                  >
-                    {comparing ? "Comparing…" : "Compare to Dawo"}
-                  </button>
-                )}
-                <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>
-                  {saveState === "error"
-                    ? "Couldn't save — try again."
-                    : savedEdits?.found
-                      ? "Your saved model is loaded — it reopens with your numbers."
-                      : "Keeps your weights, odds & assumptions on your account."}
-                </span>
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {/* SP2 full Lab — under the redesign the playground (methodology + editors)
+          scrolls on the LEFT beside a sticky, live-repricing scenario figure on
+          the RIGHT: drag an assumption, the chart reprices beside you. Flag-off
+          renders the SAME methodology + editors flat (byte-identical), with the
+          chart in its original slot below (see {!rd && headlineBlock}). */}
+      {rd ? (
+        <>
+          {headlineStatNode}
+          {isMobile ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+              {valuationLede}
+              {headlineBlock && <div className="rd-motion">{liveFigure}</div>}
+              {methodologyAndPlayground}
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr minmax(300px, 0.82fr)", gap: 28, alignItems: "start" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
+                {valuationLede}
+                {methodologyAndPlayground}
               </div>
-              {cmpDiff && (
-                <div style={{ marginTop: 12 }}>
-                  <ModelDiffCard result={cmpDiff} />
+              {headlineBlock && (
+                <div className="rd-motion" style={{ position: "sticky", top: 56, alignSelf: "start", minWidth: 0 }}>
+                  {liveFigure}
                 </div>
               )}
             </div>
           )}
         </>
+      ) : (
+        methodologyAndPlayground
       )}
 
       {/* ─── Group 1: Headline target (flag-off original slot) ──── */}
