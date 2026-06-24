@@ -37,9 +37,11 @@ import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { SuperinvestorLine } from "./SuperinvestorLine";
 import { AnalysisProgressChecklist } from "./AnalysisProgressChecklist";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
+import { ScenarioDistribution } from "../valuation/ScenarioDistribution";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { streetRatingLabel } from "@/lib/signals";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { useRedesign } from "@/lib/useRedesign";
 import { getConsensusTrend, stockEvents, stockChartNarrative, type ConsensusTrendResponse } from "@/lib/client";
 import type { SymbolEvent, ChartNarrativeResponse } from "@/lib/types";
 
@@ -686,6 +688,78 @@ export function SymbolHero({
   // column where the chart sits above the ViewPanel.
   const isPhone = useIsMobile();
 
+  // ─── L1 (redesign): the brief reads as the methodology funnel ─────────
+  // Under the flag the hero leads with the verdict-first OUTPUT — the 12-mo
+  // price-probability distribution (the funnel's headline artifact) promoted
+  // here read-only, plus an L6 trust ribbon. Flag-off = byte-identical.
+  const rd = useRedesign();
+
+  // The Monte-Carlo distribution payload (same source the Valuation Lab
+  // reads). Read-only here — the editable figure still lives in ValuationTab.
+  const priceDistribution =
+    data?.price_distribution ?? research?.price_distribution ?? null;
+
+  // L6 trust ribbon — a POSITIVE, honest signal under the verdict.
+  // "Reconciled" = the verdict carries a finalized expected price (it passed
+  // the reconciliation gate). "N independent sources" = independent +
+  // market-derived blocks from the evidence ledger. We deliberately do NOT
+  // surface finalize_retries as "validated N times" — that field counts
+  // REJECTIONS (higher = worse), so the framing would be backwards.
+  const provenanceLedger: any = data?.evidence_provenance ?? null;
+  const independentSourceCount: number | null = (() => {
+    if (!provenanceLedger || typeof provenanceLedger !== "object") return null;
+    const counts = provenanceLedger.counts || {};
+    const indep =
+      (typeof counts.independent === "number" ? counts.independent : 0) +
+      (typeof counts.market_derived === "number" ? counts.market_derived : 0);
+    if (indep > 0) return indep;
+    // Fall back to the ledger's own independent-or-market-derived tally.
+    return typeof provenanceLedger.independent_blocks === "number"
+      ? provenanceLedger.independent_blocks
+      : null;
+  })();
+  // Reconciliation passed iff the verdict resolved to a finalized expected
+  // price (the reconciler runs as the last gate before finalize). Stale rows
+  // null the targets, so suppress the ribbon there.
+  const reconciled: boolean = typeof expectedPrice === "number" && !staleVerdict;
+  const showTrustRibbon: boolean =
+    rd && (reconciled || (independentSourceCount != null && independentSourceCount > 0));
+
+  const trustRibbon = showTrustRibbon ? (
+    <div
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 8,
+        flexWrap: "wrap",
+        fontSize: "0.72rem",
+        color: "var(--text-2)",
+      }}
+      title="This verdict cleared Dawo's reconciliation gate; sources counted are independent of the company's own narrative (sell-side, market data, news, regulators)."
+    >
+      {reconciled && (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <span
+            aria-hidden
+            style={{ width: 6, height: 6, borderRadius: 999, background: "var(--tone-good)" }}
+          />
+          Reconciled
+        </span>
+      )}
+      {reconciled && independentSourceCount != null && independentSourceCount > 0 && (
+        <span aria-hidden style={{ color: "var(--border-strong, var(--border))" }}>·</span>
+      )}
+      {independentSourceCount != null && independentSourceCount > 0 && (
+        <span>
+          <span className="rd-num" style={{ color: "var(--text)", fontWeight: 600 }}>
+            {independentSourceCount}
+          </span>{" "}
+          independent {independentSourceCount === 1 ? "source" : "sources"}
+        </span>
+      )}
+    </div>
+  ) : null;
+
   return (
     <>
       {/* Row 1 — identity: sticky at the top of the scroll container so
@@ -815,6 +889,11 @@ export function SymbolHero({
           hook that frames the call as an analyst's work product. */}
       <AnalystVoiceLede symbol={symbol} variantPerception={ck?.variant_perception} />
 
+      {/* L1 (rd) — trust ribbon directly under the verdict lede: the verdict
+          cleared reconciliation + the count of independent sources behind it.
+          A thin, positive trust substrate before the evidence drill-down. */}
+      {trustRibbon}
+
       <div
         style={{
           display: "grid",
@@ -843,6 +922,25 @@ export function SymbolHero({
           status={consensusTrendStatus}
         />
         </div>
+
+        {/* L1 (rd) — the 12-mo price-probability distribution promoted into the
+            hero as the funnel's verdict-first OUTPUT. Read-only here: the
+            editable, repricing figure still lives in the Valuation Lab
+            (ValuationTab), so this is an additional render, not a move. Only
+            when the backend computed the Monte-Carlo `price_distribution` and
+            the verdict isn't stale (stale rows null the targets). */}
+        {rd && priceDistribution && !staleVerdict && (
+          <div className="rd-motion">
+            <ScenarioDistribution
+              distribution={priceDistribution}
+              currentPrice={price}
+              bullPrice={targetHigh}
+              basePrice={targetBase}
+              bearPrice={bearPrice}
+            />
+          </div>
+        )}
+
         {/* "Your View" — the user's reworked counter-thesis, beside Dawo's call.
             Appears once they've edited the model + compared. */}
         {yourView?.hasEdits && (
