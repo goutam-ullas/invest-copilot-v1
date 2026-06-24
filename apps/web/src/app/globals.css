@@ -10910,7 +10910,7 @@ body {
 }
 [data-rd="1"] .ideaPulseRegime {
   display: inline-flex; align-items: baseline; gap: 8px; min-width: 0;
-  font-size: 0.78rem; color: var(--text-2); max-width: 460px;
+  font-size: 0.78rem; color: var(--text-2);
 }
 [data-rd="1"] .ideaPulseDot {
   width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
@@ -10918,7 +10918,7 @@ body {
   box-shadow: 0 0 0 3px var(--accent-bg);
 }
 [data-rd="1"] .ideaPulseRead {
-  color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted);
 }
 [data-rd="1"] .ideaPulseSectors { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 [data-rd="1"] .ideaSectorTile {
