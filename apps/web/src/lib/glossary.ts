@@ -117,12 +117,30 @@ export const GLOSSARY = {
       "Annualized dividend per share divided by current stock price. The cash income an investor would collect per dollar invested, before any price appreciation.",
     domain: "valuation",
   },
+  market_cap: {
+    label: "Market Capitalization",
+    short: "Mkt Cap",
+    definition:
+      "The total dollar value of all a company's shares — share price × shares outstanding. The market's price tag for the whole business. 'B' = billion, 'T' = trillion.",
+    why_it_matters:
+      "Rough size tiers: above $10B = large-cap (established, steadier); $2–10B = mid-cap; below $2B = small-cap (more room to grow, but more volatile).",
+    domain: "structural",
+  },
   quality_score: {
     label: "Quality Score",
     short: "Quality",
     definition:
       "Dawo's 0–100 composite of a company's financial strength — profitability, margins, balance-sheet health, and cash-flow consistency. Higher means a sturdier, better-run business.",
     why_it_matters: "Above 70 = strong; 40–70 = average; below 40 = weak. A high score doesn't mean the stock is cheap — it means the business is solid.",
+    domain: "quality",
+  },
+  factor_quality: {
+    label: "Quality (vs sector)",
+    short: "Quality",
+    definition:
+      "Where this company ranks on financial quality — profitability, margins, balance-sheet health, and cash-flow consistency — against OTHER companies in its own sector. Shown as a band: 'Strong' = top of its sector pack, 'Average' = mid-pack, 'Weak' = bottom.",
+    why_it_matters:
+      "It's relative, not absolute: 'Weak' means below its sector peers, not that the business is failing. Use it to spot the sturdier names within a group, then open a stock for the full read.",
     domain: "quality",
   },
   dcf: {

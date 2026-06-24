@@ -51,34 +51,75 @@ function fmtPct(v: number | string | null | undefined): string {
   return `${(n * 100).toFixed(1)}%`;
 }
 
-// Quality score arrives 0-1; display + tone on the 0-100 scale. Higher = better,
-// so this is the one column where a good/warn/bad tint is unambiguous (unlike a
-// valuation multiple, where "high" can be justified by growth — we deliberately
-// leave those neutral to avoid misleading a non-expert).
-// House style: color signals "needs attention". A strong score reads as
-// neutral-but-bold text (no green christmas-tree); caution lights amber and
-// genuine risk lights red, so a scanner can spot the caution/risk band at once.
 type Tone = "good" | "warn" | "bad" | "muted";
 const TONE_COLOR: Record<Tone, string> = {
-  good: "var(--text)",
+  good: "var(--tone-good, var(--text))",
   warn: "var(--tone-warn, #fbbf24)",
   bad: "var(--tone-bad, #f87171)",
   muted: "var(--muted)",
 };
-function toneQuality(score0to100: number | null): Tone {
-  if (score0to100 == null) return "muted";
-  if (score0to100 >= 70) return "good";
-  if (score0to100 >= 40) return "warn";
-  return "bad";
+// Tinted-chip styles for the Quality band — color IS the signal here (the whole
+// column exists to convey the quality read), so a tone-filled pill is on-brief,
+// not christmas-tree noise. "Average" stays neutral so only the strong/weak
+// bands draw the eye.
+const TONE_CHIP: Record<Tone, { bg: string; border: string }> = {
+  good: { bg: "var(--tone-good-bg, var(--bg-inset))", border: "var(--tone-good-border, var(--border))" },
+  warn: { bg: "var(--tone-warn-bg, var(--bg-inset))", border: "var(--tone-warn-border, var(--border))" },
+  bad: { bg: "var(--tone-bad-bg, var(--bg-inset))", border: "var(--tone-bad-border, var(--border))" },
+  muted: { bg: "var(--bg-inset)", border: "var(--border)" },
+};
+
+// ── Quality factor: a SECTOR-RELATIVE z-score, NOT a 0-1 grade ─────────────
+// The screener writes `score_quality` as a sector-neutral z-score (mean 0
+// within each sector cohort, roughly -3..+3 — see screener.py `_safe_zscore`/
+// `_rank_normal`). A negative just means "below this sector's average", so the
+// old `score * 100` rendered meaningless signed integers (JNJ -25, T -58) that
+// a non-pro can't read. Convert the z to a sector percentile (0-100) and a
+// plain-English band so the cell answers "where does this land vs peers?".
+function normalCdf(z: number): number {
+  // Φ(z) via Abramowitz & Stegun 7.1.26 — no dependency, ~1e-7 accuracy.
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989422804014327 * Math.exp((-z * z) / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return z > 0 ? 1 - p : p;
+}
+type QualityBand = { pct: number; label: string; tone: Tone } | null;
+function qualityBand(z: number | null): QualityBand {
+  if (z == null) return null;
+  const pct = Math.round(normalCdf(z) * 100); // sector percentile, 0-100
+  // Bands by z (≈ percentile): ≥0.52→top ~30%, ≤-1.28→bottom ~10%.
+  if (z >= 0.52) return { pct, label: "Strong", tone: "good" };
+  if (z > -0.52) return { pct, label: "Average", tone: "muted" };
+  if (z > -1.28) return { pct, label: "Weak", tone: "warn" };
+  return { pct, label: "Weak", tone: "bad" };
+}
+function ordinal(n: number): string {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+// ── Per-symbol Dawo coverage (optional) ───────────────────────────────────
+// A screen can surface names Dawo hasn't analysed, so a full OpportunityCard
+// isn't always possible — but where the caller already holds a verdict (e.g.
+// the Idea Studio passes the loaded opportunities), we mark covered symbols
+// with a tone dot so the verdict-first promise carries into the screen view.
+type CoverageEntry = { view?: string | null; conviction?: number | null };
+function viewTone(view?: string | null): Tone {
+  const v = (view || "").toUpperCase();
+  if (v.includes("POS")) return "good";
+  if (v.includes("NEG")) return "bad";
+  if (v.includes("NEU")) return "muted";
+  return "muted";
 }
 
 const COLUMNS: { key: SortKey; label: string; align: "left" | "right"; term?: GlossaryTerm }[] = [
   { key: "symbol", label: "Symbol", align: "left" },
-  { key: "market_cap", label: "Mkt Cap", align: "right" },
+  { key: "market_cap", label: "Mkt Cap", align: "right", term: "market_cap" },
   { key: "pe_fwd", label: "Fwd P/E", align: "right", term: "pe_fwd" },
   { key: "ev_ebitda", label: "EV/EBITDA", align: "right", term: "ev_ebitda" },
   { key: "div_yield", label: "Div Yld", align: "right", term: "div_yield" },
-  { key: "score_quality", label: "Quality", align: "right", term: "quality_score" },
+  { key: "score_quality", label: "Quality", align: "right", term: "factor_quality" },
 ];
 
 // ── Verdict synthesis ──────────────────────────────────────────────────
@@ -131,12 +172,18 @@ export function ScreenerResultsTable({
   totalMatches,
   query,
   onOpenResearch,
+  coverage,
 }: {
   results: ScreenerRow[];
   totalMatches?: number;
   /** The user's natural-language screen query, if available — shown as context. */
   query?: string;
   onOpenResearch?: (symbol: string) => void;
+  /** Optional Dawo verdict per symbol (keyed by UPPERCASE ticker). Symbols
+   *  present here render a small tone dot, carrying the verdict-first read
+   *  into the screen view. Absent → no dot (a screen can return uncovered
+   *  names, so this is best-effort, never required). */
+  coverage?: Record<string, CoverageEntry>;
 }) {
   const [sortKey, setSortKey] = useState<SortKey>("market_cap");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
@@ -188,10 +235,7 @@ export function ScreenerResultsTable({
         return fmtNum(row.ev_ebitda);
       case "div_yield":
         return fmtPct(row.div_yield);
-      case "score_quality": {
-        const q = num(row.score_quality);
-        return q != null ? `${(q * 100).toFixed(0)}` : "—";
-      }
+      // score_quality is rendered as a band chip in the row body, not here.
       default:
         return "—";
     }
@@ -294,10 +338,8 @@ export function ScreenerResultsTable({
           </thead>
           <tbody>
             {sorted.map((row) => {
-              const qualityPct = (() => {
-                const q = num(row.score_quality);
-                return q != null ? q * 100 : null;
-              })();
+              const band = qualityBand(num(row.score_quality));
+              const cov = coverage?.[(row.symbol || "").toUpperCase()];
               return (
                 <tr
                   key={row.symbol}
@@ -308,10 +350,7 @@ export function ScreenerResultsTable({
                 >
                   {COLUMNS.map((col) => {
                     const isQuality = col.key === "score_quality";
-                    const color =
-                      col.key === "symbol" ? "var(--text)"
-                      : isQuality ? TONE_COLOR[toneQuality(qualityPct)]
-                      : "var(--muted)";
+                    const color = col.key === "symbol" ? "var(--text)" : "var(--muted)";
                     return (
                       <td
                         key={col.key}
@@ -320,12 +359,24 @@ export function ScreenerResultsTable({
                           padding: "5px 8px",
                           borderBottom: "1px solid var(--border)",
                           color,
-                          fontWeight: col.key === "symbol" || isQuality ? 600 : 400,
+                          fontWeight: col.key === "symbol" ? 600 : 400,
                           fontVariantNumeric: col.key === "symbol" ? undefined : "tabular-nums",
                         }}
                       >
                         {col.key === "symbol" ? (
                           <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            {cov?.view && (
+                              <span
+                                aria-hidden="true"
+                                title={`Dawo's view: ${(cov.view || "").toUpperCase()}${
+                                  cov.conviction != null ? ` · conviction ${Math.round(cov.conviction)}` : ""
+                                }`}
+                                style={{
+                                  width: 7, height: 7, borderRadius: "50%", flexShrink: 0,
+                                  background: TONE_COLOR[viewTone(cov.view)],
+                                }}
+                              />
+                            )}
                             <span>{row.symbol}</span>
                             {row.sector && (
                               <span style={{ fontSize: "0.65rem", opacity: 0.5 }}>
@@ -333,6 +384,30 @@ export function ScreenerResultsTable({
                               </span>
                             )}
                           </span>
+                        ) : isQuality ? (
+                          band ? (
+                            <span
+                              title={`${ordinal(band.pct)} percentile on quality within its sector${
+                                band.tone === "good" ? " — top tier"
+                                : band.tone === "muted" ? " — middle of the pack"
+                                : " — below its sector peers"
+                              }`}
+                              style={{
+                                display: "inline-block",
+                                padding: "1px 7px",
+                                borderRadius: 5,
+                                fontSize: "0.68rem",
+                                fontWeight: 600,
+                                color: TONE_COLOR[band.tone],
+                                background: TONE_CHIP[band.tone].bg,
+                                border: `1px solid ${TONE_CHIP[band.tone].border}`,
+                              }}
+                            >
+                              {band.label}
+                            </span>
+                          ) : (
+                            <span style={{ color: "var(--muted)" }}>—</span>
+                          )
                         ) : (
                           formatCell(row, col.key)
                         )}

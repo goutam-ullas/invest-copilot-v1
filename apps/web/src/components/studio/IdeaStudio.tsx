@@ -147,6 +147,18 @@ export function IdeaStudio({ onOpenSymbol, onAskDawo, initialView }: Props) {
     return list;
   }, [opps, channel, sortField, sector, convictionFloor, catalystOnly, savedLens, watched]);
 
+  // Dawo coverage map for the screen view — built from the already-loaded
+  // idea feed (no extra fetch). A screen can surface uncovered names; those
+  // simply get no verdict dot. Keyed by UPPERCASE ticker.
+  const coverage = useMemo(() => {
+    const m: Record<string, { view?: string | null; conviction?: number | null }> = {};
+    for (const o of opps) {
+      const sym = (o.symbol || "").toUpperCase();
+      if (sym && o.view) m[sym] = { view: o.view, conviction: o.conviction };
+    }
+    return m;
+  }, [opps]);
+
   // Channels actually present in the feed → honest control options.
   const channelsPresent = useMemo(() => {
     const s = new Set<string>();
@@ -340,6 +352,8 @@ export function IdeaStudio({ onOpenSymbol, onAskDawo, initialView }: Props) {
                 <ScreenerResultsTable
                   results={screenResult.results as any}
                   totalMatches={screenResult.total_matches}
+                  query={screenResult.query}
+                  coverage={coverage}
                   onOpenResearch={(sym) => onOpenSymbol(sym)}
                 />
               ) : (
