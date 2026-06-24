@@ -411,16 +411,19 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
                 : undefined;
               return <Metric label="Portfolio" value={`$${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} sub={changeSub} />;
             })()}
-            {showWtd && wtdPct != null ? (
-              <>
-                <Metric label={weekLabel} value={pct(wtdPct)} color={tone(wtdPct)} sub={wtdRelPct != null ? `vs S&P 500 ${pct(wtdRelPct)}` : undefined} />
-                {dayPct != null && <Metric label={dayLabel} value={pct(dayPct)} color={tone(dayPct)} sub={dayRelPct != null ? `vs S&P 500 ${pct(dayRelPct)}` : undefined} />}
-              </>
-            ) : (
-              <>
-                {dayPct != null && <Metric label={dayLabel} value={pct(dayPct)} color={tone(dayPct)} />}
-                {dayRelPct != null && <Metric label="vs S&P 500" value={pct(dayRelPct)} color={tone(dayRelPct)} />}
-              </>
+            {/* Consistent 3-tile structure in every market state:
+                [Portfolio] · [This week] · [day], where the day tile relabels
+                "Today" (live, while the market is open) ↔ "Last close · …"
+                (closed). Previously the 1-session-this-week / no-week case fell
+                back to a [day · vs S&P] pair, which changed the layout and
+                dropped "This week"; we now always render [This week][day] so
+                Today reads identically open or closed. Each tile keeps its
+                vs-S&P relative sub. */}
+            {wtdPct != null && (
+              <Metric label={weekLabel} value={pct(wtdPct)} color={tone(wtdPct)} sub={wtdRelPct != null ? `vs S&P 500 ${pct(wtdRelPct)}` : undefined} />
+            )}
+            {dayPct != null && (
+              <Metric label={dayLabel} value={pct(dayPct)} color={tone(dayPct)} sub={dayRelPct != null ? `vs S&P 500 ${pct(dayRelPct)}` : undefined} />
             )}
           </div>
         )}
