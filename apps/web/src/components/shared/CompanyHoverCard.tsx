@@ -27,10 +27,13 @@ type Fallback = {
 };
 
 // Module-level caches so we fetch each symbol at most once per session.
-const _cache = new Map<string, CompanyProfile | null>();
+// Exported so other surfaces (e.g. the symbol page's CompanyDescription
+// section) share the SAME fetch + cache as the hover card — one network call
+// per symbol, not one per consumer.
+export const _cache = new Map<string, CompanyProfile | null>();
 const _inflight = new Map<string, Promise<CompanyProfile | null>>();
 
-function loadProfile(symbol: string): Promise<CompanyProfile | null> {
+export function loadProfile(symbol: string): Promise<CompanyProfile | null> {
   const key = symbol.toUpperCase();
   if (_cache.has(key)) return Promise.resolve(_cache.get(key)!);
   if (_inflight.has(key)) return _inflight.get(key)!;
@@ -50,7 +53,7 @@ function loadProfile(symbol: string): Promise<CompanyProfile | null> {
   return p;
 }
 
-function fmtMarketCap(v?: number | null): string | null {
+export function fmtMarketCap(v?: number | null): string | null {
   if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return null;
   if (v >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
   if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;

@@ -1,18 +1,19 @@
 "use client";
 
 /**
- * CompanyArea — the per-symbol "Company" area (redesign / area-nav IA, M1).
+ * CompanyArea — the per-symbol "Company" area (redesign / area-nav IA).
  *
- * M1 scope: relocate `tabs/QualityTab` VERBATIM (financials & quality content)
- * into its own area. The plain-English "what it does" description + key-facts
- * header is M2 — a clear seam is left at the top (see the comment) and NOT
- * built here.
+ * M1: relocated `tabs/QualityTab` VERBATIM (financials & quality content) into
+ * its own area.
+ * M2: leads with the plain-English "what it does" description + key-facts grid
+ * (CompanyDescription), THEN the relocated QualityTab below it.
  *
  * Flag-gated by the caller (SymbolPage mounts this only under useRedesign()).
  */
 
 import React from "react";
 import { QualityTab } from "../tabs/QualityTab";
+import { CompanyDescription } from "../company/CompanyDescription";
 import type { LazySection } from "../useSymbolData";
 
 export type CompanyAreaProps = {
@@ -39,10 +40,12 @@ export function CompanyArea({
   lazyLoad,
 }: CompanyAreaProps) {
   return (
-    <div style={{ paddingTop: 4 }}>
-      {/* M2 SEAM — the plain-English "what it does" description + key-facts grid
-          (getCompanyProfile → CompanyDescription) lands HERE, above QualityTab.
-          Deliberately not built in M1. */}
+    <div style={{ display: "flex", flexDirection: "column", gap: 22, paddingTop: 4 }}>
+      {/* M2 — the plain-English "what it does" description + key-facts grid,
+          above the relocated financials & quality content. Lazy-fetches on
+          mount (Company area only mounts when active); renders nothing when no
+          profile/description is available. */}
+      <CompanyDescription symbol={symbol} />
       <QualityTab
         data={data}
         forensic={forensic}
