@@ -88,6 +88,18 @@ export type SymbolHeroProps = {
   yourView?: YourViewSummary | null;
   /** Jump to the Valuation tab editors (where Save lives). */
   onAdjustYourView?: () => void;
+  /**
+   * M0 (redesign area-nav) — render only part of the hero so the area-nav can
+   * keep the identity strip persistent above the AreaNav while the rest of the
+   * hero (chart … SuperinvestorLine) lives INSIDE the Brief area.
+   *   "header" — the sticky identity strip + in-flight analysis progress
+   *   "body"   — everything below (stale/rebase banners, chart, cards, …)
+   *   "full"   — today's exact output (header + body), the DEFAULT
+   * All derivation logic stays in this one component; only the JSX return
+   * partitions by slot. `"full"` is byte-identical to pre-M0. No call-site
+   * change is needed for the default.
+   */
+  slot?: "header" | "body" | "full";
 };
 
 // Phase 7.38 — the range-first hero is a desktop-only experience. On
@@ -246,6 +258,7 @@ export function SymbolHero({
   progress,
   yourView,
   onAdjustYourView,
+  slot = "full",
 }: SymbolHeroProps) {
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -760,7 +773,12 @@ export function SymbolHero({
     </div>
   ) : null;
 
-  return (
+  // ─── M0 (area-nav) — partition the hero into a HEADER (sticky identity +
+  //     in-flight progress) and a BODY (everything below). The `slot` prop
+  //     selects which to render; `"full"` (the default) renders both in the
+  //     same Fragment, byte-identical to pre-M0. Only the JSX return changes;
+  //     every derivation above is shared.
+  const headerNode = (
     <>
       {/* Row 1 — identity: sticky at the top of the scroll container so
           the back arrow + symbol + price stay visible from any tab,
@@ -795,12 +813,15 @@ export function SymbolHero({
       {(reanalysis?.status === "queued" || reanalysis?.status === "polling") && (
         <HeroAnalysisProgress symbol={symbol} reanalysis={reanalysis} progress={progress} />
       )}
+    </>
+  );
 
-      {/* Inner column — everything below the sticky identity bar.
+  const bodyNode = (
+      /* Inner column — everything below the sticky identity bar.
           Separate <div> so SymbolHero's outer is a Fragment, making
           StickyIdentityWrapper's parent SymbolPage's root (full scroll
           height) rather than a 650px-tall flex container — which would
-          otherwise bound the sticky range. */}
+          otherwise bound the sticky range. */
       <div
         style={{
           display: "flex",
@@ -966,6 +987,17 @@ export function SymbolHero({
           gated={data?.gated}
         />
       </div>
+  );
+
+  // `"full"` (default) = header + body in one Fragment — byte-identical to
+  // pre-M0. The area-nav renders `"header"` above the AreaNav (persistent) and
+  // `"body"` inside the Brief.
+  if (slot === "header") return headerNode;
+  if (slot === "body") return bodyNode;
+  return (
+    <>
+      {headerNode}
+      {bodyNode}
     </>
   );
 }

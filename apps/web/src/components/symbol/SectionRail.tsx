@@ -13,6 +13,7 @@
 
 import React from "react";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
+import type { SymbolArea } from "./areas/AreaNav";
 
 export type RailSection = { id: string; label: string };
 
@@ -25,6 +26,17 @@ export const RAIL_SECTIONS: RailSection[] = [
   // Sources renders only when an evidence ledger is present (SymbolPage gates
   // it). The scroll-spy simply never activates this entry on rows without it.
   { id: "sources", label: "Sources" },
+];
+
+// M1 (area-nav) — the WITHIN-Brief rail under the redesign. `quality` moves to
+// the Company area and `sources` to the Sources area, so the Brief's rail only
+// spans its own sections. The module-level `RAIL_SECTIONS` is left untouched so
+// the flag-off `SectionRail()` (no `sections` prop) is byte-identical.
+export const BRIEF_RAIL_SECTIONS: RailSection[] = [
+  { id: "overview", label: "Overview" },
+  { id: "why", label: "Why" },
+  { id: "valuation", label: "Valuation" },
+  { id: "next", label: "What's next" },
 ];
 
 const STICKY_TOP = "0px";
@@ -81,9 +93,10 @@ export function scrollToSection(id: string) {
   window.addEventListener("keydown", stop);
 }
 
-export function SectionRail() {
+export function SectionRail({ sections }: { sections?: RailSection[] } = {}) {
   const { activeContext, setActiveContext } = usePanelCommand();
   const current = activeContext?.sectionId ?? "overview";
+  const items = sections ?? RAIL_SECTIONS;
 
   return (
     <div
@@ -102,7 +115,7 @@ export function SectionRail() {
         scrollbarWidth: "none",
       }}
     >
-      {RAIL_SECTIONS.map((s) => {
+      {items.map((s) => {
         const active = current === s.id;
         return (
           <button
@@ -180,4 +193,49 @@ export function readSectionFromHash(hash: string): string | null {
     return seg ? (HASH_TO_SECTION[seg] ?? null) : null;
   }
   return HASH_TO_SECTION[raw] ?? null;
+}
+
+// ── Area routing (redesign / area-nav IA, M1) ────────────────────────────
+// Two-stage resolver for `#symbol/<T>/<seg>` under the area nav. A `<seg>` is
+// either a top-level AREA (street/company/sources/brief) or a Brief SECTION
+// (valuation/why/next/overview + the legacy tab aliases). Brief sections resolve
+// to area=brief + the section to scroll to; the deep-data segs resolve to their
+// area with no section. Legacy `/quality` + `/financials` → Company; `/sources`
+// → Sources — documented redirects parallel to the retired-tab redirects.
+const AREA_FROM_SEG: Record<string, SymbolArea> = {
+  brief: "brief",
+  street: "street",
+  company: "company",
+  sources: "sources",
+  // Legacy aspect segs that now live in the Company area.
+  quality: "company",
+  financials: "company",
+};
+
+/**
+ * Resolve a symbol hash to `{ area, section }`.
+ *   - A deep-data area seg (street/company/sources) → that area, section=null.
+ *   - A Brief-section seg (valuation/why/next/overview + legacy aliases) →
+ *     area="brief" + the resolved section to scroll to.
+ *   - Legacy quality/financials → area="company"; sources → area="sources".
+ *   - No seg / unknown → null (caller keeps the default area = brief).
+ */
+export function readAreaFromHash(
+  hash: string,
+): { area: SymbolArea; section: string | null } | null {
+  const raw = (hash || "").replace(/^#/, "").toLowerCase();
+  if (!raw.startsWith(SYMBOL_HASH_PREFIX)) return null;
+  const seg = raw.slice(SYMBOL_HASH_PREFIX.length).split("/")[1];
+  if (!seg) return null;
+  // Area seg first (street/company/sources/brief + legacy quality/financials).
+  const area = AREA_FROM_SEG[seg];
+  if (area && area !== "brief") {
+    return { area, section: null };
+  }
+  // Otherwise treat it as a Brief section (valuation/why/next/overview + the
+  // legacy tab aliases handled by readSectionFromHash).
+  const section = readSectionFromHash(hash);
+  if (section) return { area: "brief", section };
+  if (area === "brief") return { area: "brief", section: null };
+  return null;
 }

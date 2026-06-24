@@ -74,6 +74,17 @@ export type ValuationTabProps = {
   // distribution would be redundant. Default false → flag-off byte-identical
   // and the standalone brief Valuation section is unchanged.
   labMode?: boolean;
+  // M1 (area-nav valuation-Lab consolidation) — when true (only meaningful
+  // under the redesign flag), render the Brief's "How it's valued" as a READ
+  // surface: the lede, the methodology FRAME (read-only, no inline editors),
+  // the headline distribution + football-field + reference metrics, and an
+  // "Open the Idea Lab →" entry. SUPPRESS the editor block (method weights /
+  // odds / assumptions / Save / Compare) + the SensitivityExplorer — the Idea
+  // Lab is the sole edit surface. Default false → flag-off byte-identical.
+  readOnly?: boolean;
+  // M1 — the Brief's read-only valuation calls this to open the Idea Lab
+  // overlay (the editors live there now). Only wired under `readOnly`.
+  onOpenLab?: () => void;
 };
 
 // 2026-05-16 — slimmed back to pure valuation work after promoting a
@@ -170,7 +181,7 @@ function SensitivityExplorer({ symbol, data, initiallyOpen }: { symbol: string; 
 }
 
 export function ValuationTab(props: ValuationTabProps) {
-  const { data, lazyLoad, symbol, autoExpand, labMode } = props;
+  const { data, lazyLoad, symbol, autoExpand, labMode, readOnly, onOpenLab } = props;
   const isMobile = useIsMobile();
   // Redesign: lead with the interactive playground (the scenario distribution /
   // bars), with the methodology framing moved BELOW it as evidence-on-demand.
@@ -546,18 +557,63 @@ export function ValuationTab(props: ValuationTabProps) {
     </div>
   );
 
+  // M1 — "Open the Idea Lab →" entry shown in the Brief's read-only valuation
+  // (the editors moved to the Lab). Rendered just below the read-only frame.
+  const openLabEntry = readOnly && onOpenLab ? (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        flexWrap: "wrap",
+        padding: "13px 16px",
+        background: "var(--accent-bg, var(--card2))",
+        border: "1px solid var(--accent-border, var(--border))",
+        borderRadius: 10,
+      }}
+    >
+      <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+        <div className="rd-display" style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text)", letterSpacing: "-0.01em" }}>
+          Build your own view
+        </div>
+        <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginTop: 2, lineHeight: 1.5 }}>
+          Drag the method weights, scenario odds and assumptions — the fair value reprices live in the Idea Lab.
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onOpenLab}
+        title="Open the Idea Lab — the interactive valuation playground"
+        style={{
+          display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0,
+          background: "var(--accent)", color: "#fff",
+          border: "1px solid var(--accent)", borderRadius: 8,
+          padding: "7px 14px", fontSize: "0.82rem", fontWeight: 600,
+          cursor: "pointer", fontFamily: "inherit",
+        }}
+      >
+        Open the Idea Lab
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+      </button>
+    </div>
+  ) : null;
+
   // Methodology + the always-visible playground, extracted so it can sit in the
   // Lab's scrolling LEFT column (rd) or render flat (flag-off) without dupes.
+  // M1 — under `readOnly` (the Brief), the editor block + inline "Adjust"
+  // affordance are suppressed; the frame renders pure-read with an "Open the
+  // Idea Lab →" entry beneath it (the Lab is the sole edit surface).
   const methodologyAndPlayground = scenarioDetail?.modeling_frame ? (
     <>
       <TabSectionDivider label="Methodology" />
       <MethodologyFrame
         frame={scenarioDetail.modeling_frame}
         approachDescription={approachText}
-        onAdjustWeights={rd ? undefined : (symbol ? () => setAdjustWeights((p) => !p) : undefined)}
-        adjusting={rd ? true : adjustWeights}
+        onAdjustWeights={readOnly ? undefined : (rd ? undefined : (symbol ? () => setAdjustWeights((p) => !p) : undefined))}
+        adjusting={readOnly ? false : (rd ? true : adjustWeights)}
       />
-      {(rd || adjustWeights) && symbol && scenarioDetail.modeling_frame.valuation_method_weights && (
+      {openLabEntry}
+      {!readOnly && (rd || adjustWeights) && symbol && scenarioDetail.modeling_frame.valuation_method_weights && (
         <div
           key={editorKey}
           style={{
@@ -781,8 +837,10 @@ export function ValuationTab(props: ValuationTabProps) {
         symbol={symbol || undefined}
       />
 
-      {/* Interactive sensitivity explorer — reuses canvas components */}
-      {symbol && <SensitivityExplorer symbol={symbol} data={data} initiallyOpen={autoExpand} />}
+      {/* Interactive sensitivity explorer — reuses canvas components. M1 —
+          suppressed under `readOnly` (the Brief's read surface): this is an
+          editor, so it belongs to the Idea Lab, not the read-only valuation. */}
+      {!readOnly && symbol && <SensitivityExplorer symbol={symbol} data={data} initiallyOpen={autoExpand} />}
 
       <CoverageFooter data={data} tab="valuation" />
     </div>
