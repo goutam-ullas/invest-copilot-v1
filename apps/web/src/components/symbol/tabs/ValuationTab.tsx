@@ -177,21 +177,13 @@ export function ValuationTab(props: ValuationTabProps) {
   // is open) routes its overrides HERE via the command bus instead of spawning
   // a competing canvas. We pre-apply them into the live editors, expand the
   // editor block, and scroll this section into view.
-  const { lastApplyWhatif, consumeApplyWhatif, lastResetView, consumeResetView, dispatch: panelDispatch } = usePanelCommand();
+  const { lastApplyWhatif, consumeApplyWhatif, lastResetView, consumeResetView } = usePanelCommand();
   const [injected, setInjected] = React.useState<WhatIfOverrides | null>(null);
   // "Reset to Dawo" (from the Your-View twin) — editorKey remounts the editor
   // block so it re-seeds at Dawo's defaults; suppressSaved makes that remount
   // ignore the persisted saved model, so reset truly goes back to Dawo's call.
   const [editorKey, setEditorKey] = React.useState(0);
   const [suppressSaved, setSuppressSaved] = React.useState(false);
-  // SP2 full Lab — the latest blend result from the editors feeds the sticky
-  // scenario figure beside them. The figure is ALWAYS the live scenario bars
-  // (anchored per-scenario prices, so they read the published values at rest and
-  // reprice as the user drags) — no time/edit-detection heuristic (that was racy
-  // vs the async saved-edits re-seed), so a Reset re-seeds the editors → the bars
-  // snap back to Dawo's baseline on their own.
-  const [labBlend, setLabBlend] = React.useState<any>(null);
-  const onLab = React.useCallback((r: any) => setLabBlend(r), []);
   React.useEffect(() => {
     if (!lastApplyWhatif || !symbol) return;
     if (lastApplyWhatif.symbol?.toUpperCase() !== symbol.toUpperCase()) return;
@@ -246,7 +238,6 @@ export function ValuationTab(props: ValuationTabProps) {
 
   React.useEffect(() => {
     setSuppressSaved(false); // new symbol → drop any prior reset-suppression
-    setLabBlend(null); // new symbol → figure reverts to the published scenario prices
     if (!symbol || symbol === "???") { setSavedEdits(null); editsRef.current = {}; return; }
     let cancelled = false;
     (async () => {
@@ -323,26 +314,9 @@ export function ValuationTab(props: ValuationTabProps) {
     }
   }, [cmpDiff, saveState, savedEdits, onYourViewChange]);
 
-  // Redesign (Phase 2) — narrate the reprice into the conversation (the
-  // editor→chat half of the round-trip). Gated to [data-rd="1"]; the 1.5s
-  // mount window skips the load/rehydrate-driven cmpDiff so it only fires on a
-  // live user gesture; deduped per rounded $ so a drag doesn't spam the log.
-  const narrMountRef = React.useRef(Date.now());
-  const lastNarratedRef = React.useRef<number | null>(null);
-  React.useEffect(() => {
-    if (typeof document === "undefined" || document.documentElement.dataset.rd !== "1") return;
-    if (Date.now() - narrMountRef.current < 1500) return;
-    if (!cmpDiff || cmpDiff.ok === false || cmpDiff.matches || cmpDiff.new_expected == null) return;
-    const p = Math.round(cmpDiff.new_expected);
-    if (lastNarratedRef.current === p) return;
-    lastNarratedRef.current = p;
-    const dawo = cmpDiff.analyst_expected;
-    const delta = dawo != null ? p - Math.round(dawo) : null;
-    const d0: any = Array.isArray(cmpDiff.diffs) ? cmpDiff.diffs[0] : null;
-    const driver = d0 && (d0.label || d0.key) ? String(d0.label || d0.key).toLowerCase() : null;
-    const tail = delta != null ? ` (${delta >= 0 ? "+" : ""}$${delta} vs Dawo${dawo != null ? ` $${Math.round(dawo)}` : ""})` : "";
-    panelDispatch({ action: "narrate_change", symbol: symbol ?? undefined, text: `You're steering the model${driver ? ` — ${driver} changed` : ""}: your fair value $${p}${tail}.` });
-  }, [cmpDiff, panelDispatch, symbol]);
+  // (Editor→chat narration removed — repricing a slider no longer posts a chat
+  // message; it cluttered the conversation. The reprice already shows live in
+  // the editors' readouts + the hero "Your view" twin.)
 
   // Rehydrate Your View on reload: when saved edits load with base assumptions,
   // reprice once so the hero twin reflects the user's persisted model.
@@ -565,30 +539,6 @@ export function ValuationTab(props: ValuationTabProps) {
     </div>
   );
 
-  // SP2 full Lab — the sticky scenario figure beside the playground. ALWAYS the
-  // live bars (the editing surface the odds/assumption controls drive): at rest
-  // they read the published per-scenario prices; each drag reprices them via the
-  // editors' anchored blend result. Expected stays Dawo's published anchor (a
-  // stable reference the user's repriced scenarios move around). The Monte-Carlo
-  // distribution remains the flag-off / headline view ({!rd && headlineBlock}).
-  const liveFigure = (
-    <ExportableChart filename={`${symbol || "valuation"}-valuation`}>
-      <ScenarioBars
-        bullPrice={labBlend?.per_scenario?.bull?.display_price ?? bullPrice}
-        basePrice={labBlend?.per_scenario?.base?.display_price ?? basePrice}
-        bearPrice={labBlend?.per_scenario?.bear?.display_price ?? bearPrice}
-        bullProb={labBlend?.probability_weights?.bull ?? probs?.bull ?? scenarios?.bull?.weight ?? null}
-        baseProb={labBlend?.probability_weights?.base ?? probs?.base ?? scenarios?.base?.weight ?? null}
-        bearProb={labBlend?.probability_weights?.bear ?? probs?.bear ?? scenarios?.bear?.weight ?? null}
-        currentPrice={price}
-        expectedPrice={expectedPrice}
-        bullTrigger={scenarios?.bull?.trigger}
-        baseTrigger={scenarios?.base?.trigger}
-        bearTrigger={scenarios?.bear?.trigger}
-      />
-    </ExportableChart>
-  );
-
   // Methodology + the always-visible playground, extracted so it can sit in the
   // Lab's scrolling LEFT column (rd) or render flat (flag-off) without dupes.
   const methodologyAndPlayground = scenarioDetail?.modeling_frame ? (
@@ -626,7 +576,7 @@ export function ValuationTab(props: ValuationTabProps) {
             methodLimits={scenarioDetail.modeling_frame.method_limits}
             variant="inline"
             appliedWeights={injected?.weights ?? (suppressSaved ? undefined : savedEdits?.method_weights) ?? undefined}
-            onResult={(r) => { captureWeights(r); onLab(r); }}
+            onResult={captureWeights}
           />
           <ScenarioProbabilityDials
             symbol={symbol}
@@ -637,7 +587,7 @@ export function ValuationTab(props: ValuationTabProps) {
             }}
             variant="inline"
             appliedProbabilities={injected?.probabilities ?? (suppressSaved ? undefined : savedEdits?.probabilities) ?? undefined}
-            onResult={(r) => { captureProbs(r); onLab(r); }}
+            onResult={captureProbs}
           />
           <ScenarioAssumptionEditor
             symbol={symbol}
@@ -646,7 +596,6 @@ export function ValuationTab(props: ValuationTabProps) {
             appliedOverrides={injectedApplied ?? undefined}
             savedOverrides={suppressSaved ? undefined : (savedEdits?.assumptions ?? undefined)}
             onAssumptionsChange={captureAssumptions}
-            onResult={onLab}
           />
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
@@ -716,7 +665,7 @@ export function ValuationTab(props: ValuationTabProps) {
           {isMobile ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
               {valuationLede}
-              {headlineBlock && <div className="rd-motion">{liveFigure}</div>}
+              {headlineBlock && <div className="rd-motion">{headlineBlock}</div>}
               {methodologyAndPlayground}
             </div>
           ) : (
@@ -727,7 +676,7 @@ export function ValuationTab(props: ValuationTabProps) {
               </div>
               {headlineBlock && (
                 <div className="rd-motion" style={{ position: "sticky", top: 56, alignSelf: "start", minWidth: 0 }}>
-                  {liveFigure}
+                  {headlineBlock}
                 </div>
               )}
             </div>

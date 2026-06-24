@@ -122,14 +122,11 @@ export function IdeaStudio({ onOpenSymbol, onAskDawo, initialView }: Props) {
     return () => { cancelled = true; };
   }, []);
 
-  // ── Narration (editor→chat echo), debounced so a slider drag = one line ──
-  const narrTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const narrate = useCallback((text: string) => {
-    if (narrTimer.current) clearTimeout(narrTimer.current);
-    narrTimer.current = setTimeout(() => {
-      panelDispatch({ action: "narrate_change", text });
-    }, 500);
-  }, [panelDispatch]);
+  // Control changes (sort / filter / lens toggles) used to echo into the chat
+  // log — that cluttered the conversation, so they no longer post messages.
+  // Kept as a no-op hook for a future ephemeral status surface (design pass);
+  // the call sites stay so that change can re-route in one place.
+  const narrate = useCallback((_text: string) => {}, []);
 
   const ask = useCallback((prompt: string) => {
     if (onAskDawo) onAskDawo(prompt);
