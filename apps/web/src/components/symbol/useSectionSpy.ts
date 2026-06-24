@@ -18,6 +18,7 @@
 import { useEffect } from "react";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { useIsMobile, BP } from "@/lib/useIsMobile";
+import { programmaticScrollUntil } from "./SectionRail";
 
 export function useSectionSpy(
   symbol: string,
@@ -34,6 +35,7 @@ export function useSectionSpy(
 
     const visible = new Map<string, { top: number; label: string }>();
     let raf = 0;
+    let trailingTimer = 0;
 
     const flush = () => {
       raf = 0;
@@ -41,9 +43,21 @@ export function useSectionSpy(
       for (const [id, v] of visible) {
         if (!best || v.top < best.top) best = { id, top: v.top, label: v.label };
       }
-      if (best) {
-        setActiveContext({ symbol, tab: "thesis", sectionId: best.id, sectionLabel: best.label });
+      if (!best) return;
+      // While a rail jump is animating, don't write the sections the smooth
+      // scroll passes THROUGH — that overwrote the clicked section's underline
+      // and read as the rail lagging. Re-check just after the window so the
+      // landed section still wins even if no further intersection events fire.
+      if (Date.now() < programmaticScrollUntil) {
+        if (!trailingTimer) {
+          trailingTimer = window.setTimeout(() => {
+            trailingTimer = 0;
+            if (!raf) raf = requestAnimationFrame(flush);
+          }, Math.max(0, programmaticScrollUntil - Date.now()) + 60);
+        }
+        return;
       }
+      setActiveContext({ symbol, tab: "thesis", sectionId: best.id, sectionLabel: best.label });
     };
 
     const io = new IntersectionObserver(
@@ -68,6 +82,7 @@ export function useSectionSpy(
     return () => {
       io.disconnect();
       if (raf) cancelAnimationFrame(raf);
+      if (trailingTimer) window.clearTimeout(trailingTimer);
     };
   }, [symbol, ready, isMobile, setActiveContext, containerRef]);
 }

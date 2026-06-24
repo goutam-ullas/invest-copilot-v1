@@ -24,14 +24,60 @@ export const RAIL_SECTIONS: RailSection[] = [
 
 const STICKY_TOP = "var(--sticky-identity-h, 42px)";
 
+// Set while a programmatic rail jump is animating. The scroll-spy
+// (`useSectionSpy`) reads this to avoid writing the sections a smooth scroll
+// passes THROUGH — which overwrote the clicked section's underline and read as
+// the rail lagging on the previous section. ES-module live binding, so the spy
+// sees updates. Window covers scrollToSection's re-scroll loop + animation.
+export let programmaticScrollUntil = 0;
+
 export function scrollToSection(id: string) {
   if (typeof document === "undefined") return;
-  const el = document.querySelector(`[data-rail-section="${id}"]`);
-  el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  programmaticScrollUntil = Date.now() + 800;
+  // Scope to the brief that's actually on screen: AppLayout renders a parallel
+  // mobile content tree, so prefer the anchor whose offsetParent is set (null
+  // under a display:none ancestor) before falling back to the first match.
+  const matches = Array.from(
+    document.querySelectorAll<HTMLElement>(`[data-rail-section="${id}"]`),
+  );
+  const el = matches.find((n) => n.offsetParent !== null) ?? matches[0];
+  if (!el) return;
+
+  // Why the first click used to no-op: a single scrollIntoView computes its
+  // destination at call time, but the target keeps MOVING right after — the
+  // hero chart/cards settle on first paint and the lazy sections (Quality /
+  // What's next) mount on approach, both of which shift the anchor. The scroll
+  // then lands where the section *was*, reading as "nothing happened"; a second
+  // click worked because layout had settled.
+  //
+  // Fix: re-pin the section to the top instantly a few times over a short
+  // window so it converges no matter how the layout shifts. Instant ("auto")
+  // rather than smooth because (a) mixing a smooth animation with mid-flight
+  // re-pins overshoots while a lazy section grows, and (b) smooth scroll is a
+  // no-op under reduced-motion / Next route-transition disable / some embedded
+  // webviews — auto lands reliably everywhere. Bail the instant the user takes
+  // over the scroll so we never fight a deliberate gesture.
+  const align = () => el.scrollIntoView({ behavior: "auto", block: "start" });
+  align();
+  let ticks = 0;
+  let timer = 0;
+  const stop = () => {
+    if (timer) window.clearInterval(timer);
+    window.removeEventListener("wheel", stop);
+    window.removeEventListener("touchstart", stop);
+    window.removeEventListener("keydown", stop);
+  };
+  timer = window.setInterval(() => {
+    align();
+    if (++ticks >= 5) stop();
+  }, 120);
+  window.addEventListener("wheel", stop, { passive: true });
+  window.addEventListener("touchstart", stop, { passive: true });
+  window.addEventListener("keydown", stop);
 }
 
 export function SectionRail() {
-  const { activeContext } = usePanelCommand();
+  const { activeContext, setActiveContext } = usePanelCommand();
   const current = activeContext?.sectionId ?? "overview";
 
   return (
@@ -57,7 +103,15 @@ export function SectionRail() {
             key={s.id}
             type="button"
             aria-current={active}
-            onClick={() => scrollToSection(s.id)}
+            onClick={() => {
+              // Move the "you are here" underline immediately rather than
+              // waiting for the scroll-spy to catch up after the smooth scroll
+              // (which read as the rail lagging on the previous section).
+              if (activeContext) {
+                setActiveContext({ ...activeContext, sectionId: s.id, sectionLabel: s.label });
+              }
+              scrollToSection(s.id);
+            }}
             style={{
               background: "transparent",
               border: "none",
