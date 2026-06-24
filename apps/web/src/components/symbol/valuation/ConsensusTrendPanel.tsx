@@ -337,6 +337,23 @@ function EarningsRangeChart({
   );
 }
 
+// A consensus price-target aggregate is corrupt when its high / median / low /
+// average are all present and identical — a real sell-side consensus always has
+// dispersion. FMP's price-target-consensus endpoint intermittently returns such
+// degenerate rows (observed NVDA 2026-06: high=median=low=average=$139 on a
+// $200 BUY-rated stock), which would render a table of four wrong, contradictory
+// "-30.5%" rows. Treat it as no price-target data so the table is omitted —
+// matching the backend's own degenerate-target suppression. The hero's
+// StreetConsensusCard still shows the authoritative analyst-captured consensus.
+function priceTargetIsDegenerate(
+  pt: NonNullable<ConsensusTrendResponse["price_target"]>,
+): boolean {
+  const vals = [pt.high, pt.median, pt.low, pt.average].filter(
+    (v): v is number => v != null && Number.isFinite(v),
+  );
+  return vals.length >= 3 && vals.every((v) => v === vals[0]);
+}
+
 // ── Subsection 4: Stock Price Target ─────────────────────────────────────────
 function PriceTargetTable({ pt }: { pt: NonNullable<ConsensusTrendResponse["price_target"]> }) {
   const { fmtC } = useFormat();
@@ -457,7 +474,10 @@ export function ConsensusTrendPanel({ symbol }: Props) {
   const past = (data.quarterly_history || []).filter((q) => q.actual != null);
   const future = (data.future_quarters || []).filter((f) => f.consensus != null);
   const pt = data.price_target;
-  const hasPt = pt && (pt.high != null || pt.low != null || pt.average != null);
+  const hasPt =
+    pt &&
+    (pt.high != null || pt.low != null || pt.average != null) &&
+    !priceTargetIsDegenerate(pt);
 
   // Hide panel entirely when nothing to show.
   if (!ratings.length && !trends.length && !past.length && !future.length && !hasPt) {

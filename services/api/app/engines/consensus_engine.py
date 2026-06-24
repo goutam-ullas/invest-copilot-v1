@@ -24,6 +24,40 @@ CONSENSUS_TOP_N = int(os.getenv("CONSENSUS_TOP_N", "1000"))
 CONSENSUS_SOURCE = os.getenv("CONSENSUS_SOURCE", "fmp").lower()  # "fmp" or "finnhub"
 CONSENSUS_DEPTH_ENABLED = os.getenv("CONSENSUS_DEPTH_ENABLED", "1").lower() in ("1", "true", "yes")
 
+# A consensus price-target snapshot is unreliable when its mean, high, and low
+# are all present and identical while several analysts cover the name — a real
+# aggregate over many analysts always carries dispersion. FMP's
+# price-target-consensus endpoint intermittently returns such degenerate rows
+# (observed NVDA 2026-06: targetConsensus=targetHigh=targetLow=$139 across 62
+# analysts on a $200 BUY-rated stock), which otherwise surface as a wrong
+# headline target that flatly contradicts the BUY rating. We null the target
+# fields (keeping the rating mix) on write and skip such rows on read.
+CONSENSUS_MIN_ANALYSTS_FOR_TARGET_DISPERSION = int(
+    os.getenv("CONSENSUS_MIN_ANALYSTS_FOR_TARGET_DISPERSION", "3")
+)
+
+
+def _consensus_target_degenerate(
+    mean: Any, high: Any, low: Any, n_analysts: int | None
+) -> bool:
+    """True when a sell-side price-target snapshot is a corrupt zero-dispersion
+    aggregate (mean==high==low) across enough analysts that real dispersion is
+    expected. Returns False whenever any field is missing — partial targets
+    (e.g. mean-only from a Finnhub fallback) are not degenerate."""
+    try:
+        if mean is None or high is None or low is None:
+            return False
+        m, h, lo = float(mean), float(high), float(low)
+    except (TypeError, ValueError):
+        return False
+    if not (m == h == lo):
+        return False
+    if n_analysts is None:
+        # No count available — three identical aggregates is itself a strong
+        # corruption signal; treat as degenerate.
+        return True
+    return n_analysts >= CONSENSUS_MIN_ANALYSTS_FOR_TARGET_DISPERSION
+
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -709,6 +743,19 @@ def _persist_sell_side_ratings_fmp(symbol: str, conn) -> bool:
         consensus_rating = (
             (strong_buy * 5 + buy * 4 + hold * 3 + sell * 2 + strong_sell * 1) / total
         ) if total > 0 else None
+
+        # Drop a degenerate (zero-dispersion) consensus target rather than
+        # persist it — keeping the rating mix. A later refresh with a healthy
+        # FMP response will write a real target; we never store the corrupt one.
+        if _consensus_target_degenerate(
+            target_mean, target_high, target_low, total or None
+        ):
+            log.warning(
+                "consensus: dropping degenerate price target for %s "
+                "(mean=high=low=%s across %d analysts)",
+                sym, target_mean, total,
+            )
+            target_mean = target_high = target_low = target_median = None
 
         # We need EITHER price targets or counts to be useful
         if not target_mean and not derived_counts:
@@ -1654,16 +1701,34 @@ def _ct_future_quarters(conn, sym: str, region: str, now: datetime) -> list[dict
 
 
 def _ct_price_target(conn, sym: str, region: str) -> dict | None:
-    """Latest sell-side price target + current price anchor."""
-    row = conn.execute(text("""
-        SELECT target_mean, target_high, target_low, run_ts
+    """Latest sell-side price target + current price anchor. Skips degenerate
+    (zero-dispersion) snapshots so a corrupt FMP row never anchors the panel."""
+    candidates = conn.execute(text("""
+        SELECT target_mean, target_high, target_low, run_ts,
+               strong_buy_count, buy_count, hold_count, sell_count, strong_sell_count
         FROM sell_side_ratings
         WHERE UPPER(symbol) = UPPER(:sym)
           AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
           AND target_mean IS NOT NULL
         ORDER BY run_ts DESC NULLS LAST
-        LIMIT 1
-    """), {"sym": sym, "reg": region}).mappings().first()
+        LIMIT 8
+    """), {"sym": sym, "reg": region}).mappings().all()
+    row = None
+    for cand in candidates:
+        n_analysts = (
+            int(cand.get("strong_buy_count") or 0)
+            + int(cand.get("buy_count") or 0)
+            + int(cand.get("hold_count") or 0)
+            + int(cand.get("sell_count") or 0)
+            + int(cand.get("strong_sell_count") or 0)
+        )
+        if _consensus_target_degenerate(
+            cand.get("target_mean"), cand.get("target_high"),
+            cand.get("target_low"), n_analysts or None,
+        ):
+            continue
+        row = cand
+        break
     if not row:
         return None
     # Anchor price — try a live-ish snapshot first, fall back to the
@@ -1742,6 +1807,15 @@ def _ct_rating_history_full(
             run_ts.strftime("%Y-%m-%d") if hasattr(run_ts, "strftime")
             else str(run_ts).split(" ")[0] if run_ts else None
         )
+        n_analysts = int(r[4] or 0) + int(r[1] or 0) + int(r[2] or 0) + int(r[3] or 0) + int(r[5] or 0)
+        t_mean = float(r[7]) if r[7] is not None else None
+        t_high = float(r[8]) if r[8] is not None else None
+        t_low = float(r[9]) if r[9] is not None else None
+        # Suppress a corrupt zero-dispersion target so a stale degenerate row
+        # never drives the hero / valuation-tab consensus target. The rating
+        # mix + buy-share series on the same row remain valid and are kept.
+        if _consensus_target_degenerate(t_mean, t_high, t_low, n_analysts or None):
+            t_mean = t_high = t_low = None
         out.append(
             {
                 "as_of": as_of,
@@ -1751,9 +1825,9 @@ def _ct_rating_history_full(
                 "sell": int(r[3] or 0),
                 "strong_sell": int(r[5] or 0),
                 "consensus_rating": float(r[6]) if r[6] is not None else None,
-                "target_mean": float(r[7]) if r[7] is not None else None,
-                "target_high": float(r[8]) if r[8] is not None else None,
-                "target_low": float(r[9]) if r[9] is not None else None,
+                "target_mean": t_mean,
+                "target_high": t_high,
+                "target_low": t_low,
             }
         )
     return out

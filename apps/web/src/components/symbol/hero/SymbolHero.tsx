@@ -918,6 +918,9 @@ export function SymbolHero({
           symbol={symbol}
           history={consensusTrend?.rating_history_full || []}
           currentPrice={price}
+          consensusMean={sellSidePt}
+          consensusLow={sellSidePtLow}
+          consensusHigh={sellSidePtHigh}
           ratingTrend90d={ratingTrend90d}
           status={consensusTrendStatus}
         />

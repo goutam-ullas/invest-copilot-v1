@@ -30,6 +30,18 @@ export type StreetConsensusCardProps = {
   symbol: string;
   history: ConsensusTrendRatingFullRow[];
   currentPrice?: number | null;
+  /** Authoritative sell-side consensus target — the analyst-captured
+   *  `ck.sell_side_pt` (+ low/high). This is the SAME value the rest of the
+   *  hero shows (target spine + ThreeWayCompare divergence), so surfacing it
+   *  here keeps the whole hero internally consistent. The `rating_history`
+   *  `target_mean` snapshot below is refreshed separately and can drift or go
+   *  degenerate (FMP intermittently returns mean==high==low across dozens of
+   *  analysts, e.g. NVDA $139), so it's used only for the trend sparkline's
+   *  shape — never as the headline. Falls back to the latest non-degenerate
+   *  history target when no analyst capture exists (ETFs / uncovered names). */
+  consensusMean?: number | null;
+  consensusLow?: number | null;
+  consensusHigh?: number | null;
   /** 90-day rating-trend chip data. Computed in SymbolHero. */
   ratingTrend90d?: {
     delta_pp: number;
@@ -51,6 +63,31 @@ function consensusColor(rating: number | null | undefined): string {
   if (rating >= 3.5) return "var(--tone-good)";
   if (rating >= 2.5) return "var(--muted)";
   return "var(--tone-bad)";
+}
+
+// A consensus price-target snapshot is unreliable when its mean, high, and low
+// are all present and identical while multiple analysts cover the name — a real
+// aggregate over many analysts always carries dispersion. FMP's
+// price-target-consensus endpoint intermittently returns such degenerate rows
+// (observed NVDA 2026-06: mean=high=low=$139 across 62 analysts), which would
+// otherwise render as a wrong headline target and a flat zero-width band that
+// contradicts the BUY rating. Drop these from the target series + headline; the
+// rating-mix / buy-share series on the same row stay valid and are kept.
+const MIN_ANALYSTS_FOR_DISPERSION = 3;
+function targetIsDegenerate(r: ConsensusTrendRatingFullRow): boolean {
+  const { target_mean: m, target_high: h, target_low: l } = r;
+  if (m == null || h == null || l == null) return false;
+  if (!(Number.isFinite(m) && Number.isFinite(h) && Number.isFinite(l))) return false;
+  if (!(m === h && h === l)) return false;
+  const n = r.strong_buy + r.buy + r.hold + r.sell + r.strong_sell;
+  return n >= MIN_ANALYSTS_FOR_DISPERSION;
+}
+function hasValidTarget(r: ConsensusTrendRatingFullRow): boolean {
+  return (
+    r.target_mean != null &&
+    Number.isFinite(r.target_mean) &&
+    !targetIsDegenerate(r)
+  );
 }
 
 function pathFromPoints(xs: number[], ys: number[]): string {
@@ -147,7 +184,7 @@ function Sparkline({ title, primary, secondary, children, tooltip, onClick }: Sp
   );
 }
 
-export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend90d, status }: StreetConsensusCardProps) {
+export function StreetConsensusCard({ symbol, history, currentPrice, consensusMean, consensusLow, consensusHigh, ratingTrend90d, status }: StreetConsensusCardProps) {
   const { fmtC } = useFormat();
 
   // Always keep the slot reserved in the hero grid. The state surfaced
@@ -289,9 +326,11 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
   const xStep = n > 1 ? (100 - 2 * CHART_PAD_X) / (n - 1) : 0;
   const xs = history.map((_, i) => CHART_PAD_X + i * xStep);
 
-  const tmSeries = history.map((r) => r.target_mean ?? NaN);
-  const tlSeries = history.map((r) => r.target_low ?? NaN);
-  const thSeries = history.map((r) => r.target_high ?? NaN);
+  // Drop degenerate snapshots (mean==high==low across many analysts) so a
+  // corrupt FMP row doesn't yank the trend line down or paint a flat band.
+  const tmSeries = history.map((r) => (targetIsDegenerate(r) ? NaN : r.target_mean ?? NaN));
+  const tlSeries = history.map((r) => (targetIsDegenerate(r) ? NaN : r.target_low ?? NaN));
+  const thSeries = history.map((r) => (targetIsDegenerate(r) ? NaN : r.target_high ?? NaN));
   const crSeries = history.map((r) => r.consensus_rating ?? NaN);
   const buyShareSeries = history.map((r) => {
     const total = r.strong_buy + r.buy + r.hold + r.sell + r.strong_sell;
@@ -388,7 +427,24 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
   const earliestBuyShare =
     earliestTotal > 0 ? (earliest.strong_buy + earliest.buy) / earliestTotal : null;
 
-  const avgTargetVal = latest.target_mean ?? null;
+  // Headline consensus target. Authoritative source = the analyst-captured
+  // `ck.sell_side_pt` (passed as `consensusMean`) — identical to what the
+  // target spine + ThreeWayCompare render, so the whole hero agrees. Fall
+  // back to the latest NON-degenerate rating-history snapshot only when no
+  // analyst capture exists (ETFs / uncovered names).
+  const latestValidTarget = (() => {
+    for (let i = history.length - 1; i >= 0; i--) {
+      if (hasValidTarget(history[i])) return history[i];
+    }
+    return null;
+  })();
+  const earliestValidTarget = history.find(hasValidTarget) ?? null;
+  const hasTargetTrend = validNums(tmSeries).length >= 2;
+
+  const avgTargetVal =
+    typeof consensusMean === "number" && Number.isFinite(consensusMean)
+      ? consensusMean
+      : latestValidTarget?.target_mean ?? null;
   const hasAvgTarget = typeof avgTargetVal === "number" && Number.isFinite(avgTargetVal);
   const avgTargetUpside =
     hasAvgTarget && typeof currentPrice === "number" && currentPrice > 0
@@ -523,8 +579,13 @@ export function StreetConsensusCard({ symbol, history, currentPrice, ratingTrend
           <Sparkline
             title="Target $"
             primary={<span className="rd-num">{hasAvgTarget ? fmtC(avgTargetVal!) : "—"}</span>}
-            secondary={!thinHistory && earliest.target_mean != null ? <span className="rd-num">{`from ${fmtC(earliest.target_mean)}`}</span> : ""}
-            tooltip={`12-month history of sell-side average price target. Latest ${hasAvgTarget ? fmtC(avgTargetVal!) : "—"}; 12mo ago ${earliest.target_mean != null ? fmtC(earliest.target_mean) : "—"}. Click for full Street history.`}
+            secondary={hasTargetTrend && earliestValidTarget?.target_mean != null ? <span className="rd-num">{`from ${fmtC(earliestValidTarget.target_mean)}`}</span> : ""}
+            tooltip={`Sell-side consensus price target. Latest ${hasAvgTarget ? fmtC(avgTargetVal!) : "—"}${
+              typeof consensusLow === "number" && Number.isFinite(consensusLow) &&
+              typeof consensusHigh === "number" && Number.isFinite(consensusHigh)
+                ? ` (range ${fmtC(consensusLow)}–${fmtC(consensusHigh)})`
+                : ""
+            }${hasTargetTrend && earliestValidTarget?.target_mean != null ? `; 12mo ago ${fmtC(earliestValidTarget.target_mean)}` : ""}. Click for full Street history.`}
             onClick={() => {
               window.location.hash = `#symbol/${symbol.toUpperCase()}/valuation`;
             }}
