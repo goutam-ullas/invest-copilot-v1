@@ -140,9 +140,7 @@ function StickyIdentityWrapper({ children }: { children: React.ReactNode }) {
     <div
       ref={ref}
       style={{
-        position: "sticky",
-        top: 0,
-        zIndex: 5,
+        position: "relative",
         background: "var(--bg, #0a0b0d)",
         padding: "4px 0 6px",
       }}

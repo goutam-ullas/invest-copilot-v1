@@ -10844,9 +10844,9 @@ body {
 }
 [data-rd="1"][data-theme="light"] {
   --bg: #f5f1e9;            --bg-rgb: 245, 241, 233;
-  --card: #ffffff;          --card-rgb: 255, 255, 255;
+  --card: #fdfcf8;          --card-rgb: 253, 252, 248;
   --card2: #fbf8f1;         --card-hover: #f0ece2;
-  --surface: #ffffff;       --input-bg: #ffffff;
+  --surface: #fdfcf8;       --input-bg: #ffffff;
   --border: rgba(28, 24, 16, 0.10);
   --border-soft: rgba(28, 24, 16, 0.07);
   --border-strong: rgba(28, 24, 16, 0.18);

@@ -6,7 +6,9 @@
  * Replaces the old TabBar: instead of switching tab bodies, the page is ONE
  * scroll and this sticky strip jumps between sections + highlights the section
  * currently in view (driven by `useSectionSpy` → `activeContext.sectionId`).
- * Same sticky position as the old tab bar (flush under the IdentityRow).
+ * Sticks flush to the very top of the stage (top:0) — the identity row above
+ * scrolls away rather than reserving a band, so there's no transparent gap; the
+ * rail's bottom aligns with the chat panel's header divider on the left.
  */
 
 import React from "react";
@@ -22,7 +24,7 @@ export const RAIL_SECTIONS: RailSection[] = [
   { id: "next", label: "What's next" },
 ];
 
-const STICKY_TOP = "var(--sticky-identity-h, 42px)";
+const STICKY_TOP = "0px";
 
 // Set while a programmatic rail jump is animating. The scroll-spy
 // (`useSectionSpy`) reads this to avoid writing the sections a smooth scroll
@@ -87,11 +89,12 @@ export function SectionRail() {
       style={{
         display: "flex",
         gap: 2,
-        padding: "4px 0",
+        padding: "2px 0 4px",
         background: "var(--bg)",
         position: "sticky",
         top: STICKY_TOP,
         zIndex: 4,
+        borderBottom: "1px solid var(--border-soft, var(--border))",
         overflowX: "auto",
         scrollbarWidth: "none",
       }}
@@ -115,7 +118,7 @@ export function SectionRail() {
             style={{
               background: "transparent",
               border: "none",
-              padding: "10px 14px",
+              padding: "6px 14px",
               fontSize: "0.84rem",
               fontWeight: active ? 700 : 500,
               color: active ? "var(--text)" : "var(--muted)",
