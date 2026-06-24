@@ -76,7 +76,7 @@ export function Section({
 
   const titleBlock = (
     <div style={{ display: "flex", flexDirection: "column", gap: 2, flex: 1, textAlign: "left" }}>
-      <div style={TYPE.sectionTitle}>{title}</div>
+      <div className="rd-display" style={TYPE.sectionTitle}>{title}</div>
       {subtitle && <div style={TYPE.caption}>{subtitle}</div>}
     </div>
   );

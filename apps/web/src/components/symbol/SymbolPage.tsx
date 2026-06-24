@@ -73,7 +73,7 @@ function FlowSection({
       style={{ scrollMarginTop: 96, paddingTop: 18, marginTop: 6, borderTop: "1px solid var(--border-soft, var(--border))" }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
-        <h2 style={{ margin: 0 }}>{title}</h2>
+        <h2 className="rd-display" style={{ margin: 0 }}>{title}</h2>
         {onAskDawo && (
           <SectionActions sectionId={id} label={label} symbol={symbol} onAskDawo={onAskDawo} challenges={challenges} />
         )}

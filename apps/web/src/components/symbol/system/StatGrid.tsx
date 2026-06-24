@@ -61,7 +61,7 @@ export function StatGrid({ items, minTile = 140 }: StatGridProps) {
           <div style={{ ...TYPE.microLabel, display: "inline-flex", alignItems: "center", gap: 4 }}>
             {it.jargon ? <Jargon term={it.jargon} label={it.label} /> : it.label}
           </div>
-          <div style={{ ...TYPE.bodyStrong, ...TYPE.numeric }}>{it.value}</div>
+          <div className="rd-num" style={{ ...TYPE.bodyStrong, ...TYPE.numeric }}>{it.value}</div>
         </div>
       ))}
     </div>
