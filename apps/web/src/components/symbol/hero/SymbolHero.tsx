@@ -37,7 +37,7 @@ import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { SuperinvestorLine } from "./SuperinvestorLine";
 import { AnalysisProgressChecklist } from "./AnalysisProgressChecklist";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
-import { ScenarioDistribution } from "../valuation/ScenarioDistribution";
+import { ThreeWayCompare } from "../compare/ThreeWayCompare";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { streetRatingLabel } from "@/lib/signals";
 import { useIsMobile } from "@/lib/useIsMobile";
@@ -923,22 +923,34 @@ export function SymbolHero({
         />
         </div>
 
-        {/* L1 (rd) — the 12-mo price-probability distribution promoted into the
-            hero as the funnel's verdict-first OUTPUT. Read-only here: the
-            editable, repricing figure still lives in the Valuation Lab
-            (ValuationTab), so this is an additional render, not a move. Only
-            when the backend computed the Monte-Carlo `price_distribution` and
-            the verdict isn't stale (stale rows null the targets). */}
-        {rd && priceDistribution && !staleVerdict && (
-          <div className="rd-motion">
-            <ScenarioDistribution
-              distribution={priceDistribution}
-              currentPrice={price}
-              bullPrice={targetHigh}
-              basePrice={targetBase}
-              bearPrice={bearPrice}
-            />
-          </div>
+        {/* L2 (rd) — the You/Dawo/Street ThreeWayCompare. SUPERSEDES the L1
+            standalone Dawo-only distribution: that figure's Dawo curve IS this
+            overlay's Dawo curve, so we never stack two distributions in the
+            hero — this is the single distribution surface under the flag. It
+            promotes the funnel's verdict-first OUTPUT (the price-probability
+            distribution, default view) and makes variant perception concrete:
+            Dawo's Monte-Carlo curve + the Street's approximate band (+ the
+            user's "You" mixture once edited), a divergence callout, and a
+            ladder toggle. Read-only here — the editable repricing figure still
+            lives in the Valuation Lab (ValuationTab). Only when the backend
+            computed something comparable and the verdict isn't stale (stale
+            rows null the targets). */}
+        {rd && (priceDistribution || sellSidePt != null) && !staleVerdict && (
+          <ThreeWayCompare
+            symbol={symbol}
+            currentPrice={price}
+            distribution={priceDistribution}
+            targetLow={bearPrice}
+            targetBase={targetBase}
+            targetHigh={targetHigh}
+            expectedPrice={expectedPrice}
+            streetMean={sellSidePt}
+            streetLow={sellSidePtLow}
+            streetHigh={sellSidePtHigh}
+            streetDispersion={ck?.sell_side_dispersion ?? null}
+            variantPerception={ck?.variant_perception ?? null}
+            yourView={yourView}
+          />
         )}
 
         {/* "Your View" — the user's reworked counter-thesis, beside Dawo's call.

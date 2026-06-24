@@ -36,8 +36,10 @@ function fmtVal(v: number | null | undefined, isPct?: boolean): string {
 }
 
 /** Plain-English summary of which drivers the user moved — "Raised revenue
- *  growth; cut FY5 margin". Caps at two named drivers + "N more". */
-function summarizeDrivers(changed: AssumptionDiff[]): string {
+ *  growth; cut FY5 margin". Caps at two named drivers + "N more".
+ *  Exported so ThreeWayCompare can reuse the same "why we differ" phrasing
+ *  without rebuilding the diff-summary logic. */
+export function summarizeDrivers(changed: AssumptionDiff[]): string {
   if (!changed.length) return "Reweighted the scenarios";
   const join = (arr: string[]) =>
     arr.length <= 2 ? arr.join(" and ") : `${arr.slice(0, 2).join(", ")} and ${arr.length - 2} more`;
