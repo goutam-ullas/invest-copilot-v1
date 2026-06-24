@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { portfolioEnrichedHoldings, watchlistGet, watchlistAdd, watchlistRemove } from "@/lib/client";
-import { DraggableSymbolHandle } from "@/components/canvas/DraggableSymbol";
 
 type BookTab = "positions" | "ideas" | "watchlist" | "saved";
 
@@ -192,7 +191,6 @@ function PositionsContent({ holdings, loading, onOpenBoard, onAskDawo }: {
               onMouseEnter={(e) => { e.currentTarget.style.background = "var(--accent-bg, rgba(26,143,212,0.06))"; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
             >
-              <DraggableSymbolHandle symbol={h.symbol} source="book" />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
                   <span style={{ fontWeight: 700, fontSize: "0.78rem", color: "var(--text)" }}>{h.symbol}</span>

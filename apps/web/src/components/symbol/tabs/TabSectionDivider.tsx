@@ -19,6 +19,7 @@ export type TabSectionDividerProps = {
 export function TabSectionDivider({ label }: TabSectionDividerProps) {
   return (
     <div
+      className="rd-sechead"
       style={{
         display: "flex",
         alignItems: "center",

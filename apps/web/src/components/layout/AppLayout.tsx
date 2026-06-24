@@ -16,7 +16,6 @@ import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { CanvasPanel } from "@/components/canvas/CanvasPanel";
 import { PinStrip } from "@/components/canvas/PinStrip";
-import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import type { ViewId } from "@/components/views/ViewSelector";
 import { ViewHeader } from "@/components/views/ViewHeader";
 import { viewTitle } from "@/components/views/viewTitles";

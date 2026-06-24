@@ -10877,6 +10877,12 @@ body {
 .rd-pane { background: var(--card); border: 0.5px solid var(--border); border-radius: 12px; }
 .rd-motion { transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s cubic-bezier(0.2, 0.6, 0.2, 1), opacity 0.25s ease; }
 @media (prefers-reduced-motion: reduce) { .rd-motion { transition: none; } }
+/* A5 (2026-06-24) — brief section sub-headers read sentence-case under the flag.
+   The strings are already sentence-case; only an inline textTransform forced the
+   ALL-CAPS, so we override it (inline > class → !important) + relax the wide
+   caps tracking. Flag-off keeps the legacy uppercase. Semantic state chips
+   (BEAR/BASE/BULL, verdict words, "X flagged") are NOT classed → stay caps. */
+[data-rd="1"] .rd-sechead { text-transform: none !important; letter-spacing: 0.005em !important; }
 /* Phase 2 — chips read as accent-toned affordances under the redesign (accent =
    "you can act here", per the tone-owns-meaning rule). Applies to the symbol
    [Ask]/[Challenge] pair + the chat quick-chips (both use .dawoChip). */

@@ -223,6 +223,7 @@ export function SectionHeader({
         }}
       >
         <span
+          className="rd-sechead"
           style={{
             fontSize: "0.68rem",
             fontWeight: 700,

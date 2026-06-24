@@ -9,6 +9,7 @@
  */
 
 import React, { useState } from "react";
+import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { verdictFromUpside } from "./verdictFromUpside";
 import type { AssumptionDiff } from "@/lib/client";
 
@@ -64,6 +65,7 @@ export function YourViewCard({
   onAdjust?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const { dispatch: panelDispatch } = usePanelCommand();
   const { label, upsidePct } = verdictFromUpside(yourView.expected, currentPrice);
   const toneColor = label === "UNDERVALUED" ? "var(--tone-good)" : label === "OVERVALUED" ? "var(--tone-bad)" : "var(--text)";
   const toneBg = label === "UNDERVALUED" ? "var(--tone-good-bg, rgba(74,222,128,0.15))" : label === "OVERVALUED" ? "var(--tone-bad-bg, rgba(248,113,113,0.15))" : "var(--card2, rgba(127,127,127,0.08))";
@@ -90,6 +92,7 @@ export function YourViewCard({
 
   return (
     <div
+      className="rd-motion"
       style={{
         border: "1px solid var(--accent-border, var(--border))",
         background: "var(--accent-bg, var(--card))",
@@ -109,12 +112,24 @@ export function YourViewCard({
         {yourView.saved && (
           <span style={{ fontSize: "0.66rem", fontWeight: 600, color: "var(--tone-good)" }}>✓ saved</span>
         )}
+        <button
+          type="button"
+          onClick={() => panelDispatch({ action: "reset_view", symbol })}
+          title="Discard your edits and return to Dawo's call"
+          style={{
+            marginLeft: "auto", fontSize: "0.68rem", fontWeight: 600, color: "var(--muted)",
+            background: "transparent", border: "1px solid var(--border)",
+            borderRadius: 6, padding: "2px 9px", cursor: "pointer", fontFamily: "inherit",
+          }}
+        >
+          Reset to Dawo
+        </button>
         {onAdjust && (
           <button
             type="button"
             onClick={onAdjust}
             style={{
-              marginLeft: "auto", fontSize: "0.68rem", fontWeight: 600, color: "var(--accent)",
+              fontSize: "0.68rem", fontWeight: 600, color: "var(--accent)",
               background: "transparent", border: "1px solid var(--accent-border, var(--border))",
               borderRadius: 6, padding: "2px 9px", cursor: "pointer", fontFamily: "inherit",
             }}

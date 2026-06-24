@@ -31,6 +31,7 @@ import { ScenariosTab } from "./tabs/ScenariosTab";
 import { ValuationTab } from "./tabs/ValuationTab";
 import { QualityTab } from "./tabs/QualityTab";
 import { CatalystsTab } from "./tabs/CatalystsTab";
+import { SourcesIndependencePanel } from "./shared/SourcesIndependencePanel";
 import { EtfBody } from "./EtfBody";
 import { IpoSymbolBody } from "./IpoSymbolBody";
 
@@ -359,6 +360,21 @@ export function SymbolPage({
                 symbol={symbol}
               />
             </FlowSection>
+
+            {/* Sources — the canonical home for the full evidence cards, moved
+                out of the Why section into its own dedicated end section (with a
+                6th rail tab) so it no longer sits expanded mid-brief. Renders
+                only when the ledger is present. No Ask/Challenge — it's the
+                evidence layer, not a discussion beat. */}
+            {(data?.evidence_provenance || data?.evidence_buckets) && (
+              <FlowSection id="sources" label="the sources" title="Sources" symbol={symbol}>
+                <SourcesIndependencePanel
+                  ledger={data.evidence_provenance}
+                  buckets={data.evidence_buckets}
+                  embedded
+                />
+              </FlowSection>
+            )}
           </div>
         </>
       )}

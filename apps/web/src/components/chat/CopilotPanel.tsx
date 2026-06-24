@@ -192,10 +192,9 @@ const PROMOTE_WHITELIST = new Set<string>([
 // promoting them yields a chip-in-chat + a full render on the stage (the
 // no-duplication contract), with zero raw-JSON risk. Gated behind the flag so
 // non-redesign users keep today's inline behavior (additive + reversible).
-// NOTE: tools with a BESPOKE early-return inline block (run_research_plan,
-// whatif_valuation, sensitivity_analysis, reverse_dcf, assumption_sweep, …)
-// are deliberately NOT here — whitelisting them would double-render (inline
-// card + auto-promoted stage panel). Converting those is a separate slice.
+// Tools converted to stage-promotion (chip-in-chat + ONE stage render). Each
+// must have a CanvasPanel renderer + a promote-path early-return in its bespoke
+// block below (else it would double-render: inline card + auto-promoted panel).
 const PROMOTE_WHITELIST_RD = new Set<string>([
   "natural_language_screen",
   "forensic_check",
@@ -204,6 +203,9 @@ const PROMOTE_WHITELIST_RD = new Set<string>([
   "reverse_dcf",
   "whatif_valuation",
   "assumption_sweep",
+  "compare_my_assumptions",
+  "batch_whatif",
+  "sector_whatif",
 ]);
 
 function isRedesignOn(): boolean {
@@ -230,6 +232,11 @@ let _lastConsumedNarrationTs = 0;
 function isStageWorthy(result: any): boolean {
   if (!result || typeof result !== "object") return false;
   if (result.ok === false || result.error || result.gated) return false;
+  // compare_my_assumptions "your model matches Dawo's" — a trivial no-diff
+  // result; keep it inline rather than promoting an empty diff to the stage.
+  // (Keeps the auto-promote effect + the bespoke early-return in lockstep so a
+  // matches result never double-renders.)
+  if (result.matches === true) return false;
   return true;
 }
 
@@ -1391,6 +1398,41 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               const r = (m as any).result || {};
               const wsym = r?.symbol ? String(r.symbol).toUpperCase() : undefined;
               const briefOpen = !!boardSymbol && !!wsym && boardSymbol.toUpperCase() === wsym;
+              // Redesign ([data-rd="1"]): promote to the stage — chip in chat,
+              // ModelDiffCard once on the surface (no double render). When the
+              // symbol's brief is open, the chip APPLIES the edits into the live
+              // valuation editors (apply_whatif) instead of spawning a competing
+              // panel. Trivial "matches" results stay inline. Flag-off unchanged.
+              if (!isMobile && isPromotableTool(toolName) && isStageWorthy(r)) {
+                return (
+                  <div key={m.id} className="chatToolEvent chatToolDone">
+                    <PromotedToolChipHeader
+                      toolName={toolName}
+                      summary={(m as any).summary}
+                      result={r}
+                      chipLabel={briefOpen && r?.overrides ? "↗ apply in brief" : "↗ panel"}
+                      onOpen={() =>
+                        briefOpen && r?.overrides
+                          ? panelDispatch({ action: "apply_whatif", symbol: wsym!, overrides: r.overrides })
+                          : panelDispatch({
+                              action: "focus_artifact",
+                              panel: {
+                                id: toolId,
+                                type: toolName,
+                                tool: toolName,
+                                data: r,
+                                symbol: wsym,
+                                title: toolLabel(toolName),
+                              },
+                            })
+                      }
+                    />
+                    {!streaming && r?.next_actions?.length > 0 && (
+                      <NextActionsBar actions={r.next_actions} stage={r.workflow_stage} onActionClick={(q: string) => sendWithContext(q)} />
+                    )}
+                  </div>
+                );
+              }
               const openPanel =
                 isMobile || r?.ok === false || r?.matches || !r?.overrides
                   ? undefined
@@ -1572,6 +1614,36 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             }
             if (toolName === "batch_whatif" || toolName === "sector_whatif") {
               const r = (m as any).result || {};
+              // Redesign ([data-rd="1"]): promote to the stage — chip in chat,
+              // full BatchWhatIfCard once on the working surface (no double
+              // render). Flag-off keeps the inline card (additive + reversible).
+              if (!isMobile && isPromotableTool(toolName) && isStageWorthy(r)) {
+                return (
+                  <div key={m.id} className="chatToolEvent chatToolDone">
+                    <PromotedToolChipHeader
+                      toolName={toolName}
+                      summary={(m as any).summary}
+                      result={r}
+                      onOpen={() =>
+                        panelDispatch({
+                          action: "focus_artifact",
+                          panel: {
+                            id: toolId,
+                            type: toolName,
+                            tool: toolName,
+                            data: r,
+                            symbol: r?.symbol ? String(r.symbol).toUpperCase() : undefined,
+                            title: toolLabel(toolName),
+                          },
+                        })
+                      }
+                    />
+                    {!streaming && r?.next_actions?.length > 0 && (
+                      <NextActionsBar actions={r.next_actions} stage={r.workflow_stage} onActionClick={(q: string) => sendWithContext(q)} />
+                    )}
+                  </div>
+                );
+              }
               return (
                 <div key={m.id} className="chatToolEvent chatToolDone">
                   <BatchWhatIfCard result={r} />

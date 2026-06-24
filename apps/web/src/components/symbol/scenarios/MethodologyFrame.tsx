@@ -203,6 +203,9 @@ export function MethodologyFrame({ frame, approachDescription, onAdjustWeights, 
               </button>
             )}
           </div>
+          {/* Read-only weights bar — hidden while adjusting, since the editable
+              MethodWeightBar renders the same weights below (show once). */}
+          {!adjusting && (
           <div
             style={{
               display: "flex",
@@ -266,6 +269,7 @@ export function MethodologyFrame({ frame, approachDescription, onAdjustWeights, 
               );
             })}
           </div>
+          )}
         </div>
       )}
 
@@ -315,6 +319,7 @@ export function MethodologyFrame({ frame, approachDescription, onAdjustWeights, 
 function FrameLabel({ children }: { children: React.ReactNode }) {
   return (
     <div
+      className="rd-sechead"
       style={{
         fontSize: "0.6rem",
         fontWeight: 700,

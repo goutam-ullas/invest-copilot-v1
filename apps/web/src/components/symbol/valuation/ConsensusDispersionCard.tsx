@@ -67,6 +67,7 @@ export function ConsensusDispersionCard({
         }}
       >
         <span
+          className="rd-sechead"
           style={{
             fontSize: "0.7rem",
             fontWeight: 700,

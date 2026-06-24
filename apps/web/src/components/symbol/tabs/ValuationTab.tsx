@@ -177,8 +177,13 @@ export function ValuationTab(props: ValuationTabProps) {
   // is open) routes its overrides HERE via the command bus instead of spawning
   // a competing canvas. We pre-apply them into the live editors, expand the
   // editor block, and scroll this section into view.
-  const { lastApplyWhatif, consumeApplyWhatif, dispatch: panelDispatch } = usePanelCommand();
+  const { lastApplyWhatif, consumeApplyWhatif, lastResetView, consumeResetView, dispatch: panelDispatch } = usePanelCommand();
   const [injected, setInjected] = React.useState<WhatIfOverrides | null>(null);
+  // "Reset to Dawo" (from the Your-View twin) — editorKey remounts the editor
+  // block so it re-seeds at Dawo's defaults; suppressSaved makes that remount
+  // ignore the persisted saved model, so reset truly goes back to Dawo's call.
+  const [editorKey, setEditorKey] = React.useState(0);
+  const [suppressSaved, setSuppressSaved] = React.useState(false);
   React.useEffect(() => {
     if (!lastApplyWhatif || !symbol) return;
     if (lastApplyWhatif.symbol?.toUpperCase() !== symbol.toUpperCase()) return;
@@ -232,6 +237,7 @@ export function ValuationTab(props: ValuationTabProps) {
   }, [symbol, comparing, cmpOverrides]);
 
   React.useEffect(() => {
+    setSuppressSaved(false); // new symbol → drop any prior reset-suppression
     if (!symbol || symbol === "???") { setSavedEdits(null); editsRef.current = {}; return; }
     let cancelled = false;
     (async () => {
@@ -275,6 +281,17 @@ export function ValuationTab(props: ValuationTabProps) {
       const { saveValuationEdits } = await import("@/lib/client");
       await saveValuationEdits(symbol, editsRef.current);
       setSaveState("saved");
+      // A just-saved model un-suppresses the saved seed + refreshes savedEdits,
+      // so re-opening "Adjust" after a Reset → edit → Save shows the user's saved
+      // numbers (not Dawo defaults). Without this, suppressSaved stays true for
+      // the rest of the symbol session and the editors keep seeding Dawo's call.
+      setSuppressSaved(false);
+      setSavedEdits({
+        found: true,
+        method_weights: editsRef.current.method_weights ?? null,
+        probabilities: editsRef.current.probabilities ?? null,
+        assumptions: editsRef.current.assumptions ?? null,
+      });
     } catch { setSaveState("error"); }
   }, [symbol]);
 
@@ -332,6 +349,22 @@ export function ValuationTab(props: ValuationTabProps) {
       })();
     }
   }, [savedEdits, symbol]);
+
+  // "Reset to Dawo" from the Your-View twin — clear the session compare + edits,
+  // remount the editors at Dawo's defaults (ignoring any saved model), and drop
+  // the twin (cmpDiff=null → the onYourViewChange effect bubbles null).
+  React.useEffect(() => {
+    if (!lastResetView || !symbol) return;
+    if (lastResetView.symbol && lastResetView.symbol.toUpperCase() !== symbol.toUpperCase()) return;
+    setCmpDiff(null);
+    setCmpOverrides({});
+    setInjected(null);
+    editsRef.current = {};
+    setSuppressSaved(true);
+    setEditorKey((k) => k + 1);
+    consumeResetView();
+  }, [lastResetView, symbol, consumeResetView]);
+
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
   const scenarios = data?.scenarios || {};
@@ -368,7 +401,11 @@ export function ValuationTab(props: ValuationTabProps) {
   const methods: FootballFieldMethod[] = [];
   if (typeof bullPrice === "number" && typeof bearPrice === "number") {
     methods.push({
-      name: "Dawo bull/bear range",
+      // The cross-method comparison anchor: Dawo's bear→bull span shown
+      // alongside the Street's range + SOTP. Named as a RANGE (not "Blended")
+      // so it doesn't read as a competing point vs the headline blended stat,
+      // and "Dawo range" distinguishes it from the sell-side range below.
+      name: "Dawo range (bull–bear)",
       low: bearPrice,
       high: bullPrice,
       confidence: "high",
@@ -473,6 +510,48 @@ export function ValuationTab(props: ValuationTabProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      {/* Headline fair value — the ONE blended answer, stated once + named
+          consistently ("Blended"), so it's no longer buried as a chart
+          reference-line label. Uses the published prob-weighted expected price
+          (stress_summary.expected_price); falls back to the base-case price.
+          Flag-gated so flag-off stays byte-identical. */}
+      {rd && (() => {
+        const headline =
+          typeof expectedPrice === "number"
+            ? expectedPrice
+            : typeof basePrice === "number"
+            ? basePrice
+            : null;
+        if (headline == null || typeof price !== "number" || price <= 0) return null;
+        const up = ((headline - price) / price) * 100;
+        const good = up >= 0;
+        return (
+          <div
+            className="rd-pane rd-motion"
+            style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap", padding: "13px 16px" }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span
+                className="rd-sechead"
+                style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}
+              >
+                {typeof expectedPrice === "number" ? "Blended fair value" : "Base-case fair value"}
+              </span>
+              <span
+                className="rd-display rd-num"
+                style={{ fontSize: "1.55rem", fontWeight: 700, color: "var(--text)", letterSpacing: "-0.01em" }}
+              >
+                ${headline.toFixed(2)}
+              </span>
+            </div>
+            <span className="rd-num" style={{ fontSize: "0.95rem", fontWeight: 600, color: good ? "var(--tone-good)" : "var(--tone-bad)" }}>
+              {good ? "+" : ""}{up.toFixed(0)}%
+              <span style={{ color: "var(--muted)", fontWeight: 400 }}> vs ${price.toFixed(2)} now</span>
+            </span>
+          </div>
+        );
+      })()}
+
       {/* Redesign: playground leads — the headline scenario distribution sits
           ABOVE the methodology so the felt centerpiece is immediately visible. */}
       {rd && headlineBlock}
@@ -491,6 +570,7 @@ export function ValuationTab(props: ValuationTabProps) {
               ValuationPanel uses (no forked logic). Reprices the blend live. */}
           {adjustWeights && symbol && scenarioDetail.modeling_frame.valuation_method_weights && (
             <div
+              key={editorKey}
               style={{
                 padding: "4px 18px 14px",
                 background: "var(--card)",
@@ -506,7 +586,7 @@ export function ValuationTab(props: ValuationTabProps) {
                 }
                 methodLimits={scenarioDetail.modeling_frame.method_limits}
                 variant="inline"
-                appliedWeights={injected?.weights ?? savedEdits?.method_weights ?? undefined}
+                appliedWeights={injected?.weights ?? (suppressSaved ? undefined : savedEdits?.method_weights) ?? undefined}
                 onResult={captureWeights}
               />
               {/* Scenario odds — same canvas component; reprices the expected
@@ -519,7 +599,7 @@ export function ValuationTab(props: ValuationTabProps) {
                   bear: probs?.bear ?? scenarios?.bear?.weight ?? null,
                 }}
                 variant="inline"
-                appliedProbabilities={injected?.probabilities ?? savedEdits?.probabilities ?? undefined}
+                appliedProbabilities={injected?.probabilities ?? (suppressSaved ? undefined : savedEdits?.probabilities) ?? undefined}
                 onResult={captureProbs}
               />
               {/* Per-scenario assumption editor — edit bear/base/bull DCF
@@ -529,7 +609,7 @@ export function ValuationTab(props: ValuationTabProps) {
                 perScenarioAssumptions={scenarioDetail.per_scenario_assumptions}
                 variant="inline"
                 appliedOverrides={injectedApplied ?? undefined}
-                savedOverrides={savedEdits?.assumptions ?? undefined}
+                savedOverrides={suppressSaved ? undefined : (savedEdits?.assumptions ?? undefined)}
                 onAssumptionsChange={captureAssumptions}
               />
 

@@ -39,6 +39,10 @@ export type CoherentThesisNarrativeProps = {
   symbol: string;
   /** Days until next catalyst (drives the "Why now — Nd" inline header). */
   timeToCatalystDays?: number | null;
+  /** When true, render the prose WITHOUT the "Our thesis" ResearchSection
+   *  chrome — the caller supplies its own (collapsible) wrapper, so this
+   *  prevents a double title (e.g. "The full thesis" + "Our thesis"). */
+  hideTitle?: boolean;
 };
 
 const MARKER_RE = /\[\^(\d+(?:\s*,\s*\^?\d+)*)\]/g;
@@ -76,9 +80,8 @@ export function CoherentThesisNarrative(props: CoherentThesisNarrativeProps) {
       ? props.timeToCatalystDays
       : null;
 
-  return (
-    <ResearchSection id="thesis-narrative" title="Our thesis">
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+  const inner = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {/* The variant perception ("what consensus is missing") leads the hero
             (AnalystVoiceLede) — rendering it here too duplicated it, so the
             thesis opens directly on Why-now + the prose. */}
@@ -108,6 +111,12 @@ export function CoherentThesisNarrative(props: CoherentThesisNarrativeProps) {
             independence" section below. We deliberately do NOT render a
             per-thesis bibliography here — that duplicated the same cards. */}
       </div>
+  );
+
+  if (props.hideTitle) return inner;
+  return (
+    <ResearchSection id="thesis-narrative" title="Our thesis">
+      {inner}
     </ResearchSection>
   );
 }

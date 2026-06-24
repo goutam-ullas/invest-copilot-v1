@@ -9,8 +9,9 @@ import { PortfolioSummaryResult } from "@/components/chat/PortfolioSummaryResult
 import { ForensicResultCard } from "@/components/chat/ForensicResultCard";
 import { GenericToolResult } from "@/components/chat/GenericToolResult";
 import { ResearchPlanCard } from "@/components/chat/ResearchPlanCard";
-import { SensitivityCard, ReverseDcfCard, SweepCard } from "@/components/chat/AnalysisResultCards";
+import { SensitivityCard, ReverseDcfCard, SweepCard, BatchWhatIfCard } from "@/components/chat/AnalysisResultCards";
 import { WhatIfResultCard } from "@/components/chat/WhatIfResultCard";
+import { ModelDiffCard } from "@/components/chat/ModelDiffCard";
 import { ValuationPanel } from "./ValuationPanel";
 import { OptionsSignalCard } from "./OptionsSignalCard";
 
@@ -258,6 +259,14 @@ function PanelBody({ panel, onOpenResearch, onAskDawo }: {
 
   if (panel.tool === "assumption_sweep") {
     return <SweepCard result={data} />;
+  }
+
+  if (panel.tool === "compare_my_assumptions") {
+    return <ModelDiffCard result={data} />;
+  }
+
+  if (panel.tool === "batch_whatif" || panel.tool === "sector_whatif") {
+    return <BatchWhatIfCard result={data} />;
   }
 
   return <GenericToolResult result={data} />;

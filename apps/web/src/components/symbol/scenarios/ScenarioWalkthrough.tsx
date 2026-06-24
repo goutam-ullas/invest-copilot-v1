@@ -71,7 +71,7 @@ export function ScenarioWalkthrough({
       kind: "bear",
       conditionsLabel: "Triggers if",
       conditionsText: scenarioDetail?.per_scenario_assumptions?.bear?.catalyst || null,
-      defaultExpanded: true,
+      defaultExpanded: false,
       caveatBullets: bearCaveatBullets.length > 0 ? bearCaveatBullets : undefined,
     },
     {
@@ -80,13 +80,13 @@ export function ScenarioWalkthrough({
       conditionsText:
         scenarioDetail?.per_scenario_assumptions?.base?.catalyst ||
         (typeof variantPerception === "string" ? variantPerception : null),
-      defaultExpanded: true,
+      defaultExpanded: false,
     },
     {
       kind: "bull",
       conditionsLabel: "Strengthens if",
       conditionsText: scenarioDetail?.per_scenario_assumptions?.bull?.catalyst || null,
-      defaultExpanded: true,
+      defaultExpanded: false,
     },
   ];
 

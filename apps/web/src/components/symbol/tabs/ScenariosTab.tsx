@@ -23,8 +23,6 @@
  */
 
 import React from "react";
-import { Jargon } from "@/components/shared/Jargon";
-import { humanizeConsistencyFlag } from "@/lib/format";
 import { useRedesign } from "@/lib/useRedesign";
 import { SectionClaim, firstSentence } from "../SectionClaim";
 // 2026-05-15 follow-up: hero `ViewRibbon` is global across all 3 tabs,
@@ -38,11 +36,10 @@ import { EarningsRecap } from "../EarningsRecap";
 import { EquityGrantsSection } from "../PositionBlock";
 import { ScenarioWalkthrough } from "../scenarios/ScenarioWalkthrough";
 import { ViewPosture } from "../scenarios/ViewPosture";
-import { SourcesIndependencePanel } from "../shared/SourcesIndependencePanel";
 import { Section } from "../system/Section";
 import { SectionActions } from "../SectionActions";
 import { Card } from "../system/Card";
-import { TYPE, SPACE, tone } from "../system/tokens";
+import { TYPE, SPACE } from "../system/tokens";
 import type { BullBearCase } from "../thesis/bullBearTypes";
 import { extractCases } from "../thesis/extractCases";
 import type { Caveat } from "@/lib/symbolTypes";
@@ -173,15 +170,14 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
   // the scenario evidence, with the full thesis prose demoted to an expandable
   // "the detail" at the end. Held in a const so we render the same node either
   // inline (flag-off) or collapsed (flag-on) without duplicating its wiring.
-  const thesisNode = hasNarrative ? (
-    <CoherentThesisNarrative
-      whyNow={whyNowProse}
-      thesis={rebasedThesisProse}
-      citations={narrative?.citations || []}
-      symbol={symbol}
-      timeToCatalystDays={ck?.time_to_catalyst_days}
-    />
-  ) : null;
+  const thesisProps = {
+    whyNow: whyNowProse,
+    thesis: rebasedThesisProse,
+    citations: narrative?.citations || [],
+    symbol,
+    timeToCatalystDays: ck?.time_to_catalyst_days,
+  };
+  const thesisNode = hasNarrative ? <CoherentThesisNarrative {...thesisProps} /> : null;
   const whyClaim = rd ? firstSentence(rebasedThesisProse) : "";
 
   return (
@@ -201,11 +197,21 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
         </Card>
       )}
 
-      {/* The thesis answer. Redesign leads with the one-line claim and demotes
-          the full prose to "the detail" at the end; flag-off renders the prose
-          inline here as before. (Variant perception leads the hero, not here.) */}
+      {/* The thesis answer. Redesign leads with the one-line claim, then offers
+          the full prose + citations as an expandable "detail" directly beneath
+          it — consolidated at the TOP, not a duplicate section at the bottom.
+          `hideTitle` drops CoherentThesisNarrative's own "Our thesis" heading so
+          the only title is the collapsible "The full thesis." Flag-off renders
+          the full prose inline as before. (Variant perception leads the hero.) */}
       {rd ? (
-        whyClaim && <SectionClaim text={whyClaim} />
+        <>
+          {whyClaim && <SectionClaim text={whyClaim} />}
+          {hasNarrative && (
+            <Section title="The full thesis" collapsible defaultCollapsed>
+              <CoherentThesisNarrative {...thesisProps} hideTitle />
+            </Section>
+          )}
+        </>
       ) : (
         thesisNode
       )}
@@ -261,92 +267,6 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
       {/* (The LA-authored primary risk moved to "What's next" so the brief's
           risk discussion lives in one place — see CatalystsTab.) */}
 
-      {/* How we set the odds — secondary detail, collapsed by default. */}
-      {data?.probability_trail?.prior && (() => {
-        const t = data.probability_trail;
-        const pct = (x: number) => `${Math.round((x || 0) * 100)}%`;
-        const maxTiltPp = Math.round((t.max_tilt_pct || 0) * 100);
-        const cols: Array<{ k: "bull" | "base" | "bear"; label: string; tn: Parameters<typeof tone>[0] }> = [
-          { k: "bull", label: "Bull", tn: "bull" },
-          { k: "base", label: "Base", tn: "caution" },
-          { k: "bear", label: "Bear", tn: "bear" },
-        ];
-        const cell: React.CSSProperties = { ...TYPE.body, ...TYPE.numeric, textAlign: "right", padding: "3px 0" };
-        const rowLabel: React.CSSProperties = { ...TYPE.caption, textAlign: "left" };
-        return (
-          <Section
-            title="How we set the odds"
-            subtitle="From a historical base rate to our adjusted view."
-            collapsible
-          >
-            <Card gap={SPACE.md}>
-              <div style={{ ...TYPE.body, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-                <span>
-                  We start from a base rate — how often stocks in situations like this have
-                  historically gone up, held, or fallen — then adjust on this company&apos;s evidence.
-                </span>
-                <Jargon term="base_rate" iconOnly />
-              </div>
-
-              {/* Prior → adjusted, column-aligned so the shift is glanceable. */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "minmax(96px, 1fr) repeat(3, minmax(48px, auto))",
-                  columnGap: 14,
-                  rowGap: 2,
-                  alignItems: "baseline",
-                }}
-              >
-                <span />
-                {cols.map((c) => (
-                  <span key={c.k} style={{ ...TYPE.microLabel, color: tone(c.tn), textAlign: "right" }}>{c.label}</span>
-                ))}
-                <span style={rowLabel}>Historical base rate</span>
-                {cols.map((c) => <span key={c.k} className="rd-num" style={cell}>{pct(t.prior![c.k])}</span>)}
-                <span style={rowLabel}>Our adjusted view</span>
-                {cols.map((c) => {
-                  const d = Math.round(((t.final?.[c.k] ?? 0) - (t.prior?.[c.k] ?? 0)) * 100);
-                  return (
-                    <span key={c.k} className="rd-num" style={cell}>
-                      {pct(t.final![c.k])}
-                      {d !== 0 && (
-                        <span className="rd-num" style={{ ...TYPE.caption, color: d > 0 ? tone("good") : tone("bad"), marginLeft: 4 }}>
-                          {d > 0 ? "+" : "−"}{Math.abs(d)}
-                        </span>
-                      )}
-                    </span>
-                  );
-                })}
-              </div>
-
-              {maxTiltPp > 0 && (
-                <div style={{ ...TYPE.caption, display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-                  <span>
-                    Adjusted by at most {maxTiltPp} percentage points
-                    {t.tilt_evidence_present ? " — backed by independent evidence" : ""}.
-                  </span>
-                  <Jargon term="percentage_points" iconOnly />
-                </div>
-              )}
-              {/* Only surface a human "Because"; the deterministic prior
-                  emits an internal math trail (z-scores, "=>", "→", "|")
-                  that isn't user-readable — suppress that shape. */}
-              {t.prior_rationale && !/=>|→|\bz=|\|/.test(t.prior_rationale) && (
-                <div style={TYPE.body}>
-                  <span style={{ color: "var(--muted)" }}>Because:</span> {t.prior_rationale}
-                </div>
-              )}
-              {(t.flags?.length ?? 0) > 0 && (
-                <div style={{ ...TYPE.caption, color: tone("caution") }}>
-                  {t.flags!.map((f: string, i: number) => <div key={i}>Worth a look: {humanizeConsistencyFlag(f)}</div>)}
-                </div>
-              )}
-            </Card>
-          </Section>
-        );
-      })()}
-
       {/* Your equity grants — track unvested RSU/ESPP so concentration counts
           your true exposure (held names only). Re-homed here from the legacy
           SymbolCard so it's visible on the default deep-dive. */}
@@ -360,30 +280,10 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
         </Section>
       )}
 
-      {/* Sources & independence — the single canonical home for the full
-          source cards (the thesis prose now carries inline citation chips
-          only, no duplicate bibliography). Expanded by default so the
-          evidence behind every claim is one scroll away. */}
-      {(data?.evidence_provenance || data?.evidence_buckets) && (
-        <Section
-          title="Sources & independence"
-          subtitle="Every source behind this analysis — with the exact excerpt or datapoint, and how independent each one is."
-          collapsible
-        >
-          <SourcesIndependencePanel
-            ledger={data.evidence_provenance}
-            buckets={data.evidence_buckets}
-            embedded
-          />
-        </Section>
-      )}
-
-      {/* ─── The detail (redesign) — full thesis prose, collapsed ─── */}
-      {rd && thesisNode && (
-        <Section title="The full thesis" collapsible defaultCollapsed>
-          {thesisNode}
-        </Section>
-      )}
+      {/* Sources & independence moved to its own dedicated section at the END
+          of the brief (SymbolPage FlowSection id="sources" + a 6th rail tab) so
+          it no longer sits expanded mid-Why. The thesis prose still carries
+          inline citation chips. */}
     </div>
   );
 }

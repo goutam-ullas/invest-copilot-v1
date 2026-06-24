@@ -26,7 +26,6 @@ import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
-import { DraggableSymbol } from "@/components/canvas/DraggableSymbol";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -1152,9 +1151,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               );
             }
 
-            // ── Normal row (draggable to canvas) ──
+            // ── Normal row ──
             return (
-              <DraggableSymbol key={h.symbol} symbol={h.symbol} source="holdings">
+              <div key={h.symbol}>
               <div className={`htRow${panelHighlighted("holding_row", h.symbol) ? " htRowHighlighted" : ""}`} data-tour="holdings" data-symbol={h.symbol} onClick={() => onHoldingClick(h)}>
                 <div className="htCellSymbol">
                   <span className="htSymbol">{h.symbol}</span>
@@ -1289,7 +1288,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 </div>
                 );
               })()}
-              </DraggableSymbol>
+              </div>
             );
   };
 

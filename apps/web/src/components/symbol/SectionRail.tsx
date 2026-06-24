@@ -22,6 +22,9 @@ export const RAIL_SECTIONS: RailSection[] = [
   { id: "valuation", label: "Valuation" },
   { id: "quality", label: "Quality" },
   { id: "next", label: "What's next" },
+  // Sources renders only when an evidence ledger is present (SymbolPage gates
+  // it). The scroll-spy simply never activates this entry on rows without it.
+  { id: "sources", label: "Sources" },
 ];
 
 const STICKY_TOP = "0px";

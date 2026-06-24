@@ -90,6 +90,9 @@ export type PanelCommand =
   // gesture-driven changes — the reverse of apply_whatif. "Touching is talking
   // to Dawo." Consumed by the chat rail, which appends it as a Dawo line.
   | { action: "narrate_change"; text: string; symbol?: string }
+  // "Reset to Dawo" — clear the user's session edits + the Your-View twin. The
+  // brief's Valuation section subscribes and reverts its editors to Dawo's call.
+  | { action: "reset_view"; symbol?: string }
   | { action: "clear_focus" }
   // Pin strip (PR3) — keep a few artifacts a click away from refocusing.
   | { action: "pin_artifact"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
@@ -112,6 +115,8 @@ type PanelCommandContextValue = {
   lastScrollTo: (PanelCommand & { action: "scroll_to" }) | null;
   /** A chat what-if/compare to pre-apply into the open brief's editors, or null. */
   lastApplyWhatif: (PanelCommand & { action: "apply_whatif" }) | null;
+  /** A "Reset to Dawo" signal for the brief's Valuation editors, or null. */
+  lastResetView: (PanelCommand & { action: "reset_view" }) | null;
   /** A one-line gesture narration to append to the chat log, or null. */
   lastNarration: { text: string; symbol?: string; ts: number } | null;
   /** The board section the user is currently reading (scroll-spy), or null. */
@@ -123,6 +128,7 @@ type PanelCommandContextValue = {
   consumeScrollTo: () => void;
   consumeFocusProposal: () => void;
   consumeApplyWhatif: () => void;
+  consumeResetView: () => void;
   consumeNarration: () => void;
 };
 
@@ -136,6 +142,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   lastNavigate: null,
   lastScrollTo: null,
   lastApplyWhatif: null,
+  lastResetView: null,
   lastNarration: null,
   activeContext: null,
   setActiveContext: () => {},
@@ -145,6 +152,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   consumeScrollTo: () => {},
   consumeFocusProposal: () => {},
   consumeApplyWhatif: () => {},
+  consumeResetView: () => {},
   consumeNarration: () => {},
 });
 
@@ -166,6 +174,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [lastNavigate, setLastNavigate] = useState<(PanelCommand & { action: "navigate" }) | null>(null);
   const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
   const [lastApplyWhatif, setLastApplyWhatif] = useState<(PanelCommand & { action: "apply_whatif" }) | null>(null);
+  const [lastResetView, setLastResetView] = useState<(PanelCommand & { action: "reset_view" }) | null>(null);
   const [lastNarration, setLastNarration] = useState<{ text: string; symbol?: string; ts: number } | null>(null);
   const [activeContext, setActiveContext] = useState<ActiveResearchContext | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -264,6 +273,10 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setLastApplyWhatif({ ...cmd });
         break;
 
+      case "reset_view":
+        setLastResetView({ ...cmd });
+        break;
+
       case "narrate_change":
         setLastNarration({ text: cmd.text, symbol: cmd.symbol, ts: Date.now() });
         break;
@@ -329,6 +342,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const consumeScrollTo = useCallback(() => setLastScrollTo(null), []);
   const consumeFocusProposal = useCallback(() => setLastFocusProposal(null), []);
   const consumeApplyWhatif = useCallback(() => setLastApplyWhatif(null), []);
+  const consumeResetView = useCallback(() => setLastResetView(null), []);
   const consumeNarration = useCallback(() => setLastNarration(null), []);
 
   return (
@@ -342,6 +356,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       lastNavigate,
       lastScrollTo,
       lastApplyWhatif,
+      lastResetView,
       lastNarration,
       activeContext,
       setActiveContext,
@@ -351,6 +366,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       consumeScrollTo,
       consumeFocusProposal,
       consumeApplyWhatif,
+      consumeResetView,
       consumeNarration,
     }}>
       {children}
