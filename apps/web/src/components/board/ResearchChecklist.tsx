@@ -73,57 +73,63 @@ export function ResearchChecklist({ symbol, onRunAnalysis }: Props) {
 
   if (loading) return null;
 
+  // Demoted to a coverage-STATUS strip (not a tab bar). It used to read as a
+  // second set of tabs above the real section rail — same shape, different
+  // labels — so users couldn't tell which was the nav. Now it's a quiet
+  // "Analysis covered:" line: a leading status label, ✓/○ chips that read as
+  // state (done = muted, open = a faint dotted run-it affordance), and no
+  // tab-style bottom border or accent fills competing with the rail's underline.
   return (
     <div style={{
       display: "flex",
       alignItems: "center",
-      gap: 4,
-      padding: "4px 16px",
-      borderBottom: "1px solid var(--border-soft, var(--border))",
+      gap: 8,
+      padding: "5px 16px 3px",
       flexShrink: 0,
       flexWrap: "wrap",
-      // Match the left view-tabs bar's height (33.5px) so this RESEARCH strip's
-      // bottom border lines up with the left bar's underline. Content stays
-      // vertically centered via align-items:center; border-box is the global default.
-      minHeight: 33.5,
       boxSizing: "border-box",
     }}>
-      <span style={{ fontSize: "0.56rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginRight: 4 }}>
-        Research
+      <span style={{ fontSize: "0.58rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.07em", marginRight: 2, opacity: 0.85 }}>
+        Analysis covered
       </span>
-      {CHECKS.map(check => {
-        const done = completed.has(check.id);
-        return (
-          <button
-            key={check.id}
-            type="button"
-            onClick={done ? undefined : () => onRunAnalysis(check.prompt + symbol)}
-            disabled={done}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 3,
-              padding: "2px 6px",
-              borderRadius: 3,
-              fontSize: "0.6rem",
-              fontWeight: done ? 400 : 500,
-              border: "none",
-              background: done ? "transparent" : "transparent",
-              color: done ? "var(--muted)" : "var(--accent, #1A8FD4)",
-              cursor: done ? "default" : "pointer",
-              fontFamily: "inherit",
-              opacity: done ? 0.6 : 1,
-              transition: "background 0.1s",
-            }}
-            onMouseEnter={(e) => { if (!done) e.currentTarget.style.background = "var(--accent-bg, rgba(26,143,212,0.08))"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
-            title={done ? `${check.label} completed` : `Run ${check.label} on ${symbol}`}
-          >
-            <span style={{ fontSize: "0.56rem" }}>{done ? "✓" : "○"}</span>
-            {check.label}
-          </button>
-        );
-      })}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        {CHECKS.map(check => {
+          const done = completed.has(check.id);
+          return (
+            <button
+              key={check.id}
+              type="button"
+              onClick={done ? undefined : () => onRunAnalysis(check.prompt + symbol)}
+              disabled={done}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: 0,
+                border: "none",
+                background: "transparent",
+                fontSize: "0.62rem",
+                fontWeight: 400,
+                color: "var(--muted)",
+                cursor: done ? "default" : "pointer",
+                fontFamily: "inherit",
+                // Open items read as a faint "you can run this" affordance via a
+                // dotted underline — never an accent-filled tab.
+                textDecoration: done ? "none" : "underline dotted",
+                textUnderlineOffset: 3,
+                textDecorationColor: "var(--border-strong, var(--border))",
+                opacity: done ? 0.7 : 0.92,
+              }}
+              onMouseEnter={(e) => { if (!done) e.currentTarget.style.color = "var(--text-2, var(--text))"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.color = "var(--muted)"; }}
+              title={done ? `${check.label} — covered` : `Run ${check.label} on ${symbol}`}
+            >
+              <span style={{ fontSize: "0.62rem", color: done ? "var(--tone-good, #4ade80)" : "var(--muted)" }}>{done ? "✓" : "○"}</span>
+              {check.label}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
