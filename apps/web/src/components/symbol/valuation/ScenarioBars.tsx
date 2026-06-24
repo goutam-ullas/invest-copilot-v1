@@ -169,7 +169,7 @@ export function ScenarioBars(props: ScenarioBarsProps) {
                 stroke="var(--accent, #1A8FD4)"
                 strokeWidth={1.6}
                 label={{
-                  value: `Expected $${props.expectedPrice.toFixed(0)}`,
+                  value: `Blended $${props.expectedPrice.toFixed(0)}`,
                   position: "insideBottomRight",
                   fill: "var(--accent, #1A8FD4)",
                   fontSize: 10,

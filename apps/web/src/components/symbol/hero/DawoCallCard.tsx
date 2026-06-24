@@ -253,7 +253,7 @@ export function DawoCallCard(props: DawoCallCardProps) {
                 letterSpacing: "0.08em",
               }}
             >
-              {isBlended ? "Blended target" : "12-mo target"}
+              {isBlended ? "Blended fair value" : "Base case"}
             </span>
             <span
               className="rd-num"
