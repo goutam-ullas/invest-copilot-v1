@@ -123,9 +123,15 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
         ? "now screens as NEGATIVE"
         : "now screens as NEUTRAL";
     const newLeader = `${view} — at the current price our scenario triad ${verb} (${upsideTxt} vs the probability-weighted expected price), rebased to live price.`;
+    // Replace the leading "VERDICT — first sentence." of the raw thesis. A
+    // sentence end is .!? FOLLOWED BY whitespace or end-of-string — a period
+    // sitting between digits ($290.30) is part of a number, not a terminator.
+    // The old `[^.!?]*[.!?]` stopped at the "." in "$290.30", leaving the
+    // dangling "30 (+46.4% …)" mashed onto newLeader ("…live price.30 …").
+    // The function replacer keeps any `$` in newLeader literal.
     const replaced = raw.replace(
-      /^\s*(?:POSITIVE|NEUTRAL|NEGATIVE|BUY|HOLD|SELL)\s*[—–-]\s*[^.!?]*[.!?]/i,
-      newLeader,
+      /^\s*(?:POSITIVE|NEUTRAL|NEGATIVE|BUY|HOLD|SELL)\s*[—–-]\s*(?:[^.!?]|[.!?](?!\s|$))*[.!?](?=\s|$)/i,
+      () => newLeader,
     );
     return replaced === raw ? `${newLeader} ${raw}` : replaced;
   })();
