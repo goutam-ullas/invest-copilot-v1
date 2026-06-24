@@ -771,13 +771,21 @@ export function ValuationTab(props: ValuationTabProps) {
           ratings migration, estimate drift, beat/miss history, and
           target dispersion. Sits between Dawo's headline scenarios
           and Dawo's own sensitivities so users have Street context
-          before they dive into the methodology sub-analyses. */}
-      {symbol && <ConsensusTrendPanel symbol={symbol} />}
-      <ConsensusDispersionCard
-        dispersion={data?.consensus_dispersion}
-        symbol={symbol || ""}
-        gated={data?.gated}
-      />
+          before they dive into the methodology sub-analyses.
+
+          M3 (area-nav IA) — under `readOnly` (the rd Brief's read-only
+          "How it's valued") these MOVE to the consolidated Street area, so
+          the Brief no longer duplicates the consensus. Suppressed only there:
+          flag-off (readOnly unset → still renders here, byte-identical) and
+          the Idea Lab (labMode, readOnly unset → unchanged) keep them. */}
+      {!readOnly && symbol && <ConsensusTrendPanel symbol={symbol} />}
+      {!readOnly && (
+        <ConsensusDispersionCard
+          dispersion={data?.consensus_dispersion}
+          symbol={symbol || ""}
+          gated={data?.gated}
+        />
+      )}
 
       {/* ─── Group 3: Sensitivities ───────────────────────────── */}
       {/* Named drivers first (digestible business language), abstract

@@ -580,7 +580,7 @@ export function SymbolPage({
           </div>
         </>
       ) : activeArea === "street" ? (
-        <StreetArea symbol={symbol} />
+        <StreetArea symbol={symbol} data={data} />
       ) : activeArea === "company" ? (
         <CompanyArea
           symbol={symbol}

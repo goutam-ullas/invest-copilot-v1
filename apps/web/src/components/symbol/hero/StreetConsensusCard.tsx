@@ -14,7 +14,7 @@
  *        - Target $ (consensus target_mean over 12mo + high/low band)
  *        - Rating (consensus_rating, 1-5 scale)
  *        - Buy share ((strong_buy + buy) / total over 12mo)
- *   3. Footer link → /valuation tab for the full ConsensusTrendPanel
+ *   3. Footer link → /street area for the full ConsensusTrendPanel
  *
  * Self-hides entirely when fewer than 3 history rows are present (cold
  * symbol / ETF / sparse coverage).
@@ -111,7 +111,7 @@ function Sparkline({ title, primary, secondary, children, tooltip, onClick }: Sp
   // border-color shifts to the brand accent + a small bg lift on hover.
   // Pure CSS :hover (via a className) so the effect works for keyboard
   // focus and synthetic events too. Click navigates to the full
-  // ConsensusTrendPanel on the Valuation tab.
+  // ConsensusTrendPanel in the Street area.
   return (
     <>
       <style>{`
@@ -201,7 +201,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, consensusMe
       <HeroCard
         title="Street consensus"
         accent="street"
-        headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
+        headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/street` }}
       >
         <div
           style={{
@@ -243,7 +243,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, consensusMe
       <HeroCard
         title="Street consensus"
         accent="street"
-        headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
+        headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/street` }}
       >
         <div
           style={{
@@ -293,7 +293,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, consensusMe
       <HeroCard
         title="Street consensus"
         accent="street"
-        headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
+        headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/street` }}
       >
         <div
           style={{
@@ -484,7 +484,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, consensusMe
         </span>
       }
       accent="street"
-      headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/valuation` }}
+      headerLink={{ label: "Full history", href: `#symbol/${symbol.toUpperCase()}/street` }}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
         {/* Summary line */}
@@ -566,7 +566,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, consensusMe
         </div>
 
         {/* Three sparklines in a 3-col grid. Each tile clicks through to
-            the full ConsensusTrendPanel on the Valuation tab; hover
+            the full ConsensusTrendPanel in the Street area; hover
             styling mirrors OpportunityCard / InsightCard (border-color
             shifts to accent + small bg lift). */}
         <div
@@ -587,7 +587,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, consensusMe
                 : ""
             }${hasTargetTrend && earliestValidTarget?.target_mean != null ? `; 12mo ago ${fmtC(earliestValidTarget.target_mean)}` : ""}. Click for full Street history.`}
             onClick={() => {
-              window.location.hash = `#symbol/${symbol.toUpperCase()}/valuation`;
+              window.location.hash = `#symbol/${symbol.toUpperCase()}/street`;
             }}
           >
             {targetSvg}
@@ -607,7 +607,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, consensusMe
             }
             tooltip={`12-month history of consensus_rating (1-5 scale, higher = more bullish). Latest ${latest.consensus_rating?.toFixed(2) ?? "—"}. Click for full Street history.`}
             onClick={() => {
-              window.location.hash = `#symbol/${symbol.toUpperCase()}/valuation`;
+              window.location.hash = `#symbol/${symbol.toUpperCase()}/street`;
             }}
           >
             {ratingSvg}
@@ -625,7 +625,7 @@ export function StreetConsensusCard({ symbol, history, currentPrice, consensusMe
             }
             tooltip={`12-month history of (Strong Buy + Buy) as share of all rated analysts. Latest ${latestBuyShare != null ? Math.round(latestBuyShare * 100) + "%" : "—"}. Click for full Street history.`}
             onClick={() => {
-              window.location.hash = `#symbol/${symbol.toUpperCase()}/valuation`;
+              window.location.hash = `#symbol/${symbol.toUpperCase()}/street`;
             }}
           >
             {buyShareSvg}

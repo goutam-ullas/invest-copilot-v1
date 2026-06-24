@@ -80,6 +80,12 @@ export type ThreeWayCompareProps = {
   /** The user's reworked counter-thesis. "You" curve + diff render only when
    *  hasEdits. Dormant until the Idea Lab (L3) is shipped. */
   yourView?: YourViewSummary | null;
+  /** Initial view. Default "distribution" (the hero L2 surface). The Street
+   *  area (M3) passes "ladder" so the consolidated Street view leads with the
+   *  point-estimate target ladder (the deep Dawo-vs-Street divergence read);
+   *  the toggle still flips to the distribution overlay. Additive — existing
+   *  callers (hero, Idea Lab) keep the distribution default byte-identically. */
+  defaultView?: "distribution" | "ladder";
 };
 
 const NEUTRAL_INK = "var(--text-2, var(--muted))";
@@ -154,10 +160,11 @@ export function ThreeWayCompare({
   streetDispersion,
   variantPerception,
   yourView,
+  defaultView = "distribution",
 }: ThreeWayCompareProps) {
   const isMobile = useIsMobile();
   const cc = getChartColors();
-  const [view, setView] = useState<"distribution" | "ladder">("distribution");
+  const [view, setView] = useState<"distribution" | "ladder">(defaultView);
   const [whyOpen, setWhyOpen] = useState(false);
 
   const hasYou = Boolean(yourView?.hasEdits && yourView?.expected != null);
