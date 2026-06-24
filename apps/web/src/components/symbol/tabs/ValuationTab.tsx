@@ -784,9 +784,15 @@ export function ValuationTab(props: ValuationTabProps) {
           ±10% shocks second. Together: "what would change my view." */}
       {hasSensitivities && <TabSectionDivider label="Sensitivities" />}
       {hasNarrativeDrivers && (
+        // M1 (Brief read-only) — the catalyst-odds likelihood sliders + EV
+        // "your view" overlay are an IN-PLACE editor, so they must NOT appear
+        // in the read-only Brief. Pass `editable={!readOnly}`: the Brief
+        // (readOnly) renders the static ranked-driver list (bars + magnitudes
+        // + tooltips, no sliders); the Idea Lab (labMode) and flag-off keep the
+        // editable catalyst-odds exactly as today (readOnly is unset there).
         <NarrativeSensitivityChart
           drivers={scenarioDetail?.narrative_sensitivity}
-          editable
+          editable={!readOnly}
           symbol={symbol ?? undefined}
           publishedExpected={expectedPrice}
         />
