@@ -38,9 +38,11 @@ export type DawoCallCardProps = {
    *  `null` → no link (e.g. the Your-view twin has no thesis page); a string →
    *  a custom href with the default "View thesis" label. */
   viewLinkHref?: string | null;
-  /** Accent stripe — "dawo" (blue) or "street" (muted). Lets the pin's Your card
-   *  use the muted stripe to read as a counter-thesis. Defaults to "dawo". */
-  accentColor?: "dawo" | "street";
+  /** Accent stripe — "dawo" (blue), "street" (muted), or "you" (info/cyan). The
+   *  Idea Lab pin uses "you" for the user's active view (distinct from Dawo-blue
+   *  and Street-muted) and "street" for the external consensus reference.
+   *  Defaults to "dawo". */
+  accentColor?: "dawo" | "street" | "you";
   /** Dense mode — tightens row-1 typography (smaller verdict chip + label +
    *  price) and forces row 1 onto a single no-wrap line, so "[verdict] Fair
    *  value $X +Y%" fits a narrow ~300px column (the Idea Lab twin cards). The

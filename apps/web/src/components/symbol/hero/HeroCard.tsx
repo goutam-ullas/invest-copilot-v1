@@ -5,7 +5,8 @@
  *
  * Title banner (top) with the source label on the left + optional
  * action link on the right (e.g. "View thesis ▸"). 3px left accent
- * stripe keys the perspective: blue for Dawo, muted for Street.
+ * stripe keys the perspective: blue for Dawo, muted for Street,
+ * info/cyan for "You" (the Idea Lab user's own active view).
  *
  * Action link inline with the title saves a full footer row of
  * vertical chrome.
@@ -18,8 +19,10 @@ export type HeroCardProps = {
   title: string;
   /** Optional subtitle text rendered next to the title (e.g. "65 analysts"). */
   subtitle?: React.ReactNode;
-  /** "dawo" = accent blue stripe; "street" = muted stripe. */
-  accent: "dawo" | "street";
+  /** "dawo" = accent blue stripe; "street" = muted stripe; "you" = info/cyan
+   *  stripe (the Idea Lab user's own active view — opt-in; existing callers pass
+   *  "dawo"/"street" and are unaffected). */
+  accent: "dawo" | "street" | "you";
   /** Action link rendered inline with the title (top-right). */
   headerLink?: { label: string; href: string };
   children: React.ReactNode;
@@ -27,7 +30,19 @@ export type HeroCardProps = {
 
 export function HeroCard({ title, subtitle, accent, headerLink, children }: HeroCardProps) {
   const stripeColor =
-    accent === "dawo" ? "var(--accent-text, #1A8FD4)" : "var(--border-strong)";
+    accent === "dawo"
+      ? "var(--accent-text, #1A8FD4)"
+      : accent === "you"
+      ? "var(--tone-info, #22d3ee)"
+      : "var(--border-strong)";
+  // Title text keys to the same hue as the stripe so the header reads as a set:
+  // accent-blue for Dawo, info/cyan for You, muted for Street.
+  const titleColor =
+    accent === "dawo"
+      ? "var(--accent-text, #1A8FD4)"
+      : accent === "you"
+      ? "var(--tone-info, #22d3ee)"
+      : "var(--muted)";
   return (
     <div
       style={{
@@ -68,7 +83,7 @@ export function HeroCard({ title, subtitle, accent, headerLink, children }: Hero
             style={{
               ...TYPE.microLabel,
               letterSpacing: "0.12em",
-              color: accent === "dawo" ? "var(--accent-text, #1A8FD4)" : "var(--muted)",
+              color: titleColor,
               whiteSpace: "nowrap",
             }}
           >

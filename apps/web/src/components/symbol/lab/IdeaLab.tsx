@@ -7,9 +7,13 @@
  * to the founder-approved mockup:
  *
  *   A) PINNED OUTPUT (sticky on top, full-width, COMPACT):
- *        • two side-by-side cards — Dawo's view | Your view — reusing the Brief's
- *          DawoCallCard template in `dense` mode with a shared "Fair value" label
- *          so they read apples-to-apples (the Your card only appears once edited);
+ *        • a comparison TRIAD — Dawo · Your · Street — three DawoCallCards in
+ *          `dense` mode so they read apples-to-apples (verdict chip → fair value /
+ *          consensus → $ → % → bear/base/bull rail). The Your slot is always
+ *          present (a dashed placeholder until edited); the Street card (the muted
+ *          sell-side consensus reference) appears only when a usable consensus
+ *          exists, else the grid falls back to 2-up. Accents: Dawo blue · Your
+ *          info/cyan · Street muted;
  *        • a labelled price-probability chart (the "pin" ScenarioDistribution
  *          variant — x-ticks + Low/Most-likely/High/Now + Bear/Base/Bull legend)
  *          with the Distribution/Ladder toggle anchored to its top-right corner,
@@ -27,8 +31,11 @@
  *      Sections 2–5 are ValuationTab in `labMode` (the flat control stack); the
  *      Frame is rendered here above it.
  *
- *   C) BOTTOM — the driver-by-driver "why you differ" detail (YourViewCard),
- *      below the entire control stack, only once the user has edits.
+ *   C) "WHAT CHANGED" — the driver-by-driver "why you differ" detail
+ *      (YourViewCard) lives as a collapsed-by-default expander inside the pinned
+ *      output (after the chart), only once the user has edits. (It was a
+ *      standalone always-open bottom panel; that duplicated the pin and was
+ *      dropped in favor of this one-click expander.)
  *
  * WIRING — the ONE unified reprice lives inside ValuationTab: every edit layer
  * (method weights · scenario odds · per-scenario assumptions · catalyst odds) is
@@ -36,7 +43,7 @@
  * composes all four; the cmpDiff → YourView flow and the anchoring to
  * `stress_summary.expected_price` are unchanged. The Lab owns one shared
  * `yourView` state: ValuationTab bubbles it up via onYourViewChange; the pin's
- * twin cards + readout + YourViewCard consume it. Reset (the pin's button)
+ * triad cards + readout + the "What changed" expander (YourViewCard) consume it. Reset (the pin's button)
  * dispatches the `reset_view` bus action and Save dispatches `save_view` — both
  * consumed by ValuationTab's existing handlers, so the persist/reset logic stays
  * in ONE place. The "You" view is always a labelled DELTA on Dawo's published
@@ -203,6 +210,47 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     typeof price === "number" && price > 0 && typeof headlineTarget === "number"
       ? ((headlineTarget - price) / price) * 100
       : null;
+
+  // ─── Street-card inputs (the third, muted reference twin) ───────────────────
+  // A compact apples-to-apples anchor: the sell-side consensus mean ($) +
+  // low/high as the bear/base/bull rail, with the verdict chip derived from
+  // consensus-vs-price (UNDERVALUED/FAIR/OVERVALUED) exactly like the Dawo/Your
+  // cards. Rendered ONLY when `ck.sell_side_pt` is a usable positive number; else
+  // the grid gracefully falls back to the 2-card layout. This is the lightweight
+  // comparison anchor — the DEEP Street module (ratings/estimates/dispersion)
+  // stays in the Street area, unchanged. Mirrors SymbolHero's `ck.sell_side_pt`
+  // (+ low/high) resolution so it byte-matches the Brief hero's Street figure.
+  const streetMean: number | null =
+    typeof ck?.sell_side_pt === "number" && Number.isFinite(ck.sell_side_pt) && ck.sell_side_pt > 0
+      ? ck.sell_side_pt
+      : null;
+  const streetLow: number | null =
+    typeof ck?.sell_side_pt_low === "number" && Number.isFinite(ck.sell_side_pt_low) ? ck.sell_side_pt_low : null;
+  const streetHigh: number | null =
+    typeof ck?.sell_side_pt_high === "number" && Number.isFinite(ck.sell_side_pt_high) ? ck.sell_side_pt_high : null;
+  const hasStreet = streetMean != null;
+  const streetUpsidePct: number | null =
+    hasStreet && typeof price === "number" && price > 0
+      ? ((streetMean! - price) / price) * 100
+      : null;
+  // Verdict chip from consensus vs price (same UNDERVALUED/FAIR/OVERVALUED → view
+  // mapping the Your card uses below: DawoCallCard's `view` prop is POSITIVE/
+  // NEUTRAL/NEGATIVE, which `viewTone` re-labels to UNDERVALUED/FAIR/OVERVALUED).
+  const streetVerdictLabel = hasStreet ? verdictFromUpside(streetMean, price).label : "FAIR VALUE";
+  const streetView: string =
+    streetVerdictLabel === "UNDERVALUED" ? "POSITIVE" : streetVerdictLabel === "OVERVALUED" ? "NEGATIVE" : "NEUTRAL";
+  // Analyst-count header note: prefer the canonical `sell_side_count`, else sum
+  // whatever buy/hold/sell counts are present, else a plain "Consensus" label.
+  const streetAnalystCount: number | null = (() => {
+    const direct = ck?.sell_side_count ?? ck?.analyst_count;
+    if (typeof direct === "number" && Number.isFinite(direct) && direct > 0) return Math.round(direct);
+    const parts = [ck?.buy_count, ck?.hold_count, ck?.sell_count].filter(
+      (v): v is number => typeof v === "number" && Number.isFinite(v),
+    );
+    const sum = parts.reduce((a, b) => a + b, 0);
+    return parts.length && sum > 0 ? sum : null;
+  })();
+  const streetHeaderNote = streetAnalystCount != null ? `${streetAnalystCount} analysts` : "Consensus";
 
   // The Lab only has something to play with when the symbol carries a modeling
   // frame (the editors seed off `valuation_method_weights`). Legacy/ETF/IPO
@@ -511,14 +559,18 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           prime vertical space and is now redundant). The twin cards lead; the
           Distribution/Ladder toggle moved onto the chart (#4). */}
 
-      {/* Two side-by-side cards — Dawo's view | Your view — mirroring the Brief
-          hero's DawoCallCard ↔ StreetConsensusCard grid (1fr 1fr; stacks on
-          mobile). The Your card uses the muted "street" stripe so it reads as a
-          counter-thesis; before any edit it shows a muted placeholder. */}
+      {/* The comparison triad — Dawo · Your · Street — three compact DawoCallCards
+          so the call reads apples-to-apples (verdict chip → fair value/consensus →
+          $ → % → bear/base/bull rail). Order is always Dawo | Your(or placeholder)
+          | Street so the layout is stable as edits land. The Your slot is always
+          present (a dashed placeholder until the user edits) and the Street card
+          appears only when a usable consensus exists — when it's absent the grid
+          gracefully drops to the 2-up Dawo | Your layout. 3-up on desktop, all
+          stacked on mobile. Accents: Dawo blue · Your info/cyan · Street muted. */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr",
+          gridTemplateColumns: isMobile ? "1fr" : hasStreet ? "1fr 1fr 1fr" : "1fr 1fr",
           gap: 10,
           alignItems: "stretch",
         }}
@@ -556,7 +608,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
             upsidePct={yourUpsidePct}
             viewLabel="Your view"
             viewLinkHref={null}
-            accentColor="street"
+            accentColor="you"
             dense
             fairValueLabel="Fair value"
             // Header parity — a muted "Your model" chip mirrors Dawo's conviction
@@ -601,6 +653,52 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
             Edit any layer below to build your view — it appears here against Dawo&rsquo;s.
           </div>
         )}
+        {/* Street — the third, muted reference twin: the sell-side consensus mean
+            ($) with low/high as its bear/base/bull rail. Same dense apples-to-
+            apples template (verdict chip → "Consensus" → $ → % → rail). No
+            conviction (consensus has none) and no thesis link (it's external).
+            Rendered only when a usable consensus exists; else the grid stays 2-up. */}
+        {hasStreet && (
+          <DawoCallCard
+            symbol={symbol}
+            view={streetView}
+            conviction={null}
+            currentPrice={price}
+            baseTargetPrice={streetMean}
+            baseScenarioPrice={streetMean}
+            isBlended={false}
+            bearPrice={streetLow}
+            bullPrice={streetHigh}
+            upsidePct={streetUpsidePct}
+            viewLabel="Street"
+            viewLinkHref={null}
+            accentColor="street"
+            dense
+            fairValueLabel="Consensus"
+            // Muted analyst-count note (mirrors Dawo's conviction-chip slot) so the
+            // three card headers stay structurally symmetric.
+            headerNote={
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  fontSize: "0.6rem",
+                  fontWeight: 700,
+                  color: "var(--muted)",
+                  padding: "2px 7px",
+                  borderRadius: 4,
+                  background: "var(--card2, var(--card))",
+                  border: "1px solid var(--border)",
+                  letterSpacing: "0.06em",
+                  whiteSpace: "nowrap",
+                  textTransform: "uppercase",
+                }}
+              >
+                {streetHeaderNote}
+              </span>
+            }
+          />
+        )}
       </div>
 
       {/* The price-probability chart (Dawo's distribution + the user's overlay
@@ -611,6 +709,30 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
         {pinChart}
         {simButton}
       </div>
+
+      {/* "What changed" — the driver-by-driver "why you differ" detail, now a
+          collapsed-by-default expander (it was a standalone always-open bottom
+          panel that duplicated the pin's Your card + readout). Reuses YourViewCard
+          INSIDE the <details> so the breakdown is one click away, not a permanent
+          second copy. Only once the user has edits. */}
+      {hasEdits && (
+        <details className="rd-motion" style={{ marginTop: 2 }}>
+          <summary
+            style={{
+              cursor: "pointer",
+              listStyle: "none",
+              fontSize: "0.74rem",
+              fontWeight: 600,
+              color: "var(--text-2)",
+              padding: "6px 0",
+              userSelect: "none",
+            }}
+          >
+            What changed — your drivers vs Dawo ▾
+          </summary>
+          <YourViewCard symbol={symbol} yourView={yourView!} currentPrice={price} />
+        </details>
+      )}
     </div>
   );
 
@@ -823,26 +945,26 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     </div>
   );
 
-  // ─── C) BOTTOM — the deep "why you differ" detail ─────────────────────────
-  const belowDetail = hasEdits ? (
-    <YourViewCard symbol={symbol} yourView={yourView!} currentPrice={price} />
-  ) : null;
+  // ─── C) The deep "why you differ" detail moved UP into `scrollOutput` as a
+  //     collapsed-by-default "What changed" expander (after the chart), so it's
+  //     one click away instead of an always-open bottom panel duplicating the
+  //     pin. The standalone bottom `belowDetail` panel was removed. ───────────
 
   return (
     <div className="rd-motion" style={{ padding: "4px 0 32px" }}>
-      {/* Vertical layout: the twin cards + chart (`scrollOutput`) lead but
+      {/* Vertical layout: the comparison triad + chart (`scrollOutput`) lead but
           scroll away as you edit; ONLY the thin live-output strip (`pinnedStrip`
           — Your view · Dawo · Δ · verdict + Reset/Save) stays pinned, so editing
           gets the vertical space while the headline + actions stay in view. The
-          control stack runs full-width below; "what changed" sits at the bottom.
-          On mobile nothing sticks (same shape, just leads). */}
+          "what changed" detail now lives as a collapsed expander inside
+          `scrollOutput` (after the chart); the control stack runs full-width
+          below. On mobile nothing sticks (same shape, just leads). */}
       {isMobile ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           {scrollOutput}
           {pinnedStrip}
           {editHint}
           {controlStack}
-          {belowDetail}
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -862,7 +984,6 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           </div>
           {editHint}
           {controlStack}
-          {belowDetail}
         </div>
       )}
     </div>
