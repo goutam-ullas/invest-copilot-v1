@@ -22,14 +22,15 @@
  *        • a one-line readout — Your view · Dawo · Δ vs Dawo · Your verdict —
  *          with the Reset/Revert/Save buttons. (No "Live output…" header line.)
  *
- *   B) CONTROL STACK (full-width, below the pin) — FLAT, breathable sections:
- *        1. Frame      (read-only — MethodologyFrame, rendered HERE);
- *        2. Method weights — drag the blend
- *        3. Scenarios & catalysts (editable named-catalyst toggles)
- *        4. Assumptions · <scenario>
- *        5. Scenario odds
- *      Sections 2–5 are ValuationTab in `labMode` (the flat control stack); the
- *      Frame is rendered here above it.
+ *   B) CONTROL STACK (full-width, below the pin) — FLAT, breathable sections,
+ *      EDIT-FIRST (the editable layers lead; the read-only Frame is demoted to
+ *      the bottom as reference, since it's the least-editable layer):
+ *        1. Method weights — drag the blend
+ *        2. Scenarios & catalysts (editable named-catalyst toggles)
+ *        3. Assumptions · <scenario>
+ *        4. Scenario odds
+ *      Sections 1–4 are ValuationTab in `labMode` (the flat control stack);
+ *        5. Frame (read-only — MethodologyFrame) is rendered HERE, below it.
  *
  *   C) "WHAT CHANGED" — the driver-by-driver "why you differ" detail
  *      (YourViewCard) lives as a collapsed-by-default expander inside the pinned
@@ -907,7 +908,27 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   // the editable "Scenarios & catalysts" replaces the read-only walkthrough here.
   const controlStack = (
     <div style={{ display: "flex", flexDirection: "column", gap: 28, minWidth: 0 }}>
-      {/* 1 · Frame — read-only context (light overrides + Ask-Dawo re-frame = future). */}
+      {/* The editable funnel FIRST (edit-first playground) — method weights ·
+          catalysts · assumptions · odds. ValuationTab in labMode renders these as
+          flat labelled sections and reuses its OWN reprice/Compare/save handlers
+          (Reset/Save dispatch up to it via the bus from the pin). */}
+      <ValuationTab
+        data={data}
+        lazyLoad={lazyLoad}
+        symbol={symbol}
+        onAskDawo={onAskDawo}
+        autoExpand
+        labMode
+        onYourViewChange={(v) => {
+          setYourView(v);
+          onYourViewChange?.(v);
+        }}
+      />
+
+      {/* Frame — read-only context, demoted to the BOTTOM. It's the least-editable
+          layer (just light overrides + Ask-Dawo re-frame), so it sits below the
+          editable sections as reference; keeping the controls directly under the
+          pinned output makes the Lab read edit-first. */}
       <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <span
@@ -921,27 +942,10 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           </span>
         </div>
         {/* #6 — hide the Frame's read-only "Method weights" bar in the Lab: the
-            editable "Method weights — drag the blend" control below (ValuationTab
+            editable "Method weights — drag the blend" control above (ValuationTab
             labMode) renders the same weights, so the read-only bar is redundant. */}
         <MethodologyFrame frame={modelingFrame} approachDescription={approachText} hideWeights />
       </section>
-
-      {/* 2–5 · the editable funnel — method weights · catalysts · assumptions ·
-          odds. ValuationTab in labMode renders these as flat labelled sections
-          and reuses its OWN reprice/Compare/save handlers (Reset/Save dispatch
-          up to it via the bus from the pin). */}
-      <ValuationTab
-        data={data}
-        lazyLoad={lazyLoad}
-        symbol={symbol}
-        onAskDawo={onAskDawo}
-        autoExpand
-        labMode
-        onYourViewChange={(v) => {
-          setYourView(v);
-          onYourViewChange?.(v);
-        }}
-      />
     </div>
   );
 
