@@ -13,6 +13,8 @@ import { LineChart, Line, ResponsiveContainer, YAxis } from "recharts";
 import type { MacroIndicator } from "@/lib/types";
 import { Jargon } from "@/components/shared/Jargon";
 import { glossaryTermForIndicator } from "@/lib/macroGlossaryMap";
+import { getChartColors } from "@/components/charts/theme";
+import { isRedesignOn } from "@/lib/useRedesign";
 
 type Props = {
   indicator: MacroIndicator;
@@ -46,6 +48,19 @@ export function IndicatorTile({ indicator, onClick }: Props) {
     indicator.indicator === "gpr_index";
   const cColor = changeColor(trend?.direction, isInverted);
   const glossaryTerm = glossaryTermForIndicator(indicator.indicator);
+
+  // Sparkline stroke for the SVG <Line>. Recharts SVG attrs can't resolve
+  // var(), so under the redesign flag we map the direction to a house-style
+  // tone; flag-OFF returns the exact original literal `changeColor()` produced.
+  const rd = isRedesignOn();
+  const sparkStroke = (() => {
+    if (!rd) return cColor;
+    const tones = getChartColors();
+    const dir = trend?.direction;
+    if (dir === "rising") return isInverted ? tones.negative : tones.warning;
+    if (dir === "falling") return tones.positive;
+    return tones.muted;
+  })();
 
   return (
     <div
@@ -85,6 +100,7 @@ export function IndicatorTile({ indicator, onClick }: Props) {
       onBlur={(e) => { e.currentTarget.style.outline = "none"; }}
     >
       <div
+        className="rd-sechead"
         style={{
           fontSize: "0.62rem",
           color: "var(--muted)",
@@ -122,6 +138,7 @@ export function IndicatorTile({ indicator, onClick }: Props) {
         }}
       >
         <span
+          className="rd-num"
           style={{
             fontSize: "1.05rem",
             fontWeight: 700,
@@ -133,6 +150,7 @@ export function IndicatorTile({ indicator, onClick }: Props) {
         </span>
         {trend?.direction && trend.change_pct != null && (
           <span
+            className="rd-num"
             style={{
               fontSize: "0.7rem",
               fontWeight: 600,
@@ -154,7 +172,7 @@ export function IndicatorTile({ indicator, onClick }: Props) {
               <Line
                 type="monotone"
                 dataKey="value"
-                stroke={cColor}
+                stroke={sparkStroke}
                 strokeWidth={1.4}
                 dot={false}
                 isAnimationActive={false}

@@ -71,19 +71,19 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
       <div className="stressSummary">
         <div className="stressSummaryItem">
           <span className="stressSummaryLabel">Estimated portfolio loss</span>
-          <span className="stressSummaryValue negative">
+          <span className="stressSummaryValue rd-num negative">
             -${Math.round(Math.abs(totalLoss)).toLocaleString("en-US")}
           </span>
         </div>
         <div className="stressSummaryItem">
           <span className="stressSummaryLabel">Portfolio impact</span>
-          <span className="stressSummaryValue negative">
+          <span className="stressSummaryValue rd-num negative">
             {totalLossPct.toFixed(1)}%
           </span>
         </div>
         <div className="stressSummaryItem">
           <span className="stressSummaryLabel">Post-stress value</span>
-          <span className="stressSummaryValue">
+          <span className="stressSummaryValue rd-num">
             ${Math.round(totalValue + totalLoss).toLocaleString("en-US")}
           </span>
         </div>
@@ -108,10 +108,10 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
                     style={{ width: `${lossPct * 100}%` }}
                   />
                 </div>
-                <span className="stressWfValue negative">
+                <span className="stressWfValue rd-num negative">
                   -${Math.round(Math.abs(p.estimated_loss || 0)).toLocaleString("en-US")}
                 </span>
-                <span className="stressWfPct negative">
+                <span className="stressWfPct rd-num negative">
                   {(p.estimated_loss_pct || 0).toFixed(0)}%
                 </span>
               </div>
@@ -151,7 +151,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
                     style={{ width: `${(Math.abs(p.estimated_loss || 0) / maxLoss) * 100}%` }}
                   />
                 </div>
-                <span className="stressWfValue">
+                <span className="stressWfValue rd-num">
                   -${Math.round(Math.abs(p.estimated_loss || 0)).toLocaleString("en-US")}
                 </span>
               </div>

@@ -98,20 +98,20 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
       {/* Probability cone */}
       <div className="mcCone">
         <div className="mcConeLabel" style={{ bottom: `${scale(p95Value)}%` }}>
-          <span className="mcConeLabelText positive">Best 5%: {fc(p95Value)}</span>
-          <span className="mcConePct positive">+{p95Return.toFixed(0)}%</span>
+          <span className="mcConeLabelText rd-num positive">Best 5%: {fc(p95Value)}</span>
+          <span className="mcConePct rd-num positive">+{p95Return.toFixed(0)}%</span>
         </div>
         <div className="mcConeBand mcConeBand95" style={{ bottom: `${scale(p5Value)}%`, height: `${scale(p95Value) - scale(p5Value)}%` }} />
         <div className="mcConeBand mcConeBand50" style={{ bottom: `${scale(p25Value)}%`, height: `${scale(p75Value) - scale(p25Value)}%` }} />
         <div className="mcConeLine" style={{ bottom: `${scale(medianValue)}%` }}>
-          <span className="mcConeLineLabel">Median: {fc(medianValue)}</span>
+          <span className="mcConeLineLabel rd-num">Median: {fc(medianValue)}</span>
         </div>
         <div className="mcConeLine mcConeLineCurrent" style={{ bottom: `${scale(currentValue)}%` }}>
-          <span className="mcConeLineLabel">Today: {fc(currentValue)}</span>
+          <span className="mcConeLineLabel rd-num">Today: {fc(currentValue)}</span>
         </div>
         <div className="mcConeLabel" style={{ bottom: `${Math.max(scale(p5Value) - 3, 0)}%` }}>
-          <span className="mcConeLabelText negative">Worst 5%: {fc(p5Value)}</span>
-          <span className="mcConePct negative">{p5Return.toFixed(0)}%</span>
+          <span className="mcConeLabelText rd-num negative">Worst 5%: {fc(p5Value)}</span>
+          <span className="mcConePct rd-num negative">{p5Return.toFixed(0)}%</span>
         </div>
       </div>
 
@@ -121,7 +121,7 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
           <span className="mcStatLabel">
             <InfoTooltip term="prob_loss" label="Probability of loss" />
           </span>
-          <span className={`mcStatValue ${probLoss > 0.4 ? "negative" : ""}`}>
+          <span className={`mcStatValue rd-num ${probLoss > 0.4 ? "negative" : ""}`}>
             {(probLoss * 100).toFixed(0)}%
           </span>
           <Interpretation>
@@ -130,7 +130,7 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
         </div>
         <div className="mcStatItem">
           <span className="mcStatLabel">Median return</span>
-          <span className={`mcStatValue ${medianReturn >= 0 ? "positive" : "negative"}`}>
+          <span className={`mcStatValue rd-num ${medianReturn >= 0 ? "positive" : "negative"}`}>
             {medianReturn >= 0 ? "+" : ""}{medianReturn.toFixed(1)}%
           </span>
           <Interpretation>Half of paths end better, half end worse</Interpretation>
@@ -139,7 +139,7 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
           <span className="mcStatLabel">
             <InfoTooltip term="percentile" label="Best case (95th)" />
           </span>
-          <span className="mcStatValue positive">
+          <span className="mcStatValue rd-num positive">
             +{p95Return.toFixed(1)}%
           </span>
           <Interpretation>Better than 95% of paths</Interpretation>
@@ -148,7 +148,7 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
           <span className="mcStatLabel">
             <InfoTooltip term="percentile" label="Worst case (5th)" />
           </span>
-          <span className="mcStatValue negative">
+          <span className="mcStatValue rd-num negative">
             {p5Return.toFixed(1)}%
           </span>
           <Interpretation>Worse than 95% of paths — the tail-risk reference</Interpretation>

@@ -7,6 +7,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine,
 } from "recharts";
 import { getChartColors, getGridColors, getSeriesColors, getTooltipStyle } from "@/components/charts/theme";
+import { isRedesignOn } from "@/lib/useRedesign";
 
 type Company = {
   symbol: string;
@@ -199,10 +200,28 @@ function ValuationTab({ sector: s, allSectors, currentSector }: { sector: any; a
     .sort((a, b) => (b.median_pe || 0) - (a.median_pe || 0));
 
   // House-style chart palette (theme- + redesign-aware, resolved at render).
+  // Batch 3a swapped this chart's CSS-var attrs for getChartColors()/getGrid/
+  // getSeries/getTooltip literals, but those helpers are NOT redesign-gated, so
+  // flag-OFF prod silently changed (the audit regression). Gate every swapped
+  // attr here: flag-ON uses the house-style literal (var() can't resolve in a
+  // Recharts SVG attr); flag-OFF restores the EXACT original CSS-var values.
+  const rd = isRedesignOn();
   const c = getChartColors();
   const grid = getGridColors();
   const series = getSeriesColors();
-  const tooltip = getTooltipStyle();
+  const xAxisTickFill = rd ? c.axis : "var(--muted)";
+  const yAxisTickFill = rd ? c.labelFill : "var(--text-2)";
+  const refLineStroke = rd ? grid.referenceLine : "var(--border-strong)";
+  const refLineLabelFill = rd ? c.axis : "var(--muted)";
+  const barCurrentFill = rd ? series.primary : "var(--text)";
+  const barOtherFill = rd ? c.mutedBar : "rgba(var(--overlay-rgb), 0.12)";
+  const tooltip = rd
+    ? getTooltipStyle()
+    : {
+        contentStyle: { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 6, fontSize: "0.78rem" },
+        labelStyle: { color: "var(--text)" },
+        itemStyle: { color: "var(--text-2)" },
+      };
 
   return (
     <div className="sdSection">
@@ -226,18 +245,18 @@ function ValuationTab({ sector: s, allSectors, currentSector }: { sector: any; a
           <div style={{ width: "100%", height: Math.max(280, chartData.length * 32) }}>
             <ResponsiveContainer>
               <BarChart data={chartData} layout="vertical" margin={{ left: 120, right: 20, top: 5, bottom: 5 }}>
-                <XAxis type="number" tick={{ fill: c.axis, fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis type="category" dataKey="sector" tick={{ fill: c.labelFill, fontSize: 12 }} axisLine={false} tickLine={false} width={115} />
+                <XAxis type="number" tick={{ fill: xAxisTickFill, fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis type="category" dataKey="sector" tick={{ fill: yAxisTickFill, fontSize: 12 }} axisLine={false} tickLine={false} width={115} />
                 <Tooltip
                   contentStyle={tooltip.contentStyle}
                   labelStyle={tooltip.labelStyle}
                   itemStyle={tooltip.itemStyle}
                   formatter={(val: number) => [`${val.toFixed(1)}×`, "P/E"]}
                 />
-                {v.market_median_pe && <ReferenceLine x={v.market_median_pe} stroke={grid.referenceLine} strokeDasharray="3 3" label={{ value: `Mkt ${v.market_median_pe}×`, position: "top", fill: c.axis, fontSize: 10 }} />}
+                {v.market_median_pe && <ReferenceLine x={v.market_median_pe} stroke={refLineStroke} strokeDasharray="3 3" label={{ value: `Mkt ${v.market_median_pe}×`, position: "top", fill: refLineLabelFill, fontSize: 10 }} />}
                 <Bar dataKey="median_pe" radius={[0, 3, 3, 0]}>
                   {chartData.map((entry) => (
-                    <Cell key={entry.sector} fill={entry.sector === currentSector ? series.primary : c.mutedBar} />
+                    <Cell key={entry.sector} fill={entry.sector === currentSector ? barCurrentFill : barOtherFill} />
                   ))}
                 </Bar>
               </BarChart>

@@ -6,7 +6,8 @@ import {
   ReferenceLine, Area, ComposedChart,
 } from "recharts";
 import { useFormat } from "@/lib/useFormat";
-import { getTooltipStyle } from "../charts/theme";
+import { getTooltipStyle, getSeriesColors, getGridColors } from "../charts/theme";
+import { isRedesignOn } from "@/lib/useRedesign";
 import { InfoTooltip, MethodologyCard, Interpretation } from "./RiskGlossary";
 
 type DailyNavRow = { ts: string; value: number; drawdown_pct?: number };
@@ -82,8 +83,14 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
     drawdown: row.drawdown_pct ?? 0,
   }));
 
-  const portColor = "var(--accent, #1A8FD4)";
-  const benchColor = "rgba(148,163,184,0.6)";
+  // Recharts SVG color attrs can't resolve var() — the old
+  // `var(--accent, #1A8FD4)` silently fell back to the #1A8FD4 hex. Gate to the
+  // house-style series when the redesign flag is on; flag-OFF keeps the exact
+  // literal that was actually rendered.
+  const rd = isRedesignOn();
+  const grid = getGridColors();
+  const portColor = rd ? getSeriesColors().primary : "#1A8FD4";
+  const benchColor = rd ? getSeriesColors().muted : "rgba(148,163,184,0.6)";
 
   const ddBadge =
     maxDD < -0.001
@@ -116,26 +123,26 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
       {/* Headline numbers */}
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", margin: "6px 0 12px" }}>
         <div>
-          <div style={{ fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
+          <div className="rd-sechead" style={{ fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
             Portfolio
           </div>
-          <div style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text)" }}>
+          <div className="rd-num" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text)" }}>
             {portReturn >= 0 ? "+" : ""}{portReturn.toFixed(1)}%
           </div>
-          <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+          <div className="rd-num" style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
             {fc(data.portfolio_dollar_impact || 0)}
           </div>
         </div>
         <div>
-          <div style={{ fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
+          <div className="rd-sechead" style={{ fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
             S&amp;P 500
           </div>
-          <div style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text)", opacity: 0.7 }}>
+          <div className="rd-num" style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text)", opacity: 0.7 }}>
             {benchReturn >= 0 ? "+" : ""}{benchReturn.toFixed(1)}%
           </div>
         </div>
         <div>
-          <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
+          <div className="rd-sechead" style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)" }}>
             <InfoTooltip term="max_drawdown" label="Path" />
           </div>
           <div style={{ fontSize: "0.92rem", color: "var(--text)", marginTop: 6 }}>
@@ -214,7 +221,7 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
                 dot={false}
                 isAnimationActive={false}
               />
-              <ReferenceLine yAxisId="left" y={totalValue} stroke="rgba(148,163,184,0.35)" strokeDasharray="2 4" />
+              <ReferenceLine yAxisId="left" y={totalValue} stroke={rd ? grid.referenceLine : "rgba(148,163,184,0.35)"} strokeDasharray="2 4" />
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -267,10 +274,10 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
         <div>
           <h4 style={{ fontSize: "0.85rem", marginBottom: 8, fontWeight: 600 }}>Worst contributors</h4>
           <div style={{ display: "grid", gridTemplateColumns: "1fr auto auto auto", gap: "4px 12px", fontSize: "0.82rem" }}>
-            <div style={{ color: "var(--muted)", fontWeight: 600 }}>Symbol</div>
-            <div style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>Wt</div>
-            <div style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>Period</div>
-            <div style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>$ Impact</div>
+            <div className="rd-sechead" style={{ color: "var(--muted)", fontWeight: 600 }}>Symbol</div>
+            <div className="rd-sechead" style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>Wt</div>
+            <div className="rd-sechead" style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>Period</div>
+            <div className="rd-sechead" style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>$ Impact</div>
             {data.worst_positions.map((p) => (
               <>
                 <button
@@ -290,11 +297,11 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
                   {p.symbol}
                   {p.fallback && <span style={{ color: "var(--tone-warn)", marginLeft: 4 }}>*</span>}
                 </button>
-                <div style={{ textAlign: "right" }}>{p.weight_pct.toFixed(1)}%</div>
-                <div style={{ textAlign: "right", color: p.period_return_pct < 0 ? "var(--tone-bad)" : "var(--text)" }}>
+                <div className="rd-num" style={{ textAlign: "right" }}>{p.weight_pct.toFixed(1)}%</div>
+                <div className="rd-num" style={{ textAlign: "right", color: p.period_return_pct < 0 ? "var(--tone-bad)" : "var(--text)" }}>
                   {p.period_return_pct >= 0 ? "+" : ""}{p.period_return_pct.toFixed(1)}%
                 </div>
-                <div style={{ textAlign: "right" }}>{fc(p.dollar_impact)}</div>
+                <div className="rd-num" style={{ textAlign: "right" }}>{fc(p.dollar_impact)}</div>
               </>
             ))}
           </div>

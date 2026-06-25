@@ -4,7 +4,8 @@ import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
 } from "recharts";
-import { getTooltipStyle } from "../charts/theme";
+import { getTooltipStyle, getChartColors, getGridColors, getSeriesColors } from "../charts/theme";
+import { isRedesignOn } from "@/lib/useRedesign";
 import { Jargon } from "@/components/shared/Jargon";
 
 /* ═══════════════════════════════════════════════
@@ -379,6 +380,17 @@ export function FactorRadar({
   // legacy tile-wrapped callers keep the compact 140px form.
   const radarHeight = bare ? 280 : 140;
 
+  // House-style (Editorial Terminal) radar colors, gated so flag-OFF returns
+  // the exact original literals. Recharts SVG attrs can't resolve var() — pass
+  // resolved hex/rgba only. The categorical donuts above are intentionally NOT
+  // touched (distinct sector/asset/geo identity is a legitimate exception).
+  const rd = isRedesignOn();
+  const radarStroke = rd ? getSeriesColors().primary : "#1A8FD4";
+  const radarFill = rd ? getSeriesColors().primary : "#1A8FD4";
+  const polarGridStroke = rd ? getGridColors().gridStrong : "rgba(148,163,184,0.22)";
+  const polarTickFillBare = rd ? getChartColors().axis : "#cbd5e1";
+  const polarTickFillTile = rd ? getChartColors().axis : "#9ca3af";
+
   // 2026-05-19 (round 3) — per-factor explainers shown next to each
   // legend entry so the user sees what the factor means without
   // having to hover the Jargon ?-icon. Crisp 2-4 word descriptors.
@@ -399,13 +411,13 @@ export function FactorRadar({
         <div style={{ height: radarHeight }}>
           <ResponsiveContainer width="100%" height={radarHeight}>
             <RadarChart data={data} cx="50%" cy="50%" outerRadius="72%">
-              <PolarGrid stroke="rgba(148,163,184,0.22)" />
+              <PolarGrid stroke={polarGridStroke} />
               <PolarAngleAxis
                 dataKey="factor"
-                tick={{ fontSize: 13, fill: "#cbd5e1", fontWeight: 600 }}
+                tick={{ fontSize: 13, fill: polarTickFillBare, fontWeight: 600 }}
               />
               <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
-              <Radar dataKey="value" stroke="#1A8FD4" fill="#1A8FD4" fillOpacity={0.25} strokeWidth={2} />
+              <Radar dataKey="value" stroke={radarStroke} fill={radarFill} fillOpacity={0.25} strokeWidth={2} />
             </RadarChart>
           </ResponsiveContainer>
         </div>
@@ -414,7 +426,7 @@ export function FactorRadar({
             <div key={d.factor} style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
               <span className={`factorLegendDot ${d.raw > 0 ? "factorPos" : d.raw < 0 ? "factorNeg" : ""}`} />
               <span style={{ color: "var(--text)", fontWeight: 600, minWidth: 80 }}>{d.factor}</span>
-              <span className={d.raw > 0 ? "positive" : d.raw < 0 ? "negative" : ""} style={{ fontVariantNumeric: "tabular-nums", minWidth: 52 }}>
+              <span className={`rd-num ${d.raw > 0 ? "positive" : d.raw < 0 ? "negative" : ""}`} style={{ fontVariantNumeric: "tabular-nums", minWidth: 52 }}>
                 {d.raw >= 0 ? "+" : ""}{d.raw.toFixed(2)}
               </span>
               <span style={{ color: "var(--muted)", fontSize: "0.78rem" }}>{FACTOR_EXPLAINERS[d.factor] || ""}</span>
@@ -436,16 +448,16 @@ export function FactorRadar({
               chart viewbox. */}
           <ResponsiveContainer width="100%" height={radarHeight}>
             <RadarChart data={data} cx="50%" cy="50%" outerRadius="78%">
-              <PolarGrid stroke="rgba(148,163,184,0.22)" />
+              <PolarGrid stroke={polarGridStroke} />
               <PolarAngleAxis
                 dataKey="factor"
-                tick={{ fontSize: 10, fill: "#9ca3af" }}
+                tick={{ fontSize: 10, fill: polarTickFillTile }}
               />
               <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
               <Radar
                 dataKey="value"
-                stroke="#1A8FD4"
-                fill="#1A8FD4"
+                stroke={radarStroke}
+                fill={radarFill}
                 fillOpacity={0.25}
                 strokeWidth={2}
               />
@@ -457,7 +469,7 @@ export function FactorRadar({
             <div key={d.factor} className="factorLegendItemRow">
               <span className={`factorLegendDot ${d.raw > 0 ? "factorPos" : d.raw < 0 ? "factorNeg" : ""}`} />
               <span className="factorLegendName">{d.factor}</span>
-              <span className={`factorLegendVal ${d.raw > 0 ? "positive" : d.raw < 0 ? "negative" : ""}`}>
+              <span className={`factorLegendVal rd-num ${d.raw > 0 ? "positive" : d.raw < 0 ? "negative" : ""}`}>
                 {d.raw >= 0 ? "+" : ""}{d.raw.toFixed(2)}
               </span>
             </div>
