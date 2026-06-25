@@ -199,7 +199,9 @@ function LabSection({
   children: React.ReactNode;
 }) {
   return (
-    <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    // #3 — title→hint→control spacing tightened (section gap 12→10) so the
+    // header sits closer to its control; denser without crowding.
+    <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <span
           className="rd-display rd-sechead"
@@ -1348,11 +1350,14 @@ export function ValuationTab(props: ValuationTabProps) {
   // the whole stack in IdeaLab (YourViewCard), not inline.
   const labControlSections =
     rd && labMode && symbol && scenarioDetail?.modeling_frame?.valuation_method_weights ? (
-      <div key={editorKey} style={{ display: "flex", flexDirection: "column", gap: 28 }}>
-        {/* 2 · Method weights — drag the blend */}
+      // #3 — tighter inter-section rhythm (gap 28→20) to match IdeaLab's stack.
+      <div key={editorKey} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        {/* 2 · Method weights. Title is parallel with the others (one noun
+            phrase); the "reprices live" tail is dropped — the global hint above
+            the stack already says it once. */}
         <LabSection
-          title="Method weights — drag the blend"
-          hint="Trade weight between the valuation methods Dawo blended (DCF · Forward P/E · peer · sell-side). The fair value above reprices live."
+          title="Method weights"
+          hint="Trade weight between the methods Dawo blended — DCF · Forward P/E · peer · sell-side."
         >
           <MethodWeightBar
             symbol={symbol}
@@ -1370,7 +1375,7 @@ export function ValuationTab(props: ValuationTabProps) {
         {hasNarrativeDrivers && (
           <LabSection
             title="Scenarios & catalysts"
-            hint="Toggle the named catalysts Dawo modelled and reset their likelihood — your odds reprice the expected value above."
+            hint="Toggle the named catalysts Dawo modelled and reset their likelihood."
           >
             {/* Idea Lab — `silent` suppresses this chart's own driverCompare +
                 inline readout (the pin is the single readout); the catalyst odds
@@ -1390,7 +1395,7 @@ export function ValuationTab(props: ValuationTabProps) {
             sliders. The bear/base/bull selector at its top picks the scenario. */}
         <LabSection
           title="Assumptions"
-          hint="Pick a scenario, then edit its numbers — revenue growth, margin, WACC, terminal growth, exit multiple. The blended fair value follows."
+          hint="Pick a scenario, then edit its numbers — growth, margin, WACC, terminal growth, exit multiple."
         >
           <ScenarioAssumptionEditor
             symbol={symbol}
@@ -1405,7 +1410,7 @@ export function ValuationTab(props: ValuationTabProps) {
         {/* 5 · Scenario odds — the bull/base/bear probability sliders */}
         <LabSection
           title="Scenario odds"
-          hint="Reshape how likely each scenario is — the bars always re-sum to 100%, and the probability-weighted expected value above updates live."
+          hint="Reshape how likely each scenario is — the bars always re-sum to 100%."
         >
           <ScenarioProbabilityDials
             symbol={symbol}
@@ -1431,7 +1436,8 @@ export function ValuationTab(props: ValuationTabProps) {
   // to the Brief & Street areas, not the playground.
   if (rd && labMode) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 28, padding: "4px 0 8px" }}>
+      // #3 — tighter rhythm (gap 28→20) consistent with the inner section stack.
+      <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "4px 0 8px" }}>
         {labControlSections}
       </div>
     );

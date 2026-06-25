@@ -154,10 +154,16 @@ export function NarrativeSensitivityChart({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <SectionHeader
-        title="Scenario sensitivity drivers"
-        hint={editable ? "Adjust a driver's likelihood — your fair value reprices" : "Business-specific levers — what moves the target most"}
-      />
+      {/* Idea Lab (`silent`) — suppress this chart's OWN header so the wrapping
+          "Scenarios & catalysts" LabSection title is the single header (its own
+          internal "What moves the target most…" lede below carries the
+          description). The Brief's standalone chart (silent=false) keeps it. */}
+      {!silent && (
+        <SectionHeader
+          title="Scenario sensitivity drivers"
+          hint={editable ? "Adjust a driver's likelihood — your fair value reprices" : "Business-specific levers — what moves the target most"}
+        />
+      )}
       <div
         style={{
           padding: "14px 16px",

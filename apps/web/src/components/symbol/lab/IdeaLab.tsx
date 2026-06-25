@@ -907,7 +907,9 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   // labMode. The methodology narratives still live in the Brief's Why section —
   // the editable "Scenarios & catalysts" replaces the read-only walkthrough here.
   const controlStack = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 28, minWidth: 0 }}>
+    // #3 — tighter inter-section rhythm (gap 28→20): the stack is denser without
+    // feeling cramped, recovering vertical space the founder flagged.
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
       {/* The editable funnel FIRST (edit-first playground) — method weights ·
           catalysts · assumptions · odds. ValuationTab in labMode renders these as
           flat labelled sections and reuses its OWN reprice/Compare/save handlers
@@ -929,7 +931,10 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           layer (just light overrides + Ask-Dawo re-frame), so it sits below the
           editable sections as reference; keeping the controls directly under the
           pinned output makes the Lab read edit-first. */}
-      <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {/* #3 — Frame uses the SAME section/title rhythm as the LabSections above
+          (gap 10 / title-block gap 2 / `rd-display rd-sechead` title) so all five
+          sections read as one consistent, parallel stack. */}
+      <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <span
             className="rd-display rd-sechead"
@@ -937,7 +942,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           >
             Frame
           </span>
-          <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
+          <span style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
             🔒 Dawo&rsquo;s framing · re-frame via chat
           </span>
         </div>
@@ -955,7 +960,16 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   //     pin. The standalone bottom `belowDetail` panel was removed. ───────────
 
   return (
-    <div className="rd-motion" style={{ padding: "4px 0 32px" }}>
+    // #1 — right gutter: the Lab content (3-up triad cards, the full-width
+    // method-weight bar with its right-aligned $ contributions, the "Blended
+    // fair value … matches analyst base" line) used to clip at the board
+    // column's right edge because this zone carries ZERO horizontal padding.
+    // Add a symmetric horizontal gutter (a touch more on the right) so nothing
+    // reaches the edge. Scoped to the Lab outer container only — the Brief
+    // renders in a different SymbolPage branch (activeArea==="brief") and is
+    // unaffected. All inner elements are width:100% of THIS padded box (no
+    // negative margins escape it), so they now sit inside the gutter too.
+    <div className="rd-motion" style={{ padding: "4px 18px 32px 14px" }}>
       {/* Vertical layout: the comparison triad + chart (`scrollOutput`) lead but
           scroll away as you edit; ONLY the thin live-output strip (`pinnedStrip`
           — Your view · Dawo · Δ · verdict + Reset/Save) stays pinned, so editing
