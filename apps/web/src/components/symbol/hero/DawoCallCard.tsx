@@ -289,21 +289,27 @@ export function DawoCallCard(props: DawoCallCardProps) {
             {tone.label}
           </span>
           <span style={{ display: "inline-flex", alignItems: "baseline", gap: dense ? 5 : 6, minWidth: 0 }}>
-            <span
-              style={{
-                fontSize: dense ? "0.54rem" : "0.58rem",
-                fontWeight: 700,
-                color: "var(--muted)",
-                textTransform: "uppercase",
-                letterSpacing: "0.08em",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                minWidth: 0,
-              }}
-            >
-              {fairValueLabel ?? (isBlended ? "Blended fair value" : "Base case")}
-            </span>
+            {/* Dense (Idea Lab 3-up triad): drop the inline fair-value label —
+                three cards squeeze the row so it truncated to "F…"/"C…", and the
+                header chip already disambiguates each card ("CONSENSUS" /
+                "YOUR MODEL" / conviction). Non-dense (Brief hero) keeps it. */}
+            {!dense && (
+              <span
+                style={{
+                  fontSize: "0.58rem",
+                  fontWeight: 700,
+                  color: "var(--muted)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.08em",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  minWidth: 0,
+                }}
+              >
+                {fairValueLabel ?? (isBlended ? "Blended fair value" : "Base case")}
+              </span>
+            )}
             <span
               className="rd-num"
               style={{
