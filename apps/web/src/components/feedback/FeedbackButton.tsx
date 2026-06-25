@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { sendFeedback } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { Icon } from "@/components/ui/Icon";
 
 const CATEGORIES = [
   { value: "bug", label: "Bug" },
@@ -140,10 +141,7 @@ export function FeedbackButton() {
         title="Send feedback"
         aria-label="Send feedback"
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          <path d="M8 10h.01" /><path d="M12 10h.01" /><path d="M16 10h.01" />
-        </svg>
+        <Icon name="dawo" size={16} strokeWidth={2} />
         <span className="feedbackFabLabel">Feedback</span>
       </button>
     </div>

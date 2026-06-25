@@ -18,6 +18,7 @@
  */
 
 import { useEffect } from "react";
+import { Icon } from "@/components/ui/Icon";
 
 export type DemoIntroAction = "research" | "chat" | "analysis";
 
@@ -118,12 +119,7 @@ export function DemoTourModal({ onClose, onAction }: Props) {
             [
               {
                 action: "research" as const,
-                icon: (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="11" cy="11" r="8" />
-                    <path d="m21 21-4.3-4.3" />
-                  </svg>
-                ),
+                icon: <Icon name="search" size={18} strokeWidth={2} />,
                 title: "Open deep research on a stock",
                 body:
                   "Full analyst report — scenario-weighted targets, bull/bear evidence, forensic checks, earnings catalysts.",
@@ -131,11 +127,7 @@ export function DemoTourModal({ onClose, onAction }: Props) {
               },
               {
                 action: "chat" as const,
-                icon: (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  </svg>
-                ),
+                icon: <Icon name="dawo" size={18} strokeWidth={2} />,
                 title: "Ask Dawo to review this portfolio",
                 body:
                   "Plain English — Dawo runs the actual analysis on these specific holdings, not generic AI prose.",
@@ -143,11 +135,7 @@ export function DemoTourModal({ onClose, onAction }: Props) {
               },
               {
                 action: "analysis" as const,
-                icon: (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                  </svg>
-                ),
+                icon: <Icon name="shield" size={18} strokeWidth={2} />,
                 title: "See the risk + forensic surface",
                 body:
                   "Concentration, VaR/CVaR, stress tests, Beneish/Piotroski/Altman — what professional managers actually use.",

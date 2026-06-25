@@ -50,6 +50,15 @@ import {
   X,
   Search,
   Zap,
+  FolderOpen,
+  ArrowLeft,
+  Trash2,
+  Paperclip,
+  Square,
+  ArrowUp,
+  FileText,
+  Shuffle,
+  ShieldCheck,
 } from "lucide-react";
 
 /** Semantic glyph names used across the nav/chrome. Intent-named, not icon-named. */
@@ -69,6 +78,13 @@ export const ICON_MAP = {
   newChatPlus: Plus,
   sessions: History,
   dawo: MessageSquare,
+  back: ArrowLeft,
+  trash: Trash2,
+  paperclip: Paperclip,
+  stop: Square,
+  send: ArrowUp,
+  whatif: Shuffle,
+  document: FileText,
   // ── account / chrome ──
   bell: Bell,
   settings: Settings,
@@ -78,6 +94,7 @@ export const ICON_MAP = {
   connect: Link2,
   goal: Target,
   actions: Zap,
+  spaces: FolderOpen,
   // ── menus / overflow ──
   more: MoreHorizontal,
   moreVertical: MoreVertical,
@@ -86,6 +103,7 @@ export const ICON_MAP = {
   tour: CircleHelp,
   signup: UserPlus,
   signout: LogOut,
+  shield: ShieldCheck,
   // ── misc ──
   close: X,
   search: Search,

@@ -282,6 +282,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { getAdvisorUsage, portfolioEnrichedHoldings, fetchMorningBrief } from "@/lib/client";
 import { ActionPanel } from "./ActionPanel";
 import type { ActionType } from "./actions/types";
+import { Icon, type IconName } from "@/components/ui/Icon";
 
 type DepthMode = "quick" | "auto" | "deep";
 
@@ -290,18 +291,18 @@ type DepthMode = "quick" | "auto" | "deep";
 // rather than just prefilling chat text. `actionType` keys map to the
 // ActionPanel's dispatch.
 const TOOL_SHORTCUTS: {
-  icon: string;
+  icon: IconName;
   label: string;
   actionType: "stress_test" | "what_if" | "screen" | "forensics";
   tip: string;
 }[] = [
-  { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Crash test", actionType: "stress_test",
+  { icon: "actions", label: "Crash test", actionType: "stress_test",
     tip: "What would happen to my portfolio in a downturn?" },
-  { icon: "M17 1l4 4-4 4M7 23l-4-4 4-4M14 4l-4 16", label: "What if...", actionType: "what_if",
+  { icon: "whatif", label: "What if...", actionType: "what_if",
     tip: "See what happens if I buy, sell, or change a position" },
-  { icon: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3", label: "Find stocks", actionType: "screen",
+  { icon: "search", label: "Find stocks", actionType: "screen",
     tip: "Describe what you want and I'll find matching stocks" },
-  { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Check the books", actionType: "forensics",
+  { icon: "document", label: "Check the books", actionType: "forensics",
     tip: "Look for red flags in a company's financials" },
 ];
 
@@ -1082,7 +1083,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         <div className="copilotSessionsFull">
           <div className="copilotSessionsHeader">
             <button className="copilotSessionsBack" onClick={() => setShowSessions(false)} title="Back to the active conversation">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+              <Icon name="back" size={13} strokeWidth={2.2} />
               Back to chat
             </button>
             <span className="copilotSessionsHeaderLabel rd-display">All conversations</span>
@@ -1100,7 +1101,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                   onClick={(e) => { e.stopPropagation(); deleteSession(s.id); }}
                   aria-label="Delete"
                 >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  <Icon name="trash" size={13} strokeWidth={2} />
                 </button>
               </div>
             ))}
@@ -2123,7 +2124,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           title="Attach a file (CSV, Excel, PDF, notes)"
           disabled={uploading}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.19 9.19a2 2 0 01-2.83-2.83l8.49-8.49"/></svg>
+          <Icon name="paperclip" size={16} strokeWidth={2} />
         </button>
         <textarea
           ref={inputRef}
@@ -2179,11 +2180,11 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         >
           {streaming ? (
             <>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+              <Icon name="stop" size={14} strokeWidth={2} />
               <span style={{ fontSize: "0.78rem", fontWeight: 600 }}>Stop</span>
             </>
           ) : (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+            <Icon name="send" size={16} strokeWidth={2.5} />
           )}
         </button>
       </div>
@@ -2240,7 +2241,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             aria-label={`${t.label}: ${t.tip}`}
             aria-pressed={openAction === t.actionType}
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={t.icon}/></svg>
+            <Icon name={t.icon} size={12} strokeWidth={2} />
             <span>{t.label}</span>
           </button>
         ))}
