@@ -228,7 +228,7 @@ export function ValuationTab(props: ValuationTabProps) {
   // is open) routes its overrides HERE via the command bus instead of spawning
   // a competing canvas. We pre-apply them into the live editors, expand the
   // editor block, and scroll this section into view.
-  const { lastApplyWhatif, consumeApplyWhatif, lastResetView, consumeResetView, lastRevertToSaved, consumeRevertToSaved, lastSaveView, consumeSaveView } = usePanelCommand();
+  const { lastApplyWhatif, consumeApplyWhatif, lastResetView, consumeResetView, lastRevertToSaved, consumeRevertToSaved, lastSaveView, consumeSaveView, lastRunSimulation, consumeRunSimulation } = usePanelCommand();
   const [injected, setInjected] = React.useState<WhatIfOverrides | null>(null);
   // "Reset to Dawo" (from the Your-View twin) — editorKey remounts the editor
   // block so it re-seeds at Dawo's defaults; suppressSaved makes that remount
@@ -310,6 +310,28 @@ export function ValuationTab(props: ValuationTabProps) {
   // editsRef each render is unreliable). The single source of "something
   // changed" for the Idea Lab's one pinned reprice.
   const [editsVersion, bumpEdits] = React.useReducer((x: number) => x + 1, 0);
+
+  // ─── Idea Lab "Run simulation" — the REAL on-demand server Monte Carlo ────
+  // The live pin shows a client-side ESTIMATE of the user's distribution while
+  // they drag (a Gaussian scenario-mixture). The chart "Run simulation" button
+  // dispatches `run_simulation` on the bus; we fire runMonteCarlo off the SAME
+  // editsRef the live blend uses (so the real curve is consistent with the cards'
+  // repriced bear/base/bull) and swap the estimate for the real curve.
+  // `atEditsVersion` stamps the editsVersion the sim ran at — when editsVersion
+  // advances past it, the sim is STALE (the user edited again) → the pin reverts
+  // to the dashed estimate and the button re-enables. Cleared on reset/revert/
+  // symbol-change so a stale sim from a prior model never lingers.
+  const [userSim, setUserSim] = React.useState<{
+    kde: { x: number[]; y: number[] };
+    samplesCount: number;
+    expected: number | null;
+    atEditsVersion: number;
+  } | null>(null);
+  const [simLoading, setSimLoading] = React.useState(false);
+  const [simError, setSimError] = React.useState<string | null>(null);
+  // Guards the latest in-flight sim request so a slow earlier request can't
+  // overwrite a newer one (mirrors savedExpectedReqRef).
+  const simReqRef = React.useRef(0);
 
   // "Compare to Dawo" — diff the user's edited base-case assumptions against
   // Dawo's base and reprice in-app (same engine as the Excel round-trip, no
@@ -661,6 +683,10 @@ export function ValuationTab(props: ValuationTabProps) {
         if (!(total > 0)) return undefined;
         return { bear: b / total, base: m / total, bull: u / total };
       })();
+      // Idea Lab "Run simulation" — the real on-demand Monte Carlo. STALE once
+      // the user edited past the version the sim ran at (editsVersion advanced),
+      // so the pin reverts to the dashed estimate + re-enables the button.
+      const simStale = !!userSim && userSim.atEditsVersion !== editsVersion;
       onYourViewChange({
         expected: cmpDiff.new_expected ?? null,
         dawoExpected: cmpDiff.analyst_expected ?? null,
@@ -668,6 +694,15 @@ export function ValuationTab(props: ValuationTabProps) {
         hasEdits: true,
         saved: saveState === "saved" || !!savedEdits?.found,
         saveState,
+        userSim: userSim
+          ? {
+              kde: userSim.kde,
+              samplesCount: userSim.samplesCount,
+              expected: userSim.expected,
+              stale: simStale,
+            }
+          : null,
+        simLoading,
         // Repriced ladder (Idea Lab unified blend) — null on the non-lab
         // compareAssumptions path (which doesn't return per-scenario prices),
         // so the Your card falls back to Dawo's ladder there too.
@@ -685,7 +720,7 @@ export function ValuationTab(props: ValuationTabProps) {
     } else {
       onYourViewChange(null);
     }
-  }, [cmpDiff, saveState, savedEdits, savedModelActive, savedExpected, onYourViewChange]);
+  }, [cmpDiff, saveState, savedEdits, savedModelActive, savedExpected, onYourViewChange, userSim, simLoading, editsVersion]);
 
   // (Editor→chat narration removed — repricing a slider no longer posts a chat
   // message; it cluttered the conversation. The reprice already shows live in
@@ -786,6 +821,88 @@ export function ValuationTab(props: ValuationTabProps) {
     consumeSaveView();
     void handleSaveModel();
   }, [lastSaveView, symbol, consumeSaveView, handleSaveModel]);
+
+  // "Run simulation" from the Idea Lab pin — fire the REAL server Monte Carlo
+  // over the user's edited assumptions (the live overlay is just a client-side
+  // estimate). Reads the SAME editsRef payload the live blendValuation uses, so
+  // the real distribution is consistent with the cards' repriced bear/base/bull.
+  // On success, stamp the sim at the CURRENT editsVersion (stale tracking); on
+  // failure, set simError but leave any prior userSim. Only fires when there are
+  // genuine edits (the pin only shows the button then, but guard anyway).
+  const handleRunSimulation = React.useCallback(async () => {
+    if (!symbol || symbol === "???") return;
+    const e = editsRef.current;
+    const hasWeights = !!(e.method_weights && Object.keys(e.method_weights).length);
+    const hasProbs = !!(e.probabilities && Object.keys(e.probabilities).length);
+    const hasAssumptions = !!(e.assumptions && Object.keys(e.assumptions).length);
+    const hasDrivers = !!(e.driver_overrides && Object.keys(e.driver_overrides).length);
+    if (!hasWeights && !hasProbs && !hasAssumptions && !hasDrivers) return;
+    // Stamp the version we're simulating BEFORE the await, so a concurrent edit
+    // during the request marks the result stale on arrival (atEditsVersion < live).
+    const atVersion = editsVersion;
+    const myId = ++simReqRef.current;
+    setSimLoading(true);
+    setSimError(null);
+    try {
+      const { runMonteCarlo } = await import("@/lib/client");
+      const scenarios: Record<string, { assumption_overrides: Record<string, number> }> = {};
+      if (e.assumptions) {
+        for (const scen of ["bear", "base", "bull"] as const) {
+          const ov = e.assumptions[scen];
+          if (ov && Object.keys(ov).length) scenarios[scen] = { assumption_overrides: ov };
+        }
+      }
+      const res = await runMonteCarlo(symbol, {
+        methodWeights: hasWeights ? e.method_weights : undefined,
+        probabilities: hasProbs ? e.probabilities : undefined,
+        scenarios: Object.keys(scenarios).length ? scenarios : undefined,
+        driverOverrides: hasDrivers ? e.driver_overrides : undefined,
+      });
+      if (myId !== simReqRef.current) return; // a newer sim superseded this one
+      if (res?.ok && res.distribution?.kde) {
+        setUserSim({
+          kde: res.distribution.kde,
+          samplesCount: res.distribution.samples_count,
+          expected: res.expected_price ?? res.distribution.mean ?? null,
+          atEditsVersion: atVersion,
+        });
+      } else {
+        setSimError(res?.reason || res?.error || "Simulation unavailable.");
+      }
+    } catch {
+      if (myId === simReqRef.current) setSimError("Couldn't run the simulation — try again.");
+    } finally {
+      if (myId === simReqRef.current) setSimLoading(false);
+    }
+  }, [symbol, editsVersion]);
+
+  React.useEffect(() => {
+    if (!lastRunSimulation || !symbol) return;
+    if (lastRunSimulation.symbol && lastRunSimulation.symbol.toUpperCase() !== symbol.toUpperCase()) return;
+    consumeRunSimulation();
+    void handleRunSimulation();
+  }, [lastRunSimulation, symbol, consumeRunSimulation, handleRunSimulation]);
+
+  // Clear the on-demand sim when the model is reset or reverted to the saved
+  // model (a stale sim from a prior model must not linger as a solid curve). The
+  // reset_view / revert_to_saved handlers above set cmpDiff/editsRef; mirror them
+  // here off the same bus signals so userSim drops in lockstep.
+  React.useEffect(() => {
+    if (!lastResetView) return;
+    setUserSim(null);
+    setSimError(null);
+  }, [lastResetView]);
+  React.useEffect(() => {
+    if (!lastRevertToSaved) return;
+    setUserSim(null);
+    setSimError(null);
+  }, [lastRevertToSaved]);
+  // Symbol change — drop any sim (the [symbol] load effect resets the rest).
+  React.useEffect(() => {
+    setUserSim(null);
+    setSimError(null);
+    setSimLoading(false);
+  }, [symbol]);
 
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};

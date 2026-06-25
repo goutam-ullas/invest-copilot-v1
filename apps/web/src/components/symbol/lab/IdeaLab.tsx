@@ -81,6 +81,58 @@ function verdictWord(label: "UNDERVALUED" | "FAIR VALUE" | "OVERVALUED"): {
   return { word: "Neutral", color: "var(--text-2)" };
 }
 
+/**
+ * Resample a source density `src` (the REAL Monte Carlo's own `kde.x`/`kde.y`)
+ * onto Dawo's x-grid `targetXs`, because ScenarioDistribution's overlay only
+ * renders when `overlay.x.length === xs.length` (it index-merges onto Dawo's
+ * grid). For each target x we linearly interpolate `src.y`; 0 outside `src.x`'s
+ * range. Then rescale so the resampled peak ≈ a caller-supplied peak (Dawo's
+ * `kde.y` max) — the YAxis is hidden with domain [0, dataMax], so matching peaks
+ * makes both curves visible at comparable height (same approach `youKde` uses).
+ *
+ * LIMITATION: this CLIPS the real distribution to Dawo's x-range — if the user's
+ * edits push the sim's tails outside Dawo's grid, those tails are dropped. A
+ * domain-UNION (extend the shared grid to cover both) is a later follow-up.
+ */
+function resampleOnto(
+  targetXs: number[],
+  src: { x: number[]; y: number[] },
+  targetPeak: number,
+): number[] | null {
+  const sx = src?.x;
+  const sy = src?.y;
+  if (
+    !Array.isArray(targetXs) || targetXs.length < 2 ||
+    !Array.isArray(sx) || !Array.isArray(sy) || sx.length < 2 || sx.length !== sy.length
+  ) {
+    return null;
+  }
+  const lo = sx[0];
+  const hi = sx[sx.length - 1];
+  const interp = (x: number): number => {
+    if (x < lo || x > hi) return 0; // outside the sim's range → 0 (the clip)
+    // Binary-search the bracketing source bins, then linearly interpolate.
+    let i0 = 0;
+    let i1 = sx.length - 1;
+    while (i1 - i0 > 1) {
+      const mid = (i0 + i1) >> 1;
+      if (sx[mid] <= x) i0 = mid;
+      else i1 = mid;
+    }
+    const x0 = sx[i0];
+    const x1 = sx[i1];
+    const span = x1 - x0;
+    if (!(span > 0)) return sy[i0] ?? 0;
+    const t = (x - x0) / span;
+    return (sy[i0] ?? 0) * (1 - t) + (sy[i1] ?? 0) * t;
+  };
+  const yRaw = targetXs.map(interp);
+  const yMax = Math.max(...yRaw);
+  if (!(yMax > 0) || !(targetPeak > 0)) return null;
+  const k = targetPeak / yMax;
+  return yRaw.map((v) => v * k);
+}
+
 export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }: IdeaLabProps) {
   const isMobile = useIsMobile();
   const { dispatch } = usePanelCommand();
@@ -287,13 +339,40 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     Array.isArray(priceDistribution?.kde?.x) &&
     priceDistribution.kde.x.length >= 2;
 
+  // ─── Choose the overlay: real sim (solid) vs client estimate (dashed) ──────
+  // Once the user runs the on-demand Monte Carlo and it's still FRESH (not stale
+  // after a later edit), overlay the REAL curve — resampled onto Dawo's grid (the
+  // overlay REQUIRES Dawo's kde.x length) and rescaled to Dawo's peak — as a SOLID
+  // "Your simulation · N paths" accent. Otherwise, while there are edits, keep the
+  // dashed client-side "Your view (est.)". No edits → no overlay.
+  const userSim = yourView?.userSim ?? null;
+  const dawoKdeX: number[] | null = Array.isArray(priceDistribution?.kde?.x) ? priceDistribution.kde.x : null;
+  const dawoKdeYMax: number | null =
+    Array.isArray(priceDistribution?.kde?.y) && priceDistribution.kde.y.length
+      ? Math.max(...priceDistribution.kde.y)
+      : null;
+  const simOverlay: { x: number[]; y: number[]; label?: string } | null = (() => {
+    if (!userSim || userSim.stale || !dawoKdeX || dawoKdeYMax == null) return null;
+    const y = resampleOnto(dawoKdeX, userSim.kde, dawoKdeYMax);
+    if (!y) return null;
+    return {
+      x: dawoKdeX,
+      y,
+      label: `Your simulation · ${userSim.samplesCount.toLocaleString()} paths`,
+    };
+  })();
+  // Real fresh sim → solid; else the dashed estimate (when edited); else nothing.
+  const chosenOverlay = simOverlay ?? (hasEdits ? youKde : null);
+  const overlayIsDashed = simOverlay == null; // estimate is provisional (dashed)
+
   const pinChart =
     pinMode === "distribution" && distributionAvailable ? (
       // #1 — the "pin" variant = compact card sizing WITH the legible labels
       // restored (x-axis price ticks, Low/Most-likely/High/Now reference labels,
       // Bear/Base/Bull anchor legend) and a taller plot to fit them. #2 — when
-      // the user has edits, overlay their client-side "Your view (est.)" density
-      // as a single accent curve with a 2-item mini-legend.
+      // the user has edits, overlay either the REAL "Your simulation" curve
+      // (solid, after Run simulation) or the client-side "Your view (est.)"
+      // estimate (dashed, while dragging) as a single accent curve + mini-legend.
       <ScenarioDistribution
         variant="pin"
         distribution={priceDistribution}
@@ -301,7 +380,8 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
         bullPrice={targetHigh}
         basePrice={targetBase}
         bearPrice={bearPrice}
-        overlay={youKde}
+        overlay={chosenOverlay}
+        overlayDashed={overlayIsDashed}
       />
     ) : (
       // Ladder mode (or distribution unavailable) — a compact bull/base/bear
@@ -356,6 +436,74 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
       ))}
     </div>
   ) : null;
+
+  // ─── "Run simulation" button — the on-demand REAL Monte Carlo ──────────────
+  // The live overlay above is a client-side ESTIMATE; this button fires the
+  // server Monte Carlo over the user's edited assumptions, swapping the dashed
+  // estimate for a SOLID "Your simulation · N paths" curve. Anchored BOTTOM-RIGHT
+  // of the chart wrapper: the Distribution/Ladder toggle owns the top-right, the
+  // percentile ref-labels sit along the top, and the Bear/Base/Bull legend is
+  // bottom-CENTER — bottom-right clears all three. Shown only in distribution
+  // mode + when Dawo has a usable distribution + once the user has edits. States:
+  //   • simLoading       → "Simulating…" (disabled, pulsing)
+  //   • no sim OR stale  → "Run simulation" (enabled)
+  //   • fresh sim        → "✓ Simulated" (quiet, disabled)
+  const simLoading = !!yourView?.simLoading;
+  const simIsFresh = !!userSim && !userSim.stale;
+  const simButtonEnabled = hasEdits && !simLoading && (!userSim || userSim.stale);
+  const simButton =
+    pinMode === "distribution" && distributionAvailable && hasEdits ? (
+      <button
+        type="button"
+        onClick={() => simButtonEnabled && dispatch({ action: "run_simulation", symbol })}
+        disabled={!simButtonEnabled}
+        title={
+          simLoading
+            ? "Running the Monte Carlo over your edited assumptions…"
+            : simIsFresh
+              ? "Your simulation is current — edit a slider to run it again"
+              : "Run a real Monte Carlo over your edited assumptions (replaces the live estimate)"
+        }
+        style={{
+          position: "absolute",
+          bottom: 8,
+          right: 8,
+          zIndex: 3,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          fontSize: "0.68rem",
+          fontWeight: 600,
+          fontFamily: "inherit",
+          color: simIsFresh ? "var(--muted)" : simLoading ? "var(--accent)" : "var(--accent)",
+          background: simIsFresh ? "var(--card2, var(--card))" : "var(--accent-bg, var(--card2))",
+          border: `1px solid ${simIsFresh ? "var(--border)" : "var(--accent-border, var(--border))"}`,
+          borderRadius: 7,
+          padding: "4px 10px",
+          cursor: simButtonEnabled ? "pointer" : "default",
+          opacity: simLoading ? 0.8 : 1,
+        }}
+      >
+        {simLoading ? (
+          <>
+            {/* Scoped, reduced-motion-safe pulse for the loading dot (the @media
+                rule disables the animation; the dot stays visible, just static).
+                Kept inline so this lives entirely in IdeaLab — no globals.css. */}
+            <style>{`
+              @keyframes ideaSimPulse { 0%,100% { opacity: 0.35; } 50% { opacity: 1; } }
+              .rd-sim-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); display: inline-block; animation: ideaSimPulse 1s ease-in-out infinite; }
+              @media (prefers-reduced-motion: reduce) { .rd-sim-dot { animation: none; } }
+            `}</style>
+            <span className="rd-sim-dot" aria-hidden />
+            Simulating…
+          </>
+        ) : simIsFresh ? (
+          "✓ Simulated"
+        ) : (
+          "Run simulation"
+        )}
+      </button>
+    ) : null;
 
   const scrollOutput = (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -456,10 +604,12 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
       </div>
 
       {/* The price-probability chart (Dawo's distribution + the user's overlay
-          when edited), with the Distribution/Ladder toggle anchored top-right. */}
+          when edited), with the Distribution/Ladder toggle anchored top-right and
+          the "Run simulation" button bottom-left (so they never collide). */}
       <div style={{ position: "relative" }}>
         {chartModeToggle}
         {pinChart}
+        {simButton}
       </div>
     </div>
   );

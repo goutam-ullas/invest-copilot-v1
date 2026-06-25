@@ -51,6 +51,21 @@ export type YourViewSummary = {
    *  the Idea Lab pin can weight its client-side "Your view (est.)" distribution
    *  overlay (the scenario-mixture). Absent → the pin falls back to 0.25/0.5/0.25. */
   probabilities?: { bear: number; base: number; bull: number };
+  /** Idea Lab "Run simulation" — the REAL on-demand server Monte Carlo over the
+   *  user's edited assumptions (replaces the client-side estimate with a SOLID
+   *  curve). `stale` is true once the user edited again past the version the sim
+   *  ran at — the pin then reverts to the dashed estimate and re-enables the
+   *  button. Null → the user hasn't run a sim (or it was cleared by reset/revert/
+   *  symbol-change). Absent on non-lab / flag-off emits → those paths unchanged. */
+  userSim?: {
+    kde: { x: number[]; y: number[] };
+    samplesCount: number;
+    expected: number | null;
+    stale: boolean;
+  } | null;
+  /** True while the on-demand Monte Carlo is in flight (the pin's button shows
+   *  "Simulating…"). Absent on non-lab / flag-off emits. */
+  simLoading?: boolean;
 };
 
 function fmtMoney(v: number | null | undefined): string {

@@ -76,6 +76,12 @@ export type ScenarioDistributionProps = {
    *  2-item mini-legend ("Dawo" + the overlay label). Null → no-op, legend
    *  absent → all existing callers unaffected. */
   overlay?: { x: number[]; y: number[]; label?: string } | null;
+  /** Render the overlay Area as a DASHED, lower-opacity provisional curve (the
+   *  Idea Lab's client-side "Your view (est.)" estimate while dragging). When
+   *  false (default — e.g. the REAL "Your simulation" Monte Carlo), the overlay
+   *  is a SOLID stroke at the current ~0.10 fill. Default omitted → today's solid
+   *  render, all existing callers unchanged. */
+  overlayDashed?: boolean;
 };
 
 const _MUTED = "var(--muted, #64748b)";
@@ -250,6 +256,7 @@ export function ScenarioDistribution({
   hideBimodalBanner,
   hideXAxis,
   overlay,
+  overlayDashed = false,
 }: ScenarioDistributionProps) {
   const isMobile = useIsMobile();
   const cc = getChartColors();
@@ -523,15 +530,18 @@ export function ScenarioDistribution({
 
               {/* The user's overlay density (Idea Lab pin) — ONE accent Area on
                   top of Dawo's red/green. Single colour (it's "you", not split
-                  by current price). No-op when no overlay grid matched. */}
+                  by current price). No-op when no overlay grid matched. Dashed +
+                  lower fill when it's the provisional client-side ESTIMATE; solid
+                  at full fill for the REAL "Your simulation" Monte Carlo. */}
               {overlayY && (
                 <Area
                   type="monotone"
                   dataKey="y_overlay"
                   stroke="var(--accent)"
                   strokeWidth={1.5}
+                  strokeDasharray={overlayDashed ? "4 3" : undefined}
                   fill="var(--accent)"
-                  fillOpacity={0.1}
+                  fillOpacity={overlayDashed ? 0.06 : 0.1}
                   isAnimationActive={false}
                   connectNulls
                 />

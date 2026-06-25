@@ -758,6 +758,22 @@ export type BlendResult = {
 };
 
 /**
+ * Idea Lab — the result of the on-demand server Monte Carlo over the user's
+ * EDITED assumptions (`POST /engines/valuation/monte-carlo`). Same body shape as
+ * the blend route; returns a REAL distribution (not the client-side estimate the
+ * pin shows while dragging). Pro-gated — a 403/404 is surfaced by `fetchJson`
+ * throwing, caught by the caller; a soft backend failure returns ok:false +
+ * reason/error. Optional fields → the caller falls back to its prior state.
+ */
+export type UserMonteCarloResult = {
+  ok: boolean;
+  distribution?: PriceDistribution;
+  expected_price?: number | null;
+  reason?: string;
+  error?: string;
+};
+
+/**
  * Phase X — Monte Carlo price distribution. Emitted by the backend at
  * persist_verdict time and re-computed lazily on read for legacy rows.
  * null for ETFs / pre-Phase-7.5 / insufficient inputs (UI falls back to

@@ -3977,6 +3977,36 @@ export async function blendValuation(
   });
 }
 
+// ── Run simulation (on-demand server Monte Carlo) ───────────────
+// Idea Lab — fire a REAL server Monte Carlo over the user's EDITED assumptions
+// (the live pin shows a client-side estimate while dragging; this swaps it for
+// the real curve on demand). Same body shape as blendValuation, so the real
+// simulation is consistent with the cards' repriced bear/base/bull. Pro-gated:
+// a 403/404 surfaces by letting fetchJson throw (the caller catches); a soft
+// backend failure returns ok:false.
+export async function runMonteCarlo(
+  symbol: string,
+  opts: {
+    methodWeights?: Record<string, number>;
+    probabilities?: Record<string, number>;
+    scenarios?: Record<string, { assumption_overrides: Record<string, number> }>;
+    driverOverrides?: Record<string, number>;
+    mode?: "reweight" | "reprobability" | "reassume";
+  } = {},
+): Promise<import("./symbolTypes").UserMonteCarloResult> {
+  return fetchJson<import("./symbolTypes").UserMonteCarloResult>("/engines/valuation/monte-carlo", {
+    method: "POST",
+    body: JSON.stringify({
+      symbol,
+      mode: opts.mode ?? "reassume",
+      method_weights: opts.methodWeights ?? null,
+      probabilities: opts.probabilities ?? null,
+      scenarios: opts.scenarios ?? null,
+      driver_overrides: opts.driverOverrides ?? null,
+    }),
+  });
+}
+
 // ── Compare to Dawo (in-app diff) ───────────────────────────────
 // Diff the user's edited base-case assumptions against Dawo's analyst base and
 // reprice — the same `compare_my_assumptions` result the Excel round-trip

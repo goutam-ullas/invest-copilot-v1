@@ -106,6 +106,13 @@ export type PanelCommand =
   // calls its existing save handler (the reprice/persist logic stays in ONE
   // place — ValuationTab). Mirrors reset_view.
   | { action: "save_view"; symbol?: string }
+  // "Run simulation" — fire the REAL server Monte Carlo over the user's edited
+  // assumptions (the live pin shows a client-side estimate; this swaps it for the
+  // real curve on demand). The Idea Lab's chart button dispatches this; the
+  // brief's Valuation section subscribes, calls runMonteCarlo off its live
+  // editsRef, and bubbles the result up via onYourViewChange. Carries no payload
+  // (ValuationTab reads its own editsRef). Mirrors reset_view.
+  | { action: "run_simulation"; symbol?: string }
   | { action: "clear_focus" }
   // Pin strip (PR3) — keep a few artifacts a click away from refocusing.
   | { action: "pin_artifact"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
@@ -134,6 +141,8 @@ type PanelCommandContextValue = {
   lastRevertToSaved: (PanelCommand & { action: "revert_to_saved" }) | null;
   /** A "Save my model" signal for the brief's Valuation editors, or null. */
   lastSaveView: (PanelCommand & { action: "save_view" }) | null;
+  /** A "Run simulation" signal for the brief's Valuation editors, or null. */
+  lastRunSimulation: (PanelCommand & { action: "run_simulation" }) | null;
   /** A one-line gesture narration to append to the chat log, or null. */
   lastNarration: { text: string; symbol?: string; ts: number } | null;
   /** The board section the user is currently reading (scroll-spy), or null. */
@@ -148,6 +157,7 @@ type PanelCommandContextValue = {
   consumeResetView: () => void;
   consumeRevertToSaved: () => void;
   consumeSaveView: () => void;
+  consumeRunSimulation: () => void;
   consumeNarration: () => void;
 };
 
@@ -164,6 +174,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   lastResetView: null,
   lastRevertToSaved: null,
   lastSaveView: null,
+  lastRunSimulation: null,
   lastNarration: null,
   activeContext: null,
   setActiveContext: () => {},
@@ -176,6 +187,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   consumeResetView: () => {},
   consumeRevertToSaved: () => {},
   consumeSaveView: () => {},
+  consumeRunSimulation: () => {},
   consumeNarration: () => {},
 });
 
@@ -200,6 +212,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [lastResetView, setLastResetView] = useState<(PanelCommand & { action: "reset_view" }) | null>(null);
   const [lastRevertToSaved, setLastRevertToSaved] = useState<(PanelCommand & { action: "revert_to_saved" }) | null>(null);
   const [lastSaveView, setLastSaveView] = useState<(PanelCommand & { action: "save_view" }) | null>(null);
+  const [lastRunSimulation, setLastRunSimulation] = useState<(PanelCommand & { action: "run_simulation" }) | null>(null);
   const [lastNarration, setLastNarration] = useState<{ text: string; symbol?: string; ts: number } | null>(null);
   const [activeContext, setActiveContext] = useState<ActiveResearchContext | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -310,6 +323,10 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setLastSaveView({ ...cmd });
         break;
 
+      case "run_simulation":
+        setLastRunSimulation({ ...cmd });
+        break;
+
       case "narrate_change":
         setLastNarration({ text: cmd.text, symbol: cmd.symbol, ts: Date.now() });
         break;
@@ -356,6 +373,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setLastResetView(null);
         setLastRevertToSaved(null);
         setLastSaveView(null);
+        setLastRunSimulation(null);
         setLastNarration(null);
         break;
     }
@@ -381,6 +399,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const consumeResetView = useCallback(() => setLastResetView(null), []);
   const consumeRevertToSaved = useCallback(() => setLastRevertToSaved(null), []);
   const consumeSaveView = useCallback(() => setLastSaveView(null), []);
+  const consumeRunSimulation = useCallback(() => setLastRunSimulation(null), []);
   const consumeNarration = useCallback(() => setLastNarration(null), []);
 
   return (
@@ -397,6 +416,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       lastResetView,
       lastRevertToSaved,
       lastSaveView,
+      lastRunSimulation,
       lastNarration,
       activeContext,
       setActiveContext,
@@ -409,6 +429,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       consumeResetView,
       consumeRevertToSaved,
       consumeSaveView,
+      consumeRunSimulation,
       consumeNarration,
     }}>
       {children}
