@@ -1206,13 +1206,13 @@ export function ValuationTab(props: ValuationTabProps) {
           Build your own view
         </div>
         <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginTop: 2, lineHeight: 1.5 }}>
-          Drag the method weights, scenario odds and assumptions — the fair value reprices live in the Idea Lab.
+          Drag the method weights, scenario odds and assumptions — the fair value reprices live.
         </div>
       </div>
       <button
         type="button"
         onClick={onOpenLab}
-        title="Open the Idea Lab — the interactive valuation playground"
+        title="Open Your View — the interactive valuation playground"
         style={{
           display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0,
           background: "var(--accent)", color: "#fff",
@@ -1221,7 +1221,7 @@ export function ValuationTab(props: ValuationTabProps) {
           cursor: "pointer", fontFamily: "inherit",
         }}
       >
-        Open the Idea Lab
+        Open Your View
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
       </button>
     </div>

@@ -176,7 +176,7 @@ export function SymbolPage({
   const [yourView, setYourView] = useState<YourViewSummary | null>(null);
 
   // M1 (redesign / area-nav IA): the per-symbol page gets a top-level AREA NAV
-  // — [ Dawo's Brief | Idea Lab | Street | Company | Sources ]. The identity
+  // — [ Dawo's Brief | Your View | Street | Company | Sources ]. The identity
   // header is persistent above the nav; each area is a focused sibling surface.
   // The Idea Lab (the play surface) is its own tab, also reachable from the
   // Brief's read-only valuation "Open the Idea Lab →" entry / the hero "Adjust"
@@ -248,7 +248,7 @@ export function SymbolPage({
     if (!rd || !ready) return;
     if (activeArea === "brief") return; // scroll-spy drives the section context
     const labels: Record<Exclude<SymbolArea, "brief">, string> = {
-      lab: "the Idea Lab (your valuation playground)",
+      lab: "Your View (the valuation playground)",
       street: "the Street consensus",
       company: "the company financials & quality",
       sources: "the sources",
@@ -468,7 +468,7 @@ export function SymbolPage({
   const hasModel = !!((data as any)?.scenario_detail?.modeling_frame);
   const areaItems: AreaNavItem[] = [
     { id: "brief", label: "Dawo's Brief", title: "Dawo's research, read top-to-bottom", enabled: true },
-    { id: "lab", label: "Idea Lab", title: "Play with the valuation — build your own view", enabled: hasModel },
+    { id: "lab", label: "Your View", title: "Play with the valuation — build your own view", enabled: hasModel },
     { id: "street", label: "Street", title: "The consolidated Wall-Street consensus", enabled: true },
     { id: "company", label: "Company", title: "What the company does + financials & quality", enabled: true },
     { id: "sources", label: "Sources", title: "The evidence-independence ledger", enabled: hasEvidence },
