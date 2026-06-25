@@ -161,11 +161,11 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
         {/* Header */}
         <div className="landingDemoHeader">
           <div>
-            <div style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--text)" }}>{demoStock.name}</div>
+            <div className="rd-display" style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--text)" }}>{demoStock.name}</div>
             <div className="landingDemoTicker">{demoStock.ticker}</div>
           </div>
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
-            <div className="landingDemoPrice">{fmtPrice(animPrice, priceParsed.decimals)}</div>
+            <div className="landingDemoPrice rd-num">{fmtPrice(animPrice, priceParsed.decimals)}</div>
             <span className="landingDemoVerdictBadge" style={{ background: vc.bg, border: vc.border, color: vc.text }}>
               {demoStock.verdict}
             </span>
@@ -174,11 +174,11 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
 
         {/* Conviction bar */}
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-          <span style={{ fontSize: "0.72rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Conviction</span>
+          <span className="rd-sechead" style={{ fontSize: "0.72rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Conviction</span>
           <div style={{ flex: 1, background: "var(--border)", borderRadius: 6, height: 8, overflow: "hidden" }}>
             <div style={{ width: `${animConviction}%`, background: convColor, height: "100%", borderRadius: 6, transition: reducedMotion ? "none" : "width 0.6s ease, background 0.4s ease" }} />
           </div>
-          <div style={{ fontSize: "1.1rem", fontWeight: 700, color: convColor, minWidth: 36, textAlign: "right" }}>{Math.round(animConviction)}</div>
+          <div className="rd-num" style={{ fontSize: "1.1rem", fontWeight: 700, color: convColor, minWidth: 36, textAlign: "right" }}>{Math.round(animConviction)}</div>
           <div style={{ fontSize: "0.72rem", color: convColor, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", minWidth: 40 }}>{demoStock.convictionLabel}</div>
         </div>
 
@@ -217,7 +217,7 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
           {demoStock.metrics.map((m) => (
             <div key={m.label} className="landingDemoMetricCell">
               <div className="landingDemoMetricLabel">{m.label}</div>
-              <div className="landingDemoMetricValue">{m.value}</div>
+              <div className="landingDemoMetricValue rd-num">{m.value}</div>
             </div>
           ))}
         </div>
@@ -226,17 +226,17 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
         <div className="landingDemoPriceTargets">
           <div className="landingDemoPtItem">
             <div className="landingDemoPtLabel">Bear</div>
-            <div className="landingDemoPtValue" style={{ color: "var(--tone-bad)" }}>{fmtPrice(animBear, bearParsed.decimals)}</div>
+            <div className="landingDemoPtValue rd-num" style={{ color: "var(--tone-bad)" }}>{fmtPrice(animBear, bearParsed.decimals)}</div>
           </div>
           <div style={{ width: 1, height: 28, background: "var(--border-soft)" }} />
           <div className="landingDemoPtItem">
             <div className="landingDemoPtLabel">Base</div>
-            <div className="landingDemoPtValue" style={{ color: "var(--accent)" }}>{fmtPrice(animBase, baseParsed.decimals)}</div>
+            <div className="landingDemoPtValue rd-num" style={{ color: "var(--accent)" }}>{fmtPrice(animBase, baseParsed.decimals)}</div>
           </div>
           <div style={{ width: 1, height: 28, background: "var(--border-soft)" }} />
           <div className="landingDemoPtItem">
             <div className="landingDemoPtLabel">Bull</div>
-            <div className="landingDemoPtValue" style={{ color: "var(--tone-good)" }}>{fmtPrice(animBull, bullParsed.decimals)}</div>
+            <div className="landingDemoPtValue rd-num" style={{ color: "var(--tone-good)" }}>{fmtPrice(animBull, bullParsed.decimals)}</div>
           </div>
         </div>
       </div>

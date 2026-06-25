@@ -146,22 +146,22 @@ function BriefMock({ brief, compact = false }: { brief: typeof DEMO_BRIEF; compa
     >
       {/* Dated Today header — mirrors the real Today surface chrome (title + date) */}
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-        <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text)" }}>Your morning brief</span>
-        <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>Tue, Jun 15</span>
+        <span className="rd-display" style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text)" }}>Your morning brief</span>
+        <span className="rd-num" style={{ fontSize: "0.74rem", color: "var(--muted)" }}>Tue, Jun 15</span>
       </div>
       {/* Pulse verdict + Dawo's authored headline */}
       <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8 }}>
         <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--tone-warn)", display: "inline-block" }} />
-        <span style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--tone-warn)" }}>{brief.pulse}</span>
+        <span className="rd-sechead" style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--tone-warn)" }}>{brief.pulse}</span>
       </div>
-      <div style={{ fontSize: "1.02rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4, marginBottom: 14 }}>{brief.headline}</div>
+      <div className="rd-display" style={{ fontSize: "1.02rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4, marginBottom: 14 }}>{brief.headline}</div>
       {/* Facts: market + your book */}
       <div style={{ display: "grid", gap: 6, paddingBottom: 14, marginBottom: 14, borderBottom: "1px solid var(--border-soft)" }}>
         <div style={{ fontSize: "0.82rem", color: "var(--text-2)" }}><span style={{ color: "var(--muted)" }}>The market · </span>{brief.market}</div>
         <div style={{ fontSize: "0.82rem", color: "var(--text-2)" }}><span style={{ color: "var(--muted)" }}>Your book · </span>{brief.book}</div>
       </div>
       {/* Dawo's analysis */}
-      <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 8 }}>Dawo&apos;s analysis</div>
+      <div className="rd-sechead" style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 8 }}>Dawo&apos;s analysis</div>
       <p style={{ fontSize: "0.9rem", color: "var(--text)", lineHeight: 1.55, margin: "0 0 12px" }}>{brief.analysis}</p>
       {brief.notes.map(([sym, body]) => (
         <p key={sym} style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: "0 0 8px" }}>
@@ -171,7 +171,7 @@ function BriefMock({ brief, compact = false }: { brief: typeof DEMO_BRIEF; compa
       {/* What changed — full variant only */}
       {!compact && (
         <>
-          <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", margin: "14px 0 8px" }}>What changed today</div>
+          <div className="rd-sechead" style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", margin: "14px 0 8px" }}>What changed today</div>
           {brief.changed.map(([sym, body]) => (
             <div key={sym} style={{ display: "flex", gap: 8, alignItems: "baseline", marginBottom: 5 }}>
               <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-text)", minWidth: 46 }}>{sym}</span>
@@ -371,7 +371,7 @@ export function LandingPage() {
             {DEMO_HEALTH_TILES.map((tile) => (
               <div key={tile.label} className="landingHealthTile">
                 <div className="landingHealthTileLabel">{tile.label}</div>
-                <div className="landingHealthTileValue">{tile.value}</div>
+                <div className="landingHealthTileValue rd-num">{tile.value}</div>
                 <div className="landingHealthTileStatus" style={{ color: statusColor(tile.status) }}>{statusLabel(tile.status)}</div>
                 <div className="landingHealthTileDetail">{tile.detail}</div>
               </div>
@@ -385,8 +385,8 @@ export function LandingPage() {
               {DEMO_STRESS_ROWS.map((row) => (
                 <tr key={row.scenario}>
                   <td style={{ fontWeight: 500 }}>{row.scenario}</td>
-                  <td style={{ color: "var(--tone-bad)", fontWeight: 600 }}>{row.impact}</td>
-                  <td style={{ color: "var(--tone-bad)" }}>{row.loss}</td>
+                  <td className="rd-num" style={{ color: "var(--tone-bad)", fontWeight: 600 }}>{row.impact}</td>
+                  <td className="rd-num" style={{ color: "var(--tone-bad)" }}>{row.loss}</td>
                   <td style={{ color: vsSpColor(row.vsSp), fontWeight: 500 }}>{row.vsSp}</td>
                 </tr>
               ))}

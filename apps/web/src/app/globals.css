@@ -525,6 +525,7 @@ html { scroll-behavior: smooth; }
 }
 
 .landingH1 {
+  font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
   font-size: clamp(2rem, 5vw, 3.2rem);
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -616,6 +617,7 @@ html { scroll-behavior: smooth; }
 .landingCtaSecondary:hover { background: rgba(var(--overlay-rgb),0.08); }
 
 .landingSectionTitle {
+  font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
   font-size: clamp(1.2rem, 2.5vw, 1.5rem);
   font-weight: 600;
   letter-spacing: -0.025em;
@@ -809,7 +811,7 @@ html { scroll-behavior: smooth; }
 }
 .landingDemoPill:hover { border-color: var(--accent); color: var(--text); }
 .landingDemoPillActive {
-  background: rgba(51,136,204,0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   border-color: var(--accent);
   color: var(--accent-text);
 }
@@ -860,6 +862,8 @@ html { scroll-behavior: smooth; }
 }
 
 .landingSampleColTitle {
+  font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
+  letter-spacing: -0.01em;
   font-size: 1.25rem;
   font-weight: 700;
   color: var(--text);
@@ -1267,6 +1271,8 @@ html { scroll-behavior: smooth; }
    images aligned when the two titles/blurbs differ in length; reset on mobile
    where the columns stack. */
 .landingColTitle {
+  font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
+  letter-spacing: -0.01em;
   font-size: clamp(1.15rem, 2.4vw, 1.4rem);
   font-weight: 700; line-height: 1.3; color: var(--text);
   text-align: left; margin: 0 0 10px; min-height: 2.6em;
@@ -10432,8 +10438,8 @@ body {
 
 [data-theme="light"] .landing {
   background-image:
-    linear-gradient(rgba(15, 23, 42, 0.032) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(15, 23, 42, 0.032) 1px, transparent 1px);
+    linear-gradient(rgba(var(--overlay-rgb), 0.032) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--overlay-rgb), 0.032) 1px, transparent 1px);
 }
 
 .landingNav {
@@ -10841,6 +10847,17 @@ body {
   --elev-3: 0 28px 72px -34px rgba(0, 0, 0, 0.95);
   --scrim: rgba(0, 0, 0, 0.66);
   --tooltip-bg: #20242c;    --tooltip-text: #f4f1ea;    --tooltip-border: rgba(245, 240, 230, 0.12);
+  /* Warm canvas: redefine the page sheen + nav glass so the landing sits on the
+     same warm ramp as the app (the :root defs bake a cool-slate #132233 mix + a
+     cyan radial that fights the warm bg). Derived from --bg/--accent + a warm
+     literal (#17120c, a deepened --bg) instead of the cool slate. */
+  --page-sheen:
+    radial-gradient(980px 620px at 8% -16%, rgba(var(--accent-rgb), 0.10), transparent 62%),
+    radial-gradient(760px 520px at 92% 4%, rgba(245, 218, 170, 0.045), transparent 62%),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 86%, #17120c), var(--bg) 46%);
+  --surface-glass:
+    linear-gradient(180deg, rgba(var(--overlay-rgb), 0.04), transparent 45%),
+    color-mix(in srgb, var(--card) 95%, var(--accent) 5%);
 }
 [data-rd="1"][data-theme="light"] {
   --bg: #f5f1e9;            --bg-rgb: 245, 241, 233;
@@ -10868,6 +10885,23 @@ body {
   --elev-3: 0 26px 64px -26px rgba(21, 119, 194, 0.13), 0 6px 18px rgba(28, 24, 16, 0.09);
   --scrim: rgba(28, 24, 16, 0.42);
   --tooltip-bg: #181410;    --tooltip-text: #faf8f3;    --tooltip-border: rgba(28, 24, 16, 0.18);
+  /* Warm cream canvas (light): the same warm ramp as the app — overrides the
+     cool #f9fbfe→#e9eff6 slate sheen that the base [data-theme="light"] bakes. */
+  --page-sheen:
+    radial-gradient(1000px 640px at 0% -24%, rgba(var(--accent-rgb), 0.04), transparent 60%),
+    linear-gradient(180deg, #faf7f0 0%, #f5f1e9 48%, #f1ece2 100%);
+  --surface-glass:
+    linear-gradient(180deg, rgba(255, 252, 247, 0.95), rgba(255, 252, 247, 0.82)),
+    color-mix(in srgb, var(--card) 96%, var(--accent) 4%);
+}
+/* The "vitality pass" bakes LITERAL cool-slate + cyan gradients directly onto
+   `body` (a `[data-theme="light"] body` rule outranks `body{--page-sheen}` by
+   specificity, so light mode never picked up the warm sheen). Re-point both
+   the dark and light body fills at the (now warm) --page-sheen so the landing
+   sits on the same warm canvas as the app in both themes. */
+[data-rd="1"] body,
+[data-rd="1"][data-theme="light"] body {
+  background: var(--page-sheen);
 }
 /* Identity utilities — scoped to [data-rd="1"] so a component can sprinkle the
    class freely; it's inert (no type change) when the flag is off, so prod stays
