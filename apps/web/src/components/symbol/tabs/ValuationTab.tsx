@@ -42,7 +42,6 @@ import { ExportableChart } from "@/components/charts/ExportableChart";
 import { approachDescription } from "../scenarios/approachHelpers";
 import { CoverageFooter } from "../shared/CoverageFooter";
 import { TabSectionDivider } from "./TabSectionDivider";
-import { useIsMobile } from "@/lib/useIsMobile";
 import type { LazySection } from "../useSymbolData";
 import { AssumptionSliders } from "@/components/canvas/AssumptionSliders";
 import { MethodWeightBar } from "@/components/canvas/MethodWeightBar";
@@ -182,7 +181,6 @@ function SensitivityExplorer({ symbol, data, initiallyOpen }: { symbol: string; 
 
 export function ValuationTab(props: ValuationTabProps) {
   const { data, lazyLoad, symbol, autoExpand, labMode, readOnly, onOpenLab } = props;
-  const isMobile = useIsMobile();
   // Redesign: lead with the interactive playground (the scenario distribution /
   // bars), with the methodology framing moved BELOW it as evidence-on-demand.
   const rd = useRedesign();
@@ -731,27 +729,17 @@ export function ValuationTab(props: ValuationTabProps) {
           {methodologyAndPlayground}
         </div>
       ) : rd ? (
+        // Read surface (the Brief's "How it's valued") — ONE flowing column, no
+        // sticky-figure 2-col. Nothing here is editable (the Idea Lab is the sole
+        // edit surface), so the figure just sits inline in the read: headline →
+        // lede → distribution/football-field → how it's weighted (+ Open the Lab).
         <>
           {headlineStatNode}
-          {isMobile ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-              {valuationLede}
-              {headlineBlock && <div className="rd-motion">{headlineBlock}</div>}
-              {methodologyAndPlayground}
-            </div>
-          ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr minmax(300px, 0.82fr)", gap: 28, alignItems: "start" }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
-                {valuationLede}
-                {methodologyAndPlayground}
-              </div>
-              {headlineBlock && (
-                <div className="rd-motion" style={{ position: "sticky", top: 56, alignSelf: "start", minWidth: 0 }}>
-                  {headlineBlock}
-                </div>
-              )}
-            </div>
-          )}
+          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+            {valuationLede}
+            {headlineBlock && <div className="rd-motion">{headlineBlock}</div>}
+            {methodologyAndPlayground}
+          </div>
         </>
       ) : (
         methodologyAndPlayground

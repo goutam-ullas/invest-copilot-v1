@@ -207,11 +207,24 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     );
   }
 
-  // The live output — composed once, rendered sticky (desktop) or stacked-first
-  // (mobile). Re-forms on every edit because `yourView` updates.
-  const liveOutput = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+  // Your-view vs Dawo delta for the compact pinned readout.
+  const youDelta =
+    yourView?.hasEdits &&
+    yourView.expected != null &&
+    yourView.dawoExpected != null &&
+    yourView.dawoExpected !== 0
+      ? ((yourView.expected - yourView.dawoExpected) / Math.abs(yourView.dawoExpected)) * 100
+      : null;
+
+  // The PINNED output — the price-probability chart (You overlaid on Dawo) + a
+  // compact "your view" readout. Sticks to the top of the Lab so the live result
+  // stays visible while you edit the controls below. Full-width → the chart gets
+  // room (vs the old cramped right column). The deeper "what changed" detail
+  // drops below the controls (`belowDetail`).
+  const pinnedOutput = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <ThreeWayCompare
+        compact
         symbol={symbol}
         currentPrice={price}
         distribution={priceDistribution}
@@ -226,25 +239,39 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
         variantPerception={ck?.variant_perception ?? null}
         yourView={yourView}
       />
-      {yourView?.hasEdits ? (
-        <YourViewCard symbol={symbol} yourView={yourView} currentPrice={price} />
-      ) : (
-        <div
-          style={{
-            padding: "12px 14px",
-            background: "var(--card)",
-            border: "1px dashed var(--border)",
-            borderRadius: 10,
-            fontSize: "0.74rem",
-            color: "var(--muted)",
-            lineHeight: 1.5,
-          }}
-        >
-          Edit a method weight, the bull/base/bear odds, or any assumption on the left — your
-          repriced fair value (the &ldquo;You&rdquo; curve above) appears here, with what changed
-          versus Dawo and the option to save it.
+      {yourView?.hasEdits && yourView.expected != null && (
+        <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap", fontSize: "0.78rem", color: "var(--text-2)" }}>
+          <span>Your view <b className="rd-num" style={{ color: "var(--accent)", fontSize: "0.95rem" }}>${Math.round(yourView.expected)}</b></span>
+          {yourView.dawoExpected != null && (
+            <span>· Dawo <b className="rd-num">${Math.round(yourView.dawoExpected)}</b></span>
+          )}
+          {youDelta != null && (
+            <span>· <span className="rd-num" style={{ fontWeight: 600, color: youDelta > 0.5 ? "var(--tone-good)" : youDelta < -0.5 ? "var(--tone-bad)" : "var(--muted)" }}>{youDelta >= 0 ? "+" : ""}{youDelta.toFixed(1)}%</span> vs Dawo</span>
+          )}
         </div>
       )}
+    </div>
+  );
+
+  // The detail that drops BELOW the controls — the full "what changed vs Dawo"
+  // twin + Reset/Save (when edited), or the empty-state hint.
+  const belowDetail = yourView?.hasEdits ? (
+    <YourViewCard symbol={symbol} yourView={yourView} currentPrice={price} />
+  ) : (
+    <div
+      style={{
+        padding: "12px 14px",
+        background: "var(--card)",
+        border: "1px dashed var(--border)",
+        borderRadius: 10,
+        fontSize: "0.74rem",
+        color: "var(--muted)",
+        lineHeight: 1.5,
+      }}
+    >
+      Edit a method weight, the bull/base/bear odds, or any assumption above — your repriced fair
+      value (the &ldquo;You&rdquo; curve at the top) appears here, with what changed versus Dawo
+      and the option to save it.
     </div>
   );
 
@@ -302,19 +329,33 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
 
   return (
     <div className="rd-motion" style={{ padding: "4px 0 32px" }}>
+      {/* Vertical layout: the live output is PINNED on top (full-width — the
+          price-probability chart gets room), the control stack runs full-width
+          below it, and the detailed "what changed" sits at the bottom. On desktop
+          the output sticks as you scroll/edit; on mobile it just leads (same
+          shape, no stickiness). Replaces the old cramped controls|output 2-col. */}
       {isMobile ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-          {/* On mobile the live output leads (you see the distribution first),
-              then the control stack scrolls below. */}
-          {liveOutput}
+          {pinnedOutput}
           {controlStack}
+          {belowDetail}
         </div>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr minmax(320px, 0.78fr)", gap: 28, alignItems: "start" }}>
-          {controlStack}
-          <div style={{ position: "sticky", top: 56, alignSelf: "start", minWidth: 0 }}>
-            {liveOutput}
+        <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+          <div
+            style={{
+              position: "sticky",
+              top: 56,
+              zIndex: 2,
+              background: "var(--bg)",
+              paddingBottom: 12,
+              borderBottom: "1px solid var(--border-soft, var(--border))",
+            }}
+          >
+            {pinnedOutput}
           </div>
+          {controlStack}
+          {belowDetail}
         </div>
       )}
     </div>

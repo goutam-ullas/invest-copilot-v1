@@ -86,6 +86,12 @@ export type ThreeWayCompareProps = {
    *  the toggle still flips to the distribution overlay. Additive — existing
    *  callers (hero, Idea Lab) keep the distribution default byte-identically. */
   defaultView?: "distribution" | "ladder";
+  /** Compact mode (the Idea Lab pin): chart + toggle + legend only — drop the
+   *  Dawo-vs-Street divergence callout, variant prose, and the why-you-differ
+   *  diff so the pinned panel stays light. Those live in the Brief / Street, and
+   *  the Lab's full "what changed" detail sits below the controls. Default false
+   *  → all other callers (hero, Street) render unchanged. */
+  compact?: boolean;
 };
 
 const NEUTRAL_INK = "var(--text-2, var(--muted))";
@@ -161,6 +167,7 @@ export function ThreeWayCompare({
   variantPerception,
   yourView,
   defaultView = "distribution",
+  compact = false,
 }: ThreeWayCompareProps) {
   const isMobile = useIsMobile();
   const cc = getChartColors();
@@ -365,8 +372,9 @@ export function ThreeWayCompare({
         </div>
       </div>
 
-      {/* Divergence callout — Dawo vs the Street, made numeric. */}
-      {divergencePct != null && Number.isFinite(divergencePct) && (
+      {/* Divergence callout — Dawo vs the Street, made numeric. (Dropped in the
+          Lab's compact pin — it lives in the Brief / Street.) */}
+      {!compact && divergencePct != null && Number.isFinite(divergencePct) && (
         <div
           style={{
             display: "flex",
@@ -558,8 +566,9 @@ export function ThreeWayCompare({
         <FootballFieldChart methods={ladderRows} currentPrice={currentPrice ?? undefined} />
       )}
 
-      {/* ── WHY YOU DIFFER (only with edits) — reuses YourViewCard.summarizeDrivers ── */}
-      {hasYou && changed.length > 0 && (
+      {/* ── WHY YOU DIFFER (only with edits) — reuses YourViewCard.summarizeDrivers.
+          Dropped in the Lab's compact pin (the full detail sits below the controls). ── */}
+      {!compact && hasYou && changed.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <button
             type="button"
