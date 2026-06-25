@@ -31,6 +31,7 @@ import {
 import type { BrokerConnection } from "@/lib/types";
 import { useFormat } from "@/lib/useFormat";
 import { useTheme } from "@/lib/useTheme";
+import { Icon, type IconName } from "@/components/ui/Icon";
 
 type PlanInfo = {
   tier: string;
@@ -94,17 +95,17 @@ const INCOME_RANGES = [
   { value: "very_high", label: "Over $600k" },
 ];
 
-const SECTIONS: { key: SectionKey; label: string; icon: string; proOnly?: boolean }[] = [
-  { key: "billing", label: "Plan & Billing", icon: "\u{1F4B3}" },
-  { key: "account", label: "Account", icon: "\u{1F464}" },
-  { key: "appearance", label: "Appearance", icon: "\u{1F3A8}" },
-  { key: "notifications", label: "Notifications", icon: "\u{1F514}" },
-  { key: "preferences", label: "Region & Currency", icon: "\u{1F30D}" },
-  { key: "brokers", label: "Broker Connections", icon: "\u{1F517}" },
-  { key: "api_keys", label: "API Keys", icon: "\u{1F511}", proOnly: true },
-  { key: "tax", label: "Tax Settings", icon: "\u{1F4CB}" },
-  { key: "feedback", label: "Feedback", icon: "\u{1F4AC}" },
-  { key: "danger", label: "Advanced", icon: "\u{2699}\u{FE0F}" },
+const SECTIONS: { key: SectionKey; label: string; icon: IconName; proOnly?: boolean }[] = [
+  { key: "billing", label: "Plan & Billing", icon: "billing" },
+  { key: "account", label: "Account", icon: "account" },
+  { key: "appearance", label: "Appearance", icon: "appearance" },
+  { key: "notifications", label: "Notifications", icon: "bell" },
+  { key: "preferences", label: "Region & Currency", icon: "region" },
+  { key: "brokers", label: "Broker Connections", icon: "connect" },
+  { key: "api_keys", label: "API Keys", icon: "apiKeys", proOnly: true },
+  { key: "tax", label: "Tax Settings", icon: "tax" },
+  { key: "feedback", label: "Feedback", icon: "dawo" },
+  { key: "danger", label: "Advanced", icon: "settings" },
 ];
 
 function SettingsPageInner() {
@@ -602,7 +603,7 @@ function SettingsPageInner() {
               className={`settingsNavItem ${activeSection === s.key ? "settingsNavItemActive" : ""}`}
               onClick={() => scrollToSection(s.key)}
             >
-              <span className="settingsNavIcon">{s.icon}</span>
+              <span className="settingsNavIcon"><Icon name={s.icon} size={16} /></span>
               {s.label}
             </button>
           ))}
@@ -623,19 +624,20 @@ function SettingsPageInner() {
                   className="small"
                   style={{
                     padding: "3px 10px", borderRadius: 20, fontWeight: 700,
-                    background: isPro ? "rgba(10,132,255,0.15)" : "var(--card2)",
-                    color: isPro ? "#4a9eff" : "var(--muted)",
+                    background: isPro ? "var(--accent-bg)" : "var(--card2)",
+                    color: isPro ? "var(--accent-text)" : "var(--muted)",
+                    border: isPro ? "1px solid var(--accent-border)" : undefined,
                   }}
                 >
                   {tierLabel(plan.tier)}
                 </span>
                 {plan.trialing && plan.days_remaining != null && (
-                  <span className="small rd-num" style={{ color: plan.days_remaining <= 3 ? "#e8a94d" : "var(--muted)" }}>
+                  <span className="small rd-num" style={{ color: plan.days_remaining <= 3 ? "var(--tone-warn)" : "var(--muted)" }}>
                     Trial: {plan.days_remaining}d left
                   </span>
                 )}
-                {plan.status === "past_due" && <span className="small" style={{ color: "#e05c5c" }}>Payment past due</span>}
-                {isCancelled && <span className="small" style={{ color: "#e05c5c" }}>Cancelled</span>}
+                {plan.status === "past_due" && <span className="small" style={{ color: "var(--tone-bad)" }}>Payment past due</span>}
+                {isCancelled && <span className="small" style={{ color: "var(--tone-bad)" }}>Cancelled</span>}
               </div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -668,7 +670,7 @@ function SettingsPageInner() {
                 )}
               </div>
               {billingMsg && (
-                <div className="small" style={{ marginTop: 10, color: billingMsg.includes("error") || billingMsg.includes("Error") ? "#e05c5c" : "#6ac68e" }}>
+                <div className="small" style={{ marginTop: 10, color: billingMsg.includes("error") || billingMsg.includes("Error") ? "var(--tone-bad)" : "var(--tone-good)" }}>
                   {billingMsg}
                 </div>
               )}
@@ -680,18 +682,18 @@ function SettingsPageInner() {
                     <button
                       className="btn"
                       onClick={() => setShowCancelConfirm(true)}
-                      style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.3)" }}
+                      style={{ fontSize: "0.82rem", color: "var(--tone-warn)", borderColor: "var(--tone-warn-border)" }}
                     >
                       Cancel subscription
                     </button>
                   ) : (
-                    <div style={{ padding: 12, background: "rgba(232,169,77,0.08)", borderRadius: 8 }}>
-                      <p className="small" style={{ marginBottom: 8, color: "#e8a94d" }}>
+                    <div style={{ padding: 12, background: "var(--tone-warn-bg)", borderRadius: 8 }}>
+                      <p className="small" style={{ marginBottom: 8, color: "var(--tone-warn)" }}>
                         Are you sure? You&apos;ll keep Pro access until the end of your billing period, then downgrade to Starter.
                       </p>
                       <div style={{ display: "flex", gap: 8 }}>
                         <button className="btn" onClick={() => void handleCancelSubscription()} disabled={cancelBusy}
-                          style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.4)" }}>
+                          style={{ fontSize: "0.82rem", color: "var(--tone-warn)", borderColor: "var(--tone-warn-border)" }}>
                           {cancelBusy ? "Cancelling\u2026" : "Yes, cancel"}
                         </button>
                         <button className="btn" onClick={() => setShowCancelConfirm(false)} style={{ fontSize: "0.82rem" }}>
@@ -700,7 +702,7 @@ function SettingsPageInner() {
                       </div>
                     </div>
                   )}
-                  {cancelMsg && <div className="small" style={{ marginTop: 8, color: cancelMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{cancelMsg}</div>}
+                  {cancelMsg && <div className="small" style={{ marginTop: 8, color: cancelMsg.startsWith("Error") ? "var(--tone-bad)" : "var(--tone-good)" }}>{cancelMsg}</div>}
                 </div>
               )}
             </div>
@@ -738,7 +740,7 @@ function SettingsPageInner() {
               >
                 Download my data
               </button>
-              {dataMsg && <div className="small" style={{ marginTop: 8, color: "var(--tone-bad, #e05c5c)" }}>{dataMsg}</div>}
+              {dataMsg && <div className="small" style={{ marginTop: 8, color: "var(--tone-bad)" }}>{dataMsg}</div>}
             </div>
 
             {/* Change Password */}
@@ -779,7 +781,7 @@ function SettingsPageInner() {
                 </button>
               </div>
               {pwMsg && (
-                <div className="small" style={{ marginTop: 8, color: pwMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
+                <div className="small" style={{ marginTop: 8, color: pwMsg.startsWith("Error") ? "var(--tone-bad)" : "var(--tone-good)" }}>
                   {pwMsg}
                 </div>
               )}
@@ -868,11 +870,11 @@ function SettingsPageInner() {
                 <span className="small">Pause all emails</span>
               </label>
               <div className="small settingsMuted" style={{ marginTop: 8, fontSize: "0.72rem" }}>
-                The in-app bell (&#128276;) always shows material events on your holdings &mdash; but stays rare, at most ~2 a week. It can&rsquo;t flood you.
+                The in-app bell (<Icon name="bell" size={13} style={{ display: "inline", verticalAlign: "middle" }} />) always shows material events on your holdings &mdash; but stays rare, at most ~2 a week. It can&rsquo;t flood you.
               </div>
             </div>
 
-            {notifMsg && <div className="small" style={{ marginTop: 10, color: notifMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{notifMsg}</div>}
+            {notifMsg && <div className="small" style={{ marginTop: 10, color: notifMsg.startsWith("Error") ? "var(--tone-bad)" : "var(--tone-good)" }}>{notifMsg}</div>}
           </div>
 
           {/* ── Region & Currency ── */}
@@ -899,7 +901,7 @@ function SettingsPageInner() {
                 {prefsBusy ? "Saving\u2026" : "Save"}
               </button>
             </div>
-            {prefsMsg && <div className="small" style={{ marginTop: 8, color: prefsMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{prefsMsg}</div>}
+            {prefsMsg && <div className="small" style={{ marginTop: 8, color: prefsMsg.startsWith("Error") ? "var(--tone-bad)" : "var(--tone-good)" }}>{prefsMsg}</div>}
           </div>
 
           {/* ── Broker Connections ── */}
@@ -921,19 +923,19 @@ function SettingsPageInner() {
                 {connections.map((bc) => (
                   <div key={bc.connection_id} className="brokerConnectedRow">
                     <span className="brokerConnectedName">{bc.display_name || bc.plaid_institution_name || bc.account_id}</span>
-                    <span className="brokerStatusDot" style={{ background: bc.status === "active" ? "#6ac68e" : bc.status === "error" ? "#e05c5c" : "#8a8fa8" }} />
+                    <span className="brokerStatusDot" style={{ background: bc.status === "active" ? "var(--tone-good)" : bc.status === "error" ? "var(--tone-bad)" : "var(--muted)" }} />
                     <span className="small settingsMuted">
                       {bc.status === "error" && bc.last_error ? bc.last_error.slice(0, 40) : bc.last_sync_at ? fmtDT(bc.last_sync_at) : "never synced"}
                     </span>
                     <button className="btn" onClick={() => void handleSync(bc.connection_id)} disabled={busy} style={{ padding: "2px 8px", fontSize: "0.75rem" }}>Sync</button>
-                    <button className="btn" onClick={() => void handleDelete(bc.connection_id)} disabled={busy} style={{ padding: "2px 8px", fontSize: "0.75rem", color: "#e05c5c" }}>&times;</button>
+                    <button className="btn" onClick={() => void handleDelete(bc.connection_id)} disabled={busy} style={{ padding: "2px 8px", fontSize: "0.75rem", color: "var(--tone-bad)" }}>&times;</button>
                   </div>
                 ))}
               </div>
             ) : (
               <p className="small settingsMuted">No broker accounts connected.</p>
             )}
-            {msg && <div className="small" style={{ marginTop: 8, color: isError(msg) ? "#e05c5c" : "#6ac68e" }}>{msg}</div>}
+            {msg && <div className="small" style={{ marginTop: 8, color: isError(msg) ? "var(--tone-bad)" : "var(--tone-good)" }}>{msg}</div>}
           </div>
 
           {/* ── API Keys (MCP / CLI — Pro) ── */}
@@ -957,8 +959,8 @@ function SettingsPageInner() {
                 </p>
 
                 {mintedKey && (
-                  <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 10, background: "rgba(106,198,142,0.08)", border: "1px solid rgba(106,198,142,0.3)" }}>
-                    <div className="small" style={{ marginBottom: 6, color: "#6ac68e", fontWeight: 600 }}>Key created — copy it now, it won&apos;t be shown again.</div>
+                  <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 10, background: "var(--tone-good-bg)", border: "1px solid var(--tone-good-border)" }}>
+                    <div className="small" style={{ marginBottom: 6, color: "var(--tone-good)", fontWeight: 600 }}>Key created — copy it now, it won&apos;t be shown again.</div>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                       <code style={{ flex: 1, minWidth: 200, padding: "6px 8px", borderRadius: 6, background: "var(--input-bg, var(--bg))", border: "1px solid var(--border)", fontSize: "0.78rem", wordBreak: "break-all" }}>{mintedKey}</code>
                       <button className="btn" style={{ fontSize: "0.78rem" }} onClick={() => { navigator.clipboard?.writeText(mintedKey).then(() => setKeyCopied(true)).catch(() => {}); }}>{keyCopied ? "Copied!" : "Copy"}</button>
@@ -974,7 +976,7 @@ function SettingsPageInner() {
                         <span className="brokerConnectedName">{k.name || "API key"}</span>
                         <code className="small settingsMuted">{k.prefix + "…"}</code>
                         <span className="small settingsMuted">{k.last_used_at ? `used ${fmtDT(k.last_used_at)}` : k.created_at ? `created ${fmtDT(k.created_at)}` : ""}</span>
-                        <button className="btn" onClick={() => setRevokeTarget(k.key_id)} disabled={keyBusy} style={{ padding: "2px 8px", fontSize: "0.75rem", color: "#e05c5c" }}>Revoke</button>
+                        <button className="btn" onClick={() => setRevokeTarget(k.key_id)} disabled={keyBusy} style={{ padding: "2px 8px", fontSize: "0.75rem", color: "var(--tone-bad)" }}>Revoke</button>
                       </div>
                     ))}
                   </div>
@@ -983,10 +985,10 @@ function SettingsPageInner() {
                 )}
 
                 {revokeTarget && (
-                  <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "rgba(220,60,60,0.08)", border: "1px solid rgba(220,60,60,0.3)" }}>
-                    <div className="small" style={{ marginBottom: 6, color: "#e05c5c" }}>Revoke this key? Any MCP host or script using it stops working immediately.</div>
+                  <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "var(--tone-bad-bg)", border: "1px solid var(--tone-bad-border)" }}>
+                    <div className="small" style={{ marginBottom: 6, color: "var(--tone-bad)" }}>Revoke this key? Any MCP host or script using it stops working immediately.</div>
                     <div style={{ display: "flex", gap: 8 }}>
-                      <button className="btn" style={{ fontSize: "0.78rem", color: "#e05c5c" }} onClick={() => void handleRevokeApiKey(revokeTarget)} disabled={keyBusy}>Revoke</button>
+                      <button className="btn" style={{ fontSize: "0.78rem", color: "var(--tone-bad)" }} onClick={() => void handleRevokeApiKey(revokeTarget)} disabled={keyBusy}>Revoke</button>
                       <button className="btn" style={{ fontSize: "0.78rem" }} onClick={() => setRevokeTarget(null)}>Cancel</button>
                     </div>
                   </div>
@@ -999,7 +1001,7 @@ function SettingsPageInner() {
                   </label>
                   <button className="btn btnPrimary" onClick={() => void handleCreateApiKey()} disabled={keyBusy} style={{ fontSize: "0.82rem" }}>{keyBusy ? "Creating…" : "Create key"}</button>
                 </div>
-                {keyMsg && <div className="small" style={{ marginTop: 8, color: keyMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{keyMsg}</div>}
+                {keyMsg && <div className="small" style={{ marginTop: 8, color: keyMsg.startsWith("Error") ? "var(--tone-bad)" : "var(--tone-good)" }}>{keyMsg}</div>}
               </>
             )}
           </div>
@@ -1076,7 +1078,7 @@ function SettingsPageInner() {
                         </div>
 
                         {derivedRates && (
-                          <div style={{ padding: "10px 14px", background: "rgba(51,136,204,0.06)", borderRadius: 8, border: "1px solid rgba(51,136,204,0.12)", marginBottom: 12 }}>
+                          <div style={{ padding: "10px 14px", background: "var(--accent-bg)", borderRadius: 8, border: "1px solid var(--accent-border)", marginBottom: 12 }}>
                             <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: "0.82rem" }}>
                               <span>Federal: <strong className="rd-num">{(Number(derivedRates.federal_bracket || 0) * 100).toFixed(1)}%</strong></span>
                               <span>Long-term: <strong className="rd-num">{(Number(derivedRates.ltcg_rate || 0) * 100).toFixed(1)}%</strong></span>
@@ -1090,7 +1092,7 @@ function SettingsPageInner() {
                           </div>
                         )}
 
-                        <button className="small" onClick={() => setShowRateOverrides(!showRateOverrides)} style={{ background: "none", border: "none", color: "#1A8FD4", cursor: "pointer", padding: 0, marginBottom: 8 }}>
+                        <button className="small" onClick={() => setShowRateOverrides(!showRateOverrides)} style={{ background: "none", border: "none", color: "var(--accent)", cursor: "pointer", padding: 0, marginBottom: 8 }}>
                           {showRateOverrides ? "Hide custom overrides" : "Customize rates"}
                         </button>
 
@@ -1145,7 +1147,7 @@ function SettingsPageInner() {
                     {taxResidenceCountry !== "US" && taxResidenceCountry !== "GB" && (
                       <div style={{ marginBottom: 8 }}>
                         {derivedRates && derivedRates.label ? (
-                          <div style={{ padding: "10px 14px", background: "rgba(51,136,204,0.06)", borderRadius: 8, border: "1px solid rgba(51,136,204,0.12)", marginBottom: 10 }}>
+                          <div style={{ padding: "10px 14px", background: "var(--accent-bg)", borderRadius: 8, border: "1px solid var(--accent-border)", marginBottom: 10 }}>
                             <div style={{ fontSize: "0.85rem" }}>
                               <strong className="rd-num">{(Number(derivedRates.cgt_rate || derivedRates.ltcg_rate || 0) * 100).toFixed(1)}%</strong>
                               <span className="small settingsMuted" style={{ marginLeft: 8 }}>{derivedRates.label}</span>
@@ -1183,12 +1185,12 @@ function SettingsPageInner() {
                 {taxProfileBusy ? "Saving\u2026" : "Save Tax Settings"}
               </button>
             </div>
-            {taxProfileMsg && <div className="small" style={{ marginTop: 8, color: taxProfileMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxProfileMsg}</div>}
+            {taxProfileMsg && <div className="small" style={{ marginTop: 8, color: taxProfileMsg.startsWith("Error") ? "var(--tone-bad)" : "var(--tone-good)" }}>{taxProfileMsg}</div>}
 
             {!isPro && (
               <>
                 <div style={{ borderTop: "1px solid var(--border-soft, #333)", margin: "16px 0", opacity: 0.5 }} />
-                <div style={{ padding: "12px 16px", background: "rgba(51,136,204,0.06)", borderRadius: 8, border: "1px solid rgba(51,136,204,0.15)" }}>
+                <div style={{ padding: "12px 16px", background: "var(--accent-bg)", borderRadius: 8, border: "1px solid var(--accent-border)" }}>
                   <p className="small" style={{ color: "var(--text-secondary)", margin: 0 }}>
                     Upgrade to Pro for rate configuration, gain/loss tracking, and harvesting estimates.
                   </p>
@@ -1223,13 +1225,13 @@ function SettingsPageInner() {
               <button
                 className="btn"
                 onClick={() => setShowDeleteConfirm(true)}
-                style={{ fontSize: "0.82rem", color: "#e05c5c", borderColor: "rgba(220,60,60,0.3)" }}
+                style={{ fontSize: "0.82rem", color: "var(--tone-bad)", borderColor: "var(--tone-bad-border)" }}
               >
                 Delete account
               </button>
             ) : (
-              <div style={{ padding: 12, background: "rgba(220,60,60,0.08)", borderRadius: 8 }}>
-                <p className="small" style={{ marginBottom: 8, color: "#e05c5c" }}>
+              <div style={{ padding: 12, background: "var(--tone-bad-bg)", borderRadius: 8 }}>
+                <p className="small" style={{ marginBottom: 8, color: "var(--tone-bad)" }}>
                   This will permanently delete your account and all data. This action cannot be undone.
                 </p>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -1239,7 +1241,7 @@ function SettingsPageInner() {
                     onChange={(e) => setDeleteInput(e.target.value)}
                     placeholder='Type "DELETE" to confirm'
                     className="settingsSelect"
-                    style={{ minWidth: 180, borderColor: "rgba(220,60,60,0.3)" }}
+                    style={{ minWidth: 180, borderColor: "var(--tone-bad-border)" }}
                   />
                   <button
                     className="btn"
@@ -1248,7 +1250,7 @@ function SettingsPageInner() {
                     style={{
                       fontSize: "0.82rem",
                       color: "#fff",
-                      background: deleteInput === "DELETE" ? "#e05c5c" : "rgba(220,60,60,0.2)",
+                      background: deleteInput === "DELETE" ? "var(--tone-bad)" : "var(--tone-bad-bg)",
                       borderColor: "transparent",
                       opacity: deleteInput === "DELETE" ? 1 : 0.5,
                     }}
@@ -1261,7 +1263,7 @@ function SettingsPageInner() {
                 </div>
               </div>
             )}
-            {deleteMsg && <div className="small" style={{ marginTop: 8, color: "#e05c5c" }}>{deleteMsg}</div>}
+            {deleteMsg && <div className="small" style={{ marginTop: 8, color: "var(--tone-bad)" }}>{deleteMsg}</div>}
           </div>
         </div>
       </div>
