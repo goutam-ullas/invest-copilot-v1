@@ -1137,8 +1137,13 @@ export function ValuationTab(props: ValuationTabProps) {
   // rendered above the grid where the playground (left) sits beside the live
   // scenario figure (right).
   const headlineStatNode = (() => {
+    // Use the PUBLISHED Dawo headline (`dawoHeadline` = tr.expected ?? ck.expected_price
+    // ?? base) so this "Blended fair value" matches the Call's DawoCallCard + the Brief
+    // hero — NOT `expectedPrice` (= stress_summary.expected_price), the intermediate
+    // stress figure that diverges (NVDA $340 vs the published $315).
+    const blended = tr?.expected ?? ck?.expected_price ?? null;
     const headline =
-      typeof expectedPrice === "number" ? expectedPrice : typeof basePrice === "number" ? basePrice : null;
+      typeof dawoHeadline === "number" ? dawoHeadline : typeof basePrice === "number" ? basePrice : null;
     if (headline == null || typeof price !== "number" || price <= 0) return null;
     const up = ((headline - price) / price) * 100;
     const good = up >= 0;
@@ -1152,7 +1157,7 @@ export function ValuationTab(props: ValuationTabProps) {
             className="rd-sechead"
             style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}
           >
-            {typeof expectedPrice === "number" ? "Blended fair value" : "Base-case fair value"}
+            {blended != null ? "Blended fair value" : "Base-case fair value"}
           </span>
           <span
             className="rd-display rd-num"
