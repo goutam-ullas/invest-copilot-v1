@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import pytest
 
-from app.engines.price_distribution import compute_price_distribution
+from app.engines.price_distribution import (
+    build_user_distribution,
+    compute_price_distribution,
+)
 
 
 def _nvda_checklist():
@@ -216,3 +219,58 @@ def test_normalises_unnormalised_weights():
     assert out is not None
     weights = out["scenario_weights"]
     assert pytest.approx(sum(weights.values()), abs=0.01) == 1.0
+
+
+# ── build_user_distribution — the on-demand "Run simulation" path ───────────
+
+
+def test_user_distribution_none_when_checklist_none():
+    assert build_user_distribution(None, 100.0) is None
+
+
+def test_user_distribution_overrides_anchors_and_shifts_center():
+    """User raises every scenario anchor → the simulated centre shifts up vs
+    Dawo's, and the curve is tagged as the user variant."""
+    ck = _nvda_checklist()
+    dawo = compute_price_distribution(ck, 183.0, seed=7)
+    assert dawo is not None
+    user = build_user_distribution(
+        ck,
+        183.0,
+        per_scenario_prices={"bull": 500.0, "base": 360.0, "bear": 230.0},
+        probabilities={"bull": 0.30, "base": 0.50, "bear": 0.20},
+        seed=7,
+    )
+    assert user is not None
+    assert user["source"] == "monte_carlo_user_v1"
+    assert "kde" in user and user["samples_count"] > 100
+    # Every anchor moved up → the mean must move up materially.
+    assert user["mean"] > dawo["mean"] + 10
+    # The synth must not mutate the caller's checklist.
+    assert ck["per_scenario_blended_prices"]["base"] == 286.77
+
+
+def test_user_distribution_reproducible_with_fixed_seed():
+    ck = _nvda_checklist()
+    a = build_user_distribution(ck, 183.0, per_scenario_prices={"bull": 420.0, "base": 300.0, "bear": 190.0}, seed=7)
+    b = build_user_distribution(ck, 183.0, per_scenario_prices={"bull": 420.0, "base": 300.0, "bear": 190.0}, seed=7)
+    assert a is not None and b is not None
+    assert a["p50"] == b["p50"] and a["mean"] == b["mean"]
+
+
+def test_user_distribution_odds_only_shifts_weighting():
+    """Probabilities-only edit (no anchor override) → valid distribution that
+    leans toward the up-weighted scenario."""
+    ck = _nvda_checklist()
+    bull_heavy = build_user_distribution(ck, 183.0, probabilities={"bull": 0.70, "base": 0.20, "bear": 0.10}, seed=7)
+    bear_heavy = build_user_distribution(ck, 183.0, probabilities={"bull": 0.10, "base": 0.20, "bear": 0.70}, seed=7)
+    assert bull_heavy is not None and bear_heavy is not None
+    assert bull_heavy["mean"] > bear_heavy["mean"]
+
+
+def test_user_distribution_ignores_nonpositive_anchor_overrides():
+    """A garbage/partial anchor (0 or negative) is dropped, not propagated."""
+    ck = _nvda_checklist()
+    out = build_user_distribution(ck, 183.0, per_scenario_prices={"bull": 0.0, "base": -5.0, "bear": "x"}, seed=7)
+    # Falls back to Dawo's anchors → still a valid distribution.
+    assert out is not None and out["samples_count"] > 100

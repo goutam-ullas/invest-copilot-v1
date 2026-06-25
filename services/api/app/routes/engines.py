@@ -10230,6 +10230,117 @@ async def valuation_blend(
         return {"ok": False, "error": str(e)}
 
 
+class MonteCarloRequest(BaseModel):
+    """Same edit body as BlendRequest — the user's full editsRef. The route
+    reprices the per-scenario anchors via `compute_blend` (authoritative — the
+    SAME display_prices the cards show) then re-runs the real scenario Monte
+    Carlo over them."""
+    symbol: str
+    mode: str = "reassume"
+    method_weights: dict | None = None
+    probabilities: dict | None = None
+    scenarios: dict | None = None
+    driver_overrides: dict | None = None
+
+
+@router.post("/valuation/monte-carlo", dependencies=[Depends(rate_limit("20/minute"))])
+async def valuation_monte_carlo(
+    req: MonteCarloRequest,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Real Monte-Carlo price distribution over the USER's edited assumptions —
+    the on-demand "Run simulation" the Idea Lab fires when the user finishes
+    moving sliders (the live chart shows a client-side *estimate*; this is the
+    real thing). Reprices the per-scenario anchors via the same anchored
+    re-blend the cards use (`compute_blend`), then re-runs the deterministic
+    scenario Monte Carlo (`price_distribution.build_user_distribution`) with
+    Dawo's per-scenario assumptions + sensitivity for the within-scenario noise
+    structure. Pure compute — NO model/LLM run. Pro-gated + rate-limited."""
+    import json
+    import logging
+    from app.engines.valuation_blend import compute_blend, BlendNotFound
+    from app.engines.price_distribution import build_user_distribution
+    from ..db import get_engine
+    from sqlalchemy import text
+
+    log = logging.getLogger(__name__)
+    sym = (req.symbol or "").strip().upper()
+
+    # 1) Repriced per-scenario anchors (authoritative — == the cards' numbers).
+    try:
+        blend = compute_blend(
+            symbol=sym,
+            mode=req.mode or "reassume",
+            method_weights=req.method_weights,
+            probabilities=req.probabilities,
+            scenarios=req.scenarios,
+            driver_overrides=req.driver_overrides,
+        )
+    except BlendNotFound as e:
+        raise HTTPException(status_code=404, detail=f"{e} Open its page to run one first.")
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.exception("valuation_monte_carlo blend failed for %s: %s", sym, e)
+        return {"ok": False, "error": str(e)}
+
+    per_scenario = (blend or {}).get("per_scenario") or {}
+    anchors = {
+        s: (per_scenario.get(s) or {}).get("display_price")
+        for s in ("bull", "base", "bear")
+        if isinstance(per_scenario.get(s), dict)
+    }
+
+    # 2) Dawo's persisted checklist + current price (the within-scenario noise
+    #    structure: per_scenario_assumptions + sensitivity slopes).
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT checklist_json, price_snapshot FROM analyst_research "
+                    "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
+                    "ORDER BY run_ts DESC LIMIT 1"
+                ),
+                {"s": sym},
+            ).fetchone()
+    except Exception as e:
+        log.exception("valuation_monte_carlo load failed for %s: %s", sym, e)
+        return {"ok": False, "error": str(e)}
+    if not row:
+        raise HTTPException(status_code=404, detail=f"No analysis on file for {sym}.")
+
+    ckraw = row._mapping["checklist_json"]
+    ck = json.loads(ckraw) if isinstance(ckraw, str) else (ckraw or {})
+    psraw = row._mapping["price_snapshot"]
+    ps = json.loads(psraw) if isinstance(psraw, str) else (psraw or {})
+    current_price = None
+    if isinstance(ps, dict):
+        for key in ("price", "close"):
+            v = ps.get(key)
+            if v is not None:
+                try:
+                    current_price = float(v)
+                    break
+                except (TypeError, ValueError):
+                    pass
+
+    # 3) Real Monte Carlo over the user's anchors + odds.
+    dist = build_user_distribution(
+        ck if isinstance(ck, dict) else {},
+        current_price,
+        per_scenario_prices=anchors,
+        probabilities=req.probabilities,
+    )
+    if not dist:
+        return {"ok": False, "reason": "insufficient_inputs"}
+    return {
+        "ok": True,
+        "distribution": dist,
+        "expected_price": (blend or {}).get("display_expected_price"),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Investment-memo export (Pro) — the "save to your world" file bridge.
 # Turns the canonical Lead Analyst verdict into a portable Markdown file or

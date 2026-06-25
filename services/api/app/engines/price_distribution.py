@@ -251,6 +251,69 @@ def compute_price_distribution(
     }
 
 
+def build_user_distribution(
+    checklist: dict[str, Any] | None,
+    current_price: float | None,
+    *,
+    per_scenario_prices: dict[str, Any] | None = None,
+    probabilities: dict[str, Any] | None = None,
+    seed: int | None = 7,
+) -> dict[str, Any] | None:
+    """Real Monte-Carlo price distribution over the USER's edited assumptions.
+
+    The Idea Lab shows an instant client-side *estimate* of "your" distribution
+    while sliders move; this is the on-demand REAL version. It overlays the
+    user's repriced per-scenario anchors (`per_scenario_prices` — the same
+    `display_price`s the cards show, authoritatively produced by
+    `valuation_blend.compute_blend`) and the user's scenario odds onto Dawo's
+    persisted checklist, then re-runs the same deterministic scenario Monte
+    Carlo (`compute_price_distribution`). Dawo's `per_scenario_assumptions` +
+    `sensitivity_analysis` are kept for the within-scenario noise structure, so
+    the curve's dispersion is grounded in the model while its centre/odds are
+    the user's. Pure compute, no model/LLM run. Returns None on insufficient
+    inputs; never raises.
+
+    A fixed `seed` makes repeat runs of identical assumptions reproducible (no
+    jarring re-shuffle of the curve when the user clicks "Run" twice).
+    """
+    if not isinstance(checklist, dict):
+        return None
+    try:
+        synth = dict(checklist)
+
+        # Override the per-scenario anchors with the user's repriced prices
+        # (drop non-positive / non-numeric so a partial edit can't poison the mix).
+        if isinstance(per_scenario_prices, dict):
+            overrides: dict[str, float] = {}
+            for s in _SCENARIOS:
+                v = per_scenario_prices.get(s)
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(fv) and fv > 0:
+                    overrides[s] = fv
+            if overrides:
+                synth["per_scenario_blended_prices"] = {
+                    **(checklist.get("per_scenario_blended_prices") or {}),
+                    **overrides,
+                }
+
+        # User odds if provided + valid, else Dawo's persisted probabilities.
+        norm = _normalize_weights(probabilities) if probabilities else None
+        if norm:
+            synth["scenario_probabilities"] = norm
+
+        dist = compute_price_distribution(synth, current_price, seed=seed)
+        if dist:
+            dist = dict(dist)
+            dist["source"] = "monte_carlo_user_v1"
+        return dist
+    except Exception:
+        log.warning("build_user_distribution failed", exc_info=True)
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
