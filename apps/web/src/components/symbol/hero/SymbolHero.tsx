@@ -778,6 +778,39 @@ export function SymbolHero({
   //     selects which to render; `"full"` (the default) renders both in the
   //     same Fragment, byte-identical to pre-M0. Only the JSX return changes;
   //     every derivation above is shared.
+
+  // Price chart + its "what moved it" attribution panel. Same component, same
+  // props — only its POSITION moves under the area-nav IA. Extracted so the
+  // area-nav slots can promote it into the persistent header (above the
+  // AreaNav, shared across areas) while `slot="full"` (flag-off) keeps it in
+  // its ORIGINAL body position — byte-identical, even when the stale/rebased
+  // banners or PositionStrip render above it.
+  const chartAndMoves = (
+    <>
+      {/* Row 3 — price chart (full-width on desktop, full-width on mobile
+          after the two-card hierarchy redesign). */}
+      <HeroPriceChart
+        priceSeries={priceSeries}
+        targetLow={targetLow}
+        targetBase={targetBase}
+        targetHigh={targetHigh}
+        view={view}
+        variant={isDesktop ? "primary" : undefined}
+        markers={priceMarkers}
+        events={priceEvents}
+        axisEvents={axisEvents}
+        error={priceSeriesError ?? null}
+        range={chartRange}
+        onRangeChange={setChartRange}
+      />
+
+      {/* Tier 3 — "What moved the stock": browsable move-attribution timeline,
+          co-located under the chart it explains. Collapsed by default; renders
+          nothing when there's no attribution data. */}
+      <ChartMovesPanel narrative={chartNarrative} />
+    </>
+  );
+
   const headerNode = (
     <>
       {/* Row 1 — identity: sticky at the top of the scroll container so
@@ -812,6 +845,28 @@ export function SymbolHero({
           independent of the staleness gate that controls StaleVerdictBanner. */}
       {(reanalysis?.status === "queued" || reanalysis?.status === "polling") && (
         <HeroAnalysisProgress symbol={symbol} reanalysis={reanalysis} progress={progress} />
+      )}
+
+      {/* Promoted into the persistent hero (area-nav IA, slot !== "full"): the
+          price chart + its "what moved it" attribution panel sit ABOVE the
+          AreaNav so the live price context is shared across every area (Brief /
+          Idea Lab / Street / Company / Sources). NOT inside
+          StickyIdentityWrapper — this block SCROLLS; only the identity row
+          stays put. Under slot="full" (flag-off) the chart stays in its
+          ORIGINAL body position instead (see bodyNode), so flag-off is
+          byte-identical even with the stale/rebased banners or PositionStrip
+          rendering above the chart. */}
+      {slot !== "full" && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            padding: "8px 0 0",
+          }}
+        >
+          {chartAndMoves}
+        </div>
       )}
     </>
   );
@@ -878,28 +933,13 @@ export function SymbolHero({
 
         Mobile (< 768px) keeps the proven 2-column grid (chart + old
         ViewPanel) — gated until we validate a small-screen redesign.
-      */}
-      {/* Row 3 — price chart (full-width on desktop, full-width on mobile
-          after the two-card hierarchy redesign). */}
-      <HeroPriceChart
-        priceSeries={priceSeries}
-        targetLow={targetLow}
-        targetBase={targetBase}
-        targetHigh={targetHigh}
-        view={view}
-        variant={isDesktop ? "primary" : undefined}
-        markers={priceMarkers}
-        events={priceEvents}
-        axisEvents={axisEvents}
-        error={priceSeriesError ?? null}
-        range={chartRange}
-        onRangeChange={setChartRange}
-      />
 
-      {/* Tier 3 — "What moved the stock": browsable move-attribution timeline,
-          co-located under the chart it explains. Collapsed by default; renders
-          nothing when there's no attribution data. */}
-      <ChartMovesPanel narrative={chartNarrative} />
+        NOTE (area-nav IA): under slot="header"/"body" the price chart + "what
+        moved it" panel are PROMOTED into the persistent hero header (above the
+        AreaNav, shared across areas) — see headerNode above. Under slot="full"
+        (flag-off) they render HERE in their original position (byte-identical).
+      */}
+      {slot === "full" && chartAndMoves}
 
       {/* Row 4 — Dawo's call vs Street consensus, side-by-side on desktop,
           stacked on mobile. Replaces the prior TargetStrip / ViewRibbon /

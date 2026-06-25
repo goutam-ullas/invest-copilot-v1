@@ -1455,13 +1455,16 @@ export function ValuationTab(props: ValuationTabProps) {
       {rd ? (
         // Read surface (the Brief's "How it's valued") — ONE flowing column, no
         // sticky-figure 2-col. Nothing here is editable (the Idea Lab is the sole
-        // edit surface), so the figure just sits inline in the read: headline →
-        // lede → distribution/football-field → how it's weighted (+ Open the Lab).
+        // edit surface). The price-probability DISTRIBUTION is intentionally NOT
+        // rendered here under the redesign — the Brief's Call owns it (the hero
+        // ThreeWayCompare) and the Idea Lab owns the editable pin, so we never
+        // stack a second distribution. The read leads with the compact fair-value
+        // stat → lede → methodology (+ Open the Lab). The discrete distribution
+        // chart (headlineBlock) stays flag-off only (see {!rd && headlineBlock}).
         <>
           {headlineStatNode}
           <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
             {valuationLede}
-            {headlineBlock && <div className="rd-motion">{headlineBlock}</div>}
             {methodologyAndPlayground}
           </div>
         </>
@@ -1470,8 +1473,11 @@ export function ValuationTab(props: ValuationTabProps) {
       )}
 
       {/* ─── Group 1: Headline target (flag-off original slot) ──── */}
-      {/* Under the redesign this renders above the methodology (see headlineBlock
-          near the top); flag-off keeps it here so the change is reversible. */}
+      {/* Flag-off ONLY — the discrete distribution / bull-base-bear bars render
+          here in their original slot (byte-identical to pre-redesign). Under the
+          redesign this is suppressed entirely: the Brief's Call (hero
+          ThreeWayCompare) and the Idea Lab pin own the distribution, so "How it's
+          valued" never stacks a second one. */}
       {!rd && headlineBlock}
 
       {/* 2026-05-15 — per-scenario assumptions + method prices live
