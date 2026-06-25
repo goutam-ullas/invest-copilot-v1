@@ -241,7 +241,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
       />
     );
 
-  const pinnedOutput = (
+  const scrollOutput = (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {/* Thin header line + Distribution/Ladder toggle */}
       <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--muted)", fontSize: "0.72rem" }}>
@@ -342,9 +342,17 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
 
       {/* The compact price-probability chart (Dawo's distribution only). */}
       {pinChart}
+    </div>
+  );
 
+  // The PINNED strip — the ONLY sticky part of the output. The cards + chart
+  // above scroll away as you edit; this thin live-output row (Your view · Dawo ·
+  // Δ · verdict + Reset/Save) stays pinned so the headline + actions are always
+  // in view while you work the controls below.
+  const pinnedStrip = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       {/* One-line readout + Reset / Save. Before any edit, the readout is muted
-          ("edit below…") but the buttons still anchor the pin. */}
+          ("edit below…") but the buttons still anchor the strip. */}
       <div
         style={{
           display: "flex",
@@ -516,31 +524,35 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
 
   return (
     <div className="rd-motion" style={{ padding: "4px 0 32px" }}>
-      {/* Vertical layout: the live output is PINNED on top (full-width — the
-          price-probability chart gets room), the control stack runs full-width
-          below it, and the detailed "what changed" sits at the bottom. On
-          desktop the output sticks as you scroll/edit; on mobile it just leads
-          (same shape, no stickiness). */}
+      {/* Vertical layout: the twin cards + chart (`scrollOutput`) lead but
+          scroll away as you edit; ONLY the thin live-output strip (`pinnedStrip`
+          — Your view · Dawo · Δ · verdict + Reset/Save) stays pinned, so editing
+          gets the vertical space while the headline + actions stay in view. The
+          control stack runs full-width below; "what changed" sits at the bottom.
+          On mobile nothing sticks (same shape, just leads). */}
       {isMobile ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-          {pinnedOutput}
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {scrollOutput}
+          {pinnedStrip}
           {editHint}
           {controlStack}
           {belowDetail}
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {scrollOutput}
           <div
             style={{
               position: "sticky",
               top: 56,
               zIndex: 2,
               background: "var(--bg)",
-              paddingBottom: 12,
+              paddingTop: 8,
+              paddingBottom: 10,
               borderBottom: "1px solid var(--border-soft, var(--border))",
             }}
           >
-            {pinnedOutput}
+            {pinnedStrip}
           </div>
           {editHint}
           {controlStack}
