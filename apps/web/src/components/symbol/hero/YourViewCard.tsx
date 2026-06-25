@@ -35,6 +35,17 @@ export type YourViewSummary = {
   /** Optional precomputed verdict word (Positive/Neutral/Negative) for the pin
    *  readout; derivable from `expected` vs price when absent. */
   verdict?: string | null;
+  /** Idea Lab dual-reset — a persisted "saved model" exists and is active for
+   *  this symbol this session (true once rehydrated; cleared by "Reset to Dawo").
+   *  Drives whether the pin offers "Revert to saved" alongside "Reset to Dawo". */
+  savedModelActive?: boolean;
+  /** The saved model's repriced expected fair value (the Revert target), for the
+   *  pin's "Revert to saved" affordance. Null when no saved model is active. */
+  savedExpected?: number | null;
+  /** True when the current live view EQUALS the saved model (no unsaved session
+   *  edits on top). When a saved model is active and this is false, the user has
+   *  unsaved edits → "Revert to saved" is offered. */
+  viewMatchesSaved?: boolean;
 };
 
 function fmtMoney(v: number | null | undefined): string {

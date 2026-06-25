@@ -192,6 +192,17 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     : null;
   const saveState = yourView?.saveState ?? "idle";
 
+  // ─── Dual reset controls (founder decision) ──────────────────────────────
+  // A saved model is active (rehydrated/just-saved, not yet "Reset to Dawo"-ed).
+  const hasSavedModel = Boolean(yourView?.savedModelActive);
+  // The current view DIFFERS from the saved model — i.e. there are unsaved edits
+  // on top of it. When a saved model is active but the view matches it, there's
+  // nothing to revert. (`viewMatchesSaved` is threaded from ValuationTab.)
+  const viewDiffersFromSaved = hasSavedModel && !yourView?.viewMatchesSaved;
+  // The view DIFFERS from Dawo whenever the user has any live edits (a saved
+  // model loaded counts — it's a delta on Dawo) → "Reset to Dawo" is offered.
+  const viewDiffersFromDawo = hasEdits;
+
   // ─── Your-card inputs (the repriced twin). The expected moves on any edit;
   //     the ladder (bear/base/bull) moves only for scenarios the user edited —
   //     driver-only edits leave it null, so we fall back to Dawo's ladder so the
@@ -407,26 +418,59 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           </span>
         )}
 
-        {/* Reset / Save — anchored to the pin (the mockup). Reset clears the
-            session edits (reset_view bus); Save persists (save_view bus). Both
-            consumed by ValuationTab's existing handlers. */}
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+        {/* Reset controls + Save — anchored to the pin. The founder decision:
+            offer TWO distinct resets when a saved model is active. Both are
+            quiet secondaries (let them wrap at narrow widths via the strip's
+            flexWrap); Save is the primary accent.
+              • "Revert to saved" (revert_to_saved bus) — drop only the unsaved
+                session edits, return to the user's saved model. Shown only when
+                a saved model is active AND the view differs from it.
+              • "Reset to Dawo" (reset_view bus) — clear EVERYTHING (unsaved edits
+                AND the saved model for this session) → Dawo's published call.
+                Shown whenever the view differs from Dawo (any live edit). */}
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {hasSavedModel && viewDiffersFromSaved && (
+            <button
+              type="button"
+              onClick={() => dispatch({ action: "revert_to_saved", symbol })}
+              title={
+                yourView?.savedExpected != null
+                  ? `Discard your unsaved edits and return to your saved model ($${Math.round(yourView.savedExpected)})`
+                  : "Discard your unsaved edits and return to your saved model"
+              }
+              style={{
+                fontSize: "0.72rem",
+                fontWeight: 600,
+                color: "var(--muted)",
+                background: "transparent",
+                border: "1px solid var(--border)",
+                borderRadius: 7,
+                padding: "5px 11px",
+                cursor: "pointer",
+                fontFamily: "inherit",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Revert to saved
+            </button>
+          )}
           <button
             type="button"
             onClick={() => dispatch({ action: "reset_view", symbol })}
-            disabled={!hasEdits}
-            title="Discard your edits and return to Dawo's call"
+            disabled={!viewDiffersFromDawo}
+            title="Clear everything — unsaved edits and your saved model for this session — back to Dawo's published call"
             style={{
               fontSize: "0.72rem",
               fontWeight: 600,
-              color: hasEdits ? "var(--muted)" : "var(--border-strong, var(--muted))",
+              color: viewDiffersFromDawo ? "var(--muted)" : "var(--border-strong, var(--muted))",
               background: "transparent",
               border: "1px solid var(--border)",
               borderRadius: 7,
               padding: "5px 11px",
-              cursor: hasEdits ? "pointer" : "default",
-              opacity: hasEdits ? 1 : 0.5,
+              cursor: viewDiffersFromDawo ? "pointer" : "default",
+              opacity: viewDiffersFromDawo ? 1 : 0.5,
               fontFamily: "inherit",
+              whiteSpace: "nowrap",
             }}
           >
             Reset to Dawo
@@ -447,6 +491,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
               cursor: !hasEdits || saveState === "saving" ? "default" : "pointer",
               opacity: !hasEdits ? 0.5 : saveState === "saving" ? 0.7 : 1,
               fontFamily: "inherit",
+              whiteSpace: "nowrap",
             }}
           >
             {saveState === "saving" ? "Saving…" : saveState === "saved" ? "✓ Saved" : "Save my model"}

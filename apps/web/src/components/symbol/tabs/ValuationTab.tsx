@@ -228,7 +228,7 @@ export function ValuationTab(props: ValuationTabProps) {
   // is open) routes its overrides HERE via the command bus instead of spawning
   // a competing canvas. We pre-apply them into the live editors, expand the
   // editor block, and scroll this section into view.
-  const { lastApplyWhatif, consumeApplyWhatif, lastResetView, consumeResetView, lastSaveView, consumeSaveView } = usePanelCommand();
+  const { lastApplyWhatif, consumeApplyWhatif, lastResetView, consumeResetView, lastRevertToSaved, consumeRevertToSaved, lastSaveView, consumeSaveView } = usePanelCommand();
   const [injected, setInjected] = React.useState<WhatIfOverrides | null>(null);
   // "Reset to Dawo" (from the Your-View twin) — editorKey remounts the editor
   // block so it re-seeds at Dawo's defaults; suppressSaved makes that remount
@@ -245,6 +245,18 @@ export function ValuationTab(props: ValuationTabProps) {
   // so a full page reload (fresh mount) correctly re-rehydrates the persisted
   // model — exactly the desired behaviour.
   const sessionResetRef = React.useRef(false);
+  // "Reset to Dawo" hard guard — after a reset, the remounted editors fire their
+  // mount-blends with Dawo-seeded weights/probabilities (MethodWeightBar /
+  // ScenarioProbabilityDials call onResult on mount), which re-populate editsRef
+  // with Dawo-equal weights+probs and bump the reprice. That repriced expected
+  // should map to the Dawo anchor (matches:true → no Your twin), but a non-unit
+  // rescale ratio on legacy rows can leave it a hair outside tolerance and
+  // re-light a spurious "Your $X≈Dawo" card. This ref forces the unified reprice
+  // to hard-null the Your view until the user makes a GENUINE edit (a real
+  // assumption/catalyst override, or a weights/odds change away from Dawo).
+  // Set by reset_view; cleared the moment a real edit is detected, on revert, or
+  // on a symbol change.
+  const forceDawoRef = React.useRef(false);
   React.useEffect(() => {
     if (!lastApplyWhatif || !symbol) return;
     if (lastApplyWhatif.symbol?.toUpperCase() !== symbol.toUpperCase()) return;
@@ -273,6 +285,15 @@ export function ValuationTab(props: ValuationTabProps) {
     assumptions?: Record<string, Record<string, number>> | null;
   } | null>(null);
   const [saveState, setSaveState] = React.useState<"idle" | "saving" | "saved" | "error">("idle");
+  // Idea Lab dual-reset — whether a persisted saved model is ACTIVE this session
+  // (rehydrated on load or just saved). Cleared by "Reset to Dawo" (which
+  // suppresses the saved model for the session); a reload re-rehydrates it.
+  // Drives the pin's "Revert to saved" affordance (threaded via onYourViewChange).
+  const [savedModelActive, setSavedModelActive] = React.useState(false);
+  // The saved model's repriced expected fair value (the Revert target) — captured
+  // by repricing the saved payload once on load, so the pin can show it and the
+  // "view matches saved" check can compare the live expected against it.
+  const [savedExpected, setSavedExpected] = React.useState<number | null>(null);
   const editsRef = React.useRef<{
     method_weights?: Record<string, number>;
     probabilities?: Record<string, number>;
@@ -331,6 +352,17 @@ export function ValuationTab(props: ValuationTabProps) {
     if (!hasWeights && !hasProbs && !hasAssumptions && !hasDrivers) {
       setCmpDiff(null); // back to no-edit → drop the Your-View twin
       return;
+    }
+    // "Reset to Dawo" hard guard — after a reset, the remounted editors re-emit
+    // Dawo-seeded weights/odds onto editsRef. Until the user makes a GENUINE
+    // edit, force the Your view to null so Reset truly lands (and STAYS) on the
+    // Dawo placeholder. The first real edit clears the guard and reprices.
+    if (forceDawoRef.current) {
+      if (!editsAreGenuine()) {
+        setCmpDiff(null);
+        return;
+      }
+      forceDawoRef.current = false; // a genuine edit after reset → resume normal reprice
     }
     // Build the reassume scenarios payload from the captured per-scenario
     // assumption overrides (only the scenarios the user actually edited).
@@ -398,6 +430,8 @@ export function ValuationTab(props: ValuationTabProps) {
   React.useEffect(() => {
     setSuppressSaved(false); // new symbol → drop any prior reset-suppression
     sessionResetRef.current = false; // new symbol → a fresh session, rehydration allowed again
+    setSavedModelActive(false); // new symbol → no saved model active until it (re)loads
+    setSavedExpected(null);
     if (!symbol || symbol === "???") { setSavedEdits(null); editsRef.current = {}; return; }
     let cancelled = false;
     (async () => {
@@ -407,6 +441,7 @@ export function ValuationTab(props: ValuationTabProps) {
         if (cancelled || sessionResetRef.current) return; // session was reset → never re-seed the saved model
         if (e?.found) {
           setSavedEdits(e);
+          setSavedModelActive(true); // a persisted saved model is active this session
           editsRef.current = {
             method_weights: e.method_weights ?? undefined,
             probabilities: e.probabilities ?? undefined,
@@ -424,6 +459,49 @@ export function ValuationTab(props: ValuationTabProps) {
     })();
     return () => { cancelled = true; };
   }, [symbol]);
+
+  // Idea Lab dual-reset — reprice the saved-model payload once to record its
+  // expected fair value (the "Revert to saved" target). Anchored onto the
+  // displayed Dawo headline by the same ratio the live reprice uses, so the
+  // saved expected here byte-matches what the pin renders for the saved model.
+  // Re-runs whenever a saved model (re)loads or is re-saved (savedEdits.found).
+  const savedExpectedReqRef = React.useRef(0);
+  React.useEffect(() => {
+    if (!(rd && labMode) || !symbol || symbol === "???") return;
+    const sav = savedEdits;
+    if (!sav?.found) { setSavedExpected(null); return; }
+    const myId = ++savedExpectedReqRef.current;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { blendValuation } = await import("@/lib/client");
+        const scenarios: Record<string, { assumption_overrides: Record<string, number> }> = {};
+        if (sav.assumptions) {
+          for (const scen of ["bear", "base", "bull"] as const) {
+            const ov = sav.assumptions[scen];
+            if (ov && Object.keys(ov).length) scenarios[scen] = { assumption_overrides: ov };
+          }
+        }
+        const r = await blendValuation(symbol, {
+          mode: "reassume",
+          methodWeights: sav.method_weights ?? undefined,
+          probabilities: sav.probabilities ?? undefined,
+          scenarios: Object.keys(scenarios).length ? scenarios : undefined,
+        });
+        if (cancelled || myId !== savedExpectedReqRef.current) return;
+        const rawExp = r?.display_expected_price ?? null;
+        const anchor = expectedPriceRef.current;
+        const baseline = blendBaselineRef.current;
+        const ratio =
+          typeof anchor === "number" && typeof baseline === "number" && baseline > 0
+            ? anchor / baseline
+            : 1.0;
+        setSavedExpected(rawExp != null ? round2(rawExp * ratio) : null);
+      } catch { /* leave savedExpected null — Revert still works (re-seeds editsRef) */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rd, labMode, symbol, savedEdits]);
 
   const touchEdits = React.useCallback(() => setSaveState((s) => (s === "saved" ? "idle" : s)), []);
   const captureWeights = React.useCallback((r: any) => {
@@ -455,6 +533,38 @@ export function ValuationTab(props: ValuationTabProps) {
   // once the derivations run; read inside the debounced reprice + buildDiffs.
   const expectedPriceRef = React.useRef<number | null>(null);
   const baselineSeedsRef = React.useRef<Record<string, number> | null>(null);
+  // Dawo's canonical method weights + scenario odds, so the reprice can tell a
+  // GENUINE user edit apart from the editors' Dawo-seeded mount-emits (which
+  // re-populate editsRef with weights/probs EQUAL to Dawo after a remount). Used
+  // by `editsAreGenuine()` to keep "Reset to Dawo" landing on the placeholder.
+  const dawoWeightsRef = React.useRef<Record<string, number> | null>(null);
+  const dawoProbsRef = React.useRef<Record<string, number> | null>(null);
+
+  // Whether editsRef holds a REAL departure from Dawo (vs only Dawo-equal
+  // weights/odds re-emitted by remounted editors). True if: any per-scenario
+  // assumption override, any catalyst driver override, OR weights/odds that
+  // differ from Dawo's canonical vectors beyond a tiny tolerance. Drives the
+  // post-reset hard-null guard (forceDawoRef) so a no-edit reset shows the Dawo
+  // placeholder and STAYS there.
+  const editsAreGenuine = React.useCallback((): boolean => {
+    const e = editsRef.current;
+    if (e.assumptions && Object.keys(e.assumptions).length) return true;
+    if (e.driver_overrides && Object.keys(e.driver_overrides).length) return true;
+    const diffMap = (
+      cur: Record<string, number> | undefined,
+      dawo: Record<string, number> | null,
+    ): boolean => {
+      if (!cur || !Object.keys(cur).length) return false;
+      if (!dawo) return true; // can't prove it equals Dawo → treat as genuine
+      for (const k of Object.keys(cur)) {
+        if (Math.abs((cur[k] ?? 0) - (dawo[k] ?? 0)) > 1e-4) return true;
+      }
+      return false;
+    };
+    if (diffMap(e.method_weights, dawoWeightsRef.current)) return true;
+    if (diffMap(e.probabilities, dawoProbsRef.current)) return true;
+    return false;
+  }, []);
 
   // buildDiffsFromEdits — blendValuation (unlike compareAssumptions) doesn't
   // return per-assumption diffs, so reconstruct the "why you differ" table from
@@ -503,6 +613,8 @@ export function ValuationTab(props: ValuationTabProps) {
       // numbers (not Dawo defaults). Without this, suppressSaved stays true for
       // the rest of the symbol session and the editors keep seeding Dawo's call.
       setSuppressSaved(false);
+      sessionResetRef.current = false; // a fresh save un-suppresses the saved model for the session
+      setSavedModelActive(true);       // a saved model is now active → pin can offer "Revert to saved"
       setSavedEdits({
         found: true,
         method_weights: editsRef.current.method_weights ?? null,
@@ -519,6 +631,15 @@ export function ValuationTab(props: ValuationTabProps) {
   React.useEffect(() => {
     if (!onYourViewChange) return;
     if (cmpDiff && cmpDiff.ok !== false && cmpDiff.new_expected != null && !cmpDiff.matches) {
+      // "view matches saved" — the live expected equals the saved model's
+      // expected (within rounding noise) → the user has NO unsaved edits on top
+      // of the saved model, so the pin hides "Revert to saved". A small relative
+      // tolerance absorbs the rescale/round float noise (same basis as matchTol).
+      const liveExp = cmpDiff.new_expected;
+      const viewMatchesSaved =
+        savedModelActive && savedExpected != null && liveExp != null
+          ? Math.abs(liveExp - savedExpected) < Math.max(0.01, Math.abs(savedExpected) * 0.001)
+          : false;
       onYourViewChange({
         expected: cmpDiff.new_expected ?? null,
         dawoExpected: cmpDiff.analyst_expected ?? null,
@@ -532,11 +653,17 @@ export function ValuationTab(props: ValuationTabProps) {
         bear: cmpDiff.your_bear ?? null,
         base: cmpDiff.your_base ?? null,
         bull: cmpDiff.your_bull ?? null,
+        // Idea Lab dual-reset — thread the saved-model state to the pin so it can
+        // offer "Revert to saved" (active model + unsaved edits) alongside
+        // "Reset to Dawo".
+        savedModelActive,
+        savedExpected,
+        viewMatchesSaved,
       });
     } else {
       onYourViewChange(null);
     }
-  }, [cmpDiff, saveState, savedEdits, onYourViewChange]);
+  }, [cmpDiff, saveState, savedEdits, savedModelActive, savedExpected, onYourViewChange]);
 
   // (Editor→chat narration removed — repricing a slider no longer posts a chat
   // message; it cluttered the conversation. The reprice already shows live in
@@ -582,10 +709,13 @@ export function ValuationTab(props: ValuationTabProps) {
     if (!lastResetView || !symbol) return;
     if (lastResetView.symbol && lastResetView.symbol.toUpperCase() !== symbol.toUpperCase()) return;
     sessionResetRef.current = true; // sticky: block any saved-model re-seed for the rest of this session
+    forceDawoRef.current = true;    // hard guard: ignore the editors' Dawo-seeded mount-emits until a real edit
     setCmpDiff(null);
     setCmpOverrides({});
     setInjected(null);
     setSavedEdits({ found: false }); // sentinel (not null) → editors seed Dawo, no re-fetch trigger
+    setSavedModelActive(false);      // the saved model is suppressed for the session → no "Revert to saved"
+    setSavedExpected(null);
     rehydratedRef.current = true;    // keep the non-lab rehydrate guard CLOSED (don't re-fire this session)
     editsRef.current = {};
     bumpEdits();
@@ -593,6 +723,36 @@ export function ValuationTab(props: ValuationTabProps) {
     setEditorKey((k) => k + 1);
     consumeResetView();
   }, [lastResetView, symbol, consumeResetView]);
+
+  // "Revert to saved" from the Idea Lab pin — drop ONLY the unsaved session edits
+  // and return to the user's saved model (the inverse of Reset to Dawo, which
+  // clears the saved model too). Re-seed editsRef from the in-memory savedEdits
+  // payload, CLEAR the reset-suppression guards so the saved model is allowed
+  // back, remount the editors at the saved numbers, and reprice. Only meaningful
+  // while a saved model is active (the pin only shows the button then).
+  React.useEffect(() => {
+    if (!lastRevertToSaved || !symbol) return;
+    if (lastRevertToSaved.symbol && lastRevertToSaved.symbol.toUpperCase() !== symbol.toUpperCase()) return;
+    consumeRevertToSaved();
+    const sav = savedEdits;
+    if (!sav?.found) return; // nothing to revert to
+    // Drop the reset/suppression guards so the saved model re-seeds the editors.
+    sessionResetRef.current = false;
+    forceDawoRef.current = false;
+    setSuppressSaved(false);
+    setInjected(null);          // a stale chat what-if must not override the saved seed
+    setCmpDiff(null);           // cleared; the reprice below relights the saved view
+    rehydratedRef.current = false;
+    // Re-seed editsRef from the saved payload (drops any unsaved driver/edit layer).
+    editsRef.current = {
+      method_weights: sav.method_weights ?? undefined,
+      probabilities: sav.probabilities ?? undefined,
+      assumptions: sav.assumptions ?? undefined,
+    };
+    setSavedModelActive(true);
+    bumpEdits();                // fire the unified reprice off the rehydrated editsRef
+    setEditorKey((k) => k + 1); // remount editors so they re-seed from savedOverrides
+  }, [lastRevertToSaved, symbol, consumeRevertToSaved, savedEdits]);
 
   // "Save my model" from the Idea Lab's pinned output — mirrors reset_view. The
   // pin's Save button dispatches `save_view`; we run the SAME handleSaveModel
@@ -710,7 +870,34 @@ export function ValuationTab(props: ValuationTabProps) {
     baselineSeedsRef.current = seedFromScenarioAssumptions(
       scenarioDetail?.per_scenario_assumptions?.base,
     );
-  }, [dawoHeadline, scenarioDetail]);
+    // Dawo's NORMALIZED method weights + scenario odds (sum→1), mirroring the
+    // editors' canonical() so `editsAreGenuine()` can compare the editors'
+    // Dawo-seeded mount-emits to these and recognise them as "not a real edit".
+    const normalize = (obj: Record<string, number> | null | undefined): Record<string, number> | null => {
+      if (!obj) return null;
+      let total = 0;
+      for (const k of Object.keys(obj)) {
+        const v = Number(obj[k]);
+        if (Number.isFinite(v) && v > 0) total += v;
+      }
+      if (total <= 0) return null;
+      const out: Record<string, number> = {};
+      for (const k of Object.keys(obj)) {
+        const v = Number(obj[k]);
+        out[k] = Number.isFinite(v) && v > 0 ? v / total : 0;
+      }
+      return out;
+    };
+    dawoWeightsRef.current = normalize(
+      scenarioDetail?.modeling_frame?.valuation_method_weights as Record<string, number> | undefined,
+    );
+    dawoProbsRef.current = normalize({
+      bull: probs?.bull ?? scenarios?.bull?.weight ?? 0,
+      base: probs?.base ?? scenarios?.base?.weight ?? 0,
+      bear: probs?.bear ?? scenarios?.bear?.weight ?? 0,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dawoHeadline, scenarioDetail, probs, scenarios]);
 
   // No-edit blend baseline — the backend's `display_expected_price` with NO
   // overrides is the canonical Dawo blend the reprice is relative to. For the
