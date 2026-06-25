@@ -7,6 +7,7 @@ import type { Screen } from "./AppLayout";
 import { RunningAnalysesBadge } from "@/components/notifications/RunningAnalysesBadge";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
+import { Icon } from "@/components/ui/Icon";
 
 import type { ViewId } from "@/components/views/ViewSelector";
 import { VIEW_TITLES } from "@/components/views/viewTitles";
@@ -108,9 +109,7 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
             aria-label="Open menu"
             title="Menu"
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
-            </svg>
+            <Icon name="menu" size={22} strokeWidth={2} />
           </button>
         )}
         <span className="topNavLogo" onClick={handleLogoClick} title={isDemoSession ? "Exit demo" : "Dawo"}>
@@ -173,11 +172,7 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
                 title="What can I do in this demo?"
                 style={{ paddingLeft: 10, paddingRight: 10 }}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
+                <Icon name="tour" size={14} strokeWidth={2} />
                 Tour
               </button>
             )}
@@ -192,15 +187,11 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
               style={{ background: "var(--accent)", color: "#fff", borderColor: "var(--accent)", textDecoration: "none", fontWeight: 600 }}
               title="Create a free account"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>
-              </svg>
+              <Icon name="signup" size={14} strokeWidth={2} />
               Sign up free
             </a>
             <button className="topNavExitDemoBtn" onClick={handleExitDemo}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
-              </svg>
+              <Icon name="signout" size={14} strokeWidth={2} />
               Exit demo
             </button>
           </>
@@ -216,26 +207,19 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
             <WorkspaceSwitcher hideWhenEmpty />
             {onSetGoal && (
               <button className="topNavActionBtn" onClick={onSetGoal} title="Set an investment goal">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>
-                </svg>
+                <Icon name="goal" size={15} strokeWidth={2} />
                 <span className="topNavActionLabel">Goal</span>
               </button>
             )}
             {onImportCsv && (
               <button className="topNavActionBtn" onClick={onImportCsv} title="Import portfolio CSV">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-                </svg>
+                <Icon name="import" size={15} strokeWidth={2} />
                 <span className="topNavActionLabel">Import</span>
               </button>
             )}
             {onConnectBroker && (
               <button className="topNavActionBtn" onClick={onConnectBroker} title="Connect brokerage account">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                </svg>
+                <Icon name="connect" size={15} strokeWidth={2} />
                 <span className="topNavActionLabel">Connect</span>
               </button>
             )}

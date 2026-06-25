@@ -41,6 +41,7 @@ import { DemoTourStopModal } from "@/components/onboarding/DemoTourStopModal";
 import { TOUR_SCRIPTS, type TourPath } from "@/components/onboarding/tourScripts";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
+import { Icon } from "@/components/ui/Icon";
 import { FetchErrorToast } from "@/components/shared/FetchErrorToast";
 import { HealthBeaconBanner } from "@/components/shared/HealthBeaconBanner";
 import { AnalysisRunsProvider } from "@/providers/AnalysisRunsProvider";
@@ -1405,61 +1406,61 @@ export function AppLayout() {
                   <span className="mobileMenuSheetTag">Research, not advice</span>
                 </div>
                 <button className="mobileMenuSheetItem" onClick={goChatHome}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  <Icon name="newChat" size={18} strokeWidth={1.5} />
                   New chat
                 </button>
                 <div className="mobileMenuSheetDivider" />
                 <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("updates"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                  <Icon name="today" size={18} strokeWidth={1.5} />
                   Today
                 </button>
                 <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+                  <Icon name="portfolio" size={18} strokeWidth={1.5} />
                   Portfolio
                 </button>
                 <button className="mobileMenuSheetItem" onClick={() => goOpp("ideas")}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+                  <Icon name="ideas" size={18} strokeWidth={1.5} />
                   Ideas
                 </button>
                 <button className="mobileMenuSheetItem" onClick={() => goOpp("saved")}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                  <Icon name="saved" size={18} strokeWidth={1.5} />
                   Saved
                 </button>
                 <button className="mobileMenuSheetItem" onClick={() => goOpp("ipo")}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>
+                  <Icon name="ipo" size={18} strokeWidth={1.5} />
                   IPOs
                 </button>
                 <button className="mobileMenuSheetItem" onClick={() => goOpp("sectors")}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+                  <Icon name="sectors" size={18} strokeWidth={1.5} />
                   Sectors
                 </button>
                 <button className="mobileMenuSheetItem" onClick={() => goOpp("macro")}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  <Icon name="macro" size={18} strokeWidth={1.5} />
                   Market backdrop
                 </button>
                 <div className="mobileMenuSheetDivider" />
               </>
             )}
             <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+              <Icon name="goal" size={18} strokeWidth={1.5} />
               Set Goal
             </button>
             <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setShowCsvModal(true); }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <Icon name="import" size={18} strokeWidth={1.5} />
               Import CSV
             </button>
             <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); handleConnectBroker(); }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+              <Icon name="connect" size={18} strokeWidth={1.5} />
               Connect Broker
             </button>
             {isAdvisor && (
               <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setMobileActionsOpen(true); chatDrawerOpen && toggleChatDrawer(); }}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <Icon name="actions" size={18} strokeWidth={1.5} />
                 Actions
               </button>
             )}
             <a href="/settings" className="mobileMenuSheetItem" onClick={() => setMobileMoreOpen(false)}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+              <Icon name="settings" size={18} strokeWidth={1.5} />
               Settings
             </a>
             {MOBILE_CHAT_HOME && email && (
@@ -1490,9 +1491,7 @@ export function AppLayout() {
             setMobileMoreOpen(false);
           }}
         >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-          </svg>
+          <Icon name="today" size={22} />
           <span>Today</span>
         </button>
         <button
@@ -1504,9 +1503,7 @@ export function AppLayout() {
             setMobileMoreOpen(false);
           }}
         >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/>
-          </svg>
+          <Icon name="portfolio" size={22} />
           <span>Portfolio</span>
         </button>
         <button
@@ -1519,9 +1516,7 @@ export function AppLayout() {
             setMobileMoreOpen(false);
           }}
         >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>
-          </svg>
+          <Icon name="ideas" size={22} />
           <span>Ideas</span>
         </button>
         <button
@@ -1529,9 +1524,7 @@ export function AppLayout() {
           onClick={() => { toggleChatDrawer(); setMobileActionsOpen(false); setMobileMoreOpen(false); }}
           aria-label={chatDrawerOpen ? "Close Dawo" : "Ask Dawo"}
         >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-          </svg>
+          <Icon name="dawo" size={22} />
           <span>Dawo</span>
         </button>
         <button
@@ -1539,9 +1532,7 @@ export function AppLayout() {
           onClick={() => { setMobileMoreOpen(!mobileMoreOpen); setMobileActionsOpen(false); }}
           aria-label="More options"
         >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>
-          </svg>
+          <Icon name="moreVertical" size={22} />
         </button>
       </nav>
     </div>
