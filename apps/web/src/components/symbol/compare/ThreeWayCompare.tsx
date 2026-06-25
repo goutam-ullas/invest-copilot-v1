@@ -43,6 +43,7 @@ import React, { useMemo, useState } from "react";
 import {
   Area,
   ComposedChart,
+  ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -53,6 +54,12 @@ import type { PriceDistribution } from "@/lib/symbolTypes";
 import type { AssumptionDiff } from "@/lib/client";
 import { getChartColors } from "@/components/charts/theme";
 import { SectionHeader } from "../valuation/ScenarioBars";
+import {
+  ProbLabel,
+  NowLabel,
+  AnchorLegend,
+  makeDirectionalPriceTick,
+} from "../valuation/ScenarioDistribution";
 import { FootballFieldChart, type FootballFieldMethod } from "../valuation/FootballFieldChart";
 import { summarizeDrivers, type YourViewSummary } from "../hero/YourViewCard";
 import { useIsMobile } from "@/lib/useIsMobile";
@@ -260,13 +267,48 @@ export function ThreeWayCompare({
       rows.push({ x, dawo: haveDawo ? d : null, street: streetFn ? s : null, you: youFn ? y : null });
     }
     // Normalize each series to a 0..1 peak so the shapes are comparable.
-    const norm = rows.map((r) => ({
-      x: r.x,
-      dawo: r.dawo != null && dawoMax > 0 ? r.dawo / dawoMax : null,
-      street: r.street != null && streetMax > 0 ? r.street / streetMax : null,
-      you: r.you != null && youMax > 0 ? r.you / youMax : null,
-    }));
-    return { rows: norm, xMin, xMax, haveDawo, haveStreet: Boolean(streetFn), haveYou: Boolean(youFn) };
+    // The Dawo curve is additionally split into below/above the current price
+    // (mirroring ScenarioDistribution) so it renders red below / green above.
+    // The seam grid point (first x ≥ cp) is emitted on BOTH the below and the
+    // above series so the two Area shapes share a vertex and meet with no gap.
+    const cp = typeof currentPrice === "number" ? currentPrice : null;
+    const norm = rows.map((r, i) => {
+      const dawo = r.dawo != null && dawoMax > 0 ? r.dawo / dawoMax : null;
+      let dawo_below: number | null = null;
+      let dawo_above: number | null = null;
+      if (dawo != null) {
+        if (cp == null) {
+          // No current price → single neutral Dawo curve (the `dawo` key).
+          dawo_below = null;
+          dawo_above = null;
+        } else {
+          const above = r.x > cp;
+          const prevX = i > 0 ? rows[i - 1].x : r.x;
+          const isBoundary = i > 0 && prevX < cp && r.x >= cp;
+          dawo_above = above || isBoundary ? dawo : null;
+          dawo_below = !above || isBoundary ? dawo : null;
+        }
+      }
+      return {
+        x: r.x,
+        dawo,
+        dawo_below,
+        dawo_above,
+        street: r.street != null && streetMax > 0 ? r.street / streetMax : null,
+        you: r.you != null && youMax > 0 ? r.you / youMax : null,
+      };
+    });
+    return {
+      rows: norm,
+      xMin,
+      xMax,
+      haveDawo,
+      haveStreet: Boolean(streetFn),
+      haveYou: Boolean(youFn),
+      // When there's no current price we can't split → render the single
+      // neutral Dawo area off the `dawo` key instead.
+      dawoSplit: haveDawo && cp != null,
+    };
   }, [distribution, streetMean, streetSigma, hasYou, yourView?.expected, currentPrice]);
 
   // ─── Target ladder rows (reuse FootballFieldChart) ──────────────────────
@@ -288,6 +330,38 @@ export function ThreeWayCompare({
     return out;
   }, [streetLow, streetHigh, streetMean, targetLow, targetHigh, hasYou, yourView?.expected]);
 
+  // ─── Percentile-label geometry (ported from ScenarioDistribution) ───────
+  // Anchor-flip + vertical-stagger so the Low end / Most likely / High end
+  // labels don't collide when the percentiles cluster horizontally. Only
+  // meaningful when the distribution has finite p10/p50/p90.
+  const distLabels = useMemo(() => {
+    const d = distribution;
+    if (
+      !d ||
+      !overlay ||
+      ![d.p10, d.p50, d.p90].every((v) => Number.isFinite(v))
+    ) {
+      return null;
+    }
+    const span = overlay.xMax - overlay.xMin || 1;
+    const p10p50Gap = (d.p50 - d.p10) / span;
+    const p50p90Gap = (d.p90 - d.p50) / span;
+    const PROX = 0.12; // within 12% of domain width = "close" → anchor away
+    const STAGGER = 0.06; // within 6% = still too close → stagger vertically
+    const cp = typeof currentPrice === "number" ? currentPrice : null;
+    const nowSide: "left" | "right" = cp != null && cp >= d.p50 ? "right" : "left";
+    return {
+      p10: d.p10,
+      p50: d.p50,
+      p90: d.p90,
+      p10Anchor: (p10p50Gap < PROX ? "end" : "middle") as "end" | "middle",
+      p90Anchor: (p50p90Gap < PROX ? "start" : "middle") as "start" | "middle",
+      p10Lower: p10p50Gap < STAGGER,
+      p90Lower: p50p90Gap < STAGGER,
+      nowSide,
+    };
+  }, [distribution, overlay, currentPrice]);
+
   // ─── Divergence callout ─────────────────────────────────────────────────
   const divergencePct: number | null = useMemo(() => {
     if (dawoBase == null || streetMean == null || !(Math.abs(streetMean) > 0)) return null;
@@ -301,9 +375,18 @@ export function ThreeWayCompare({
 
   const changed: AssumptionDiff[] = yourView?.changed || [];
 
-  // Legend rows — only the series that actually render.
-  const legend: { key: "you" | "dawo" | "street"; label: string; color: string; note?: string }[] = [];
-  legend.push({ key: "dawo", label: "Dawo", color: cc.seriesPrimary });
+  // Legend rows — only the series that actually render. The Dawo swatch is
+  // `split` (half tone-bad / half tone-good) when the curve is rendered as the
+  // red-below / green-above directional area, so the key matches the curve.
+  const dawoSplit = Boolean(overlay?.dawoSplit);
+  const legend: {
+    key: "you" | "dawo" | "street";
+    label: string;
+    color: string;
+    note?: string;
+    split?: boolean;
+  }[] = [];
+  legend.push({ key: "dawo", label: "Dawo", color: cc.seriesPrimary, split: dawoSplit });
   if (overlay?.haveStreet || streetMean != null) {
     legend.push({ key: "street", label: "Street", color: cc.seriesInfo, note: "approx. band" });
   }
@@ -433,7 +516,22 @@ export function ThreeWayCompare({
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: "0.72rem", color: NEUTRAL_INK }}>
         {legend.map((l) => (
           <span key={l.key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <span aria-hidden style={{ width: 14, height: 3, borderRadius: 2, background: l.color }} />
+            {l.split ? (
+              // Dawo's directional curve: a half-red / half-green swatch so the
+              // legend matches the red-below / green-above area.
+              <span
+                aria-hidden
+                style={{
+                  width: 14,
+                  height: 3,
+                  borderRadius: 2,
+                  background:
+                    "linear-gradient(to right, var(--tone-bad) 0 50%, var(--tone-good) 50% 100%)",
+                }}
+              />
+            ) : (
+              <span aria-hidden style={{ width: 14, height: 3, borderRadius: 2, background: l.color }} />
+            )}
             <span style={{ color: "var(--text)", fontWeight: 600 }}>{l.label}</span>
             {l.note && <span style={{ color: "var(--muted)" }}>· {l.note}</span>}
           </span>
@@ -452,13 +550,23 @@ export function ThreeWayCompare({
         >
           <div style={{ width: "100%", height: isMobile ? 190 : 230 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={overlay.rows} margin={{ top: 18, right: 18, left: 18, bottom: 8 }}>
+              <ComposedChart
+                data={overlay.rows}
+                // Top margin accommodates the percentile labels (which can
+                // stagger into a second row); bump it like ScenarioDistribution
+                // does when the labels render.
+                margin={{ top: distLabels ? 42 : 18, right: 18, left: 18, bottom: 8 }}
+              >
                 <XAxis
                   dataKey="x"
                   type="number"
                   domain={[overlay.xMin, overlay.xMax]}
                   tickFormatter={(v: number) => fmtPrice(v)}
-                  tick={{ fontSize: 11, fill: cc.axis }}
+                  // Direction-coloured ticks: red below / green above the
+                  // current price, warn at the line (shared helper).
+                  tick={makeDirectionalPriceTick(
+                    typeof currentPrice === "number" ? currentPrice : null,
+                  )}
                   axisLine={{ stroke: cc.grid }}
                   tickLine={{ stroke: cc.grid }}
                 />
@@ -478,7 +586,37 @@ export function ThreeWayCompare({
                   labelFormatter={(label: any) => fmtPrice(Number(label))}
                 />
 
-                {overlay.haveDawo && (
+                {/* Dawo — split red-below / green-above the current price (the
+                    directional colour-coding from ScenarioDistribution). Falls
+                    back to a single neutral area when there's no current price
+                    to split on (dawoSplit=false). Street + You overlay on top. */}
+                {overlay.haveDawo && overlay.dawoSplit && (
+                  <Area
+                    type="monotone"
+                    dataKey="dawo_below"
+                    name="Dawo"
+                    stroke="var(--tone-bad)"
+                    strokeWidth={2}
+                    fill="var(--tone-bad)"
+                    fillOpacity={0.18}
+                    isAnimationActive={false}
+                    connectNulls={false}
+                  />
+                )}
+                {overlay.haveDawo && overlay.dawoSplit && (
+                  <Area
+                    type="monotone"
+                    dataKey="dawo_above"
+                    name="Dawo"
+                    stroke="var(--tone-good)"
+                    strokeWidth={2}
+                    fill="var(--tone-good)"
+                    fillOpacity={0.18}
+                    isAnimationActive={false}
+                    connectNulls={false}
+                  />
+                )}
+                {overlay.haveDawo && !overlay.dawoSplit && (
                   <Area
                     type="monotone"
                     dataKey="dawo"
@@ -520,23 +658,116 @@ export function ThreeWayCompare({
                   />
                 )}
 
+                {/* Percentile reference lines — Low end / Most likely / High end
+                    via the shared ProbLabel (anchor-flip + stagger). Only when
+                    the distribution carries finite p10/p50/p90. */}
+                {distLabels && (
+                  <ReferenceLine
+                    x={distLabels.p10}
+                    stroke={cc.referenceLine}
+                    strokeDasharray="3 3"
+                    label={
+                      <ProbLabel
+                        text={`Low end · ${fmtPrice(distLabels.p10)}`}
+                        anchor={distLabels.p10Anchor}
+                        stagger={distLabels.p10Lower}
+                      />
+                    }
+                  />
+                )}
+                {distLabels && (
+                  <ReferenceLine
+                    x={distLabels.p50}
+                    stroke={cc.gridStrong}
+                    strokeDasharray="3 3"
+                    label={
+                      <ProbLabel
+                        text={`Most likely · ${fmtPrice(distLabels.p50)}`}
+                        bold
+                        anchor="middle"
+                      />
+                    }
+                  />
+                )}
+                {distLabels && (
+                  <ReferenceLine
+                    x={distLabels.p90}
+                    stroke={cc.referenceLine}
+                    strokeDasharray="3 3"
+                    label={
+                      <ProbLabel
+                        text={`High end · ${fmtPrice(distLabels.p90)}`}
+                        anchor={distLabels.p90Anchor}
+                        stagger={distLabels.p90Lower}
+                      />
+                    }
+                  />
+                )}
+
                 {typeof currentPrice === "number" && (
                   <ReferenceLine
                     x={currentPrice}
-                    stroke={cc.referenceLine}
-                    strokeWidth={1.2}
+                    stroke="var(--text)"
+                    strokeWidth={1.4}
                     strokeDasharray="4 3"
-                    label={{
-                      value: `Now ${fmtPrice(currentPrice)}`,
-                      position: "insideBottomRight",
-                      fontSize: 10,
-                      fill: cc.axis,
-                    }}
+                    label={
+                      <NowLabel
+                        text={`Now ${fmtPrice(currentPrice)}`}
+                        side={distLabels?.nowSide ?? "left"}
+                      />
+                    }
                   />
                 )}
+
+                {/* Bear / Base / Bull anchor dots on the y=0 baseline — guarded
+                    to the visible x-domain. Colours mirror ScenarioDistribution. */}
+                {typeof targetLow === "number" &&
+                  targetLow >= overlay.xMin &&
+                  targetLow <= overlay.xMax && (
+                    <ReferenceDot
+                      x={targetLow}
+                      y={0}
+                      r={4}
+                      fill="var(--tone-bad)"
+                      stroke="none"
+                      isFront
+                    />
+                  )}
+                {typeof targetBase === "number" &&
+                  targetBase >= overlay.xMin &&
+                  targetBase <= overlay.xMax && (
+                    <ReferenceDot
+                      x={targetBase}
+                      y={0}
+                      r={4}
+                      fill="var(--text)"
+                      stroke="none"
+                      isFront
+                    />
+                  )}
+                {typeof targetHigh === "number" &&
+                  targetHigh >= overlay.xMin &&
+                  targetHigh <= overlay.xMax && (
+                    <ReferenceDot
+                      x={targetHigh}
+                      y={0}
+                      r={4}
+                      fill="var(--tone-good)"
+                      stroke="none"
+                      isFront
+                    />
+                  )}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
+
+          {/* Bear / Base / Bull anchor-price legend — the scenario prices, kept
+              separate from the curve legend (Dawo/Street/You) above. */}
+          <AnchorLegend
+            bearPrice={targetLow}
+            basePrice={targetBase}
+            bullPrice={targetHigh}
+          />
 
           <div style={{ fontSize: "0.7rem", color: "var(--muted)", lineHeight: 1.5, marginTop: 4 }}>
             {overlay.haveDawo && (

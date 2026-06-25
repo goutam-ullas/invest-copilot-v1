@@ -140,8 +140,11 @@ function pickNiceTicks(lo: number, hi: number, count = 4): number[] {
  *
  * 2026-05-15 — replaces the inline `label={{ value, position: "top" }}`
  * approach which couldn't control anchor or stagger.
+ *
+ * Exported so the ThreeWayCompare distribution overlay can reuse the same
+ * percentile labelling + anchor-flip/stagger behaviour (2026-06-25).
  */
-function ProbLabel(props: any) {
+export function ProbLabel(props: any) {
   const { viewBox, text, bold = false, anchor = "middle", stagger = false } = props;
   if (!viewBox || typeof viewBox.x !== "number") return null;
   const x = viewBox.x;
@@ -170,8 +173,11 @@ function ProbLabel(props: any) {
  * of the chart with anchor that flips based on which side of the chart
  * the current price sits on (so the label never collides with the
  * percentile labels above and doesn't overflow the chart edge).
+ *
+ * Exported for reuse by the ThreeWayCompare distribution overlay
+ * (2026-06-25).
  */
-function NowLabel(props: any) {
+export function NowLabel(props: any) {
   const { viewBox, text, side } = props;
   if (!viewBox || typeof viewBox.x !== "number") return null;
   const x = viewBox.x;
@@ -193,6 +199,91 @@ function NowLabel(props: any) {
     >
       {text}
     </text>
+  );
+}
+
+/**
+ * Build a Recharts `<XAxis tick={...}>` render fn that colours each price
+ * tick by its position relative to the current price `cp` — red below,
+ * green above, warn at the line. Mirrors ScenarioDistribution's own inline
+ * tick so the ThreeWayCompare overlay reads identically. When `cp` is null
+ * the ticks fall back to a neutral muted fill.
+ *
+ * Exported (2026-06-25) so the directional-tick colour-coding is shared,
+ * not duplicated. ScenarioDistribution keeps its byte-identical inline tick;
+ * this is for the second consumer.
+ */
+export function makeDirectionalPriceTick(cp: number | null | undefined) {
+  return (props: any) => {
+    const { x: tx, y: ty, payload } = props;
+    const v = payload?.value;
+    const fill =
+      cp != null && typeof v === "number"
+        ? v < cp - 0.01
+          ? "var(--tone-bad)"
+          : v > cp + 0.01
+            ? "var(--tone-good)"
+            : "var(--tone-warn)"
+        : _MUTED;
+    return (
+      <text x={tx} y={ty + 12} textAnchor="middle" fill={fill} fontSize={11}>
+        {fmtPrice(v)}
+      </text>
+    );
+  };
+}
+
+/**
+ * The "● Bear $X · ● Base $X · ● Bull $X" anchor-legend strip. Extracted
+ * verbatim from ScenarioDistribution's own legend JSX so the scenario-price
+ * key reads identically wherever it appears. Renders only the prices that are
+ * finite numbers. `align` controls justification (the source centres it).
+ *
+ * Exported (2026-06-25) for the ThreeWayCompare distribution overlay.
+ */
+export function AnchorLegend({
+  bearPrice,
+  basePrice,
+  bullPrice,
+  align = "center",
+}: {
+  bearPrice?: number | null;
+  basePrice?: number | null;
+  bullPrice?: number | null;
+  align?: "center" | "flex-start";
+}) {
+  const has =
+    typeof bearPrice === "number" ||
+    typeof basePrice === "number" ||
+    typeof bullPrice === "number";
+  if (!has) return null;
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: align === "center" ? "center" : "flex-start",
+        gap: 18,
+        fontSize: "0.72rem",
+        color: _MUTED,
+        marginTop: 4,
+      }}
+    >
+      {typeof bearPrice === "number" && (
+        <span style={{ color: "var(--tone-bad)" }}>
+          ● Bear <span className="rd-num">{fmtPrice(bearPrice)}</span>
+        </span>
+      )}
+      {typeof basePrice === "number" && (
+        <span style={{ color: "var(--text)" }}>
+          ● Base <span className="rd-num">{fmtPrice(basePrice)}</span>
+        </span>
+      )}
+      {typeof bullPrice === "number" && (
+        <span style={{ color: "var(--tone-good)" }}>
+          ● Bull <span className="rd-num">{fmtPrice(bullPrice)}</span>
+        </span>
+      )}
+    </div>
   );
 }
 
