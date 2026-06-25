@@ -309,7 +309,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         return (
           <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 8 }}>
-              <span style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)" }}>
+              <span className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)" }}>
                 Ideas worth a look
               </span>
               <button
@@ -339,14 +339,14 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           grouped by category (importance-ordered; lower two collapsed). */}
       {items.length > 0 && (
         <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
-          <div style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 4 }}>
+          <div className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 4 }}>
             What changed
           </div>
 
           {needsAttention.length > 0 && (
             <section style={{ marginBottom: 10 }}>
-              <div style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.04em", color: "var(--tone-bad)", textTransform: "uppercase", margin: "6px 0 2px", paddingLeft: 4 }}>
-                Needs attention<span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.7 }}>· {needsAttention.length}</span>
+              <div className="rd-sechead" style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.04em", color: "var(--tone-bad)", textTransform: "uppercase", margin: "6px 0 2px", paddingLeft: 4 }}>
+                Needs attention<span className="rd-num" style={{ marginLeft: 6, fontWeight: 500, opacity: 0.7 }}>· {needsAttention.length}</span>
               </div>
               <div style={{ display: "flex", flexDirection: "column" }}>
                 {(showAllNeeds ? needsAttention : needsAttention.slice(0, 5)).map((insight, idx) => (
@@ -368,10 +368,11 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
             return (
               <section key={cat} style={{ marginBottom: 10 }}>
                 <button
+                  className="rd-sechead"
                   onClick={() => toggleCat(cat)}
                   style={{ fontSize: "0.62rem", fontWeight: 600, letterSpacing: "0.04em", color: "var(--muted)", opacity: 0.8, margin: "8px 0 2px", paddingLeft: 4, textTransform: "uppercase", background: "none", border: "none", cursor: "pointer", display: "block", textAlign: "left", fontFamily: "inherit" }}
                 >
-                  {CATEGORY_LABELS[cat]}<span style={{ marginLeft: 6, fontWeight: 500, opacity: 0.6 }}>· {group.length} {open ? "▴" : "›"}</span>
+                  {CATEGORY_LABELS[cat]}<span className="rd-num" style={{ marginLeft: 6, fontWeight: 500, opacity: 0.6 }}>· {group.length} {open ? "▴" : "›"}</span>
                 </button>
                 {open && (
                   <div style={{ display: "flex", flexDirection: "column" }}>

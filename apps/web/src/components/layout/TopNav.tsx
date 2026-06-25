@@ -112,7 +112,7 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
             <Icon name="menu" size={22} strokeWidth={2} />
           </button>
         )}
-        <span className="topNavLogo" onClick={handleLogoClick} title={isDemoSession ? "Exit demo" : "Dawo"}>
+        <span className="topNavLogo rd-display" onClick={handleLogoClick} title={isDemoSession ? "Exit demo" : "Dawo"}>
           Dawo
         </span>
         {planTier && planTier !== "starter" && !isDemoSession && (
@@ -134,18 +134,18 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
         const showWtd = mctx?.period_type === "week" && metrics.wtdChangePct != null;
         return (
           <div className="topNavMetrics">
-            <span style={{ color: "var(--text)", fontWeight: 600 }}>${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            <span className="rd-num" style={{ color: "var(--text)", fontWeight: 600 }}>${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
             {showWtd && (
-              <span style={{ color: (metrics.wtdChangePct ?? 0) >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
+              <span className="rd-num" style={{ color: (metrics.wtdChangePct ?? 0) >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
                 {(metrics.wtdChangePct ?? 0) >= 0 ? "+" : ""}{(metrics.wtdChangePct ?? 0).toFixed(1)}% {(mctx?.period_label || "This week").toLowerCase()}
               </span>
             )}
             {!showWtd && (
-              <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
+              <span className="rd-num" style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 500 }}>
                 {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%){mctx?.is_market_open === false ? " at close" : ""}
               </span>
             )}
-            <span style={{ color: "var(--muted)" }}>{metrics.positionCount} pos</span>
+            <span className="rd-num" style={{ color: "var(--muted)" }}>{metrics.positionCount} pos</span>
           </div>
         );
       })()}
@@ -208,19 +208,19 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
             {onSetGoal && (
               <button className="topNavActionBtn" onClick={onSetGoal} title="Set an investment goal">
                 <Icon name="goal" size={15} strokeWidth={2} />
-                <span className="topNavActionLabel">Goal</span>
+                <span className="topNavActionLabel rd-display">Goal</span>
               </button>
             )}
             {onImportCsv && (
               <button className="topNavActionBtn" onClick={onImportCsv} title="Import portfolio CSV">
                 <Icon name="import" size={15} strokeWidth={2} />
-                <span className="topNavActionLabel">Import</span>
+                <span className="topNavActionLabel rd-display">Import</span>
               </button>
             )}
             {onConnectBroker && (
               <button className="topNavActionBtn" onClick={onConnectBroker} title="Connect brokerage account">
                 <Icon name="connect" size={15} strokeWidth={2} />
-                <span className="topNavActionLabel">Connect</span>
+                <span className="topNavActionLabel rd-display">Connect</span>
               </button>
             )}
           </>

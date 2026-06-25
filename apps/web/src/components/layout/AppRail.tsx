@@ -118,7 +118,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
       <div className="navRailTop">
         {/* Brand mark = the conversation home (Dawo). Clicking it goes to / focuses Dawo. */}
         <button type="button" className="navRailLogo" onClick={onGoHome || (() => onNavigate("portfolio"))} title="Dawo" aria-label="Go to Dawo">
-          <span className="navRailWordmark">Dawo</span>
+          <span className="navRailWordmark rd-display">Dawo</span>
         </button>
 
         {/* Conversation controls — New + History (no "chat"; this surface IS Dawo) */}
@@ -127,13 +127,13 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
             {onNewChat && (
               <button type="button" className="navRailBtn" onClick={onNewChat} title="New conversation" aria-label="New conversation">
                 <RailIcon name="newChatPlus" />
-                <span className="navRailLabel">New</span>
+                <span className="navRailLabel rd-display">New</span>
               </button>
             )}
             {onToggleSessions && (
               <button type="button" className={`navRailBtn${sessionsOpen ? " navRailBtnActive" : ""}`} onClick={onToggleSessions} title={sessionsOpen ? "Back to Dawo" : "Conversation history"} aria-label="Conversation history">
                 <RailIcon name="sessions" />
-                <span className="navRailLabel">History</span>
+                <span className="navRailLabel rd-display">History</span>
               </button>
             )}
           </div>
@@ -154,7 +154,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
               aria-current={active ? "page" : undefined}
             >
               <RailIcon name={item.icon} />
-              <span className="navRailLabel">{item.label}</span>
+              <span className="navRailLabel rd-display">{item.label}</span>
             </button>
           );
         })}
@@ -166,17 +166,17 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
             {onOpenDemoTour && (
               <button type="button" className="navRailBtn" onClick={onOpenDemoTour} title="What can I do in this demo?" aria-label="Demo tour">
                 <RailIcon name="tour" />
-                <span className="navRailLabel">Tour</span>
+                <span className="navRailLabel rd-display">Tour</span>
               </button>
             )}
             <RunningAnalysesBadge railMenu />
             <a href="/signup" className="navRailBtn" title="Create a free account" aria-label="Sign up free" style={{ color: "var(--accent)", textDecoration: "none" }}>
               <RailIcon name="signup" />
-              <span className="navRailLabel">Sign up</span>
+              <span className="navRailLabel rd-display">Sign up</span>
             </a>
             <button type="button" className="navRailBtn" onClick={handleExitDemo} title="Exit demo" aria-label="Exit demo">
               <RailIcon name="signout" />
-              <span className="navRailLabel">Exit</span>
+              <span className="navRailLabel rd-display">Exit</span>
             </button>
           </>
         ) : (
@@ -190,7 +190,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
               aria-current={rightView === "saved" ? "page" : undefined}
             >
               <RailIcon name={ICON.saved} />
-              <span className="navRailLabel">{VIEW_TITLES.saved}</span>
+              <span className="navRailLabel rd-display">{VIEW_TITLES.saved}</span>
             </button>
 
             {/* More — the demoted secondary views (IPOs / Markets) under
@@ -206,7 +206,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
                   aria-expanded={menu === "more"}
                 >
                   <RailIcon name="more" />
-                  <span className="navRailLabel">More</span>
+                  <span className="navRailLabel rd-display">More</span>
                 </button>
                 {menu === "more" && (
                   <div className="navRailPopover" role="menu">
@@ -244,7 +244,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
                 aria-expanded={menu === "actions"}
               >
                 <RailIcon name="newChatPlus" />
-                <span className="navRailLabel">Add</span>
+                <span className="navRailLabel rd-display">Add</span>
               </button>
             )}
             {menu === "actions" && (

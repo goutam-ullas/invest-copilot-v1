@@ -222,8 +222,11 @@ function renderTable(tableLines: string[], keyBase: number): React.ReactNode {
                 // Color-code positive/negative numbers
                 const isPositive = /^\+?\d/.test(cell) && cell.includes("%") && !cell.startsWith("-");
                 const isNegative = cell.startsWith("-") && cell.includes("%");
+                // Numeric cells (currency / % / bare numbers) adopt the redesign
+                // tabular face via .rd-num (no-op flag-off → byte-identical).
+                const isNumeric = /^[-+$]?[\d.,]+\s*%?$|^\$[\d.,]+/.test(cell.trim());
                 return (
-                  <td key={ci} className={isPositive ? "positive" : isNegative ? "negative" : ""}>
+                  <td key={ci} className={`${isPositive ? "positive" : isNegative ? "negative" : ""}${isNumeric ? " rd-num" : ""}`.trim()}>
                     {renderInlineFormatting(cell)}
                   </td>
                 );

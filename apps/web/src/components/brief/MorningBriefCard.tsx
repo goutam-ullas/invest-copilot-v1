@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from "react";
 import { fetchMorningBrief, markBriefRead } from "@/lib/client";
+import { Card } from "@/components/ds/Card";
 import type {
   MorningBrief,
   AnalystNote,
@@ -47,11 +48,6 @@ const LABEL: React.CSSProperties = {
   color: "var(--muted)", fontWeight: 700, marginBottom: 8,
 };
 
-const CARD: React.CSSProperties = {
-  background: "var(--card)", border: "1px solid var(--border)",
-  borderRadius: 12, padding: "14px 16px",
-};
-
 const symLink: React.CSSProperties = {
   background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit",
 };
@@ -67,12 +63,15 @@ const _lastTradingDayLabel = (isoDate?: string) => {
 };
 
 // ── Tier 1: a single metric tile ─────────────────────────────────────────
+// Mirrors the StatGrid tile shape (label → .rd-num value), but keeps the
+// signal color + the vs-S&P "sub" line that StatGrid doesn't model — so the
+// number adopts the redesign face flag-on, byte-identical flag-off.
 function Metric({ label, value, color, sub }: { label: string; value: string; color?: string; sub?: string }) {
   return (
     <div style={{ background: "var(--card2, var(--bg-inset))", borderRadius: 8, padding: "8px 12px" }}>
       <div style={{ fontSize: "0.68rem", color: "var(--muted)" }}>{label}</div>
-      <div style={{ fontSize: "1.05rem", fontWeight: 600, color: color || "var(--text)", fontVariantNumeric: "tabular-nums" }}>{value}</div>
-      {sub && <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{sub}</div>}
+      <div className="rd-num" style={{ fontSize: "1.05rem", fontWeight: 600, color: color || "var(--text)", fontVariantNumeric: "tabular-nums" }}>{value}</div>
+      {sub && <div className="rd-num" style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{sub}</div>}
     </div>
   );
 }
@@ -89,7 +88,7 @@ function AnalystNoteBlock({ note, onOpenSymbol }: { note: AnalystNote; onOpenSym
       )}
       {Array.isArray(note.market_news) && note.market_news.length > 0 && (
         <div style={{ marginBottom: 12 }}>
-          <div style={LABEL}>What&apos;s moving markets</div>
+          <div className="rd-sechead" style={LABEL}>What&apos;s moving markets</div>
           {note.market_news.map((m, i) => (
             <p key={i} style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: "0 0 8px" }}>
               <span style={{ fontWeight: 700, color: "var(--text)" }}>{m.headline}. </span>{m.analysis}
@@ -102,7 +101,7 @@ function AnalystNoteBlock({ note, onOpenSymbol }: { note: AnalystNote; onOpenSym
       )}
       {Array.isArray(note.stock_notes) && note.stock_notes.length > 0 && (
         <div style={{ marginBottom: 12 }}>
-          <div style={LABEL}>What stands out</div>
+          <div className="rd-sechead" style={LABEL}>What stands out</div>
           {note.stock_notes.map((n, i) => (
             <div key={`${n.symbol}-${i}`} style={{ marginBottom: 8 }}>
               <p style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: 0 }}>
@@ -116,7 +115,7 @@ function AnalystNoteBlock({ note, onOpenSymbol }: { note: AnalystNote; onOpenSym
       )}
       {pitch && pitch.body && (
         <div style={{ marginBottom: 12 }}>
-          <div style={LABEL}>Worth a look</div>
+          <div className="rd-sechead" style={LABEL}>Worth a look</div>
           <p style={{ fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.5, margin: 0 }}>
             {pitch.symbol && <button onClick={() => onOpenSymbol?.(pitch.symbol)} style={{ ...sym, marginRight: 6 }}>{pitch.symbol}</button>}
             <span>{pitch.body}</span>
@@ -125,7 +124,7 @@ function AnalystNoteBlock({ note, onOpenSymbol }: { note: AnalystNote; onOpenSym
       )}
       {Array.isArray(note.watch_items) && note.watch_items.length > 0 && (
         <div>
-          <div style={LABEL}>What I&apos;m watching</div>
+          <div className="rd-sechead" style={LABEL}>What I&apos;m watching</div>
           {note.watch_items.map((w, i) => (
             <p key={i} style={{ fontSize: "0.82rem", color: "var(--text-2)", lineHeight: 1.5, margin: "0 0 6px" }}>
               {w.symbol && <button onClick={() => onOpenSymbol?.(w.symbol!)} style={{ ...sym, marginRight: 6 }}>{w.symbol}</button>}
@@ -158,14 +157,14 @@ function MarketCard({ snap, onOpenSymbol, onNavigate }: {
   if (snap.vix?.band) riskBits.push(`VIX ${snap.vix.band}`);
 
   return (
-    <div style={CARD}>
-      <div style={LABEL}>The market</div>
+    <Card gap={0}>
+      <div className="rd-sechead" style={LABEL}>The market</div>
       {idxSyms.length > 0 && (
         <div style={{ display: "flex", gap: 14, alignItems: "baseline", flexWrap: "wrap", marginBottom: 8 }}>
           {idxSyms.map((s) => (
             <span key={s} style={{ fontSize: "0.8rem", color: "var(--text-2)" }}>
               {INDEX_LABEL[s] || s}{" "}
-              <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tone(idx[s].change_pct) }}>{pct(idx[s].change_pct)}</span>
+              <span className="rd-num" style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tone(idx[s].change_pct) }}>{pct(idx[s].change_pct)}</span>
             </span>
           ))}
         </div>
@@ -184,13 +183,13 @@ function MarketCard({ snap, onOpenSymbol, onNavigate }: {
           {moves.map((m) => (
             <button key={m.symbol} onClick={() => onOpenSymbol?.(m.symbol)} style={{ ...symLink, display: "inline-flex", gap: 4, alignItems: "baseline" }}>
               <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--text)" }}>{m.symbol}</span>
-              <span style={{ fontSize: "0.74rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tone(m.change_pct) }}>{pct(m.change_pct)}</span>
+              <span className="rd-num" style={{ fontSize: "0.74rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tone(m.change_pct) }}>{pct(m.change_pct)}</span>
             </button>
           ))}
         </div>
       )}
       {riskBits.length > 0 && <div style={{ fontSize: "0.74rem", color: "var(--muted)" }}>{riskBits.join(" · ")}</div>}
-    </div>
+    </Card>
   );
 }
 
@@ -215,8 +214,8 @@ function PortfolioCard({ recap, thesisDashboard, isGated, calendar, positioning,
   const cal = (calendar || []).slice(0, 4);
 
   return (
-    <div style={CARD}>
-      <div style={LABEL}>Your portfolio</div>
+    <Card gap={0}>
+      <div className="rd-sechead" style={LABEL}>Your portfolio</div>
 
       {movers.length > 0 && (
         <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 8 }}>
@@ -226,7 +225,7 @@ function PortfolioCard({ recap, thesisDashboard, isGated, calendar, positioning,
             return (
               <button key={m.symbol} onClick={() => onOpenSymbol?.(m.symbol)} style={{ ...symLink, display: "inline-flex", gap: 4, alignItems: "baseline" }}>
                 <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--text)" }}>{m.symbol}</span>
-                <span style={{ fontSize: "0.74rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tone(mPct) }}>{pct(mPct)}</span>
+                <span className="rd-num" style={{ fontSize: "0.74rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: tone(mPct) }}>{pct(mPct)}</span>
               </button>
             );
           })}
@@ -271,7 +270,7 @@ function PortfolioCard({ recap, thesisDashboard, isGated, calendar, positioning,
       {positioning && (
         <div style={{ fontSize: "0.76rem", color: "var(--tone-warn)", background: "var(--tone-warn-bg, transparent)", borderRadius: 6, padding: "5px 8px", marginTop: 2 }}>{positioning}</div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -318,7 +317,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
     return (
       <div style={{ marginBottom: 14 }}>
         <div style={{ marginBottom: 14 }}>
-          <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{marketHeadline}</div>
+          <div className="rd-display" style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{marketHeadline}</div>
           <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 4 }}>The market today — your personalized brief unlocks when you add holdings.</div>
         </div>
         {marketSnapshot && (
@@ -326,7 +325,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
         )}
         {narrative && (
           <div style={{ marginBottom: 16 }}>
-            <div style={LABEL}>Dawo&apos;s analysis</div>
+            <div className="rd-sechead" style={LABEL}>Dawo&apos;s analysis</div>
             <AnalystNoteBlock note={narrative} onOpenSymbol={onOpenSymbol} />
           </div>
         )}
@@ -397,7 +396,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
             <span style={{ fontSize: "0.62rem", fontWeight: 600, color: "var(--muted)", background: "var(--surface, var(--card2))", padding: "2px 7px", borderRadius: 4, marginLeft: "auto" }}>Markets closed</span>
           )}
         </div>
-        <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{heroLine}</div>
+        <div className="rd-display" style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{heroLine}</div>
         {(hasValue || dayPct != null) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(106px, 1fr))", gap: 10, marginTop: 12 }}>
             {hasValue && (() => {
@@ -451,7 +450,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
       {/* Tier 3 — Dawo's analysis (prose) */}
       {narrative && (
         <div>
-          <div style={LABEL}>Dawo&apos;s analysis</div>
+          <div className="rd-sechead" style={LABEL}>Dawo&apos;s analysis</div>
           <AnalystNoteBlock note={narrative} onOpenSymbol={onOpenSymbol} />
         </div>
       )}

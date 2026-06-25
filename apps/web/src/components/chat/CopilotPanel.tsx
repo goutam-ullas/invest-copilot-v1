@@ -1060,17 +1060,17 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         const showWtd = mctx?.period_type === "week" && metrics.wtdChangePct != null;
         return (
           <div className="copilotMetricsStrip">
-            <span className="cmsValue">${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            <span className="cmsValue rd-num">${metrics.totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
             {showWtd ? (
-              <span style={{ color: (metrics.wtdChangePct ?? 0) >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
+              <span className="rd-num" style={{ color: (metrics.wtdChangePct ?? 0) >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
                 {(metrics.wtdChangePct ?? 0) >= 0 ? "+" : ""}{(metrics.wtdChangePct ?? 0).toFixed(1)}% {(mctx?.period_label || "This week").toLowerCase()}
               </span>
             ) : (
-              <span style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
+              <span className="rd-num" style={{ color: metrics.dayChange >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600, fontSize: "0.95rem" }}>
                 {metrics.dayChange >= 0 ? "+" : ""}{metrics.dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({metrics.dayChangePct >= 0 ? "+" : ""}{metrics.dayChangePct.toFixed(1)}%){mctx?.is_market_open === false ? " at close" : ""}
               </span>
             )}
-            <span className="cmsCount">{metrics.positionCount} pos</span>
+            <span className="cmsCount rd-num">{metrics.positionCount} pos</span>
           </div>
         );
       })()}
@@ -1085,7 +1085,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
               Back to chat
             </button>
-            <span className="copilotSessionsHeaderLabel">All conversations</span>
+            <span className="copilotSessionsHeaderLabel rd-display">All conversations</span>
           </div>
           <div className="copilotSessionsList">
             {sessions.map((s) => (
@@ -1190,13 +1190,13 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                     <span style={{ fontSize: "0.66rem", fontWeight: 500, color: "var(--muted)" }}>· {m.conviction} conviction</span>
                   )}
                 </div>
-                <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>
+                <div className="rd-display" style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>
                   {parseMessageContent(m.headline, false)}
                 </div>
                 {m.items.length > 0 && (
                   <div className="copilotChips" style={{ padding: "4px 0", marginTop: 8 }}>
                     {m.items.map((s, i) => (
-                      <button key={i} className="copilotChip" onClick={() => { sendWithContext(s); setChatSendCount((c) => c + 1); }} disabled={streaming}>{s}</button>
+                      <button key={i} className="copilotChip dawoChip" onClick={() => { sendWithContext(s); setChatSendCount((c) => c + 1); }} disabled={streaming}>{s}</button>
                     ))}
                   </div>
                 )}
@@ -1835,7 +1835,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           if (m.type === "suggestions") return (
             <div key={m.id} className="copilotChips" style={{ padding: "4px 0" }}>
               {(m as any).items.map((s: string, i: number) => (
-                <button key={i} className="copilotChip" onClick={() => { sendWithContext(s); setChatSendCount((c) => c + 1); }} disabled={streaming}>{s}</button>
+                <button key={i} className="copilotChip dawoChip" onClick={() => { sendWithContext(s); setChatSendCount((c) => c + 1); }} disabled={streaming}>{s}</button>
               ))}
             </div>
           );
@@ -1975,7 +1975,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         }).map((a) => (
           <button
             key={a.label}
-            className="copilotChip"
+            className="copilotChip dawoChip"
             onClick={() => handleQuickAction(a)}
             disabled={streaming || (uploading && a.action === "upload")}
           >

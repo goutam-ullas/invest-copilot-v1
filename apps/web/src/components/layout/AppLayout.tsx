@@ -1402,7 +1402,7 @@ export function AppLayout() {
             {MOBILE_CHAT_HOME && (
               <>
                 <div className="mobileMenuSheetBrand">
-                  <span className="mobileMenuSheetWordmark">Dawo</span>
+                  <span className="mobileMenuSheetWordmark rd-display">Dawo</span>
                   <span className="mobileMenuSheetTag">Research, not advice</span>
                 </div>
                 <button className="mobileMenuSheetItem" onClick={goChatHome}>
@@ -1492,7 +1492,7 @@ export function AppLayout() {
           }}
         >
           <Icon name="today" size={22} />
-          <span>Today</span>
+          <span className="rd-display">Today</span>
         </button>
         <button
           className={`mobileTab ${screen === "portfolio" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
@@ -1504,7 +1504,7 @@ export function AppLayout() {
           }}
         >
           <Icon name="portfolio" size={22} />
-          <span>Portfolio</span>
+          <span className="rd-display">Portfolio</span>
         </button>
         <button
           className={`mobileTab ${screen === "opportunities" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
@@ -1517,7 +1517,7 @@ export function AppLayout() {
           }}
         >
           <Icon name="ideas" size={22} />
-          <span>Ideas</span>
+          <span className="rd-display">Ideas</span>
         </button>
         <button
           className={`mobileTab mobileTabDawo ${chatDrawerOpen ? "mobileTabActive" : ""}`}
@@ -1525,7 +1525,7 @@ export function AppLayout() {
           aria-label={chatDrawerOpen ? "Close Dawo" : "Ask Dawo"}
         >
           <Icon name="dawo" size={22} />
-          <span>Dawo</span>
+          <span className="rd-display">Dawo</span>
         </button>
         <button
           className="mobileTab mobileTabMore"

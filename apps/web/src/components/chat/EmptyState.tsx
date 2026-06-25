@@ -299,7 +299,7 @@ export function EmptyState(props: Props) {
           <a href="/signup">sign up free</a> to import your own holdings.
         </div>
       )}
-      <div className="chatEmptyTitle">{heading}</div>
+      <div className="chatEmptyTitle rd-display">{heading}</div>
       {props.screen === "updates" && props.todaySnapshot?.headline && (
         <div className="chatTodayHeadline">{props.todaySnapshot.headline}</div>
       )}
@@ -311,8 +311,8 @@ export function EmptyState(props: Props) {
             {props.todaySnapshot.mover?.symbol && (
               <span className="chatTodayPulseDim">
                 {" · "}
-                <span className="chatTodayPulseSym">{props.todaySnapshot.mover.symbol}</span>{" "}
-                <span className={(props.todaySnapshot.mover.change_pct ?? 0) >= 0 ? "chatTodayUp" : "chatTodayDown"}>
+                <span className="chatTodayPulseSym rd-display">{props.todaySnapshot.mover.symbol}</span>{" "}
+                <span className={`rd-num ${(props.todaySnapshot.mover.change_pct ?? 0) >= 0 ? "chatTodayUp" : "chatTodayDown"}`}>
                   {fmtPct(props.todaySnapshot.mover.change_pct ?? 0)}
                 </span>
               </span>
@@ -333,8 +333,8 @@ export function EmptyState(props: Props) {
               onClick={() => onSend(insightSymPrompt(it.symbol, props.updatesInsight!.kind))}
               title={`Ask Dawo about ${it.symbol}`}
             >
-              <span className="chatEmptyInsightRowSym">{it.symbol}</span>
-              {it.reason && <span className="chatEmptyInsightRowReason">{it.reason}</span>}
+              <span className="chatEmptyInsightRowSym rd-display">{it.symbol}</span>
+              {it.reason && <span className="chatEmptyInsightRowReason rd-num">{it.reason}</span>}
             </button>
           ))}
         </div>
@@ -349,7 +349,7 @@ export function EmptyState(props: Props) {
           >
             <svg className="chatEmptyCardIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={c.icon}/></svg>
             <div className="chatEmptyCardText">
-              <div className="chatEmptyCardLabel">{uploading && c.action === "upload" ? "Uploading..." : c.label}</div>
+              <div className="chatEmptyCardLabel rd-display">{uploading && c.action === "upload" ? "Uploading..." : c.label}</div>
               <div className="chatEmptyCardSub">{c.subtitle}</div>
             </div>
           </button>
