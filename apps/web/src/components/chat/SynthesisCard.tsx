@@ -19,6 +19,7 @@
 
 import React from "react";
 import { RichText } from "@/components/shared/RichText";
+import { Card } from "@/components/ds/Card";
 
 export type SynthesisData = {
   bottom_line?: string;
@@ -50,20 +51,17 @@ export function SynthesisCard({ data, onContinuationClick }: Props) {
   if (!bottomLine && actions.length === 0 && watch.length === 0) return null;
 
   return (
-    <div
+    <Card
+      gap={8}
+      padding="10px 12px"
       style={{
-        background: "var(--card, #15171a)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderLeft: "3px solid var(--border-strong, var(--border))",
         borderRadius: 8,
-        padding: "10px 12px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
+        borderLeft: "3px solid var(--border-strong, var(--border))",
         marginTop: 4,
       }}
     >
       <div
+        className="rd-sechead"
         style={{
           fontSize: "0.62rem",
           fontWeight: 700,
@@ -166,7 +164,7 @@ export function SynthesisCard({ data, onContinuationClick }: Props) {
           </div>
         </Block>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -174,6 +172,7 @@ function Block({ label, children }: { label: string; children: React.ReactNode }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
+        className="rd-sechead"
         style={{
           fontSize: "0.56rem",
           fontWeight: 700,

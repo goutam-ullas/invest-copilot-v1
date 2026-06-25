@@ -255,7 +255,7 @@ export function ScreenerResultsTable({
             borderRadius: 8,
           }}
         >
-          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>
+          <div className="rd-display" style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>
             {verdict.headline}
           </div>
           {query && (
@@ -350,10 +350,12 @@ export function ScreenerResultsTable({
                 >
                   {COLUMNS.map((col) => {
                     const isQuality = col.key === "score_quality";
+                    const isNumericCol = col.key !== "symbol" && !isQuality;
                     const color = col.key === "symbol" ? "var(--text)" : "var(--muted)";
                     return (
                       <td
                         key={col.key}
+                        className={isNumericCol ? "rd-num" : undefined}
                         style={{
                           textAlign: col.align,
                           padding: "5px 8px",

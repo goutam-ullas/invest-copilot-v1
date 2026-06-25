@@ -19,6 +19,7 @@
 
 import React from "react";
 import { exportComparison, type CompareResult } from "@/lib/client";
+import { Card } from "@/components/ds/Card";
 
 function fmtVal(v: number | null | undefined, isPct?: boolean): string {
   if (v == null || !Number.isFinite(v)) return "—";
@@ -46,16 +47,16 @@ export function ModelDiffCard({
   // Graceful failure (no verdict on file / no assumptions) — plain message.
   if (result?.ok === false) {
     return (
-      <div
-        className="chatModelDiffCard"
+      <Card
+        gap={0}
+        padding="10px 12px"
         style={{
-          border: "1px solid var(--border)", borderRadius: 10,
-          background: "var(--card)", padding: "10px 12px",
+          borderRadius: 10,
           fontSize: "0.8rem", color: "var(--text-2, var(--text))", lineHeight: 1.45,
         }}
       >
         {result.answer || "I couldn't compare that model."}
-      </div>
+      </Card>
     );
   }
 
@@ -72,16 +73,17 @@ export function ModelDiffCard({
   const hasContrib = diffs.some((d) => typeof d.contribution === "number");
 
   return (
-    <div
-      className="chatModelDiffCard"
+    <Card
+      gap={0}
+      padding="0"
       style={{
-        border: "1px solid var(--border)", borderRadius: 10,
-        background: "var(--card)", overflow: "hidden",
+        borderRadius: 10,
+        overflow: "hidden",
       }}
     >
       <div style={{ padding: "11px 13px 9px", display: "flex", flexDirection: "column", gap: 6 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}>
+          <span className="rd-sechead" style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}>
             Your model vs Dawo · {result?.symbol}
           </span>
         </div>
@@ -183,6 +185,6 @@ export function ModelDiffCard({
           {openLabel}
         </button>
       )}
-    </div>
+    </Card>
   );
 }

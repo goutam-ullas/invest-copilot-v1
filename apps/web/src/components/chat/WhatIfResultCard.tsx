@@ -20,6 +20,7 @@
  */
 
 import React from "react";
+import { Card } from "@/components/ds/Card";
 
 type WhatIfResult = {
   ok?: boolean;
@@ -91,31 +92,32 @@ export function WhatIfResultCard({
   // (no verdict on file / unmappable clause). Render that message plainly.
   if (result?.ok === false) {
     return (
-      <div
-        className="chatWhatIfCard"
+      <Card
+        gap={0}
+        padding="10px 12px"
         style={{
-          border: "1px solid var(--border)", borderRadius: 10,
-          background: "var(--card)", padding: "10px 12px",
+          borderRadius: 10,
           fontSize: "0.8rem", color: "var(--text-2, var(--text))", lineHeight: 1.45,
         }}
       >
         {result.answer || "I couldn't run that what-if."}
-      </div>
+      </Card>
     );
   }
 
   return (
-    <div
-      className="chatWhatIfCard"
+    <Card
+      gap={0}
+      padding="0"
       style={{
-        border: "1px solid var(--border)", borderRadius: 10,
-        background: "var(--card)", overflow: "hidden",
+        borderRadius: 10,
+        overflow: "hidden",
       }}
     >
       {/* Headline: prior → new expected fair value */}
       <div style={{ padding: "11px 13px 9px", display: "flex", flexDirection: "column", gap: 6 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}>
+          <span className="rd-sechead" style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted)" }}>
             What-if · {result?.symbol}
           </span>
           {scen && (
@@ -129,17 +131,17 @@ export function WhatIfResultCard({
           <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
             {typeof prior === "number" && (
               <>
-                <span style={{ fontSize: "0.92rem", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ fontSize: "0.92rem", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>
                   {fmtMoney(prior)}
                 </span>
                 <span style={{ color: "var(--muted)" }}>→</span>
               </>
             )}
-            <span style={{ fontSize: "1.12rem", fontWeight: 700, color: moveColor, fontVariantNumeric: "tabular-nums" }}>
+            <span className="rd-num" style={{ fontSize: "1.12rem", fontWeight: 700, color: moveColor, fontVariantNumeric: "tabular-nums" }}>
               {fmtMoney(next)}
             </span>
             {Number.isFinite(movePct) && dir !== "flat" && (
-              <span style={{ fontSize: "0.8rem", fontWeight: 600, color: moveColor, fontVariantNumeric: "tabular-nums" }}>
+              <span className="rd-num" style={{ fontSize: "0.8rem", fontWeight: 600, color: moveColor, fontVariantNumeric: "tabular-nums" }}>
                 ({movePct! > 0 ? "+" : ""}{movePct!.toFixed(0)}%)
               </span>
             )}
@@ -175,7 +177,7 @@ export function WhatIfResultCard({
               border: "1px solid var(--border-soft, var(--border))",
               borderRadius: 6, padding: "2px 8px", whiteSpace: "nowrap",
             }}>
-              {DELTA_LABEL[k]} <strong style={{ color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>{fmtDelta(k, deltas[k])}</strong>
+              {DELTA_LABEL[k]} <strong className="rd-num" style={{ color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>{fmtDelta(k, deltas[k])}</strong>
             </span>
           ))}
           {weights && (
@@ -217,6 +219,6 @@ export function WhatIfResultCard({
           {openLabel}
         </button>
       )}
-    </div>
+    </Card>
   );
 }

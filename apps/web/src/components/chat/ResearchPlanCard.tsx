@@ -13,6 +13,7 @@
 
 import React from "react";
 import { exportResearchPlan } from "@/lib/client";
+import { Card } from "@/components/ds/Card";
 
 type View = string | null | undefined;
 type Candidate = {
@@ -70,8 +71,8 @@ export function ResearchPlanCard({
   // Pro-gated preview (show-don't-hide).
   if (result?.gated) {
     return (
-      <div style={{ border: "1px solid var(--border)", borderRadius: 10, background: "var(--card)", padding: "12px 14px" }}>
-        <div style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: muted, marginBottom: 6 }}>
+      <Card gap={0} padding="12px 14px" style={{ borderRadius: 10 }}>
+        <div className="rd-sechead" style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: muted, marginBottom: 6 }}>
           Research plan · Pro
         </div>
         <div style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.45 }}>
@@ -80,21 +81,21 @@ export function ResearchPlanCard({
         <a href="/pricing" style={{ display: "inline-block", marginTop: 8, fontSize: "0.76rem", fontWeight: 600, color: "var(--accent)", textDecoration: "none" }}>
           Upgrade to Pro →
         </a>
-      </div>
+      </Card>
     );
   }
 
   // Failed / unbuildable plan — surface the message instead of a blank card.
   if (result?.ok === false) {
     return (
-      <div style={{ border: "1px solid var(--border)", borderRadius: 10, background: "var(--card)", padding: "12px 14px" }}>
-        <div style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: muted, marginBottom: 6 }}>
+      <Card gap={0} padding="12px 14px" style={{ borderRadius: 10 }}>
+        <div className="rd-sechead" style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: muted, marginBottom: 6 }}>
           Research plan
         </div>
         <div style={{ fontSize: "0.82rem", color: "var(--text-2)", lineHeight: 1.45 }}>
           {result.user_message || "I couldn't build a research plan for that. Tell me what to screen for (e.g. 'quality growth tech under $50B')."}
         </div>
-      </div>
+      </Card>
     );
   }
 
@@ -106,11 +107,11 @@ export function ResearchPlanCard({
   const fit = result?.portfolio_fit;
 
   return (
-    <div style={{ border: "1px solid var(--border)", borderRadius: 10, background: "var(--card)", overflow: "hidden" }}>
+    <Card gap={0} padding="0" style={{ borderRadius: 10, overflow: "hidden" }}>
       {/* Header */}
       <div style={{ padding: "11px 13px 8px", display: "flex", flexDirection: "column", gap: 4 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: muted }}>
+          <span className="rd-sechead" style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: muted }}>
             Research plan
           </span>
           {result?.screen?.candidates_found != null && (
@@ -142,7 +143,7 @@ export function ResearchPlanCard({
       {/* Allocation — the hero */}
       {alloc.length > 0 && (
         <div style={{ padding: "8px 13px", borderTop: "1px solid var(--border-soft, var(--border))" }}>
-          <div style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: muted, marginBottom: 6 }}>
+          <div className="rd-sechead" style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: muted, marginBottom: 6 }}>
             Suggested allocation{result?.cash_buffer_pct ? ` · ${result.cash_buffer_pct}% cash` : ""}
           </div>
           {alloc.map((a) => (
@@ -150,7 +151,7 @@ export function ResearchPlanCard({
               <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
                 <span style={{ fontWeight: 700, color: "var(--text)", minWidth: 52 }}>{a.symbol}</span>
                 <span style={{ fontSize: "0.72rem", fontWeight: 600, color: viewColor(a.view) }}>{(a.view || "").toUpperCase()}</span>
-                <span style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums", fontWeight: 700, color: "var(--text)" }}>
+                <span className="rd-num" style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums", fontWeight: 700, color: "var(--text)" }}>
                   {a.pct_of_plan?.toFixed(1)}%{a.dollars != null ? <span style={{ color: muted, fontWeight: 500 }}> · {money(a.dollars)}</span> : null}
                 </span>
               </div>
@@ -169,7 +170,7 @@ export function ResearchPlanCard({
       {/* Phased entry */}
       {result?.phasing && result.phasing.length > 0 && (
         <div style={{ padding: "8px 13px", borderTop: "1px solid var(--border-soft, var(--border))" }}>
-          <div style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: muted, marginBottom: 4 }}>
+          <div className="rd-sechead" style={{ fontSize: sub, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: muted, marginBottom: 4 }}>
             Phased entry
           </div>
           {result.phasing.map((p) => (
@@ -203,9 +204,9 @@ export function ResearchPlanCard({
                 <tr key={c.symbol} style={{ borderTop: "1px solid var(--border-soft, var(--border))" }}>
                   <td style={{ padding: "3px 0", color: "var(--text)", fontWeight: 600 }}>{c.symbol}</td>
                   <td style={{ padding: "3px 6px", color: viewColor(c.view), fontWeight: 600 }}>{(c.view || "").toUpperCase()}</td>
-                  <td style={{ padding: "3px 6px", textAlign: "right", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{c.conviction_score != null ? Math.round(c.conviction_score) : "—"}</td>
-                  <td style={{ padding: "3px 6px", textAlign: "right", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{pctStr(c.upside_pct)}</td>
-                  <td style={{ padding: "3px 0", textAlign: "right", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{c.risk_reward_ratio != null ? `${Number(c.risk_reward_ratio).toFixed(1)}:1` : "—"}</td>
+                  <td className="rd-num" style={{ padding: "3px 6px", textAlign: "right", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{c.conviction_score != null ? Math.round(c.conviction_score) : "—"}</td>
+                  <td className="rd-num" style={{ padding: "3px 6px", textAlign: "right", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{pctStr(c.upside_pct)}</td>
+                  <td className="rd-num" style={{ padding: "3px 0", textAlign: "right", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{c.risk_reward_ratio != null ? `${Number(c.risk_reward_ratio).toFixed(1)}:1` : "—"}</td>
                 </tr>
               ))}
               {skipped.map((c) => (
@@ -263,6 +264,6 @@ export function ResearchPlanCard({
           Open in panel →
         </button>
       )}
-    </div>
+    </Card>
   );
 }

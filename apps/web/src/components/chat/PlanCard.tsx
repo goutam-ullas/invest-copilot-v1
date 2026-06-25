@@ -17,6 +17,7 @@
 import React, { useState } from "react";
 import { usePlan, type PlanStepStatus } from "./PlanContext";
 import { useChat } from "@/providers/ChatProvider";
+import { Card } from "@/components/ds/Card";
 
 type Props = {
   /** The plan payload from `propose_plan` (echoed by the backend
@@ -98,16 +99,12 @@ export function PlanCard({ data, messageId }: Props) {
   const isCollapsed = userCollapsed != null ? userCollapsed : allDone && !isActive;
 
   return (
-    <div
+    <Card
+      gap={8}
+      padding="12px 14px"
       style={{
-        background: "var(--card, #15171a)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderLeft: `3px solid ${allDone ? TONE.done : TONE.running}`,
         borderRadius: 8,
-        padding: "12px 14px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
+        borderLeft: `3px solid ${allDone ? TONE.done : TONE.running}`,
         marginBottom: 4,
       }}
     >
@@ -115,6 +112,7 @@ export function PlanCard({ data, messageId }: Props) {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
           <div
+            className="rd-sechead"
             style={{
               fontSize: "0.62rem",
               fontWeight: 800,
@@ -180,6 +178,7 @@ export function PlanCard({ data, messageId }: Props) {
         </div>
         <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
           <span
+            className="rd-num"
             style={{
               fontSize: "0.66rem",
               color: "var(--muted)",
@@ -208,6 +207,7 @@ export function PlanCard({ data, messageId }: Props) {
         </div>
       </div>
       <div
+        className="rd-display"
         style={{
           fontSize: "0.92rem",
           fontWeight: 700,
@@ -280,6 +280,6 @@ export function PlanCard({ data, messageId }: Props) {
           ))}
         </ol>
       ) : null}
-    </div>
+    </Card>
   );
 }

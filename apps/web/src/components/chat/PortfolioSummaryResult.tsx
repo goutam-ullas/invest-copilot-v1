@@ -19,6 +19,7 @@
  */
 
 import React from "react";
+import { Card } from "@/components/ds/Card";
 
 type Tone = "good" | "warn" | "bad" | "muted";
 
@@ -146,19 +147,16 @@ export function PortfolioSummaryResult({ data }: Props) {
   const accentColor = worstLevel === "red" ? "var(--tone-bad, #f87171)" : "var(--border-strong, var(--border))";
 
   return (
-    <div
+    <Card
+      gap={10}
+      padding="10px 12px"
       style={{
-        background: "var(--card, #15171a)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderLeft: `3px solid ${accentColor}`,
         borderRadius: 8,
-        padding: "10px 12px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 10,
+        borderLeft: `3px solid ${accentColor}`,
       }}
     >
       <div
+        className="rd-sechead"
         style={{
           fontSize: "0.62rem",
           fontWeight: 800,
@@ -348,7 +346,7 @@ export function PortfolioSummaryResult({ data }: Props) {
           {data.performance_summary}
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -358,6 +356,7 @@ function Section({ label, children }: { label: string; children: React.ReactNode
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
+        className="rd-sechead"
         style={{
           fontSize: "0.56rem",
           fontWeight: 700,
@@ -387,6 +386,7 @@ function MetricTile({ label, value, tone }: { label: string; value: string; tone
       }}
     >
       <div
+        className="rd-sechead"
         style={{
           fontSize: "0.6rem",
           color: "var(--muted)",
@@ -398,6 +398,7 @@ function MetricTile({ label, value, tone }: { label: string; value: string; tone
         {label}
       </div>
       <div
+        className="rd-num"
         style={{
           fontSize: "0.88rem",
           fontWeight: 700,

@@ -25,6 +25,7 @@
 import React from "react";
 import { Jargon } from "@/components/shared/Jargon";
 import type { GlossaryTerm } from "@/lib/glossary";
+import { Card } from "@/components/ds/Card";
 
 type ForensicSignals = {
   beneish_m?: number | null;
@@ -187,16 +188,12 @@ export function ForensicResultCard({ data, onOpenResearch }: Props) {
     : "good";
 
   return (
-    <div
+    <Card
+      gap={8}
+      padding="10px 12px"
       style={{
-        background: "var(--card, #15171a)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderLeft: `3px solid ${worst === "bad" ? "var(--tone-bad, #f87171)" : "var(--border-strong, var(--border))"}`,
         borderRadius: 8,
-        padding: "10px 12px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
+        borderLeft: `3px solid ${worst === "bad" ? "var(--tone-bad, #f87171)" : "var(--border-strong, var(--border))"}`,
       }}
     >
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
@@ -221,6 +218,7 @@ export function ForensicResultCard({ data, onOpenResearch }: Props) {
           {symbol}
         </button>
         <span
+          className="rd-sechead"
           style={{
             fontSize: "0.6rem",
             fontWeight: 800,
@@ -244,7 +242,7 @@ export function ForensicResultCard({ data, onOpenResearch }: Props) {
           {data.signals.interpretation}
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -278,7 +276,7 @@ function BadgeTile({ badge }: { badge: Badge }) {
         {badge.term && <Jargon term={badge.term} iconOnly />}
       </div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-        <span style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+        <span className="rd-num" style={{ fontSize: "0.86rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
           {badge.value}
         </span>
         <span style={{ fontSize: "0.66rem", fontWeight: 700, color: TONE[badge.tone], textTransform: "uppercase", letterSpacing: "0.04em" }}>

@@ -85,7 +85,7 @@ export function CanvasPanel({ panel, onAskDawo, onOpenResearch, onClose, hideMin
         minHeight: 36,
       }}>
         <span style={{ fontSize: "0.82rem" }}>{icon}</span>
-        <span style={{
+        <span className="rd-display" style={{
           flex: 1,
           fontSize: "0.78rem",
           fontWeight: 600,

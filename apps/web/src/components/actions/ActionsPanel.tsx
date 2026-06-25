@@ -109,7 +109,7 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
   return (
     <div className="actionsPanel">
       <div className="actionsPanelHeader">
-        <span className="actionsPanelTitle">Actions</span>
+        <span className="actionsPanelTitle rd-display">Actions</span>
         <button className="actionsPanelClose" onClick={onToggle} title="Close">
           <svg className="actionsPanelCloseChevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6" /></svg>
           <svg className="actionsPanelCloseX" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -124,7 +124,7 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
           ["screen", "Screen"],
           ["plan", `Plan${executionPlan.length ? ` (${executionPlan.length})` : ""}`],
         ] as [typeof activeSection, string][]).map(([id, label]) => (
-          <button key={id} className={`actionsTabBtn ${activeSection === id ? "actionsTabBtnActive" : ""}`} onClick={() => setActiveSection(id)}>{label}</button>
+          <button key={id} className={`actionsTabBtn rd-display ${activeSection === id ? "actionsTabBtnActive" : ""}`} onClick={() => setActiveSection(id)}>{label}</button>
         ))}
       </div>
 
@@ -138,7 +138,7 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
             {effectiveItems.length === 0 && dataLoaded && positions.length === 0 && <p className="actionsSectionDesc" style={{ color: "var(--muted)" }}>Upload a portfolio to get personalized recommendations.</p>}
             {effectiveItems.map((item: any, i: number) => (
               <div key={i} className="actionsCard">
-                <div className="actionsCardTitle">{item.title}</div>
+                <div className="actionsCardTitle rd-display">{item.title}</div>
                 <div className="actionsCardDetail">{(item.explanation || item.detail || "").slice(0, 120)}</div>
                 <div className="actionsCardActions">
                   <button className="actionsSmBtn" onClick={() => ask(`Tell me more about ${item.title}`)} disabled={streaming}>Explore</button>
@@ -169,8 +169,8 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
                   className={`actionsTradeCard${isFocused ? " actionsTradeCardFocused" : ""}`}
                 >
                   <div className="actionsTradeInfo">
-                    <span className="actionsTradeSymbol">{p.symbol}</span>
-                    <span className="actionsTradeWeight">{weight}%</span>
+                    <span className="actionsTradeSymbol rd-display">{p.symbol}</span>
+                    <span className="actionsTradeWeight rd-num">{weight}%</span>
                   </div>
                   <div className="actionsTradeActions">
                     <button className="actionsSmBtn" onClick={() => ask(`What if I sell half my ${p.symbol} position?`)} disabled={streaming}>Trim 50%</button>
@@ -200,7 +200,7 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
               { label: "Income + Growth", q: "Stocks with dividend yield above 2% and revenue growth above 10%" },
             ].map((t) => (
               <button key={t.label} className="actionsScreenBtn" onClick={() => ask(t.q)} disabled={streaming}>
-                <span className="actionsScreenLabel">{t.label}</span>
+                <span className="actionsScreenLabel rd-display">{t.label}</span>
                 <span className="actionsScreenQuery">{t.q.slice(0, 50)}...</span>
               </button>
             ))}
@@ -234,8 +234,8 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
                       className={`actionsPlanItem${isFocused ? " actionsPlanItemFocused" : ""}`}
                     >
                       <span className={`actionsPlanAction actionsPlanAction--${t.action.toLowerCase()}`}>{t.action}</span>
-                      <span className="actionsPlanSymbol">{t.symbol}</span>
-                      <span className="actionsPlanAmount">{t.amount}</span>
+                      <span className="actionsPlanSymbol rd-display">{t.symbol}</span>
+                      <span className="actionsPlanAmount rd-num">{t.amount}</span>
                       <button className="actionsPlanRemove" onClick={() => removeTrade(i)}>
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                       </button>

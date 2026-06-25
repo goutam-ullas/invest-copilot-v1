@@ -25,6 +25,7 @@
 import React from "react";
 import { Jargon } from "@/components/shared/Jargon";
 import type { GlossaryTerm } from "@/lib/glossary";
+import { Card } from "@/components/ds/Card";
 
 type Tone = "good" | "warn" | "bad" | "muted";
 
@@ -334,20 +335,16 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
   const verdict = buildCompareVerdict(symbols, dimensions, perSymbol);
 
   return (
-    <div
+    <Card
+      gap={8}
+      padding="10px 12px"
       style={{
-        background: "var(--card, #15171a)",
-        border: "1px solid var(--border, rgba(255,255,255,0.08))",
-        borderLeft: "3px solid var(--border-strong, var(--border))",
         borderRadius: 8,
-        padding: "10px 12px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
+        borderLeft: "3px solid var(--border-strong, var(--border))",
         overflowX: "auto",
       }}
     >
-      <div style={headerLabelStyle}>
+      <div className="rd-sechead" style={headerLabelStyle}>
         Comparison · {symbols.length} symbols × {dimensions.length} dimension
         {dimensions.length === 1 ? "" : "s"}
       </div>
@@ -454,6 +451,7 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
                           {m.term && <Jargon term={m.term} iconOnly />}
                         </span>
                         <span
+                          className="rd-num"
                           style={{
                             fontSize: "0.84rem",
                             fontWeight: 700,
@@ -472,7 +470,7 @@ export function CompareResultCard({ data, onOpenResearch }: Props) {
           );
         })}
       </div>
-    </div>
+    </Card>
   );
 }
 
