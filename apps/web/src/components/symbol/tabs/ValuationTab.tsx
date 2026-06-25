@@ -87,6 +87,11 @@ export type ValuationTabProps = {
   onOpenLab?: () => void;
 };
 
+/** Round to 2 dp (the reprice rescale keeps cents stable). */
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
 // 2026-05-16 — slimmed back to pure valuation work after promoting a
 // dedicated Quality tab (financial trajectory + segments + forensics
 // + management execution all moved there). The methodology rhythm here
@@ -340,13 +345,28 @@ export function ValuationTab(props: ValuationTabProps) {
           });
           if (cancelled) return;
           if (r?.ok === false) return; // keep last good diff on a soft failure
-          const exp = r.display_expected_price ?? null;
-          const anchor = expectedPriceRef.current;
+          const rawExp = r.display_expected_price ?? null;
+          const anchor = expectedPriceRef.current;        // published Dawo headline
+          const baseline = blendBaselineRef.current;       // no-edit blend baseline
+          // Rescale the repriced expected onto the DISPLAYED Dawo anchor so a
+          // no-edit reprice lands EXACTLY on the published headline (matches:true)
+          // and every edit's delta reads against the number the user sees. When
+          // the baseline isn't loaded (or is degenerate) the ratio is 1.0.
+          const ratio =
+            typeof anchor === "number" && typeof baseline === "number" && baseline > 0
+              ? anchor / baseline
+              : 1.0;
+          const exp = rawExp != null ? round2(rawExp * ratio) : null;
           const ps = r.per_scenario || {};
+          // matches = the repriced expected is (within rounding noise) the
+          // displayed Dawo anchor → no material edit → drop the Your twin. A
+          // small relative tolerance (0.1% of the anchor, ≥1¢) absorbs the
+          // rescale/round float noise without swallowing a real edit.
+          const matchTol = anchor != null ? Math.max(0.01, Math.abs(anchor) * 0.001) : 0.01;
           setCmpDiff({
             ok: true,
             symbol,
-            matches: anchor != null && exp != null ? Math.abs(exp - anchor) < 0.01 : false,
+            matches: anchor != null && exp != null ? Math.abs(exp - anchor) < matchTol : false,
             analyst_expected: anchor,
             new_expected: exp,
             diffs: buildDiffsFromEdits(),
@@ -530,15 +550,24 @@ export function ValuationTab(props: ValuationTabProps) {
     }
   }, [savedEdits, symbol, rd, labMode]);
 
-  // "Reset to Dawo" from the Your-View twin — clear the session compare + edits,
-  // remount the editors at Dawo's defaults (ignoring any saved model), and drop
-  // the twin (cmpDiff=null → the onYourViewChange effect bubbles null).
+  // "Reset to Dawo" from the Your-View twin / Idea Lab pin — clear the session
+  // compare + edits, remount the editors at Dawo's defaults (ignoring any saved
+  // model), and drop the twin (cmpDiff=null → the onYourViewChange effect bubbles
+  // null). When a SAVED model is rehydrated, clearing `editsRef`/`cmpDiff` alone
+  // isn't enough: the remounted editors would re-seed off `savedEdits` and the
+  // savedEdits-load `bumpEdits()` could refill the session. So we also drop the
+  // in-memory `savedEdits` (→ editors seed Dawo, not the saved numbers) WITHOUT
+  // deleting the persisted model — a reload re-fetches it via getValuationEdits.
+  // `rehydratedRef` is reset so the non-lab compareAssumptions rehydrate doesn't
+  // refire either.
   React.useEffect(() => {
     if (!lastResetView || !symbol) return;
     if (lastResetView.symbol && lastResetView.symbol.toUpperCase() !== symbol.toUpperCase()) return;
     setCmpDiff(null);
     setCmpOverrides({});
     setInjected(null);
+    setSavedEdits(null);          // session-clear the rehydrated model (persisted row untouched)
+    rehydratedRef.current = false; // allow a future symbol re-load to rehydrate again
     editsRef.current = {};
     bumpEdits();
     setSuppressSaved(true);
@@ -583,6 +612,25 @@ export function ValuationTab(props: ValuationTabProps) {
   const stressSummary = ck?.stress_summary || null;
   const expectedPrice = stressSummary?.expected_price ?? null;
   const probs = stressSummary?.probability_weights;
+
+  // ── PUBLISHED Dawo headline (the reprice/readout anchor) ──────────────────
+  // The number the user sees as "Dawo's fair value" everywhere (Brief hero, Lab
+  // pin, the "Dawo $X" readout) is `target_range.expected` — the probability-
+  // weighted blend of the bear/base/bull rail — falling back to the DCF base
+  // case on legacy rows. This is DISTINCT from `stress_summary.expected_price`
+  // (the intermediate run_scenario_stress figure above), which diverges from the
+  // published blend (e.g. NVDA $340 vs $315, AAPL a sub-bear $130). The unified
+  // labMode reprice anchors `cmpDiff.analyst_expected` HERE so the readout's
+  // "Dawo $X" and the Your-vs-Dawo delta match the Brief's Dawo card exactly.
+  // (Mirrors SymbolHero/IdeaLab's `headlineTarget = expectedPrice ?? targetBase`
+  // EXACTLY — same base-case fallback cascade — so the readout's "Dawo $X"
+  // byte-matches the Lab's Dawo card headline on legacy rows too.)
+  const tr: any = data?.target_range || research?.target_range || null;
+  const scenariosRaw = data?.scenarios || ck?.scenarios || {};
+  const dawoTargetBase: number | null =
+    scenariosRaw?.base?.price ?? tr?.target_base ?? ck?.target_base ?? basePrice ?? null;
+  const dawoHeadline: number | null =
+    tr?.expected ?? ck?.expected_price ?? dawoTargetBase ?? null;
 
   // Football field methods — collect what's available.
   // The "Dawo target range" row was removed: target_range.target_low/high
@@ -635,13 +683,41 @@ export function ValuationTab(props: ValuationTabProps) {
 
   // Keep the unified-reprice anchor + Dawo's base-case seeds fresh in refs so
   // the (earlier-declared) labMode reprice effect + buildDiffsFromEdits can read
-  // them without a TDZ on these consts. Anchor = stress_summary.expected_price.
+  // them without a TDZ on these consts. Anchor = the PUBLISHED Dawo headline
+  // (`dawoHeadline`, the Brief's number), NOT stress_summary.expected_price, so
+  // the readout's "Dawo $X" and the Your-vs-Dawo delta match the Brief exactly.
   React.useEffect(() => {
-    expectedPriceRef.current = typeof expectedPrice === "number" ? expectedPrice : null;
+    expectedPriceRef.current = typeof dawoHeadline === "number" ? dawoHeadline : null;
     baselineSeedsRef.current = seedFromScenarioAssumptions(
       scenarioDetail?.per_scenario_assumptions?.base,
     );
-  }, [expectedPrice, scenarioDetail]);
+  }, [dawoHeadline, scenarioDetail]);
+
+  // No-edit blend baseline — the backend's `display_expected_price` with NO
+  // overrides is the canonical Dawo blend the reprice is relative to. For the
+  // primary case it equals the published headline exactly (NVDA $315.30 both);
+  // on legacy rows where `target_range.expected` is null the published headline
+  // is the base case while the blend rolls up slightly differently, so we
+  // rescale the repriced expected by (publishedHeadline / blendBaseline) → a
+  // no-edit reprice maps EXACTLY onto the displayed Dawo (matches:true) and
+  // every edit's delta reads against the number the user sees. Fetched once per
+  // symbol (labMode only); null until loaded → no rescale (ratio 1.0).
+  const blendBaselineRef = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    blendBaselineRef.current = null;
+    if (!(rd && labMode) || !symbol || symbol === "???") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { blendValuation } = await import("@/lib/client");
+        const r = await blendValuation(symbol, { mode: "reassume" });
+        if (cancelled) return;
+        const b = r?.display_expected_price;
+        blendBaselineRef.current = typeof b === "number" ? b : null;
+      } catch { /* no baseline → reprice stays unscaled (ratio 1.0) */ }
+    })();
+    return () => { cancelled = true; };
+  }, [rd, labMode, symbol]);
 
   // Phase L follow-up — ThreeViewsPanel removed from the Valuation tab.
   // The Dawo / Consensus / Street upside%s + targets it surfaced were

@@ -98,8 +98,8 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   const modelingFrame = scenarioDetail?.modeling_frame ?? null;
 
   // ─── Pin live-output inputs (mirror SymbolHero's derivation; the hero is the
-  //     canonical source. Anchor: stress_summary.expected_price, never
-  //     re-derived). ──────────────────────────────────────────────────────────
+  //     canonical source. The published Dawo headline is target_range.expected
+  //     (the prob-weighted blend), NOT stress_summary.expected_price). ─────────
   const price: number | null =
     data?.price_snapshot?.price ??
     research?.price_snapshot?.price ??
@@ -131,17 +131,20 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     !!expectedPrice,
   );
 
-  // ─── Dawo-card inputs (mirror SymbolHero's derivation; the hero is canonical).
-  // The pin's Dawo headline resolves to the SAME anchor ValuationTab emits as
-  // `yourView.dawoExpected` — `stress_summary.expected_price` first — so the
-  // card's target and the "Δ vs Dawo" readout never disagree. Falls back to the
-  // page-level expectedPrice resolution, then base.
+  // ─── Dawo-card inputs (mirror SymbolHero's derivation EXACTLY; the hero is the
+  //     canonical source of truth for what the user sees as "Dawo's fair value").
+  //     The published headline is `target_range.expected` (the probability-
+  //     weighted blend of the bear/base/bull rail) when present, else the DCF
+  //     base case — NEVER `ck.stress_summary.expected_price`, which is the
+  //     intermediate run_scenario_stress figure (it diverges from the published
+  //     blend — e.g. NVDA $340 vs published $315, AAPL a sub-bear $130). Using
+  //     the same resolution here makes the Lab's Dawo card byte-match the Brief's,
+  //     and ValuationTab anchors the reprice/readout to the SAME number so
+  //     "Your vs Dawo" stays internally consistent. ───────────────────────────
   const view: string = research?.view ?? ck?.view ?? "NEUTRAL";
   const conviction: number | null = research?.conviction ?? ck?.conviction ?? null;
-  const anchorExpected: number | null =
-    ck?.stress_summary?.expected_price ?? expectedPrice ?? null;
-  const headlineTarget: number | null = anchorExpected ?? targetBase;
-  const headlineIsProbWeighted: boolean = anchorExpected != null;
+  const headlineTarget: number | null = expectedPrice ?? targetBase;
+  const headlineIsProbWeighted: boolean = expectedPrice != null;
   const dawoUpsidePct: number | null =
     typeof price === "number" && price > 0 && typeof headlineTarget === "number"
       ? ((headlineTarget - price) / price) * 100
