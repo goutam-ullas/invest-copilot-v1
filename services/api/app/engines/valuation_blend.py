@@ -58,6 +58,7 @@ def compute_blend(
     method_weights: dict | None = None,
     probabilities: dict | None = None,
     scenarios: dict | None = None,
+    driver_overrides: dict | None = None,
 ) -> dict:
     """Live re-blend of persisted per-method scenario prices.
 
@@ -67,6 +68,13 @@ def compute_blend(
         method_weights: {dcf, forward_pe, peer, consensus_pt, peg} fractions.
         probabilities: {bull, base, bear} fractions.
         scenarios: reassume payload {scenario: {assumption_overrides: {...}}}.
+        driver_overrides: catalyst-layer payload {driver_name: probability 0-1}.
+            ADDITIVE EV overlay applied AFTER the blend — reuses the SAME
+            `driver_ev.compute_driver_ev_view` math the driver-compare route
+            calls. STRICTLY gated on a non-empty dict: when absent/empty the
+            output is byte-identical to today's (the EV delta is purely
+            additive). Lets the Idea Lab unify all four edit layers (weights +
+            odds + assumptions + catalysts) into ONE composed expected price.
 
     Returns the blend result dict. Raises BlendNotFound when no verdict exists.
     """
@@ -288,13 +296,40 @@ def compute_blend(
     pw_display = _probability_weight_scenarios(name_to_display, active_probs, current_price)
     pw_live = _probability_weight_scenarios(live_blended, active_probs, current_price)
 
+    display_expected_price = pw_display.get("expected_price")
+    live_expected_price = pw_live.get("expected_price")
+
+    # Catalyst layer (additive) — apply the driver-EV overlay ON TOP of the
+    # composed (weights + odds + assumptions) expected price. STRICTLY gated on a
+    # non-empty dict so the empty/absent path is byte-identical to today's
+    # output. Reuses the SAME `compute_driver_ev_view` math the driver-compare
+    # route uses; anchored at the post-blend expected price, so a no-change odds
+    # set adds exactly $0. The per-scenario ladder is intentionally NOT moved
+    # (the EV swing is a portfolio-of-catalysts effect, not a scenario re-run) —
+    # driver-only edits move `expected` but leave bear/base/bull at the blend.
+    driver_ev_delta = 0.0
+    if isinstance(driver_overrides, dict) and driver_overrides:
+        try:
+            from .driver_ev import compute_driver_ev_view
+            drivers = ck.get("narrative_sensitivity") or []
+            ev = compute_driver_ev_view(display_expected_price, drivers, driver_overrides)
+            if ev.get("ok"):
+                driver_ev_delta = float(ev.get("total_delta") or 0.0)
+                if driver_ev_delta and display_expected_price is not None:
+                    display_expected_price = round(float(display_expected_price) + driver_ev_delta, 2)
+                if driver_ev_delta and live_expected_price is not None:
+                    live_expected_price = round(float(live_expected_price) + driver_ev_delta, 2)
+        except Exception as e:
+            log.warning("compute_blend driver_overrides overlay failed for %s: %s", symbol, e)
+            driver_ev_delta = 0.0
+
     return {
         "ok": True,
         "symbol": symbol,
         "mode": mode,
         "per_scenario": per_scenario,
-        "expected_price": pw_live.get("expected_price"),
-        "display_expected_price": pw_display.get("expected_price"),
+        "expected_price": live_expected_price,
+        "display_expected_price": display_expected_price,
         "risk_reward_ratio": pw_display.get("risk_reward_ratio"),
         "upside_pct": pw_display.get("upside_pct"),
         "downside_pct": pw_display.get("downside_pct"),
@@ -302,6 +337,7 @@ def compute_blend(
         "weights_used": live_weights,
         "analyst_weights": analyst_weights,
         "anchor_ratio_by_scenario": anchor_ratio_by_scenario,
+        "driver_ev_delta": driver_ev_delta,
         "current_price": current_price,
         "note": note,
     }

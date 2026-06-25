@@ -10187,6 +10187,10 @@ class BlendRequest(BaseModel):
     # reassume: {scenario: {assumption_overrides: {revenue_growth_cagr,
     # margin_y5, wacc_override, terminal_growth, exit_multiple}}}.
     scenarios: dict | None = None
+    # Catalyst layer (additive) — {driver_name: probability 0-1}. Applies the
+    # driver-EV overlay on top of the composed expected price (Idea Lab unifies
+    # all four edit layers into one reprice). Null/empty → output unchanged.
+    driver_overrides: dict | None = None
 
 
 @router.post("/valuation/blend", dependencies=[Depends(rate_limit("30/minute"))])
@@ -10212,6 +10216,7 @@ async def valuation_blend(
             method_weights=req.method_weights,
             probabilities=req.probabilities,
             scenarios=req.scenarios,
+            driver_overrides=req.driver_overrides,
         )
     except BlendNotFound as e:
         raise HTTPException(

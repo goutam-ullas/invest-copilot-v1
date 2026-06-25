@@ -49,6 +49,10 @@ def client(tmp_path, monkeypatch):
             },
             "per_scenario_blended_prices": _PERSISTED,
             "scenario_probabilities": {"bull": 0.25, "base": 0.50, "bear": 0.25},
+            # Catalyst-layer driver — baseline prob 0.5, +$40 if it plays out.
+            "narrative_sensitivity": [
+                {"name": "AI datacenter ramp", "probability": 0.5, "magnitude_dollar": 40.0},
+            ],
         }
         conn.execute(
             text("INSERT INTO analyst_research (symbol, model_version, run_ts, checklist_json) "
@@ -174,6 +178,49 @@ def test_blend_reassume_moves_dcf_and_anchors_others(client, monkeypatch):
     assert base["display_price"] > _PERSISTED["base"]  # margin up → value up
     # The scenario the user did NOT edit stays anchored at the analyst base.
     assert data["per_scenario"]["bear"]["display_price"] == pytest.approx(_PERSISTED["bear"], rel=1e-3)
+
+
+def test_blend_empty_driver_overrides_is_byte_identical(client):
+    """ANCHOR INVARIANT: the catalyst layer is strictly additive — an absent or
+    empty driver_overrides dict must produce EXACTLY today's output (no
+    expected-price drift; driver_ev_delta == 0)."""
+    base_resp = client.post("/engines/valuation/blend", json={"symbol": "TEST"})
+    assert base_resp.status_code == 200, base_resp.text
+    base = base_resp.json()
+
+    for empty in (None, {}):
+        resp = client.post(
+            "/engines/valuation/blend",
+            json={"symbol": "TEST", "driver_overrides": empty},
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["display_expected_price"] == pytest.approx(base["display_expected_price"])
+        assert data["expected_price"] == pytest.approx(base["expected_price"])
+        assert data["per_scenario"] == base["per_scenario"]
+        assert data.get("driver_ev_delta", 0.0) == pytest.approx(0.0)
+
+
+def test_blend_driver_overrides_adds_ev_delta(client):
+    """With a catalyst override the composed expected price moves by exactly the
+    EV delta = (your_prob − baseline_prob) × magnitude, layered on top of the
+    blend. Baseline 0.5, your 0.75, magnitude $40 → +$10."""
+    base_resp = client.post("/engines/valuation/blend", json={"symbol": "TEST"})
+    base_exp = base_resp.json()["display_expected_price"]
+
+    resp = client.post(
+        "/engines/valuation/blend",
+        json={"symbol": "TEST", "driver_overrides": {"AI datacenter ramp": 0.75}},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["ok"] is True
+    # (0.75 − 0.5) × 40 = +10.
+    assert data["driver_ev_delta"] == pytest.approx(10.0, abs=0.01)
+    assert data["display_expected_price"] == pytest.approx(base_exp + 10.0, abs=0.01)
+    # The per-scenario ladder is intentionally unmoved (portfolio-of-catalysts
+    # effect, not a scenario re-run).
+    assert data["per_scenario"]["base"]["display_price"] == pytest.approx(_PERSISTED["base"])
 
 
 def test_blend_missing_symbol_404(client):
