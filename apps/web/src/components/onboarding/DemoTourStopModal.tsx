@@ -119,6 +119,7 @@ export function DemoTourStopModal({
             <span>{pathLabel}</span>
             {totalSteps > 1 && (
               <span
+                className="rd-num"
                 style={{
                   color: "var(--muted)",
                   fontWeight: 400,
@@ -149,6 +150,7 @@ export function DemoTourStopModal({
 
         {/* Title */}
         <h3
+          className="rd-display"
           style={{
             margin: "0 0 6px",
             fontSize: "1.02rem",

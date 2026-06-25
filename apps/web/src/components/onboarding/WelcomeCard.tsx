@@ -132,7 +132,7 @@ export function WelcomeCard({
       <div className="welcomeCardPill" role="status" aria-label="Welcome checklist">
         <span className="welcomeCardPillTag">WELCOME</span>
         <span className="welcomeCardPillText">
-          Get started — {completedCount}/3 complete
+          Get started — <span className="rd-num">{completedCount}/3</span> complete
         </span>
         <button
           className="welcomeCardPillExpand"
@@ -150,7 +150,7 @@ export function WelcomeCard({
       <div className="welcomeCardHeader">
         <div className="welcomeCardTitle">
           <span className="welcomeCardEmoji" aria-hidden>👋</span>
-          <span>Welcome to Dawo</span>
+          <span className="rd-display">Welcome to Dawo</span>
         </div>
         <div className="welcomeCardHeaderActions">
           <button

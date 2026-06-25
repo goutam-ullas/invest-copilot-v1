@@ -113,10 +113,10 @@ export function DemoWelcomeBanner({ isDemo, onOpenTour }: DemoWelcomeBannerProps
           <circle cx="12" cy="12" r="1.5" fill="currentColor" />
         </svg>
         <span>
-          <span style={{ color: "var(--text)", fontWeight: 600 }}>You're in demo</span>
+          <span className="rd-display" style={{ color: "var(--text)", fontWeight: 600 }}>You're in demo</span>
           <span style={{ color: "var(--muted)" }}>
             {" — "}
-            Sample 8-stock portfolio<span className="demoBannerExtra"> with full research + risk depth</span>.
+            <span className="rd-num">Sample 8-stock portfolio</span><span className="demoBannerExtra"> with full research + risk depth</span>.
           </span>
         </span>
       </span>

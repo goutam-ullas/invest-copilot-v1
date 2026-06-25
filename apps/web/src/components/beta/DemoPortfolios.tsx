@@ -84,7 +84,7 @@ export function DemoPortfolios({ loading, selected, onSelect }: DemoPortfoliosPr
           disabled={loading}
         >
           <span className="demoPortfolioEmoji">{p.emoji}</span>
-          <span className="demoPortfolioName">{p.name}</span>
+          <span className="demoPortfolioName rd-display">{p.name}</span>
           <span className="demoPortfolioDesc">{p.description}</span>
           {selected === p.name && loading && (
             <span className="demoPortfolioLoading">Importing...</span>

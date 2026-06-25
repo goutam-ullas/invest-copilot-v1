@@ -81,7 +81,7 @@ export function DemoTourModal({ onClose, onAction }: Props) {
             marginBottom: 16,
           }}
         >
-          <h3 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 600, letterSpacing: "-0.01em" }}>
+          <h3 className="rd-display" style={{ margin: 0, fontSize: "1.02rem", fontWeight: 600, letterSpacing: "-0.01em" }}>
             What makes Dawo different
           </h3>
           <button
@@ -209,7 +209,7 @@ export function DemoTourModal({ onClose, onAction }: Props) {
                     marginBottom: 3,
                   }}
                 >
-                  <div style={{ fontWeight: 600, fontSize: "0.90rem" }}>{stop.title}</div>
+                  <div className="rd-display" style={{ fontWeight: 600, fontSize: "0.90rem" }}>{stop.title}</div>
                   <span
                     style={{
                       fontSize: "0.80rem",

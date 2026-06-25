@@ -143,14 +143,14 @@ export function BrokerConnectCard() {
       {/* Existing connections */}
       {connections.length > 0 && (
         <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "22px 24px", marginBottom: 14 }}>
-          <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>Connected accounts</div>
+          <div className="rd-sechead" style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>Connected accounts</div>
           {connections.map((c) => (
             <div key={c.connection_id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 0", borderBottom: "1px solid var(--border)" }}>
               <div>
                 <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "var(--text)" }}>
                   {c.display_name || c.plaid_institution_name || c.broker}
                 </div>
-                <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 2 }}>
+                <div className="rd-num" style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 2 }}>
                   {c.status === "active" ? "Connected" : c.status}
                   {c.last_sync_at && ` · Last sync: ${fmtD(c.last_sync_at)}`}
                 </div>
@@ -187,7 +187,7 @@ export function BrokerConnectCard() {
 
       {/* Connect new */}
       <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "22px 24px" }}>
-        <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>
+        <div className="rd-sechead" style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>
           {connections.length > 0 ? "Add another account" : "Connect your brokerage"}
         </div>
         <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 18, lineHeight: 1.5 }}>
@@ -197,7 +197,7 @@ export function BrokerConnectCard() {
         {/* Pro/Advisor: account picker */}
         {isPro && (
           <div style={{ marginBottom: 16, padding: "14px 16px", background: "rgba(51,136,204,0.06)", borderRadius: 10, border: "1px solid rgba(51,136,204,0.12)" }}>
-            <div style={{ fontSize: "0.72rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--accent)", fontWeight: 600, marginBottom: 10 }}>Target account</div>
+            <div className="rd-sechead" style={{ fontSize: "0.72rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--accent)", fontWeight: 600, marginBottom: 10 }}>Target account</div>
             <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
               <button
                 onClick={() => setAccountMode("existing")}

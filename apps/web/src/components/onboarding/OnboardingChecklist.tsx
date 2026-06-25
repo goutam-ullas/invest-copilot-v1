@@ -147,8 +147,8 @@ export function OnboardingChecklist({
   return (
     <div className="onboardChecklist">
       <div className="onboardChecklistHeader">
-        <span className="onboardChecklistTitle">Get started</span>
-        <span className="onboardChecklistProgress">{completedCount} of {ITEMS.length}</span>
+        <span className="onboardChecklistTitle rd-display">Get started</span>
+        <span className="onboardChecklistProgress rd-num">{completedCount} of {ITEMS.length}</span>
         <button className="onboardChecklistDismiss" onClick={handleDismiss} title="Dismiss">✕</button>
       </div>
       {ITEMS.map((item) => (

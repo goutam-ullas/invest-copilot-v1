@@ -615,7 +615,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         {/* Header */}
         <div className="csvUploadHeader">
           <div>
-            <div className="csvUploadTitle">Import portfolio</div>
+            <div className="csvUploadTitle rd-display">Import portfolio</div>
             <div className="csvUploadSub">
               {isTransactions
                 ? "Upload a CSV of your trade history for cost-basis + MWR calculations."
@@ -898,9 +898,9 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                 <tbody>
                   {preview.rows.slice(0, 20).map((row) => (
                     <tr key={row.line} className={row.error ? "csvPreviewRowErr" : "csvPreviewRowOk"}>
-                      <td>{row.symbol || <em style={{ opacity: 0.4 }}>—</em>}</td>
-                      <td>{row.qty ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
-                      <td>{row.avg_cost != null ? `$${row.avg_cost.toFixed(2)}` : <span style={{ opacity: 0.4 }}>—</span>}</td>
+                      <td className="rd-num">{row.symbol || <em style={{ opacity: 0.4 }}>—</em>}</td>
+                      <td className="rd-num">{row.qty ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
+                      <td className="rd-num">{row.avg_cost != null ? `$${row.avg_cost.toFixed(2)}` : <span style={{ opacity: 0.4 }}>—</span>}</td>
                       <td>{row.error ? <span className="csvPreviewRowErrMsg">{row.error}</span> : <span className="csvPreviewRowOkMark">✓</span>}</td>
                     </tr>
                   ))}
@@ -935,11 +935,11 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                 <tbody>
                   {txnPreview.rows.slice(0, 20).map((row) => (
                     <tr key={row.line} className={row.error ? "csvPreviewRowErr" : "csvPreviewRowOk"}>
-                      <td>{row.symbol || <em style={{ opacity: 0.4 }}>—</em>}</td>
+                      <td className="rd-num">{row.symbol || <em style={{ opacity: 0.4 }}>—</em>}</td>
                       <td>{row.action ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
-                      <td>{row.qty ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
-                      <td>{row.price != null ? `$${row.price.toFixed(2)}` : <span style={{ opacity: 0.4 }}>—</span>}</td>
-                      <td>{row.trade_date ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
+                      <td className="rd-num">{row.qty ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
+                      <td className="rd-num">{row.price != null ? `$${row.price.toFixed(2)}` : <span style={{ opacity: 0.4 }}>—</span>}</td>
+                      <td className="rd-num">{row.trade_date ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
                       <td>{row.error ? <span className="csvPreviewRowErrMsg">{row.error}</span> : <span className="csvPreviewRowOkMark">✓</span>}</td>
                     </tr>
                   ))}
@@ -1075,7 +1075,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
             {/* Account targeting — holdings tab only */}
             {!isTransactions && (
               <div style={{ margin: "0 0 12px", padding: "10px 12px", background: "var(--bg-inset)", borderRadius: 8, border: "1px solid var(--border-soft, #222)" }}>
-                <div style={{ fontSize: "0.72rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8, fontWeight: 600 }}>
+                <div className="rd-sechead" style={{ fontSize: "0.72rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8, fontWeight: 600 }}>
                   Import to
                 </div>
 

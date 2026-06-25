@@ -160,8 +160,8 @@ export function FirstRunTour({ enabled }: { enabled: boolean }) {
         }}
       />
       <div className="firstRunTourTip" style={{ top: tipTop, left: tipLeft, width: tipW }}>
-        <div className="firstRunTourStepLabel">Step {stepIdx + 1} of {STEPS.length}</div>
-        <div className="firstRunTourTitle">{step.title}</div>
+        <div className="firstRunTourStepLabel rd-num">Step {stepIdx + 1} of {STEPS.length}</div>
+        <div className="firstRunTourTitle rd-display">{step.title}</div>
         <div className="firstRunTourBody">{step.body}</div>
         <div className="firstRunTourActions">
           <button className="firstRunTourSkip" onClick={dismiss}>Skip</button>

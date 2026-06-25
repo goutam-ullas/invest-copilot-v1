@@ -127,7 +127,7 @@ export function GoalFormPanel({ onClose }: Props) {
       <div className="modalCard goalFormModal">
         <div className="csvUploadHeader">
           <div>
-            <div className="csvUploadTitle">
+            <div className="csvUploadTitle rd-display">
               {existingGoals.length > 0 ? "Edit your goal" : "Set your investment goal"}
             </div>
             <div className="csvUploadSub">
@@ -164,14 +164,14 @@ export function GoalFormPanel({ onClose }: Props) {
       {/* What this changes — only show when a type is selected */}
       {selectedPreset && (
         <div className="goalImpactBox">
-          <h4 className="goalImpactTitle">How this affects your strategy</h4>
+          <h4 className="goalImpactTitle rd-sechead">How this affects your strategy</h4>
           <p className="goalImpactDetail">{selectedPreset.detail}</p>
         </div>
       )}
 
       {/* Risk tolerance — always visible, defaults to moderate */}
       <div className="goalDetailsSection">
-        <h4 className="goalDetailsSectionTitle">Risk tolerance</h4>
+        <h4 className="goalDetailsSectionTitle rd-sechead">Risk tolerance</h4>
         <div className="goalRiskOptions">
           {RISK_OPTIONS.map((r) => (
             <button
@@ -188,7 +188,7 @@ export function GoalFormPanel({ onClose }: Props) {
 
       {/* Optional details */}
       <div className="goalDetailsSection">
-        <h4 className="goalDetailsSectionTitle">Details (optional)</h4>
+        <h4 className="goalDetailsSectionTitle rd-sechead">Details (optional)</h4>
         <div className="goalDetailsFields">
           <div className="goalDetailField">
             <label className="goalDetailLabel">Target amount</label>
@@ -196,7 +196,7 @@ export function GoalFormPanel({ onClose }: Props) {
               <span className="goalDetailPrefix">{_CURRENCY_SYMBOLS[displayCurrency] || "$"}</span>
               <input
                 type="number"
-                className="goalDetailInput"
+                className="goalDetailInput rd-num"
                 placeholder="500,000"
                 value={targetAmount}
                 onChange={(e) => setTargetAmount(e.target.value)}
@@ -208,7 +208,7 @@ export function GoalFormPanel({ onClose }: Props) {
             <div className="goalDetailInputWrap">
               <input
                 type="number"
-                className="goalDetailInput"
+                className="goalDetailInput rd-num"
                 placeholder={String(selectedPreset?.defaultTimeline || 10)}
                 value={timeline}
                 onChange={(e) => setTimeline(e.target.value)}
