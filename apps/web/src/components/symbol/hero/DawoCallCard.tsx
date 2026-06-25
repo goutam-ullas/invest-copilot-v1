@@ -41,6 +41,20 @@ export type DawoCallCardProps = {
   /** Accent stripe — "dawo" (blue) or "street" (muted). Lets the pin's Your card
    *  use the muted stripe to read as a counter-thesis. Defaults to "dawo". */
   accentColor?: "dawo" | "street";
+  /** Dense mode — tightens row-1 typography (smaller verdict chip + label +
+   *  price) and forces row 1 onto a single no-wrap line, so "[verdict] Fair
+   *  value $X +Y%" fits a narrow ~300px column (the Idea Lab twin cards). The
+   *  Brief hero leaves this unset → unchanged. */
+  dense?: boolean;
+  /** Override the row-1 fair-value label (defaults to "Blended fair value" when
+   *  blended, else "Base case"). The Lab passes "Fair value" to BOTH twins so
+   *  the two cards read apples-to-apples. */
+  fairValueLabel?: string;
+  /** Header subtitle override (rendered in the HeaderCard subtitle slot in
+   *  place of the conviction chip). The Lab's Your card passes a muted "Your
+   *  model" chip so the two card headers are structurally symmetric. Wins over
+   *  the auto conviction chip when provided. */
+  headerNote?: React.ReactNode;
 };
 
 function viewTone(view?: string | null): { color: string; label: string } {
@@ -184,7 +198,7 @@ function DawoScenarioRail({
 }
 
 export function DawoCallCard(props: DawoCallCardProps) {
-  const { symbol, view, conviction, currentPrice, baseTargetPrice, baseScenarioPrice, isBlended, bearPrice, bullPrice, upsidePct, viewLabel, viewLinkHref, accentColor } = props;
+  const { symbol, view, conviction, currentPrice, baseTargetPrice, baseScenarioPrice, isBlended, bearPrice, bullPrice, upsidePct, viewLabel, viewLinkHref, accentColor, dense, fairValueLabel, headerNote } = props;
 
   const tone = viewTone(view);
   const hasUpside = typeof upsidePct === "number" && Number.isFinite(upsidePct);
@@ -237,22 +251,33 @@ export function DawoCallCard(props: DawoCallCardProps) {
     <HeroCard
       title={viewLabel ?? "Dawo's view"}
       accent={accentColor ?? "dawo"}
-      subtitle={convictionChip}
+      subtitle={headerNote ?? convictionChip}
       headerLink={headerLink}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
-        {/* Row 1 — verdict + target + upside (matches Street card row 1) */}
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}>
+        {/* Row 1 — verdict + target + upside (matches Street card row 1). Dense
+            mode (the Idea Lab twins) tightens the type and forces a single
+            no-wrap line so "[verdict] Fair value $X +Y%" fits a ~300px column. */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: dense ? "nowrap" : "wrap",
+            alignItems: "baseline",
+            gap: dense ? 6 : 8,
+            minWidth: 0,
+          }}
+        >
           <span
             className="rd-display"
             style={{
               display: "inline-flex",
-              padding: "2px 8px",
+              flexShrink: 0,
+              padding: dense ? "1px 6px" : "2px 8px",
               borderRadius: 4,
               background: `${tone.color}18`,
               border: `1px solid ${tone.color}50`,
               color: tone.color,
-              fontSize: "0.7rem",
+              fontSize: dense ? "0.6rem" : "0.7rem",
               fontWeight: 800,
               letterSpacing: "0.06em",
               textTransform: "uppercase",
@@ -261,31 +286,36 @@ export function DawoCallCard(props: DawoCallCardProps) {
           >
             {tone.label}
           </span>
-          <span style={{ display: "inline-flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>
+          <span style={{ display: "inline-flex", alignItems: "baseline", gap: dense ? 5 : 6, minWidth: 0 }}>
             <span
               style={{
-                fontSize: "0.58rem",
+                fontSize: dense ? "0.54rem" : "0.58rem",
                 fontWeight: 700,
                 color: "var(--muted)",
                 textTransform: "uppercase",
                 letterSpacing: "0.08em",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                minWidth: 0,
               }}
             >
-              {isBlended ? "Blended fair value" : "Base case"}
+              {fairValueLabel ?? (isBlended ? "Blended fair value" : "Base case")}
             </span>
             <span
               className="rd-num"
               style={{
-                fontSize: "0.9rem",
+                fontSize: dense ? "0.85rem" : "0.9rem",
                 fontWeight: 700,
                 color: "var(--text)",
                 fontVariantNumeric: "tabular-nums",
+                whiteSpace: "nowrap",
               }}
             >
               {typeof baseTargetPrice === "number" ? `$${baseTargetPrice.toFixed(2)}` : "—"}
             </span>
             {hasUpside && (
-              <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 700, color: upsideColor, fontVariantNumeric: "tabular-nums" }}>
+              <span className="rd-num" style={{ fontSize: dense ? "0.68rem" : "0.72rem", fontWeight: 700, color: upsideColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                 {upsidePct! >= 0 ? "+" : ""}
                 {upsidePct!.toFixed(1)}%
               </span>

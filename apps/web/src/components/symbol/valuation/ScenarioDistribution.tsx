@@ -51,8 +51,14 @@ export type ScenarioDistributionProps = {
   /** Compact variant for the Idea Lab pin — strips the header, probability tiles,
    *  caption, anchor legend, bimodal banner, x-ticks and reference-line labels,
    *  and shrinks the chart to ~120px. Keeps the KDE curve + Now line + scenario
-   *  dots. Default "full" → every existing surface is byte-identical. */
-  variant?: "full" | "compact";
+   *  dots. Default "full" → every existing surface is byte-identical.
+   *
+   *  "pin" = compact card sizing (no header / tiles / caption / bimodal banner)
+   *  but WITH the legible labels restored: x-axis price ticks, reference-line
+   *  labels (Low end / Most likely / High end / Now) and the Bear/Base/Bull
+   *  anchor legend, plus a slightly taller plot (~165–190px) so they fit. Used
+   *  ONLY by the Idea Lab pin now that the chart scrolls (only the strip pins). */
+  variant?: "full" | "compact" | "pin";
   chartHeight?: number;
   hideHeader?: boolean;
   hideProbabilityTiles?: boolean;
@@ -60,6 +66,16 @@ export type ScenarioDistributionProps = {
   hideAnchorLegend?: boolean;
   hideReferenceLineLabels?: boolean;
   hideBimodalBanner?: boolean;
+  /** Override the XAxis `hide`. Defaults to `compact` (compact + the legacy
+   *  default both hide the axis). The pin sets this false so the price ticks
+   *  show. Opt-in → all existing callers unchanged. */
+  hideXAxis?: boolean;
+  /** Optional second density overlaid on Dawo's — the USER's client-side
+   *  scenario-mixture approximation. `x` must match the main KDE grid length;
+   *  rendered as ONE accent Area on top of Dawo's red/green, labelled in a
+   *  2-item mini-legend ("Dawo" + the overlay label). Null → no-op, legend
+   *  absent → all existing callers unaffected. */
+  overlay?: { x: number[]; y: number[]; label?: string } | null;
 };
 
 const _MUTED = "var(--muted, #64748b)";
@@ -232,19 +248,33 @@ export function ScenarioDistribution({
   hideAnchorLegend,
   hideReferenceLineLabels,
   hideBimodalBanner,
+  hideXAxis,
+  overlay,
 }: ScenarioDistributionProps) {
   const isMobile = useIsMobile();
   const cc = getChartColors();
-  // Compact = the Idea Lab pin's small chart. It turns on every hide-flag and
-  // shrinks the plot; individual flags can still be overridden by the caller.
-  const compact = variant === "compact";
+  // Compact = the Idea Lab pin's small chart sizing. It turns on every hide-flag
+  // and shrinks the plot; individual flags can still be overridden by the caller.
+  // "pin" shares compact's card sizing but DEFAULTS the label flags back ON
+  // (x-axis ticks + reference-line labels + anchor legend), since the pin chart
+  // now scrolls and has room — only the bulky bits (tiles / caption / bimodal)
+  // stay hidden. Both compact and pin still let the caller override any flag.
+  const compact = variant === "compact" || variant === "pin";
+  const pin = variant === "pin";
+  // For the pin, label-bearing flags default to NOT hidden (compact would hide
+  // them); the bulky-content flags still default hidden like compact.
+  const labelDefaultHidden = pin ? false : compact;
   const noHeader = hideHeader ?? compact;
   const noTiles = hideProbabilityTiles ?? compact;
   const noCaption = hideCaption ?? compact;
-  const noLegend = hideAnchorLegend ?? compact;
-  const noRefLabels = hideReferenceLineLabels ?? compact;
+  const noLegend = hideAnchorLegend ?? labelDefaultHidden;
+  const noRefLabels = hideReferenceLineLabels ?? labelDefaultHidden;
   const noBimodal = hideBimodalBanner ?? compact;
-  const plotHeight = chartHeight ?? (compact ? (isMobile ? 110 : 120) : isMobile ? 180 : 220);
+  // XAxis is hidden for compact by default; the pin shows it (so price ticks
+  // read). Explicit `hideXAxis` always wins.
+  const noXAxis = hideXAxis ?? (pin ? false : compact);
+  const plotHeight =
+    chartHeight ?? (pin ? (isMobile ? 165 : 185) : compact ? (isMobile ? 110 : 120) : isMobile ? 180 : 220);
   const xs = distribution.kde.x;
   const ys = distribution.kde.y;
   if (xs.length === 0 || ys.length === 0 || xs.length !== ys.length) {
@@ -281,10 +311,20 @@ export function ScenarioDistribution({
     }
   }
 
+  // The user's overlay density (Idea Lab pin) — merged per grid point as
+  // `y_overlay` so a single accent Area can render on top of Dawo's red/green.
+  // Only when the overlay grid matches the main KDE grid length (the Lab builds
+  // it on Dawo's own `kde.x`); otherwise it's a no-op.
+  const overlayY: number[] | null =
+    overlay && Array.isArray(overlay.x) && Array.isArray(overlay.y) && overlay.x.length === xs.length
+      ? overlay.y
+      : null;
+
   const data = xs.map((x, i) => {
     const y = ys[i] ?? 0;
     const pct = pctById[i];
-    if (cp == null) return { x, y_above: y, y_below: null, y_full: y, pct };
+    const y_overlay = overlayY ? overlayY[i] ?? null : null;
+    if (cp == null) return { x, y_above: y, y_below: null, y_full: y, y_overlay, pct };
     const above = x > cp;
     const isBoundary = i > 0 && xs[i - 1] < cp && x >= cp;
     return {
@@ -292,6 +332,7 @@ export function ScenarioDistribution({
       y_above: above || isBoundary ? y : null,
       y_below: !above || isBoundary ? y : null,
       y_full: y,
+      y_overlay,
       pct,
     };
   });
@@ -395,14 +436,16 @@ export function ScenarioDistribution({
               // staggered second row when P10 or P90 sits close to P50
               // (ProbLabel pushes the staggered label 12px higher). Compact
               // drops the labels, so the top margin shrinks to reclaim height.
-              margin={{ top: noRefLabels ? 10 : 42, right: 18, left: 18, bottom: compact ? 2 : 8 }}
+              // Bottom margin: when the x-axis ticks render (full + pin), reserve
+              // room so they don't clip; the label-less compact keeps it tight.
+              margin={{ top: noRefLabels ? 10 : 42, right: 18, left: 18, bottom: noXAxis ? 2 : 8 }}
             >
               <XAxis
                 dataKey="x"
                 type="number"
                 domain={[xMin, xMax]}
                 ticks={ticks}
-                hide={compact}
+                hide={noXAxis}
                 tick={(props: any) => {
                   const { x: tx, y: ty, payload } = props;
                   const v = payload?.value;
@@ -477,6 +520,22 @@ export function ScenarioDistribution({
                 isAnimationActive={false}
                 connectNulls={false}
               />
+
+              {/* The user's overlay density (Idea Lab pin) — ONE accent Area on
+                  top of Dawo's red/green. Single colour (it's "you", not split
+                  by current price). No-op when no overlay grid matched. */}
+              {overlayY && (
+                <Area
+                  type="monotone"
+                  dataKey="y_overlay"
+                  stroke="var(--accent)"
+                  strokeWidth={1.5}
+                  fill="var(--accent)"
+                  fillOpacity={0.1}
+                  isAnimationActive={false}
+                  connectNulls
+                />
+              )}
 
               {/* Quantile reference lines — labels rendered via the
                   ProbLabel custom component so we can flip textAnchor
@@ -600,6 +659,31 @@ export function ScenarioDistribution({
                 ● Bull <span className="rd-num">{fmtPrice(bullPrice)}</span>
               </span>
             )}
+          </div>
+        )}
+
+        {/* Distribution mini-legend — only when the user's overlay is present.
+            A tiny "Dawo" vs "Your view (est.)" key so the two densities read.
+            Absent without an overlay → existing callers unaffected. */}
+        {overlayY && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              gap: 16,
+              fontSize: "0.68rem",
+              color: _MUTED,
+              marginTop: 4,
+            }}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <span style={{ width: 9, height: 9, borderRadius: 2, background: "var(--tone-good)", display: "inline-block" }} />
+              Dawo
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <span style={{ width: 9, height: 9, borderRadius: 2, background: "var(--accent)", display: "inline-block" }} />
+              {overlay?.label ?? "Your view (est.)"}
+            </span>
           </div>
         )}
       </div>

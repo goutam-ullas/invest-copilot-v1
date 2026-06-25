@@ -7,14 +7,16 @@
  * to the founder-approved mockup:
  *
  *   A) PINNED OUTPUT (sticky on top, full-width, COMPACT):
- *        • a thin header line — pin icon + "Live output — stays pinned while you
- *          edit below" + a Distribution/Ladder toggle (lifted into the pin);
  *        • two side-by-side cards — Dawo's view | Your view — reusing the Brief's
- *          DawoCallCard template (the Your card only appears once edited);
- *        • a small price-probability chart (Dawo's Monte-Carlo, ~120px) —
- *          single-focus, the You-overlay is a later phase;
+ *          DawoCallCard template in `dense` mode with a shared "Fair value" label
+ *          so they read apples-to-apples (the Your card only appears once edited);
+ *        • a labelled price-probability chart (the "pin" ScenarioDistribution
+ *          variant — x-ticks + Low/Most-likely/High/Now + Bear/Base/Bull legend)
+ *          with the Distribution/Ladder toggle anchored to its top-right corner,
+ *          and — once edited — the user's client-side "Your view (est.)" density
+ *          overlaid as a single accent curve;
  *        • a one-line readout — Your view · Dawo · Δ vs Dawo · Your verdict —
- *          with two buttons: "Reset to Dawo" and "Save my model".
+ *          with the Reset/Revert/Save buttons. (No "Live output…" header line.)
  *
  *   B) CONTROL STACK (full-width, below the pin) — FLAT, breathable sections:
  *        1. Frame      (read-only — MethodologyFrame, rendered HERE);
@@ -219,12 +221,67 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
       ? ((yourExpected - price) / price) * 100
       : null;
 
+  // ─── #2 — the user's distribution overlay (client-side approximation) ──────
+  // The server Monte-Carlo can't re-run per keystroke, so approximate the user's
+  // density as a Gaussian scenario-mixture on Dawo's OWN x-grid: for each
+  // scenario s ∈ {bear, base, bull} with the user's repriced price p_s and weight
+  // w_s (their effective odds, else 0.25/0.5/0.25), add w_s·exp(−½·((x−p_s)/σ)²)
+  // with bandwidth σ = max((yourBull−yourBear)·0.12, p_base·0.05, 1). Then
+  // rescale the whole curve so its max ≈ Dawo's kde.y max (the YAxis is hidden
+  // with domain [0, dataMax], so matching peaks makes both visible at comparable
+  // height). Only when the user has edits + Dawo has a usable grid.
+  const youKde: { x: number[]; y: number[] } | null = (() => {
+    if (!hasEdits) return null;
+    const dawoX: number[] | undefined = priceDistribution?.kde?.x;
+    const dawoYArr: number[] | undefined = priceDistribution?.kde?.y;
+    if (!Array.isArray(dawoX) || dawoX.length < 2 || !Array.isArray(dawoYArr) || dawoYArr.length !== dawoX.length) {
+      return null;
+    }
+    const pBear = typeof yourBear === "number" && Number.isFinite(yourBear) ? yourBear : null;
+    const pBase = typeof yourBase === "number" && Number.isFinite(yourBase) ? yourBase : null;
+    const pBull = typeof yourBull === "number" && Number.isFinite(yourBull) ? yourBull : null;
+    if (pBear == null && pBase == null && pBull == null) return null;
+
+    // Effective scenario weights — the user's threaded odds, else 0.25/0.5/0.25.
+    const od = yourView?.probabilities;
+    const wBear = od && Number.isFinite(od.bear) ? od.bear : 0.25;
+    const wBase = od && Number.isFinite(od.base) ? od.base : 0.5;
+    const wBull = od && Number.isFinite(od.bull) ? od.bull : 0.25;
+
+    // Bandwidth — wide enough to read as a curve, anchored to the user's spread.
+    const spread =
+      pBull != null && pBear != null ? (pBull - pBear) * 0.12 : null;
+    const baseSig = pBase != null ? pBase * 0.05 : null;
+    const sigma = Math.max(spread ?? 0, baseSig ?? 0, 1);
+
+    const comps: Array<{ p: number; w: number }> = [];
+    if (pBear != null) comps.push({ p: pBear, w: wBear });
+    if (pBase != null) comps.push({ p: pBase, w: wBase });
+    if (pBull != null) comps.push({ p: pBull, w: wBull });
+    if (!comps.length) return null;
+
+    const yRaw = dawoX.map((x) => {
+      let v = 0;
+      for (const c of comps) {
+        const z = (x - c.p) / sigma;
+        v += c.w * Math.exp(-0.5 * z * z);
+      }
+      return v;
+    });
+    // Rescale so the user-curve peak ≈ Dawo's peak (shared hidden YAxis).
+    const youMax = Math.max(...yRaw);
+    const dawoMax = Math.max(...dawoYArr);
+    if (!(youMax > 0) || !(dawoMax > 0)) return null;
+    const k = dawoMax / youMax;
+    return { x: dawoX, y: yRaw.map((v) => v * k) };
+  })();
+
   // ─── A) PINNED OUTPUT ─────────────────────────────────────────────────────
-  // A thin header line (pin + "Live output…" + the Distribution/Ladder toggle),
-  // two side-by-side cards (Dawo's view | Your view) using the brief's
-  // DawoCallCard template, a small price-probability chart (Dawo's distribution
-  // only — single-focus; the You-overlay is a later phase), and a one-line
-  // readout + Reset/Save.
+  // Two side-by-side cards (Dawo's view | Your view) using the brief's
+  // DawoCallCard template (dense + shared "Fair value" label), a labelled
+  // price-probability chart (the "pin" variant) with the Distribution/Ladder
+  // toggle anchored top-right and — once edited — the user's "Your view (est.)"
+  // density overlaid, and a one-line readout + Reset/Save.
   const distributionAvailable =
     !!priceDistribution &&
     Array.isArray(priceDistribution?.kde?.x) &&
@@ -232,13 +289,19 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
 
   const pinChart =
     pinMode === "distribution" && distributionAvailable ? (
+      // #1 — the "pin" variant = compact card sizing WITH the legible labels
+      // restored (x-axis price ticks, Low/Most-likely/High/Now reference labels,
+      // Bear/Base/Bull anchor legend) and a taller plot to fit them. #2 — when
+      // the user has edits, overlay their client-side "Your view (est.)" density
+      // as a single accent curve with a 2-item mini-legend.
       <ScenarioDistribution
-        variant="compact"
+        variant="pin"
         distribution={priceDistribution}
         currentPrice={price}
         bullPrice={targetHigh}
         basePrice={targetBase}
         bearPrice={bearPrice}
+        overlay={youKde}
       />
     ) : (
       // Ladder mode (or distribution unavailable) — a compact bull/base/bear
@@ -252,41 +315,53 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
       />
     );
 
+  // #4 — the Distribution/Ladder toggle, relocated onto the chart's top-right
+  // corner (it used to live in the now-deleted header line). Small + tokenized;
+  // absolutely positioned by the chart wrapper below.
+  const chartModeToggle = distributionAvailable ? (
+    <div
+      style={{
+        position: "absolute",
+        top: 8,
+        right: 8,
+        zIndex: 3,
+        display: "inline-flex",
+        gap: 2,
+        border: "1px solid var(--border)",
+        borderRadius: 6,
+        padding: 2,
+        background: "var(--card2, var(--card))",
+      }}
+    >
+      {(["distribution", "ladder"] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          onClick={() => setPinMode(m)}
+          style={{
+            fontSize: "0.66rem",
+            fontWeight: 600,
+            textTransform: "capitalize",
+            color: pinMode === m ? "var(--text)" : "var(--muted)",
+            background: pinMode === m ? "var(--card, var(--card2))" : "transparent",
+            border: "none",
+            borderRadius: 4,
+            padding: "2px 8px",
+            cursor: "pointer",
+            fontFamily: "inherit",
+          }}
+        >
+          {m}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
   const scrollOutput = (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      {/* Thin header line + Distribution/Ladder toggle */}
-      <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--muted)", fontSize: "0.72rem" }}>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <line x1="12" y1="17" x2="12" y2="22" />
-          <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
-        </svg>
-        <span>Live output — stays pinned while you edit below</span>
-        {distributionAvailable && (
-          <div style={{ marginLeft: "auto", display: "inline-flex", gap: 2, border: "1px solid var(--border)", borderRadius: 6, padding: 2 }}>
-            {(["distribution", "ladder"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setPinMode(m)}
-                style={{
-                  fontSize: "0.66rem",
-                  fontWeight: 600,
-                  textTransform: "capitalize",
-                  color: pinMode === m ? "var(--text)" : "var(--muted)",
-                  background: pinMode === m ? "var(--card2, var(--card))" : "transparent",
-                  border: "none",
-                  borderRadius: 4,
-                  padding: "2px 8px",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      {/* #5 — the "Live output — stays pinned…" header line was removed (it wasted
+          prime vertical space and is now redundant). The twin cards lead; the
+          Distribution/Ladder toggle moved onto the chart (#4). */}
 
       {/* Two side-by-side cards — Dawo's view | Your view — mirroring the Brief
           hero's DawoCallCard ↔ StreetConsensusCard grid (1fr 1fr; stacks on
@@ -300,6 +375,9 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           alignItems: "stretch",
         }}
       >
+        {/* #3 — both twins are dense (single-line row 1) and show the SAME
+            "Fair value" label so they read apples-to-apples: verdict chip →
+            "Fair value" → $price → upside% → bear/base/bull rail. */}
         <DawoCallCard
           symbol={symbol}
           view={view}
@@ -313,6 +391,8 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           upsidePct={dawoUpsidePct}
           viewLabel="Dawo's view"
           accentColor="dawo"
+          dense
+          fairValueLabel="Fair value"
         />
         {hasEdits ? (
           <DawoCallCard
@@ -329,6 +409,30 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
             viewLabel="Your view"
             viewLinkHref={null}
             accentColor="street"
+            dense
+            fairValueLabel="Fair value"
+            // Header parity — a muted "Your model" chip mirrors Dawo's conviction
+            // chip so the two card headers are structurally symmetric.
+            headerNote={
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  fontSize: "0.6rem",
+                  fontWeight: 700,
+                  color: "var(--text-2)",
+                  padding: "2px 7px",
+                  borderRadius: 4,
+                  background: "var(--card2, var(--card))",
+                  border: "1px solid var(--border)",
+                  letterSpacing: "0.06em",
+                  whiteSpace: "nowrap",
+                  textTransform: "uppercase",
+                }}
+              >
+                Your model
+              </span>
+            }
           />
         ) : (
           <div
@@ -351,8 +455,12 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
         )}
       </div>
 
-      {/* The compact price-probability chart (Dawo's distribution only). */}
-      {pinChart}
+      {/* The price-probability chart (Dawo's distribution + the user's overlay
+          when edited), with the Distribution/Ladder toggle anchored top-right. */}
+      <div style={{ position: "relative" }}>
+        {chartModeToggle}
+        {pinChart}
+      </div>
     </div>
   );
 
@@ -540,7 +648,10 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
             🔒 Dawo&rsquo;s framing · re-frame via chat
           </span>
         </div>
-        <MethodologyFrame frame={modelingFrame} approachDescription={approachText} />
+        {/* #6 — hide the Frame's read-only "Method weights" bar in the Lab: the
+            editable "Method weights — drag the blend" control below (ValuationTab
+            labMode) renders the same weights, so the read-only bar is redundant. */}
+        <MethodologyFrame frame={modelingFrame} approachDescription={approachText} hideWeights />
       </section>
 
       {/* 2–5 · the editable funnel — method weights · catalysts · assumptions ·

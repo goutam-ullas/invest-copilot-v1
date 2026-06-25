@@ -46,9 +46,14 @@ export type MethodologyFrameProps = {
   /** Reflects whether the inline editor is currently open (toggles the
    *  affordance label between "Adjust →" and "Hide"). */
   adjusting?: boolean;
+  /** Omit the read-only "Method weights" segmented bar entirely. Used by the
+   *  Idea Lab, where the editable "Method weights — drag the blend" control
+   *  renders the same weights just below, so the read-only bar is redundant.
+   *  Default false → the Brief/Quality usages render the bar unchanged. */
+  hideWeights?: boolean;
 };
 
-export function MethodologyFrame({ frame, approachDescription, onAdjustWeights, adjusting }: MethodologyFrameProps) {
+export function MethodologyFrame({ frame, approachDescription, onAdjustWeights, adjusting, hideWeights }: MethodologyFrameProps) {
   if (!frame) return null;
   const weights = frame.valuation_method_weights || {};
   const weightEntries = Object.entries(weights).filter(
@@ -177,7 +182,7 @@ export function MethodologyFrame({ frame, approachDescription, onAdjustWeights, 
       )}
 
       {/* Method weights — segmented bar */}
-      {weightEntries.length > 0 && (
+      {!hideWeights && weightEntries.length > 0 && (
         <div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <FrameLabel>Method weights</FrameLabel>

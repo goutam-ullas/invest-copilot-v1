@@ -46,6 +46,11 @@ export type YourViewSummary = {
    *  edits on top). When a saved model is active and this is false, the user has
    *  unsaved edits → "Revert to saved" is offered. */
   viewMatchesSaved?: boolean;
+  /** The effective scenario probabilities used in the live repriced blend — the
+   *  user's edited odds when they moved them, else Dawo's baseline. Threaded so
+   *  the Idea Lab pin can weight its client-side "Your view (est.)" distribution
+   *  overlay (the scenario-mixture). Absent → the pin falls back to 0.25/0.5/0.25. */
+  probabilities?: { bear: number; base: number; bull: number };
 };
 
 function fmtMoney(v: number | null | undefined): string {

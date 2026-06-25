@@ -640,6 +640,27 @@ export function ValuationTab(props: ValuationTabProps) {
         savedModelActive && savedExpected != null && liveExp != null
           ? Math.abs(liveExp - savedExpected) < Math.max(0.01, Math.abs(savedExpected) * 0.001)
           : false;
+      // Effective scenario probabilities used in THIS repriced blend — the
+      // user's edited odds (captured onto editsRef) when present, else Dawo's
+      // baseline (stress_summary weights → scenario weights). Normalized so the
+      // pin's mixture weights sum to 1. Threaded so the Idea Lab pin can weight
+      // its client-side "Your view (est.)" overlay. Falls back to the pin's
+      // 0.25/0.5/0.25 only if every channel is missing.
+      const effectiveProbabilities = (() => {
+        const edited = editsRef.current.probabilities;
+        const raw =
+          edited && Object.keys(edited).length
+            ? { bear: edited.bear, base: edited.base, bull: edited.bull }
+            : {
+                bear: probs?.bear ?? scenarios?.bear?.weight,
+                base: probs?.base ?? scenarios?.base?.weight,
+                bull: probs?.bull ?? scenarios?.bull?.weight,
+              };
+        const b = Number(raw.bear), m = Number(raw.base), u = Number(raw.bull);
+        const total = (Number.isFinite(b) ? b : 0) + (Number.isFinite(m) ? m : 0) + (Number.isFinite(u) ? u : 0);
+        if (!(total > 0)) return undefined;
+        return { bear: b / total, base: m / total, bull: u / total };
+      })();
       onYourViewChange({
         expected: cmpDiff.new_expected ?? null,
         dawoExpected: cmpDiff.analyst_expected ?? null,
@@ -659,6 +680,7 @@ export function ValuationTab(props: ValuationTabProps) {
         savedModelActive,
         savedExpected,
         viewMatchesSaved,
+        probabilities: effectiveProbabilities,
       });
     } else {
       onYourViewChange(null);
