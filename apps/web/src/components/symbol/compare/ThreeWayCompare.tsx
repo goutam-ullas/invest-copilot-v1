@@ -324,8 +324,12 @@ export function ThreeWayCompare({
         }}
       >
         <SectionHeader
-          title="You · Dawo · Street"
-          hint="Three 12-month views on one price axis — variant perception made concrete"
+          title={compact ? "Your view vs Dawo" : "You · Dawo · Street"}
+          hint={
+            compact
+              ? "Your repriced 12-month distribution against Dawo's — edit the model below to reshape the You curve"
+              : "Three 12-month views on one price axis — variant perception made concrete"
+          }
         />
         <div
           role="tablist"

@@ -143,10 +143,6 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
       ? null
       : rawBear;
 
-  const sellSidePt: number | null = ck?.sell_side_pt ?? null;
-  const sellSidePtLow: number | null = ck?.sell_side_pt_low ?? null;
-  const sellSidePtHigh: number | null = ck?.sell_side_pt_high ?? null;
-
   const staleVerdict: boolean = Boolean(research?._stale_verdict);
 
   // Read-only scenario narratives (the same shape ScenariosTab feeds the
@@ -223,6 +219,9 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   // drops below the controls (`belowDetail`).
   const pinnedOutput = (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {/* The Idea Lab is a PURE playground — your view vs Dawo only. No Street
+          (that lives in the Brief & Street areas). So Street props are null:
+          the chart, legend, ladder + caption all drop the Street band. */}
       <ThreeWayCompare
         compact
         symbol={symbol}
@@ -232,11 +231,11 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
         targetBase={targetBase}
         targetHigh={targetHigh}
         expectedPrice={expectedPrice}
-        streetMean={sellSidePt}
-        streetLow={sellSidePtLow}
-        streetHigh={sellSidePtHigh}
-        streetDispersion={ck?.sell_side_dispersion ?? null}
-        variantPerception={ck?.variant_perception ?? null}
+        streetMean={null}
+        streetLow={null}
+        streetHigh={null}
+        streetDispersion={null}
+        variantPerception={null}
         yourView={yourView}
       />
       {yourView?.hasEdits && yourView.expected != null && (
