@@ -235,6 +235,16 @@ export function ValuationTab(props: ValuationTabProps) {
   // ignore the persisted saved model, so reset truly goes back to Dawo's call.
   const [editorKey, setEditorKey] = React.useState(0);
   const [suppressSaved, setSuppressSaved] = React.useState(false);
+  // Sticky "reset this session" guard — once the user hits the pin's "Reset to
+  // Dawo" on a symbol with a SAVED model, the saved model must NOT re-seed for
+  // the rest of the session (no re-rehydrate). Setting `savedEdits` to a sentinel
+  // + remounting the editors isn't enough on its own: the saved-edits load effect
+  // (or a still-in-flight fetch) can re-run/resolve and refill `editsRef` +
+  // `savedEdits`, which re-lights the Your view. This ref blocks that load path
+  // entirely. Cleared ONLY when the symbol changes (the load effect resets it),
+  // so a full page reload (fresh mount) correctly re-rehydrates the persisted
+  // model — exactly the desired behaviour.
+  const sessionResetRef = React.useRef(false);
   React.useEffect(() => {
     if (!lastApplyWhatif || !symbol) return;
     if (lastApplyWhatif.symbol?.toUpperCase() !== symbol.toUpperCase()) return;
@@ -387,13 +397,14 @@ export function ValuationTab(props: ValuationTabProps) {
 
   React.useEffect(() => {
     setSuppressSaved(false); // new symbol → drop any prior reset-suppression
+    sessionResetRef.current = false; // new symbol → a fresh session, rehydration allowed again
     if (!symbol || symbol === "???") { setSavedEdits(null); editsRef.current = {}; return; }
     let cancelled = false;
     (async () => {
       try {
         const { getValuationEdits } = await import("@/lib/client");
         const e = await getValuationEdits(symbol);
-        if (cancelled) return;
+        if (cancelled || sessionResetRef.current) return; // session was reset → never re-seed the saved model
         if (e?.found) {
           setSavedEdits(e);
           editsRef.current = {
@@ -555,19 +566,27 @@ export function ValuationTab(props: ValuationTabProps) {
   // model), and drop the twin (cmpDiff=null → the onYourViewChange effect bubbles
   // null). When a SAVED model is rehydrated, clearing `editsRef`/`cmpDiff` alone
   // isn't enough: the remounted editors would re-seed off `savedEdits` and the
-  // savedEdits-load `bumpEdits()` could refill the session. So we also drop the
-  // in-memory `savedEdits` (→ editors seed Dawo, not the saved numbers) WITHOUT
-  // deleting the persisted model — a reload re-fetches it via getValuationEdits.
-  // `rehydratedRef` is reset so the non-lab compareAssumptions rehydrate doesn't
-  // refire either.
+  // savedEdits-load `bumpEdits()` (or a still-in-flight fetch) could refill the
+  // session → the Your view re-rehydrates a moment after Reset. So the Reset has
+  // to STICK for the rest of the session:
+  //   • `sessionResetRef = true` — the sticky guard: the saved-edits load effect
+  //     refuses to re-seed `editsRef`/`savedEdits` while it's set (cleared only on
+  //     a symbol change). This is what stops the re-rehydrate.
+  //   • `savedEdits = {found:false}` — a sentinel, NOT null: editors seed Dawo
+  //     (suppressSaved) AND there's no "null → re-fetch" trigger.
+  //   • `rehydratedRef.current = true` — keep the non-lab compareAssumptions
+  //     rehydrate guard CLOSED so it can't re-fire this session either.
+  // The persisted row is untouched (no save/delete) — a full page reload mounts
+  // fresh, clears the guard on the `[symbol]` load, and re-rehydrates the model.
   React.useEffect(() => {
     if (!lastResetView || !symbol) return;
     if (lastResetView.symbol && lastResetView.symbol.toUpperCase() !== symbol.toUpperCase()) return;
+    sessionResetRef.current = true; // sticky: block any saved-model re-seed for the rest of this session
     setCmpDiff(null);
     setCmpOverrides({});
     setInjected(null);
-    setSavedEdits(null);          // session-clear the rehydrated model (persisted row untouched)
-    rehydratedRef.current = false; // allow a future symbol re-load to rehydrate again
+    setSavedEdits({ found: false }); // sentinel (not null) → editors seed Dawo, no re-fetch trigger
+    rehydratedRef.current = true;    // keep the non-lab rehydrate guard CLOSED (don't re-fire this session)
     editsRef.current = {};
     bumpEdits();
     setSuppressSaved(true);
