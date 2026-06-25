@@ -81,12 +81,17 @@ function DawoScenarioRail({
   bullPrice,
   currentPrice,
   viewColor,
+  dense,
 }: {
   bearPrice?: number | null;
   basePrice?: number | null;
   bullPrice?: number | null;
   currentPrice?: number | null;
   viewColor: string;
+  /** Dense (Idea Lab 3-up triad): drop the "Now" label from the bottom row so
+   *  the four labels don't wrap (Bull spilled to a 2nd row); keeps Bear · Base ·
+   *  Bull in clean price order. The Now tick stays on the rail. */
+  dense?: boolean;
 }) {
   const W = 360;
   const H = 24;
@@ -117,6 +122,11 @@ function DawoScenarioRail({
     .filter((m): m is M & { price: number } => typeof m.price === "number")
     .map((m) => ({ ...m, cx: x(m.price) }))
     .sort((a, b) => a.cx - b.cx);
+
+  // The bottom price labels. In dense mode (the 3-up triad) drop "Now" so the
+  // remaining Bear · Base · Bull fit one row in price order (they were wrapping,
+  // Bull spilling onto a 2nd row). The SVG rail above still shows the Now tick.
+  const labelMarkers = dense ? placed.filter((m) => m.key !== "now") : placed;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
@@ -160,7 +170,7 @@ function DawoScenarioRail({
           gap: 4,
         }}
       >
-        {placed.map((m) => (
+        {labelMarkers.map((m) => (
           <span
             key={m.key}
             style={{
@@ -339,6 +349,7 @@ export function DawoCallCard(props: DawoCallCardProps) {
           bullPrice={bullPrice}
           currentPrice={currentPrice}
           viewColor={tone.color}
+          dense={dense}
         />
       </div>
     </HeroCard>
