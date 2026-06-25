@@ -176,16 +176,14 @@ export function SymbolPage({
   const [yourView, setYourView] = useState<YourViewSummary | null>(null);
 
   // M1 (redesign / area-nav IA): the per-symbol page gets a top-level AREA NAV
-  // — [ Dawo's Brief | Street | Company | Sources ]. The identity header is
-  // persistent above the nav; each area is a focused sibling surface; the Idea
-  // Lab is entered FROM the Brief's valuation read (a `labOpen` overlay), not a
-  // top-level area. Flag-off: there is no nav, no areas, no Lab — the brief
-  // renders exactly as today (this whole layer is dormant).
+  // — [ Dawo's Brief | Idea Lab | Street | Company | Sources ]. The identity
+  // header is persistent above the nav; each area is a focused sibling surface.
+  // The Idea Lab (the play surface) is its own tab, also reachable from the
+  // Brief's read-only valuation "Open the Idea Lab →" entry / the hero "Adjust"
+  // CTA. Flag-off: there is no nav, no areas, no Lab — the brief renders exactly
+  // as today (this whole layer is dormant).
   const rd = useRedesign();
   const [activeArea, setActiveArea] = useState<SymbolArea>("brief");
-  // The Idea Lab overlay (the play surface) — opened from the Brief's read-only
-  // valuation "Open the Idea Lab →" entry or the hero "Adjust" CTA.
-  const [labOpen, setLabOpen] = useState(false);
 
   // The single scroll container for the flowing brief (drives the scroll-spy).
   const tabContentRef = useRef<HTMLDivElement | null>(null);
@@ -202,11 +200,11 @@ export function SymbolPage({
   useEffect(() => () => setActiveContext(null), [setActiveContext]);
 
   // Hero "Adjust the assumptions" CTA / Your-View "Adjust" → open the Idea Lab
-  // overlay under the redesign (the play surface); flag-off keeps the original
+  // tab under the redesign (the play surface); flag-off keeps the original
   // behaviour of scrolling to the brief's inline Valuation editors.
   const goCustomize = useCallback(() => {
     if (rd) {
-      setLabOpen(true);
+      setActiveArea("lab");
     } else {
       scrollToSection("valuation");
     }
@@ -228,9 +226,6 @@ export function SymbolPage({
         const resolved = readAreaFromHash(hash);
         if (resolved) {
           setActiveArea(resolved.area);
-          // A hash-driven area change closes the Idea Lab overlay (it's entered
-          // from the Brief; a deep-link to any area should land on that area).
-          setLabOpen(false);
           if (resolved.area === "brief" && resolved.section && resolved.section !== "overview") {
             requestAnimationFrame(() => scrollToSection(resolved.section!));
           }
@@ -253,6 +248,7 @@ export function SymbolPage({
     if (!rd || !ready) return;
     if (activeArea === "brief") return; // scroll-spy drives the section context
     const labels: Record<Exclude<SymbolArea, "brief">, string> = {
+      lab: "the Idea Lab (your valuation playground)",
       street: "the Street consensus",
       company: "the company financials & quality",
       sources: "the sources",
@@ -269,7 +265,7 @@ export function SymbolPage({
     consumeNavigate();
     const sec = lastNavigate.tab ? readSectionFromHash(String(lastNavigate.tab)) : null;
     if (sec) {
-      if (rd) { setActiveArea("brief"); setLabOpen(false); }
+      if (rd) { setActiveArea("brief"); }
       scrollToSection(sec);
     }
   }, [lastNavigate]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -467,8 +463,12 @@ export function SymbolPage({
   // full-bleed overlay inside the panel, entered from the Brief's valuation read
   // or the hero "Adjust" CTA.
   const hasEvidence = !!(data?.evidence_provenance || data?.evidence_buckets);
+  // The Idea Lab needs a model to play with (scenario frame). Hidden otherwise
+  // (legacy/thin rows) so it's never a dead tab.
+  const hasModel = !!((data as any)?.scenario_detail?.modeling_frame);
   const areaItems: AreaNavItem[] = [
     { id: "brief", label: "Dawo's Brief", title: "Dawo's research, read top-to-bottom", enabled: true },
+    { id: "lab", label: "Idea Lab", title: "Play with the valuation — build your own view", enabled: hasModel },
     { id: "street", label: "Street", title: "The consolidated Wall-Street consensus", enabled: true },
     { id: "company", label: "Company", title: "What the company does + financials & quality", enabled: true },
     { id: "sources", label: "Sources", title: "The evidence-independence ledger", enabled: hasEvidence },
@@ -500,35 +500,12 @@ export function SymbolPage({
         active={activeArea}
         onChange={(a) => {
           setActiveArea(a);
-          // Selecting any area tab leaves the Idea Lab overlay.
-          setLabOpen(false);
           if (a === "brief") requestAnimationFrame(() => scrollToSection("overview"));
         }}
         items={areaItems}
       />
 
-      {/* Idea Lab overlay — full-bleed inside the panel; the Brief stays mounted
-          beneath. Entered from the Brief's "Open the Idea Lab →" / hero "Adjust". */}
-      {labOpen ? (
-        <div className="rd-motion" style={{ paddingTop: 8 }}>
-          <button
-            type="button"
-            onClick={() => setLabOpen(false)}
-            title="Back to the Brief"
-            style={{
-              display: "inline-flex", alignItems: "center", gap: 6,
-              background: "var(--card2)", color: "var(--text)",
-              border: "1px solid var(--border)", borderRadius: 8,
-              padding: "6px 12px", fontSize: "0.8rem", fontWeight: 600,
-              cursor: "pointer", fontFamily: "inherit", marginBottom: 4,
-            }}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-            Back to the Brief
-          </button>
-          <IdeaLab symbol={symbol} data={data} lazyLoad={lazyLoad} onAskDawo={onAskDawo} onYourViewChange={setYourView} />
-        </div>
-      ) : activeArea === "brief" ? (
+      {activeArea === "brief" ? (
         <>
           {/* Overview anchor — the hero BODY (chart … SuperinvestorLine). */}
           <div data-rail-section="overview" data-section-label="Overview" style={{ scrollMarginTop: 96, paddingTop: 8 }}>
@@ -567,7 +544,7 @@ export function SymbolPage({
                   M5 — wire onYourViewChange so a SAVED model rehydrates and lights
                   the Brief hero's ThreeWayCompare "You" curve (ValuationTab's
                   savedEdits→compare→bubble runs regardless of readOnly). */}
-              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} readOnly onOpenLab={() => setLabOpen(true)} onYourViewChange={setYourView} />
+              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} readOnly onOpenLab={() => setActiveArea("lab")} onYourViewChange={setYourView} />
             </FlowSection>
 
             <FlowSection id="next" label="the catalysts & risks" title="What's next" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("next", symbol, "the catalysts & risks")} lazy>
@@ -596,6 +573,10 @@ export function SymbolPage({
           transcriptSignals={transcriptSignals}
           lazyLoad={lazyLoad}
         />
+      ) : activeArea === "lab" ? (
+        <div className="rd-motion" style={{ paddingTop: 8 }}>
+          <IdeaLab symbol={symbol} data={data} lazyLoad={lazyLoad} onAskDawo={onAskDawo} onYourViewChange={setYourView} />
+        </div>
       ) : (
         <SourcesArea data={data} />
       )}

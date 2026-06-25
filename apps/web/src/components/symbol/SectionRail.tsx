@@ -204,6 +204,7 @@ export function readSectionFromHash(hash: string): string | null {
 // → Sources — documented redirects parallel to the retired-tab redirects.
 const AREA_FROM_SEG: Record<string, SymbolArea> = {
   brief: "brief",
+  lab: "lab",
   street: "street",
   company: "company",
   sources: "sources",

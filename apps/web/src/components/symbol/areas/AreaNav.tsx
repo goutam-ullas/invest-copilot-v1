@@ -18,7 +18,7 @@
 
 import React from "react";
 
-export type SymbolArea = "brief" | "street" | "company" | "sources";
+export type SymbolArea = "brief" | "street" | "company" | "sources" | "lab";
 
 export type AreaNavItem = {
   id: SymbolArea;
