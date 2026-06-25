@@ -749,6 +749,9 @@ export type BlendResult = {
   /** The analyst's own normalized weights (reset target). */
   analyst_weights?: Record<string, number>;
   anchor_ratio_by_scenario?: Partial<Record<string, number>>;
+  /** Catalyst-layer EV delta added on top of the composed expected price.
+   *  0 when no driver_overrides were supplied. */
+  driver_ev_delta?: number | null;
   current_price?: number | null;
   note?: string | null;
   error?: string;

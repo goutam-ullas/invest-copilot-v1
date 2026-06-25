@@ -48,6 +48,18 @@ export type ScenarioDistributionProps = {
   bullPrice?: number | null;
   basePrice?: number | null;
   bearPrice?: number | null;
+  /** Compact variant for the Idea Lab pin — strips the header, probability tiles,
+   *  caption, anchor legend, bimodal banner, x-ticks and reference-line labels,
+   *  and shrinks the chart to ~120px. Keeps the KDE curve + Now line + scenario
+   *  dots. Default "full" → every existing surface is byte-identical. */
+  variant?: "full" | "compact";
+  chartHeight?: number;
+  hideHeader?: boolean;
+  hideProbabilityTiles?: boolean;
+  hideCaption?: boolean;
+  hideAnchorLegend?: boolean;
+  hideReferenceLineLabels?: boolean;
+  hideBimodalBanner?: boolean;
 };
 
 const _MUTED = "var(--muted, #64748b)";
@@ -212,9 +224,27 @@ export function ScenarioDistribution({
   bullPrice,
   basePrice,
   bearPrice,
+  variant = "full",
+  chartHeight,
+  hideHeader,
+  hideProbabilityTiles,
+  hideCaption,
+  hideAnchorLegend,
+  hideReferenceLineLabels,
+  hideBimodalBanner,
 }: ScenarioDistributionProps) {
   const isMobile = useIsMobile();
   const cc = getChartColors();
+  // Compact = the Idea Lab pin's small chart. It turns on every hide-flag and
+  // shrinks the plot; individual flags can still be overridden by the caller.
+  const compact = variant === "compact";
+  const noHeader = hideHeader ?? compact;
+  const noTiles = hideProbabilityTiles ?? compact;
+  const noCaption = hideCaption ?? compact;
+  const noLegend = hideAnchorLegend ?? compact;
+  const noRefLabels = hideReferenceLineLabels ?? compact;
+  const noBimodal = hideBimodalBanner ?? compact;
+  const plotHeight = chartHeight ?? (compact ? (isMobile ? 110 : 120) : isMobile ? 180 : 220);
   const xs = distribution.kde.x;
   const ys = distribution.kde.y;
   if (xs.length === 0 || ys.length === 0 || xs.length !== ys.length) {
@@ -312,19 +342,21 @@ export function ScenarioDistribution({
     cp != null && cp >= distribution.p50 ? "right" : "left";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <SectionHeader
-          title="Price probability"
-          hint={`${distribution.samples_count.toLocaleString()}-sample Monte Carlo over scenario assumptions`}
-        />
-        <Jargon term="price_probability_chart" iconOnly />
-      </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: compact ? 4 : 10 }}>
+      {!noHeader && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <SectionHeader
+            title="Price probability"
+            hint={`${distribution.samples_count.toLocaleString()}-sample Monte Carlo over scenario assumptions`}
+          />
+          <Jargon term="price_probability_chart" iconOnly />
+        </div>
+      )}
 
       {/* Bimodal explainer — only when the density has two distinct
           humps with a clear valley between them. Lay readers might
           otherwise see the dip and assume the chart is broken. */}
-      {isBimodal && (
+      {!noBimodal && isBimodal && (
         <div
           style={{
             fontSize: "0.74rem",
@@ -351,24 +383,26 @@ export function ScenarioDistribution({
           background: "var(--card, #16181c)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 10,
-          padding: "14px 16px 8px",
+          padding: compact ? "8px 10px 4px" : "14px 16px 8px",
         }}
       >
-        <div style={{ width: "100%", height: isMobile ? 180 : 220 }}>
+        <div style={{ width: "100%", height: plotHeight }}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart
               data={data}
-              // Top margin must accommodate the percentile labels.
+              // Top margin must accommodate the percentile labels (full only).
               // 2026-05-15 — bumped from 28 → 42 to leave room for the
               // staggered second row when P10 or P90 sits close to P50
-              // (ProbLabel pushes the staggered label 12px higher).
-              margin={{ top: 42, right: 18, left: 18, bottom: 8 }}
+              // (ProbLabel pushes the staggered label 12px higher). Compact
+              // drops the labels, so the top margin shrinks to reclaim height.
+              margin={{ top: noRefLabels ? 10 : 42, right: 18, left: 18, bottom: compact ? 2 : 8 }}
             >
               <XAxis
                 dataKey="x"
                 type="number"
                 domain={[xMin, xMax]}
                 ticks={ticks}
+                hide={compact}
                 tick={(props: any) => {
                   const { x: tx, y: ty, payload } = props;
                   const v = payload?.value;
@@ -456,11 +490,13 @@ export function ScenarioDistribution({
                 stroke={cc.referenceLine}
                 strokeDasharray="3 3"
                 label={
-                  <ProbLabel
-                    text={`Low end · ${fmtPrice(distribution.p10)}`}
-                    anchor={p10p50Gap < PROX ? "end" : "middle"}
-                    stagger={p10Lower}
-                  />
+                  noRefLabels ? undefined : (
+                    <ProbLabel
+                      text={`Low end · ${fmtPrice(distribution.p10)}`}
+                      anchor={p10p50Gap < PROX ? "end" : "middle"}
+                      stagger={p10Lower}
+                    />
+                  )
                 }
               />
               <ReferenceLine
@@ -468,11 +504,13 @@ export function ScenarioDistribution({
                 stroke={cc.gridStrong}
                 strokeDasharray="3 3"
                 label={
-                  <ProbLabel
-                    text={`Most likely · ${fmtPrice(distribution.p50)}`}
-                    bold
-                    anchor="middle"
-                  />
+                  noRefLabels ? undefined : (
+                    <ProbLabel
+                      text={`Most likely · ${fmtPrice(distribution.p50)}`}
+                      bold
+                      anchor="middle"
+                    />
+                  )
                 }
               />
               <ReferenceLine
@@ -480,11 +518,13 @@ export function ScenarioDistribution({
                 stroke={cc.referenceLine}
                 strokeDasharray="3 3"
                 label={
-                  <ProbLabel
-                    text={`High end · ${fmtPrice(distribution.p90)}`}
-                    anchor={p50p90Gap < PROX ? "start" : "middle"}
-                    stagger={p90Lower}
-                  />
+                  noRefLabels ? undefined : (
+                    <ProbLabel
+                      text={`High end · ${fmtPrice(distribution.p90)}`}
+                      anchor={p50p90Gap < PROX ? "start" : "middle"}
+                      stagger={p90Lower}
+                    />
+                  )
                 }
               />
 
@@ -494,7 +534,7 @@ export function ScenarioDistribution({
                   stroke="var(--text)"
                   strokeWidth={1.4}
                   strokeDasharray="4 3"
-                  label={<NowLabel text={`Now ${fmtPrice(cp)}`} side={nowSide} />}
+                  label={noRefLabels ? undefined : <NowLabel text={`Now ${fmtPrice(cp)}`} side={nowSide} />}
                 />
               )}
 
@@ -534,36 +574,38 @@ export function ScenarioDistribution({
         </div>
 
         {/* Anchor legend strip */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "center",
-            gap: 18,
-            fontSize: "0.72rem",
-            color: _MUTED,
-            marginTop: 4,
-          }}
-        >
-          {typeof bearPrice === "number" && (
-            <span style={{ color: "var(--tone-bad)" }}>
-              ● Bear <span className="rd-num">{fmtPrice(bearPrice)}</span>
-            </span>
-          )}
-          {typeof basePrice === "number" && (
-            <span style={{ color: "var(--text)" }}>
-              ● Base <span className="rd-num">{fmtPrice(basePrice)}</span>
-            </span>
-          )}
-          {typeof bullPrice === "number" && (
-            <span style={{ color: "var(--tone-good)" }}>
-              ● Bull <span className="rd-num">{fmtPrice(bullPrice)}</span>
-            </span>
-          )}
-        </div>
+        {!noLegend && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              gap: 18,
+              fontSize: "0.72rem",
+              color: _MUTED,
+              marginTop: 4,
+            }}
+          >
+            {typeof bearPrice === "number" && (
+              <span style={{ color: "var(--tone-bad)" }}>
+                ● Bear <span className="rd-num">{fmtPrice(bearPrice)}</span>
+              </span>
+            )}
+            {typeof basePrice === "number" && (
+              <span style={{ color: "var(--text)" }}>
+                ● Base <span className="rd-num">{fmtPrice(basePrice)}</span>
+              </span>
+            )}
+            {typeof bullPrice === "number" && (
+              <span style={{ color: "var(--tone-good)" }}>
+                ● Bull <span className="rd-num">{fmtPrice(bullPrice)}</span>
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Probability strip — only renders when current price was known. */}
-      {(distribution.prob_above_current != null ||
+      {!noTiles && (distribution.prob_above_current != null ||
         distribution.prob_return_above_10pct != null ||
         distribution.prob_return_below_minus10pct != null) && (
         <div
@@ -596,23 +638,25 @@ export function ScenarioDistribution({
         </div>
       )}
 
-      <div
-        style={{
-          fontSize: "0.7rem",
-          color: _MUTED,
-          marginTop: 2,
-          lineHeight: 1.5,
-        }}
-      >
-        Most-likely outcome <strong className="rd-num" style={{ color: "var(--text)" }}>
-          {fmtPrice(distribution.mean)}
-        </strong> · 80% of simulated outcomes fall between{" "}
-        <strong className="rd-num" style={{ color: "var(--text)" }}>{fmtPrice(distribution.p10)}</strong>{" "}
-        and{" "}
-        <strong className="rd-num" style={{ color: "var(--text)" }}>{fmtPrice(distribution.p90)}</strong>{" "}
-        — the "reasonable range." <span className="rd-num">{distribution.samples_count.toLocaleString()}</span>{" "}
-        simulated paths, weighted by our scenario probabilities.
-      </div>
+      {!noCaption && (
+        <div
+          style={{
+            fontSize: "0.7rem",
+            color: _MUTED,
+            marginTop: 2,
+            lineHeight: 1.5,
+          }}
+        >
+          Most-likely outcome <strong className="rd-num" style={{ color: "var(--text)" }}>
+            {fmtPrice(distribution.mean)}
+          </strong> · 80% of simulated outcomes fall between{" "}
+          <strong className="rd-num" style={{ color: "var(--text)" }}>{fmtPrice(distribution.p10)}</strong>{" "}
+          and{" "}
+          <strong className="rd-num" style={{ color: "var(--text)" }}>{fmtPrice(distribution.p90)}</strong>{" "}
+          — the "reasonable range." <span className="rd-num">{distribution.samples_count.toLocaleString()}</span>{" "}
+          simulated paths, weighted by our scenario probabilities.
+        </div>
+      )}
     </div>
   );
 }

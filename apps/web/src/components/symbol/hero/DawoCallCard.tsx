@@ -31,6 +31,16 @@ export type DawoCallCardProps = {
   bearPrice?: number | null;
   bullPrice?: number | null;
   upsidePct?: number | null;
+  /** Header title override — e.g. "Your view" when reused as the Idea Lab pin's
+   *  twin. Defaults to "Dawo's view". */
+  viewLabel?: string;
+  /** Header link override. `undefined` → the default "View thesis ▸" link;
+   *  `null` → no link (e.g. the Your-view twin has no thesis page); a string →
+   *  a custom href with the default "View thesis" label. */
+  viewLinkHref?: string | null;
+  /** Accent stripe — "dawo" (blue) or "street" (muted). Lets the pin's Your card
+   *  use the muted stripe to read as a counter-thesis. Defaults to "dawo". */
+  accentColor?: "dawo" | "street";
 };
 
 function viewTone(view?: string | null): { color: string; label: string } {
@@ -174,7 +184,7 @@ function DawoScenarioRail({
 }
 
 export function DawoCallCard(props: DawoCallCardProps) {
-  const { symbol, view, conviction, currentPrice, baseTargetPrice, baseScenarioPrice, isBlended, bearPrice, bullPrice, upsidePct } = props;
+  const { symbol, view, conviction, currentPrice, baseTargetPrice, baseScenarioPrice, isBlended, bearPrice, bullPrice, upsidePct, viewLabel, viewLinkHref, accentColor } = props;
 
   const tone = viewTone(view);
   const hasUpside = typeof upsidePct === "number" && Number.isFinite(upsidePct);
@@ -215,12 +225,20 @@ export function DawoCallCard(props: DawoCallCardProps) {
       })()
     ) : null;
 
+  // Header link: undefined → default thesis link; null → no link; string → custom.
+  const headerLink =
+    viewLinkHref === undefined
+      ? { label: "View thesis", href: `#symbol/${symbol.toUpperCase()}/thesis` }
+      : viewLinkHref
+      ? { label: "View thesis", href: viewLinkHref }
+      : undefined;
+
   return (
     <HeroCard
-      title="Dawo's view"
-      accent="dawo"
+      title={viewLabel ?? "Dawo's view"}
+      accent={accentColor ?? "dawo"}
       subtitle={convictionChip}
-      headerLink={{ label: "View thesis", href: `#symbol/${symbol.toUpperCase()}/thesis` }}
+      headerLink={headerLink}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
         {/* Row 1 — verdict + target + upside (matches Street card row 1) */}

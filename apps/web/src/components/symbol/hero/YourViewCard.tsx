@@ -9,7 +9,6 @@
  */
 
 import React, { useState } from "react";
-import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { verdictFromUpside } from "./verdictFromUpside";
 import type { AssumptionDiff } from "@/lib/client";
 
@@ -26,6 +25,16 @@ export type YourViewSummary = {
   /** Live save lifecycle — lets the Idea Lab's pinned Save button reflect the
    *  in-flight state ("Saving…"/"✓ Saved"/error) without owning the persist. */
   saveState?: "idle" | "saving" | "saved" | "error";
+  /** Idea Lab unified blend — the user's repriced scenario ladder, so the pin's
+   *  "Your" card can render its own bear/base/bull rail. Null per-scenario when
+   *  the user didn't move that scenario (e.g. catalyst-only edits) → the card
+   *  falls back to Dawo's ladder + the moved expected. */
+  bear?: number | null;
+  base?: number | null;
+  bull?: number | null;
+  /** Optional precomputed verdict word (Positive/Neutral/Negative) for the pin
+   *  readout; derivable from `expected` vs price when absent. */
+  verdict?: string | null;
 };
 
 function fmtMoney(v: number | null | undefined): string {
@@ -70,7 +79,6 @@ export function YourViewCard({
   onAdjust?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const { dispatch: panelDispatch } = usePanelCommand();
   const { label, upsidePct } = verdictFromUpside(yourView.expected, currentPrice);
   const toneColor = label === "UNDERVALUED" ? "var(--tone-good)" : label === "OVERVALUED" ? "var(--tone-bad)" : "var(--text)";
   const toneBg = label === "UNDERVALUED" ? "var(--tone-good-bg, rgba(74,222,128,0.15))" : label === "OVERVALUED" ? "var(--tone-bad-bg, rgba(248,113,113,0.15))" : "var(--card2, rgba(127,127,127,0.08))";
@@ -117,23 +125,14 @@ export function YourViewCard({
         {yourView.saved && (
           <span style={{ fontSize: "0.66rem", fontWeight: 600, color: "var(--tone-good)" }}>✓ saved</span>
         )}
-        <button
-          type="button"
-          onClick={() => panelDispatch({ action: "reset_view", symbol })}
-          title="Discard your edits and return to Dawo's call"
-          style={{
-            marginLeft: "auto", fontSize: "0.68rem", fontWeight: 600, color: "var(--muted)",
-            background: "transparent", border: "1px solid var(--border)",
-            borderRadius: 6, padding: "2px 9px", cursor: "pointer", fontFamily: "inherit",
-          }}
-        >
-          Reset to Dawo
-        </button>
+        {/* Reset/Save live in the Idea Lab pin now (single control). This card is
+            the read-only "why you differ" detail — no duplicate Reset here. */}
         {onAdjust && (
           <button
             type="button"
             onClick={onAdjust}
             style={{
+              marginLeft: "auto",
               fontSize: "0.68rem", fontWeight: 600, color: "var(--accent)",
               background: "transparent", border: "1px solid var(--accent-border, var(--border))",
               borderRadius: 6, padding: "2px 9px", cursor: "pointer", fontFamily: "inherit",

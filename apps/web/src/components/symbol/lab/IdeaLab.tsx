@@ -8,9 +8,11 @@
  *
  *   A) PINNED OUTPUT (sticky on top, full-width, COMPACT):
  *        • a thin header line — pin icon + "Live output — stays pinned while you
- *          edit below" + the Distribution/Ladder toggle (in ThreeWayCompare);
- *        • the price-probability chart (Dawo's Monte-Carlo + the You curve once
- *          edited) — You-vs-Dawo ONLY, no Street;
+ *          edit below" + a Distribution/Ladder toggle (lifted into the pin);
+ *        • two side-by-side cards — Dawo's view | Your view — reusing the Brief's
+ *          DawoCallCard template (the Your card only appears once edited);
+ *        • a small price-probability chart (Dawo's Monte-Carlo, ~120px) —
+ *          single-focus, the You-overlay is a later phase;
  *        • a one-line readout — Your view · Dawo · Δ vs Dawo · Your verdict —
  *          with two buttons: "Reset to Dawo" and "Save my model".
  *
@@ -26,23 +28,27 @@
  *   C) BOTTOM — the driver-by-driver "why you differ" detail (YourViewCard),
  *      below the entire control stack, only once the user has edits.
  *
- * WIRING — nothing new on the reprice side. The live reprice (compareAssumptions
- * → compute_blend), the cmpDiff → YourView flow, and the anchoring to
- * `stress_summary.expected_price` ALL live inside ValuationTab. The Lab owns one
- * shared `yourView` state: ValuationTab bubbles it up via onYourViewChange;
- * ThreeWayCompare + YourViewCard consume it. Reset (the pin's button) dispatches
- * the `reset_view` bus action and Save dispatches `save_view` — both consumed by
- * ValuationTab's existing handlers, so the persist/reset logic stays in ONE
- * place. The "You" view is always a labelled DELTA on Dawo's published headline,
- * never a re-derived headline.
+ * WIRING — the ONE unified reprice lives inside ValuationTab: every edit layer
+ * (method weights · scenario odds · per-scenario assumptions · catalyst odds) is
+ * captured onto editsRef and reprices via a single blendValuation(reassume) that
+ * composes all four; the cmpDiff → YourView flow and the anchoring to
+ * `stress_summary.expected_price` are unchanged. The Lab owns one shared
+ * `yourView` state: ValuationTab bubbles it up via onYourViewChange; the pin's
+ * twin cards + readout + YourViewCard consume it. Reset (the pin's button)
+ * dispatches the `reset_view` bus action and Save dispatches `save_view` — both
+ * consumed by ValuationTab's existing handlers, so the persist/reset logic stays
+ * in ONE place. The "You" view is always a labelled DELTA on Dawo's published
+ * headline, never a re-derived headline.
  *
  * Flag-gated by the caller (SymbolPage only mounts this under useRedesign()).
- * Tokens only; charts via getChartColors() inside ThreeWayCompare.
+ * Tokens only; the pin chart is a compact ScenarioDistribution.
  */
 
 import React, { useState } from "react";
 import { ValuationTab } from "../tabs/ValuationTab";
-import { ThreeWayCompare } from "../compare/ThreeWayCompare";
+import { DawoCallCard } from "../hero/DawoCallCard";
+import { ScenarioDistribution } from "../valuation/ScenarioDistribution";
+import { ScenarioBars } from "../valuation/ScenarioBars";
 import { YourViewCard, type YourViewSummary } from "../hero/YourViewCard";
 import { MethodologyFrame } from "../scenarios/MethodologyFrame";
 import { verdictFromUpside } from "../hero/verdictFromUpside";
@@ -78,9 +84,13 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   const { dispatch } = usePanelCommand();
 
   // The single shared "Your View" state — ValuationTab's editors bubble it up,
-  // the pin (ThreeWayCompare + readout) + the bottom twin consume it. This is
-  // the whole live-reprice bridge: no extra round-trips beyond ValuationTab's.
+  // the pin (twin cards + readout) + the bottom twin consume it. This is the
+  // whole live-reprice bridge: one unified blendValuation inside ValuationTab.
   const [yourView, setYourView] = useState<YourViewSummary | null>(null);
+  // Pin chart mode — the price-probability Distribution (default) or the
+  // bull/base/bear target Ladder. Lifted here so the toggle lives in the pin
+  // header (the old ThreeWayCompare owned it).
+  const [pinMode, setPinMode] = useState<"distribution" | "ladder">("distribution");
 
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -120,6 +130,22 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     ck?.canonical_targets?.source || ck?.triad_source || null,
     !!expectedPrice,
   );
+
+  // ─── Dawo-card inputs (mirror SymbolHero's derivation; the hero is canonical).
+  // The pin's Dawo headline resolves to the SAME anchor ValuationTab emits as
+  // `yourView.dawoExpected` — `stress_summary.expected_price` first — so the
+  // card's target and the "Δ vs Dawo" readout never disagree. Falls back to the
+  // page-level expectedPrice resolution, then base.
+  const view: string = research?.view ?? ck?.view ?? "NEUTRAL";
+  const conviction: number | null = research?.conviction ?? ck?.conviction ?? null;
+  const anchorExpected: number | null =
+    ck?.stress_summary?.expected_price ?? expectedPrice ?? null;
+  const headlineTarget: number | null = anchorExpected ?? targetBase;
+  const headlineIsProbWeighted: boolean = anchorExpected != null;
+  const dawoUpsidePct: number | null =
+    typeof price === "number" && price > 0 && typeof headlineTarget === "number"
+      ? ((headlineTarget - price) / price) * 100
+      : null;
 
   // The Lab only has something to play with when the symbol carries a modeling
   // frame (the editors seed off `valuation_method_weights`). Legacy/ETF/IPO
@@ -163,41 +189,156 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     : null;
   const saveState = yourView?.saveState ?? "idle";
 
+  // ─── Your-card inputs (the repriced twin). The expected moves on any edit;
+  //     the ladder (bear/base/bull) moves only for scenarios the user edited —
+  //     driver-only edits leave it null, so we fall back to Dawo's ladder so the
+  //     rail still renders with the moved expected. ──────────────────────────
+  const yourExpected = hasEdits ? yourView!.expected : null;
+  const yourVerdictLabel = hasEdits ? verdictFromUpside(yourExpected, price).label : "FAIR VALUE";
+  const yourView_view =
+    yourVerdictLabel === "UNDERVALUED" ? "POSITIVE" : yourVerdictLabel === "OVERVALUED" ? "NEGATIVE" : "NEUTRAL";
+  const yourBear = (yourView?.bear ?? null) ?? bearPrice;
+  const yourBase = (yourView?.base ?? null) ?? targetBase;
+  const yourBull = (yourView?.bull ?? null) ?? targetHigh;
+  const yourUpsidePct =
+    hasEdits && typeof price === "number" && price > 0 && typeof yourExpected === "number"
+      ? ((yourExpected - price) / price) * 100
+      : null;
+
   // ─── A) PINNED OUTPUT ─────────────────────────────────────────────────────
-  // A thin header line (pin + "Live output…" — the Distribution/Ladder toggle
-  // lives inside ThreeWayCompare's own header on the right), the You-vs-Dawo
-  // price-probability chart (no Street), and a one-line readout + Reset/Save.
+  // A thin header line (pin + "Live output…" + the Distribution/Ladder toggle),
+  // two side-by-side cards (Dawo's view | Your view) using the brief's
+  // DawoCallCard template, a small price-probability chart (Dawo's distribution
+  // only — single-focus; the You-overlay is a later phase), and a one-line
+  // readout + Reset/Save.
+  const distributionAvailable =
+    !!priceDistribution &&
+    Array.isArray(priceDistribution?.kde?.x) &&
+    priceDistribution.kde.x.length >= 2;
+
+  const pinChart =
+    pinMode === "distribution" && distributionAvailable ? (
+      <ScenarioDistribution
+        variant="compact"
+        distribution={priceDistribution}
+        currentPrice={price}
+        bullPrice={targetHigh}
+        basePrice={targetBase}
+        bearPrice={bearPrice}
+      />
+    ) : (
+      // Ladder mode (or distribution unavailable) — a compact bull/base/bear
+      // bar set so the pin never shows an empty hole.
+      <ScenarioBars
+        bullPrice={targetHigh}
+        basePrice={targetBase}
+        bearPrice={bearPrice}
+        currentPrice={price}
+        expectedPrice={expectedPrice}
+      />
+    );
+
   const pinnedOutput = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      {/* Thin header line */}
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {/* Thin header line + Distribution/Ladder toggle */}
       <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--muted)", fontSize: "0.72rem" }}>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <line x1="12" y1="17" x2="12" y2="22" />
           <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z" />
         </svg>
         <span>Live output — stays pinned while you edit below</span>
+        {distributionAvailable && (
+          <div style={{ marginLeft: "auto", display: "inline-flex", gap: 2, border: "1px solid var(--border)", borderRadius: 6, padding: 2 }}>
+            {(["distribution", "ladder"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setPinMode(m)}
+                style={{
+                  fontSize: "0.66rem",
+                  fontWeight: 600,
+                  textTransform: "capitalize",
+                  color: pinMode === m ? "var(--text)" : "var(--muted)",
+                  background: pinMode === m ? "var(--card2, var(--card))" : "transparent",
+                  border: "none",
+                  borderRadius: 4,
+                  padding: "2px 8px",
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* The Idea Lab is a PURE playground — your view vs Dawo only. No Street
-          (that lives in the Brief & Street areas). So Street props are null:
-          the chart, legend, ladder + caption all drop the Street band. The
-          Distribution/Ladder toggle renders in ThreeWayCompare's own header. */}
-      <ThreeWayCompare
-        compact
-        symbol={symbol}
-        currentPrice={price}
-        distribution={priceDistribution}
-        targetLow={bearPrice}
-        targetBase={targetBase}
-        targetHigh={targetHigh}
-        expectedPrice={expectedPrice}
-        streetMean={null}
-        streetLow={null}
-        streetHigh={null}
-        streetDispersion={null}
-        variantPerception={null}
-        yourView={yourView}
-      />
+      {/* Two side-by-side cards — Dawo's view | Your view — mirroring the Brief
+          hero's DawoCallCard ↔ StreetConsensusCard grid (1fr 1fr; stacks on
+          mobile). The Your card uses the muted "street" stripe so it reads as a
+          counter-thesis; before any edit it shows a muted placeholder. */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr",
+          gap: 10,
+          alignItems: "stretch",
+        }}
+      >
+        <DawoCallCard
+          symbol={symbol}
+          view={view}
+          conviction={conviction}
+          currentPrice={price}
+          baseTargetPrice={headlineTarget}
+          baseScenarioPrice={targetBase}
+          isBlended={headlineIsProbWeighted}
+          bearPrice={bearPrice}
+          bullPrice={targetHigh}
+          upsidePct={dawoUpsidePct}
+          viewLabel="Dawo's view"
+          accentColor="dawo"
+        />
+        {hasEdits ? (
+          <DawoCallCard
+            symbol={symbol}
+            view={yourView_view}
+            conviction={null}
+            currentPrice={price}
+            baseTargetPrice={yourExpected}
+            baseScenarioPrice={yourBase}
+            isBlended={false}
+            bearPrice={yourBear}
+            bullPrice={yourBull}
+            upsidePct={yourUpsidePct}
+            viewLabel="Your view"
+            viewLinkHref={null}
+            accentColor="street"
+          />
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+              padding: "16px 18px",
+              border: "1px dashed var(--border)",
+              borderRadius: 12,
+              color: "var(--muted)",
+              fontSize: "0.78rem",
+              lineHeight: 1.5,
+              minHeight: 96,
+            }}
+          >
+            Edit any layer below to build your view — it appears here against Dawo&rsquo;s.
+          </div>
+        )}
+      </div>
+
+      {/* The compact price-probability chart (Dawo's distribution only). */}
+      {pinChart}
 
       {/* One-line readout + Reset / Save. Before any edit, the readout is muted
           ("edit below…") but the buttons still anchor the pin. */}

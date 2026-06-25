@@ -3957,6 +3957,10 @@ export async function blendValuation(
     /** reassume: {scenario: {assumption_overrides: {param: value}}} — only the
      *  parameters the user actually changed. */
     scenarios?: Record<string, { assumption_overrides: Record<string, number> }>;
+    /** Catalyst layer — {driver_name: probability 0-1}. Additive EV overlay
+     *  applied on top of the composed expected price (Idea Lab unification).
+     *  Empty/absent → output unchanged. */
+    driverOverrides?: Record<string, number>;
     mode?: "reweight" | "reprobability" | "reassume";
   } = {},
 ): Promise<import("./symbolTypes").BlendResult> {
@@ -3968,6 +3972,7 @@ export async function blendValuation(
       method_weights: opts.methodWeights ?? null,
       probabilities: opts.probabilities ?? null,
       scenarios: opts.scenarios ?? null,
+      driver_overrides: opts.driverOverrides ?? null,
     }),
   });
 }
@@ -3998,6 +4003,12 @@ export type CompareResult = {
   overrides?: { scenario?: string; deltas?: Record<string, number>; label?: string };
   /** Catalyst-odds path only: per-driver EV contributions. */
   contributions?: { name: string; baseline_prob: number; your_prob: number; magnitude_dollar: number; contribution: number }[];
+  /** Idea Lab unified-blend path only: the user's repriced scenario ladder
+   *  (anchored per-scenario display prices). Null for scenarios the user didn't
+   *  move (e.g. driver-only edits) — the Your card falls back to Dawo's ladder. */
+  your_bear?: number | null;
+  your_base?: number | null;
+  your_bull?: number | null;
   error?: string;
   reason?: string;
 };

@@ -49,7 +49,8 @@ import { ScenarioProbabilityDials } from "@/components/canvas/ScenarioProbabilit
 import { ScenarioAssumptionEditor } from "@/components/canvas/ScenarioAssumptionEditor";
 import { SensitivityHeatmap } from "@/components/canvas/SensitivityHeatmap";
 import { ModelDiffCard } from "@/components/chat/ModelDiffCard";
-import { compareAssumptions, type CompareResult } from "@/lib/client";
+import { compareAssumptions, type CompareResult, type AssumptionDiff } from "@/lib/client";
+import { SLIDERS, seedFromScenarioAssumptions } from "@/components/canvas/assumptionFields";
 import type { YourViewSummary } from "../hero/YourViewCard";
 import { usePanelCommand, type WhatIfOverrides } from "@/providers/PanelCommandProvider";
 import { scrollToSection } from "../SectionRail";
@@ -261,7 +262,18 @@ export function ValuationTab(props: ValuationTabProps) {
     method_weights?: Record<string, number>;
     probabilities?: Record<string, number>;
     assumptions?: Record<string, Record<string, number>>;
+    // Catalyst layer (Idea Lab unification) — {driver_name: probability 0-1}.
+    // NOT persisted via saveValuationEdits (the catalyst overlay is a session
+    // overlay on the blend, not a stored model input); kept on editsRef so the
+    // unified reprice composes it with weights/odds/assumptions.
+    driver_overrides?: Record<string, number>;
   }>({});
+
+  // Edit-version counter — bumped by EVERY capture so the unified labMode
+  // reprice effect re-fires (refs don't trigger React effects, and stringifying
+  // editsRef each render is unreliable). The single source of "something
+  // changed" for the Idea Lab's one pinned reprice.
+  const [editsVersion, bumpEdits] = React.useReducer((x: number) => x + 1, 0);
 
   // "Compare to Dawo" — diff the user's edited base-case assumptions against
   // Dawo's base and reprice in-app (same engine as the Excel round-trip, no
@@ -281,27 +293,77 @@ export function ValuationTab(props: ValuationTabProps) {
     }
   }, [symbol, comparing, cmpOverrides]);
 
-  // Idea Lab (labMode) — auto-reprice the pinned "You" curve as the user edits.
-  // The Lab dropped the manual "Compare to Dawo" button (it lives in the pin's
-  // Save now), so we debounce the SAME compareAssumptions call whenever the
-  // base-case overrides change. Reuses the existing cmpDiff → onYourViewChange
-  // flow — no new reprice path. Gated to labMode so the read-brief/flag-off
-  // manual-button behavior stays byte-identical.
+  // ─── Idea Lab (labMode) — the ONE unified live reprice ───────────────────
+  // Every edit layer (method weights · scenario odds · per-scenario assumptions
+  // · catalyst odds) is captured onto `editsRef` and bumps `editsVersion`. This
+  // effect debounces a SINGLE blendValuation(mode:"reassume") off the FULL
+  // editsRef so the backend composes weights + odds + assumptions and adds the
+  // catalyst EV delta — one composed `display_expected_price` + per-scenario
+  // `display_price`. The result is shaped into the SAME `cmpDiff` (CompareResult)
+  // the downstream onYourViewChange flow already consumes, with the repriced
+  // ladder (bear/base/bull) attached. Anchored at stress_summary.expected_price
+  // via the backend's persisted-price ratio (no edits → matches:true → Your ==
+  // Dawo). Gated to `rd && labMode` so the non-lab manual Compare path + the
+  // read-only Brief valuation stay byte-identical.
   React.useEffect(() => {
     if (!(rd && labMode)) return;
     if (!symbol || symbol === "???") return;
-    if (Object.keys(cmpOverrides).length === 0) return;
+    const e = editsRef.current;
+    const hasWeights = !!(e.method_weights && Object.keys(e.method_weights).length);
+    const hasProbs = !!(e.probabilities && Object.keys(e.probabilities).length);
+    const hasAssumptions = !!(e.assumptions && Object.keys(e.assumptions).length);
+    const hasDrivers = !!(e.driver_overrides && Object.keys(e.driver_overrides).length);
+    if (!hasWeights && !hasProbs && !hasAssumptions && !hasDrivers) {
+      setCmpDiff(null); // back to no-edit → drop the Your-View twin
+      return;
+    }
+    // Build the reassume scenarios payload from the captured per-scenario
+    // assumption overrides (only the scenarios the user actually edited).
+    const scenarios: Record<string, { assumption_overrides: Record<string, number> }> = {};
+    if (e.assumptions) {
+      for (const scen of ["bear", "base", "bull"] as const) {
+        const ov = e.assumptions[scen];
+        if (ov && Object.keys(ov).length) scenarios[scen] = { assumption_overrides: ov };
+      }
+    }
     let cancelled = false;
     const t = setTimeout(() => {
       (async () => {
         try {
-          const r = await compareAssumptions(symbol, cmpOverrides);
-          if (!cancelled) setCmpDiff(r);
+          const { blendValuation } = await import("@/lib/client");
+          const r = await blendValuation(symbol, {
+            mode: "reassume",
+            methodWeights: hasWeights ? e.method_weights : undefined,
+            probabilities: hasProbs ? e.probabilities : undefined,
+            scenarios: Object.keys(scenarios).length ? scenarios : undefined,
+            driverOverrides: hasDrivers ? e.driver_overrides : undefined,
+          });
+          if (cancelled) return;
+          if (r?.ok === false) return; // keep last good diff on a soft failure
+          const exp = r.display_expected_price ?? null;
+          const anchor = expectedPriceRef.current;
+          const ps = r.per_scenario || {};
+          setCmpDiff({
+            ok: true,
+            symbol,
+            matches: anchor != null && exp != null ? Math.abs(exp - anchor) < 0.01 : false,
+            analyst_expected: anchor,
+            new_expected: exp,
+            diffs: buildDiffsFromEdits(),
+            // Repriced ladder for the Your card's bear/base/bull rail. Null for
+            // scenarios the user didn't move (driver-only edits) → the Your card
+            // falls back to Dawo's ladder + the moved expected.
+            your_bear: ps.bear?.display_price ?? null,
+            your_base: ps.base?.display_price ?? null,
+            your_bull: ps.bull?.display_price ?? null,
+          } as CompareResult);
         } catch { /* keep last diff */ }
       })();
     }, 420);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [rd, labMode, symbol, cmpOverrides]);
+    // editsVersion (not the ref) is the dependency — every capture bumps it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rd, labMode, symbol, editsVersion]);
 
   React.useEffect(() => {
     setSuppressSaved(false); // new symbol → drop any prior reset-suppression
@@ -319,6 +381,10 @@ export function ValuationTab(props: ValuationTabProps) {
             probabilities: e.probabilities ?? undefined,
             assumptions: e.assumptions ?? undefined,
           };
+          // Idea Lab — a loaded saved model should light the pin on open, so
+          // fire the unified reprice off the rehydrated editsRef. (Non-lab uses
+          // the separate compareAssumptions rehydrate below; harmless there.)
+          bumpEdits();
         } else {
           setSavedEdits(null);
           editsRef.current = {};
@@ -330,23 +396,76 @@ export function ValuationTab(props: ValuationTabProps) {
 
   const touchEdits = React.useCallback(() => setSaveState((s) => (s === "saved" ? "idle" : s)), []);
   const captureWeights = React.useCallback((r: any) => {
-    if (r?.weights_used) { editsRef.current.method_weights = r.weights_used; touchEdits(); }
+    if (r?.weights_used) { editsRef.current.method_weights = r.weights_used; touchEdits(); bumpEdits(); }
   }, [touchEdits]);
   const captureProbs = React.useCallback((r: any) => {
-    if (r?.probability_weights) { editsRef.current.probabilities = r.probability_weights; touchEdits(); }
+    if (r?.probability_weights) { editsRef.current.probabilities = r.probability_weights; touchEdits(); bumpEdits(); }
   }, [touchEdits]);
   const captureAssumptions = React.useCallback((ov: Record<string, Record<string, number>>) => {
     editsRef.current.assumptions = ov && Object.keys(ov).length ? ov : undefined;
-    setCmpOverrides(ov?.base ?? {});   // base case drives "Compare to Dawo"
+    setCmpOverrides(ov?.base ?? {});   // base case drives the non-lab "Compare to Dawo"
     setCmpDiff(null);                  // edited assumptions → stale diff cleared
     touchEdits();
+    bumpEdits();
   }, [touchEdits]);
+  // Catalyst layer (Idea Lab unification) — the named-driver likelihood map from
+  // NarrativeSensitivityChart (only-changed odds). Writes editsRef so the
+  // unified reprice composes it on top of the blend; empty → cleared.
+  const captureDriverOverrides = React.useCallback((ov: Record<string, number>) => {
+    editsRef.current.driver_overrides = ov && Object.keys(ov).length ? ov : undefined;
+    touchEdits();
+    bumpEdits();
+  }, [touchEdits]);
+
+  // Anchor + Dawo-seed refs for the unified labMode reprice. The reprice effect
+  // is declared ABOVE the data derivations (it only needs `editsRef`), so these
+  // refs bridge the values it reads (anchor expected price + Dawo's base-case
+  // assumption seeds) without a TDZ on the later consts. Populated by an effect
+  // once the derivations run; read inside the debounced reprice + buildDiffs.
+  const expectedPriceRef = React.useRef<number | null>(null);
+  const baselineSeedsRef = React.useRef<Record<string, number> | null>(null);
+
+  // buildDiffsFromEdits — blendValuation (unlike compareAssumptions) doesn't
+  // return per-assumption diffs, so reconstruct the "why you differ" table from
+  // the captured base-case assumption overrides vs Dawo's seed values. Keyed by
+  // the shared SLIDERS contract (paramKey ↔ slider key ↔ label) so the labels +
+  // %-formatting match the editor. Catalyst-odds + weight/probability layers are
+  // summarized by the pin readout, not this table.
+  const buildDiffsFromEdits = React.useCallback((): AssumptionDiff[] => {
+    const e = editsRef.current;
+    const baseOv = e.assumptions?.base;
+    const seeds = baselineSeedsRef.current;
+    if (!baseOv || !seeds) return [];
+    const out: AssumptionDiff[] = [];
+    for (const sl of SLIDERS) {
+      const yourVal = baseOv[sl.paramKey];
+      if (yourVal == null || !Number.isFinite(yourVal)) continue;
+      const dawoVal = seeds[sl.key];
+      if (dawoVal == null) continue;
+      if (Math.abs(yourVal - dawoVal) < 1e-9) continue;
+      out.push({
+        key: sl.paramKey,
+        label: sl.label,
+        analyst_value: dawoVal,
+        your_value: yourVal,
+        is_pct: sl.paramKey !== "exit_multiple",
+        direction: yourVal > dawoVal ? "higher" : "lower",
+      });
+    }
+    return out;
+  }, []);
   const handleSaveModel = React.useCallback(async () => {
     if (!symbol || symbol === "???") return;
     setSaveState("saving");
     try {
       const { saveValuationEdits } = await import("@/lib/client");
-      await saveValuationEdits(symbol, editsRef.current);
+      // Persist only the stored model inputs — the catalyst `driver_overrides`
+      // is a session overlay on the blend, not a saved input.
+      await saveValuationEdits(symbol, {
+        assumptions: editsRef.current.assumptions,
+        method_weights: editsRef.current.method_weights,
+        probabilities: editsRef.current.probabilities,
+      });
       setSaveState("saved");
       // A just-saved model un-suppresses the saved seed + refreshes savedEdits,
       // so re-opening "Adjust" after a Reset → edit → Save shows the user's saved
@@ -376,6 +495,12 @@ export function ValuationTab(props: ValuationTabProps) {
         hasEdits: true,
         saved: saveState === "saved" || !!savedEdits?.found,
         saveState,
+        // Repriced ladder (Idea Lab unified blend) — null on the non-lab
+        // compareAssumptions path (which doesn't return per-scenario prices),
+        // so the Your card falls back to Dawo's ladder there too.
+        bear: cmpDiff.your_bear ?? null,
+        base: cmpDiff.your_base ?? null,
+        bull: cmpDiff.your_bull ?? null,
       });
     } else {
       onYourViewChange(null);
@@ -387,9 +512,13 @@ export function ValuationTab(props: ValuationTabProps) {
   // the editors' readouts + the hero "Your view" twin.)
 
   // Rehydrate Your View on reload: when saved edits load with base assumptions,
-  // reprice once so the hero twin reflects the user's persisted model.
+  // reprice once so the hero twin reflects the user's persisted model. In the
+  // Idea Lab (labMode) the unified blend effect already reprices off the
+  // rehydrated editsRef (the savedEdits-load effect bumps editsVersion), so skip
+  // this compareAssumptions path there to avoid a competing cmpDiff write.
   const rehydratedRef = React.useRef(false);
   React.useEffect(() => {
+    if (rd && labMode) return;
     if (rehydratedRef.current || !symbol || symbol === "???") return;
     const base = savedEdits?.assumptions?.base;
     if (savedEdits?.found && base && Object.keys(base).length) {
@@ -399,7 +528,7 @@ export function ValuationTab(props: ValuationTabProps) {
         try { setCmpDiff(await compareAssumptions(symbol, base)); } catch { /* ignore */ }
       })();
     }
-  }, [savedEdits, symbol]);
+  }, [savedEdits, symbol, rd, labMode]);
 
   // "Reset to Dawo" from the Your-View twin — clear the session compare + edits,
   // remount the editors at Dawo's defaults (ignoring any saved model), and drop
@@ -411,6 +540,7 @@ export function ValuationTab(props: ValuationTabProps) {
     setCmpOverrides({});
     setInjected(null);
     editsRef.current = {};
+    bumpEdits();
     setSuppressSaved(true);
     setEditorKey((k) => k + 1);
     consumeResetView();
@@ -502,6 +632,16 @@ export function ValuationTab(props: ValuationTabProps) {
   // per-method prices) to avoid duplicating that content with the new
   // ScenarioCard expandable per-scenario view.
   const scenarioDetail = data?.scenario_detail || null;
+
+  // Keep the unified-reprice anchor + Dawo's base-case seeds fresh in refs so
+  // the (earlier-declared) labMode reprice effect + buildDiffsFromEdits can read
+  // them without a TDZ on these consts. Anchor = stress_summary.expected_price.
+  React.useEffect(() => {
+    expectedPriceRef.current = typeof expectedPrice === "number" ? expectedPrice : null;
+    baselineSeedsRef.current = seedFromScenarioAssumptions(
+      scenarioDetail?.per_scenario_assumptions?.base,
+    );
+  }, [expectedPrice, scenarioDetail]);
 
   // Phase L follow-up — ThreeViewsPanel removed from the Valuation tab.
   // The Dawo / Consensus / Street upside%s + targets it surfaced were
@@ -811,11 +951,16 @@ export function ValuationTab(props: ValuationTabProps) {
             title="Scenarios & catalysts"
             hint="Toggle the named catalysts Dawo modelled and reset their likelihood — your odds reprice the expected value above."
           >
+            {/* Idea Lab — `silent` suppresses this chart's own driverCompare +
+                inline readout (the pin is the single readout); the catalyst odds
+                bubble up via onDriverOverridesChange into the unified reprice. */}
             <NarrativeSensitivityChart
               drivers={scenarioDetail?.narrative_sensitivity}
               editable
+              silent
               symbol={symbol ?? undefined}
               publishedExpected={expectedPrice}
+              onDriverOverridesChange={captureDriverOverrides}
             />
           </LabSection>
         )}

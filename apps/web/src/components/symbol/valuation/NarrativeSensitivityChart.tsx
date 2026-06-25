@@ -31,6 +31,14 @@ export type NarrativeSensitivityChartProps = {
   symbol?: string | null;
   /** Dawo's published expected price — the anchor the overlay reprices from. */
   publishedExpected?: number | null;
+  /** Idea Lab unification — bubble the only-changed catalyst odds (name → prob)
+   *  up so the Lab's ONE pinned reprice composes them with the other layers.
+   *  Always called (even with {} when reset) so the parent can clear them. */
+  onDriverOverridesChange?: (overrides: Record<string, number>) => void;
+  /** Idea Lab `silent` — suppress this chart's OWN local driverCompare call +
+   *  the inline "your view" readout. The Lab's pin is the single readout; the
+   *  Brief's standalone chart keeps its inline overlay (silent unset). */
+  silent?: boolean;
 };
 
 const SOURCE_LABEL: Record<NarrativeSensitivityDriver["source"], string> = {
@@ -64,6 +72,8 @@ export function NarrativeSensitivityChart({
   editable = false,
   symbol,
   publishedExpected,
+  onDriverOverridesChange,
+  silent = false,
 }: NarrativeSensitivityChartProps) {
   // Sort defensively (server already does this, but just in case).
   const sorted = useMemo(
@@ -96,7 +106,19 @@ export function NarrativeSensitivityChart({
   }, [odds, sorted]);
   const changedKey = useMemo(() => JSON.stringify(changedOdds), [changedOdds]);
 
+  // Idea Lab unification — bubble the only-changed odds up so the Lab composes
+  // them into its ONE pinned reprice. Emits on every change (incl. {} on reset).
   useEffect(() => {
+    if (!editable) return;
+    onDriverOverridesChange?.(changedOdds);
+  }, [changedKey, editable]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    // In `silent` mode (the Idea Lab) the pin is the single readout, so this
+    // chart does NOT run its own driverCompare — the parent composes the EV
+    // delta into the unified blend. Brief's standalone chart (silent=false)
+    // keeps its inline overlay.
+    if (silent) { setView(null); return; }
     if (!editable || !symbol || symbol === "???") return;
     if (Object.keys(changedOdds).length === 0) { setView(null); return; }
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -108,7 +130,7 @@ export function NarrativeSensitivityChart({
       }
     }, 300);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
-  }, [changedKey, editable, symbol]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [changedKey, editable, symbol, silent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (sorted.length === 0) return null;
 
