@@ -6,6 +6,7 @@ import type { IpoCalendarEntry, IpoCalendarResponse, IpoResearch, IpoWatchlistEn
 import { IpoResearchCard } from "./IpoResearchCard";
 import { useAuth } from "@/providers/AuthProvider";
 import UpgradeGate from "@/app/components/UpgradeGate";
+import { Card } from "@/components/ds/Card";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -119,10 +120,10 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
       {/* Section 0a: Pre-IPO Radar (curated watchlist) */}
       {radarEntries.length > 0 && (
         <div style={{ marginBottom: 24 }}>
-          <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
+          <h3 className="rd-sechead" style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--tone-warn, #f59e0b)", flexShrink: 0 }} />
             Pre-IPO Radar
-            <span style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
+            <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
               ({radarEntries.length} tracked)
             </span>
           </h3>
@@ -140,10 +141,10 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
       {/* Section 0b: S-1 Filed (auto-detected) */}
       {s1Entries.length > 0 && (
         <div style={{ marginBottom: 24 }}>
-          <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
+          <h3 className="rd-sechead" style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--tone-info, #60a5fa)", flexShrink: 0 }} />
             S-1 Filed
-            <span style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
+            <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
               ({s1Entries.length} detected)
             </span>
           </h3>
@@ -165,11 +166,11 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
 
       {/* Section 1: IPO Calendar strip */}
       <div style={{ marginBottom: 24 }}>
-        <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
+        <h3 className="rd-sechead" style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#a78bfa", flexShrink: 0 }} />
           IPO Calendar
           {upcoming.length > 0 && (
-            <span style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
+            <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
               ({upcoming.length} upcoming)
             </span>
           )}
@@ -201,11 +202,11 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
 
       {/* Section 2: Researched IPOs (Pro-gated) */}
       <div style={{ marginBottom: 24 }}>
-        <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
+        <h3 className="rd-sechead" style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#a78bfa", flexShrink: 0 }} />
           IPO Research
           {researchedSymbols.length > 0 && (
-            <span style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
+            <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
               ({researchedSymbols.length} analyzed)
             </span>
           )}
@@ -240,10 +241,10 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
       {/* Section 3: Recently IPO'd (tracking window) */}
       {recent.length > 0 && (
         <div>
-          <h3 style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
+          <h3 className="rd-sechead" style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--accent, #1A8FD4)", flexShrink: 0 }} />
             Recently IPO'd
-            <span style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
+            <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
               (last 90 days)
             </span>
           </h3>
@@ -291,7 +292,7 @@ function CalendarCard({ ipo, hasResearch, onClick }: {
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
         <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--text)" }}>{ipo.symbol}</span>
-        <span style={{ fontSize: "0.55rem", fontWeight: 700, color: st.color, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+        <span className="rd-sechead" style={{ fontSize: "0.55rem", fontWeight: 700, color: st.color, letterSpacing: "0.04em", textTransform: "uppercase" }}>
           {st.label}
         </span>
       </div>
@@ -303,7 +304,7 @@ function CalendarCard({ ipo, hasResearch, onClick }: {
       <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "0.68rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between" }}>
           <span style={{ color: "var(--muted)" }}>Date</span>
-          <span style={{ color: "var(--text)", fontWeight: 600 }}>{fmtDate(ipo.ipo_date)}</span>
+          <span className="rd-num" style={{ color: "var(--text)", fontWeight: 600 }}>{fmtDate(ipo.ipo_date)}</span>
         </div>
         {ipo.sector && (
           <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -314,18 +315,18 @@ function CalendarCard({ ipo, hasResearch, onClick }: {
         {ipo.offer_price ? (
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span style={{ color: "var(--muted)" }}>Offer</span>
-            <span style={{ color: "var(--text)", fontWeight: 600 }}>${ipo.offer_price.toFixed(2)}</span>
+            <span className="rd-num" style={{ color: "var(--text)", fontWeight: 600 }}>${ipo.offer_price.toFixed(2)}</span>
           </div>
         ) : ipo.price_range_low && ipo.price_range_high ? (
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span style={{ color: "var(--muted)" }}>Range</span>
-            <span style={{ color: "var(--text)" }}>${ipo.price_range_low}–${ipo.price_range_high}</span>
+            <span className="rd-num" style={{ color: "var(--text)" }}>${ipo.price_range_low}–${ipo.price_range_high}</span>
           </div>
         ) : null}
         {ipo.market_cap_at_ipo && (
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span style={{ color: "var(--muted)" }}>Mkt Cap</span>
-            <span style={{ color: "var(--text)" }}>{fmtMoney(ipo.market_cap_at_ipo)}</span>
+            <span className="rd-num" style={{ color: "var(--text)" }}>{fmtMoney(ipo.market_cap_at_ipo)}</span>
           </div>
         )}
       </div>
@@ -351,21 +352,19 @@ function WatchlistCard({ entry }: { entry: IpoWatchlistEntry }) {
   const st = stageBadge(entry.stage);
 
   return (
-    <div
+    <Card
+      gap={0}
       style={{
         minWidth: 200, maxWidth: 240, flexShrink: 0,
         scrollSnapAlign: "start",
-        background: "var(--card, #12121e)",
-        border: "1px solid var(--border)",
         borderRadius: 10,
-        padding: "14px 16px",
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
         <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--text)" }}>
           {entry.company_name}
         </span>
-        <span style={{
+        <span className="rd-sechead" style={{
           fontSize: "0.55rem", fontWeight: 700, color: st.color,
           letterSpacing: "0.04em", textTransform: "uppercase", flexShrink: 0, marginLeft: 6,
         }}>
@@ -382,7 +381,7 @@ function WatchlistCard({ entry }: { entry: IpoWatchlistEntry }) {
         {entry.last_private_valuation != null && (
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span style={{ color: "var(--muted)" }}>Valuation</span>
-            <span style={{ color: "var(--text)", fontWeight: 600 }}>{fmtMoney(entry.last_private_valuation)}</span>
+            <span className="rd-num" style={{ color: "var(--text)", fontWeight: 600 }}>{fmtMoney(entry.last_private_valuation)}</span>
           </div>
         )}
         {entry.estimated_timeline && (
@@ -401,6 +400,6 @@ function WatchlistCard({ entry }: { entry: IpoWatchlistEntry }) {
           {entry.notes}
         </div>
       )}
-    </div>
+    </Card>
   );
 }

@@ -590,7 +590,7 @@ function SettingsPageInner() {
     <div className="settingsPage">
       <div className="settingsHeader">
         <a href="/" className="settingsBack">&larr; Back to app</a>
-        <h1 className="settingsTitle">Settings</h1>
+        <h1 className="settingsTitle rd-display">Settings</h1>
       </div>
 
       <div className="settingsLayout">
@@ -617,7 +617,7 @@ function SettingsPageInner() {
               data-section="billing"
               ref={(el) => { sectionRefs.current.billing = el; }}
             >
-              <h2 className="settingsSectionTitle">Plan &amp; Billing</h2>
+              <h2 className="settingsSectionTitle rd-display">Plan &amp; Billing</h2>
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
                 <span
                   className="small"
@@ -630,7 +630,7 @@ function SettingsPageInner() {
                   {tierLabel(plan.tier)}
                 </span>
                 {plan.trialing && plan.days_remaining != null && (
-                  <span className="small" style={{ color: plan.days_remaining <= 3 ? "#e8a94d" : "var(--muted)" }}>
+                  <span className="small rd-num" style={{ color: plan.days_remaining <= 3 ? "#e8a94d" : "var(--muted)" }}>
                     Trial: {plan.days_remaining}d left
                   </span>
                 )}
@@ -712,7 +712,7 @@ function SettingsPageInner() {
             data-section="account"
             ref={(el) => { sectionRefs.current.account = el; }}
           >
-            <h2 className="settingsSectionTitle">Account</h2>
+            <h2 className="settingsSectionTitle rd-display">Account</h2>
 
             {/* Email + Sign out */}
             <div style={{ marginBottom: 20 }}>
@@ -722,7 +722,7 @@ function SettingsPageInner() {
 
             {/* Your data (GDPR / data portability) */}
             <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 18, marginBottom: 20 }}>
-              <h3 style={{ margin: "0 0 8px", fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>Your data</h3>
+              <h3 className="rd-sechead" style={{ margin: "0 0 8px", fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>Your data</h3>
               <p className="small settingsMuted" style={{ marginBottom: 10 }}>
                 Download everything Dawo stores about you \u2014 portfolio, theses, goals, preferences, chat history \u2014 as a JSON file.
               </p>
@@ -743,7 +743,7 @@ function SettingsPageInner() {
 
             {/* Change Password */}
             <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 18 }}>
-              <h3 style={{ margin: "0 0 12px", fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>Change Password</h3>
+              <h3 className="rd-sechead" style={{ margin: "0 0 12px", fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>Change Password</h3>
               <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 340 }}>
                 <input
                   type="password"
@@ -792,7 +792,7 @@ function SettingsPageInner() {
             data-section="appearance"
             ref={(el) => { sectionRefs.current.appearance = el; }}
           >
-            <h2 className="settingsSectionTitle">Appearance</h2>
+            <h2 className="settingsSectionTitle rd-display">Appearance</h2>
             <p className="small settingsMuted" style={{ marginBottom: 12 }}>Choose your color theme. System follows your device.</p>
             <div style={{ display: "flex", gap: 12 }}>
               {(["system", "light", "dark"] as const).map((t) => (
@@ -814,7 +814,7 @@ function SettingsPageInner() {
             data-section="notifications"
             ref={(el) => { sectionRefs.current.notifications = el; }}
           >
-            <h2 className="settingsSectionTitle">Notifications</h2>
+            <h2 className="settingsSectionTitle rd-display">Notifications</h2>
             <p className="small settingsMuted" style={{ marginBottom: 14 }}>
               Dawo only pings you when something material happens to a name you hold or watch &mdash; at most a couple of times a week. Choose how you&rsquo;d like the bigger picture summarized.
             </p>
@@ -881,7 +881,7 @@ function SettingsPageInner() {
             data-section="preferences"
             ref={(el) => { sectionRefs.current.preferences = el; }}
           >
-            <h2 className="settingsSectionTitle">Region &amp; Currency</h2>
+            <h2 className="settingsSectionTitle rd-display">Region &amp; Currency</h2>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
               <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <span className="small settingsMuted">Country</span>
@@ -908,7 +908,7 @@ function SettingsPageInner() {
             data-section="brokers"
             ref={(el) => { sectionRefs.current.brokers = el; }}
           >
-            <h2 className="settingsSectionTitle">Broker Connections</h2>
+            <h2 className="settingsSectionTitle rd-display">Broker Connections</h2>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
               <button className="btn btnPrimary" onClick={() => void handleConnect()} disabled={busy} style={{ fontSize: "0.82rem" }}>
                 Connect Brokerage
@@ -942,7 +942,7 @@ function SettingsPageInner() {
             data-section="api_keys"
             ref={(el) => { sectionRefs.current.api_keys = el; }}
           >
-            <h2 className="settingsSectionTitle">API Keys</h2>
+            <h2 className="settingsSectionTitle rd-display">API Keys</h2>
             {keysLocked ? (
               <div>
                 <p className="small settingsMuted" style={{ marginBottom: 8 }}>
@@ -1010,7 +1010,7 @@ function SettingsPageInner() {
             data-section="tax"
             ref={(el) => { sectionRefs.current.tax = el; }}
           >
-            <h2 className="settingsSectionTitle">Tax Settings</h2>
+            <h2 className="settingsSectionTitle rd-display">Tax Settings</h2>
 
             {/* Tax Profile — free for all tiers */}
             <p className="small settingsMuted" style={{ marginBottom: 12 }}>
@@ -1045,7 +1045,7 @@ function SettingsPageInner() {
               <>
                 <div style={{ borderTop: "1px solid var(--border-soft, #333)", margin: "16px 0", opacity: 0.5 }} />
                 <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-                  <h3 style={{ fontSize: "0.95rem", color: "var(--text)", margin: 0 }}>Rate Configuration</h3>
+                  <h3 className="rd-sechead" style={{ fontSize: "0.95rem", color: "var(--text)", margin: 0 }}>Rate Configuration</h3>
                   <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", marginLeft: "auto" }}>
                     <span className="small settingsMuted">Enable</span>
                     <input type="checkbox" checked={taxAwareEnabled} onChange={(e) => setTaxAwareEnabled(e.target.checked)} />
@@ -1078,14 +1078,14 @@ function SettingsPageInner() {
                         {derivedRates && (
                           <div style={{ padding: "10px 14px", background: "rgba(51,136,204,0.06)", borderRadius: 8, border: "1px solid rgba(51,136,204,0.12)", marginBottom: 12 }}>
                             <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: "0.82rem" }}>
-                              <span>Federal: <strong>{(Number(derivedRates.federal_bracket || 0) * 100).toFixed(1)}%</strong></span>
-                              <span>Long-term: <strong>{(Number(derivedRates.ltcg_rate || 0) * 100).toFixed(1)}%</strong></span>
-                              <span>State: <strong>{(Number(derivedRates.state_rate || 0) * 100).toFixed(1)}%</strong></span>
+                              <span>Federal: <strong className="rd-num">{(Number(derivedRates.federal_bracket || 0) * 100).toFixed(1)}%</strong></span>
+                              <span>Long-term: <strong className="rd-num">{(Number(derivedRates.ltcg_rate || 0) * 100).toFixed(1)}%</strong></span>
+                              <span>State: <strong className="rd-num">{(Number(derivedRates.state_rate || 0) * 100).toFixed(1)}%</strong></span>
                               <span>NIIT (3.8%): <strong>{derivedRates.niit_applies ? "Yes" : "No"}</strong></span>
                             </div>
                             <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: "0.78rem", marginTop: 6, color: "var(--muted)" }}>
-                              <span>Effective short-term: {(Number(derivedRates.effective_stcg || 0) * 100).toFixed(1)}%</span>
-                              <span>Effective long-term: {(Number(derivedRates.effective_ltcg || 0) * 100).toFixed(1)}%</span>
+                              <span className="rd-num">Effective short-term: {(Number(derivedRates.effective_stcg || 0) * 100).toFixed(1)}%</span>
+                              <span className="rd-num">Effective long-term: {(Number(derivedRates.effective_ltcg || 0) * 100).toFixed(1)}%</span>
                             </div>
                           </div>
                         )}
@@ -1147,7 +1147,7 @@ function SettingsPageInner() {
                         {derivedRates && derivedRates.label ? (
                           <div style={{ padding: "10px 14px", background: "rgba(51,136,204,0.06)", borderRadius: 8, border: "1px solid rgba(51,136,204,0.12)", marginBottom: 10 }}>
                             <div style={{ fontSize: "0.85rem" }}>
-                              <strong>{(Number(derivedRates.cgt_rate || derivedRates.ltcg_rate || 0) * 100).toFixed(1)}%</strong>
+                              <strong className="rd-num">{(Number(derivedRates.cgt_rate || derivedRates.ltcg_rate || 0) * 100).toFixed(1)}%</strong>
                               <span className="small settingsMuted" style={{ marginLeft: 8 }}>{derivedRates.label}</span>
                             </div>
                             {derivedRates.exemption > 0 && (
@@ -1203,7 +1203,7 @@ function SettingsPageInner() {
             data-section="feedback"
             ref={(el) => { sectionRefs.current.feedback = el; }}
           >
-            <h2 className="settingsSectionTitle">Feedback</h2>
+            <h2 className="settingsSectionTitle rd-display">Feedback</h2>
             <p className="small settingsMuted" style={{ marginBottom: 12 }}>
               Bug, suggestion, or just want to share what&apos;s working? We read every message.
             </p>
@@ -1218,7 +1218,7 @@ function SettingsPageInner() {
             data-section="danger"
             ref={(el) => { sectionRefs.current.danger = el; }}
           >
-            <h2 className="settingsSectionTitle">Advanced</h2>
+            <h2 className="settingsSectionTitle rd-display">Advanced</h2>
             {!showDeleteConfirm ? (
               <button
                 className="btn"

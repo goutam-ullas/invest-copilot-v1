@@ -6,6 +6,7 @@ import { useChat } from "@/providers/ChatProvider";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine,
 } from "recharts";
+import { getChartColors, getGridColors, getSeriesColors, getTooltipStyle } from "@/components/charts/theme";
 
 type Company = {
   symbol: string;
@@ -90,10 +91,10 @@ export function SectorDetailPage({ sector, onBack, onOpenResearch }: Props) {
       {/* Header */}
       <div className="sdHeader">
         <button className="sdBack" onClick={onBack}>← Back to sectors</button>
-        <h1 className="sdTitle">{sector}</h1>
+        <h1 className="sdTitle rd-display">{sector}</h1>
         <div className="sdSubtitle">
           <span className="sdRec">{rec}</span>
-          {v.valuation_label && <span className="sdValLabel">{v.median_pe}× P/E · {v.valuation_label}</span>}
+          {v.valuation_label && <span className="sdValLabel rd-num">{v.median_pe}× P/E · {v.valuation_label}</span>}
         </div>
       </div>
 
@@ -133,11 +134,11 @@ function ThesisTab({ sector: s, rb, askDawo, holdings }: { sector: any; rb: any;
       {/* Revision breadth */}
       {rb && rb.sample_size >= 5 && (
         <div className="sdCard">
-          <div className="sdCardLabel">Earnings revisions (60 days)</div>
+          <div className="sdCardLabel rd-sechead">Earnings revisions (60 days)</div>
           <div className="sdCardRow">
-            <span>{rb.pct_up.toFixed(0)}% raised</span>
-            <span>{rb.pct_down.toFixed(0)}% lowered</span>
-            <span style={{ fontWeight: 600 }}>Net {rb.net > 0 ? "+" : ""}{rb.net.toFixed(0)}%</span>
+            <span className="rd-num">{rb.pct_up.toFixed(0)}% raised</span>
+            <span className="rd-num">{rb.pct_down.toFixed(0)}% lowered</span>
+            <span className="rd-num" style={{ fontWeight: 600 }}>Net {rb.net > 0 ? "+" : ""}{rb.net.toFixed(0)}%</span>
           </div>
           <div className="sdCardMeta">
             {rb.net > 10 ? "Analysts are becoming more optimistic about earnings in this sector." :
@@ -149,7 +150,7 @@ function ThesisTab({ sector: s, rb, askDawo, holdings }: { sector: any; rb: any;
 
       {/* Score breakdown */}
       <div className="sdCard">
-        <div className="sdCardLabel">What drives this view</div>
+        <div className="sdCardLabel rd-sechead">What drives this view</div>
         <div className="sdFactors">
           <Factor label="Macro environment" score={s.macro_fit} />
           <Factor label="Cycle positioning" score={s.cycle_fit} />
@@ -160,12 +161,12 @@ function ThesisTab({ sector: s, rb, askDawo, holdings }: { sector: any; rb: any;
       {/* Portfolio connection */}
       {holdings.length > 0 && (
         <div className="sdCard">
-          <div className="sdCardLabel">Your holdings in {s.sector}</div>
+          <div className="sdCardLabel rd-sechead">Your holdings in {s.sector}</div>
           {holdings.map((h) => (
             <div key={h.symbol} className="sdHolding">
               <span className="sdHoldingSym">{h.symbol}</span>
               <span className="sdHoldingName">{h.name}</span>
-              <span className="sdHoldingVal">{h.weight != null ? `${(h.weight * 100).toFixed(1)}%` : "—"}</span>
+              <span className="sdHoldingVal rd-num">{h.weight != null ? `${(h.weight * 100).toFixed(1)}%` : "—"}</span>
             </div>
           ))}
         </div>
@@ -197,13 +198,19 @@ function ValuationTab({ sector: s, allSectors, currentSector }: { sector: any; a
     .filter((x) => x.median_pe != null)
     .sort((a, b) => (b.median_pe || 0) - (a.median_pe || 0));
 
+  // House-style chart palette (theme- + redesign-aware, resolved at render).
+  const c = getChartColors();
+  const grid = getGridColors();
+  const series = getSeriesColors();
+  const tooltip = getTooltipStyle();
+
   return (
     <div className="sdSection">
       {/* Context paragraph */}
       {v.median_pe != null && v.market_median_pe != null && (
         <div className="sdNarrative">
           <p>
-            {currentSector} trades at <strong>{v.median_pe}×</strong> next year's earnings
+            {currentSector} trades at <strong className="rd-num">{v.median_pe}×</strong> next year's earnings
             {v.valuation_label === "expensive" ? `, which is ${Math.round(((v.median_pe / v.market_median_pe) - 1) * 100)}% above` :
              v.valuation_label === "cheap" ? `, which is ${Math.round((1 - (v.median_pe / v.market_median_pe)) * 100)}% below` : ", roughly in line with"}
             {" "}the market average of {v.market_median_pe}×.
@@ -215,22 +222,22 @@ function ValuationTab({ sector: s, allSectors, currentSector }: { sector: any; a
       {/* Sector comparison chart */}
       {chartData.length > 0 && (
         <div className="sdCard">
-          <div className="sdCardLabel">P/E across all sectors</div>
+          <div className="sdCardLabel rd-sechead">P/E across all sectors</div>
           <div style={{ width: "100%", height: Math.max(280, chartData.length * 32) }}>
             <ResponsiveContainer>
               <BarChart data={chartData} layout="vertical" margin={{ left: 120, right: 20, top: 5, bottom: 5 }}>
-                <XAxis type="number" tick={{ fill: "var(--muted)", fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis type="category" dataKey="sector" tick={{ fill: "var(--text-2)", fontSize: 12 }} axisLine={false} tickLine={false} width={115} />
+                <XAxis type="number" tick={{ fill: c.axis, fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis type="category" dataKey="sector" tick={{ fill: c.labelFill, fontSize: 12 }} axisLine={false} tickLine={false} width={115} />
                 <Tooltip
-                  contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 6, fontSize: "0.78rem" }}
-                  labelStyle={{ color: "var(--text)" }}
-                  itemStyle={{ color: "var(--text-2)" }}
+                  contentStyle={tooltip.contentStyle}
+                  labelStyle={tooltip.labelStyle}
+                  itemStyle={tooltip.itemStyle}
                   formatter={(val: number) => [`${val.toFixed(1)}×`, "P/E"]}
                 />
-                {v.market_median_pe && <ReferenceLine x={v.market_median_pe} stroke="var(--border-strong)" strokeDasharray="3 3" label={{ value: `Mkt ${v.market_median_pe}×`, position: "top", fill: "var(--muted)", fontSize: 10 }} />}
+                {v.market_median_pe && <ReferenceLine x={v.market_median_pe} stroke={grid.referenceLine} strokeDasharray="3 3" label={{ value: `Mkt ${v.market_median_pe}×`, position: "top", fill: c.axis, fontSize: 10 }} />}
                 <Bar dataKey="median_pe" radius={[0, 3, 3, 0]}>
                   {chartData.map((entry) => (
-                    <Cell key={entry.sector} fill={entry.sector === currentSector ? "var(--text)" : "rgba(var(--overlay-rgb), 0.12)"} />
+                    <Cell key={entry.sector} fill={entry.sector === currentSector ? series.primary : c.mutedBar} />
                   ))}
                 </Bar>
               </BarChart>
@@ -269,14 +276,14 @@ function CompaniesTab({ companies, holdings, onOpenResearch }: { companies: Comp
                 <div className="sdCompanyHeader">
                   <span className="sdCompanySym">{c.symbol}</span>
                   {c.verdict && <span className={`sdVerdict sdVerdict-${c.verdict.toLowerCase()}`}>{c.verdict}</span>}
-                  {c.conviction != null && <span className="sdConviction">{c.conviction}%</span>}
+                  {c.conviction != null && <span className="sdConviction rd-num">{c.conviction}%</span>}
                   {held && <span className="sdHeldBadge">Held</span>}
                 </div>
                 <div className="sdCompanyMetrics">
-                  {c.pe_fwd != null && <span>P/E {c.pe_fwd.toFixed(0)}×</span>}
-                  {c.mom_12m != null && <span>12M {c.mom_12m >= 0 ? "+" : ""}{(c.mom_12m * 100).toFixed(0)}%</span>}
-                  {fmtCap(c.market_cap) !== "—" && <span>{fmtCap(c.market_cap)}</span>}
-                  {held && holdingData?.weight != null && <span>Your weight: {(holdingData.weight * 100).toFixed(1)}%</span>}
+                  {c.pe_fwd != null && <span className="rd-num">P/E {c.pe_fwd.toFixed(0)}×</span>}
+                  {c.mom_12m != null && <span className="rd-num">12M {c.mom_12m >= 0 ? "+" : ""}{(c.mom_12m * 100).toFixed(0)}%</span>}
+                  {fmtCap(c.market_cap) !== "—" && <span className="rd-num">{fmtCap(c.market_cap)}</span>}
+                  {held && holdingData?.weight != null && <span className="rd-num">Your weight: {(holdingData.weight * 100).toFixed(1)}%</span>}
                 </div>
                 <span className="sdResearchLink">Research →</span>
               </div>
@@ -307,7 +314,7 @@ function RiskTab({ sector: s, askDawo }: { sector: any; askDawo: (p: string) => 
       {/* Industries with risks */}
       {industries.length > 0 && (
         <div className="sdCard">
-          <div className="sdCardLabel">Industry risks</div>
+          <div className="sdCardLabel rd-sechead">Industry risks</div>
           {industries.map((ind: any, idx: number) => {
             const risks = Array.isArray(ind?.risks) ? ind.risks : [];
             return (

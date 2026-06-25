@@ -33,6 +33,7 @@ import { EventDetailDrawer } from "@/components/macro/EventDetailDrawer";
 import { RegionalRotationMatrix } from "@/components/macro/RegionalRotationMatrix";
 import { PolicyStanceCard } from "@/components/macro/PolicyStanceCard";
 import type { NewsEvent } from "@/lib/types";
+import { Card } from "@/components/ds/Card";
 
 const CATEGORY_ORDER = [
   "rates",
@@ -188,19 +189,19 @@ export function MacroResearchPanel() {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <RegionSelector value={region} onChange={handleRegionChange} />
-        <div
+        <Card
+          gap={0}
+          padding="24px 20px"
           style={{
-            padding: "24px 20px",
-            background: "var(--card, #16181c)",
             border: "1px dashed var(--border, rgba(255,255,255,0.10))",
-            borderRadius: 12,
+            borderLeft: "1px dashed var(--border, rgba(255,255,255,0.10))",
             textAlign: "center",
             color: "var(--muted)",
             fontSize: "0.86rem",
           }}
         >
           Macro data is warming up for this region. The daily refresh runs at 06:00 UTC.
-        </div>
+        </Card>
       </div>
     );
   }

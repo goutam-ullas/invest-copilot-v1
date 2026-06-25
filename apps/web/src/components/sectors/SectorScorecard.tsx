@@ -237,7 +237,7 @@ export function SectorScorecard({ onSelectSector }: { onSelectSector?: (sector: 
               </div>
               <div className="ssColVal">
                 {row.valuations?.median_pe != null ? (
-                  <span className="ssVal">
+                  <span className="ssVal rd-num">
                     {row.valuations.median_pe.toFixed(0)}×
                     {row.valuations.valuation_label === "cheap" ? " cheap" : row.valuations.valuation_label === "expensive" ? " rich" : ""}
                   </span>
@@ -251,10 +251,10 @@ export function SectorScorecard({ onSelectSector }: { onSelectSector?: (sector: 
               </div>
               <div className="ssColWeight">
                 {row.portfolio_weight != null ? (
-                  <span className="ssWeight">
+                  <span className="ssWeight rd-num">
                     {(row.portfolio_weight * 100).toFixed(1)}%
                     {row.delta != null && (
-                      <span className="ssDelta">{fmtPct(row.delta)}</span>
+                      <span className="ssDelta rd-num">{fmtPct(row.delta)}</span>
                     )}
                   </span>
                 ) : (
@@ -270,7 +270,7 @@ export function SectorScorecard({ onSelectSector }: { onSelectSector?: (sector: 
       {/* Portfolio gaps callout */}
       {data.sectors.some((s) => s.recommendation === "overweight" && !s.portfolio_weight) && (
         <div className="ssGaps">
-          <div className="ssGapsLabel">Portfolio gaps</div>
+          <div className="ssGapsLabel rd-sechead">Portfolio gaps</div>
           {data.sectors
             .filter((s) => s.recommendation === "overweight" && !s.portfolio_weight)
             .map((s) => (
