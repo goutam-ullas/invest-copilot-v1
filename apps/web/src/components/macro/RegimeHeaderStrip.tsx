@@ -117,7 +117,7 @@ export function RegimeHeaderStrip({ regime, indicators, asof, region = "US" }: P
         {isUS && regime?.recession_prob != null && (
           <span style={{ fontSize: "0.84rem", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4 }}>
             Recession prob:{" "}
-            <strong style={{ color: regime.recession_prob > 30 ? "#fbbf24" : "var(--text)" }}>
+            <strong className="rd-num" style={{ color: regime.recession_prob > 30 ? "#fbbf24" : "var(--text)" }}>
               {regime.recession_prob.toFixed(1)}%
             </strong>
             <Jargon term="macro_recproba" iconOnly />
@@ -126,9 +126,10 @@ export function RegimeHeaderStrip({ regime, indicators, asof, region = "US" }: P
         {ind10y && ind10y.value != null && (
           <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
             {longRate.label}:{" "}
-            <strong style={{ color: "var(--text)" }}>{ind10y.value_fmt}</strong>
+            <strong className="rd-num" style={{ color: "var(--text)" }}>{ind10y.value_fmt}</strong>
             {ind10y.trend_90d?.direction && (
               <span
+                className="rd-num"
                 style={{
                   marginLeft: 4,
                   fontSize: "0.7rem",
@@ -144,7 +145,7 @@ export function RegimeHeaderStrip({ regime, indicators, asof, region = "US" }: P
         {isUS && indCurve && indCurve.value != null && (
           <span style={{ fontSize: "0.84rem", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4 }}>
             <Jargon term="macro_t10y2y" label="Curve 2s10s" />
-            <strong style={{ color: indCurve.value < 0 ? "#f87171" : "var(--text)" }}>
+            <strong className="rd-num" style={{ color: indCurve.value < 0 ? "#f87171" : "var(--text)" }}>
               {indCurve.value_fmt}
             </strong>
             {indCurve.value < 0 && (

@@ -201,6 +201,7 @@ export function PolicyStanceCard() {
                 }}
               >
                 <span
+                  className="rd-num"
                   style={{
                     fontWeight: 700,
                     color: tone.fg,
@@ -212,7 +213,7 @@ export function PolicyStanceCard() {
                 <span style={{ color: "var(--muted)", fontSize: FONT.xs }}>
                   {tone.label}
                 </span>
-                <span style={{ color: "var(--muted)", fontSize: FONT.xs }}>
+                <span className="rd-num" style={{ color: "var(--muted)", fontSize: FONT.xs }}>
                   · {n} speech{n === 1 ? "" : "es"}
                 </span>
               </div>

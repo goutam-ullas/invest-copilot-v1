@@ -154,6 +154,7 @@ export function RegionalRotationMatrix() {
         {visibleColumns.map((c) => (
           <div
             key={c.key}
+            className="rd-sechead"
             style={{
               fontSize: FONT.xs,
               color: "var(--muted)",
@@ -198,6 +199,7 @@ export function RegionalRotationMatrix() {
                 return (
                   <div
                     key={c.key}
+                    className="rd-num"
                     style={{
                       background: isBase ? "var(--bg-inset)" : tone.bg,
                       border: BORDER.faint,

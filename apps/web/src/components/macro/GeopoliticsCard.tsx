@@ -56,6 +56,7 @@ export function GeopoliticsCard({ geo }: Props) {
           <span style={{ fontSize: FONT.base, color: "var(--muted)" }}>
             Stress:{" "}
             <strong
+              className="rd-num"
               style={{
                 color: geo.stress_score > 60 ? TONE.caution : "var(--text)",
               }}
@@ -67,7 +68,7 @@ export function GeopoliticsCard({ geo }: Props) {
         {typeof geo.gpr_index === "number" && (
           <span style={{ fontSize: FONT.base, color: "var(--muted)" }}>
             Policy uncertainty:{" "}
-            <strong style={{ color: "var(--text)" }}>{geo.gpr_index.toFixed(0)}</strong>
+            <strong className="rd-num" style={{ color: "var(--text)" }}>{geo.gpr_index.toFixed(0)}</strong>
           </span>
         )}
       </div>

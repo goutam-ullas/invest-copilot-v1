@@ -95,6 +95,7 @@ export function PortfolioMacroExposure() {
       }}
     >
       <div
+        className="rd-sechead"
         style={{
           fontSize: "0.76rem",
           textTransform: "uppercase",
@@ -113,14 +114,14 @@ export function PortfolioMacroExposure() {
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Your book</span>
-          <span style={{ fontSize: "1rem", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+          <span className="rd-num" style={{ fontSize: "1rem", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
             {userE.toFixed(2)}×
           </span>
         </div>
         <ElasticityBar value={userE} max={max} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 4 }}>
           <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>S&P 500</span>
-          <span style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+          <span className="rd-num" style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
             {benchE.toFixed(2)}×
           </span>
         </div>
@@ -139,7 +140,7 @@ export function PortfolioMacroExposure() {
             lineHeight: 1.5,
           }}
         >
-          <span style={{ color: deltaTone, fontWeight: 700 }}>
+          <span className="rd-num" style={{ color: deltaTone, fontWeight: 700 }}>
             {delta > 0 ? "+" : ""}{delta.toFixed(1)}% vs S&P:
           </span>{" "}
           {data.regime_implication}
@@ -149,6 +150,7 @@ export function PortfolioMacroExposure() {
       {data.top_sensitive_holdings && data.top_sensitive_holdings.length > 0 && (
         <div>
           <div
+            className="rd-sechead"
             style={{
               fontSize: "0.66rem",
               color: "var(--muted)",
@@ -176,7 +178,7 @@ export function PortfolioMacroExposure() {
                 }}
               >
                 {h.symbol}{" "}
-                <span style={{ color: "var(--muted)", fontWeight: 500 }}>
+                <span className="rd-num" style={{ color: "var(--muted)", fontWeight: 500 }}>
                   {h.elasticity.toFixed(1)}×
                 </span>
               </span>
@@ -211,10 +213,10 @@ export function PortfolioMacroExposure() {
                 }}
               >
                 <span style={{ color: "var(--text)" }}>{s.sector}</span>
-                <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
                   {s.weight_pct.toFixed(1)}%
                 </span>
-                <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums", minWidth: 40, textAlign: "right" }}>
+                <span className="rd-num" style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums", minWidth: 40, textAlign: "right" }}>
                   {s.elasticity.toFixed(1)}×
                 </span>
               </div>

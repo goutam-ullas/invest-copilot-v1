@@ -33,6 +33,7 @@ export function CardHeader({ title, jargonTerm, right }: Props) {
       }}
     >
       <div
+        className="rd-sechead"
         style={{
           display: "flex",
           alignItems: "center",

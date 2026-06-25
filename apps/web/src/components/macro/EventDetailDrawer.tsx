@@ -144,6 +144,7 @@ export function EventDetailDrawer({ event, onClose }: Props) {
             }}
           >
             <div
+              className="rd-sechead"
               style={{
                 fontSize: "0.62rem",
                 color: "var(--muted)",
@@ -161,13 +162,14 @@ export function EventDetailDrawer({ event, onClose }: Props) {
 
         {event.horizon_impact_days != null && (
           <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
-            Estimated horizon: <strong style={{ color: "var(--text)" }}>{event.horizon_impact_days} days</strong>
+            Estimated horizon: <strong className="rd-num" style={{ color: "var(--text)" }}>{event.horizon_impact_days} days</strong>
           </div>
         )}
 
         {event.affected_symbols.length > 0 && (
           <div>
             <div
+              className="rd-sechead"
               style={{
                 fontSize: "0.62rem",
                 color: "var(--muted)",
@@ -203,6 +205,7 @@ export function EventDetailDrawer({ event, onClose }: Props) {
         {event.industries_touched.length > 0 && (
           <div>
             <div
+              className="rd-sechead"
               style={{
                 fontSize: "0.62rem",
                 color: "var(--muted)",

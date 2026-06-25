@@ -186,10 +186,10 @@ export function GenericToolResult({ result }: { result: any }) {
                 borderRadius: 6,
               }}
             >
-              <span style={{ fontSize: "0.6rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--muted)" }}>
+              <span className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--muted)" }}>
                 {m.label}
               </span>
-              <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+              <span className="rd-num" style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
                 {m.value}
               </span>
             </div>
@@ -199,7 +199,7 @@ export function GenericToolResult({ result }: { result: any }) {
 
       {sections.map((s) => (
         <div key={s.key} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: "0.64rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: TONE_COLOR[s.tone] }}>
+          <span className="rd-sechead" style={{ fontSize: "0.64rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: TONE_COLOR[s.tone] }}>
             {s.label}
           </span>
           <ul style={{ margin: 0, paddingLeft: 16, display: "flex", flexDirection: "column", gap: 2 }}>

@@ -210,6 +210,7 @@ function ComparisonRow({
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }}>
       <span
+        className="rd-sechead"
         style={{
           fontSize: "0.56rem",
           fontWeight: 700,
@@ -237,7 +238,7 @@ function ComparisonRow({
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          <span style={{ color, fontWeight: 700, fontSize: "0.82rem" }}>
+          <span className="rd-num" style={{ color, fontWeight: 700, fontSize: "0.82rem" }}>
             <span aria-hidden style={{ marginRight: 1 }}>{arrow}</span>
             {upsidePct! >= 0 ? "+" : ""}
             {fmtUpside(upsidePct!).replace(/^[+-]/, "")}
@@ -268,6 +269,7 @@ function HeaderUpside({
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 1 }}>
       <span
+        className="rd-sechead"
         style={{
           fontSize: "0.55rem",
           color: "var(--muted)",
@@ -279,6 +281,7 @@ function HeaderUpside({
         Upside
       </span>
       <span
+        className="rd-num"
         title="Implied upside to Dawo's 12-month expected target vs current price — probability-weighted across bull / base / bear scenarios. The Undervalued / Fair / Overvalued verdict is the primary signal."
         style={{
           fontSize: "0.82rem",
@@ -291,6 +294,7 @@ function HeaderUpside({
       </span>
       {showAnchor && (
         <span
+          className="rd-num"
           title={`Upside at analysis time was ${fmtUpside(upsidePctAtAnalysis!)}. Live value reflects today's close.`}
           style={{ fontSize: "0.6rem", color: "var(--muted)", fontWeight: 600, marginTop: 1 }}
         >
@@ -392,7 +396,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
               symbol={o.symbol}
               fallback={{ name: o.name, sector: o.sector, industry: o.industry, market_cap: o.market_cap }}
             >
-              <span style={{
+              <span className="rd-display" style={{
                 fontSize: "0.95rem", fontWeight: 700, color: "var(--text)",
                 textDecoration: "underline dotted", textUnderlineOffset: 3,
                 textDecorationColor: "var(--border-strong, var(--muted))",
@@ -496,7 +500,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             lineHeight: 1.4,
             overflow: "hidden",
           }}>
-            <span style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", letterSpacing: "0.08em", textTransform: "uppercase" as const, display: "block", marginBottom: 3 }}>Why Now</span>
+            <span className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", letterSpacing: "0.08em", textTransform: "uppercase" as const, display: "block", marginBottom: 3 }}>Why Now</span>
             <span style={{
               display: "-webkit-box",
               WebkitLineClamp: 2,
@@ -583,7 +587,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
                   {street.rating}
                 </span>
                 {street.buyPct != null && street.total > 0 && (
-                  <span style={{ color: "var(--muted)", fontSize: "0.66rem", fontWeight: 500 }}>
+                  <span className="rd-num" style={{ color: "var(--muted)", fontSize: "0.66rem", fontWeight: 500 }}>
                     {"·"} {street.buyPct}% buy of {street.total}
                   </span>
                 )}
@@ -599,6 +603,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             title="No sell-side analyst coverage from our data sources (FMP / Finnhub) for this symbol."
           >
             <span
+              className="rd-sechead"
               style={{
                 fontSize: "0.56rem",
                 fontWeight: 700,
@@ -621,13 +626,13 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
       {/* 7. Conviction bar */}
       {conv != null && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "12px 0 0" }}>
-          <span style={{ fontSize: "0.6rem", color: "var(--muted)", letterSpacing: "0.06em", textTransform: "uppercase" as const, fontWeight: 700, minWidth: 56 }}>
+          <span className="rd-sechead" style={{ fontSize: "0.6rem", color: "var(--muted)", letterSpacing: "0.06em", textTransform: "uppercase" as const, fontWeight: 700, minWidth: 56 }}>
             Conviction
           </span>
           <div style={{ flex: 1, background: "var(--bg-inset)", borderRadius: 3, height: 6, overflow: "hidden" }}>
             <div style={{ width: `${Math.max(0, Math.min(100, conv))}%`, background: convictionColor(conv), height: "100%", borderRadius: 3 }} />
           </div>
-          <span style={{ fontSize: "0.72rem", fontWeight: 700, color: convictionColor(conv), minWidth: 28 }}>{conv}%</span>
+          <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 700, color: convictionColor(conv), minWidth: 28 }}>{conv}%</span>
           <span style={{ fontSize: "0.6rem", color: convictionColor(conv), fontWeight: 600, textTransform: "uppercase" as const }}>{convictionLabel(conv)}</span>
         </div>
       )}
@@ -652,6 +657,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
           }}
         >
           <div
+            className="rd-sechead"
             style={{
               fontSize: "0.6rem",
               fontWeight: 700,
@@ -666,6 +672,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
           {o.primary_risk && (
             <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
               <span
+                className="rd-sechead"
                 style={{
                   fontSize: "0.58rem",
                   fontWeight: 700,
@@ -687,6 +694,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
           {o.falsifier && (
             <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
               <span
+                className="rd-sechead"
                 style={{
                   fontSize: "0.58rem",
                   fontWeight: 700,
@@ -729,19 +737,19 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
         <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 12, borderTop: "1px solid var(--border-soft, var(--border))", paddingTop: 12 }}>
           {o.thesis && (
             <div style={{ marginBottom: 10 }}>
-              <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Thesis</div>
+              <div className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Thesis</div>
               <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.5 }}>{typeof o.thesis === "string" && o.thesis.length > 300 ? o.thesis.slice(0, 300) + "..." : o.thesis}</div>
             </div>
           )}
           {o.variant_perception && (
             <div style={{ marginBottom: 10 }}>
-              <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Variant perception</div>
+              <div className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Variant perception</div>
               <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.5 }}>{o.variant_perception}</div>
             </div>
           )}
           {o.key_risks && o.key_risks.length > 0 && (
             <div style={{ marginBottom: 10 }}>
-              <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Key risks</div>
+              <div className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Key risks</div>
               <ul style={{ margin: 0, paddingLeft: 16, fontSize: "0.72rem", color: "var(--text-2)", lineHeight: 1.5 }}>
                 {(o.key_risks as string[]).slice(0, 3).map((r, i) => <li key={i}>{r}</li>)}
               </ul>

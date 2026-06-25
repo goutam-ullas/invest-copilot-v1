@@ -99,6 +99,7 @@ export function MacroCategorySection({
             ▶
           </span>
           <span
+            className="rd-sechead"
             style={{
               fontSize: "0.76rem",
               textTransform: "uppercase",
@@ -109,7 +110,7 @@ export function MacroCategorySection({
           >
             {label}
           </span>
-          <span style={{ fontSize: "0.7rem", color: "var(--muted)", fontWeight: 500 }}>
+          <span className="rd-num" style={{ fontSize: "0.7rem", color: "var(--muted)", fontWeight: 500 }}>
             ({count})
           </span>
         </button>

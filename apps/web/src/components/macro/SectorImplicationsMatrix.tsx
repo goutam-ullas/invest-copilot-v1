@@ -50,6 +50,7 @@ export function SectorImplicationsMatrix({ implications, isMobile }: Props) {
       }}
     >
       <div
+        className="rd-sechead"
         style={{
           fontSize: "0.76rem",
           textTransform: "uppercase",
@@ -81,6 +82,7 @@ export function SectorImplicationsMatrix({ implications, isMobile }: Props) {
               {s}
             </div>
             <div
+              className="rd-num"
               style={{
                 display: "flex",
                 alignItems: "center",

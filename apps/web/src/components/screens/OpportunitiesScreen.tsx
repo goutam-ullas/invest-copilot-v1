@@ -172,7 +172,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
                 gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>
+                  <span className="rd-num" style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>
                     {(screenResult.total_matches ?? screenResult.results?.length ?? 0)} matches
                   </span>
                   {(screenResult.filters_applied || []).map((f, i) => (
@@ -262,8 +262,8 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {view === "ideas" && (opps.length > 0 ? (
         <section style={{ marginTop: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <h2 style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", margin: 0 }}>
-              Ideas <span style={{ color: "var(--muted)", fontWeight: 500 }}>({filteredOpps.length})</span>
+            <h2 className="rd-display" style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", margin: 0 }}>
+              Ideas <span className="rd-num" style={{ color: "var(--muted)", fontWeight: 500 }}>({filteredOpps.length})</span>
             </h2>
             {compareSet.size >= 2 && (
               <button onClick={() => setShowCompare((v) => !v)} style={{
@@ -349,7 +349,7 @@ function SavedRow({ it, onOpen, onRemove }: {
         style={{ background: "none", border: "none", cursor: "pointer", padding: 0,
           fontSize: "1rem", lineHeight: 1, color: "var(--accent, #1A8FD4)", flexShrink: 0 }}
       >★</button>
-      <span style={{ fontWeight: 700, color: "var(--text)", minWidth: 64 }}>{it.symbol}</span>
+      <span className="rd-display" style={{ fontWeight: 700, color: "var(--text)", minWidth: 64 }}>{it.symbol}</span>
       <span style={{ flex: 1 }} />
       {it.analyst_view && (
         <span style={{ fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.03em",
@@ -359,10 +359,10 @@ function SavedRow({ it, onOpen, onRemove }: {
             : it.analyst_view === "NEGATIVE" ? "Overvalued" : "Fair value"}
         </span>
       )}
-      <span style={{ minWidth: 88, textAlign: "right", color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
+      <span className="rd-num" style={{ minWidth: 88, textAlign: "right", color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
         {it.price == null ? "—" : `$${it.price.toFixed(2)}`}
       </span>
-      <span style={{ minWidth: 72, textAlign: "right", color: dcColor, fontVariantNumeric: "tabular-nums" }}>
+      <span className="rd-num" style={{ minWidth: 72, textAlign: "right", color: dcColor, fontVariantNumeric: "tabular-nums" }}>
         {fmtPct(dc)}
       </span>
     </div>
