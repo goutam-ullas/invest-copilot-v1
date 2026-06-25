@@ -93,6 +93,11 @@ export type PanelCommand =
   // "Reset to Dawo" — clear the user's session edits + the Your-View twin. The
   // brief's Valuation section subscribes and reverts its editors to Dawo's call.
   | { action: "reset_view"; symbol?: string }
+  // "Save my model" — persist the user's reworked valuation. The Idea Lab's
+  // pinned output dispatches this; the brief's Valuation section subscribes and
+  // calls its existing save handler (the reprice/persist logic stays in ONE
+  // place — ValuationTab). Mirrors reset_view.
+  | { action: "save_view"; symbol?: string }
   | { action: "clear_focus" }
   // Pin strip (PR3) — keep a few artifacts a click away from refocusing.
   | { action: "pin_artifact"; panel: Omit<CanvasPanel, "minimized" | "ts"> }
@@ -117,6 +122,8 @@ type PanelCommandContextValue = {
   lastApplyWhatif: (PanelCommand & { action: "apply_whatif" }) | null;
   /** A "Reset to Dawo" signal for the brief's Valuation editors, or null. */
   lastResetView: (PanelCommand & { action: "reset_view" }) | null;
+  /** A "Save my model" signal for the brief's Valuation editors, or null. */
+  lastSaveView: (PanelCommand & { action: "save_view" }) | null;
   /** A one-line gesture narration to append to the chat log, or null. */
   lastNarration: { text: string; symbol?: string; ts: number } | null;
   /** The board section the user is currently reading (scroll-spy), or null. */
@@ -129,6 +136,7 @@ type PanelCommandContextValue = {
   consumeFocusProposal: () => void;
   consumeApplyWhatif: () => void;
   consumeResetView: () => void;
+  consumeSaveView: () => void;
   consumeNarration: () => void;
 };
 
@@ -143,6 +151,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   lastScrollTo: null,
   lastApplyWhatif: null,
   lastResetView: null,
+  lastSaveView: null,
   lastNarration: null,
   activeContext: null,
   setActiveContext: () => {},
@@ -153,6 +162,7 @@ const PanelCommandContext = createContext<PanelCommandContextValue>({
   consumeFocusProposal: () => {},
   consumeApplyWhatif: () => {},
   consumeResetView: () => {},
+  consumeSaveView: () => {},
   consumeNarration: () => {},
 });
 
@@ -175,6 +185,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const [lastScrollTo, setLastScrollTo] = useState<(PanelCommand & { action: "scroll_to" }) | null>(null);
   const [lastApplyWhatif, setLastApplyWhatif] = useState<(PanelCommand & { action: "apply_whatif" }) | null>(null);
   const [lastResetView, setLastResetView] = useState<(PanelCommand & { action: "reset_view" }) | null>(null);
+  const [lastSaveView, setLastSaveView] = useState<(PanelCommand & { action: "save_view" }) | null>(null);
   const [lastNarration, setLastNarration] = useState<{ text: string; symbol?: string; ts: number } | null>(null);
   const [activeContext, setActiveContext] = useState<ActiveResearchContext | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -277,6 +288,10 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setLastResetView({ ...cmd });
         break;
 
+      case "save_view":
+        setLastSaveView({ ...cmd });
+        break;
+
       case "narrate_change":
         setLastNarration({ text: cmd.text, symbol: cmd.symbol, ts: Date.now() });
         break;
@@ -320,6 +335,8 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
         setLastFocusProposal(null);
         setLastNavigate(null);
         setLastScrollTo(null);
+        setLastResetView(null);
+        setLastSaveView(null);
         setLastNarration(null);
         break;
     }
@@ -343,6 +360,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
   const consumeFocusProposal = useCallback(() => setLastFocusProposal(null), []);
   const consumeApplyWhatif = useCallback(() => setLastApplyWhatif(null), []);
   const consumeResetView = useCallback(() => setLastResetView(null), []);
+  const consumeSaveView = useCallback(() => setLastSaveView(null), []);
   const consumeNarration = useCallback(() => setLastNarration(null), []);
 
   return (
@@ -357,6 +375,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       lastScrollTo,
       lastApplyWhatif,
       lastResetView,
+      lastSaveView,
       lastNarration,
       activeContext,
       setActiveContext,
@@ -367,6 +386,7 @@ export function PanelCommandProvider({ children }: { children: ReactNode }) {
       consumeFocusProposal,
       consumeApplyWhatif,
       consumeResetView,
+      consumeSaveView,
       consumeNarration,
     }}>
       {children}

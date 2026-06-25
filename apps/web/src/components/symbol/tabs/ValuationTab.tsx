@@ -179,6 +179,35 @@ function SensitivityExplorer({ symbol, data, initiallyOpen }: { symbol: string; 
   );
 }
 
+/** A flat, breathable control-stack section for the Idea Lab's `labMode`
+ *  layout (Method weights / Scenarios & catalysts / Assumptions / Scenario
+ *  odds). A clear labelled header + generous vertical rhythm, full-width body.
+ *  Tokens only. */
+function LabSection({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <span
+          className="rd-display rd-sechead"
+          style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", letterSpacing: "-0.01em" }}
+        >
+          {title}
+        </span>
+        {hint && <span style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>{hint}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function ValuationTab(props: ValuationTabProps) {
   const { data, lazyLoad, symbol, autoExpand, labMode, readOnly, onOpenLab } = props;
   // Redesign: lead with the interactive playground (the scenario distribution /
@@ -193,7 +222,7 @@ export function ValuationTab(props: ValuationTabProps) {
   // is open) routes its overrides HERE via the command bus instead of spawning
   // a competing canvas. We pre-apply them into the live editors, expand the
   // editor block, and scroll this section into view.
-  const { lastApplyWhatif, consumeApplyWhatif, lastResetView, consumeResetView } = usePanelCommand();
+  const { lastApplyWhatif, consumeApplyWhatif, lastResetView, consumeResetView, lastSaveView, consumeSaveView } = usePanelCommand();
   const [injected, setInjected] = React.useState<WhatIfOverrides | null>(null);
   // "Reset to Dawo" (from the Your-View twin) — editorKey remounts the editor
   // block so it re-seeds at Dawo's defaults; suppressSaved makes that remount
@@ -251,6 +280,28 @@ export function ValuationTab(props: ValuationTabProps) {
       setComparing(false);
     }
   }, [symbol, comparing, cmpOverrides]);
+
+  // Idea Lab (labMode) — auto-reprice the pinned "You" curve as the user edits.
+  // The Lab dropped the manual "Compare to Dawo" button (it lives in the pin's
+  // Save now), so we debounce the SAME compareAssumptions call whenever the
+  // base-case overrides change. Reuses the existing cmpDiff → onYourViewChange
+  // flow — no new reprice path. Gated to labMode so the read-brief/flag-off
+  // manual-button behavior stays byte-identical.
+  React.useEffect(() => {
+    if (!(rd && labMode)) return;
+    if (!symbol || symbol === "???") return;
+    if (Object.keys(cmpOverrides).length === 0) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      (async () => {
+        try {
+          const r = await compareAssumptions(symbol, cmpOverrides);
+          if (!cancelled) setCmpDiff(r);
+        } catch { /* keep last diff */ }
+      })();
+    }, 420);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [rd, labMode, symbol, cmpOverrides]);
 
   React.useEffect(() => {
     setSuppressSaved(false); // new symbol → drop any prior reset-suppression
@@ -324,6 +375,7 @@ export function ValuationTab(props: ValuationTabProps) {
         changed: cmpDiff.diffs ?? [],
         hasEdits: true,
         saved: saveState === "saved" || !!savedEdits?.found,
+        saveState,
       });
     } else {
       onYourViewChange(null);
@@ -363,6 +415,17 @@ export function ValuationTab(props: ValuationTabProps) {
     setEditorKey((k) => k + 1);
     consumeResetView();
   }, [lastResetView, symbol, consumeResetView]);
+
+  // "Save my model" from the Idea Lab's pinned output — mirrors reset_view. The
+  // pin's Save button dispatches `save_view`; we run the SAME handleSaveModel
+  // that the inline button used to (reprice/persist logic stays in one place,
+  // off the live `editsRef`). The saved state bubbles up via onYourViewChange.
+  React.useEffect(() => {
+    if (!lastSaveView || !symbol) return;
+    if (lastSaveView.symbol && lastSaveView.symbol.toUpperCase() !== symbol.toUpperCase()) return;
+    consumeSaveView();
+    void handleSaveModel();
+  }, [lastSaveView, symbol, consumeSaveView, handleSaveModel]);
 
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -713,22 +776,111 @@ export function ValuationTab(props: ValuationTabProps) {
     </>
   ) : null;
 
+  // ─── Idea Lab (labMode) — the FLAT control stack ─────────────────────────
+  // The mockup's breathable, full-width labelled sections in funnel order:
+  //   Method weights → Scenarios & catalysts → Assumptions → Scenario odds.
+  // It reuses the SAME editors + capture callbacks + seeding as the bundled
+  // editor block above (so the reprice/Compare flow is identical), just laid
+  // out as separate sections. The Frame (read) is rendered by IdeaLab ABOVE
+  // this; Save/Reset moved to IdeaLab's pin (via the save_view/reset_view bus),
+  // so there's no inline Save row here. The "what changed" diff renders below
+  // the whole stack in IdeaLab (YourViewCard), not inline.
+  const labControlSections =
+    rd && labMode && symbol && scenarioDetail?.modeling_frame?.valuation_method_weights ? (
+      <div key={editorKey} style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+        {/* 2 · Method weights — drag the blend */}
+        <LabSection
+          title="Method weights — drag the blend"
+          hint="Trade weight between the valuation methods Dawo blended (DCF · Forward P/E · peer · sell-side). The fair value above reprices live."
+        >
+          <MethodWeightBar
+            symbol={symbol}
+            analystWeights={scenarioDetail.modeling_frame.valuation_method_weights as Record<string, number>}
+            methodLimits={scenarioDetail.modeling_frame.method_limits}
+            variant="inline"
+            appliedWeights={injected?.weights ?? (suppressSaved ? undefined : savedEdits?.method_weights) ?? undefined}
+            onResult={captureWeights}
+          />
+        </LabSection>
+
+        {/* 3 · Scenarios & catalysts — the editable named-catalyst toggles. The
+            bear/base/bull selector lives at the top of the Assumptions section
+            below (it drives which scenario's numbers you edit). */}
+        {hasNarrativeDrivers && (
+          <LabSection
+            title="Scenarios & catalysts"
+            hint="Toggle the named catalysts Dawo modelled and reset their likelihood — your odds reprice the expected value above."
+          >
+            <NarrativeSensitivityChart
+              drivers={scenarioDetail?.narrative_sensitivity}
+              editable
+              symbol={symbol ?? undefined}
+              publishedExpected={expectedPrice}
+            />
+          </LabSection>
+        )}
+
+        {/* 4 · Assumptions · <selected scenario> — per-scenario numerical
+            sliders. The bear/base/bull selector at its top picks the scenario. */}
+        <LabSection
+          title="Assumptions"
+          hint="Pick a scenario, then edit its numbers — revenue growth, margin, WACC, terminal growth, exit multiple. The blended fair value follows."
+        >
+          <ScenarioAssumptionEditor
+            symbol={symbol}
+            perScenarioAssumptions={scenarioDetail.per_scenario_assumptions}
+            variant="inline"
+            appliedOverrides={injectedApplied ?? undefined}
+            savedOverrides={suppressSaved ? undefined : (savedEdits?.assumptions ?? undefined)}
+            onAssumptionsChange={captureAssumptions}
+          />
+        </LabSection>
+
+        {/* 5 · Scenario odds — the bull/base/bear probability sliders */}
+        <LabSection
+          title="Scenario odds"
+          hint="Reshape how likely each scenario is — the bars always re-sum to 100%, and the probability-weighted expected value above updates live."
+        >
+          <ScenarioProbabilityDials
+            symbol={symbol}
+            analystProbabilities={{
+              bull: probs?.bull ?? scenarios?.bull?.weight ?? null,
+              base: probs?.base ?? scenarios?.base?.weight ?? null,
+              bear: probs?.bear ?? scenarios?.bear?.weight ?? null,
+            }}
+            variant="inline"
+            appliedProbabilities={injected?.probabilities ?? (suppressSaved ? undefined : savedEdits?.probabilities) ?? undefined}
+            onResult={captureProbs}
+          />
+        </LabSection>
+      </div>
+    ) : null;
+
+  // ─── Idea Lab early return — render ONLY the flat control stack ───────────
+  // In labMode the Lab owns the chrome: IdeaLab renders the pinned output (with
+  // Reset/Save) + the Frame above, and the YourViewCard "what changed" below.
+  // So this tab renders just the editable funnel sections — none of the read
+  // surfaces (lede / methodology frame / consensus / tornado / football field /
+  // reference metrics / sensitivity explorer / coverage footer). Those belong
+  // to the Brief & Street areas, not the playground.
+  if (rd && labMode) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 28, padding: "4px 0 8px" }}>
+        {labControlSections}
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
       {/* SP2 full Lab — under the redesign the playground (methodology + editors)
           scrolls on the LEFT beside a sticky, live-repricing scenario figure on
           the RIGHT: drag an assumption, the chart reprices beside you. Flag-off
           renders the SAME methodology + editors flat (byte-identical), with the
-          chart in its original slot below (see {!rd && headlineBlock}). */}
-      {rd && labMode ? (
-        // L3 Idea Lab — the editors as a single flat column. The Lab's RIGHT
-        // column (ThreeWayCompare + Your-View twin) is the live output, so we
-        // drop this tab's own internal sticky chart to avoid two distributions.
-        <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-          {valuationLede}
-          {methodologyAndPlayground}
-        </div>
-      ) : rd ? (
+          chart in its original slot below (see {!rd && headlineBlock}).
+          NOTE: the Idea Lab (`rd && labMode`) is handled by the early return
+          ABOVE — it renders only the flat control stack. */}
+      {rd ? (
         // Read surface (the Brief's "How it's valued") — ONE flowing column, no
         // sticky-figure 2-col. Nothing here is editable (the Idea Lab is the sole
         // edit surface), so the figure just sits inline in the read: headline →

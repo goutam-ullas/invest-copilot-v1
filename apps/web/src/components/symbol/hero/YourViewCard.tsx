@@ -23,6 +23,9 @@ export type YourViewSummary = {
   hasEdits: boolean;
   /** True once persisted via "Save my model". */
   saved?: boolean;
+  /** Live save lifecycle — lets the Idea Lab's pinned Save button reflect the
+   *  in-flight state ("Saving…"/"✓ Saved"/error) without owning the persist. */
+  saveState?: "idle" | "saving" | "saved" | "error";
 };
 
 function fmtMoney(v: number | null | undefined): string {
