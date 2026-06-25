@@ -724,7 +724,7 @@ function SettingsPageInner() {
             <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 18, marginBottom: 20 }}>
               <h3 className="rd-sechead" style={{ margin: "0 0 8px", fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>Your data</h3>
               <p className="small settingsMuted" style={{ marginBottom: 10 }}>
-                Download everything Dawo stores about you \u2014 portfolio, theses, goals, preferences, chat history \u2014 as a JSON file.
+                Download everything Dawo stores about you — portfolio, theses, goals, preferences, chat history — as a JSON file.
               </p>
               <button
                 className="btn"
