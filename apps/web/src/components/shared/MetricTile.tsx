@@ -48,7 +48,7 @@ export function MetricTile({ label, value, status, statusLabel, explanation, ben
         <span className="metricTileLabel">{label}</span>
         {term && <Jargon term={term} iconOnly />}
       </div>
-      <div className="metricTileValue">{value}</div>
+      <div className="metricTileValue rd-num">{value}</div>
       <div className="metricTileStatus">{statusLabel}</div>
       {benchmark && <div className="metricTileBenchmark">vs. {benchmark}</div>}
       <p className="metricTileExplain">{explanation}</p>

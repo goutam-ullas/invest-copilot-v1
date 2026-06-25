@@ -7,7 +7,8 @@ import {
 import { portfolioPerformance } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
 import { useAuth } from "@/providers/AuthProvider";
-import { getTooltipStyle } from "../charts/theme";
+import { getTooltipStyle, getChartColors, getSeriesColors, getGridColors } from "../charts/theme";
+import { isRedesignOn } from "@/lib/useRedesign";
 import { Jargon } from "@/components/shared/Jargon";
 
 const WINDOWS = [
@@ -209,6 +210,17 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
     : ["3y", "5y", "all"].includes(window) ? 60
     : 40;
 
+  // Chart house-style — read at render time (not module scope) so the
+  // Editorial-Terminal redesign flag + light/dark theme resolve live.
+  // Gated on the redesign flag so flag-OFF stays byte-identical to the
+  // original literals; flag-ON adopts the theme-aware Editorial-Terminal
+  // grid/axis/primary-series tones. Benchmark line colors are categorical
+  // identities (like SECTOR_COLORS) and stay as authored in both modes.
+  const rdOn = isRedesignOn();
+  const gridStroke = rdOn ? getGridColors().grid : "rgba(148,163,184,0.16)";
+  const axisFill = rdOn ? getChartColors().axis : "#6b7280";
+  const portfolioStroke = rdOn ? getSeriesColors().primary : "#1A8FD4";
+
   return (
     <section className="perfChartSection">
       {/* Header: toggles + window pills (the title "Performance" was
@@ -350,17 +362,17 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
         ) : (
           <ResponsiveContainer width="100%" height={220}>
             <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
               <XAxis
                 dataKey="date"
-                tick={{ fontSize: 11, fill: "#6b7280" }}
+                tick={{ fontSize: 11, fill: axisFill }}
                 tickFormatter={tickFormatter}
                 axisLine={false}
                 tickLine={false}
                 minTickGap={minTickGap}
               />
               <YAxis
-                tick={{ fontSize: 11, fill: "#6b7280" }}
+                tick={{ fontSize: 11, fill: axisFill }}
                 // Phase 7.48 (C1) — use compact currency on the value-mode
                 // axis so $276B doesn't render as "$276,000,000,000"
                 // (which got truncated in the 55px-wide axis to "$0,000,000"
@@ -391,7 +403,7 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
               <Line
                 type="monotone"
                 dataKey="portfolio"
-                stroke="#1A8FD4"
+                stroke={portfolioStroke}
                 strokeWidth={2}
                 dot={false}
                 name="portfolio"
@@ -416,7 +428,7 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
                     ? "Portfolio"
                     : AVAILABLE_BENCHMARKS.find((b) => b.sym === value)?.label || value
                 }
-                wrapperStyle={{ fontSize: 11, color: "#6b7280" }}
+                wrapperStyle={{ fontSize: 11, color: axisFill }}
               />
             </LineChart>
           </ResponsiveContainer>

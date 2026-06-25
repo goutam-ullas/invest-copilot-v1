@@ -1094,7 +1094,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     <span className="htSector">{h.sector || ""}</span>
                   </div>
                   <div className="htCellPrice">
-                    <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span className="htPrice rd-num">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   </div>
                   <div className="htCellQty">
                     <input className="htEditInputInline" type="number"
@@ -1109,7 +1109,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                       placeholder="Avg cost" />
                   </div>
                   <div className="htCellNum">
-                    <span className="htWeight">{weight.toFixed(1)}%</span>
+                    <span className="htWeight rd-num">{weight.toFixed(1)}%</span>
                   </div>
                   <div className="htCellVerdict" />
                   <div className="htCellActions" />
@@ -1126,7 +1126,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     <span className="htSector">{h.sector || ""}</span>
                   </div>
                   <div className="htCellPrice">
-                    <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span className="htPrice rd-num">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   </div>
                   <div className="htCellQty">
                     <input className="htEditInputInline" type="number" value={editQty}
@@ -1138,7 +1138,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                       onChange={e => setEditCost(e.target.value)} placeholder="Avg cost" />
                   </div>
                   <div className="htCellNum">
-                    <span className="htWeight">{weight.toFixed(1)}%</span>
+                    <span className="htWeight rd-num">{weight.toFixed(1)}%</span>
                   </div>
                   <div className="htCellVerdict" />
                   <div className="htCellActions" onClick={e => e.stopPropagation()}>
@@ -1165,42 +1165,42 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 </div>
 
                 <div className="htCellPrice">
-                  <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                  <span className={`htDayChange ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
+                  <span className="htPrice rd-num">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span className={`htDayChange rd-num ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
                     {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
                   </span>
-                  {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
+                  {h.avg_cost ? <span className="htAvgCost rd-num">Avg ${h.avg_cost.toFixed(2)}</span> : null}
                 </div>
 
                 <div className="htCellQty">
-                  <span className="htQtyValue">{(h.qty || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                  <span className="htQtyValue rd-num">{(h.qty || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
                 </div>
 
                 <div className="htCellNum">
-                  <span className="htValue">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                  {h.avg_cost && h.qty ? <span className="htCostBasis">Cost ${(h.avg_cost * h.qty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span> : null}
+                  <span className="htValue rd-num">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+                  {h.avg_cost && h.qty ? <span className="htCostBasis rd-num">Cost ${(h.avg_cost * h.qty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span> : null}
                 </div>
 
                 <div className="htCellNum">
                   {holdingsView === "day" ? (
                     <>
-                      <span className={`htPnl ${dayDollar >= 0 ? "positive" : "negative"}`}>
+                      <span className={`htPnl rd-num ${dayDollar >= 0 ? "positive" : "negative"}`}>
                         {dayDollar >= 0 ? "+$" : "-$"}{Math.abs(dayDollar * (h.qty || 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                       </span>
-                      <span className={`htPnlPct ${(dayPct || 0) >= 0 ? "positive" : "negative"}`}>
+                      <span className={`htPnlPct rd-num ${(dayPct || 0) >= 0 ? "positive" : "negative"}`}>
                         {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
                       </span>
                     </>
                   ) : (
                     <>
-                      <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
+                      <span className={`htPnl rd-num ${pnl >= 0 ? "positive" : "negative"}`}>
                         {pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                       </span>
-                      <span className={`htPnlPct ${pnlPct >= 0 ? "positive" : "negative"}`}>
+                      <span className={`htPnlPct rd-num ${pnlPct >= 0 ? "positive" : "negative"}`}>
                         {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%
                       </span>
                       {isPro && taxSplitBySymbol[h.symbol] && (taxSplitBySymbol[h.symbol].st !== 0 || taxSplitBySymbol[h.symbol].lt !== 0) && (
-                        <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 1 }}>
+                        <span className="rd-num" style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 1 }}>
                           {taxSplitBySymbol[h.symbol].st !== 0 && (
                             <span style={{ color: "var(--tone-warn)" }}>ST {taxSplitBySymbol[h.symbol].st >= 0 ? "+" : ""}{Math.round(taxSplitBySymbol[h.symbol].st).toLocaleString()}</span>
                           )}
@@ -1215,7 +1215,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 </div>
 
                 <div className="htCellNum">
-                  <span className="htWeight">{weight.toFixed(1)}%</span>
+                  <span className="htWeight rd-num">{weight.toFixed(1)}%</span>
                 </div>
 
                 <div className="htCellVerdict">
@@ -1225,7 +1225,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     <span className="holdingsVerdict verdictPending">Pending</span>
                   )}
                   {h.conviction != null && h.conviction > 0 && (
-                    <span className="htConviction" title="Analyst confidence in this verdict">
+                    <span className="htConviction rd-num" title="Analyst confidence in this verdict">
                       {h.conviction}% confidence
                     </span>
                   )}
@@ -1316,7 +1316,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         <div className="portfolioTabRow">
           {/* View title folded into the sticky bar so its bottom divider is the
               one aligned header line (matches the left panel + other views). */}
-          <span className="viewHeaderTitle">{holdingsOnly ? "Positions" : "Portfolio"}</span>
+          <span className="viewHeaderTitle rd-display">{holdingsOnly ? "Positions" : "Portfolio"}</span>
           {/* Positions (holdingsOnly) is a flat holdings list — no section tabs. */}
           {!holdingsOnly && (
             <nav className="portfolioSectionTabs" ref={sectionTabsRef}>
@@ -1417,7 +1417,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           SECTION 3: PORTFOLIO HEALTH SCORECARD
           ══════════════════════════════════════════ */}
       <section className="strategySection portfolioScrollAnchor" ref={healthRef}>
-        <h2 className="strategySectionTitle">Health</h2>
+        <h2 className="strategySectionTitle rd-display">Health</h2>
         <div className="healthScorecard">
           <MetricTile
             label="Effective Concentration"
@@ -1564,7 +1564,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           ══════════════════════════════════════════ */}
       <section className="strategySection" ref={holdingsRef} style={holdingsOnly ? undefined : { display: "none" }}>
         <div className="holdingsTableHeader" style={holdingsOnly ? { flexWrap: "wrap", maxWidth: "100%", overflow: "hidden" } : undefined}>
-          {!holdingsOnly && <h2 className="strategySectionTitle">Holdings</h2>}
+          {!holdingsOnly && <h2 className="strategySectionTitle rd-display">Holdings</h2>}
           <div className="holdingsHeaderRight">
             <div className="portfolioActionBtns">
               <button className="portfolioActionBtn" onClick={() => { setShowAddForm(p => !p); setBulkEditMode(false); }}>
@@ -1696,7 +1696,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     }}>
                       {TYPE_LABEL[acctType] || acctType}
                     </span>
-                    <span style={{ marginLeft: "auto", fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>
+                    <span className="rd-num" style={{ marginLeft: "auto", fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>
                       ${acctTotal.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                     </span>
                   </div>
@@ -1724,16 +1724,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     <span className="htSector">{h.sector || ""}</span>
                   </div>
                   <div className="htMobileRight">
-                    <span className="htPrice">${price.toFixed(2)}</span>
-                    <span className={`htDayChange ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
+                    <span className="htPrice rd-num">${price.toFixed(2)}</span>
+                    <span className={`htDayChange rd-num ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
                       {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
                     </span>
                   </div>
                 </div>
                 <div className="htMobileBottom">
-                  <span className="htShares">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} \u00B7 {(h.qty || 0).toFixed(1)} shares</span>
-                  {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
-                  <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
+                  <span className="htShares rd-num">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} \u00B7 {(h.qty || 0).toFixed(1)} shares</span>
+                  {h.avg_cost ? <span className="htAvgCost rd-num">Avg ${h.avg_cost.toFixed(2)}</span> : null}
+                  <span className={`htPnl rd-num ${pnl >= 0 ? "positive" : "negative"}`}>
                     {pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </span>
                   <span className={`holdingsVerdict ${verdict ? verdictClass(verdict) : "verdictPending"}`}>
@@ -1785,8 +1785,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 function MiniMetric({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-      <span style={{ fontSize: "0.54rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
-      <span style={{ fontSize: "0.76rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>{value}</span>
+      <span className="rd-sechead" style={{ fontSize: "0.54rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
+      <span className="rd-num" style={{ fontSize: "0.76rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>{value}</span>
     </div>
   );
 }
