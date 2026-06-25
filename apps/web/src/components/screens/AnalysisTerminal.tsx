@@ -3,7 +3,8 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { useAuth } from "@/providers/AuthProvider";
-import { getTooltipStyle, getChartColors } from "../charts/theme";
+import { getTooltipStyle, getChartColors, getSeriesColors, getGridColors } from "../charts/theme";
+import { isRedesignOn } from "@/lib/useRedesign";
 import {
   portfolioXray, portfolioRiskAnalytics, portfolioFactorExposure, portfolioMetrics,
   portfolioPerformance, portfolioPositions, portfolioStressTestAll, portfolioEnrichedHoldings,
@@ -390,6 +391,20 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   const fmtPct = (v: number) => `${(v * 100).toFixed(1)}%`;
   const fmtPctDelta = (v: number) => { const p = (v * 100).toFixed(2); return v >= 0 ? `+${p}%` : `${p}%`; };
 
+  // Chart house-style — read at render time (not module scope) so the
+  // Editorial-Terminal redesign flag + light/dark theme resolve live.
+  // Gated on the redesign flag so flag-OFF stays byte-identical to the
+  // original literals; flag-ON adopts the theme-aware Editorial-Terminal
+  // grid/axis/primary-series/tone tones. (Batch 3b — additive, reversible.)
+  const rdOn = isRedesignOn();
+  const chAxis = rdOn ? getChartColors().axis : "#888";
+  const chAxisStrong = rdOn ? getChartColors().axis : "#ccc";
+  const chPrimaryStroke = rdOn ? getSeriesColors().primary : "#1A8FD4";
+  const chBenchStroke = rdOn ? getSeriesColors().muted : "#888";
+  const chNegStroke = rdOn ? getSeriesColors().negative : "#ef4444";
+  const chMutedBar = rdOn ? getSeriesColors().muted : "#6b7280";
+  const chZeroRef = rdOn ? getGridColors().referenceLine : "#444";
+
 
   // ═══════════════════════════════════════════════════════════════════
   // SECTION RENDERERS (one per section of the scrollable report)
@@ -551,7 +566,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
 
     return (
     <section className="rptSection">
-      <h2 className="rptSectionTitle">Portfolio at a glance</h2>
+      <h2 className="rptSectionTitle rd-display">Portfolio at a glance</h2>
       <p className="rptNarrative">
         {totalValue > 0 ? <>Your <strong>{fmtMoney(totalValue)}</strong> portfolio holds</> : "Your portfolio holds"} {posCount} positions across {sectorCount} of 11 sectors.
         {totalReturn != null && totalReturn < -0.02 && spReturn != null
@@ -577,7 +592,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       {/* Donut + Benchmark side-by-side */}
       <div className="rptSnapshotGrid">
         <div>
-          <div className="rptChartLabel">Sector Allocation</div>
+          <div className="rptChartLabel rd-sechead">Sector Allocation</div>
           <div ref={donutRef} style={{ position: "relative" }}>
             <svg viewBox="0 0 200 200" className="rptDonut">
               {(() => {
@@ -617,7 +632,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         {/* Compact benchmark comparison */}
         {sectorWeights.length > 0 && (
           <div>
-            <div className="rptChartLabel">vs S&P 500</div>
+            <div className="rptChartLabel rd-sechead">vs S&P 500</div>
             <table className="anTable anTableCompact">
               <thead><tr><th className="anTh">Sector</th><th className="anTh anThRight">You</th><th className="anTh anThRight">S&P</th><th className="anTh" style={{ width: 100 }}>Delta</th></tr></thead>
               <tbody>
@@ -649,14 +664,14 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       <div className="rptMetricsRow">
         <div className="rptMetric">
           <span className="rptMetricLabel">YTD Return <Jargon term="ytd_return" iconOnly /></span>
-          <span className={`rptMetricValue ${totalReturn != null && totalReturn >= 0 ? "anGreen" : "anRed"}`}>{totalReturn != null ? fmtPctDelta(totalReturn) : "—"}</span>
+          <span className={`rptMetricValue rd-num ${totalReturn != null && totalReturn >= 0 ? "anGreen" : "anRed"}`}>{totalReturn != null ? fmtPctDelta(totalReturn) : "—"}</span>
           <span className="rptMetricInterp">{totalReturn != null && spReturn != null
             ? `${Math.abs((totalReturn - spReturn) * 100).toFixed(1)}pp ${totalReturn > spReturn ? "ahead of" : "behind"} the S&P 500 (${(spReturn * 100).toFixed(1)}%)`
             : totalReturn != null ? (totalReturn >= 0 ? "Positive year-to-date" : "Negative year-to-date") : ""}</span>
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Beta <Jargon term="beta" iconOnly /></span>
-          <span className={`rptMetricValue ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</span>
+          <span className={`rptMetricValue rd-num ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</span>
           <span className="rptMetricInterp">{beta
             ? (beta > 1.2 ? `${((beta - 1) * 100).toFixed(0)}% more volatile — amplifies market swings`
               : beta < 0.8 ? `Defensive — cushions ${((1 - beta) * 100).toFixed(0)}% of market drops`
@@ -687,7 +702,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             const hhiTxt = hhi > 0 ? `HHI ${hhi.toLocaleString()} (look-through) — ${tail}` : tail;
             return (
               <>
-                <span className={`rptMetricValue ${cls}`}>{headline}</span>
+                <span className={`rptMetricValue rd-num ${cls}`}>{headline}</span>
                 <span className="rptMetricInterp">{hhiTxt}</span>
               </>
             );
@@ -695,17 +710,17 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Sharpe <Jargon term="sharpe" iconOnly /></span>
-          <span className={`rptMetricValue ${sharpe != null && sharpe > 1 ? "anGreen" : sharpe != null && sharpe < 0 ? "anRed" : ""}`}>{sharpe != null ? sharpe.toFixed(2) : "—"}</span>
+          <span className={`rptMetricValue rd-num ${sharpe != null && sharpe > 1 ? "anGreen" : sharpe != null && sharpe < 0 ? "anRed" : ""}`}>{sharpe != null ? sharpe.toFixed(2) : "—"}</span>
           <span className="rptMetricInterp">{sharpe != null ? (sharpe > 1 ? "Good risk-adjusted returns" : sharpe > 0 ? "Risk outweighs reward" : "Losing money on risk") : "Measures return per unit of risk"}</span>
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Max Drawdown <Jargon term="max_drawdown_perf" iconOnly /></span>
-          <span className={`rptMetricValue ${maxDD != null && maxDD < -0.15 ? "anRed" : maxDD != null && maxDD < -0.08 ? "rptAmber" : ""}`}>{maxDD != null ? `${(maxDD * 100).toFixed(1)}%` : "—"}</span>
+          <span className={`rptMetricValue rd-num ${maxDD != null && maxDD < -0.15 ? "anRed" : maxDD != null && maxDD < -0.08 ? "rptAmber" : ""}`}>{maxDD != null ? `${(maxDD * 100).toFixed(1)}%` : "—"}</span>
           <span className="rptMetricInterp">{maxDD != null ? (maxDD < -0.2 ? "Severe — significant peak-to-trough loss" : maxDD < -0.1 ? "Notable drawdown from peak" : "Mild — contained losses") : "Worst peak-to-trough decline"}</span>
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Div Yield <Jargon term="div_yield" iconOnly /></span>
-          <span className="rptMetricValue">{xray?.income?.div_yield != null ? `${xray.income.div_yield.toFixed(1)}%` : "—"}</span>
+          <span className="rptMetricValue rd-num">{xray?.income?.div_yield != null ? `${xray.income.div_yield.toFixed(1)}%` : "—"}</span>
           <span className="rptMetricInterp">{xray?.income?.div_yield != null ? (xray.income.div_yield > 3 ? "High income generation" : xray.income.div_yield > 1.5 ? "Moderate income" : "Low — growth-focused") : "Dividend income from holdings"}</span>
         </div>
       </div>
@@ -775,7 +790,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     if (!hasGeo && !hasAssetClass && !hasMarketCap && !hasThemes && !hasQuality) {
       return (
         <section className="rptSection">
-          <h2 className="rptSectionTitle">Exposure</h2>
+          <h2 className="rptSectionTitle rd-display">Exposure</h2>
           <p className="rptNarrative rptMuted">Exposure analysis loading...</p>
         </section>
       );
@@ -783,7 +798,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
 
     return (
       <section className="rptSection">
-        <h2 className="rptSectionTitle">Exposure</h2>
+        <h2 className="rptSectionTitle rd-display">Exposure</h2>
         <p className="rptNarrative">
           {hasGeo && intlPct < 5 && `Your portfolio is almost entirely US-exposed (${usPct.toFixed(0)}% domestic). Most advisors recommend 15-20% international allocation for diversification. `}
           {hasGeo && intlPct >= 5 && intlPct < 15 && `International exposure is ${intlPct.toFixed(1)}% — below the commonly recommended 15-20% target. `}
@@ -1265,9 +1280,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     const infoCount = findings.filter((f) => f.severity === "info").length;
     return (
       <section className="rptSection">
-        <h2 className="rptSectionTitle">
+        <h2 className="rptSectionTitle rd-display">
           {findings.length === 0 ? "All Clear" : "Findings"}
-          {findings.length > 0 && <span className="rptBadgeCount">{findings.length}</span>}
+          {findings.length > 0 && <span className="rptBadgeCount rd-num">{findings.length}</span>}
         </h2>
         {findings.length === 0 && (
           <p className="rptNarrative">All clear — no findings.</p>
@@ -1321,7 +1336,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     };
     return (
     <section className="rptSection">
-      <h2 className="rptSectionTitle">Performance</h2>
+      <h2 className="rptSectionTitle rd-display">Performance</h2>
       {/* Narrative */}
       {totalReturn != null && (
         <p className="rptNarrative">
@@ -1353,12 +1368,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={perfChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={getChartColors().grid} />
-              <XAxis dataKey="label" tick={{ fill: "#888", fontSize: 11 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
-              <YAxis tick={{ fill: "#888", fontSize: 11 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} domain={[(dataMin: number) => Math.floor(dataMin - Math.max(Math.abs(dataMin) * 0.15, 0.5)), (dataMax: number) => Math.ceil(dataMax + Math.max(Math.abs(dataMax) * 0.15, 0.5))]} />
+              <XAxis dataKey="label" tick={{ fill: chAxis, fontSize: 11 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
+              <YAxis tick={{ fill: chAxis, fontSize: 11 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} domain={[(dataMin: number) => Math.floor(dataMin - Math.max(Math.abs(dataMin) * 0.15, 0.5)), (dataMax: number) => Math.ceil(dataMax + Math.max(Math.abs(dataMax) * 0.15, 0.5))]} />
               <Tooltip {...getTooltipStyle()} formatter={(v: number, name: string) => [`${v.toFixed(2)}%`, name === "portfolio" ? "Portfolio" : "S&P 500"]} />
               <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v: string) => v === "portfolio" ? "Portfolio" : "S&P 500"} />
-              <Line type="monotone" dataKey="portfolio" stroke="#1A8FD4" strokeWidth={2} dot={false} name="portfolio" />
-              <Line type="monotone" dataKey="spy" stroke="#888" strokeWidth={1.5} dot={false} strokeDasharray="4 4" name="spy" />
+              <Line type="monotone" dataKey="portfolio" stroke={chPrimaryStroke} strokeWidth={2} dot={false} name="portfolio" />
+              <Line type="monotone" dataKey="spy" stroke={chBenchStroke} strokeWidth={1.5} dot={false} strokeDasharray="4 4" name="spy" />
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -1385,7 +1400,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             return (
               <div key={label} className="anPerfMetric">
                 <div className="anPerfMetricLabel">{label}</div>
-                <div className={`anPerfMetricValue ${colorClass}`}>
+                <div className={`anPerfMetricValue rd-num ${colorClass}`}>
                   {val != null ? (isPct ? fmtPctDelta(val) : isPctAbs ? `${(val * 100).toFixed(1)}%` : val.toFixed(2)) : "—"}
                 </div>
                 {metricInterp[label] && <div className="anPerfMetricInterp">{metricInterp[label]}</div>}
@@ -1396,7 +1411,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       )}
       {heatmapYears.length > 0 && (
         <div style={{ marginTop: 20 }}>
-          <div className="rptChartLabel">Monthly Returns</div>
+          <div className="rptChartLabel rd-sechead">Monthly Returns</div>
           <div className="anHeatmap">
             <div className="anHeatRow anHeatHeader">
               <div className="anHeatCell anHeatYearCell" />
@@ -1425,7 +1440,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   const riskDataAvailable = !!(var95 || risk?.portfolio_cvar_95);
   const renderRiskSection = () => (
     <section className="rptSection">
-      <h2 className="rptSectionTitle">Risk</h2>
+      <h2 className="rptSectionTitle rd-display">Risk</h2>
 
       {/* 2026-05-19 — TabSectionDivider macro groupings retired here.
           The two competing uppercase systems (TabSectionDivider for
@@ -1491,14 +1506,14 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
               margin={{ top: 5, right: isMobile ? 16 : 40, left: 0, bottom: 5 }}
             >
               <CartesianGrid strokeDasharray="3 3" stroke={getChartColors().grid} horizontal={false} />
-              <XAxis type="number" tick={{ fill: "#888", fontSize: 11 }} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-              <YAxis type="category" dataKey="name" tick={{ fill: "#ccc", fontSize: isMobile ? 10 : 11 }} width={isMobile ? 88 : 110} />
+              <XAxis type="number" tick={{ fill: chAxis, fontSize: 11 }} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+              <YAxis type="category" dataKey="name" tick={{ fill: chAxisStrong, fontSize: isMobile ? 10 : 11 }} width={isMobile ? 88 : 110} />
               <Tooltip cursor={false} {...getTooltipStyle()} formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]} />
-              <Legend wrapperStyle={{ fontSize: 11 }} payload={[{ value: "Your Portfolio", type: "rect", color: "#ef4444" }, { value: "S&P 500", type: "rect", color: "#6b7280" }]} />
+              <Legend wrapperStyle={{ fontSize: 11 }} payload={[{ value: "Your Portfolio", type: "rect", color: chNegStroke }, { value: "S&P 500", type: "rect", color: chMutedBar }]} />
               {/* @ts-expect-error recharts cursor prop accepts object but conflicts with React SVG cursor type */}
-              <Bar dataKey="portfolio" name="portfolio" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#ef4444" fillOpacity={0.85} />)}</Bar>
+              <Bar dataKey="portfolio" name="portfolio" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill={chNegStroke} fillOpacity={0.85} />)}</Bar>
               {/* @ts-expect-error recharts cursor prop accepts object but conflicts with React SVG cursor type */}
-              <Bar dataKey="benchmark" name="benchmark" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#6b7280" fillOpacity={0.5} />)}</Bar>
+              <Bar dataKey="benchmark" name="benchmark" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill={chMutedBar} fillOpacity={0.5} />)}</Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -1528,7 +1543,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       <div className="riskMetricCards">
         <div className="riskMetricCard">
           <div className="riskMetricCardLabel">Value at Risk (95%) <Jargon term="var_95" iconOnly /></div>
-          <div className="riskMetricCardValue">{var95 ? `${(var95*100).toFixed(2)}%` : "—"}</div>
+          <div className="riskMetricCardValue rd-num">{var95 ? `${(var95*100).toFixed(2)}%` : "—"}</div>
           <div className="riskMetricCardExplain">
             {var95 && totalValue
               ? `~${fmtCurrencyCompact(totalValue * var95)} on a typical bad day`
@@ -1539,7 +1554,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         </div>
         <div className="riskMetricCard">
           <div className="riskMetricCardLabel">Conditional VaR (95%) <Jargon term="cvar_95" iconOnly /></div>
-          <div className="riskMetricCardValue">{risk?.portfolio_cvar_95 ? `${(risk.portfolio_cvar_95*100).toFixed(2)}%` : "—"}</div>
+          <div className="riskMetricCardValue rd-num">{risk?.portfolio_cvar_95 ? `${(risk.portfolio_cvar_95*100).toFixed(2)}%` : "—"}</div>
           <div className="riskMetricCardExplain">
             {risk?.portfolio_cvar_95 && totalValue
               ? `~${fmtCurrencyCompact(totalValue * risk.portfolio_cvar_95)} on a tail day (worst 5%)`
@@ -1550,7 +1565,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         </div>
         <div className="riskMetricCard">
           <div className="riskMetricCardLabel">Portfolio Beta <Jargon term="beta" iconOnly /></div>
-          <div className={`riskMetricCardValue ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</div>
+          <div className={`riskMetricCardValue rd-num ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</div>
           <div className="riskMetricCardExplain">
             {beta
               ? (beta > 1
@@ -1577,7 +1592,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
               : "—";
             return (
               <>
-                <div className={`riskMetricCardValue ${cls}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
+                <div className={`riskMetricCardValue rd-num ${cls}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
                 <div className="riskMetricCardExplain">{status}</div>
               </>
             );
@@ -1590,7 +1605,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       {risk?.diversification_ratio != null && (
         <div className="riskMetricCard" style={{ marginTop: 12 }}>
           <div className="riskMetricCardLabel">Diversification Ratio <Jargon term="diversification_ratio" iconOnly /></div>
-          <div className="riskMetricCardValue">{risk.diversification_ratio.toFixed(2)}</div>
+          <div className="riskMetricCardValue rd-num">{risk.diversification_ratio.toFixed(2)}</div>
           <div className="riskMetricCardExplain">
             {risk.diversification_ratio > 1.3
               ? `Risk ${((1 - 1/risk.diversification_ratio) * 100).toFixed(0)}% lower than holding each stock in isolation`
@@ -1617,13 +1632,13 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             <ResponsiveContainer width="100%" height={280}>
               <AreaChart data={drawdownData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={getChartColors().grid} />
-                <XAxis dataKey="label" tick={{ fill: "#888", fontSize: 10 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
-                <YAxis tick={{ fill: "#888", fontSize: 10 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-                <ReferenceLine y={0} stroke="#444" />
+                <XAxis dataKey="label" tick={{ fill: chAxis, fontSize: 10 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
+                <YAxis tick={{ fill: chAxis, fontSize: 10 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+                <ReferenceLine y={0} stroke={chZeroRef} />
                 <Tooltip {...getTooltipStyle()} />
                 <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v: string) => v === "portfolio" ? "Portfolio" : "S&P 500"} />
-                <Area type="monotone" dataKey="portfolio" stroke="#ef4444" fill="#ef4444" fillOpacity={0.15} strokeWidth={1.5} name="portfolio" />
-                <Area type="monotone" dataKey="spy" stroke="#888" fill="transparent" strokeWidth={1} strokeDasharray="4 4" name="spy" />
+                <Area type="monotone" dataKey="portfolio" stroke={chNegStroke} fill={chNegStroke} fillOpacity={0.15} strokeWidth={1.5} name="portfolio" />
+                <Area type="monotone" dataKey="spy" stroke={chBenchStroke} fill="transparent" strokeWidth={1} strokeDasharray="4 4" name="spy" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -1648,7 +1663,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
                  "Low correlation — good diversification between these positions."}
               </div>
             </div>
-            <span className="anCorrValue">{risk.max_correlated_pair.correlation?.toFixed(2)}</span>
+            <span className="anCorrValue rd-num">{risk.max_correlated_pair.correlation?.toFixed(2)}</span>
           </div>
         </div>
       )}
