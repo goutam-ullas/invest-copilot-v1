@@ -15,6 +15,7 @@ import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
 import { Disclaimer } from "@/components/shared/Disclaimer";
 import { LoadingState } from "@/components/shared/LoadingState";
+import { ScrollHint } from "@/components/shared/ScrollHint";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
 import AccountCards, { type AccountSummary } from "@/components/portfolio/AccountCards";
@@ -295,8 +296,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     if (!nav) return;
     const active = nav.querySelector<HTMLElement>(".portfolioSectionTabActive");
     if (!active) return;
-    const target = active.offsetLeft - nav.clientWidth / 2 + active.clientWidth / 2;
-    nav.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
+    // The scroll container is now the ScrollHint wrapper (the nav's parent),
+    // not the nav itself — scroll THAT so the active pill stays centered.
+    const scroller = (nav.parentElement as HTMLElement | null) ?? nav;
+    const target = active.offsetLeft - scroller.clientWidth / 2 + active.clientWidth / 2;
+    scroller.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
   }, [activeSection]);
 
   useEffect(() => {
@@ -1319,17 +1323,23 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           <span className="viewHeaderTitle rd-display">{holdingsOnly ? "Positions" : "Portfolio"}</span>
           {/* Positions (holdingsOnly) is a flat holdings list — no section tabs. */}
           {!holdingsOnly && (
-            <nav className="portfolioSectionTabs" ref={sectionTabsRef}>
-              {SECTIONS.map((s) => (
-                <button
-                  key={s.id}
-                  className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
-                  onClick={() => { setActiveSection(s.id); scrollToSection(s.id); }}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </nav>
+            /* ScrollHint owns the horizontal scroll + fades the right edge so
+               Risk / Findings don't hide offscreen on mobile with no affordance
+               (mobile review). The nav is a non-scrolling flex child; its mobile
+               overflow-x is dropped in CSS to avoid a double-scroll. */
+            <ScrollHint className="portfolioSectionTabsScroller" fadeColor="var(--bg)">
+              <nav className="portfolioSectionTabs" ref={sectionTabsRef}>
+                {SECTIONS.map((s) => (
+                  <button
+                    key={s.id}
+                    className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
+                    onClick={() => { setActiveSection(s.id); scrollToSection(s.id); }}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </nav>
+            </ScrollHint>
           )}
           {/* Portfolio value/P&L now lives always-on atop the chat panel (desktop)
               and in the mobile TopNav — see AppLayout headerMetrics (2026-06-16). */}

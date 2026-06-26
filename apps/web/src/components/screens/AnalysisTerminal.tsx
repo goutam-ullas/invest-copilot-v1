@@ -633,6 +633,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         {sectorWeights.length > 0 && (
           <div>
             <div className="rptChartLabel rd-sechead">vs S&P 500</div>
+            {/* Mobile review (C3): the 4-col table (381px) clipped its Delta
+                column inside the 343px snapshot grid. Scroll instead of clip. */}
+            <div style={{ overflowX: "auto" }}>
             <table className="anTable anTableCompact">
               <thead><tr><th className="anTh">Sector</th><th className="anTh anThRight">You</th><th className="anTh anThRight">S&P</th><th className="anTh" style={{ width: 100 }}>Delta</th></tr></thead>
               <tbody>
@@ -650,6 +653,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
                 })}
               </tbody>
             </table>
+            </div>
             {missingSectors.length > 0 && (
               <div style={{ marginTop: 8, fontSize: "0.75rem", color: "var(--muted)" }}>No exposure: {missingSectors.join(", ")}</div>
             )}
@@ -861,6 +865,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             </div>
             <div>
               <div className="rptChartLabel rptChartLabel--title">vs S&amp;P 500</div>
+              {/* Mobile review (C3): the 4-col table (381px) clipped its Delta
+                  column inside the 343px snapshot grid. Scroll instead of clip. */}
+              <div style={{ overflowX: "auto" }}>
               <table className="anTable anTableCompact">
                 <thead><tr><th className="anTh">Sector</th><th className="anTh anThRight">You</th><th className="anTh anThRight">S&amp;P</th><th className="anTh" style={{ width: 100 }}>Delta</th></tr></thead>
                 <tbody>
@@ -878,6 +885,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
                   })}
                 </tbody>
               </table>
+              </div>
               {missingSectors.length > 0 && (
                 <div style={{ marginTop: 8, fontSize: "0.75rem", color: "var(--muted)" }}>No exposure: {missingSectors.join(", ")}</div>
               )}

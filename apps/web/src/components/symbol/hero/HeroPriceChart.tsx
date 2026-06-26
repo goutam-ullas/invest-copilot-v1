@@ -715,6 +715,9 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
                 padding: isMobile ? "3px 5px" : "3px 8px",
                 cursor: "pointer",
                 fontFamily: "inherit",
+                // Mobile review (D2): grow the hit area to ≥40px without bloating
+                // the visual pill — center the small text in a taller flex box.
+                ...(isMobile ? { minHeight: 40, display: "inline-flex", alignItems: "center", justifyContent: "center" } : null),
               }}
             >
               {r.label}
@@ -1843,6 +1846,8 @@ function ChartTogglePill({
         cursor: "pointer",
         fontFamily: "inherit",
         whiteSpace: "nowrap",
+        // Mobile review (D2): ≥40px hit area, text centered, visual size kept.
+        ...(isMobile ? { minHeight: 40, display: "inline-flex", alignItems: "center", justifyContent: "center" } : null),
       }}
     >
       {on ? "− " : "+ "}{children}

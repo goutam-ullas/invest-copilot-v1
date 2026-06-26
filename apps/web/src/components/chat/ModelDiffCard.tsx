@@ -117,6 +117,8 @@ export function ModelDiffCard({
       {/* Diff table: assumption · Dawo · you (+ $ impact for catalyst odds) */}
       {diffs.length > 0 && (
         <div style={{ padding: "4px 13px 10px", borderTop: "1px solid var(--border-soft, var(--border))" }}>
+          {/* Mobile review (C4): horizontal-scroll wrapper for the 3-4 col diff table. */}
+          <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.74rem" }}>
             <thead>
               <tr style={{ color: "var(--muted)", textAlign: "left" }}>
@@ -150,6 +152,7 @@ export function ModelDiffCard({
               })}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

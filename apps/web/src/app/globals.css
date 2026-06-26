@@ -815,6 +815,13 @@ html { scroll-behavior: smooth; }
   border-color: var(--accent);
   color: var(--accent-text);
 }
+/* Mobile review (D3): the AAPL/MSFT/NVDA demo chips were ~30px tall. Grow to a
+   ≥40px hit area on mobile (min-height + centered flex); visual padding kept. */
+@media (max-width: 640px) {
+  .landingDemoPill {
+    min-height: 40px; display: inline-flex; align-items: center; justify-content: center;
+  }
+}
 
 /* Demo card (stock research + portfolio health) */
 .landingDemoCard {
@@ -1325,7 +1332,11 @@ html { scroll-behavior: smooth; }
 
 .landingFooterLinks {
   display: flex;
-  gap: 20px;
+  /* Mobile review (D3): 7 links × 20px gap overflowed past the right edge at
+     375px (Privacy spilled ~35px). Wrap them and tighten the gap a touch so they
+     stay inside the viewport; centered + wrapped reads fine on desktop too. */
+  flex-wrap: wrap;
+  gap: 12px 20px;
   justify-content: center;
   margin-bottom: 10px;
 }
@@ -6507,15 +6518,23 @@ html { scroll-behavior: smooth; }
     overflow-y: auto;
   }
   .mobileChatHome .mobileMenuSheetHandle { display: none; }
-  /* Airier chat-home empty state — center the greeting in the open space so it
-     reads like the native app home (no top-stuck title + big void below). The
-     :has(.chatEmpty) guard means in-conversation messages are untouched. */
-  .mobileChatHome .mobileChatScreen .copilotMessages:has(.chatEmpty) {
-    display: flex; flex-direction: column; justify-content: center; flex: 1 1 auto;
+  /* Chat-home empty state — TOP-aligned (mobile review D1). Centering left a
+     ~136px void above + below the brief, reading sparse. Anchor the greeting
+     near the top with sensible top padding so the screen feels intentional.
+     Covers BOTH the full EmptyState (.chatEmpty — "Today, in focus" + cards) AND
+     the compact demo greeting (.copilotMessagesGreeting — the "CONSTRUCTIVE /
+     NVDA …" Today brief, which does NOT render .chatEmpty). Scoped to
+     .mobileChatHome (a mobile-only root class) so it catches the empty state in
+     BOTH the chat drawer (.mobileChatScreen) and the main content panel. Desktop
+     is untouched (no .mobileChatHome). In-conversation messages are untouched
+     (the greeting class only applies at <=1 message). */
+  .mobileChatHome .copilotMessages:has(.chatEmpty),
+  .mobileChatHome .copilotMessagesGreeting {
+    display: flex; flex-direction: column; justify-content: flex-start; flex: 1 1 auto;
+    padding-top: 28px;
   }
-  /* Let .chatEmpty hug its content (don't grow to fill) so the parent's
-     justify-content:center actually centers the greeting in the open space. */
-  .mobileChatHome .mobileChatScreen .chatEmpty { padding-top: 0; flex: 0 0 auto; justify-content: center; }
+  /* Let .chatEmpty hug its content (don't grow to fill) and sit at the top. */
+  .mobileChatHome .chatEmpty { padding-top: 28px; flex: 0 0 auto; justify-content: flex-start; }
 
   /* ── Mobile chat surface v2 (founder feedback 2026-06-20) ──────────
      Make it read like the native app's chat home: minimal top bar, one
@@ -6626,6 +6645,27 @@ html { scroll-behavior: smooth; }
   .perfChartWindowBtn { padding: 4px 7px; font-size: 0.7rem; }
   .chartModeBtn { padding: 3px 7px; font-size: 0.7rem; }
   .benchmarkPill { padding: 2px 8px; font-size: 0.65rem; }
+
+  /* ── Tap targets (mobile review D2) ──────────────────────────────
+     Grow ONLY the egregious sub-40px controls to a ≥40px HIT AREA. Prefer
+     growing the hit box (min-height / a transparent ::after overlay) over the
+     visual size so the dense terminal UI doesn't bloat. */
+
+  /* Perf-chart period / $ / % / TWR-MWR toggles (~17-25px tall). Center the
+     text in a 40px-tall flex box; the visible pill text is unchanged. */
+  .chartModeBtn,
+  .perfChartWindowBtn,
+  .returnModeBtn {
+    min-height: 40px; display: inline-flex; align-items: center; justify-content: center;
+  }
+
+  /* Jargon "?" help button (18×18). Keep the 18px circle; extend the tappable
+     area to ≥40px with a transparent centered ::after overlay (no visual bloat). */
+  .jargonHelpBtn::after {
+    content: ""; position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 40px; height: 40px;
+  }
 }
 
 /* ── Demo banner ───────────────────────────────────────────────── */
@@ -7822,10 +7862,13 @@ html { scroll-behavior: smooth; }
 @media (max-width: 380px) {
   .topNav { padding: 0 8px; }
   .topNavRight { gap: 4px; }
-  .topNavSignupBtn { padding: 5px 10px; font-size: 0.78rem; }
-  .topNavExitDemoBtn { padding: 5px 8px; font-size: 0.78rem; gap: 3px; }
-  /* Hide the word "Tour" — the question-mark icon already conveys it. */
-  .topNavExitDemoBtn[aria-label="Show demo tour"] { font-size: 0; padding: 5px 10px; gap: 0; }
+  /* Mobile review (D2): TopNav controls were 27-32px tall. Grow the hit area
+     to ≥40px (min-height + centered flex); the visible text/padding is kept. */
+  .topNavSignupBtn { padding: 5px 10px; font-size: 0.78rem; min-height: 40px; display: inline-flex; align-items: center; }
+  .topNavExitDemoBtn { padding: 5px 8px; font-size: 0.78rem; gap: 3px; min-height: 40px; }
+  /* Hide the word "Tour" — the question-mark icon already conveys it. Keep a
+     ≥40px square hit area (mobile review D2). */
+  .topNavExitDemoBtn[aria-label="Show demo tour"] { font-size: 0; padding: 5px 12px; gap: 0; min-width: 40px; justify-content: center; }
   .topNavExitDemoBtn[aria-label="Show demo tour"] svg { width: 16px; height: 16px; }
 }
 
@@ -8545,13 +8588,12 @@ html { scroll-behavior: smooth; }
    flex-wrap:wrap, so on mobile it wrapped to ~3 rows and pushed the ideas feed
    far down. Class-ified + collapsed to one horizontally-scrollable row on mobile
    (chips already have white-space:nowrap), preserving discovery without clutter. */
-.screenerPresetRow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+/* margin-top now lives on the ScrollHint wrapper (mobile review). On mobile the
+   row stops wrapping so it scrolls in one line; ScrollHint owns the overflow +
+   the right-edge fade (no double-scroll here). */
+.screenerPresetRow { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 600px) {
-  .screenerPresetRow {
-    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px; scrollbar-width: none;
-  }
-  .screenerPresetRow::-webkit-scrollbar { display: none; }
+  .screenerPresetRow { flex-wrap: nowrap; padding-bottom: 2px; }
 }
 /* Opportunity lens pills (All / High Conviction / Sector Gap / …) — same story:
    was inline flex-wrap, wrapped to ~2 rows on mobile. One scrollable row at
@@ -10157,12 +10199,13 @@ html { scroll-behavior: smooth; }
 @media (max-width: 768px) {
   .portfolioTabRow { flex-wrap: nowrap; gap: 10px; align-items: center; }
   .portfolioTabRow .viewHeaderTitle { flex: 0 0 auto; }
+  /* ScrollHint wrapper is now the flex child + the scroll container; the nav
+     inside is a plain non-scrolling flex strip (mobile review — gives Risk /
+     Findings a visible right-edge fade instead of clipping with no hint). */
+  .portfolioTabRow .portfolioSectionTabsScroller { flex: 1 1 auto; min-width: 0; }
   .portfolioSectionTabs {
-    flex: 1 1 auto; min-width: 0;
-    overflow-x: auto; flex-wrap: nowrap; gap: 4px; padding: 2px 0;
-    -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    flex-wrap: nowrap; gap: 4px; padding: 2px 0;
   }
-  .portfolioSectionTabs::-webkit-scrollbar { display: none; }
   .portfolioSectionTab {
     flex: 0 0 auto; min-width: 0;
     padding: 6px 12px; font-size: 0.72rem; white-space: nowrap;

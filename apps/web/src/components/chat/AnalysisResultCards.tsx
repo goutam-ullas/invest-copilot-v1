@@ -147,6 +147,9 @@ export function BatchWhatIfCard({ result }: { result: any }) {
         )}
       </div>
       <div style={{ padding: "2px 13px 10px" }}>
+        {/* Mobile review (C4): horizontal-scroll wrapper so wide many-column
+            variants scroll instead of overflowing the page. */}
+        <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.74rem" }}>
           <thead>
             <tr style={{ color: "var(--muted)", textAlign: "left" }}>
@@ -173,6 +176,7 @@ export function BatchWhatIfCard({ result }: { result: any }) {
             })}
           </tbody>
         </table>
+        </div>
         <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: 6, lineHeight: 1.4 }}>
           Repriced fair value vs each name's analyst base case. Each grounded in its own scenario drivers.
         </div>
@@ -202,6 +206,8 @@ export function SweepCard({ result }: { result: any }) {
       </div>
       <div style={{ padding: "2px 13px 10px" }}>
         {band ? (
+          /* Mobile review (C4): scroll wrapper for the assumption sweep tables. */
+          <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.74rem" }}>
             <thead><tr><th style={{ ...thS, textAlign: "left" }}>{result.axis1}</th><th style={{ ...thS, textAlign: "right" }}>fair value</th></tr></thead>
             <tbody>
@@ -213,7 +219,9 @@ export function SweepCard({ result }: { result: any }) {
               ))}
             </tbody>
           </table>
+          </div>
         ) : grid ? (
+          <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.72rem" }}>
             <thead>
               <tr>
@@ -237,6 +245,7 @@ export function SweepCard({ result }: { result: any }) {
               ))}
             </tbody>
           </table>
+          </div>
         ) : null}
         <div style={{ fontSize: "0.64rem", color: "var(--muted)", marginTop: 6 }}>
           Fair value at each combination (base centered, ±{result.range_pp}pp absolute).

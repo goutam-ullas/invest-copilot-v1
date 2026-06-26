@@ -17,6 +17,7 @@
  */
 
 import React from "react";
+import { ScrollHint } from "@/components/shared/ScrollHint";
 
 export type SymbolArea = "brief" | "street" | "company" | "sources" | "lab";
 
@@ -47,24 +48,26 @@ export function AreaNav({
         background: "var(--bg)",
         padding: "8px 0 8px",
         borderBottom: "1px solid var(--border-soft, var(--border))",
-        // Horizontal scroll on narrow widths rather than wrapping the pill.
-        overflowX: "auto",
-        scrollbarWidth: "none",
       }}
     >
-      <div
-        role="tablist"
-        aria-label="Symbol area"
-        style={{
-          display: "inline-flex",
-          gap: 2,
-          padding: 3,
-          background: "var(--card2, var(--card))",
-          border: "1px solid var(--border)",
-          borderRadius: 10,
-        }}
-      >
-        {visible.map((it) => {
+      {/* ScrollHint owns the horizontal scroll + fades the right edge when
+          Company / Sources sit offscreen on narrow widths (mobile review).
+          The tablist is a non-scrolling inline-flex child. fadeColor = the
+          page bg the strip sits on. */}
+      <ScrollHint fadeColor="var(--bg)">
+        <div
+          role="tablist"
+          aria-label="Symbol area"
+          style={{
+            display: "inline-flex",
+            gap: 2,
+            padding: 3,
+            background: "var(--card2, var(--card))",
+            border: "1px solid var(--border)",
+            borderRadius: 10,
+          }}
+        >
+          {visible.map((it) => {
           const isActive = active === it.id;
           return (
             <button
@@ -92,8 +95,9 @@ export function AreaNav({
               {it.label}
             </button>
           );
-        })}
-      </div>
+          })}
+        </div>
+      </ScrollHint>
     </div>
   );
 }

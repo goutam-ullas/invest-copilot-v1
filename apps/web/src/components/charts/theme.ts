@@ -142,10 +142,15 @@ const CHART_COLORS_RD_DARK = {
   labelStroke: "#0c0d10", labelFill: "#f4f1ea",
   cursor: "rgba(245,240,230,0.18)", referenceLine: "rgba(245,240,230,0.25)",
   volumeBar: "rgba(245,240,230,0.20)", eventDot: "rgba(245,240,230,0.55)",
-  // House-style: primary data is a NEUTRAL INK; accent reserved for affordance.
-  seriesPrimary: "#b6afa3",
+  // Mobile review (C1): the neutral-ink primary (#b6afa3 tan) + muted (#847d71)
+  // were near-invisible for the portfolio-vs-benchmark LINE series on the warm
+  // dark card — line strokes need far more contrast than the area/bar fills the
+  // house-style was tuned for. DARK only: lift the primary to the touch-accent
+  // and the muted to a high-contrast cool grey so both lines read. Light mode is
+  // fine and stays untouched (CHART_COLORS_RD_LIGHT below is unchanged).
+  seriesPrimary: "#5aa9ec",
   seriesPositive: "#5fd39a", seriesNegative: "#ef7470", seriesWarning: "#ecb84e",
-  seriesInfo: "#5aa9ec", seriesMuted: "#847d71",
+  seriesInfo: "#5aa9ec", seriesMuted: "#b8c2cf",
 };
 
 const CHART_COLORS_RD_LIGHT = {

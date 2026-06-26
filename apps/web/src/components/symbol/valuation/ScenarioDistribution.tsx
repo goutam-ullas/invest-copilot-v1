@@ -367,6 +367,13 @@ export function ScenarioDistribution({
   const noCaption = hideCaption ?? compact;
   const noLegend = hideAnchorLegend ?? labelDefaultHidden;
   const noRefLabels = hideReferenceLineLabels ?? labelDefaultHidden;
+  // Mobile review (C2): the in-chart SVG percentile labels (Low end / Most
+  // likely / High end) collide on one row at 375px even with the anchor/stagger
+  // logic. On mobile in the full variant, suppress the SVG labels and render an
+  // HTML flex row below the chart instead (space-between, can't overlap). The
+  // pin/compact variants and desktop are untouched.
+  const mobileLabelRow = isMobile && !compact && !noRefLabels;
+  const noSvgRefLabels = noRefLabels || mobileLabelRow;
   const noBimodal = hideBimodalBanner ?? compact;
   // XAxis is hidden for compact by default; the pin shows it (so price ticks
   // read). Explicit `hideXAxis` always wins.
@@ -650,7 +657,7 @@ export function ScenarioDistribution({
                 stroke={cc.referenceLine}
                 strokeDasharray="3 3"
                 label={
-                  noRefLabels ? undefined : (
+                  noSvgRefLabels ? undefined : (
                     <ProbLabel
                       text={`Low end · ${fmtPrice(distribution.p10)}`}
                       anchor={p10p50Gap < PROX ? "end" : "middle"}
@@ -664,7 +671,7 @@ export function ScenarioDistribution({
                 stroke={cc.gridStrong}
                 strokeDasharray="3 3"
                 label={
-                  noRefLabels ? undefined : (
+                  noSvgRefLabels ? undefined : (
                     <ProbLabel
                       text={`Most likely · ${fmtPrice(distribution.p50)}`}
                       bold
@@ -678,7 +685,7 @@ export function ScenarioDistribution({
                 stroke={cc.referenceLine}
                 strokeDasharray="3 3"
                 label={
-                  noRefLabels ? undefined : (
+                  noSvgRefLabels ? undefined : (
                     <ProbLabel
                       text={`High end · ${fmtPrice(distribution.p90)}`}
                       anchor={p50p90Gap < PROX ? "start" : "middle"}
@@ -732,6 +739,42 @@ export function ScenarioDistribution({
             </ComposedChart>
           </ResponsiveContainer>
         </div>
+
+        {/* Mobile percentile row (C2) — replaces the colliding in-chart SVG
+            labels at 375px. space-between guarantees Low/Most likely/High can't
+            overlap; nowrap values keep each on one line. */}
+        {mobileLabelRow && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "baseline",
+              gap: 8,
+              marginTop: 4,
+              fontSize: "0.66rem",
+              color: _MUTED,
+            }}
+          >
+            <span style={{ textAlign: "left", whiteSpace: "nowrap" }}>
+              Low end{" "}
+              <span className="rd-num" style={{ color: "var(--text-2, var(--muted))" }}>
+                {fmtPrice(distribution.p10)}
+              </span>
+            </span>
+            <span style={{ textAlign: "center", whiteSpace: "nowrap" }}>
+              Most likely{" "}
+              <span className="rd-num" style={{ color: "var(--text)", fontWeight: 700 }}>
+                {fmtPrice(distribution.p50)}
+              </span>
+            </span>
+            <span style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+              High end{" "}
+              <span className="rd-num" style={{ color: "var(--text-2, var(--muted))" }}>
+                {fmtPrice(distribution.p90)}
+              </span>
+            </span>
+          </div>
+        )}
 
         {/* Anchor legend strip */}
         {!noLegend && (

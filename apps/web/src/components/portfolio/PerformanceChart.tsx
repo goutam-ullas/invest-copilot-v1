@@ -220,6 +220,12 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
   const gridStroke = rdOn ? getGridColors().grid : "rgba(148,163,184,0.16)";
   const axisFill = rdOn ? getChartColors().axis : "#6b7280";
   const portfolioStroke = rdOn ? getSeriesColors().primary : "#1A8FD4";
+  // Mobile review (C1): the SPY benchmark's authored grey (#6b7280) vanished on
+  // the warm dark card. When the redesign palette is on, remap that one grey to
+  // the theme-aware high-contrast muted tone so "vs S&P 500" stays visible; the
+  // other benchmarks keep their distinct categorical identities.
+  const benchStroke = (color: string) =>
+    rdOn && color === "#6b7280" ? getSeriesColors().muted : color;
 
   return (
     <section className="perfChartSection">
@@ -414,7 +420,7 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
                     key={b.sym}
                     type="monotone"
                     dataKey={b.sym}
-                    stroke={b.color}
+                    stroke={benchStroke(b.color)}
                     strokeWidth={1}
                     strokeDasharray="4 4"
                     dot={false}

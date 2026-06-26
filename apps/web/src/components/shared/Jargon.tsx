@@ -106,10 +106,12 @@ export function Jargon({ term, label, iconOnly = false, inline = true }: JargonP
         onClick={handleClick}
         aria-label={`What is ${entry.label}?`}
         aria-describedby={open ? `jargon-${term}` : undefined}
+        className="jargonHelpBtn"
         style={{
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
+          position: "relative",
           width: 18,
           height: 18,
           fontSize: "0.68rem",

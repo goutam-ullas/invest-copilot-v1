@@ -19,6 +19,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { searchSymbols, nlScreen } from "@/lib/client";
 import type { SymbolCandidate } from "@/lib/types";
+import { ScrollHint } from "@/components/shared/ScrollHint";
 
 export type NlScreenResult = {
   ok: boolean;
@@ -249,8 +250,12 @@ export function ResearchSearchBar({
         </div>
       )}
 
-      {/* Preset one-click screens */}
+      {/* Preset one-click screens. On mobile the chip row scrolls horizontally;
+          ScrollHint fades the right edge so it's clear more presets sit offscreen
+          (mobile review). On desktop the inner row flex-wraps → no overflow → no
+          fade. */}
       {presets && presets.length > 0 && (
+        <ScrollHint fadeColor="var(--card)" style={{ marginTop: 8 }}>
         <div className="screenerPresetRow">
           {presets.map((p) => (
             <button
@@ -272,6 +277,7 @@ export function ResearchSearchBar({
             </button>
           ))}
         </div>
+        </ScrollHint>
       )}
     </div>
   );

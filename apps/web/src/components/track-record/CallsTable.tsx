@@ -90,7 +90,11 @@ export function CallsTable({ title, description, calls, showHitColumn = true }: 
           background: "var(--card2, #1a1c20)",
           border: "1px solid var(--border, rgba(255,255,255,0.08))",
           borderRadius: 8,
-          overflow: "hidden",
+          // Mobile review (C4): the 7-8 col table overflowed the page. Scroll
+          // horizontally instead of clipping (overflowY hidden keeps the rounded
+          // corners clipped as before).
+          overflowX: "auto",
+          overflowY: "hidden",
         }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
             <thead>
