@@ -398,6 +398,12 @@ class Settings:
     ANALYST_BALANCE_SHEET_V2_ENABLED: bool = os.getenv("ANALYST_BALANCE_SHEET_V2_ENABLED", "1").lower() in {"1", "true", "yes"}
     ANALYST_EARNINGS_CONTEXT_ENABLED: bool = os.getenv("ANALYST_EARNINGS_CONTEXT_ENABLED", "1").lower() in {"1", "true", "yes"}
 
+    # Authored-Conviction Coverage (ACC Phase 0) — the user-authored conviction
+    # artifact write-path + the nightly ACC rollup.
+    EXAMINED_CONVICTION_ENABLED: bool = os.getenv("EXAMINED_CONVICTION_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ACC_WINDOW_DAYS: int = int(os.getenv("ACC_WINDOW_DAYS", "90"))
+    ACC_SNAPSHOT_ENABLED: bool = os.getenv("ACC_SNAPSHOT_ENABLED", "1").lower() in {"1", "true", "yes"}   # gate the scheduler job
+
     # Lead Analyst freshness window (Phase Q5, 2026-05-12) — single source
     # of truth for "how stale before we hide / retrigger". Pre-Q5 the
     # symbol-detail read (`analyst.get_research`) defaulted to 7 days

@@ -10964,3 +10964,44 @@ def ipo_scan_s1(
     """Manually trigger SEC EDGAR S-1 filing scan."""
     from ..engines.s1_scanner_engine import scan_s1_filings
     return scan_s1_filings(region="us")
+
+
+# ---------------------------------------------------------------------------
+# Examined conviction (ACC Phase 0) — the user-authored "confident hold,
+# because ->" artifact + the per-user ACC read. Authed, NOT Pro-gated (it is
+# the user's own data — the write-path that fills the north-star numerator).
+# ---------------------------------------------------------------------------
+
+@router.post("/thesis/examined-conviction")
+def record_examined_conviction_route(
+    body: dict = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),   # authed, NOT Pro-gated (user's own data)
+):
+    """Record a user-authored conviction artifact (the 'confident hold, because ->' act)."""
+    from app.engines.examined_conviction import record_examined_conviction
+    sym = (body.get("symbol") or "").strip()
+    if not sym:
+        raise HTTPException(status_code=400, detail="symbol required")
+    res = record_examined_conviction(
+        user_id, sym,
+        stance_action=body.get("stance_action"),
+        reason=body.get("reason"),
+        stance=body.get("stance"),
+        conviction=body.get("conviction"),
+        revisit_condition=body.get("revisit_condition"),
+        revisit_by=body.get("revisit_by"),
+        trigger_provenance=body.get("trigger_provenance", "pull"),
+        source_artifact=body.get("source_artifact", "stance"),
+        grounded_signals=body.get("grounded_signals", 0),
+        region=body.get("region", "us"),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "failed"))
+    return res
+
+
+@router.get("/thesis/acc")
+def get_acc_route(region: str = "us", user_id: str = Depends(get_authenticated_user_id)):
+    """The user's current ACC + brake reads (for a self-view; company rollup is the nightly job)."""
+    from app.engines.examined_conviction import compute_acc
+    return compute_acc(user_id, region=region)

@@ -1053,6 +1053,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260617_0186",
         module="app.migrations.versions.v20260618_0187_user_push_tokens",
     ),
+    Migration(
+        revision="20260625_0188",
+        down_revision="20260618_0187",
+        module="app.migrations.versions.v20260625_0188_examined_conviction",
+    ),
 ]
 
 

@@ -398,6 +398,47 @@ def job_strategy_eval_snapshot():
         log.exception("scheduler: strategy_eval_snapshot failed: %s", e)
 
 
+def job_acc_snapshot():
+    """Nightly: snapshot each active user's ACC + brakes into acc_daily.
+    Reads existing valuation_edits too (capture-before-surface), so ACC is
+    non-zero from day one. Company headline = median ACC + %>=60 over the batch."""
+    log.info("scheduler: acc_snapshot starting")
+    try:
+        from datetime import datetime, timezone
+        from app.engines.examined_conviction import compute_acc
+        from app.db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        today = datetime.now(timezone.utc).date().isoformat()
+        with eng.connect() as conn:
+            users = [r[0] for r in conn.execute(text(
+                "SELECT DISTINCT user_id FROM portfolio_positions WHERE user_id IS NOT NULL")).fetchall()]
+            accs = []
+            for uid in users:
+                m = compute_acc(uid)
+                if not m.get("ok"):
+                    continue
+                accs.append(m["acc_weight_pct"])
+                conn.execute(text("""
+                    INSERT INTO acc_daily (user_id, snapshot_date, region, total_portfolio_value,
+                      held_positions, examined_positions, acc_weight_pct, acc_count_pct,
+                      price_triggered_share, median_grounding_depth)
+                    VALUES (:u,:d,'us',:tv,:hp,:ep,:aw,:ac,:ps,:gd)
+                """), {"u": uid, "d": today, "tv": m["total_portfolio_value"],
+                       "hp": m["held_positions"], "ep": m["examined_positions"],
+                       "aw": m["acc_weight_pct"], "ac": m["acc_count_pct"],
+                       "ps": m["price_triggered_share"], "gd": m["median_grounding_depth"]})
+            conn.commit()
+        if accs:
+            accs.sort()
+            median = accs[len(accs) // 2]
+            pct_ge60 = round(100.0 * sum(1 for a in accs if a >= 60) / len(accs), 1)
+            log.info("scheduler: acc_snapshot done: %d users, median ACC %.1f%%, %%>=60 = %.1f",
+                     len(accs), median, pct_ge60)
+    except Exception as e:
+        log.exception("scheduler: acc_snapshot failed: %s", e)
+
+
 def job_assumption_refresh():
     """Level 1 — weekly refresh of per-symbol DCF assumptions.
 
@@ -2957,6 +2998,18 @@ def start_scheduler():
         max_instances=1,
         coalesce=True,
     )
+
+    # ACC snapshot (daily 6 AM UTC) — per-user Authored-Conviction Coverage rollup
+    # into acc_daily. Reads existing valuation_edits too (capture-before-surface).
+    if settings.ACC_SNAPSHOT_ENABLED:
+        sched.add_job(
+            job_acc_snapshot,
+            CronTrigger(hour=6, minute=0),
+            id="acc_snapshot",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
 
     # Phase 1A: consensus estimates refresh (daily 6 AM UTC)
     sched.add_job(

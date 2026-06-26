@@ -1,0 +1,169 @@
+"""ACC Phase 0 — examined_conviction artifact + ACC measurement.
+
+Running the migrations on a fresh SQLite DB also validates the new migration
+(v20260625_0188 examined_conviction + acc_daily). Covers the write-path guard
+(non-empty reason), the load-bearing price-trigger gate (a justified hold
+counts; a noise-trim does not), capture-before-surface (an in-window
+valuation_edits row lifts ACC; a stale one does not), dollar-weighting, and the
+nightly rollup job.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.migrations.runner import run_migrations
+from app.engines import examined_conviction as ec
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    eng = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    run_migrations(engine=eng)
+    monkeypatch.setattr(ec, "get_engine", lambda: eng)
+    return eng
+
+
+def _add_position(eng, user_id, symbol, mkt_value, account_id="acct1"):
+    with eng.begin() as c:
+        c.execute(text("""
+            INSERT INTO portfolio_positions (account_id, symbol, user_id, mkt_value)
+            VALUES (:a, :s, :u, :mv)
+        """), {"a": account_id, "s": symbol, "u": user_id, "mv": mkt_value})
+
+
+def _add_valuation_edit(eng, user_id, symbol, *, updated_at, region="us"):
+    with eng.begin() as c:
+        c.execute(text("""
+            INSERT INTO valuation_edits (user_id, symbol, region, method_weights, updated_at)
+            VALUES (:u, :s, :r, :w, :ts)
+        """), {"u": user_id, "s": symbol, "r": region, "w": '{"dcf": 1.0}', "ts": updated_at})
+
+
+# --- migration sanity ------------------------------------------------------
+
+def test_migration_creates_tables(db):
+    with db.connect() as conn:
+        names = {r[0] for r in conn.execute(text(
+            "SELECT name FROM sqlite_master WHERE type='table'")).fetchall()}
+    assert "examined_conviction" in names
+    assert "acc_daily" in names
+
+
+# --- write-path + basic ACC reflection -------------------------------------
+
+def test_record_then_acc_reflects_it(db):
+    _add_position(db, "u1", "NVDA", 10_000)
+    res = ec.record_examined_conviction(
+        "u1", "nvda", stance_action="hold",
+        reason="FCF margin durable; segment tailwind intact")
+    assert res["ok"] and res["symbol"] == "NVDA"   # symbol normalized
+    acc = ec.compute_acc("u1")
+    assert acc["ok"]
+    assert acc["held_positions"] == 1
+    assert acc["examined_positions"] == 1
+    assert acc["acc_weight_pct"] == 100.0
+    assert acc["acc_count_pct"] == 100.0
+
+
+def test_empty_reason_rejected(db):
+    res = ec.record_examined_conviction("u1", "AAPL", stance_action="hold", reason="   ")
+    assert res["ok"] is False
+    assert res["error"] == "reason_required"
+
+
+def test_bad_stance_action_rejected(db):
+    res = ec.record_examined_conviction("u1", "AAPL", stance_action="yolo", reason="x")
+    assert res["ok"] is False and res["error"] == "bad_stance_action"
+
+
+def test_acc_empty_portfolio_zero(db):
+    acc = ec.compute_acc("nobody")
+    assert acc["ok"] and acc["acc_weight_pct"] == 0.0 and acc["held_positions"] == 0
+
+
+# --- the price-trigger gate (load-bearing) ---------------------------------
+
+def test_price_triggered_trim_does_not_lift_acc(db):
+    _add_position(db, "u1", "TSLA", 5_000)
+    ec.record_examined_conviction(
+        "u1", "TSLA", stance_action="trim", trigger_provenance="price",
+        reason="cut on the 9% drop")
+    acc = ec.compute_acc("u1")
+    assert acc["examined_positions"] == 0       # reaction-to-noise is barred
+    assert acc["acc_weight_pct"] == 0.0
+
+
+def test_price_triggered_hold_does_lift_acc(db):
+    _add_position(db, "u1", "TSLA", 5_000)
+    ec.record_examined_conviction(
+        "u1", "TSLA", stance_action="hold", trigger_provenance="price",
+        reason="drop is noise; thesis intact")
+    acc = ec.compute_acc("u1")
+    assert acc["examined_positions"] == 1       # reasoned inaction-under-noise counts
+    assert acc["acc_weight_pct"] == 100.0
+    assert acc["price_triggered_share"] == 1.0  # brake A sees it
+
+
+# --- capture before surface (valuation_edits) ------------------------------
+
+def test_recent_valuation_edit_lifts_acc(db):
+    _add_position(db, "u1", "MSFT", 8_000)
+    recent = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+    _add_valuation_edit(db, "u1", "MSFT", updated_at=recent)
+    acc = ec.compute_acc("u1")
+    assert acc["examined_positions"] == 1       # editing a DCF counts unconditionally
+    assert acc["acc_weight_pct"] == 100.0
+
+
+def test_stale_valuation_edit_does_not_lift_acc(db):
+    _add_position(db, "u1", "MSFT", 8_000)
+    stale = (datetime.now(timezone.utc) - timedelta(days=120)).isoformat()
+    _add_valuation_edit(db, "u1", "MSFT", updated_at=stale)
+    acc = ec.compute_acc("u1")
+    assert acc["examined_positions"] == 0       # outside the 90d window
+    assert acc["acc_weight_pct"] == 0.0
+
+
+# --- dollar weighting ------------------------------------------------------
+
+def test_dollar_weighting(db):
+    # two users, identical structure except WHICH position is examined.
+    # 12%-weight examined holding should move ACC far more than a 0.5% one.
+    for uid in ("big", "small"):
+        _add_position(db, uid, "BIGCO", 12_000, account_id=f"{uid}-a")
+        _add_position(db, uid, "SMALLCO", 500, account_id=f"{uid}-a")
+        _add_position(db, uid, "REST", 87_500, account_id=f"{uid}-a")
+    ec.record_examined_conviction("big", "BIGCO", stance_action="hold", reason="conviction")
+    ec.record_examined_conviction("small", "SMALLCO", stance_action="hold", reason="conviction")
+    big = ec.compute_acc("big")
+    small = ec.compute_acc("small")
+    # both examined exactly one position (same count-based ACC)
+    assert big["acc_count_pct"] == small["acc_count_pct"]
+    # but dollar-weighted ACC is materially higher for the big holding
+    assert big["acc_weight_pct"] > small["acc_weight_pct"]
+    assert big["acc_weight_pct"] == 12.0        # 12k / 100k
+    assert small["acc_weight_pct"] == 0.5       # 500 / 100k
+
+
+# --- nightly rollup job ----------------------------------------------------
+
+def test_job_acc_snapshot_writes_one_row_per_user(db, monkeypatch):
+    _add_position(db, "u1", "NVDA", 10_000)
+    _add_position(db, "u2", "AAPL", 4_000)
+    ec.record_examined_conviction("u1", "NVDA", stance_action="hold", reason="durable")
+    # patch the engines + db the job imports
+    monkeypatch.setattr("app.engines.examined_conviction.get_engine", lambda: db)
+    import app.db as appdb
+    monkeypatch.setattr(appdb, "get_engine", lambda: db)
+    from app.workers import scheduler
+    scheduler.job_acc_snapshot()
+    with db.connect() as conn:
+        rows = conn.execute(text(
+            "SELECT user_id, acc_weight_pct FROM acc_daily ORDER BY user_id")).fetchall()
+    by_user = {r[0]: r[1] for r in rows}
+    assert set(by_user) == {"u1", "u2"}          # one row per portfolio user
+    assert by_user["u1"] == 100.0                # examined holding
+    assert by_user["u2"] == 0.0                  # no artifact yet
