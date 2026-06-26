@@ -141,6 +141,22 @@ export function YourConvictions({
     void refresh();
   }, [refresh]);
 
+  // Batch 1 (hero ⇄ Lab sync) — when a conviction is committed ANYWHERE for this
+  // symbol (e.g. the Idea Lab's "Record your call" capture, or another mounted
+  // YourConvictions instance), re-fetch so this instance's record updates without
+  // a reload. ConvictionCapture broadcasts `dawo-conviction-committed` on a
+  // successful commit; `refresh()` only re-fetches (it never re-dispatches the
+  // event), so there's no refresh loop. Same-instance commits also fire this and
+  // re-fetch via the broadcast — harmless and idempotent alongside handleSaved.
+  useEffect(() => {
+    const onCommitted = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.symbol === symbol) void refresh();
+    };
+    window.addEventListener("dawo-conviction-committed", onCommitted);
+    return () => window.removeEventListener("dawo-conviction-committed", onCommitted);
+  }, [symbol, refresh]);
+
   const hasCalls = !!rows && rows.length > 0;
   const latest = hasCalls ? rows![0] : null;
 

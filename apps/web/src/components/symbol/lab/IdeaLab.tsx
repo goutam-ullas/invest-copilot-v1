@@ -54,12 +54,13 @@
  * Tokens only; the pin chart is a compact ScenarioDistribution.
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ValuationTab } from "../tabs/ValuationTab";
 import { DawoCallCard } from "../hero/DawoCallCard";
 import { ScenarioDistribution } from "../valuation/ScenarioDistribution";
 import { ScenarioBars } from "../valuation/ScenarioBars";
 import { YourViewCard, type YourViewSummary } from "../hero/YourViewCard";
+import { YourConvictions } from "../hero/YourConvictions";
 import { MethodologyFrame } from "../scenarios/MethodologyFrame";
 import { verdictFromUpside } from "../hero/verdictFromUpside";
 import { approachDescription } from "../scenarios/approachHelpers";
@@ -153,6 +154,22 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   // bull/base/bear target Ladder. Lifted here so the toggle lives in the pin
   // header (the old ThreeWayCompare owned it).
   const [pinMode, setPinMode] = useState<"distribution" | "ladder">("distribution");
+  // Batch 1 (the wedge) — the "Record your call" capture at the bottom of the
+  // control stack is a collapsed card by default; it AUTO-EXPANDS once the user
+  // saves their reworked model (the strongest "I have a view" signal). The user
+  // can still toggle it open/closed manually before/after that.
+  const [recordCallOpen, setRecordCallOpen] = useState(false);
+  // Auto-expand the capture once the model is saved. Keyed on the Lab's own
+  // save lifecycle (yourView.saveState === "saved", threaded from ValuationTab).
+  // One-way: opening on save; manual toggling stays intact afterward (we don't
+  // re-close it). Reset to collapsed when the symbol changes (fresh Lab).
+  const labSaved = yourView?.saveState === "saved";
+  useEffect(() => {
+    if (labSaved) setRecordCallOpen(true);
+  }, [labSaved]);
+  useEffect(() => {
+    setRecordCallOpen(false);
+  }, [symbol]);
 
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
@@ -901,6 +918,108 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     </div>
   );
 
+  // ─── Batch 1 — "Record your call" card (collapsed → expands inline) ────────
+  // `groundedSignals` proxy: a user who reprices in the Lab engaged deeply, so
+  // mirror the hero's "evidence seen" substrate with the count of layers they
+  // edited (yourView.changed), floored at 3 so it's never 0 (a deliberate
+  // reprice is always a considered conviction). The sub copy connects their
+  // repriced number to Dawo's so the "make it a call?" prompt is grounded.
+  const editedLayerCount = Array.isArray(yourView?.changed) ? yourView!.changed.length : 0;
+  const recordGroundedSignals = Math.max(editedLayerCount, 3);
+  const recordSub = (() => {
+    const yv = hasEdits && typeof yourView?.expected === "number" ? yourView!.expected : null;
+    const dv =
+      typeof yourView?.dawoExpected === "number"
+        ? yourView!.dawoExpected
+        : typeof headlineTarget === "number"
+          ? headlineTarget
+          : null;
+    if (yv != null && dv != null) {
+      return `Your reworked view lands at $${Math.round(yv)} vs Dawo's $${Math.round(dv)}. Author the call — Dawo keeps the record and tells you if the facts change.`;
+    }
+    return "You've reworked the model — turn it into a call you can stand behind. Dawo keeps the record and tells you if the facts change.";
+  })();
+
+  const recordCallCard = (
+    <section
+      className="rd-motion"
+      style={{
+        background: "var(--card)",
+        border: "1px solid var(--border-strong, var(--border))",
+        borderRadius: 12,
+        overflow: "hidden",
+      }}
+    >
+      {/* Header / toggle — "You've built your own view — make it a call?" The
+          whole header is the button that expands the inline capture form. */}
+      <button
+        type="button"
+        onClick={() => setRecordCallOpen((v) => !v)}
+        aria-expanded={recordCallOpen}
+        style={{
+          width: "100%",
+          display: "flex",
+          alignItems: "flex-start",
+          gap: 12,
+          textAlign: "left",
+          background: "transparent",
+          border: "none",
+          padding: "14px 16px",
+          cursor: "pointer",
+          fontFamily: "inherit",
+        }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
+          <span
+            className="rd-display rd-sechead"
+            style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", letterSpacing: "-0.01em" }}
+          >
+            You&rsquo;ve built your own view — make it a call?
+          </span>
+          <span style={{ fontSize: "0.76rem", color: "var(--muted)", lineHeight: 1.5 }}>
+            {recordSub}
+          </span>
+        </div>
+        <span
+          style={{
+            flexShrink: 0,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            fontSize: "0.78rem",
+            fontWeight: 600,
+            color: "var(--accent-text, var(--accent))",
+            whiteSpace: "nowrap",
+            marginTop: 1,
+          }}
+        >
+          Record your call {recordCallOpen ? "▴" : "→"}
+        </span>
+      </button>
+
+      {/* The inline capture — the EXACT hero record + form, so a call logged
+          here accumulates into the same record and the hero ⇄ Lab stay in sync.
+          `triggerProvenance="pull"` keeps the price-trim nudge off (a reprice is
+          a considered conviction); the grounded-signals proxy reflects the depth
+          of the Lab engagement. */}
+      {recordCallOpen && (
+        <div
+          style={{
+            padding: "0 16px 16px",
+            borderTop: "1px solid var(--border-soft, var(--border))",
+            paddingTop: 14,
+          }}
+        >
+          <YourConvictions
+            symbol={symbol}
+            triggerProvenance="pull"
+            groundedSignals={recordGroundedSignals}
+          />
+        </div>
+      )}
+    </section>
+  );
+
   // ─── B) CONTROL STACK ─────────────────────────────────────────────────────
   // Frame (read) rendered here, then the flat editable sections (Method weights
   // → Scenarios & catalysts → Assumptions → Scenario odds) from ValuationTab's
@@ -951,6 +1070,19 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
             labMode) renders the same weights, so the read-only bar is redundant. */}
         <MethodologyFrame frame={modelingFrame} approachDescription={approachText} hideWeights />
       </section>
+
+      {/* ─── Batch 1 (the wedge) — "Record your call" ───────────────────────────
+          The Lab lets the user reprice their OWN model; this closes the loop by
+          letting them author a STANCE on it. A collapsed card by default that
+          expands inline (and AUTO-expands once they "Save my model" — the
+          strongest "I have a view" signal). Reuses the EXACT hero capture
+          (YourConvictions → ConvictionCapture), so a call logged here lands in
+          the same record and the hero ⇄ Lab stay in sync (via the
+          `dawo-conviction-committed` broadcast the capture already fires).
+          Research-not-advice: the USER authors the call; Dawo keeps the record.
+          `triggerProvenance="pull"` — a deliberate reprice is a CONSIDERED
+          conviction, never a price trigger (keeps the price-trim nudge OFF). */}
+      {recordCallCard}
     </div>
   );
 
