@@ -9099,6 +9099,27 @@ def get_forward_model(symbol: str, region: str = "us", user_id: str = Depends(re
 # Phase 3B: Thesis Manager
 # ---------------------------------------------------------------------------
 
+# NOTE: the static "/thesis/<word>" GET routes (acc, open-questions) MUST be
+# declared BEFORE the "/thesis/{symbol}" catch-all below. FastAPI matches in
+# declaration order, so the catch-all would otherwise swallow them as
+# symbol="acc"/"open-questions" and 404. (ACC Phase 0 / MVP M1.)
+@router.get("/thesis/acc")
+def get_acc_route(region: str = "us", user_id: str = Depends(get_authenticated_user_id)):
+    """The user's current ACC + brake reads (for a self-view; company rollup is the nightly job)."""
+    from app.engines.examined_conviction import compute_acc
+    return compute_acc(user_id, region=region)
+
+
+@router.get("/thesis/open-questions")
+def get_open_questions_route(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),   # authed, NOT Pro-gated (user's own data)
+):
+    """The user's held positions not yet examined — the open questions (inverse of ACC numerator)."""
+    from app.engines.examined_conviction import open_questions
+    return open_questions(user_id, region=region)
+
+
 @router.get("/thesis/{symbol}")
 def get_thesis(
     symbol: str,
@@ -11000,13 +11021,6 @@ def record_examined_conviction_route(
     return res
 
 
-@router.get("/thesis/acc")
-def get_acc_route(region: str = "us", user_id: str = Depends(get_authenticated_user_id)):
-    """The user's current ACC + brake reads (for a self-view; company rollup is the nightly job)."""
-    from app.engines.examined_conviction import compute_acc
-    return compute_acc(user_id, region=region)
-
-
 @router.get("/thesis/examined-conviction/{symbol}")
 def list_examined_convictions_route(
     symbol: str,
@@ -11017,13 +11031,3 @@ def list_examined_convictions_route(
     """The user's authored convictions for one symbol, newest first ('your calls')."""
     from app.engines.examined_conviction import list_examined_convictions
     return list_examined_convictions(user_id, symbol.upper(), region=region, limit=limit)
-
-
-@router.get("/thesis/open-questions")
-def get_open_questions_route(
-    region: str = "us",
-    user_id: str = Depends(get_authenticated_user_id),   # authed, NOT Pro-gated (user's own data)
-):
-    """The user's held positions not yet examined — the open questions (inverse of ACC numerator)."""
-    from app.engines.examined_conviction import open_questions
-    return open_questions(user_id, region=region)
