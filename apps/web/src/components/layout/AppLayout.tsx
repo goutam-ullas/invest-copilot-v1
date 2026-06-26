@@ -38,6 +38,7 @@ import { supabase } from "@/lib/supabase";
 import { DemoWelcomeBanner } from "@/components/onboarding/DemoWelcomeBanner";
 import { DemoTourModal, type DemoIntroAction } from "@/components/onboarding/DemoTourModal";
 import { DemoTourStopModal } from "@/components/onboarding/DemoTourStopModal";
+import { OnboardingConvictionFlow } from "@/components/onboarding/OnboardingConvictionFlow";
 import { TOUR_SCRIPTS, type TourPath } from "@/components/onboarding/tourScripts";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
@@ -172,7 +173,7 @@ export function AppLayout() {
     return () => { alive = false; window.removeEventListener("portfolio-imported", load); };
   }, []);
   const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, pinnedArtifacts, lastFocusProposal, consumeFocusProposal, dispatch: panelDispatch } = usePanelCommand();
-  const { email, planTier, isDemoSession, endDemoSession } = useAuth();
+  const { email, planTier, isDemoSession, endDemoSession, onboardingDone } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
   // home for action-verb / personalized-recommendation surfaces, so it lives
   // behind the Advisor tier. Non-Advisor users see silent absence — no
@@ -334,6 +335,23 @@ export function AppLayout() {
   }, [boardSymbol]);
 
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
+  // Resolved session user id (Supabase real session OR demo). Used to scope the
+  // once-per-user onboarding-conviction flag (MVP M2).
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const uid = (await supabase.auth.getSession())?.data?.session?.user?.id ?? null;
+        if (!alive) return;
+        if (uid) { setSessionUserId(uid); return; }
+        // Demo session — no Supabase session; use the seeded demo user id.
+        const demoUid = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_user_id") : null;
+        if (demoUid) setSessionUserId(demoUid);
+      } catch { /* ignore */ }
+    })();
+    return () => { alive = false; };
+  }, [email, isDemoSession]);
   const [headerLoading, setHeaderLoading] = useState(true);
   const [copilotWidth, setCopilotWidth] = useState(() => {
     if (typeof window !== "undefined") {
@@ -1353,6 +1371,30 @@ export function AppLayout() {
       {/* FirstRunTour 3-step coachmark retired 2026-05-17.
           The new WelcomeCard at the top of PortfolioScreen captures
           orientation + first-actions in one inline surface. */}
+
+      {/* MVP M2 — onboarding ends in ONE captured conviction. Active for a
+          brand-new user with a sample/demo portfolio (both backend-authed, so
+          the capture persists). Leads with the biggest open question, routes
+          into the existing Brief (question-first), and on commit confirms +
+          converts to connecting their own holdings. Flag-off / already-onboarded
+          users: renders nothing. */}
+      <OnboardingConvictionFlow
+        userId={sessionUserId}
+        active={
+          Array.isArray(enrichedHoldings) &&
+          enrichedHoldings.length > 0 &&
+          // Demo session → always a seeded demo portfolio (backend-authed, the
+          // wow runs on it). Real new user → only when the holdings are the
+          // client-side sample set (a user who imported their OWN holdings is
+          // handled by the first-wow greeting, not this flow).
+          (isDemoSession ||
+            (onboardingDone === false && isSampleHoldings(enrichedHoldings)))
+        }
+        holdings={enrichedHoldings}
+        onOpenBrief={(sym) => openResearch(sym, { source: "onboarding" })}
+        onImportPortfolio={() => setShowCsvModal(true)}
+        onConnectBroker={handleConnectBroker}
+      />
 
       {/* Feedback Button (bottom-right) */}
       <FeedbackButton />

@@ -243,6 +243,72 @@ function toneForView(view?: string | null): string {
   return "var(--tone-warn, #fbbf24)";
 }
 
+/**
+ * OnboardingBriefCue — the onboarding wow (MVP M2). When a brand-new user is
+ * routed into the Brief from the onboarding flow, we lead with the QUESTION
+ * Dawo surfaced — NOT the verdict — because the cold-start "wow" is "Dawo found
+ * the question I didn't know to ask." It frames the page that follows as the
+ * read the user will use to author their first call. Research, not advice: the
+ * call is the user's; Dawo supplied the evidence + keeps the record.
+ *
+ * Renders only when the onboarding orchestrator set `dawo_onboarding_symbol`
+ * (session-scoped) to THIS symbol AND the redesign flag is on. A no-op for
+ * every other entry into the Brief, so flag-off / normal opens are unchanged.
+ */
+function OnboardingBriefCue({
+  symbol,
+  variantPerception,
+}: {
+  symbol: string;
+  variantPerception?: string | null;
+}) {
+  const variant = (variantPerception || "").trim();
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 7,
+        padding: "13px 15px",
+        marginBottom: 4,
+        background: "var(--accent-bg, var(--card2))",
+        border: "1px solid var(--accent-border, var(--border))",
+        borderRadius: 12,
+      }}
+    >
+      <span
+        className="rd-sechead"
+        style={{
+          fontSize: "0.62rem",
+          fontWeight: 700,
+          letterSpacing: "0.07em",
+          textTransform: "uppercase",
+          color: "var(--accent-text, var(--accent))",
+        }}
+      >
+        Your open question
+      </span>
+      <div className="rd-display" style={{ fontSize: "1.02rem", color: "var(--text)", lineHeight: 1.4 }}>
+        Do you still hold {symbol} — or add, trim, or exit? And why?
+      </div>
+      <div style={{ fontSize: "0.82rem", color: "var(--text-2)", lineHeight: 1.55 }}>
+        {variant ? (
+          <>
+            Before you decide, here&apos;s the thing Dawo thinks the Street is missing —{" "}
+            the question worth sitting with. Read it, then author your call below. Dawo keeps
+            the record and tells you when the facts change.
+          </>
+        ) : (
+          <>
+            Here&apos;s Dawo&apos;s read on {symbol}. Work through it, then author your call below —
+            Dawo keeps the record and tells you when the facts change.
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function SymbolHero({
   symbol,
   data,
@@ -708,6 +774,20 @@ export function SymbolHero({
   // here read-only, plus an L6 trust ribbon. Flag-off = byte-identical.
   const rd = useRedesign();
 
+  // MVP M2 — onboarding entry. When the onboarding flow routed the user into
+  // THIS symbol's Brief, lead with the surfaced question (not the verdict).
+  // Session-scoped + read once on mount so SSR/flag-off markup is unchanged.
+  const [onboardingEntry, setOnboardingEntry] = useState(false);
+  useEffect(() => {
+    if (!rd) return;
+    try {
+      const target = sessionStorage.getItem("dawo_onboarding_symbol");
+      setOnboardingEntry(!!target && target.toUpperCase() === symbol.toUpperCase());
+    } catch {
+      setOnboardingEntry(false);
+    }
+  }, [rd, symbol]);
+
   // The Monte-Carlo distribution payload (same source the Valuation Lab
   // reads). Read-only here — the editable figure still lives in ValuationTab.
   const priceDistribution =
@@ -965,6 +1045,13 @@ export function SymbolHero({
           stacked on mobile. Replaces the prior TargetStrip / ViewRibbon /
           ViewPanel / ConsensusSparklines mix (which tangled Dawo + Street
           data on the same rails with no source labels). */}
+
+      {/* MVP M2 — onboarding entry leads with the QUESTION, not the verdict.
+          Only when the onboarding flow routed the user here (session flag).
+          Sits above the analyst-voice lede so the page reads question-first. */}
+      {onboardingEntry && (
+        <OnboardingBriefCue symbol={symbol} variantPerception={ck?.variant_perception} />
+      )}
 
       {/* Analyst-voice lede — "what the Street is missing" + track record, the
           hook that frames the call as an analyst's work product. */}

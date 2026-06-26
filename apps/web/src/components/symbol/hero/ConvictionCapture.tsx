@@ -134,6 +134,18 @@ export function ConvictionCapture({
           grounded_signals: groundedSignals,
           has_revisit: !!rc,
         });
+        // Additive (MVP M2) — broadcast the commit so the onboarding flow can
+        // advance to its confirmation + connect step. No-op for everyone not
+        // listening; existing behavior is unchanged.
+        try {
+          window.dispatchEvent(
+            new CustomEvent("dawo-conviction-committed", {
+              detail: { symbol, stance_action: action },
+            }),
+          );
+        } catch {
+          /* ignore */
+        }
       } else {
         setError(res?.error || "Could not save — try again.");
       }

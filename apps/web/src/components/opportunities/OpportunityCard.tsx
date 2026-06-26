@@ -34,7 +34,7 @@ import { ScenarioDistribution } from "./ScenarioDistribution";
 import { convictionColor, convictionLabel, streetRatingLabel } from "@/lib/signals";
 
 export type ResearchContext = {
-  source: "opportunity" | "holding" | "search" | "copilot";
+  source: "opportunity" | "holding" | "search" | "copilot" | "onboarding";
   channel?: string;
   channel_reason?: string;
   portfolio_tags?: string[];
