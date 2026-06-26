@@ -2,6 +2,7 @@
 
 import { useChat } from "@/providers/ChatProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { getEntrySource } from "@/lib/useEntrySource";
 
 export function MobileTabBar() {
   const { artifact, setArtifact, chatDrawerOpen, toggleChatDrawer } = useChat();
@@ -32,7 +33,7 @@ export function MobileTabBar() {
       <button
         className={`mobileTab ${isUpdatesActive ? "mobileTabActive" : ""}`}
         onClick={() => {
-          trackEvent("updates_visited", { route_source: "mobile_tab" });
+          trackEvent("updates_visited", { route_source: "mobile_tab", entry_source: getEntrySource() });
           try { window.location.hash = "updates"; } catch { /* noop */ }
           if (chatDrawerOpen) toggleChatDrawer();
         }}

@@ -23,6 +23,7 @@ import { IdeasView } from "@/components/views/IdeasView";
 import { SavedView } from "@/components/views/SavedView";
 import { IdeaStudio } from "@/components/studio/IdeaStudio";
 import { useRedesign } from "@/lib/useRedesign";
+import { useEntrySource } from "@/lib/useEntrySource";
 import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { ResearchChecklist } from "@/components/board/ResearchChecklist";
@@ -125,6 +126,10 @@ export function AppLayout() {
   // on, the desktop Ideas/Saved/Sectors segments collapse into one steerable
   // field; flag-off renders today's tabs unchanged (additive + reversible).
   const rd = useRedesign();
+
+  // Return-source attribution (pull vs push). Reads ?src= on load, persists it
+  // for the session, fires `app_return`, and cleans the URL. (2026-06-26)
+  useEntrySource();
 
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   // Symbol detail — rendered as an overlay inside contentZone so chat (left)

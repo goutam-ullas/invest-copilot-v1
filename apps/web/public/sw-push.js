@@ -24,9 +24,25 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+/* Tag a push-target URL with ?src=notification (before any #hash, handling an
+ * existing ?query) so a push-driven return is attributed as PUSH. */
+function tagPushSource(rawUrl) {
+  try {
+    var url = rawUrl || "/";
+    var hashIdx = url.indexOf("#");
+    var hash = hashIdx >= 0 ? url.slice(hashIdx) : "";
+    var head = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+    if (head.indexOf("src=") !== -1) return url; // already tagged
+    head += (head.indexOf("?") >= 0 ? "&" : "?") + "src=notification";
+    return head + hash;
+  } catch (_e) {
+    return rawUrl || "/";
+  }
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "/";
+  const url = tagPushSource((event.notification.data && event.notification.data.url) || "/");
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })

@@ -41,7 +41,7 @@ from sqlalchemy import text
 from ..core.config import settings
 from ..db import get_engine
 from . import email_sender
-from .email_sender import APP_BASE_URL, _send, is_email_opted_out
+from .email_sender import APP_BASE_URL, _send, is_email_opted_out, with_email_src
 
 log = logging.getLogger(__name__)
 
@@ -196,7 +196,7 @@ def _sym_link(symbol: str | None) -> str:
     if not s:
         return ""
     return (
-        f'<a href="{APP_BASE_URL}/#symbol/{s}" '
+        f'<a href="{with_email_src(f"{APP_BASE_URL}/#symbol/{s}")}" '
         f'style="font-weight:700;color:{_C_ACCENT_TEXT};text-decoration:none;">{s} </a>'
     )
 
@@ -408,7 +408,7 @@ def render_digest_html(insights: list[dict], updates_url: str,
         symbol = (ins.get("symbol") or "").strip()
         sym_u = _esc(symbol.upper())
         sym_pill = (
-            f'<a href="{APP_BASE_URL}/#symbol/{sym_u}" '
+            f'<a href="{with_email_src(f"{APP_BASE_URL}/#symbol/{sym_u}")}" '
             f'style="display:inline-block;padding:2px 8px;margin-right:8px;'
             f'background:{_C_ACCENT_BG};border:1px solid {_C_ACCENT_BORDER};'
             f'color:{_C_ACCENT_TEXT};border-radius:6px;font-size:0.78rem;font-weight:600;'
@@ -657,7 +657,7 @@ def send_user_digest(user_id: str, email: str, cadence: str = "weekly", depth: s
     if narrative and depth != "detailed":
         narrative = {k: narrative[k] for k in ("headline", "market_take", "generated_at") if k in narrative}
 
-    updates_url = f"{APP_BASE_URL}/#updates"
+    updates_url = with_email_src(f"{APP_BASE_URL}/#updates")
     if narrative and narrative.get("headline"):
         subject = f"Dawo · {narrative['headline']}"
     else:

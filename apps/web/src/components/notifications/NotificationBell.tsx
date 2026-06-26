@@ -22,6 +22,7 @@ import {
   dismissNotification,
   type UserNotification,
 } from "@/lib/client";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 const POLL_MS = 45_000;
 
@@ -50,8 +51,49 @@ function bodyFor(n: UserNotification): string {
   return n.payload?.reason || "";
 }
 
+// Tag the URL with ?src=notification so a bell tap is attributed as PUSH
+// re-engagement. The bell navigates in-session via the hash, so useEntrySource
+// (which only runs on app load) won't re-read it — we therefore also persist the
+// entry source + fire app_return directly here. The URL tag is kept for
+// consistency (and so a copied/shared link carries the attribution).
+function tagNotificationEntry() {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem("dawo_entry_source", "notification");
+  } catch {
+    /* ignore */
+  }
+  trackEvent("app_return", { source: "notification" });
+  try {
+    // Briefly stamp ?src=notification onto the URL (so the tap is legible as a
+    // push entry / a shared link carries it), then strip it on the next tick so
+    // it doesn't linger and get misread as a push entry on a later reload.
+    const url = new URL(window.location.href);
+    url.searchParams.set("src", "notification");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    setTimeout(() => {
+      try {
+        const u = new URL(window.location.href);
+        if (u.searchParams.has("src")) {
+          u.searchParams.delete("src");
+          window.history.replaceState(
+            null,
+            "",
+            u.pathname + (u.searchParams.toString() ? `?${u.searchParams}` : "") + u.hash,
+          );
+        }
+      } catch {
+        /* ignore */
+      }
+    }, 0);
+  } catch {
+    /* ignore */
+  }
+}
+
 function navigateToSymbol(symbol: string) {
   if (typeof window === "undefined" || !symbol) return;
+  tagNotificationEntry();
   const target = `symbol/${symbol}`;
   if (window.location.hash === `#${target}`) {
     window.location.hash = "";

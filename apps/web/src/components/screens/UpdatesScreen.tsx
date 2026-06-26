@@ -29,6 +29,7 @@ import {
 } from "@/lib/client";
 import type { UnifiedOpportunity } from "@/lib/types";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { getEntrySource } from "@/lib/useEntrySource";
 import { InsightCard } from "@/components/insights/InsightCard";
 import { ViewHeader } from "@/components/views/ViewHeader";
 import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
@@ -118,7 +119,11 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
   }, []);
 
   useEffect(() => {
-    trackEvent("updates_visited", { route_source: "screen_mount" });
+    trackEvent("updates_visited", {
+      route_source: "screen_mount",
+      // Pull vs push attribution for monitoring-layer opens (2026-06-26).
+      entry_source: getEntrySource(),
+    });
     load();
   }, [load]);
 

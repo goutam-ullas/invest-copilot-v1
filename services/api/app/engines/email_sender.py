@@ -37,6 +37,26 @@ UNSUBSCRIBE_SECRET = os.getenv(
 )
 
 
+def with_email_src(url: str) -> str:
+    """Append ``?src=email`` to an app/deep link for return-source attribution
+    (pull vs push), 2026-06-26. Inserts the query param BEFORE any ``#hash`` so
+    the web app reads it from ``location.search``; coexists with an existing
+    ``?query``; idempotent (won't double-tag). Unsubscribe/preference links are
+    intentionally left untagged. Never raises."""
+    try:
+        if not url:
+            return url
+        hash_idx = url.find("#")
+        head = url[:hash_idx] if hash_idx >= 0 else url
+        frag = url[hash_idx:] if hash_idx >= 0 else ""
+        if "src=" in head:
+            return url
+        head += ("&" if "?" in head else "?") + "src=email"
+        return head + frag
+    except Exception:
+        return url
+
+
 def _redact_email(addr: str) -> str:
     """Return a logging-safe form of an email (foo***@example.com)."""
     if not addr or "@" not in addr:
@@ -249,7 +269,7 @@ def send_welcome_email(email: str, name: str | None = None) -> dict:
       </ol>
       <p style="margin:0 0 14px; color:{_C_TEXT};">During beta, research refreshes daily. You can re-trigger analysis on any holding from the research card.</p>
       <p style="margin:24px 0 0;">
-        <a href="https://dawo.ai" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Open Dawo</a>
+        <a href="{with_email_src('https://dawo.ai')}" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Open Dawo</a>
       </p>
       <p style="color:{_C_MUTED}; font-size:0.85rem; margin:32px 0 0;">
         Questions? Reply to this email — we read every message.
@@ -277,7 +297,7 @@ def send_trial_expiring_email(email: str, days_left: int, tier: str = "Pro") -> 
         <li style="margin-bottom:6px;">Deep coverage on all holdings</li>
       </ul>
       <p style="margin:24px 0 0;">
-        <a href="https://dawo.ai/#strategy" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Upgrade to {tier}</a>
+        <a href="{with_email_src('https://dawo.ai/#strategy')}" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Upgrade to {tier}</a>
       </p>
     """)
     sent = _send(email, subject, html)
@@ -294,7 +314,7 @@ def send_trial_expired_email(email: str, tier: str = "Pro") -> dict:
       <p style="margin:0 0 14px; color:{_C_TEXT};">You've been moved to the Starter plan. Your portfolio and data are safe — nothing was deleted.</p>
       <p style="margin:0 0 14px; color:{_C_TEXT};">You can upgrade anytime to get {tier} features back.</p>
       <p style="margin:24px 0 0;">
-        <a href="https://dawo.ai/#strategy" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Upgrade to {tier}</a>
+        <a href="{with_email_src('https://dawo.ai/#strategy')}" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Upgrade to {tier}</a>
       </p>
     """)
     sent = _send(email, subject, html)
@@ -404,7 +424,7 @@ def send_onboarding_reminder_email(email: str, name: str | None = None) -> dict:
         <li style="margin-bottom:6px;">Ask the Analyst any question about your portfolio or any stock</li>
       </ul>
       <p style="margin:24px 0 0;">
-        <a href="https://dawo.ai/onboarding" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Finish setup</a>
+        <a href="{with_email_src('https://dawo.ai/onboarding')}" style="display:inline-block; background:{_C_ACCENT}; color:#ffffff; padding:11px 24px; border-radius:8px; text-decoration:none; font-weight:600;">Finish setup</a>
       </p>
       <p style="color:{_C_MUTED}; font-size:0.85rem; margin:32px 0 0;">
         Don't want these emails? You can unsubscribe from Settings.
