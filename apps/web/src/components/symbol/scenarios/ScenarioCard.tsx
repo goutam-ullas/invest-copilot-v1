@@ -250,14 +250,27 @@ export function ScenarioCard({
             aria-hidden="true"
             style={{
               marginLeft: typeof deltaPct === "number" ? 8 : "auto",
-              fontSize: "0.8rem",
-              color: "var(--muted)",
-              transition: "transform 0.15s",
-              transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
-              display: "inline-block",
+              flexShrink: 0,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: "0.72rem",
+              fontWeight: 600,
+              color: "var(--accent-text, var(--accent))",
+              whiteSpace: "nowrap",
             }}
           >
-            ▾
+            {expanded ? "Hide" : "Show the case"}
+            <span
+              style={{
+                display: "inline-block",
+                fontSize: "0.8rem",
+                transition: "transform 0.15s",
+                transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
+              }}
+            >
+              ▾
+            </span>
           </span>
         )}
       </button>
