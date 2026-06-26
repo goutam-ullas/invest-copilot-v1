@@ -21,17 +21,22 @@ Worktrees carry stale file copies. Merging without care has caused **multiple pr
 
 ## Product Vision
 
-**Dawo is "Claude Code + Bloomberg Terminal" for self-directed, non-professional investors.** Claude Code made everyone a programmer by living in their environment and *doing the work*; Dawo gives everyone institutional-quality investment research through natural language — Bloomberg's analytical horsepower without its learning curve. The AI plays the Bloomberg-operator role: it knows the commands, reads the data, and **translates** everything into plain language and intuitive visuals. The user asks questions, interacts with visual results (drag / click / slide / compare), and decides — they never need to know what "Beneish M-score" or "WACC" means to get the insight.
+**Dawo is the second opinion for serious self-directed investors — it helps you decide what you believe about the stocks you own, documents why, and tells you when the facts change.** ("Claude Code + Bloomberg for investors" is the *internal* ambition only — NOT public copy; it invites comparison on data breadth/speed/pro-tooling, fights we lose.)
 
-Four product pillars (full assessment: `.claude/plans/our-product-vision-is-memoized-bird.md`):
-1. **Legibility — "verdict first, evidence on demand."** Every output leads with a plain-English verdict + a color-coded visual; raw metrics expand on demand. *(M1a — shipped.)*
-2. **Conversation + whiteboard beside it.** The conversation drives; a working surface (right panel) responds with the one artifact the conversation is currently about — interactive, not a static dashboard, not inline-only. The accumulating-canvas grid was tried and deliberately dropped, so promotion is **single-focus + vetoable** (`PanelCommandProvider` `propose_focus`/`focus_artifact`). *(M1b — shipped.)*
-3. **The file bridge — "save to your world."** Analysis becomes standard files the user works in elsewhere (memo → `.md`/`.pdf` export), and their files flow back as context (import + round-trip diff that reprices their edited model). *(M1c + M2.1/2.2 — shipped.)*
-4. **Trust.** Non-pros risking real money see why + sources + the calibration track record ("Dawo's NVDA calls: 7 of 9 right") — the one signal a general-purpose LLM structurally can't fake. *(M2.3 — shipped.)*
+**The wedge (narrowed + locked 2026-06-26 — full memo: `~/.claude/plans/our-product-vision-is-memoized-bird.md`):** be the trusted analyst at the moment a self-directed stock-picker has to decide *what they believe about something they already own* — then **capture** that belief, **revisit** it, and **compound** a conviction record. The deepest pain is NOT lack of data (they're drowning in it — more sources make it worse) — it's making consequential money decisions *alone*, with no trusted second opinion, so they never have conviction. → Optimize for **conviction formation, not information delivery.**
 
-**Roadmap shape: demand-gated milestones, not a rigid plan.** **M1** (legible, conversation-driven, web) and **M2** (file bridge, persistent workspaces, trust surfacing, onboarding first-wow, mobile) are shipped. Native iOS (`apps/mobile`) is on the release track. The agentic "do multi-step work" flagship (`run_research_plan`) is shipped. Live: domain **dawo.ai**, **SnapTrade** production broker sync (international), demo mode. Remaining: launch readiness (**transactional emails** — the main blocker), deeper signals (options-flow scoring, social, ESG), the Fund-Manager tier, native iOS → TestFlight, and the post-validation backlog (CLI / MCP). See `ROADMAP.md`.
+**The product = ONE loop:** `Answer (built) → Capture (the build) → Revisit → Compound (the moat)`.
+- **Answer** — a trusted, grounded read of a held name (Lead Analyst + the Brief / "Your View" + verdict + variant perception + sources). Built. *Narrow surface + roadmap, NEVER the analytical depth — the depth is what makes the second opinion trusted.*
+- **Capture** — the user commits Hold/Add/Trim/Exit + a required "because →" + an optional revisit condition. **The user authors it; Dawo supplies evidence + keeps the record — never a recommendation** (this framing is BOTH the compliance posture and the product truth: it's *your* conviction, not Dawo's pick). Lead the first capture with *the question Dawo surfaced that you hadn't considered*, not Dawo's verdict.
+- **Revisit / Compound** — fire on a revisit condition (earnings / margin break / rating change), resolve in **weeks**, accumulate a per-user calibration record a general LLM structurally can't fake.
 
-**Non-goals:** stock picks as the core product (research supports *portfolio* decisions); buy/sell price targets as primary output; executing trades / moving money.
+**North star — Authored-Conviction Coverage (ACC)**, price-trigger-gated (a price-triggered exam counts only as a reasoned *hold/add*, never a noise *trim*; a justified hold is a full win). ACC is a *depth* metric → pair with **activation** (portfolio-connected, first-examined-conviction, completion rate). Spec: `~/.claude/plans/north-star-authored-conviction-coverage.md`; build sequence: `~/.claude/plans/infinite-pool-execution.md`.
+
+**Discipline — what we are NOT doing (product breadth is the #1 self-inflicted risk):** **REFUSE** execution / agentic trading (the wrong "infinite pool" — Robinhood/Public race into it; Dawo wins by refusing). **DEFER:** Fund-Manager tier, MCP/CLI/API, native-iOS parity (except notifications / read / capture), new signal engines, the broad ideas feed (down-rank unless tied to *considered conviction*). **AVOID** advice/trading language ("action queue", "rebalance/act on this", top-gainers, streaks/badges). The engine is already broad + institutional-grade; the risk was never "can't do enough" — it's that the wedge gets buried. Saying no is free + the highest-leverage move right now.
+
+**Now (the kill-gated 30-day MVP):** ship `examined_conviction` + the nightly ACC snapshot + the "confident hold, because →" capture on the Brief hero + onboarding that ends in **one captured decision** (demo holding first, then connect); concierge-test 10–20 users. **Kill criterion (set in advance):** if <~20–25% of activated users complete one examined conviction, do NOT build the notification/Today routing — pivot to the **weekly-companion** model.
+
+**Non-goals:** stock picks as the core product; buy/sell price targets as the primary output; executing trades / moving money.
 
 ---
 
@@ -124,6 +129,26 @@ PYTHONPATH=. python scripts/migrate.py
 
 # Frontend (from apps/web/)
 npm run dev
+```
+
+### Testing in Logged-In Mode (Dev Server)
+
+`apps/web/.env.local` has `NEXT_PUBLIC_DEV_AUTO_DEMO=1`. When `npm run dev` starts and no auth session exists, the app **automatically redirects to `/demo`**, creates an ephemeral demo session against the production backend, and lands in the logged-in app with a sample portfolio. No manual login or Supabase credentials needed.
+
+**Frontend-only changes** (most common): just run `npm run dev` — the auto-demo handles auth, API calls proxy to the production Fly backend via Next.js rewrites.
+
+**Backend changes**: uncomment `BACKEND_URL=http://localhost:8080` in `.env.local`, then start the backend with `DEMO_MODE_ENABLED=1`:
+```bash
+cd services/api && source .venv/bin/activate
+DEMO_MODE_ENABLED=1 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+```
+
+**If auto-demo doesn't kick in** (e.g. stale token in localStorage), clear it:
+```javascript
+// In browser console or preview_eval
+localStorage.removeItem("dawo_demo_token");
+sessionStorage.removeItem("dawo_demo_active");
+window.location.reload();
 ```
 
 ---
