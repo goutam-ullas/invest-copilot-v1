@@ -11005,3 +11005,25 @@ def get_acc_route(region: str = "us", user_id: str = Depends(get_authenticated_u
     """The user's current ACC + brake reads (for a self-view; company rollup is the nightly job)."""
     from app.engines.examined_conviction import compute_acc
     return compute_acc(user_id, region=region)
+
+
+@router.get("/thesis/examined-conviction/{symbol}")
+def list_examined_convictions_route(
+    symbol: str,
+    region: str = "us",
+    limit: int = 20,
+    user_id: str = Depends(get_authenticated_user_id),   # authed, NOT Pro-gated (user's own data)
+):
+    """The user's authored convictions for one symbol, newest first ('your calls')."""
+    from app.engines.examined_conviction import list_examined_convictions
+    return list_examined_convictions(user_id, symbol.upper(), region=region, limit=limit)
+
+
+@router.get("/thesis/open-questions")
+def get_open_questions_route(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),   # authed, NOT Pro-gated (user's own data)
+):
+    """The user's held positions not yet examined — the open questions (inverse of ACC numerator)."""
+    from app.engines.examined_conviction import open_questions
+    return open_questions(user_id, region=region)

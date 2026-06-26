@@ -148,6 +148,120 @@ def test_dollar_weighting(db):
     assert small["acc_weight_pct"] == 0.5       # 500 / 100k
 
 
+# --- open_questions (MVP M1: the inverse of the ACC numerator) -------------
+
+def test_open_questions_returns_unexamined_sorted_by_value(db):
+    # weights 12% / 5% / 0.5% of a 17,500 book -> examine the 12% one; the
+    # other two are the open questions, biggest first.
+    _add_position(db, "u1", "BIGCO", 12_000, account_id="u1-a")
+    _add_position(db, "u1", "MIDCO", 5_000, account_id="u1-a")
+    _add_position(db, "u1", "SMALLCO", 500, account_id="u1-a")
+    ec.record_examined_conviction("u1", "BIGCO", stance_action="hold", reason="conviction")
+    oq = ec.open_questions("u1")
+    assert oq["ok"]
+    assert oq["held_count"] == 3
+    assert oq["examined_count"] == 1
+    syms = [o["symbol"] for o in oq["open"]]
+    assert syms == ["MIDCO", "SMALLCO"]            # un-examined, mkt_value DESC
+    assert oq["open"][0]["symbol"] == "MIDCO"      # biggest open question
+    assert oq["open"][0]["weight_pct"] == 28.6     # 5000 / 17500
+    assert oq["total_value"] == 17_500.0
+
+
+def test_open_questions_price_trim_stays_open(db):
+    # a price-provenance trim does NOT examine a position (reaction-to-noise),
+    # so it remains an open question — exactly the compute_acc gate.
+    _add_position(db, "u1", "TSLA", 5_000)
+    ec.record_examined_conviction(
+        "u1", "TSLA", stance_action="trim", trigger_provenance="price",
+        reason="cut on the 9% drop")
+    oq = ec.open_questions("u1")
+    assert oq["examined_count"] == 0
+    assert [o["symbol"] for o in oq["open"]] == ["TSLA"]
+
+
+def test_open_questions_valuation_edit_marks_examined(db):
+    # an in-window valuation_edits row examines the position (capture-before-
+    # surface) -> it drops out of the open questions.
+    _add_position(db, "u1", "MSFT", 8_000)
+    recent = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+    _add_valuation_edit(db, "u1", "MSFT", updated_at=recent)
+    oq = ec.open_questions("u1")
+    assert oq["examined_count"] == 1
+    assert oq["open"] == []
+
+
+def test_open_questions_consistent_with_compute_acc(db):
+    # adversarial: the examined gate in open_questions must be byte-consistent
+    # with compute_acc — a position examined per compute_acc is NEVER an open
+    # question, and the counts agree across both reads.
+    _add_position(db, "u1", "AAA", 4_000, account_id="u1-a")  # hold (examined)
+    _add_position(db, "u1", "BBB", 3_000, account_id="u1-a")  # valuation edit (examined)
+    _add_position(db, "u1", "CCC", 2_000, account_id="u1-a")  # price-trim (NOT examined)
+    _add_position(db, "u1", "DDD", 1_000, account_id="u1-a")  # untouched (NOT examined)
+    ec.record_examined_conviction("u1", "AAA", stance_action="hold", reason="thesis intact")
+    recent = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+    _add_valuation_edit(db, "u1", "BBB", updated_at=recent)
+    ec.record_examined_conviction(
+        "u1", "CCC", stance_action="trim", trigger_provenance="price", reason="noise cut")
+    acc = ec.compute_acc("u1")
+    oq = ec.open_questions("u1")
+    # counts agree across both reads
+    assert acc["held_positions"] == oq["held_count"] == 4
+    assert acc["examined_positions"] == oq["examined_count"] == 2
+    # the examined set never leaks into open questions
+    open_syms = {o["symbol"] for o in oq["open"]}
+    assert open_syms == {"CCC", "DDD"}
+    assert "AAA" not in open_syms and "BBB" not in open_syms
+
+
+def test_open_questions_no_user(db):
+    res = ec.open_questions("")
+    assert res["ok"] is False
+
+
+# --- list_examined_convictions (MVP M1: per-symbol "your calls") -----------
+
+def test_list_examined_convictions_newest_first(db):
+    ec.record_examined_conviction("u1", "NVDA", stance_action="add", reason="first call")
+    ec.record_examined_conviction("u1", "NVDA", stance_action="hold", reason="second call")
+    res = ec.list_examined_convictions("u1", "NVDA")
+    assert res["ok"] and res["symbol"] == "NVDA"
+    assert len(res["convictions"]) == 2
+    # newest first -> the 'hold' authored second leads
+    assert res["convictions"][0]["reason"] == "second call"
+    assert res["convictions"][0]["stance_action"] == "hold"
+    assert res["convictions"][1]["reason"] == "first call"
+
+
+def test_list_examined_convictions_respects_limit(db):
+    for i in range(5):
+        ec.record_examined_conviction("u1", "NVDA", stance_action="hold", reason=f"call {i}")
+    res = ec.list_examined_convictions("u1", "NVDA", limit=2)
+    assert len(res["convictions"]) == 2
+
+
+def test_list_examined_convictions_empty_for_unseen_symbol(db):
+    res = ec.list_examined_convictions("u1", "ZZZZ")
+    assert res["ok"] and res["convictions"] == []
+
+
+def test_list_examined_convictions_normalizes_symbol(db):
+    ec.record_examined_conviction("u1", "NVDA", stance_action="hold", reason="durable")
+    res = ec.list_examined_convictions("u1", "nvda")    # lowercase in -> normalized
+    assert res["symbol"] == "NVDA"
+    assert len(res["convictions"]) == 1
+
+
+def test_list_examined_convictions_includes_resolved_outcome(db):
+    ec.record_examined_conviction("u1", "NVDA", stance_action="hold", reason="durable")
+    with db.begin() as c:
+        c.execute(text(
+            "UPDATE examined_conviction SET resolved_outcome = 'held_correct' WHERE symbol = 'NVDA'"))
+    res = ec.list_examined_convictions("u1", "NVDA")
+    assert res["convictions"][0]["resolved_outcome"] == "held_correct"
+
+
 # --- nightly rollup job ----------------------------------------------------
 
 def test_job_acc_snapshot_writes_one_row_per_user(db, monkeypatch):

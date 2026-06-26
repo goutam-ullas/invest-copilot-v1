@@ -33,6 +33,24 @@ _HOLD_ACTIONS = ("hold", "add")
 _PROVENANCE = ("price", "filing", "guidance", "rating", "pull")
 _ACTIONS = ("hold", "add", "trim", "exit")
 
+# The single "examined" predicate — the price-trigger gate + the valuation_edits
+# union, both bound to the trailing ACC window. compute_acc and open_questions
+# share this EXACT SQL so the open-question count is byte-consistent with the ACC
+# numerator (a position examined per compute_acc is never an open question).
+# Correlated on pp.symbol; bind params :u (user_id) and :cut (window cutoff).
+_IS_EXAMINED_SQL = """
+  EXISTS (
+    SELECT 1 FROM examined_conviction ec
+    WHERE ec.user_id = :u AND ec.symbol = pp.symbol
+      AND ec.created_at >= :cut
+      AND (ec.trigger_provenance <> 'price' OR ec.stance_action IN ('hold','add'))
+  ) OR EXISTS (
+    SELECT 1 FROM valuation_edits ve
+    WHERE ve.user_id = :u AND ve.symbol = pp.symbol
+      AND ve.updated_at >= :cut
+  )
+"""
+
 
 def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                stance=None, conviction=None, revisit_condition=None,
@@ -81,18 +99,9 @@ def compute_acc(user_id: str, region: str = "us") -> dict:
         eng = get_engine()
         with eng.connect() as conn:
             # portfolio_positions has NO region column -> match artifacts by user+symbol.
-            rows = conn.execute(text("""
+            rows = conn.execute(text(f"""
                 SELECT pp.symbol AS symbol, COALESCE(pp.mkt_value, 0) AS mv,
-                  CASE WHEN EXISTS (
-                    SELECT 1 FROM examined_conviction ec
-                    WHERE ec.user_id = :u AND ec.symbol = pp.symbol
-                      AND ec.created_at >= :cut
-                      AND (ec.trigger_provenance <> 'price' OR ec.stance_action IN ('hold','add'))
-                  ) OR EXISTS (
-                    SELECT 1 FROM valuation_edits ve
-                    WHERE ve.user_id = :u AND ve.symbol = pp.symbol
-                      AND ve.updated_at >= :cut
-                  ) THEN 1 ELSE 0 END AS examined
+                  CASE WHEN {_IS_EXAMINED_SQL} THEN 1 ELSE 0 END AS examined
                 FROM portfolio_positions pp
                 WHERE pp.user_id = :u
             """), {"u": user_id, "cut": cutoff}).fetchall()
@@ -119,4 +128,86 @@ def compute_acc(user_id: str, region: str = "us") -> dict:
                 "median_grounding_depth": med_depth}
     except Exception as e:
         log.warning("compute_acc(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+def open_questions(user_id: str, region: str = "us") -> dict:
+    """The user's held positions that are NOT yet examined — the open questions,
+    the inverse of the ACC numerator. Uses the SAME examined gate as compute_acc
+    (shared `_IS_EXAMINED_SQL`) so the count is byte-consistent with ACC. Returns
+    {ok, open, examined_count, held_count, total_value}; `open` is the un-examined
+    holdings sorted by mkt_value DESC (open[0] = biggest open question). Never raises."""
+    if not user_id:
+        return {"ok": False, "error": "no_user"}
+    try:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=ACC_WINDOW_DAYS)).isoformat()
+        eng = get_engine()
+        with eng.connect() as conn:
+            # portfolio_positions has NO region column -> match artifacts by user+symbol.
+            rows = conn.execute(text(f"""
+                SELECT pp.symbol AS symbol, COALESCE(pp.mkt_value, 0) AS mv,
+                  CASE WHEN {_IS_EXAMINED_SQL} THEN 1 ELSE 0 END AS examined
+                FROM portfolio_positions pp
+                WHERE pp.user_id = :u
+            """), {"u": user_id, "cut": cutoff}).fetchall()
+        total = sum(float(r._mapping["mv"]) for r in rows) or 0.0
+        held = len(rows)
+        examined_n = sum(1 for r in rows if r._mapping["examined"])
+        open_rows = sorted(
+            (r for r in rows if not r._mapping["examined"]),
+            key=lambda r: float(r._mapping["mv"]), reverse=True)
+        open_list = [{
+            "symbol": r._mapping["symbol"],
+            "mkt_value": round(float(r._mapping["mv"]), 2),
+            "weight_pct": round(100.0 * float(r._mapping["mv"]) / total, 1) if total else 0.0,
+        } for r in open_rows]
+        return {"ok": True, "user_id": user_id,
+                "open": open_list,
+                "examined_count": examined_n,
+                "held_count": held,
+                "total_value": round(total, 2)}
+    except Exception as e:
+        log.warning("open_questions(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+def list_examined_convictions(user_id: str, symbol: str, region: str = "us",
+                              limit: int = 20) -> dict:
+    """The user's authored convictions for one symbol, newest first. Returns
+    {ok, symbol, convictions}. Never raises."""
+    if not user_id:
+        return {"ok": False, "error": "no_user"}
+    try:
+        sym = (symbol or "").upper().strip()
+        if not sym:
+            return {"ok": False, "error": "no_symbol"}
+        lim = max(1, min(int(limit or 20), 200))
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT id, stance, stance_action, conviction, reason,
+                       revisit_condition, revisit_by, trigger_provenance,
+                       source_artifact, resolved_outcome, resolved_at, created_at
+                FROM examined_conviction
+                WHERE user_id = :u AND symbol = :s
+                ORDER BY created_at DESC, id DESC
+                LIMIT :lim
+            """), {"u": user_id, "s": sym, "lim": lim}).fetchall()
+        convictions = [{
+            "id": r._mapping["id"],
+            "stance": r._mapping["stance"],
+            "stance_action": r._mapping["stance_action"],
+            "conviction": r._mapping["conviction"],
+            "reason": r._mapping["reason"],
+            "revisit_condition": r._mapping["revisit_condition"],
+            "revisit_by": r._mapping["revisit_by"],
+            "trigger_provenance": r._mapping["trigger_provenance"],
+            "source_artifact": r._mapping["source_artifact"],
+            "resolved_outcome": r._mapping["resolved_outcome"],
+            "resolved_at": r._mapping["resolved_at"],
+            "created_at": r._mapping["created_at"],
+        } for r in rows]
+        return {"ok": True, "symbol": sym, "convictions": convictions}
+    except Exception as e:
+        log.warning("list_examined_convictions(%s,%s) failed: %s", user_id, symbol, e)
         return {"ok": False, "error": str(e)}
