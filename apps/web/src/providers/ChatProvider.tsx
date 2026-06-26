@@ -326,7 +326,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!mountedRef.current || !authEmail || !currentSessionId || messages.length === 0) return;
+    // Demo / ln sessions are ephemeral — never persist their chat to the
+    // backend (it accumulated hundreds of throwaway sessions indistinguishable
+    // from real ones in the data). Demo chat still lives in localStorage for the
+    // in-session experience; it just never hits chat_sessions/chat_messages.
+    if (!mountedRef.current || !authEmail || isDemoSession || !currentSessionId || messages.length === 0) return;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
       // Build the REAL messages first (filter ephemeral openers, strip streaming
@@ -361,7 +365,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       upsertChatMessages(currentSessionId, toSync).catch((e) => console.warn("[chat-sync] messages:", e.message));
     }, 2000); // 2s debounce
     return () => { if (syncTimerRef.current) clearTimeout(syncTimerRef.current); };
-  }, [messages, currentSessionId, authEmail, sessions]);
+  }, [messages, currentSessionId, authEmail, isDemoSession, sessions]);
 
   // ── Backend sync: hydrate from server on login ──────────────────────
   const hydratedRef = useRef(false);
