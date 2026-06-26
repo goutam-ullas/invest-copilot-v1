@@ -1178,10 +1178,13 @@ export function ValuationTab(props: ValuationTabProps) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <p style={{ fontSize: "0.95rem", lineHeight: 1.6, color: "var(--text)", margin: 0 }}>
         {approachText ||
-          "We blend several valuation methods, then weight each by how well it fits this company — the chart beside this is the probability-weighted picture."}
+          "We blend several valuation methods, then weight each by how well it fits this company — the headline fair value is the probability-weighted result."}
       </p>
+      {/* Pointer to the methodology that follows. The "make it your own /
+          reprices live" invitation lives once, in the "Build your own view"
+          card (openLabEntry) below the frame — not duplicated here. */}
       <p style={{ fontSize: "0.8rem", lineHeight: 1.6, color: "var(--muted)", margin: 0 }}>
-        Read on for the full methodology, then drop into the model to make it your own — the fair value recomputes as you go.
+        Below: the full methodology, the sensitivities and the cross-method checks behind that number.
       </p>
     </div>
   );
