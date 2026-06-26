@@ -155,9 +155,12 @@ function loadMessages(sessionId: string): UnifiedMessage[] {
 }
 function saveMessages(sessionId: string, messages: UnifiedMessage[]) {
   try {
-    // Don't save system messages
+    // Don't persist ephemeral openers — system, the per-symbol board greeting,
+    // and suggestions are all regenerated live (the greeting on board open).
+    // Persisting them replayed the LAST symbol's greeting on the next sign-in
+    // (it was rehydrated from cache). Mirror the backend-sync filter exactly.
     const filtered = messages
-      .filter((m) => m.type !== "system")
+      .filter((m) => m.type !== "system" && m.type !== "board_greeting" && m.type !== "suggestions")
       .map((m) => m.type === "assistant" ? { ...m, streaming: false } : m);
     localStorage.setItem(MESSAGES_PREFIX + sessionId, JSON.stringify(filtered));
   } catch {}
@@ -326,18 +329,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (!mountedRef.current || !authEmail || !currentSessionId || messages.length === 0) return;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
-      // Find current session metadata
-      const sess = sessions.find((s) => s.id === currentSessionId);
-      if (sess) {
-        upsertChatSession(currentSessionId, {
-          title: sess.title,
-          last_message: sess.lastMessage,
-          updated_at: sess.updatedAt,
-        }).catch((e) => console.warn("[chat-sync] session:", e.message));
-      }
-      // Sync messages (filter system messages, strip streaming state). The board
-      // greeting is an ephemeral local opener (regenerated on board open) — never
-      // synced, like suggestions.
+      // Build the REAL messages first (filter ephemeral openers, strip streaming
+      // state). The board greeting + suggestions are regenerated on board open —
+      // never synced, like system. A session whose only content is an ephemeral
+      // greeting (e.g. the user just *viewed* a symbol) is empty — we must NOT
+      // create a backend session row for it, or it shows up in History as an
+      // empty "New conversation" (that was the clutter).
       const toSync = messages
         .filter((m) => m.type !== "system" && m.type !== "suggestions" && m.type !== "board_greeting")
         .map((m) => {
@@ -351,9 +348,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           if ("summary" in m) base.summary = (m as any).summary;
           return base;
         });
-      if (toSync.length > 0) {
-        upsertChatMessages(currentSessionId, toSync).catch((e) => console.warn("[chat-sync] messages:", e.message));
+      if (toSync.length === 0) return; // no real content yet → don't persist an empty session
+      // Persist the session metadata + the real messages.
+      const sess = sessions.find((s) => s.id === currentSessionId);
+      if (sess) {
+        upsertChatSession(currentSessionId, {
+          title: sess.title,
+          last_message: sess.lastMessage,
+          updated_at: sess.updatedAt,
+        }).catch((e) => console.warn("[chat-sync] session:", e.message));
       }
+      upsertChatMessages(currentSessionId, toSync).catch((e) => console.warn("[chat-sync] messages:", e.message));
     }, 2000); // 2s debounce
     return () => { if (syncTimerRef.current) clearTimeout(syncTimerRef.current); };
   }, [messages, currentSessionId, authEmail, sessions]);
