@@ -24,7 +24,6 @@
 
 import React from "react";
 import { useRedesign } from "@/lib/useRedesign";
-import { SectionClaim, firstSentence } from "../SectionClaim";
 // 2026-05-15 follow-up: hero `ViewRibbon` is global across all 3 tabs,
 // so the Thesis tab leads with narrative content rather than restating
 // the verdict. MethodologySummary at the top sets the modeling frame
@@ -165,11 +164,11 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
   const bullCatalyst: string | null = sa?.bull?.catalyst ?? null;
   const hasPosture = !!(bearCatalyst || baseCatalyst || bullCatalyst);
 
-  // Redesign: lead the section with a one-line verdict claim (the analyst's own
-  // first thesis sentence — faithful, not the hero's variant perception), then
-  // the scenario evidence, with the full thesis prose demoted to an expandable
-  // "the detail" at the end. Held in a const so we render the same node either
-  // inline (flag-off) or collapsed (flag-on) without duplicating its wiring.
+  // The thesis prose IS the lead of the Why section under the redesign — the
+  // Brief's own "Why" header sits above it, so we render the full prose directly
+  // (no one-line tagline repeating its first sentence, no collapsed "Show"
+  // burying the better read). Held in a const so flag-off renders the same node
+  // inline (with its own "Our thesis" chrome) and flag-on renders it `hideTitle`.
   const thesisProps = {
     whyNow: whyNowProse,
     thesis: rebasedThesisProse,
@@ -178,7 +177,6 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
     timeToCatalystDays: ck?.time_to_catalyst_days,
   };
   const thesisNode = hasNarrative ? <CoherentThesisNarrative {...thesisProps} /> : null;
-  const whyClaim = rd ? firstSentence(rebasedThesisProse) : "";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: SPACE.xl, padding: "4px 0 32px" }}>
@@ -197,24 +195,16 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
         </Card>
       )}
 
-      {/* The thesis answer. Redesign leads with the one-line claim, then offers
-          the full prose + citations as an expandable "detail" directly beneath
-          it — consolidated at the TOP, not a duplicate section at the bottom.
-          `hideTitle` drops CoherentThesisNarrative's own "Our thesis" heading so
-          the only title is the collapsible "The full thesis." Flag-off renders
-          the full prose inline as before. (Variant perception leads the hero.) */}
-      {rd ? (
-        <>
-          {whyClaim && <SectionClaim text={whyClaim} />}
-          {hasNarrative && (
-            <Section title="The full thesis" collapsible defaultCollapsed>
-              <CoherentThesisNarrative {...thesisProps} hideTitle />
-            </Section>
-          )}
-        </>
-      ) : (
-        thesisNode
-      )}
+      {/* The thesis answer. The Brief's own "Why" header leads the section; the
+          full thesis prose flows directly beneath it — no one-line tagline
+          repeating the prose's first sentence, no collapsed "Show" burying the
+          better read. `hideTitle` drops CoherentThesisNarrative's own "Our thesis"
+          heading so the section reads as one clean thesis under a single header.
+          Flag-off renders the prose inline as before (with its own "Our thesis"
+          chrome), byte-identical. (Variant perception leads the hero.) */}
+      {rd
+        ? hasNarrative && <CoherentThesisNarrative {...thesisProps} hideTitle />
+        : thesisNode}
 
       {/* How Dawo's view evolved — the conviction/verdict timeline (trust
           signal). Self-fetches; renders nothing until ≥2 tracked runs. */}
