@@ -45,6 +45,8 @@ import type {
   PortfolioXrayResponse,
   CoverageSummaryResponse,
   CoverageUpdateResponse,
+  ExaminedConviction,
+  ACCSummary,
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 
@@ -4096,6 +4098,31 @@ export async function saveValuationEdits(
 export async function getValuationEdits(symbol: string): Promise<SavedValuationEdits> {
   const sym = symbol.trim().toUpperCase();
   return fetchJson(`/engines/valuation-edits/${encodeURIComponent(sym)}`);
+}
+
+// ── Authored conviction (ACC Phase 0 — "confident hold, because →") ─────
+// Records a user-authored conviction artifact: the *capture* step of the
+// Answer→Capture→Revisit→Compound loop. Authed, NOT Pro-gated (it's the
+// user's own data). The server 400s on an empty `reason`.
+
+/** Append a user-authored conviction artifact for a symbol. `reason` is required. */
+export async function recordExaminedConviction(
+  body: ExaminedConviction,
+): Promise<{ ok: boolean; symbol?: string; error?: string }> {
+  return fetchJson(
+    "/engines/thesis/examined-conviction",
+    { method: "POST", body: JSON.stringify(body) },
+    { directBackend: true, timeoutMs: 10_000 },
+  );
+}
+
+/** The user's current ACC (share of portfolio under an authored conviction). */
+export async function getAcc(region = "us"): Promise<ACCSummary> {
+  return fetchJson(
+    `/engines/thesis/acc?region=${encodeURIComponent(region)}`,
+    undefined,
+    { directBackend: true, timeoutMs: 10_000 },
+  );
 }
 
 export type SensitivityGrid = {

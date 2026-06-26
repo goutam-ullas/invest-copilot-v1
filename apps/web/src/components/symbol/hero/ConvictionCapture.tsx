@@ -1,0 +1,382 @@
+"use client";
+
+/**
+ * ConvictionCapture — the "confident hold, because →" affordance (ACC Phase 0).
+ *
+ * The *capture* step of the Answer→Capture→Revisit→Compound loop, and the
+ * heart of Dawo's narrowed strategy (Authored-Conviction Coverage). Dawo gave
+ * the evidence; the user authors the decision. This records a first-class
+ * user-authored conviction artifact — NOT advice. The copy is deliberately
+ * "you decide, Dawo keeps the record and tells you if the facts change",
+ * never "Dawo recommends X".
+ *
+ * A lightweight INLINE form (not a modal) that lives on the symbol Brief hero,
+ * right after the verdict + the variant-perception lede ("what the Street is
+ * missing") — framed as the user's decision moment.
+ *
+ *   Prompt        "So — what's your call?"
+ *   Action chips  Hold · Add · Trim · Exit
+ *   because →     required textarea (maps to `reason`; submit gated on non-empty)
+ *   revisit       optional one-liner (`revisit_condition` + `revisit_by`)
+ *
+ * Price-triggered nudge: when the Brief was opened from a price-move surface
+ * (`triggerProvenance === 'price'`) and the user picks Trim/Exit, a quiet,
+ * NON-blocking note nudges reasoned inaction ("a price-triggered trim won't
+ * strengthen your record — what would have to be true for you to be wrong?").
+ */
+
+import React, { useEffect, useRef, useState } from "react";
+import { recordExaminedConviction } from "@/lib/client";
+import { trackEvent } from "@/providers/PostHogProvider";
+import type { ExaminedConviction } from "@/lib/types";
+
+type StanceAction = "hold" | "add" | "trim" | "exit";
+
+const ACTIONS: { id: StanceAction; label: string }[] = [
+  { id: "hold", label: "Hold" },
+  { id: "add", label: "Add" },
+  { id: "trim", label: "Trim" },
+  { id: "exit", label: "Exit" },
+];
+
+const REVISIT_TEMPLATE = "hold unless FCF margin <22% at the next print";
+
+export function ConvictionCapture({
+  symbol,
+  triggerProvenance = "pull",
+  groundedSignals = 0,
+  region = "us",
+}: {
+  symbol: string;
+  /**
+   * How the user arrived at this decision moment. `'price'` if the Brief was
+   * opened from a "what moved it" / price-move surface, `'filing'|'guidance'|
+   * 'rating'` from a bell material-event, else `'pull'` (a normal symbol open).
+   * Best-effort — defaults to `'pull'`.
+   */
+  triggerProvenance?: ExaminedConviction["trigger_provenance"];
+  /** Best-effort count of Dawo evidence tiles / tool-results seen this session. */
+  groundedSignals?: number;
+  region?: string;
+}) {
+  const [action, setAction] = useState<StanceAction | null>(null);
+  const [reason, setReason] = useState("");
+  const [showRevisit, setShowRevisit] = useState(false);
+  const [revisitCondition, setRevisitCondition] = useState("");
+  const [revisitBy, setRevisitBy] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Fire `examination_opened` once per symbol when the form first renders —
+  // the numerator of the examination-completion-rate (leading input #2).
+  const openedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (openedRef.current === symbol) return;
+    openedRef.current = symbol;
+    trackEvent("examination_opened", {
+      symbol,
+      trigger_provenance: triggerProvenance,
+      grounded_signals: groundedSignals,
+    });
+  }, [symbol, triggerProvenance, groundedSignals]);
+
+  // The price-triggered-trim nudge: only when the user arrived via a price
+  // move AND is about to record a noise-trim. Non-blocking — submit stays live.
+  const showPriceTrimNudge =
+    triggerProvenance === "price" && (action === "trim" || action === "exit");
+
+  const canSubmit = !!action && reason.trim().length > 0 && !submitting;
+
+  const handleSubmit = async () => {
+    if (!action || reason.trim().length === 0) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const body: ExaminedConviction = {
+        symbol,
+        stance_action: action,
+        reason: reason.trim(),
+        trigger_provenance: triggerProvenance,
+        grounded_signals: groundedSignals,
+        region,
+      };
+      const rc = revisitCondition.trim();
+      const rb = revisitBy.trim();
+      if (rc) body.revisit_condition = rc;
+      if (rb) body.revisit_by = rb;
+      const res = await recordExaminedConviction(body);
+      if (res?.ok) {
+        setSaved(true);
+        trackEvent("examination_committed", {
+          symbol,
+          stance_action: action,
+          trigger_provenance: triggerProvenance,
+          grounded_signals: groundedSignals,
+          has_revisit: !!rc,
+        });
+      } else {
+        setError(res?.error || "Could not save — try again.");
+      }
+    } catch {
+      setError("Could not save — try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // ── Captured state — a calm confirmation; the user sees they authored a
+  //    conviction on this name. No advice framing: Dawo keeps the record. ──
+  if (saved) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          padding: "12px 14px",
+          background: "var(--tone-good-bg, var(--card2))",
+          border: "1px solid var(--tone-good-border, var(--border))",
+          borderRadius: 10,
+        }}
+      >
+        <span
+          aria-hidden
+          style={{
+            flexShrink: 0,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: 20,
+            height: 20,
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--tone-good)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+        </span>
+        <div>
+          <div style={{ fontSize: "0.86rem", fontWeight: 600, color: "var(--text)" }}>
+            Logged — Dawo will tell you if the facts change.
+          </div>
+          <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginTop: 2 }}>
+            Your call on {symbol} is on the record. Reasoned, not reactive — that&apos;s the point.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-rd-capture
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        padding: "14px 16px",
+        background: "var(--card)",
+        border: "1px solid var(--border-strong, var(--border))",
+        borderRadius: 12,
+      }}
+    >
+      {/* Prompt — the decision belongs to the user. Dawo documented the evidence. */}
+      <div>
+        <div className="rd-display" style={{ fontSize: "1rem", color: "var(--text)" }}>
+          So — what&apos;s your call?
+        </div>
+        <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginTop: 3, lineHeight: 1.5 }}>
+          You&apos;ve seen Dawo&apos;s evidence. Author the call — Dawo keeps the record and
+          tells you if the facts change.
+        </div>
+      </div>
+
+      {/* Action chips — Hold · Add · Trim · Exit */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+        {ACTIONS.map((a) => {
+          const active = action === a.id;
+          return (
+            <button
+              key={a.id}
+              type="button"
+              className="dawoChip"
+              aria-pressed={active}
+              onClick={() => setAction(a.id)}
+              style={
+                active
+                  ? {
+                      color: "var(--accent-text, var(--accent))",
+                      borderColor: "var(--accent-border, var(--accent))",
+                      background: "var(--accent-subtle, var(--accent-bg))",
+                      fontWeight: 600,
+                    }
+                  : undefined
+              }
+            >
+              {a.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Price-triggered-trim nudge — quiet, non-blocking. Reasoned inaction. */}
+      {showPriceTrimNudge && (
+        <div
+          style={{
+            fontSize: "0.76rem",
+            lineHeight: 1.5,
+            color: "var(--text-2)",
+            padding: "9px 11px",
+            background: "var(--tone-warn-bg, var(--card2))",
+            border: "1px solid var(--tone-warn-border, var(--border))",
+            borderRadius: 8,
+          }}
+        >
+          A price-triggered trim won&apos;t strengthen your record — what would have to be true
+          for you to be wrong? You can still log it.
+        </div>
+      )}
+
+      {/* Required "because →" */}
+      {action && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <label
+            htmlFor={`conviction-reason-${symbol}`}
+            className="rd-sechead"
+            style={{ fontSize: "0.72rem", color: "var(--text-2)", fontWeight: 600 }}
+          >
+            because →
+          </label>
+          <textarea
+            id={`conviction-reason-${symbol}`}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="What makes this the right call? Cite the evidence that convinced you."
+            rows={3}
+            style={{
+              width: "100%",
+              resize: "vertical",
+              fontFamily: "inherit",
+              fontSize: "0.84rem",
+              lineHeight: 1.5,
+              color: "var(--text)",
+              background: "var(--input-bg, var(--card2))",
+              border: "1px solid var(--border)",
+              borderRadius: 8,
+              padding: "9px 11px",
+              boxSizing: "border-box",
+            }}
+          />
+
+          {/* Optional "revisit when / unless" — strongly encouraged. */}
+          {showRevisit ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 2 }}>
+              <label
+                htmlFor={`conviction-revisit-${symbol}`}
+                className="rd-sechead"
+                style={{ fontSize: "0.72rem", color: "var(--text-2)", fontWeight: 600 }}
+              >
+                revisit when / unless
+              </label>
+              <input
+                id={`conviction-revisit-${symbol}`}
+                type="text"
+                value={revisitCondition}
+                onChange={(e) => setRevisitCondition(e.target.value)}
+                placeholder={REVISIT_TEMPLATE}
+                style={{
+                  width: "100%",
+                  fontFamily: "inherit",
+                  fontSize: "0.82rem",
+                  color: "var(--text)",
+                  background: "var(--input-bg, var(--card2))",
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  padding: "8px 11px",
+                  boxSizing: "border-box",
+                }}
+              />
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  value={revisitBy}
+                  onChange={(e) => setRevisitBy(e.target.value)}
+                  placeholder="by when? e.g. Q3 earnings"
+                  style={{
+                    flex: "1 1 160px",
+                    fontFamily: "inherit",
+                    fontSize: "0.8rem",
+                    color: "var(--text)",
+                    background: "var(--input-bg, var(--card2))",
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    padding: "7px 11px",
+                    boxSizing: "border-box",
+                  }}
+                />
+                {!revisitCondition.trim() && (
+                  <button
+                    type="button"
+                    className="dawoChip"
+                    onClick={() => setRevisitCondition(REVISIT_TEMPLATE)}
+                  >
+                    Use a template
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowRevisit(true)}
+              style={{
+                alignSelf: "flex-start",
+                background: "none",
+                border: "none",
+                padding: "2px 0",
+                fontSize: "0.76rem",
+                fontWeight: 500,
+                color: "var(--accent-text, var(--accent))",
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              + Add a revisit condition (recommended)
+            </button>
+          )}
+
+          {error && (
+            <div style={{ fontSize: "0.76rem", color: "var(--tone-bad)" }}>{error}</div>
+          )}
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={!canSubmit}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                background: canSubmit ? "var(--accent)" : "var(--card2)",
+                color: canSubmit ? "#fff" : "var(--muted)",
+                border: `1px solid ${canSubmit ? "var(--accent)" : "var(--border)"}`,
+                borderRadius: 8,
+                padding: "8px 16px",
+                fontSize: "0.83rem",
+                fontWeight: 600,
+                cursor: canSubmit ? "pointer" : "default",
+                fontFamily: "inherit",
+              }}
+            >
+              {submitting ? "Logging…" : "Log my call"}
+            </button>
+            <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+              This is your record, not advice — Dawo just keeps it and watches the facts.
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

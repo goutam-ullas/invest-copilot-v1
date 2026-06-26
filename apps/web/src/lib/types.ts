@@ -2005,3 +2005,42 @@ export type IpoWatchlistEntry = {
   created_at?: string;
   updated_at?: string;
 };
+
+// ── Authored-Conviction Coverage (ACC) — the user-authored conviction artifact.
+// The "confident hold, because →" capture: the *capture* step of the
+// Answer→Capture→Revisit→Compound loop. Mirrors the
+// POST /engines/thesis/examined-conviction body (`reason` required server-side).
+export type ExaminedConviction = {
+  symbol: string;
+  stance_action: "hold" | "add" | "trim" | "exit";
+  /** The "because →" — required (server 400s on empty). */
+  reason: string;
+  stance?: "bullish" | "neutral" | "bearish";
+  /** 0–100. */
+  conviction?: number;
+  /** Falsifiable revisit trigger, e.g. "hold unless FCF margin <22% at next print". */
+  revisit_condition?: string;
+  /** When to revisit, e.g. "Q3 earnings" or a date. */
+  revisit_by?: string;
+  /** How the user arrived at the decision moment. Default "pull". */
+  trigger_provenance?: "price" | "filing" | "guidance" | "rating" | "pull";
+  /** Best-effort count of Dawo evidence tiles seen while authoring. */
+  grounded_signals?: number;
+  region?: string;
+};
+
+// GET /engines/thesis/acc — the user's current Authored-Conviction Coverage.
+export type ACCSummary = {
+  ok: boolean;
+  user_id?: string;
+  total_portfolio_value?: number;
+  held_positions?: number;
+  examined_positions?: number;
+  /** THE north star (per user) — % of portfolio $ under an authored conviction. */
+  acc_weight_pct?: number;
+  /** Leading input #1 — examined positions / held positions. */
+  acc_count_pct?: number;
+  price_triggered_share?: number;
+  median_grounding_depth?: number;
+  error?: string;
+};

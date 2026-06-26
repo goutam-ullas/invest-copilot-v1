@@ -32,6 +32,7 @@ import { DawoCallCard } from "./DawoCallCard";
 import { StreetConsensusCard } from "./StreetConsensusCard";
 import { YourViewCard, type YourViewSummary } from "./YourViewCard";
 import { AnalystVoiceLede } from "./AnalystVoiceLede";
+import { ConvictionCapture } from "./ConvictionCapture";
 import ChartMovesPanel from "./ChartMovesPanel";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { SuperinvestorLine } from "./SuperinvestorLine";
@@ -731,6 +732,25 @@ export function SymbolHero({
       ? provenanceLedger.independent_blocks
       : null;
   })();
+  // ACC Phase 0 — best-effort count of Dawo evidence the user has in front of
+  // them while authoring a conviction (brake B substrate; never blocks). We
+  // use the independent-source tally when the ledger is present, else the raw
+  // block count, else 0. This is a proxy for "evidence seen this session".
+  const groundedSignals: number = (() => {
+    if (typeof independentSourceCount === "number" && independentSourceCount > 0) {
+      return independentSourceCount;
+    }
+    if (provenanceLedger && typeof provenanceLedger === "object") {
+      const counts = provenanceLedger.counts || {};
+      const total =
+        (typeof counts.independent === "number" ? counts.independent : 0) +
+        (typeof counts.market_derived === "number" ? counts.market_derived : 0) +
+        (typeof counts.company === "number" ? counts.company : 0);
+      if (total > 0) return total;
+    }
+    return 0;
+  })();
+
   // Reconciliation passed iff the verdict resolved to a finalized expected
   // price (the reconciler runs as the last gate before finalize). Stale rows
   // null the targets, so suppress the ribbon there.
@@ -954,6 +974,23 @@ export function SymbolHero({
           cleared reconciliation + the count of independent sources behind it.
           A thin, positive trust substrate before the evidence drill-down. */}
       {trustRibbon}
+
+      {/* ACC Phase 0 — the "confident hold, because →" capture. Dawo gave the
+          evidence (verdict + "what the Street is missing" above); now the user
+          authors the call. This is the *capture* step of the Answer→Capture→
+          Revisit→Compound loop — research, not advice. Suppressed on a stale
+          verdict (the evidence the user would be authoring against has been
+          scrubbed). Renders under the redesign only.
+          TODO: wire entry-context provenance — Phase 1 routes the bell/price
+          entries so `triggerProvenance` reflects how the Brief was opened;
+          today it best-effort defaults to 'pull'. */}
+      {rd && !staleVerdict && (
+        <ConvictionCapture
+          symbol={symbol}
+          triggerProvenance="pull"
+          groundedSignals={groundedSignals}
+        />
+      )}
 
       <div
         style={{
