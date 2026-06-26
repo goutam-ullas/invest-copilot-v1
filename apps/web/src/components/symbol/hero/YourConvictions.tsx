@@ -25,7 +25,7 @@
  * the "lead with the latest" record only appears once a call exists.
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getExaminedConvictions } from "@/lib/client";
 import type { ExaminedConvictionRow } from "@/lib/types";
 import type { ExaminedConviction } from "@/lib/types";
@@ -96,6 +96,10 @@ export function YourConvictions({
   // form is the primary affordance (shown immediately).
   const [editing, setEditing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Focus pulse — set when something elsewhere ("Make this your call →" on a
+  // what-if reprice) asks us to surface the capture. Auto-clears ~3s later.
+  const [focusPulse, setFocusPulse] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -157,6 +161,28 @@ export function YourConvictions({
     return () => window.removeEventListener("dawo-conviction-committed", onCommitted);
   }, [symbol, refresh]);
 
+  // "Make this your call →" (CTA plan 3a) — after a what-if reprice on this
+  // symbol's open Brief, the WhatIfResultCard dispatches `dawo-conviction-focus`
+  // to surface the capture. Reuses the same window event-bus pattern as the
+  // commit broadcast above. We scroll the capture into view, open the form when
+  // a prior call exists (so "Update your call" is one step), and pulse a
+  // highlight. No-op when this instance isn't mounted (Brief not open).
+  useEffect(() => {
+    const onFocus = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.symbol !== symbol) return;
+      setEditing(true);
+      setFocusPulse(true);
+      // Defer the scroll a frame so the form has mounted before we center it.
+      requestAnimationFrame(() => {
+        rootRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      window.setTimeout(() => setFocusPulse(false), 3000);
+    };
+    window.addEventListener("dawo-conviction-focus", onFocus);
+    return () => window.removeEventListener("dawo-conviction-focus", onFocus);
+  }, [symbol]);
+
   const hasCalls = !!rows && rows.length > 0;
   const latest = hasCalls ? rows![0] : null;
 
@@ -165,7 +191,23 @@ export function YourConvictions({
   const showCaptureForm = !loaded || !hasCalls || editing;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div
+      ref={rootRef}
+      data-conviction-capture={symbol}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        // Focus pulse from "Make this your call →" — a calm neutral ring +
+        // tint that auto-clears, matching the app's neutral-highlight language.
+        borderRadius: 12,
+        padding: focusPulse ? 10 : 0,
+        margin: focusPulse ? -10 : 0,
+        background: focusPulse ? "var(--accent-bg, rgba(26,143,212,0.08))" : "transparent",
+        boxShadow: focusPulse ? "0 0 0 1px var(--accent-border, rgba(26,143,212,0.35))" : "none",
+        transition: "background 0.3s ease, box-shadow 0.3s ease, padding 0.3s ease, margin 0.3s ease",
+      }}
+    >
       {/* Lead with the user's latest call — their record, on the record. */}
       {loaded && latest && (
         <div

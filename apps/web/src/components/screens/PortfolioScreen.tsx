@@ -1417,6 +1417,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         <PerformanceSection
           perfData={livePerfData ?? perfData}
           divYield={xray?.income?.div_yield ?? null}
+          onAskDawo={askDawo}
         />
       </section>
 

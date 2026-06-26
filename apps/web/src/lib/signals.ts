@@ -150,19 +150,23 @@ export function streetRatingLabel(rating: number | null | undefined): string {
 }
 
 /**
- * View label mapping (research vocabulary, Path C 2026-05-18):
- *   POSITIVE → UNDERVALUED
- *   NEGATIVE → OVERVALUED
- *   NEUTRAL  → FAIR VALUE
+ * View label mapping (de-adviced 2026-06-26):
+ *   POSITIVE → Positive
+ *   NEGATIVE → Negative
+ *   NEUTRAL  → Neutral
  * The Lead Analyst emits POSITIVE/NEUTRAL/NEGATIVE valuation
- * assessments; the labels render those assessments as research output,
- * not personalized buy/sell calls.
+ * assessments. These render as Dawo's *read* of the name — research
+ * output, never a personalized buy/sell call. The prior
+ * UNDERVALUED/OVERVALUED wording whispered a trade instruction next to
+ * the conviction bar; the bare directional word (paired with its
+ * "View"/"Dawo" context label at the render site) keeps it an
+ * assessment.
  */
 export function viewLabel(view: string): string {
   const v = (view || "").toUpperCase();
-  if (v === "POSITIVE") return "UNDERVALUED";
-  if (v === "NEGATIVE") return "OVERVALUED";
-  if (v === "NEUTRAL" || v === "") return "FAIR VALUE";
+  if (v === "POSITIVE") return "Positive";
+  if (v === "NEGATIVE") return "Negative";
+  if (v === "NEUTRAL" || v === "") return "Neutral";
   return v;
 }
 

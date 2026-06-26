@@ -73,6 +73,53 @@ const SECTION_LABELS: Record<Section, string> = {
   findings: "Findings",
 };
 
+/**
+ * PortfolioSectionAsk — the section-level "engage & challenge Dawo" footer for
+ * the read-only diagnostic sections (Performance / Exposure / Risk). Findings
+ * already lets the user push back per-card (FindingCard → onInvestigate); these
+ * sections were dead-ends (read a tile, no next move). This mirrors that exact
+ * mechanism — both buttons send a PORTFOLIO-level prompt to the chat rail via
+ * `investigate` (→ sendMessage), never a symbol-level one — using the same
+ * neutral inlineToolBtn house style as the other in-section affordances. The
+ * "Challenge" prompt is framed as research/second-opinion, never trade advice.
+ */
+function PortfolioSectionAsk({
+  ask,
+  challenge,
+  onAsk,
+  disabled,
+}: {
+  /** Plain-English "explain this section" prompt. */
+  ask: string;
+  /** Adversarial "push back on this read" prompt. */
+  challenge: string;
+  onAsk: (prompt: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="inlineToolRow" style={{ marginTop: 12, marginBottom: 4 }}>
+      <button
+        type="button"
+        className="inlineToolBtn"
+        onClick={() => onAsk(ask)}
+        disabled={disabled}
+      >
+        <span className="inlineToolLabel">Ask Dawo about this</span>
+        <span className="inlineToolDesc">Talk through what this means for your portfolio</span>
+      </button>
+      <button
+        type="button"
+        className="inlineToolBtn"
+        onClick={() => onAsk(challenge)}
+        disabled={disabled}
+      >
+        <span className="inlineToolLabel">Challenge this read</span>
+        <span className="inlineToolDesc">Make Dawo argue the other side and stress-test it</span>
+      </button>
+    </div>
+  );
+}
+
 
 export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false }: Props) {
   const { streaming, sendMessage, clearSuggestions } = useChat();
@@ -1041,6 +1088,13 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           </div>
         )}
 
+        <PortfolioSectionAsk
+          ask="Explain my portfolio's exposure — sector tilts, geography, and factor tilt. Where am I more concentrated than I think?"
+          challenge="Challenge my portfolio's exposure — make the case that my biggest tilt is a vulnerability, not an edge, and what would confirm it."
+          onAsk={investigate}
+          disabled={streaming}
+        />
+
       </section>
     );
   };
@@ -1440,6 +1494,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           </div>
         </div>
       )}
+      <PortfolioSectionAsk
+        ask="Break down my portfolio's performance — return vs the S&P 500, Sharpe, and drawdowns. Is this good or just a rising market?"
+        challenge="Challenge my performance read — argue that my returns are luck or hidden risk, not skill, and what the numbers would have to show to prove it."
+        onAsk={investigate}
+        disabled={streaming}
+      />
     </section>
   );
   };
@@ -1760,6 +1820,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           <HistoricalReplayPanel onOpenResearch={onOpenResearch} />
         </div>
       )}
+      <PortfolioSectionAsk
+        ask="Walk me through my portfolio's risk profile — VaR, beta, and the stress scenarios. What should I actually be worried about?"
+        challenge="Challenge my portfolio's risk picture — where might these risk metrics understate the real danger, and what tail risk am I not seeing?"
+        onAsk={investigate}
+        disabled={streaming}
+      />
     </section>
   );
 

@@ -101,7 +101,7 @@ function truncateAtWord(s: string, max: number): string {
   return trimmed.trimEnd() + "…";
 }
 
-// View chip — UNDERVALUED / FAIR VALUE / OVERVALUED tone styling.
+// View chip — Positive / Neutral / Negative tone styling.
 function viewChipStyles(view: string | null | undefined): {
   bg: string;
   fg: string;
@@ -115,11 +115,14 @@ function viewChipStyles(view: string | null | undefined): {
   return null;
 }
 
+// Dawo's assessment — Positive / Neutral / Negative. Read as Dawo's read of
+// the name, never a buy/sell instruction (the chip sits in a row already
+// labelled "Dawo", so the bare directional word is unambiguous + crisp).
 function viewLabel(view: string): string {
   const v = (view || "").toUpperCase();
-  if (v === "POSITIVE") return "UNDERVALUED";
-  if (v === "NEGATIVE") return "OVERVALUED";
-  return "FAIR VALUE";
+  if (v === "POSITIVE") return "Positive";
+  if (v === "NEGATIVE") return "Negative";
+  return "Neutral";
 }
 
 // ── Street summary ───────────────────────────────────────────────────────────
@@ -500,7 +503,7 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             lineHeight: 1.4,
             overflow: "hidden",
           }}>
-            <span className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", letterSpacing: "0.08em", textTransform: "uppercase" as const, display: "block", marginBottom: 3 }}>Why Now</span>
+            <span className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", letterSpacing: "0.08em", textTransform: "uppercase" as const, display: "block", marginBottom: 3 }}>Why it&rsquo;s interesting</span>
             <span style={{
               display: "-webkit-box",
               WebkitLineClamp: 2,

@@ -154,6 +154,12 @@ export function InsightCard({ insight, positionInFeed, onOpenResearch, onDismiss
     onDismissed?.(insight.id);
   };
 
+  // Whether this insight has a concrete next step (a symbol to research or a
+  // canned chat action). When neither exists, the card used to be a dead-end —
+  // a headline with no CTA. We fall back to "Ask Dawo about this →" (below).
+  const hasConcreteCta =
+    !!symbol || (insight.action_type === "navigate_chat" && !!insight.action);
+
   const onCta = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
     trackEvent("insight_clicked", {
@@ -170,6 +176,14 @@ export function InsightCard({ insight, positionInFeed, onOpenResearch, onDismiss
       try { sendMessage(insight.action); } catch { /* no-op */ }
     } else if (symbol) {
       onOpenResearch(symbol);
+    } else {
+      // Fallback for symbol-less, action-less insights — take the headline (+
+      // detail for context) into the chat so the user can follow up instead of
+      // hitting a dead-end. Research-not-advice: it's a question, not an action.
+      const ctx = insight.detail
+        ? `${insight.headline} — ${insight.detail}`
+        : insight.headline;
+      try { sendMessage(`Tell me more about this: ${ctx}`); } catch { /* no-op */ }
     }
   };
 
@@ -187,6 +201,9 @@ export function InsightCard({ insight, positionInFeed, onOpenResearch, onDismiss
   const ctaLabel = (() => {
     if (insight.action_type === "navigate_chat" && insight.action) return insight.action;
     if (symbol) return `Research ${symbol}`;
+    // No symbol + no canned action — offer to continue the thread in chat
+    // rather than leaving the row a dead-end.
+    if (!hasConcreteCta) return "Ask Dawo about this";
     return null;
   })();
 

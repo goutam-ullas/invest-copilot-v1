@@ -1349,6 +1349,24 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               // overrides INTO its live editors (apply_whatif) instead of a
               // competing canvas. Else mount the canvas ValuationPanel as before.
               const briefOpen = !!boardSymbol && !!wsym && boardSymbol.toUpperCase() === wsym;
+              // CTA plan 3a — "Make this your call →". Only when this symbol's
+              // Brief is open: scroll-to + highlight the hero capture (reusing
+              // the PanelCommand bus) AND fire `dawo-conviction-focus` so the
+              // YourConvictions capture opens its form + centers itself. The
+              // user authors the call; Dawo keeps the record (research, not
+              // advice). Additive — never replaces the "Apply in the brief →"
+              // CTA. Shared by both the promote-to-stage chip path and the
+              // inline-card path below.
+              const makeYourCall =
+                briefOpen && wsym
+                  ? () => {
+                      panelDispatch({ action: "highlight", targets: [{ type: "section", id: "your-conviction" }] });
+                      panelDispatch({ action: "scroll_to", target: { type: "section", id: "your-conviction" } });
+                      if (typeof window !== "undefined") {
+                        window.dispatchEvent(new CustomEvent("dawo-conviction-focus", { detail: { symbol: wsym } }));
+                      }
+                    }
+                  : undefined;
               // Redesign ([data-rd="1"]): chip in chat, full WhatIfResultCard
               // once on the stage (no double render). PRESERVES the special
               // branch — when the symbol's brief is already open, the chip
@@ -1382,6 +1400,21 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                       onOpen={onChip}
                       chipLabel={briefOpen && r?.overrides ? "↗ apply in brief" : "↗ panel"}
                     />
+                    {/* CTA plan 3a — surface the conviction capture so the
+                        reprice can become the user's authored call. */}
+                    {makeYourCall && (
+                      <button
+                        type="button"
+                        onClick={makeYourCall}
+                        style={{
+                          marginTop: 4, padding: 0, background: "transparent", border: "none",
+                          cursor: "pointer", fontFamily: "inherit", fontSize: "0.74rem",
+                          fontWeight: 600, color: "var(--text-2, var(--text))", textAlign: "left",
+                        }}
+                      >
+                        Make this your call →
+                      </button>
+                    )}
                     {!streaming && r?.next_actions?.length > 0 && (
                       <NextActionsBar actions={r.next_actions} stage={r.workflow_stage} onActionClick={(q: string) => sendWithContext(q)} />
                     )}
@@ -1408,7 +1441,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                       });
               return (
                 <div key={m.id} className="chatToolEvent chatToolDone">
-                  <WhatIfResultCard result={r} onOpenPanel={openPanel} openLabel={briefOpen && r?.overrides ? "Apply in the brief →" : undefined} />
+                  <WhatIfResultCard result={r} onOpenPanel={openPanel} openLabel={briefOpen && r?.overrides ? "Apply in the brief →" : undefined} onMakeYourCall={makeYourCall} />
                   {!streaming && r?.next_actions?.length > 0 && (
                     <NextActionsBar
                       actions={r.next_actions}

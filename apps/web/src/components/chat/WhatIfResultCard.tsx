@@ -65,6 +65,7 @@ export function WhatIfResultCard({
   result,
   onOpenPanel,
   openLabel = "Open in valuation panel →",
+  onMakeYourCall,
 }: {
   result: WhatIfResult;
   /** Desktop only — opens the ValuationPanel with the overrides pre-applied. */
@@ -72,6 +73,10 @@ export function WhatIfResultCard({
   /** Label for the open affordance — overridden to "Apply in the brief →"
    *  when an on-screen brief will consume the overrides instead of a canvas. */
   openLabel?: string;
+  /** CTA plan 3a — present ONLY when this symbol's Brief is open. Surfaces the
+   *  hero "Your conviction" capture so the user can author this reprice as their
+   *  own call. Additive; never replaces the "Apply in the brief →" CTA above. */
+  onMakeYourCall?: () => void;
 }) {
   const prior = result?.prior_expected;
   const next = result?.new_expected;
@@ -217,6 +222,26 @@ export function WhatIfResultCard({
           }}
         >
           {openLabel}
+        </button>
+      )}
+
+      {/* CTA plan 3a — "Make this your call →" surfaces the hero conviction
+          capture so the reprice can become the user's authored call (the user
+          authors it; Dawo only keeps the record — research, not advice). Shown
+          ONLY when this symbol's Brief is open. Secondary to the apply CTA. */}
+      {onMakeYourCall && (
+        <button
+          type="button"
+          onClick={onMakeYourCall}
+          style={{
+            display: "block", width: "100%", textAlign: "left",
+            padding: "8px 13px", borderTop: "1px solid var(--border-soft, var(--border))",
+            background: "transparent", border: "none", cursor: "pointer",
+            fontFamily: "inherit", fontSize: "0.74rem", fontWeight: 600,
+            color: "var(--text-2, var(--text))",
+          }}
+        >
+          Make this your call →
         </button>
       )}
     </Card>

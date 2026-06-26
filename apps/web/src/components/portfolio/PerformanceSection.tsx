@@ -28,6 +28,14 @@ type Props = {
    * row pre-merge and lost in the consolidation.
    */
   divYield?: number | null;
+  /**
+   * CTA plan 2b — sends a PORTFOLIO-level prompt to the chat rail. Present so
+   * the Performance section is no longer a read-only dead-end; mirrors the
+   * Ask/Challenge footer the Exposure/Risk sections get in AnalysisTerminal.
+   * Performance lives here (not in AnalysisTerminal's embedded render), so its
+   * footer is wired through this prop from PortfolioScreen's askDawo.
+   */
+  onAskDawo?: (prompt: string) => void;
 };
 
 // Glossary keys for the `?` hover tooltips on each metric tile.
@@ -53,7 +61,7 @@ function fmtPctDelta(v: number): string {
   return v >= 0 ? `+${p}%` : `${p}%`;
 }
 
-export function PerformanceSection({ perfData, divYield }: Props) {
+export function PerformanceSection({ perfData, divYield, onAskDawo }: Props) {
   const { fmtDS: _fmtDS } = useFormat();
   void _fmtDS; // available for future formatting; unused for now
 
@@ -218,6 +226,29 @@ export function PerformanceSection({ perfData, divYield }: Props) {
               </div>
             ))}
           </div>
+        </div>
+      )}
+      {/* CTA plan 2b — section-level Ask/Challenge so Performance isn't a
+          read-only dead-end. Both send a PORTFOLIO-level prompt to chat,
+          mirroring the Exposure/Risk footers. Research, not advice. */}
+      {onAskDawo && (
+        <div className="inlineToolRow" style={{ marginTop: 12, marginBottom: 4 }}>
+          <button
+            type="button"
+            className="inlineToolBtn"
+            onClick={() => onAskDawo("Break down my portfolio's performance — return vs the S&P 500, Sharpe, and drawdowns. Is this good or just a rising market?")}
+          >
+            <span className="inlineToolLabel">Ask Dawo about this</span>
+            <span className="inlineToolDesc">Talk through what this means for your portfolio</span>
+          </button>
+          <button
+            type="button"
+            className="inlineToolBtn"
+            onClick={() => onAskDawo("Challenge my performance read — argue that my returns are luck or hidden risk, not skill, and what the numbers would have to show to prove it.")}
+          >
+            <span className="inlineToolLabel">Challenge this read</span>
+            <span className="inlineToolDesc">Make Dawo argue the other side and stress-test it</span>
+          </button>
         </div>
       )}
     </div>
