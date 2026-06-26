@@ -61,6 +61,7 @@ import {
   Paperclip,
   Square,
   ArrowUp,
+  CornerDownLeft,
   FileText,
   Shuffle,
   ShieldCheck,
@@ -86,8 +87,10 @@ export const ICON_MAP = {
   back: ArrowLeft,
   trash: Trash2,
   paperclip: Paperclip,
+  plus: Plus,
   stop: Square,
   send: ArrowUp,
+  enter: CornerDownLeft,
   whatif: Shuffle,
   document: FileText,
   // ── account / chrome ──

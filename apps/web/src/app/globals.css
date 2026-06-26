@@ -5161,6 +5161,73 @@ html { scroll-behavior: smooth; }
 .copilotSendBtn.copilotSendIcon:disabled { opacity: 0.35; box-shadow: none; }
 .copilotAttachBtn { width: 38px; height: 38px; }
 
+/* ── "+" composer menu (attach / tools / "/" hint) — Claude/Codex pattern ──── */
+.copilotComposerMenuWrap {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+.copilotComposerMenu {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin-bottom: 8px;
+  min-width: 200px;
+  max-width: calc(100vw - 32px);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--elev-3);
+  padding: 6px;
+  z-index: 30;
+}
+.copilotComposerMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 8px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+.copilotComposerMenuItem:hover { background: var(--card2); }
+.copilotComposerMenuItem svg { flex-shrink: 0; color: var(--muted); }
+.copilotComposerMenuItem:disabled { opacity: 0.4; cursor: default; }
+.copilotComposerMenuItem:disabled:hover { background: none; }
+.copilotComposerMenuDivider {
+  height: 1px;
+  background: var(--border-soft);
+  margin: 4px 0;
+}
+.copilotComposerMenuHint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px 2px;
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.copilotComposerMenuHint kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  background: var(--card2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 5px;
+  color: var(--text-2);
+}
+
 /* ── @ Mention Dropdown ──────────────────────────────── */
 .copilotMentionDropdown {
   position: absolute;

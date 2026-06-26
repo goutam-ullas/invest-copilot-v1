@@ -414,7 +414,13 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   const [dragging, setDragging] = useState(false);
   // M2.1 — a parsed file the user attached as context for their next message.
   const [attachedDoc, setAttachedDoc] = useState<(DocImportResult & { name: string; size: number }) | null>(null);
-  const [depth, setDepth] = useState<DepthMode>("auto");
+  // 2026-06-26 — the Quick/Auto/Deep depth toggle was removed from the composer.
+  // Depth stays pinned to "auto" so the send path behaves exactly like the old
+  // Auto mode (see handleSend: `depth !== "auto"` is now always false → undefined).
+  const [depth] = useState<DepthMode>("auto");
+  // 2026-06-26 — the "+" composer menu (attach a file / tool shortcuts / "/" hint).
+  const [composerMenuOpen, setComposerMenuOpen] = useState(false);
+  const composerMenuRef = useRef<HTMLDivElement>(null);
   const [chatUsage, setChatUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
   const [portfolioSymbols, setPortfolioSymbols] = useState<{ symbol: string; sector?: string; weight?: number | null }[]>([]);
   // Today tab: a subjective read of the day for the chat empty-state heading.
@@ -590,6 +596,27 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   const handleNewSession = useCallback(() => {
     newSession();
   }, [newSession]);
+
+  // 2026-06-26 — close the "+" composer menu on outside pointerdown or Esc
+  // (mirrors the palette/mention dismissal pattern). Selecting an item closes
+  // it inline at the handler.
+  useEffect(() => {
+    if (!composerMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (composerMenuRef.current && !composerMenuRef.current.contains(e.target as Node)) {
+        setComposerMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setComposerMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [composerMenuOpen]);
 
   // Toggle a tool row's expanded details. Records the toolId as a
   // user-initiated toggle so the post-streaming auto-collapse leaves it alone.
@@ -2117,15 +2144,54 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             </div>
           </div>
         )}
-        <button
-          className="copilotAttachBtn"
-          onClick={() => fileInputRef.current?.click()}
-          aria-label="Attach file"
-          title="Attach a file (CSV, Excel, PDF, notes)"
-          disabled={uploading}
-        >
-          <Icon name="paperclip" size={16} strokeWidth={2} />
-        </button>
+        {/* "+" composer menu — attach a file, the 4 tool shortcuts, and a
+            "/ for commands" hint (Claude/Codex pattern). */}
+        <div className="copilotComposerMenuWrap" ref={composerMenuRef}>
+          <button
+            className="copilotAttachBtn"
+            onClick={() => setComposerMenuOpen((o) => !o)}
+            aria-label="Add — attach a file or run a tool"
+            title="Attach a file or run a tool"
+            aria-haspopup="menu"
+            aria-expanded={composerMenuOpen}
+          >
+            <Icon name="plus" size={18} strokeWidth={2} />
+          </button>
+          {composerMenuOpen && (
+            <div className="copilotComposerMenu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                className="copilotComposerMenuItem"
+                onClick={() => { setComposerMenuOpen(false); fileInputRef.current?.click(); }}
+                disabled={uploading}
+              >
+                <Icon name="paperclip" size={15} strokeWidth={2} />
+                <span>Attach a file</span>
+              </button>
+              <div className="copilotComposerMenuDivider" />
+              {TOOL_SHORTCUTS.map((t) => (
+                <button
+                  key={t.label}
+                  type="button"
+                  role="menuitem"
+                  className="copilotComposerMenuItem"
+                  onClick={() => { setComposerMenuOpen(false); setOpenAction(t.actionType); }}
+                  title={t.tip}
+                >
+                  <Icon name={t.icon} size={15} strokeWidth={2} />
+                  <span>{t.label}</span>
+                </button>
+              ))}
+              <div className="copilotComposerMenuDivider" />
+              <div className="copilotComposerMenuHint" aria-hidden="true">
+                Type
+                <kbd>/</kbd>
+                for commands
+              </div>
+            </div>
+          )}
+        </div>
         <textarea
           ref={inputRef}
           className="copilotInput"
@@ -2184,68 +2250,24 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               <span style={{ fontSize: "0.78rem", fontWeight: 600 }}>Stop</span>
             </>
           ) : (
-            <Icon name="send" size={16} strokeWidth={2.5} />
+            <Icon name="enter" size={16} strokeWidth={2.5} />
           )}
         </button>
       </div>
 
-      {/* ── Depth toggle + Usage counter ─────────────────────── */}
-      <div className="copilotInputMeta">
-        <div className="copilotDepthToggle">
-          {(["quick", "auto", "deep"] as DepthMode[]).map((d) => (
-            <button
-              key={d}
-              className={`copilotDepthOption ${depth === d ? "copilotDepthActive" : ""}`}
-              onClick={() => setDepth(d)}
-              title={
-                d === "quick"
-                  ? "Quick · 1–2 tools, ~10s. Best for definitions, lookups, simple comparisons."
-                  : d === "deep"
-                    ? "Deep · 3–5+ tools, ~30–90s. Best for portfolio audits, multi-factor analysis."
-                    : "Auto · Dawo picks based on the question. Default."
-              }
-              aria-label={
-                d === "quick"
-                  ? "Quick mode, 1 to 2 tools"
-                  : d === "deep"
-                    ? "Deep mode, 3 to 5 plus tools"
-                    : "Auto mode, Dawo decides"
-              }
-            >
-              {d.charAt(0).toUpperCase() + d.slice(1)}
-            </button>
-          ))}
-        </div>
-        <span className="copilotSlashHint" aria-hidden="true"
-          style={{ fontSize: "0.64rem", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
-          Type
-          <kbd style={{ fontFamily: "ui-monospace, monospace", fontSize: "0.7rem", lineHeight: 1.4, background: "var(--card2, var(--bg-inset))", border: "1px solid var(--border)", borderRadius: 4, padding: "0 5px", color: "var(--text-2)" }}>/</kbd>
-          for commands
-        </span>
-        {isStarter && chatUsage && (
+      {/* ── Usage counter (Starter only) ─────────────────────── */}
+      {/* The depth toggle, the standalone "/" hint, and the persistent tool-
+          shortcut pill row all moved into the "+" composer menu (2026-06-26).
+          Render the meta row only when there's something to show so non-Starter
+          users don't get an empty bar. */}
+      {isStarter && chatUsage && (
+        <div className="copilotInputMeta">
           <div className="copilotUsage">
             {chatUsage.remaining} of {chatUsage.limit} left{" "}
             <a href="/pricing" className="copilotUsageUpgrade">Upgrade</a>
           </div>
-        )}
-      </div>
-
-      {/* ── Tool Shortcuts ───────────────────────────────────── */}
-      <div className="copilotToolShortcuts">
-        {TOOL_SHORTCUTS.map((t) => (
-          <button
-            key={t.label}
-            className={`copilotToolShortcut ${openAction === t.actionType ? "copilotToolShortcutActive" : ""}`}
-            onClick={() => setOpenAction((cur) => (cur === t.actionType ? null : t.actionType))}
-            title={`${t.label} — ${t.tip}`}
-            aria-label={`${t.label}: ${t.tip}`}
-            aria-pressed={openAction === t.actionType}
-          >
-            <Icon name={t.icon} size={12} strokeWidth={2} />
-            <span>{t.label}</span>
-          </button>
-        ))}
-      </div>
+        </div>
+      )}
 
       {/* ── Action Picker (one of: stress/whatif/screen/forensics) ─── */}
       {openAction && (
