@@ -140,6 +140,21 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
 
   // Check for existing demo session on mount — only restore if actively in demo (same tab)
   useEffect(() => {
+    // A demo that WAS active but whose token went stale (expired/malformed) —
+    // re-mint a fresh session via /demo instead of silently dropping to the
+    // landing page (the old behaviour, which read as "logged out for no
+    // reason"). /demo re-runs startDemoSession and routes to /login on failure,
+    // so there's no loop. On the /demo page itself (skipRedirect) we no-op so
+    // we never race its own minting.
+    const healStaleDemo = () => {
+      if (skipRedirect) return;
+      try {
+        localStorage.removeItem("dawo_demo_token");
+        localStorage.removeItem("dawo_demo_user_id");
+        sessionStorage.removeItem("dawo_demo_active");
+      } catch {}
+      if (typeof window !== "undefined") window.location.replace("/demo");
+    };
     // sessionStorage flag ensures fresh visits always land on landing page
     if (!sessionStorage.getItem("dawo_demo_active")) {
       // Clean up any stale demo tokens from previous visits
@@ -152,17 +167,11 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       try {
         const payload = JSON.parse(atob(demoToken.split(".")[1]));
         if (payload.exp && payload.exp * 1000 < Date.now()) {
-          // Token expired — clean up
-          localStorage.removeItem("dawo_demo_token");
-          localStorage.removeItem("dawo_demo_user_id");
-          sessionStorage.removeItem("dawo_demo_active");
+          healStaleDemo();  // expired token while demo active → re-mint
           return;
         }
       } catch {
-        // Malformed token — clean up
-        localStorage.removeItem("dawo_demo_token");
-        localStorage.removeItem("dawo_demo_user_id");
-        sessionStorage.removeItem("dawo_demo_active");
+        healStaleDemo();    // malformed token while demo active → re-mint
         return;
       }
       setIsDemoSession(true);

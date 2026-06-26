@@ -380,7 +380,10 @@ export function ConvictionCapture({
             <div style={{ fontSize: "0.76rem", color: "var(--tone-bad)" }}>{error}</div>
           )}
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
+          {/* flexWrap + a non-shrinking, nowrap button: on narrow phones the
+              disclaimer drops to its own line instead of squeezing the CTA into
+              a 3-line "Log / my / call" square. */}
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10, marginTop: 4 }}>
             <button
               type="button"
               onClick={handleSubmit}
@@ -388,12 +391,15 @@ export function ConvictionCapture({
               style={{
                 display: "inline-flex",
                 alignItems: "center",
+                justifyContent: "center",
                 gap: 6,
+                flexShrink: 0,
+                whiteSpace: "nowrap",
                 background: canSubmit ? "var(--accent)" : "var(--card2)",
                 color: canSubmit ? "#fff" : "var(--muted)",
                 border: `1px solid ${canSubmit ? "var(--accent)" : "var(--border)"}`,
                 borderRadius: 8,
-                padding: "8px 16px",
+                padding: "10px 18px",
                 fontSize: "0.83rem",
                 fontWeight: 600,
                 cursor: canSubmit ? "pointer" : "default",
@@ -402,7 +408,7 @@ export function ConvictionCapture({
             >
               {submitting ? "Logging…" : "Log my call"}
             </button>
-            <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+            <span style={{ fontSize: "0.72rem", color: "var(--muted)", flex: "1 1 180px", minWidth: 0 }}>
               This is your record, not advice — Dawo just keeps it and watches the facts.
             </span>
           </div>
