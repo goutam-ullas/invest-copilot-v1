@@ -33,8 +33,10 @@ import { InsightCard } from "@/components/insights/InsightCard";
 import { ViewHeader } from "@/components/views/ViewHeader";
 import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
 import { OpportunityCard } from "@/components/opportunities/OpportunityCard";
+import { OpenQuestionsBlock } from "@/components/insights/OpenQuestionsBlock";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { useChat } from "@/providers/ChatProvider";
+import { useRedesign } from "@/lib/useRedesign";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -89,6 +91,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
   const [teaserIdeas, setTeaserIdeas] = useState<UnifiedOpportunity[]>([]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewedRef = useRef<Set<number>>(new Set());
+  const rd = useRedesign();
 
   // Ideas strip (moved from Portfolio, 2026-06-14). Watchlist + Ask-Dawo
   // wiring so the cards keep full parity; full ranked feed lives at #opportunities.
@@ -246,6 +249,13 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           else window.location.hash = screen;
         }}
       />
+
+      {/* ACC M1.B — "your open questions": held positions with no fresh
+          authored conviction (biggest-first), one tap to the Brief to weigh
+          in. A passive LIST (no push/badge/streak) — the reason to return that
+          isn't a price-check. Under the redesign only; renders nothing while
+          loading / on failure / on an empty portfolio. */}
+      {rd && <OpenQuestionsBlock onOpenSymbol={onOpenResearch} />}
 
       {gated && (
         <div

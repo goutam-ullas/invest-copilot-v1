@@ -32,7 +32,7 @@ import { DawoCallCard } from "./DawoCallCard";
 import { StreetConsensusCard } from "./StreetConsensusCard";
 import { YourViewCard, type YourViewSummary } from "./YourViewCard";
 import { AnalystVoiceLede } from "./AnalystVoiceLede";
-import { ConvictionCapture } from "./ConvictionCapture";
+import { YourConvictions } from "./YourConvictions";
 import ChartMovesPanel from "./ChartMovesPanel";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { SuperinvestorLine } from "./SuperinvestorLine";
@@ -975,17 +975,20 @@ export function SymbolHero({
           A thin, positive trust substrate before the evidence drill-down. */}
       {trustRibbon}
 
-      {/* ACC Phase 0 — the "confident hold, because →" capture. Dawo gave the
-          evidence (verdict + "what the Street is missing" above); now the user
-          authors the call. This is the *capture* step of the Answer→Capture→
-          Revisit→Compound loop — research, not advice. Suppressed on a stale
+      {/* ACC M1.A — the visible conviction RECORD + the "confident hold,
+          because →" capture. Dawo gave the evidence (verdict + "what the Street
+          is missing" above); now the user authors the call AND sees their own
+          accumulating record. YourConvictions leads with the latest call when
+          one exists (+ "Update your call" + an expandable history), else shows
+          the bare capture form — the *capture* step of the Answer→Capture→
+          Revisit→Compound loop, research not advice. Suppressed on a stale
           verdict (the evidence the user would be authoring against has been
           scrubbed). Renders under the redesign only.
           TODO: wire entry-context provenance — Phase 1 routes the bell/price
           entries so `triggerProvenance` reflects how the Brief was opened;
           today it best-effort defaults to 'pull'. */}
       {rd && !staleVerdict && (
-        <ConvictionCapture
+        <YourConvictions
           symbol={symbol}
           triggerProvenance="pull"
           groundedSignals={groundedSignals}

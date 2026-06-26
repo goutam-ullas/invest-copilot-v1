@@ -2044,3 +2044,48 @@ export type ACCSummary = {
   median_grounding_depth?: number;
   error?: string;
 };
+
+// GET /engines/thesis/examined-conviction/{symbol} — the user's OWN authored
+// calls on this symbol, newest first. This is the visible record (ACC M1) —
+// the user is the author; Dawo keeps the record and alerts on changes. NOT
+// Dawo's verdict history (that's ConvictionTimeline).
+export type ExaminedConvictionRow = {
+  id: number | string;
+  stance?: "bullish" | "neutral" | "bearish" | null;
+  stance_action: "hold" | "add" | "trim" | "exit";
+  conviction?: number | null;
+  reason: string;
+  revisit_condition?: string | null;
+  revisit_by?: string | null;
+  trigger_provenance?: "price" | "filing" | "guidance" | "rating" | "pull" | null;
+  source_artifact?: string | null;
+  /** Set once a revisit condition resolves (Phase 2). Null while open. */
+  resolved_outcome?: "held_correct" | "condition_fired" | "reversed_early" | string | null;
+  resolved_at?: string | null;
+  created_at: string;
+};
+
+export type ExaminedConvictionsResponse = {
+  ok: boolean;
+  symbol?: string;
+  convictions?: ExaminedConvictionRow[];
+  error?: string;
+};
+
+// GET /engines/thesis/open-questions — held positions with no fresh authored
+// conviction, biggest-first. `open[0]` is the biggest open question. The
+// passive "reason to return" — a LIST, never a push.
+export type OpenQuestionPosition = {
+  symbol: string;
+  mkt_value?: number | null;
+  weight_pct?: number | null;
+};
+
+export type OpenQuestions = {
+  ok: boolean;
+  open?: OpenQuestionPosition[];
+  examined_count?: number;
+  held_count?: number;
+  total_value?: number;
+  error?: string;
+};

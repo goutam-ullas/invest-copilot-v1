@@ -46,6 +46,7 @@ export function ConvictionCapture({
   triggerProvenance = "pull",
   groundedSignals = 0,
   region = "us",
+  onSaved,
 }: {
   symbol: string;
   /**
@@ -58,6 +59,14 @@ export function ConvictionCapture({
   /** Best-effort count of Dawo evidence tiles / tool-results seen this session. */
   groundedSignals?: number;
   region?: string;
+  /**
+   * Fired after a conviction is persisted (ACC M1). The parent
+   * (YourConvictions) uses it to re-fetch so the new call leads the visible
+   * record. Called shortly after the "Logged" confirmation appears so the
+   * user still sees the affirmation before the record refreshes. Optional —
+   * the bare Phase-0 form (no record around it) leaves it unset.
+   */
+  onSaved?: () => void;
 }) {
   const [action, setAction] = useState<StanceAction | null>(null);
   const [reason, setReason] = useState("");
@@ -80,6 +89,16 @@ export function ConvictionCapture({
       grounded_signals: groundedSignals,
     });
   }, [symbol, triggerProvenance, groundedSignals]);
+
+  // After a successful capture, let the parent (YourConvictions) re-fetch so
+  // the new call leads the visible record — but only after the "Logged"
+  // confirmation has been on screen long enough to register. Without `onSaved`
+  // (the bare Phase-0 form) this is a no-op.
+  useEffect(() => {
+    if (!saved || !onSaved) return;
+    const t = setTimeout(() => onSaved(), 1400);
+    return () => clearTimeout(t);
+  }, [saved, onSaved]);
 
   // The price-triggered-trim nudge: only when the user arrived via a price
   // move AND is about to record a noise-trim. Non-blocking — submit stays live.

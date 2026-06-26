@@ -46,6 +46,8 @@ import type {
   CoverageSummaryResponse,
   CoverageUpdateResponse,
   ExaminedConviction,
+  ExaminedConvictionsResponse,
+  OpenQuestions,
   ACCSummary,
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
@@ -4120,6 +4122,33 @@ export async function recordExaminedConviction(
 export async function getAcc(region = "us"): Promise<ACCSummary> {
   return fetchJson(
     `/engines/thesis/acc?region=${encodeURIComponent(region)}`,
+    undefined,
+    { directBackend: true, timeoutMs: 10_000 },
+  );
+}
+
+// ── The visible conviction record (ACC M1) ──────────────────────────────
+// Reads the user's *own* authored calls back out: per-symbol history (the
+// "Your calls on {SYM}" block on the Brief) + the portfolio "open questions"
+// (held positions with no fresh authored conviction — the reason to return).
+// Both authed, NOT Pro-gated — it's the user's own record, not advice.
+
+/** The user's authored calls on one symbol, newest first. */
+export async function getExaminedConvictions(
+  symbol: string,
+): Promise<ExaminedConvictionsResponse> {
+  const sym = symbol.trim().toUpperCase();
+  return fetchJson(
+    `/engines/thesis/examined-conviction/${encodeURIComponent(sym)}`,
+    undefined,
+    { directBackend: true, timeoutMs: 10_000 },
+  );
+}
+
+/** Held positions with no fresh authored conviction (biggest open question first). */
+export async function getOpenQuestions(): Promise<OpenQuestions> {
+  return fetchJson(
+    "/engines/thesis/open-questions",
     undefined,
     { directBackend: true, timeoutMs: 10_000 },
   );
