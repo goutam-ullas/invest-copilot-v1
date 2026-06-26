@@ -16,7 +16,7 @@
  * strip + ViewGauge carry the signature-visual load per Phase 7.1.
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   HeroPriceChart,
   type PriceMarker,
@@ -787,6 +787,44 @@ export function SymbolHero({
       setOnboardingEntry(false);
     }
   }, [rd, symbol]);
+
+  // FIX 4 (MVP M2) — clear the onboarding question-cue session flag when the
+  // user enters the read and backs out WITHOUT capturing. `dawo_onboarding_
+  // symbol` makes the Brief lead with the question-cue; the orchestrator clears
+  // it on commit + dismissIntro, but NOT on a plain back-out of the read — so
+  // re-opening this same symbol's Brief later THIS session would re-show the
+  // onboarding cue outside onboarding. On unmount, if this was an onboarding
+  // entry and no commit fired for this symbol while mounted (and the flag still
+  // points at us), clear it. Refs avoid stale-closure reads at unmount. The
+  // in-onboarding cue is untouched while mounted; only the leak is sealed.
+  const onboardingEntryRef = useRef(false);
+  onboardingEntryRef.current = onboardingEntry;
+  const committedHereRef = useRef(false);
+  useEffect(() => {
+    if (!onboardingEntry) return;
+    committedHereRef.current = false;
+    const onCommitted = (e: Event) => {
+      const sym = String((e as CustomEvent).detail?.symbol || "").toUpperCase();
+      if (sym === symbol.toUpperCase()) committedHereRef.current = true;
+    };
+    window.addEventListener("dawo-conviction-committed", onCommitted);
+    return () => {
+      window.removeEventListener("dawo-conviction-committed", onCommitted);
+      // Effect cleanup also fires on symbol change; only clear on a true
+      // back-out (no commit). Re-check the live session flag so we never clear
+      // a flag the orchestrator has since re-pointed at another symbol.
+      if (onboardingEntryRef.current && !committedHereRef.current) {
+        try {
+          const cur = sessionStorage.getItem("dawo_onboarding_symbol");
+          if (cur && cur.toUpperCase() === symbol.toUpperCase()) {
+            sessionStorage.removeItem("dawo_onboarding_symbol");
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, [onboardingEntry, symbol]);
 
   // The Monte-Carlo distribution payload (same source the Valuation Lab
   // reads). Read-only here — the editable figure still lives in ValuationTab.

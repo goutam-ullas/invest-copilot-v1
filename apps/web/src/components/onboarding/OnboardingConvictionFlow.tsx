@@ -80,9 +80,16 @@ export function OnboardingConvictionFlow({
 
   // ── Eligibility + biggest-open-question resolution ────────────────────────
   // Fires once per session when: redesign on, an active backend session, the
-  // user has NOT already authored a first conviction, and holdings are present.
+  // resolved session user id has landed, the user has NOT already authored a
+  // first conviction, and holdings are present.
   useEffect(() => {
-    if (!rd || !active || startedRef.current) return;
+    // `userId` resolves via a SEPARATE async effect in AppLayout. If holdings
+    // land first we'd otherwise start with userId=null and write/read the
+    // once-flag under the shared `dawo_first_conviction_done_anon` key (leaking
+    // across users on this browser) AND latch `startedRef` so it never re-keys.
+    // Wait for the uid before starting; the effect re-runs when it resolves
+    // (userId is in the dep array). Guard BEFORE startedRef is set.
+    if (!rd || !active || !userId || startedRef.current) return;
     if (!Array.isArray(holdings) || holdings.length === 0) return;
     // Returning user → never re-trigger.
     try {
@@ -164,11 +171,31 @@ export function OnboardingConvictionFlow({
     return () => window.removeEventListener("dawo-conviction-committed", onCommitted);
   }, [step, symbol, userId]);
 
+  // FIX 4 note: the Brief question-cue session flag (`dawo_onboarding_symbol`)
+  // is also cleared when the user enters the read and backs out WITHOUT
+  // capturing — but that cleanup lives on the Brief side (SymbolHero unmount),
+  // because the orchestrator's `step` never leaves "reading" on a plain
+  // back-out (no modal is mounted to drive a transition). Here we only clear it
+  // on the two transitions the orchestrator OWNS: commit (the listener above)
+  // and dismissIntro (below).
+
   // Step 2 — route into the Brief, flagged so it leads with the question.
   const handleSeeRead = useCallback(() => {
     if (!symbol) return;
     try {
       sessionStorage.setItem(SESSION_SYMBOL_KEY, symbol.toUpperCase());
+    } catch {
+      /* ignore */
+    }
+    // Mark the once-flag the moment the user enters the read. Otherwise a user
+    // who clicks "See Dawo's read →" and then leaves the Brief WITHOUT
+    // capturing would re-fire this full-screen intro on every reload forever.
+    // The big modal now shows at most once per user; the gentler re-nudges
+    // remain (the Brief question-cue this session + the Today "open questions"
+    // list). An in-session capture still advances to confirm — the commit
+    // listener is attached while step==="reading", independent of this flag.
+    try {
+      localStorage.setItem(doneKey(userId), "1");
     } catch {
       /* ignore */
     }
@@ -179,7 +206,7 @@ export function OnboardingConvictionFlow({
     }
     setStep("reading");
     onOpenBrief(symbol);
-  }, [symbol, onOpenBrief]);
+  }, [symbol, userId, onOpenBrief]);
 
   // Dismiss the intro without committing — set the once-flag so we don't nag,
   // but leave no lingering session flag on the Brief.
@@ -430,7 +457,10 @@ function pickLargestHolding(holdings: any[]): string | null {
   return String(holdings[0]?.symbol || "").toUpperCase() || null;
 }
 
-/** Centered modal shell — tokens-only, calm Editorial-Terminal voice. */
+/** Centered modal shell — tokens-only, calm Editorial-Terminal voice.
+ *  a11y: moves focus into the dialog on open (first focusable element) and
+ *  traps Tab within it (cycle first↔last), so keyboard / screen-reader users
+ *  don't land on `<body>` behind the scrim. Escape is owned by the caller. */
 function Backdrop({
   children,
   onBackdrop,
@@ -440,11 +470,54 @@ function Backdrop({
   onBackdrop: () => void;
   label: string;
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  const focusables = useCallback((): HTMLElement[] => {
+    const root = dialogRef.current;
+    if (!root) return [];
+    return Array.from(
+      root.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex !== -1);
+  }, []);
+
+  // Move focus into the dialog on open — the first focusable (the primary CTA).
+  useEffect(() => {
+    const els = focusables();
+    if (els.length > 0) els[0].focus();
+    else dialogRef.current?.focus();
+    // Run once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Trap Tab within the dialog (cycle first↔last). Escape stays the caller's.
+  const onKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const els = focusables();
+      if (els.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = els[0];
+      const last = els[els.length - 1];
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (activeEl === first || !dialogRef.current?.contains(activeEl)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (activeEl === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    },
+    [focusables],
+  );
+
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={label}
       onClick={(e) => {
         if (e.target === e.currentTarget) onBackdrop();
       }}
@@ -461,6 +534,12 @@ function Backdrop({
       }}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
         style={{
           maxWidth: 540,
           width: "100%",
@@ -470,6 +549,7 @@ function Backdrop({
           padding: 26,
           color: "var(--text)",
           boxShadow: "0 24px 64px rgba(0,0,0,0.55)",
+          outline: "none",
         }}
       >
         {children}

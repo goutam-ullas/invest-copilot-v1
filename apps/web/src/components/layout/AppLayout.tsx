@@ -834,6 +834,34 @@ export function AppLayout() {
     }
   }, [isDemoSession]);
 
+  // MVP M2 — the OnboardingConvictionFlow is the PRIMARY onboarding ask. When
+  // it's eligible/active for this (demo/sample) user, the older demo-onboarding
+  // surfaces — DemoWelcomeBanner + the ~90s DemoFeedbackIntercept pulse-check —
+  // would compete with it ("start here" vs "start here"). Suppress them while
+  // the conviction flow is live so exactly ONE onboarding ask shows.
+  //
+  // Mirrors the orchestrator's eligibility (OnboardingConvictionFlow): rd on +
+  // an active backend session (demo OR a sample-loaded real account) + holdings
+  // present + the once-flag not yet set. Flag-OFF (rd false) or already-
+  // onboarded users → false → the existing demo onboarding renders byte-
+  // identically. The `active` shape is the same expression passed to the flow.
+  const onboardingConvictionActive =
+    Array.isArray(enrichedHoldings) &&
+    enrichedHoldings.length > 0 &&
+    (isDemoSession ||
+      (onboardingDone === false && isSampleHoldings(enrichedHoldings)));
+  const onboardingConvictionEligible = (() => {
+    if (!rd || !onboardingConvictionActive) return false;
+    try {
+      const done =
+        typeof window !== "undefined" &&
+        localStorage.getItem(`dawo_first_conviction_done_${sessionUserId || "anon"}`) === "1";
+      return !done;
+    } catch {
+      return true;
+    }
+  })();
+
   const canvasDefaultScreen = compareSyms ? (
     <CompareScreen
       symbols={compareSyms}
@@ -854,7 +882,7 @@ export function AppLayout() {
     />
   ) : (
     <>
-      <DemoWelcomeBanner isDemo={isDemoSession} onOpenTour={() => setDemoTourOpen(true)} />
+      <DemoWelcomeBanner isDemo={isDemoSession && !onboardingConvictionEligible} onOpenTour={() => setDemoTourOpen(true)} />
       {screen === "portfolio" && (
         <PortfolioScreen
           onOpenResearch={openResearch}
@@ -1022,7 +1050,7 @@ export function AppLayout() {
             />
           ) : (
             <>
-              <DemoWelcomeBanner isDemo={isDemoSession} onOpenTour={() => setDemoTourOpen(true)} />
+              <DemoWelcomeBanner isDemo={isDemoSession && !onboardingConvictionEligible} onOpenTour={() => setDemoTourOpen(true)} />
               {screen === "portfolio" && (
                 <PortfolioScreen
                   onOpenResearch={(sym) => openResearch(sym, { source: "holding" })}
@@ -1380,16 +1408,11 @@ export function AppLayout() {
           users: renders nothing. */}
       <OnboardingConvictionFlow
         userId={sessionUserId}
-        active={
-          Array.isArray(enrichedHoldings) &&
-          enrichedHoldings.length > 0 &&
-          // Demo session → always a seeded demo portfolio (backend-authed, the
-          // wow runs on it). Real new user → only when the holdings are the
-          // client-side sample set (a user who imported their OWN holdings is
-          // handled by the first-wow greeting, not this flow).
-          (isDemoSession ||
-            (onboardingDone === false && isSampleHoldings(enrichedHoldings)))
-        }
+        // `active` (demo session → always a seeded demo portfolio, backend-
+        // authed; real new user → only the client-side sample set) is computed
+        // once as `onboardingConvictionActive` above and reused for the
+        // competing-surface suppression, so the two stay in lockstep.
+        active={onboardingConvictionActive}
         holdings={enrichedHoldings}
         onOpenBrief={(sym) => openResearch(sym, { source: "onboarding" })}
         onImportPortfolio={() => setShowCsvModal(true)}
@@ -1398,9 +1421,12 @@ export function AppLayout() {
 
       {/* Feedback Button (bottom-right) */}
       <FeedbackButton />
-      {/* Demo-only pulse-check intercept — fires once, ~90s into the
-          session. Self-renders nothing for signed-in users. */}
-      <DemoFeedbackIntercept />
+      {/* Pulse-check intercept — fires once, ~90s into the session (signed-in
+          beta users; demo sessions self-skip internally). MVP M2: suppressed
+          while the OnboardingConvictionFlow is the live onboarding ask so the
+          two don't compete. Flag-off / already-onboarded →
+          onboardingConvictionEligible is false → renders exactly as before. */}
+      {!onboardingConvictionEligible && <DemoFeedbackIntercept />}
 
       {/* Mobile: Full-screen chat — renders as content replacement, not overlay.
           It's a standalone tab with no open "page" to adapt to, so its empty
