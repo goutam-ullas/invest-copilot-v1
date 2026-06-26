@@ -5143,36 +5143,65 @@ html { scroll-behavior: smooth; }
 /* ── Prominent chat composer (modern AI-UI style, à la Claude/ChatGPT) ───────
    The input reads as one elevated, rounded surface with an accent focus ring;
    send is a filled accent circle. Applies to the chat on every surface. */
-.copilotInputArea { align-items: center; gap: 8px; }
-.copilotInput {
+.copilotInputArea { align-items: stretch; gap: 8px; }
+/* The composer is one elevated, rounded box on a single row (à la Claude Code):
+   the "+" menu, the textarea (which fills the width), and send/stop, all
+   vertically centered. The box spans the full width of the chat panel. The
+   border + focus ring live on the box — the textarea itself is transparent and
+   borderless. */
+.copilotComposer {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
   border: 1.5px solid var(--border-strong, var(--border));
-  border-radius: 20px;
-  padding: 15px 18px;
-  min-height: 60px;
-  max-height: 180px;
-  line-height: 1.5;
-  font-size: 0.9rem;
+  border-radius: 8px;
   background: var(--input-bg, var(--card2));
   box-shadow: var(--elev-1);
+  padding: 4px 8px;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.copilotInput:focus {
-  outline: none;
+.copilotComposer:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-bg), var(--elev-1);
 }
-.copilotSendBtn.copilotSendIcon {
-  width: 40px; height: 40px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
+.copilotInput {
+  flex: 1 1 auto;
+  min-width: 0;
   border: none;
-  box-shadow: var(--elev-1);
+  border-radius: 0;
+  padding: 8px 6px;
+  min-height: 24px;
+  max-height: 180px;
+  line-height: 1.5;
+  font-size: 0.9rem;
+  background: transparent;
+  box-shadow: none;
+  transition: none;
 }
-.copilotSendBtn.copilotSendIcon svg { stroke: #fff; }
-.copilotSendBtn.copilotSendIcon:not(:disabled):hover { background: var(--accent-hover); color: #fff; border: none; }
-.copilotSendBtn.copilotSendIcon:disabled { opacity: 0.35; box-shadow: none; }
-.copilotAttachBtn { width: 40px; height: 40px; }
+.copilotInput:focus {
+  outline: none;
+  border: none;
+  box-shadow: none;
+}
+/* Send/stop is a bare icon — no circle/background. Accent-tinted, sized to
+   match the "+", and vertically centered alongside it. */
+.copilotSendBtn.copilotSendIcon {
+  width: 34px; height: 34px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--accent);
+  border: none;
+  box-shadow: none;
+}
+.copilotSendBtn.copilotSendIcon svg { stroke: currentColor; }
+.copilotSendBtn.copilotSendIcon:not(:disabled):hover { background: none; color: var(--accent-hover); border: none; }
+.copilotSendBtn.copilotSendIcon:disabled { opacity: 0.35; box-shadow: none; color: var(--muted); }
+.copilotAttachBtn { width: 34px; height: 34px; flex-shrink: 0; }
 
 /* ── "+" composer menu (attach / tools / "/" hint) — Claude/Codex pattern ──── */
 .copilotComposerMenuWrap {

@@ -2179,113 +2179,110 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         )}
         {/* "+" composer menu — attach a file, the 4 tool shortcuts, and a
             "/ for commands" hint (Claude/Codex pattern). */}
-        <div className="copilotComposerMenuWrap" ref={composerMenuRef}>
-          <button
-            className="copilotAttachBtn"
-            onClick={() => setComposerMenuOpen((o) => !o)}
-            aria-label="Add — attach a file or run a tool"
-            title="Attach a file or run a tool"
-            aria-haspopup="menu"
-            aria-expanded={composerMenuOpen}
-          >
-            <Icon name="plus" size={18} strokeWidth={2} />
-          </button>
-          {composerMenuOpen && (
-            <div className="copilotComposerMenu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className="copilotComposerMenuItem"
-                onClick={() => { setComposerMenuOpen(false); fileInputRef.current?.click(); }}
-                disabled={uploading}
-              >
-                <Icon name="paperclip" size={15} strokeWidth={2} />
-                <span>Attach a file</span>
-              </button>
-              <div className="copilotComposerMenuDivider" />
-              {TOOL_SHORTCUTS.map((t) => (
+        {/* 2026-06-26 — Claude-Code-style composer: one bordered, full-width box
+            on a single row — the "+" menu, the textarea (which fills the width),
+            and send/stop, all vertically centered. Previously the textarea was a
+            rounded pill with the "+" and send buttons floating *outside* it. */}
+        <div className="copilotComposer">
+          <div className="copilotComposerMenuWrap" ref={composerMenuRef}>
+            <button
+              className="copilotAttachBtn"
+              onClick={() => setComposerMenuOpen((o) => !o)}
+              aria-label="Add — attach a file or run a tool"
+              title="Attach a file or run a tool"
+              aria-haspopup="menu"
+              aria-expanded={composerMenuOpen}
+            >
+              <Icon name="plus" size={18} strokeWidth={2} />
+            </button>
+            {composerMenuOpen && (
+              <div className="copilotComposerMenu" role="menu">
                 <button
-                  key={t.label}
                   type="button"
                   role="menuitem"
                   className="copilotComposerMenuItem"
-                  onClick={() => { setComposerMenuOpen(false); setOpenAction(t.actionType); }}
-                  title={t.tip}
+                  onClick={() => { setComposerMenuOpen(false); fileInputRef.current?.click(); }}
+                  disabled={uploading}
                 >
-                  <Icon name={t.icon} size={15} strokeWidth={2} />
-                  <span>{t.label}</span>
+                  <Icon name="paperclip" size={15} strokeWidth={2} />
+                  <span>Attach a file</span>
                 </button>
-              ))}
-              <div className="copilotComposerMenuDivider" />
-              <div className="copilotComposerMenuHint" aria-hidden="true">
-                Type
-                <kbd>/</kbd>
-                for commands
+                <div className="copilotComposerMenuDivider" />
+                {TOOL_SHORTCUTS.map((t) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    role="menuitem"
+                    className="copilotComposerMenuItem"
+                    onClick={() => { setComposerMenuOpen(false); setOpenAction(t.actionType); }}
+                    title={t.tip}
+                  >
+                    <Icon name={t.icon} size={15} strokeWidth={2} />
+                    <span>{t.label}</span>
+                  </button>
+                ))}
+                <div className="copilotComposerMenuDivider" />
+                <div className="copilotComposerMenuHint" aria-hidden="true">
+                  Type
+                  <kbd>/</kbd>
+                  for commands
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+          <textarea
+            ref={inputRef}
+            className="copilotInput"
+            placeholder={
+              streaming
+                ? "Dawo is replying — click ◼ to stop, or wait to send a follow-up"
+                : currentSymbolForChat
+                  ? `Ask about ${currentSymbolForChat} — 'Is it fairly valued?' or 'What's the risk?'`
+                  : PLACEHOLDERS[screen]
+            }
+            value={input}
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+            rows={1}
+            // Lock input while a stream is in flight. Previously the
+            // textarea stayed editable: users would type a follow-up,
+            // not realize Send was a Stop button mid-stream, and either
+            // get confused or lose context.
+            readOnly={streaming}
+            aria-disabled={streaming}
+            style={streaming ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
+          />
+          <button
+            className="copilotSendBtn copilotSendIcon"
+            onClick={streaming ? stopStreaming : handleSend}
+            // Disable when: no streaming AND (empty input OR quota exhausted).
+            // Stop button (during streaming) is always enabled so users can
+            // always abort.
+            disabled={
+              !streaming &&
+              (!input.trim() ||
+                (isStarter && !!chatUsage && chatUsage.remaining === 0))
+            }
+            aria-label={streaming ? "Stop generating" : "Send"}
+            title={
+              streaming
+                ? "Stop generating"
+                : isStarter && chatUsage && chatUsage.remaining === 0
+                  ? "Out of free messages — upgrade to Pro"
+                  : "Send message"
+            }
+          >
+            {streaming ? (
+              // A bare filled-square glyph (the universal "stop" affordance) —
+              // no "Stop" label. Inside the composer the button is unambiguous.
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+                <rect x="2.5" y="2.5" width="9" height="9" rx="1.5" />
+              </svg>
+            ) : (
+              <Icon name="enter" size={16} strokeWidth={2.5} />
+            )}
+          </button>
         </div>
-        <textarea
-          ref={inputRef}
-          className="copilotInput"
-          placeholder={
-            streaming
-              ? "Dawo is replying — click ◼ to stop, or wait to send a follow-up"
-              : currentSymbolForChat
-                ? `Ask about ${currentSymbolForChat} — 'Is it fairly valued?' or 'What's the risk?'`
-                : PLACEHOLDERS[screen]
-          }
-          value={input}
-          onChange={handleInputChange}
-          onKeyDown={handleKeyDown}
-          rows={1}
-          // Lock input while a stream is in flight. Previously the
-          // textarea stayed editable: users would type a follow-up,
-          // not realize Send was a Stop button mid-stream, and either
-          // get confused or lose context.
-          readOnly={streaming}
-          aria-disabled={streaming}
-          style={streaming ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
-        />
-        <button
-          className="copilotSendBtn copilotSendIcon"
-          onClick={streaming ? stopStreaming : handleSend}
-          // Disable when: no streaming AND (empty input OR quota exhausted).
-          // Stop button (during streaming) is always enabled so users can
-          // always abort.
-          disabled={
-            !streaming &&
-            (!input.trim() ||
-              (isStarter && !!chatUsage && chatUsage.remaining === 0))
-          }
-          aria-label={streaming ? "Stop generating" : "Send"}
-          title={
-            streaming
-              ? "Stop generating"
-              : isStarter && chatUsage && chatUsage.remaining === 0
-                ? "Out of free messages — upgrade to Pro"
-                : "Send message"
-          }
-          // 2026-05-18 — During streaming, show a visible "Stop" label
-          // alongside the icon so mobile users (no hover tooltips) and
-          // newcomers immediately understand the icon's role. The square
-          // icon alone was ambiguous: "is it record? a stop block? a
-          // placeholder?". Width auto-grows from icon-only to icon+label.
-          style={
-            streaming
-              ? { display: "inline-flex", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 10, width: "auto" }
-              : undefined
-          }
-        >
-          {streaming ? (
-            <>
-              <Icon name="stop" size={14} strokeWidth={2} />
-              <span style={{ fontSize: "0.78rem", fontWeight: 600 }}>Stop</span>
-            </>
-          ) : (
-            <Icon name="enter" size={16} strokeWidth={2.5} />
-          )}
-        </button>
       </div>
 
       {/* ── Usage counter (Starter only) ─────────────────────── */}
