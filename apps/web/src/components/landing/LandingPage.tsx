@@ -1,5 +1,4 @@
 import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
-import { HeroVideo } from "./HeroVideo";
 
 // ─── Static data ────────────────────────────────────────────────────────────
 // NOTE: pricing stays hidden during beta — access is not price-gated yet.
@@ -243,7 +242,11 @@ export function LandingPage() {
           </div>
           <div className="landingHeroArtifact">
             <div style={{ borderRadius: 14, overflow: "hidden", border: "1px solid var(--border-soft)", boxShadow: "var(--elev-2)", lineHeight: 0 }}>
-              <HeroVideo src="/dawo-demo.mp4" poster="/dawo-demo-poster.jpg" />
+              <img
+                src="/dawo-hero.png"
+                alt="Dawo's Today view — a portfolio brief with the day's market and your book, the thesis to revisit, and Dawo's analysis."
+                style={{ width: "100%", height: "auto", display: "block" }}
+              />
             </div>
             <p className="landingHeroArtifactCaption">
               A quick tour of the live product. Illustrative — not a recommendation.
