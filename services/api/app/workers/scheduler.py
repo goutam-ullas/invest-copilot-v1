@@ -411,6 +411,9 @@ def job_acc_snapshot():
         eng = get_engine()
         today = datetime.now(timezone.utc).date().isoformat()
         with eng.connect() as conn:
+            # Idempotent: a re-run (manual trigger, redeploy, double-fire) REPLACES
+            # today's snapshot rather than appending duplicate rows for the same day.
+            conn.execute(text("DELETE FROM acc_daily WHERE snapshot_date = :d"), {"d": today})
             users = [r[0] for r in conn.execute(text(
                 "SELECT DISTINCT user_id FROM portfolio_positions WHERE user_id IS NOT NULL")).fetchall()]
             accs = []
