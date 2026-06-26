@@ -398,8 +398,14 @@ export function SymbolPage({
           <>
             {actionCluster}
 
-            {/* ───────────────── Section rail (sticky) ───────────────── */}
-            <SectionRail />
+            {/* Within-Brief section rail — only when the top-level AreaNav is
+                absent (flag-off). Under the redesign the AreaNav IS the section
+                nav, so this second menu was redundant (and didn't stick), so we
+                drop it there. The scroll-spy + scrollToSection jumps are driven
+                by useSectionSpy / the data-rail-section anchors below, NOT by
+                this component, so hiding it changes nothing about chat grounding
+                or hash/catalyst jumps. */}
+            {!rd && <SectionRail />}
 
             {/* ───────────────── The flowing brief ───────────────── */}
             <div ref={tabContentRef} style={{ paddingTop: 4 }}>
