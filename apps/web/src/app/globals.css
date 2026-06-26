@@ -5077,8 +5077,9 @@ html { scroll-behavior: smooth; }
   padding: 12px 16px 4px;
 }
 .copilotInputBottom {
-  padding: 8px 16px 6px;
-  border-top: 1px solid var(--border);
+  /* No divider line — the message list fades into the composer instead
+     (see the mask on .copilotMessages, Claude-Code style). */
+  padding: 8px 16px 10px;
 }
 .copilotInput {
   flex: 1;
@@ -5131,14 +5132,15 @@ html { scroll-behavior: smooth; }
 /* ── Prominent chat composer (modern AI-UI style, à la Claude/ChatGPT) ───────
    The input reads as one elevated, rounded surface with an accent focus ring;
    send is a filled accent circle. Applies to the chat on every surface. */
-.copilotInputArea { align-items: flex-end; gap: 8px; }
+.copilotInputArea { align-items: center; gap: 8px; }
 .copilotInput {
   border: 1.5px solid var(--border-strong, var(--border));
-  border-radius: 18px;
-  padding: 12px 16px;
-  min-height: 50px;
-  max-height: 160px;
-  line-height: 1.45;
+  border-radius: 20px;
+  padding: 15px 18px;
+  min-height: 60px;
+  max-height: 180px;
+  line-height: 1.5;
+  font-size: 0.9rem;
   background: var(--input-bg, var(--card2));
   box-shadow: var(--elev-1);
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -5149,7 +5151,7 @@ html { scroll-behavior: smooth; }
   box-shadow: 0 0 0 3px var(--accent-bg), var(--elev-1);
 }
 .copilotSendBtn.copilotSendIcon {
-  width: 42px; height: 42px;
+  width: 40px; height: 40px;
   border-radius: 50%;
   background: var(--accent);
   color: #fff;
@@ -5159,7 +5161,7 @@ html { scroll-behavior: smooth; }
 .copilotSendBtn.copilotSendIcon svg { stroke: #fff; }
 .copilotSendBtn.copilotSendIcon:not(:disabled):hover { background: var(--accent-hover); color: #fff; border: none; }
 .copilotSendBtn.copilotSendIcon:disabled { opacity: 0.35; box-shadow: none; }
-.copilotAttachBtn { width: 38px; height: 38px; }
+.copilotAttachBtn { width: 40px; height: 40px; }
 
 /* ── "+" composer menu (attach / tools / "/" hint) — Claude/Codex pattern ──── */
 .copilotComposerMenuWrap {
@@ -5441,7 +5443,12 @@ html { scroll-behavior: smooth; }
 .copilotMessages {
   flex: 1;
   overflow-y: auto;
-  padding: 12px 16px;
+  padding: 12px 16px 26px;
+  /* Claude-Code-style soft fade: the conversation gently dissolves at the
+     bottom edge as it scrolls toward the composer — no hard divider line.
+     The bottom padding keeps the last message clear of the fade at rest. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
 }
 /* Demo greeting-only state: with just the seeded welcome message the chat left a
    big blank middle (message top-anchored, input pinned at the bottom). Center it.
@@ -5485,7 +5492,7 @@ html { scroll-behavior: smooth; }
    the centering caps come off. Generous horizontal padding (24px)
    keeps text from running edge-to-edge into the borders. */
 .copilotExpanded .copilotMessages {
-  padding: 12px 24px;
+  padding: 12px 24px 26px;
 }
 .copilotExpanded .copilotInputArea {
   padding-left: 24px;
