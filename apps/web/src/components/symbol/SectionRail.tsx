@@ -28,16 +28,12 @@ export const RAIL_SECTIONS: RailSection[] = [
   { id: "sources", label: "Sources" },
 ];
 
-// M1 (area-nav) — the WITHIN-Brief rail under the redesign. `quality` moves to
-// the Company area and `sources` to the Sources area, so the Brief's rail only
-// spans its own sections. The module-level `RAIL_SECTIONS` is left untouched so
-// the flag-off `SectionRail()` (no `sections` prop) is byte-identical.
-export const BRIEF_RAIL_SECTIONS: RailSection[] = [
-  { id: "overview", label: "Overview" },
-  { id: "why", label: "Why" },
-  { id: "valuation", label: "Valuation" },
-  { id: "next", label: "What's next" },
-];
+// NOTE: the redesign's within-Brief rail (BRIEF_RAIL_SECTIONS) was retired —
+// the top-level AreaNav is the primary nav now, so a second section menu inside
+// the Brief was redundant. The flag-off `SectionRail()` (no `sections` prop,
+// uses RAIL_SECTIONS) is unchanged + byte-identical. `scrollToSection` /
+// `programmaticScrollUntil` below are still used by the hero/hash/chat jumps and
+// the scroll-spy, so this module stays.
 
 const STICKY_TOP = "0px";
 

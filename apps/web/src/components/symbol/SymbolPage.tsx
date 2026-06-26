@@ -28,7 +28,6 @@ import { ExportMemoButton } from "./ExportMemoButton";
 import { AnalysisProgressPanel } from "./hero/AnalysisProgressPanel";
 import {
   SectionRail,
-  BRIEF_RAIL_SECTIONS,
   scrollToSection,
   readSectionFromHash,
   readAreaFromHash,
@@ -531,8 +530,14 @@ export function SymbolPage({
 
           {actionCluster}
 
-          {/* Within-Brief rail (sticky) — only the Brief's own sections. */}
-          <SectionRail sections={BRIEF_RAIL_SECTIONS} />
+          {/* No within-Brief section nav — the top-level AreaNav (Dawo's Brief ·
+              Your View · Street · Company · Sources) is the primary nav now, so a
+              second Overview/Why/Valuation/What's-next menu here was redundant
+              (and didn't usefully stick). The Brief reads as ONE flowing scroll.
+              The `data-rail-section` anchors on each FlowSection below are kept —
+              they still drive `useSectionSpy` → `activeContext` (chat grounding)
+              and `scrollToSection` (hero/hash/chat jumps). Flag-off keeps its own
+              <SectionRail /> above, byte-identical. */}
 
           <div ref={tabContentRef} style={{ paddingTop: 4 }}>
             <FlowSection id="why" label="the thesis" title="Why" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("why", symbol, "the thesis")}>
