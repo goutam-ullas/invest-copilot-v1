@@ -1254,7 +1254,9 @@ html { scroll-behavior: smooth; }
 /* ── Redesign 2026-06-08: hero grid, jargon gloss, vs-ChatGPT, trust hero ── */
 .landingHeroGrid {
   display: grid;
-  grid-template-columns: 0.9fr 1.16fr;
+  /* Bias the split toward the product screenshot (≈38% copy / 62% image) so the
+     dense Today view reads legibly. Headline size is unchanged. */
+  grid-template-columns: 0.8fr 1.32fr;
   gap: 36px;
   align-items: center;
   text-align: left;
