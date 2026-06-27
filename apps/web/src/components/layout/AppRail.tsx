@@ -224,7 +224,13 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
                 </button>
                 {menu === "more" && (
                   <div className="navRailPopover" role="menu">
-                    {MORE_NAV.map((item) => (
+                    {/* The legacy "Sectors" surface is superseded by the new
+                        #markets screen under the redesign (which folds in the
+                        sector scorecard), and under `rd` the old `sectors`
+                        rightView orphans to Idea Studio — so hide it from "More"
+                        when `rd`. It stays for flag-off, where #markets isn't
+                        rendered and `sectors` is the only macro/sectors entry. */}
+                    {MORE_NAV.filter((item) => !(rd && item.view === "sectors")).map((item) => (
                       <button
                         key={item.view}
                         type="button"
