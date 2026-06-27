@@ -31,6 +31,7 @@ import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 // 2026-06-27 — Macro Desk Track B: the dedicated "Macro View → Deploy" surface.
 // useRedesign()-gated (mount + nav both guarded by `rd`) so flag-off is identical.
 import { DeployScreen } from "@/components/deploy/DeployScreen";
+import { MarketsScreen } from "@/components/markets/MarketsScreen";
 import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -635,6 +636,12 @@ export function AppLayout() {
       panelDispatch({ action: "clear_focus" });
       setRightView("deploy");
     }
+    // Macro Desk — mirror `#markets` (the READ front page) into the desktop
+    // right-panel view too. rd-gated → flag-off never moves the desktop view.
+    if (screen === "markets" && rd) {
+      panelDispatch({ action: "clear_focus" });
+      setRightView("markets");
+    }
     // #portfolio deep-links / browser-nav (and initial load): mirror into the
     // desktop right-panel view too. Previously the mirror handled only
     // updates/deploy, so a hash nav from Today to #portfolio left the desktop
@@ -836,7 +843,8 @@ export function AppLayout() {
     navigate(s);
     const v: ViewId | undefined =
       s === "updates" ? "updates" : s === "portfolio" ? "portfolio"
-        : s === "opportunities" ? "ideas" : s === "deploy" ? "deploy" : undefined;
+        : s === "opportunities" ? "ideas" : s === "deploy" ? "deploy"
+        : s === "markets" ? "markets" : undefined;
     if (v) changeView(v);
   }, [navigate, changeView]);
 
@@ -1101,6 +1109,11 @@ export function AppLayout() {
               {screen === "deploy" && rd && (
                 <DeployScreen />
               )}
+              {/* Macro Desk — the "Markets" READ front page (mobile content zone),
+                  rd-gated like desktop. */}
+              {screen === "markets" && rd && (
+                <MarketsScreen onNavigate={navigate} onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })} />
+              )}
             </>
           )}
         </div>
@@ -1250,6 +1263,14 @@ export function AppLayout() {
                 nav entry are `rd`-gated), so flag-off output is byte-identical. */}
             {rightView === "deploy" && rd && (
               <DeployScreen />
+            )}
+            {/* Macro Desk — the "Markets" READ front page (house macro view +
+                regime sector playbook + sectors + collapsed indicators).
+                Redesign-only mount: flag-off never reaches `markets` (the route
+                + rail entry are `rd`-gated), so flag-off output is byte-identical.
+                Deploy is folded in — the house view's CTA navigates to #deploy. */}
+            {rightView === "markets" && rd && (
+              <MarketsScreen onNavigate={navigate} onOpenResearch={openBoard} />
             )}
             {rightView === "saved" && !rd && (
               <SavedView onOpenSymbol={openBoard} />

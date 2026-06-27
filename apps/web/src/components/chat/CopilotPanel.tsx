@@ -87,6 +87,7 @@ const PLACEHOLDERS: Record<Screen, string> = {
   research: "Is AAPL expensive?",
   opportunities: "Why this stock — or find safer?",
   deploy: "Where should I deploy new capital?",
+  markets: "What regime are we in?",
 };
 
 // 2026-05-15 (Phase 8.1 Day 4) — QUICK_ACTIONS + DEMO_QUICK_ACTIONS
@@ -2028,18 +2029,20 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       <div className="copilotChips">
         {contextualSuggestions({
           screen:
-            emptyScreenOverride ? (emptyScreenOverride === "deploy" ? "opportunities" : emptyScreenOverride)
+            emptyScreenOverride ? ((emptyScreenOverride === "deploy" || emptyScreenOverride === "markets") ? "opportunities" : emptyScreenOverride)
               : rightView === "ipo" ? "ipo"
               : rightView === "ideas" ? "opportunities"
               : rightView === "board" && boardSymbol ? "research"
               : rightView === "positions" ? "positions"
               : rightView === "sectors" ? "sectors"
+              : rightView === "markets" ? "sectors"
               : rightView === "portfolio" ? "portfolio"
               : screen === "updates" ? "updates"
               : screen === "opportunities" ? "opportunities"
-              // Deploy (Macro Desk Track B) reuses the opportunities chip set —
-              // it's a top-down idea/allocation surface; no dedicated chips yet.
+              // Deploy + Markets (Macro Desk) reuse the opportunities/sectors
+              // chip set — top-down macro/idea surfaces; no dedicated chips yet.
               : screen === "deploy" ? "opportunities"
+              : screen === "markets" ? "sectors"
               : screen,
           isDemoSession,
           holdings: portfolioSymbols,

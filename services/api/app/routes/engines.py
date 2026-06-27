@@ -11118,6 +11118,32 @@ def get_macro_view_route(
     return view
 
 
+@router.get("/macro-regime-outcomes")
+def get_macro_regime_outcomes_route(
+    regime: str,
+    dimension: str = "sector",
+    region: str = "us",
+):
+    """Regime-conditional forward outcomes (the base-rate layer): for the given
+    regime, what did each bucket (sector / region / factor) historically return
+    over the next N months, with realized vol + sample_n. Region-level (NOT
+    per-user), so auth-optional. 404 when no outcomes are persisted for that
+    (regime, dimension, region)."""
+    from app.engines.macro_regime_outcomes import get_regime_outcomes
+    outcomes = get_regime_outcomes(regime, dimension, region)
+    if not outcomes:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No regime outcomes for {regime}/{dimension}/{region}",
+        )
+    return {
+        "regime": regime,
+        "region": region.lower(),
+        "dimension": dimension,
+        "outcomes": outcomes,
+    }
+
+
 @router.post("/examined-conviction/allocation")
 def record_allocation_conviction_route(
     body: dict = Body(...),

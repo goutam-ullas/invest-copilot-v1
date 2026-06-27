@@ -21,7 +21,9 @@ export type SymbolSelection = {
     // 2026-05-19 — added "opportunities" for the new top-level tab.
     // 2026-06-27 — added "deploy" (Macro Desk Track B) for symbols opened
     // from the Deploy surface's plan.
-    screen: "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy";
+    // 2026-06-27 — added "markets" (Macro Desk READ front page) for symbols
+    // opened from the Markets sector drill-down.
+    screen: "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy" | "markets";
     scrollY: number;
   };
 };

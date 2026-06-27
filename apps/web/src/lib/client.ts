@@ -1275,6 +1275,25 @@ export async function getMacroView(
   );
 }
 
+// (1b) Regime-conditional forward outcomes (the base-rate layer): for the macro
+//      view's regime, what each bucket (sector / region / factor) historically
+//      returned over the next N months. Region-level (NOT per-user) — soft404 →
+//      null when no outcomes are persisted for that (regime, dimension), so the
+//      regime playbook simply renders nothing (no error surfaced).
+export async function getRegimeOutcomes(
+  regime: string,
+  dimension = "sector",
+  region = "us",
+): Promise<import("./types").RegimeOutcomes | null> {
+  return fetchJson<import("./types").RegimeOutcomes | null>(
+    `/engines/macro-regime-outcomes?regime=${encodeURIComponent(regime)}` +
+      `&dimension=${encodeURIComponent(dimension)}` +
+      `&region=${encodeURIComponent(region)}`,
+    undefined,
+    { directBackend: true, soft404: true, timeoutMs: 10_000 },
+  );
+}
+
 // (2) Capture a top-down allocation conviction (deploy new capital across N
 //     names) as ONE authoring act → N examined_conviction rows that count
 //     toward ACC. Authed, NOT Pro-gated (user's own data). `reason` is required

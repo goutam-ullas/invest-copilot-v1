@@ -13,7 +13,7 @@
  * result into React state. Symbol tickers are uppercased for canonical form.
  */
 
-export type Screen = "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy";
+export type Screen = "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy" | "markets";
 
 /** Sub-tab inside the Research screen. `null` = default (Stocks). */
 export type ResearchTab = "stocks" | "macro" | "watchlist";
@@ -90,12 +90,15 @@ export function parseHash(raw?: string): HashState {
     }
     return { screen: null, symbol: null };
   }
-  if (h === "portfolio" || h === "opportunities" || h === "updates" || h === "deploy") {
+  if (h === "portfolio" || h === "opportunities" || h === "updates" || h === "deploy" || h === "markets") {
     // 2026-06-14 — `#updates` restored as a real route (the de-gamified
     // "Today" surface). It was aliased to #portfolio while the streak/
     // movers framing was being reworked.
     // 2026-06-27 — `#deploy` = the Macro Desk Track B "Macro View → Deploy"
     // top-down surface (freed-up-capital → captured allocation conviction).
+    // 2026-06-27 — `#markets` = the Macro Desk READ front page (house macro
+    // view + regime sector playbook + sectors + collapsed indicators); Deploy
+    // is folded in (reached via the "Ready to deploy →" CTA).
     return { screen: h as Screen, symbol: null, researchTab: null };
   }
   // 2026-05-31 — Research tab retired. `#research` aliases to Opportunities

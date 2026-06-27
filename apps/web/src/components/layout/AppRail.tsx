@@ -81,10 +81,13 @@ const SECONDARY_VIEWS: ViewId[] = ["ipo", "sectors"];
 const PRIMARY_NAV = NAV_ITEMS.filter((n) => !SECONDARY_VIEWS.includes(n.view));
 const MORE_NAV = NAV_ITEMS.filter((n) => SECONDARY_VIEWS.includes(n.view));
 
-// Macro Desk Track B — the dedicated "Deploy" surface. A first-class primary
-// nav item, but ONLY under the redesign flag (rd-gated below) so flag-off keeps
-// the rail byte-identical. Routes via screen=#deploy (mirrored to rightView).
-const DEPLOY_NAV: NavItem = { label: VIEW_TITLES.deploy, view: "deploy", screen: "deploy", icon: ICON.deploy };
+// Macro Desk — the dedicated "Markets" READ front page (house macro view +
+// regime sector playbook + sectors + collapsed indicators). A first-class
+// primary nav item, but ONLY under the redesign flag (rd-gated below) so
+// flag-off keeps the rail byte-identical. Routes via screen=#markets (mirrored
+// to rightView). Deploy is folded IN — reached via Markets' "Ready to deploy →"
+// CTA — so it no longer gets its own rail item (the `#deploy` route still works).
+const MARKETS_NAV: NavItem = { label: VIEW_TITLES.markets, view: "markets", screen: "markets", icon: ICON.markets };
 
 function RailIcon({ name }: { name: IconName }) {
   return <Icon name={name} size={19} />;
@@ -149,9 +152,11 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
 
         <div className="navRailDivider" />
 
-        {/* Primary navigation (SIMPLE_NAV trims IPOs + Markets → "More" below).
-            Deploy (Macro Desk Track B) is appended rd-gated — flag-off omits it. */}
-        {[...(SIMPLE_NAV ? PRIMARY_NAV : NAV_ITEMS), ...(rd ? [DEPLOY_NAV] : [])].map((item) => {
+        {/* Primary navigation (SIMPLE_NAV trims IPOs + Sectors → "More" below).
+            Markets (the Macro Desk READ front page) is appended rd-gated —
+            flag-off omits it (byte-identical). Deploy is folded into Markets'
+            CTA, so it has no rail item; the `#deploy` route still works. */}
+        {[...(SIMPLE_NAV ? PRIMARY_NAV : NAV_ITEMS), ...(rd ? [MARKETS_NAV] : [])].map((item) => {
           const active = rightView === item.view;
           return (
             <button

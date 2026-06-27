@@ -16,7 +16,8 @@ export const VIEW_TITLES: Record<Exclude<ViewId, "board">, string> = {
   positions: "Positions",
   ideas: "Ideas",
   ipo: "IPOs",
-  sectors: "Markets",
+  sectors: "Sectors",
+  markets: "Markets",
   saved: "Saved",
   deploy: "Deploy",
 };

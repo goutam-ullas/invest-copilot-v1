@@ -1695,6 +1695,29 @@ export type MacroView = {
   } | null;
 };
 
+// GET /engines/macro-regime-outcomes — regime-conditional forward outcomes (the
+// base-rate layer). For a given regime, what each bucket (sector / region /
+// factor) historically returned over the next N months, with realized vol +
+// sample_n. Region-level (NOT per-user). Returns are decimal (0.05 == +5%).
+export type RegimeOutcomeRow = {
+  regime: string;
+  region: string;
+  dimension: "sector" | "region" | "factor";
+  bucket: string;
+  horizon_months: number;
+  fwd_return_mean: number | null;
+  fwd_return_median: number | null;
+  fwd_vol: number | null;
+  sample_n: number | null;
+};
+
+export type RegimeOutcomes = {
+  regime: string;
+  region: string;
+  dimension: "sector" | "region" | "factor";
+  outcomes: RegimeOutcomeRow[];
+};
+
 // POST /engines/examined-conviction/allocation — capture a top-down "deploy new
 // capital" allocation as ONE authoring act across N names (Macro Desk Track B).
 // The N rows share a batch_id and each count toward ACC. `reason` (the
