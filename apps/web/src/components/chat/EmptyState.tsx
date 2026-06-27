@@ -84,24 +84,16 @@ function biggestSector(holdings: Holding[]): { name: string; pct: number } | nul
 }
 
 function buildCards(props: Props): { heading: string; cards: Card[] } {
-  const { screen, currentSymbol, holdings, hasPortfolio, updatesInsight } = props;
+  const { screen, holdings, hasPortfolio, updatesInsight } = props;
 
   // Demo runs the same per-tab logic as a signed-in session — the sample
   // portfolio (holdings populated, hasPortfolio true) drives the cards. The
   // sample context is conveyed by the slim banner in EmptyState, not by
   // overriding every tab with a generic demo set.
-
-  if (currentSymbol) {
-    return {
-      heading: currentSymbol,
-      cards: [
-        { icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: `Deep dive on ${currentSymbol}`, subtitle: "Valuation, bear case, thesis risk", message: `Deep dive on ${currentSymbol}. Is the valuation justified, what's the bear case, and what would break the thesis?` },
-        { icon: "M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4 4m-4-4l4-4", label: "Compare to peers", subtitle: "Who's the best bet?", message: `Compare ${currentSymbol} to its 2-3 closest peers across quality, valuation, and momentum. Which is the best risk-adjusted bet?` },
-        { icon: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z", label: "Check the books", subtitle: "Any accounting red flags?", message: `Run forensic checks on ${currentSymbol}. Flag any concerning scores or quality-of-earnings issues.` },
-        { icon: "M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z", label: "What would change this view?", subtitle: "Signals to watch", message: `For ${currentSymbol}, what would need to change in the data for the view to flip? Be specific about which signals to watch.` },
-      ],
-    };
-  }
+  //
+  // NOTE: there's no `currentSymbol` branch here — a symbol board renders the
+  // analyst greeting (with the unified chip cards) instead, and EmptyState
+  // early-returns null for a symbol. See the guard in the component below.
 
   if (screen === "updates") {
     // The Today tab is about what's new TODAY — frame the chat around the day's
@@ -290,6 +282,12 @@ export function EmptyState(props: Props) {
       onSend(card.message);
     }
   }, [onSend]);
+
+  // A symbol board opens with the analyst greeting (verdict + catalyst + the
+  // unified chip cards) posted into the chat as a board_greeting message. The
+  // symbol-specific EmptyState used to flash first as a redundant duplicate, so
+  // render nothing here for a symbol — the greeting is the single entry surface.
+  if (props.currentSymbol) return null;
 
   return (
     <div className="chatEmpty">

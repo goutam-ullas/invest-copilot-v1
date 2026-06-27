@@ -1223,9 +1223,20 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                   {parseMessageContent(m.headline, false)}
                 </div>
                 {m.items.length > 0 && (
-                  <div className="copilotChips" style={{ padding: "4px 0", marginTop: 8 }}>
-                    {m.items.map((s, i) => (
-                      <button key={i} className="copilotChip dawoChip" onClick={() => { sendWithContext(s); setChatSendCount((c) => c + 1); }} disabled={streaming}>{s}</button>
+                  <div className="chatEmptyCards" style={{ marginTop: 10, maxWidth: "100%" }}>
+                    {m.items.map((c, i) => (
+                      <button
+                        key={i}
+                        className="chatEmptyCard"
+                        onClick={() => { sendWithContext(c.message); setChatSendCount((cc) => cc + 1); }}
+                        disabled={streaming}
+                      >
+                        <svg className="chatEmptyCardIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={c.icon}/></svg>
+                        <div className="chatEmptyCardText">
+                          <div className="chatEmptyCardLabel rd-display">{c.label}</div>
+                          <div className="chatEmptyCardSub">{c.subtitle}</div>
+                        </div>
+                      </button>
                     ))}
                   </div>
                 )}

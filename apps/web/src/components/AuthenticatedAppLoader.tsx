@@ -47,7 +47,13 @@ function hasAuthSignal(): boolean {
 export default function AuthenticatedAppLoader() {
   const [maybeAuthed, setMaybeAuthed] = useState(false);
   useEffect(() => {
-    setMaybeAuthed(hasAuthSignal());
+    if (hasAuthSignal()) {
+      setMaybeAuthed(true);
+    } else if (process.env.NEXT_PUBLIC_DEV_AUTO_DEMO === "1") {
+      // Dev convenience: auto-start a demo session so preview tools
+      // land in the logged-in app without manual login.
+      window.location.href = "/demo";
+    }
   }, []);
   if (!maybeAuthed) return null;
   return <AuthenticatedApp />;

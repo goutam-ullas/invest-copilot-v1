@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { UnifiedMessage, ChatArtifact, ChatSession, ArtifactType } from "@/lib/chat-types";
+import type { UnifiedMessage, ChatArtifact, ChatSession, ArtifactType, GreetingChip } from "@/lib/chat-types";
 import { streamAnalysis, listChatSessions, upsertChatSession, upsertChatMessages, getChatMessages, deleteChatSession as apiDeleteSession } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
@@ -106,7 +106,7 @@ type ChatContextValue = {
   sendMessage: (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string; screen?: string; currentSymbol?: string; greeting?: boolean; documentContext?: string }) => void;
   addLocalMessage: (role: "user" | "assistant", content: string) => void;
   /** Post the board greeting as a Today-style card (no network). */
-  postGreeting: (g: { headline: string; view?: string; conviction?: string | null; chips?: string[] }) => void;
+  postGreeting: (g: { headline: string; view?: string; conviction?: string | null; chips?: GreetingChip[] }) => void;
   /** Drop the board greeting (+ trailing chips) IF the user never engaged — so
    *  leaving a symbol board reverts the chat to the new screen's EmptyState.
    *  Never touches a real conversation (any user message = engaged). */
@@ -452,7 +452,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   // (+ suggested-move chips) when a symbol board opens, so research starts
   // mid-conversation instead of cold. The caller (SymbolPage) de-dups per
   // (symbol, session).
-  const postGreeting = useCallback((g: { headline: string; view?: string; conviction?: string | null; chips?: string[] }) => {
+  const postGreeting = useCallback((g: { headline: string; view?: string; conviction?: string | null; chips?: GreetingChip[] }) => {
     if (!g?.headline?.trim()) return;
     setMessages((prev) => {
       // Replace any prior greeting/loose chips so switching symbols doesn't stack

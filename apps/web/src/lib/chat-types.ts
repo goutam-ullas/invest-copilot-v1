@@ -23,6 +23,19 @@ export type ChatSources = {
   ungrounded_figure_count?: number;
 };
 
+// A board-greeting suggestion chip, rendered as an icon + label + subtitle card
+// (the same affordance the symbol EmptyState used). Clicking sends `message`.
+export type GreetingChip = {
+  /** Heroicon-style SVG path (single `d` attribute). */
+  icon: string;
+  /** Short chip label. */
+  label: string;
+  /** Muted one-line subtitle under the label. */
+  subtitle: string;
+  /** The chat message sent on click. */
+  message: string;
+};
+
 // ── Unified message type — supports both simple chat and tool execution ──
 export type UnifiedMessage =
   | { id: string; type: "user"; content: string; ts: number }
@@ -34,7 +47,9 @@ export type UnifiedMessage =
   // Board greeting — the analyst opener posted when a symbol board opens.
   // Rendered as a Today-style card (verdict dot + label + headline + deep-dive
   // chips) rather than a plain prose bubble, so it matches the Today surface.
-  | { id: string; type: "board_greeting"; headline: string; view?: string; conviction?: string | null; items: string[]; ts: number }
+  // The chips are the unified set (formerly split between this greeting and the
+  // symbol EmptyState) rendered as icon+subtitle cards.
+  | { id: string; type: "board_greeting"; headline: string; view?: string; conviction?: string | null; items: GreetingChip[]; ts: number }
   | { id: string; type: "system"; content: string; ts: number };
 
 // Legacy compat — CopilotPanel still references ChatMessage in some places
