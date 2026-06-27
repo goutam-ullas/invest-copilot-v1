@@ -18,11 +18,13 @@
 
 import { useEffect } from "react";
 import { useAnalysisRuns } from "@/providers/AnalysisRunsProvider";
+import { useRedesign } from "@/lib/useRedesign";
 
 const AUTO_DISMISS_MS = 8_000;
 
 export function AnalysisCompletionToast() {
   const { pendingCompletionToast, ackCompletionToast, markRead } = useAnalysisRuns();
+  const rd = useRedesign();
 
   useEffect(() => {
     if (!pendingCompletionToast) return;
@@ -38,8 +40,24 @@ export function AnalysisCompletionToast() {
     if (pendingCompletionToast.id) {
       markRead(pendingCompletionToast.id).catch(() => {});
     }
-    if (typeof window !== "undefined" && pendingCompletionToast.symbol) {
-      window.location.hash = `symbol/${pendingCompletionToast.symbol}`;
+    const sym = pendingCompletionToast.symbol;
+    if (typeof window !== "undefined") {
+      if (sym) {
+        // Land in the decision: open the Brief AND surface the capture
+        // (Revisit) via the same defer pattern as FindingCard / the bell, so a
+        // freshly-finished analysis lets the user act, not just read. The
+        // YourConvictions listener (YourConvictions.tsx:182) catches the event
+        // after the Brief mounts.
+        window.location.hash = `symbol/${sym}`;
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("dawo-conviction-focus", { detail: { symbol: sym } }),
+          );
+        }, 350);
+      } else {
+        // No symbol → never a dead click; route to the Updates surface.
+        window.location.hash = "updates";
+      }
     }
     ackCompletionToast();
   };
@@ -104,14 +122,42 @@ export function AnalysisCompletionToast() {
         <div style={{ fontSize: "0.86rem", fontWeight: 600, marginBottom: 2 }}>
           {pendingCompletionToast.symbol} analysis is ready
         </div>
-        <div
-          style={{
-            fontSize: "0.74rem",
-            color: "var(--muted, rgba(255,255,255,0.7))",
-          }}
-        >
-          Click to view the research card.
-        </div>
+        {rd ? (
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: "0.74rem",
+              fontWeight: 600,
+              color: "var(--accent)",
+            }}
+          >
+            <span>Review &amp; make your call</span>
+            <svg
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </div>
+        ) : (
+          <div
+            style={{
+              fontSize: "0.74rem",
+              color: "var(--muted, rgba(255,255,255,0.7))",
+            }}
+          >
+            Click to view the research card.
+          </div>
+        )}
       </div>
       <button
         onClick={onDismiss}

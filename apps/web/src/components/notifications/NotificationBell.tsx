@@ -23,8 +23,22 @@ import {
   type UserNotification,
 } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { useRedesign } from "@/lib/useRedesign";
 
 const POLL_MS = 45_000;
+
+// Event-type → plain-English label for the secondary "what changed" line.
+// Mirrors engagement_notifier._EVENT_NOUN (backend) so the dropped `events`
+// array surfaces as legible detail without re-deriving copy. Neutral, no
+// prices/direction/advice.
+const EVENT_LABEL: Record<string, string> = {
+  earnings: "Earnings",
+  new_filing: "New filing",
+  rating_change: "Rating change",
+  estimate_revision: "Estimate revision",
+  price_move: "Big move",
+  news_event: "In the news",
+};
 
 function relTime(iso: string | null): string {
   if (!iso) return "";
@@ -49,6 +63,82 @@ function bodyFor(n: UserNotification): string {
   if (n.kind === "material_event") return n.payload?.body || "";
   if (n.kind === "analyst_run_complete") return "Dawo finished re-checking this name.";
   return n.payload?.reason || "";
+}
+
+// Compact "what changed" secondary line — surfaces the richer payload the
+// backend already ships (`events` + `thesis_status`) so a row isn't just a
+// flat headline/body. Returns "" when it would only restate the body (the
+// headline already names the lead event, so we only render this when there's
+// genuinely *more* than one signal, or a thesis-status cue). Neutral framing.
+function whatChangedFor(n: UserNotification): string {
+  if (n.kind !== "material_event") return "";
+  const events: string[] = Array.isArray(n.payload?.events) ? n.payload.events : [];
+  const labels = events.map((e) => EVENT_LABEL[e]).filter(Boolean);
+  // The headline already leads with the first event; only add detail when a
+  // second signal exists (so we don't bloat the row by echoing the headline).
+  const extra = labels.slice(1);
+  const status = (n.payload?.thesis_status || "").toString();
+  const statusCue =
+    status === "threatened"
+      ? "Thesis flagged at risk"
+      : status === "watch"
+        ? "Thesis on watch"
+        : "";
+  const parts: string[] = [];
+  if (extra.length > 0) parts.push(`Also: ${extra.join(", ")}`);
+  if (statusCue) parts.push(statusCue);
+  return parts.join(" · ");
+}
+
+// The visible call-to-action label. Held-name material events are a *re-decide*
+// moment → wedge-framed "Review & make your call" (author a view; research, not
+// advice). Otherwise fall back to the backend `action_hint`, then a neutral
+// default. The chevron is appended by the row, so this returns label text only.
+function actionLabelFor(n: UserNotification): string {
+  const sym = (n.payload?.symbol || "").toString().toUpperCase();
+  if (n.kind === "material_event" && sym && !n.payload?.no_action_needed) {
+    return "Review & make your call";
+  }
+  if (n.kind === "analyst_run_complete") return "View research";
+  if (n.kind === "analyst_run_failed") return sym ? "Open " + sym : "Open Updates";
+  const hint = (n.payload?.action_hint || "").toString().trim();
+  if (hint) return hint;
+  return sym ? "Review research" : "Open Updates";
+}
+
+// Route to the dedicated Updates ("Today") surface — the graceful fallback when
+// a notification carries no symbol, so a click is never a dead no-op.
+function navigateToUpdates() {
+  if (typeof window === "undefined") return;
+  tagNotificationEntry();
+  const target = "updates";
+  if (window.location.hash === `#${target}`) {
+    window.location.hash = "";
+    requestAnimationFrame(() => {
+      window.location.hash = target;
+    });
+  } else {
+    window.location.hash = target;
+  }
+}
+
+// Land the user *in the decision*, not on a generic Brief: navigate to the
+// symbol, then dispatch `dawo-conviction-focus` after a short defer so the
+// freshly-mounted YourConvictions listener (YourConvictions.tsx:182) catches it
+// and the capture surfaces (the Revisit step of the conviction loop). Reuses the
+// exact pattern shipped in FindingCard.tsx:145-156. For a material event on a
+// held name (`focusCapture`) we surface the capture; for an analysis-ready ping
+// we just open the Brief.
+function navigateIntoDecision(symbol: string, focusCapture: boolean) {
+  if (typeof window === "undefined" || !symbol) return;
+  navigateToSymbol(symbol);
+  if (focusCapture) {
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent("dawo-conviction-focus", { detail: { symbol } }),
+      );
+    }, 350);
+  }
 }
 
 // Tag the URL with ?src=notification so a bell tap is attributed as PUSH
@@ -111,6 +201,7 @@ export function NotificationBell({ railMenu = false }: { railMenu?: boolean } = 
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   const mounted = useRef(true);
+  const rd = useRedesign();
 
   const refresh = useCallback(async () => {
     const res = await listNotifications({ limit: 20 });
@@ -154,7 +245,17 @@ export function NotificationBell({ railMenu = false }: { railMenu?: boolean } = 
       markNotificationRead(n.id);
     }
     const sym = (n.payload?.symbol || "").toString().toUpperCase();
-    if (sym) navigateToSymbol(sym);
+    if (sym) {
+      // Land in the decision: held-name material events surface the capture
+      // (Revisit); analysis-ready pings just open the Brief.
+      const focusCapture =
+        n.kind === "material_event" && !n.payload?.no_action_needed;
+      navigateIntoDecision(sym, focusCapture);
+    } else {
+      // No symbol → never a dead click. Route to the Updates surface so the
+      // user still lands somewhere they can act.
+      navigateToUpdates();
+    }
   };
 
   const onDismiss = async (e: React.MouseEvent, n: UserNotification) => {
@@ -272,8 +373,9 @@ export function NotificationBell({ railMenu = false }: { railMenu?: boolean } = 
             <div style={{ maxHeight: 380, overflowY: "auto" }}>
               {items.map((n) => {
                 const isUnread = !n.opened_at;
-                const sym = (n.payload?.symbol || "").toString().toUpperCase();
                 const body = bodyFor(n);
+                const whatChanged = whatChangedFor(n);
+                const actionLabel = actionLabelFor(n);
                 return (
                   <div
                     key={n.id}
@@ -288,7 +390,7 @@ export function NotificationBell({ railMenu = false }: { railMenu?: boolean } = 
                       gap: 9,
                       padding: "10px 12px",
                       borderBottom: "1px solid var(--border-soft, var(--border))",
-                      cursor: sym ? "pointer" : "default",
+                      cursor: "pointer",
                       background: isUnread ? "var(--bg-inset, var(--card2))" : "transparent",
                     }}
                     onMouseEnter={(e) => {
@@ -325,9 +427,58 @@ export function NotificationBell({ railMenu = false }: { railMenu?: boolean } = 
                           {body}
                         </div>
                       )}
+                      {/* "What changed" — the richer payload (extra events +
+                          thesis status) the renderer used to throw away. Only
+                          shown when it adds detail beyond the headline. */}
+                      {whatChanged && (
+                        <div
+                          style={{
+                            fontSize: "0.66rem",
+                            color: "var(--muted)",
+                            marginTop: 3,
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {whatChanged}
+                        </div>
+                      )}
                       {n.payload?.no_action_needed && (
                         <div style={{ fontSize: "0.66rem", color: "var(--muted)", marginTop: 3 }}>
                           No action needed — just a heads-up.
+                        </div>
+                      )}
+                      {/* Visible affordance — makes the row obviously
+                          actionable (rd-gated; flag-off keeps the row's prior
+                          inert-looking-but-clickable behaviour). Held-name
+                          material events read "Review & make your call →"
+                          (re-decide / author a view); others use the backend
+                          action_hint. Research, not advice. */}
+                      {rd && (
+                        <div
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            marginTop: 6,
+                            fontSize: "0.7rem",
+                            fontWeight: 600,
+                            color: "var(--accent)",
+                          }}
+                        >
+                          <span>{actionLabel}</span>
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.4"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden
+                          >
+                            <path d="M9 18l6-6-6-6" />
+                          </svg>
                         </div>
                       )}
                     </div>
