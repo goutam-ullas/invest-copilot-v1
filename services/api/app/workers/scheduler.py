@@ -851,6 +851,36 @@ def job_macro_history():
         log.exception("scheduler: macro_history failed: %s", e)
 
 
+def job_regime_outcomes():
+    """Macro Research Desk Phase 0c — regime-conditional outcome table.
+
+    Reuses Phase 0a's monthly regime series, aligns it with real ETF / factor
+    price history, and recomputes the expected forward return + realized vol by
+    regime × (sector | region | factor). Like macro_history, the inputs barely
+    move month-to-month → monthly cadence (runs after job_macro_history). No-op
+    when MACRO_REGIME_OUTCOMES_ENABLED is off. Consumers: Track A (macro-driven
+    scenarios) + Track B (top-down idea seeds).
+    """
+    log.info("scheduler: starting regime_outcomes")
+    try:
+        from ..engines.macro_regime_outcomes import (
+            run_regime_outcomes,
+            MACRO_REGIME_OUTCOMES_ENABLED,
+        )
+        if not MACRO_REGIME_OUTCOMES_ENABLED:
+            log.info("scheduler: regime_outcomes flag off, skipping")
+            return
+        result = run_regime_outcomes(region="us")
+        log.info(
+            "scheduler: regime_outcomes done: rows=%s dimensions=%s factors_included=%s",
+            result.get("rows"),
+            result.get("dimensions"),
+            result.get("factors_included"),
+        )
+    except Exception as e:
+        log.exception("scheduler: regime_outcomes failed: %s", e)
+
+
 def job_policy_refresh():
     """Phase 4 of news/macro plan — central-bank speech ingestion + Haiku
     scoring.
@@ -3111,6 +3141,20 @@ def start_scheduler():
         job_macro_history,
         CronTrigger(day=1, hour=7, minute=0),
         id="macro_history",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Macro Research Desk Phase 0c — regime-conditional outcome table.
+    # Forward return/vol by regime × sector/region/factor barely moves
+    # month-to-month → recompute MONTHLY (1st of month, 07:30 UTC — after
+    # macro_history, which builds the regime series this reuses). No-op when
+    # MACRO_REGIME_OUTCOMES_ENABLED is off.
+    sched.add_job(
+        job_regime_outcomes,
+        CronTrigger(day=1, hour=7, minute=30),
+        id="regime_outcomes",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
