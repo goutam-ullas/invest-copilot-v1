@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
@@ -56,9 +57,14 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                stance=None, conviction=None, revisit_condition=None,
                                revisit_by=None, trigger_provenance="pull",
                                source_artifact="stance", grounded_signals=0,
-                               region="us") -> dict:
+                               region="us", allocation_batch_id=None,
+                               allocation_pct=None) -> dict:
     """Append a user-authored conviction artifact. Validates non-empty reason +
-    enum fields at the engine boundary. Returns {ok}. Never raises."""
+    enum fields at the engine boundary. Returns {ok}. Never raises.
+
+    `allocation_batch_id` / `allocation_pct` are OPTIONAL (default None) and only
+    set by the Track-B batch allocation path — every existing single-symbol
+    caller is unaffected (both columns are nullable and default NULL)."""
     if not EXAMINED_CONVICTION_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
     try:
@@ -71,22 +77,145 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
         if stance_action not in _ACTIONS:
             return {"ok": False, "error": "bad_stance_action"}
         prov = trigger_provenance if trigger_provenance in _PROVENANCE else "pull"
+        try:
+            alloc_pct = float(allocation_pct) if allocation_pct is not None else None
+        except (TypeError, ValueError):
+            alloc_pct = None
         eng = get_engine()
         with eng.connect() as conn:
             conn.execute(text("""
                 INSERT INTO examined_conviction
                   (user_id, symbol, region, stance, stance_action, conviction, reason,
                    revisit_condition, revisit_by, trigger_provenance, source_artifact,
-                   grounded_signals)
-                VALUES (:u,:s,:r,:st,:sa,:c,:rs,:rc,:rb,:tp,:src,:gs)
+                   grounded_signals, allocation_batch_id, allocation_pct)
+                VALUES (:u,:s,:r,:st,:sa,:c,:rs,:rc,:rb,:tp,:src,:gs,:abid,:apct)
             """), {"u": user_id, "s": sym, "r": region, "st": stance, "sa": stance_action,
                    "c": conviction, "rs": reason, "rc": revisit_condition, "rb": revisit_by,
-                   "tp": prov, "src": source_artifact, "gs": int(grounded_signals or 0)})
+                   "tp": prov, "src": source_artifact, "gs": int(grounded_signals or 0),
+                   "abid": allocation_batch_id, "apct": alloc_pct})
             conn.commit()
         return {"ok": True, "symbol": sym}
     except Exception as e:
         log.warning("record_examined_conviction(%s,%s) failed: %s", user_id, symbol, e)
         return {"ok": False, "error": str(e)}
+
+
+def record_allocation_conviction(user_id, items, reason, *, region="us",
+                                 conviction=None, revisit_condition=None,
+                                 revisit_by=None, amount_usd=None) -> dict:
+    """Capture a TOP-DOWN "deploy new capital" allocation as ONE authoring act
+    spread across N symbols (Macro Desk Track B).
+
+    Generates a single `allocation_batch_id` (uuid) and appends one
+    examined_conviction row per item, all sharing the same `reason`, with
+    ``stance_action='add'``, ``source_artifact='allocation_plan'`` and
+    ``trigger_provenance='pull'`` (a deliberate deploy is a *considered*
+    conviction — pull-provenance keeps the price-trim noise gate off, so every
+    row counts toward ACC). Each row persists the shared `allocation_batch_id`
+    plus the symbol's `allocation_pct` of the plan.
+
+    `items = [{"symbol": str, "pct": float}, ...]`. Returns
+    ``{ok, batch_id, symbols, count}``. Never raises. The "because ->" `reason`
+    is required (the wedge) — empty items or empty reason are rejected."""
+    if not EXAMINED_CONVICTION_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+    try:
+        if not user_id:
+            return {"ok": False, "error": "no_user"}
+        reason = (reason or "").strip()
+        if not reason:                                  # the "because ->" is required (the wedge)
+            return {"ok": False, "error": "reason_required"}
+        if not items or not isinstance(items, (list, tuple)):
+            return {"ok": False, "error": "items_required"}
+
+        # Normalize + validate items up front so a bad row doesn't leave a
+        # half-written batch.
+        cleaned: list[dict] = []
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            sym = (it.get("symbol") or "").upper().strip()
+            if not sym:
+                continue
+            try:
+                pct = float(it.get("pct")) if it.get("pct") is not None else None
+            except (TypeError, ValueError):
+                pct = None
+            cleaned.append({"symbol": sym, "pct": pct})
+        if not cleaned:
+            return {"ok": False, "error": "no_valid_items"}
+
+        batch_id = uuid.uuid4().hex
+        written: list[str] = []
+        for it in cleaned:
+            res = record_examined_conviction(
+                user_id, it["symbol"],
+                stance_action="add",
+                reason=reason,
+                conviction=conviction,
+                revisit_condition=revisit_condition,
+                revisit_by=revisit_by,
+                trigger_provenance="pull",          # deliberate deploy = considered, not noise
+                source_artifact="allocation_plan",
+                region=region,
+                allocation_batch_id=batch_id,
+                allocation_pct=it["pct"],
+            )
+            if res.get("ok") and res.get("symbol"):
+                written.append(res["symbol"])
+            else:
+                log.warning(
+                    "record_allocation_conviction: row failed for %s: %s",
+                    it["symbol"], res.get("error"))
+
+        if not written:
+            return {"ok": False, "error": "no_rows_written", "batch_id": batch_id}
+        return {"ok": True, "batch_id": batch_id, "symbols": written,
+                "count": len(written)}
+    except Exception as e:
+        log.warning("record_allocation_conviction(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+def get_allocation_conviction(user_id, batch_id):
+    """Read the N rows of one allocation batch (newest position first). Returns
+    a list of row dicts or None (no user / no batch / error). Never raises."""
+    if not user_id or not batch_id:
+        return None
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT id, symbol, region, stance_action, conviction, reason,
+                       revisit_condition, revisit_by, trigger_provenance,
+                       source_artifact, allocation_batch_id, allocation_pct,
+                       resolved_outcome, resolved_at, created_at
+                FROM examined_conviction
+                WHERE user_id = :u AND allocation_batch_id = :b
+                ORDER BY allocation_pct DESC NULLS LAST, id ASC
+            """), {"u": user_id, "b": batch_id}).fetchall()
+        if not rows:
+            return None
+        return [{
+            "id": r._mapping["id"],
+            "symbol": r._mapping["symbol"],
+            "region": r._mapping["region"],
+            "stance_action": r._mapping["stance_action"],
+            "conviction": r._mapping["conviction"],
+            "reason": r._mapping["reason"],
+            "revisit_condition": r._mapping["revisit_condition"],
+            "revisit_by": r._mapping["revisit_by"],
+            "trigger_provenance": r._mapping["trigger_provenance"],
+            "source_artifact": r._mapping["source_artifact"],
+            "allocation_batch_id": r._mapping["allocation_batch_id"],
+            "allocation_pct": r._mapping["allocation_pct"],
+            "resolved_outcome": r._mapping["resolved_outcome"],
+            "resolved_at": r._mapping["resolved_at"],
+            "created_at": r._mapping["created_at"],
+        } for r in rows]
+    except Exception as e:
+        log.warning("get_allocation_conviction(%s,%s) failed: %s", user_id, batch_id, e)
+        return None
 
 
 def compute_acc(user_id: str, region: str = "us") -> dict:

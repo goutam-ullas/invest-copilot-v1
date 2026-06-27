@@ -11058,3 +11058,58 @@ def get_macro_fit_route(
     if result is None:
         raise HTTPException(status_code=404, detail=f"No macro fit for {symbol}")
     return result
+
+
+# ---------------------------------------------------------------------------
+# Macro Research Desk — Track B: the top-down "deploy new capital" flow.
+#
+# (1) The house Macro View — the desk's HOUSE macro thesis + variant view. ONE
+#     shared view per region (region-level, NOT per-user), so it's
+#     auth-OPTIONAL. 404 when no view has been persisted yet.
+# (2) Allocation-conviction capture — the user commits a top-down allocation
+#     (deploy new capital across N names) as ONE authoring act -> N
+#     examined_conviction rows sharing a batch_id, each counting toward ACC.
+#     Writes the user's own data, so auth is REQUIRED (mirrors the
+#     examined-conviction route's dependency exactly).
+# ---------------------------------------------------------------------------
+
+@router.get("/macro-view")
+def get_macro_view_route(
+    region: str = "us",
+):
+    """The desk's HOUSE macro view (headline / thesis / variant view / favored
+    exposures / confidence / catalysts / risks / positioning). Non-user-specific
+    (one shared view per region), so auth-optional. 404 when none persisted."""
+    from app.engines.macro_view import get_macro_view
+    view = get_macro_view(region)
+    if view is None:
+        raise HTTPException(status_code=404, detail=f"No macro view for {region}")
+    return view
+
+
+@router.post("/examined-conviction/allocation")
+def record_allocation_conviction_route(
+    body: dict = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),   # authed, NOT Pro-gated (user's own data)
+):
+    """Capture a top-down allocation (deploy new capital across N names) as one
+    authoring act -> N examined_conviction rows sharing a batch_id. The
+    "because ->" reason is required (the wedge)."""
+    from app.engines.examined_conviction import record_allocation_conviction
+    items = body.get("items")
+    if not items:
+        raise HTTPException(status_code=400, detail="items required")
+    reason = (body.get("reason") or "").strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="reason required")
+    res = record_allocation_conviction(
+        user_id, items, reason,
+        region=body.get("region", "us"),
+        conviction=body.get("conviction"),
+        revisit_condition=body.get("revisit_condition"),
+        revisit_by=body.get("revisit_by"),
+        amount_usd=body.get("amount_usd"),
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "failed"))
+    return res

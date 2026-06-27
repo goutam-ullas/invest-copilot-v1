@@ -1262,6 +1262,33 @@ export async function getMacroFit(
   );
 }
 
+// Macro Research Desk — Track B: the top-down "deploy new capital" flow.
+// (1) The house Macro View (region-level, NOT per-user) — soft404 → null when
+//     no view has been persisted yet, so the surface renders nothing.
+export async function getMacroView(
+  region = "us",
+): Promise<import("./types").MacroView | null> {
+  return fetchJson<import("./types").MacroView | null>(
+    `/engines/macro-view?region=${encodeURIComponent(region)}`,
+    undefined,
+    { directBackend: true, soft404: true, timeoutMs: 10_000 },
+  );
+}
+
+// (2) Capture a top-down allocation conviction (deploy new capital across N
+//     names) as ONE authoring act → N examined_conviction rows that count
+//     toward ACC. Authed, NOT Pro-gated (user's own data). `reason` is required
+//     (the "because →") — the server 400s on an empty reason or empty items.
+export async function recordAllocationConviction(
+  body: import("./types").AllocationConvictionBody,
+): Promise<{ ok: boolean; batch_id?: string; symbols?: string[]; count?: number; error?: string }> {
+  return fetchJson(
+    "/engines/examined-conviction/allocation",
+    { method: "POST", body: JSON.stringify(body) },
+    { directBackend: true, timeoutMs: 10_000 },
+  );
+}
+
 // ── News events (Macro tab event strip + symbol-page timeline) ────────
 
 export async function fetchMacroNewsStream(

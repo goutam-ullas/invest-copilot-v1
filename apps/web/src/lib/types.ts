@@ -1627,6 +1627,38 @@ export type MacroFit = {
   signals: string[];
 };
 
+// GET /engines/macro-view — the desk's HOUSE macro view (Macro Desk Track B).
+// ONE shared read per region (region-level, NOT per-user). The signature field
+// is `variant_view` — where Dawo differs from the Fed/SPF/CBO consensus.
+export type MacroView = {
+  region: string;
+  asof_date?: string | null;
+  regime: string | null;
+  headline: string;
+  thesis: string;
+  variant_view: string;
+  confidence: "low" | "med" | "high";
+  key_catalysts: string[];
+  key_risks: string[];
+  favored_exposures: { lean_into: string[]; avoid: string[] };
+  positioning_summary: string;
+  model_version: string;
+};
+
+// POST /engines/examined-conviction/allocation — capture a top-down "deploy new
+// capital" allocation as ONE authoring act across N names (Macro Desk Track B).
+// The N rows share a batch_id and each count toward ACC. `reason` (the
+// "because →") and a non-empty `items` are required.
+export type AllocationConvictionBody = {
+  items: { symbol: string; pct: number }[];
+  reason: string;
+  conviction?: number;
+  revisit_condition?: string;
+  revisit_by?: string;
+  amount_usd?: number;
+  region?: string;
+};
+
 export type MacroSnapshot = {
   asof: {
     panel_date: string | null;

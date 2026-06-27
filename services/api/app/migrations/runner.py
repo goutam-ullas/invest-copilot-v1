@@ -1078,6 +1078,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260627_0191",
         module="app.migrations.versions.v20260627_0192_macro_view",
     ),
+    Migration(
+        revision="20260627_0193",
+        down_revision="20260627_0192",
+        module="app.migrations.versions.v20260627_0193_examined_conviction_allocation",
+    ),
 ]
 
 
