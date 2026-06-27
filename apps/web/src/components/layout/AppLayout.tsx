@@ -1117,6 +1117,10 @@ export function AppLayout() {
                   onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
                   onConnectBroker={handleConnectBroker}
                   onAnalysisDataReady={handleAnalysisDataReady}
+                  /* Positions = the holdings-only variant. On mobile, "positions"
+                     is a view (not a screen), so the content zone keys it off
+                     rightView, set by the Positions menu item below. */
+                  holdingsOnly={rightView === "positions"}
                 />
               )}
               {screen === "opportunities" && (
@@ -1567,9 +1571,13 @@ export function AppLayout() {
                   <Icon name="today" size={18} strokeWidth={1.5} />
                   Today
                 </button>
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("portfolio"); changeView("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="portfolio" size={18} strokeWidth={1.5} />
                   Portfolio
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("portfolio"); changeView("positions"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                  <Icon name="positions" size={18} strokeWidth={1.5} />
+                  Positions
                 </button>
                 {/* Macro Desk (rd): Deploy (the activation wedge, lead it) +
                     Markets (the READ front page) — mirror the desktop rail order.
@@ -1672,6 +1680,7 @@ export function AppLayout() {
           className={`mobileTab ${screen === "portfolio" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
           onClick={() => {
             navigate("portfolio");
+            changeView("portfolio"); // reset from Positions (holdings-only) view
             if (chatDrawerOpen) toggleChatDrawer();
             setMobileActionsOpen(false);
             setMobileMoreOpen(false);
