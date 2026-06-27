@@ -186,7 +186,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     };
   }
 
-  if ((screen as string) === "sectors") {
+  if ((screen as string) === "sectors" || (screen as string) === "markets") {
     return {
       heading: "Markets — sectors & macro",
       cards: [

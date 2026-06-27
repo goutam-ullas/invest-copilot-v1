@@ -1518,12 +1518,14 @@ export function AppLayout() {
       {!onboardingConvictionEligible && <DemoFeedbackIntercept />}
 
       {/* Mobile: Full-screen chat — renders as content replacement, not overlay.
-          It's a standalone tab with no open "page" to adapt to, so its empty
-          state is pinned to the Today (updates) suggestions. */}
+          Its empty state reflects the screen it was opened from (via the "Ask
+          Dawo" dock), so asking from Deploy/Markets/Portfolio shows that
+          context's prompts. Lands on Today (updates) by default — the initial
+          chat-home screen is "updates". */}
       <div className={`mobileChatScreen ${chatDrawerOpen ? "mobileChatScreenActive" : ""}`}>
         <CopilotPanel
           screen={screen}
-          emptyScreenOverride="updates"
+          emptyScreenOverride={screen}
           activeSymbol={selectedSymbol?.symbol ?? null}
           onOpenResearch={(sym) => { openResearch(sym, { source: "copilot" }); if (chatDrawerOpen) toggleChatDrawer(); }}
           onNavigate={(s) => { navigate(s); toggleChatDrawer(); }}
