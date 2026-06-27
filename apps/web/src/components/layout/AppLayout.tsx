@@ -131,6 +131,12 @@ export function AppLayout() {
   // field; flag-off renders today's tabs unchanged (additive + reversible).
   const rd = useRedesign();
 
+  // Deploy wedge — the chat trigger threads "I have $X" through the navigate
+  // channel; we stash the amount here and pass it to the DeployScreen mounts so
+  // the surface opens pre-filled. Reset when the user leaves the deploy surface
+  // so a later MANUAL visit isn't stuck with a stale amount.
+  const [deployInitialAmount, setDeployInitialAmount] = useState<number | undefined>(undefined);
+
   // Return-source attribution (pull vs push). Reads ?src= on load, persists it
   // for the session, fires `app_return`, and cleans the URL. (2026-06-26)
   useEntrySource();
@@ -651,6 +657,12 @@ export function AppLayout() {
     if (screen === "portfolio") {
       setRightView(prev => (prev === "board" || prev === "portfolio") ? prev : "portfolio");
     }
+    // Deploy wedge — drop any stashed chat-trigger amount once we leave the
+    // deploy surface, so a later MANUAL visit (rail / #deploy deep-link) starts
+    // clean instead of re-prefilling a stale figure.
+    if (screen !== "deploy") {
+      setDeployInitialAmount((prev) => (prev === undefined ? prev : undefined));
+    }
   }, [screen, panelDispatch, rd]);
 
   const pushSymbolHash = useCallback((symbol: string) => {
@@ -666,7 +678,7 @@ export function AppLayout() {
   useEffect(() => {
     if (!lastNavigate) return;
     consumeNavigate();
-    const { screen: targetScreen, symbol, section, tab } = lastNavigate;
+    const { screen: targetScreen, symbol, section, tab, amount } = lastNavigate as any;
     if (targetScreen === "symbol" && symbol) {
       openResearch(symbol, { source: "copilot" });
     } else if (targetScreen === "portfolio") {
@@ -679,6 +691,19 @@ export function AppLayout() {
       }
     } else if (targetScreen === "opportunities") {
       setScreen("opportunities");
+    } else if (targetScreen === "deploy") {
+      // Deploy wedge chat trigger — stash the amount so the DeployScreen mounts
+      // open pre-filled, then route to #deploy. rd-gated end-to-end: the deploy
+      // route/mounts only exist under the redesign, so flag-off never lands here.
+      // Inlined nav (mirrors navigate("deploy")) — `navigate` is declared below
+      // this effect, so we can't reference it here without a TDZ error.
+      setDeployInitialAmount(typeof amount === "number" && amount > 0 ? amount : undefined);
+      setSlideOver(null);
+      setSelectedSymbol(null);
+      setCompareSyms(null);
+      setScreen("deploy");
+      suppressHashSyncRef.current = true;
+      window.location.hash = "deploy";
     }
   }, [lastNavigate]);
 
@@ -1105,11 +1130,11 @@ export function AppLayout() {
               {screen === "updates" && (
                 <UpdatesScreen onOpenResearch={(sym) => openResearch(sym, { source: "holding" })} />
               )}
-              {/* Macro Desk Track B (mobile content zone) — rd-gated like desktop. */}
-              {/* TODO(chat-trigger): pass initialAmount from the nav/PanelCommand
-                  state once the "I have $X…" chat detector routes in with it. */}
+              {/* Macro Desk Track B (mobile content zone) — rd-gated like desktop.
+                  The chat trigger ("I have $X to deploy") threads its amount
+                  through the navigate channel → `deployInitialAmount` → here. */}
               {screen === "deploy" && rd && (
-                <DeployScreen />
+                <DeployScreen initialAmount={deployInitialAmount} />
               )}
               {/* Macro Desk — the "Markets" READ front page (mobile content zone),
                   rd-gated like desktop. */}
@@ -1263,10 +1288,10 @@ export function AppLayout() {
             {/* Macro Desk Track B — the dedicated Macro View → Deploy surface.
                 Redesign-only mount: flag-off never reaches `deploy` (the route +
                 nav entry are `rd`-gated), so flag-off output is byte-identical. */}
-            {/* TODO(chat-trigger): pass initialAmount from the nav/PanelCommand
-                state once the "I have $X…" chat detector routes in with it. */}
+            {/* The chat trigger ("I have $X to deploy") threads its amount through
+                the navigate channel → `deployInitialAmount` → here. */}
             {rightView === "deploy" && rd && (
-              <DeployScreen />
+              <DeployScreen initialAmount={deployInitialAmount} />
             )}
             {/* Macro Desk — the "Markets" READ front page (house macro view +
                 regime sector playbook + sectors + collapsed indicators).

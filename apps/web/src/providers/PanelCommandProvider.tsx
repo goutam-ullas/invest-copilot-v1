@@ -64,7 +64,11 @@ const MAX_PINS = 3;
 // ─── Command types ──────────────────────────────────────────────────
 
 export type PanelCommand =
-  | { action: "navigate"; screen: PanelScreen; section?: PortfolioSection | OpportunitiesSection; tab?: SymbolTab; symbol?: string }
+  // `amount` (optional) threads a dollar figure to a destination screen — used
+  // by the Deploy wedge chat trigger to route into `#deploy` pre-filled with
+  // the user's "I have $X" amount. `"deploy"` is accepted as a navigate target
+  // (AppLayout's consume effect maps it to the rd-gated Deploy surface).
+  | { action: "navigate"; screen: PanelScreen | "deploy"; section?: PortfolioSection | OpportunitiesSection; tab?: SymbolTab; symbol?: string; amount?: number }
   | { action: "highlight"; targets: HighlightTarget[]; durationMs?: number }
   | { action: "scroll_to"; target: { type: "section" | "holding" | "opportunity"; id: string } }
   | { action: "show_result"; tool: string; result: any; symbol?: string }

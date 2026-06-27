@@ -25,6 +25,7 @@ import { CommandPalette, COMMANDS, type CommandAction } from "./CommandPalette";
 import { WorkflowIndicator } from "./WorkflowIndicator";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { formatDeployAmount } from "@/lib/deployIntent";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
@@ -1913,6 +1914,31 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               ))}
             </div>
           );
+          // Deploy wedge — the "I have $X to deploy" affordance. An OFFER (not an
+          // auto-navigate): a non-intrusive chip that routes into the Deploy
+          // planner pre-filled with the detected amount. rd-gated so flag-off is
+          // byte-identical (the message exists in state but renders nothing).
+          if (m.type === "deploy_intent") {
+            if (!isRedesignOn()) return null;
+            const amt = (m as any).amount as number;
+            const label = formatDeployAmount(amt);
+            return (
+              <div key={m.id} className="copilotChips" style={{ padding: "4px 0" }}>
+                <div style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5, marginBottom: 6 }}>
+                  Sounds like you&rsquo;ve got capital to put to work.
+                </div>
+                <button
+                  className="copilotChip dawoChip"
+                  onClick={() => {
+                    panelDispatch({ action: "navigate", screen: "deploy", amount: amt });
+                    trackEvent("deploy_intent_chip_clicked", { amount: amt });
+                  }}
+                >
+                  Open the deploy planner with {label} &rarr;
+                </button>
+              </div>
+            );
+          }
           if (m.type === "system") return (
             <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
               {m.content}

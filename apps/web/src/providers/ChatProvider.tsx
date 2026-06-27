@@ -14,6 +14,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { detectDeployIntent } from "@/lib/deployIntent";
 
 function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -160,7 +161,7 @@ function saveMessages(sessionId: string, messages: UnifiedMessage[]) {
     // Persisting them replayed the LAST symbol's greeting on the next sign-in
     // (it was rehydrated from cache). Mirror the backend-sync filter exactly.
     const filtered = messages
-      .filter((m) => m.type !== "system" && m.type !== "board_greeting" && m.type !== "suggestions")
+      .filter((m) => m.type !== "system" && m.type !== "board_greeting" && m.type !== "suggestions" && m.type !== "deploy_intent")
       .map((m) => m.type === "assistant" ? { ...m, streaming: false } : m);
     localStorage.setItem(MESSAGES_PREFIX + sessionId, JSON.stringify(filtered));
   } catch {}
@@ -340,7 +341,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       // create a backend session row for it, or it shows up in History as an
       // empty "New conversation" (that was the clutter).
       const toSync = messages
-        .filter((m) => m.type !== "system" && m.type !== "suggestions" && m.type !== "board_greeting")
+        .filter((m) => m.type !== "system" && m.type !== "suggestions" && m.type !== "board_greeting" && m.type !== "deploy_intent")
         .map((m) => {
           const base: any = { id: m.id, type: m.type, ts: m.ts };
           if ("content" in m) base.content = m.content;
@@ -493,6 +494,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setMessages((prev) => [...prev, {
           id: genId(), type: "user", content: text.trim(), ts: Date.now(),
         }]);
+      }
+
+      // Deploy wedge — deterministic, client-side intent detection on the
+      // OUTGOING user message: "I have $X to deploy…". On a match, surface a
+      // non-intrusive affordance (rendered rd-gated in CopilotPanel) that
+      // OFFERS to route into the Deploy planner pre-filled with the amount.
+      // We do NOT auto-navigate — the user may just want to chat. Cheap + pure;
+      // no LLM. Suppressed for hidden / greeting turns.
+      if (!opts?.hidden && !opts?.greeting) {
+        const deployAmount = detectDeployIntent(text);
+        if (deployAmount != null) {
+          setMessages((prev) => [...prev, {
+            id: genId(), type: "deploy_intent", amount: deployAmount, ts: Date.now(),
+          }]);
+          trackEvent("deploy_intent_detected", { amount: deployAmount });
+        }
       }
 
       // Auto-open tax summary card when user asks about tax topics

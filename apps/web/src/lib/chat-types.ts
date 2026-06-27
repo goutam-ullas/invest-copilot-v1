@@ -50,6 +50,11 @@ export type UnifiedMessage =
   // The chips are the unified set (formerly split between this greeting and the
   // symbol EmptyState) rendered as icon+subtitle cards.
   | { id: string; type: "board_greeting"; headline: string; view?: string; conviction?: string | null; items: GreetingChip[]; ts: number }
+  // Deploy intent — surfaced when a deterministic detector spots "I have $X to
+  // deploy…" in an OUTGOING user message. Rendered as a non-intrusive, rd-gated
+  // affordance ("Open the deploy planner with $X →") that routes into the Deploy
+  // surface pre-filled with `amount`. An OFFER, never an auto-navigate.
+  | { id: string; type: "deploy_intent"; amount: number; ts: number }
   | { id: string; type: "system"; content: string; ts: number };
 
 // Legacy compat — CopilotPanel still references ChatMessage in some places
