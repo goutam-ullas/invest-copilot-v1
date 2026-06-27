@@ -378,7 +378,7 @@ export function DeployScreen({ initialAmount }: { initialAmount?: number }) {
   const groundingLine = useMemo(() => buildGroundingLine(view, plan), [view, plan]);
 
   return (
-    <div style={{ padding: "20px 22px 64px", maxWidth: 820, margin: "0 auto", display: "flex", flexDirection: "column", gap: 22 }}>
+    <div style={{ padding: "20px 22px 64px", maxWidth: 820, width: "100%", minWidth: 0, boxSizing: "border-box", margin: "0 auto", display: "flex", flexDirection: "column", gap: 22 }}>
       <ScreenHeader />
 
       {/* Goal-seed selector — hidden when the user has no goals. */}

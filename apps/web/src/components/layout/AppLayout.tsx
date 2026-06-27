@@ -1571,6 +1571,22 @@ export function AppLayout() {
                   <Icon name="portfolio" size={18} strokeWidth={1.5} />
                   Portfolio
                 </button>
+                {/* Macro Desk (rd): Deploy (the activation wedge, lead it) +
+                    Markets (the READ front page) — mirror the desktop rail order.
+                    They replace the old Sectors + Market backdrop items (below),
+                    which fold into Markets under the redesign. */}
+                {rd && (
+                  <>
+                    <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("deploy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                      <Icon name="deploy" size={18} strokeWidth={1.5} />
+                      Deploy
+                    </button>
+                    <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("markets"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                      <Icon name="markets" size={18} strokeWidth={1.5} />
+                      Markets
+                    </button>
+                  </>
+                )}
                 <button className="mobileMenuSheetItem" onClick={() => goOpp("ideas")}>
                   <Icon name="ideas" size={18} strokeWidth={1.5} />
                   Ideas
@@ -1583,14 +1599,19 @@ export function AppLayout() {
                   <Icon name="ipo" size={18} strokeWidth={1.5} />
                   IPOs
                 </button>
-                <button className="mobileMenuSheetItem" onClick={() => goOpp("sectors")}>
-                  <Icon name="sectors" size={18} strokeWidth={1.5} />
-                  Sectors
-                </button>
-                <button className="mobileMenuSheetItem" onClick={() => goOpp("macro")}>
-                  <Icon name="macro" size={18} strokeWidth={1.5} />
-                  Market backdrop
-                </button>
+                {/* Flag-off only: under the redesign these fold into Markets (above). */}
+                {!rd && (
+                  <>
+                    <button className="mobileMenuSheetItem" onClick={() => goOpp("sectors")}>
+                      <Icon name="sectors" size={18} strokeWidth={1.5} />
+                      Sectors
+                    </button>
+                    <button className="mobileMenuSheetItem" onClick={() => goOpp("macro")}>
+                      <Icon name="macro" size={18} strokeWidth={1.5} />
+                      Market backdrop
+                    </button>
+                  </>
+                )}
                 <div className="mobileMenuSheetDivider" />
               </>
             )}
