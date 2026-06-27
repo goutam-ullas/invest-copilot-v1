@@ -635,6 +635,15 @@ export function AppLayout() {
       panelDispatch({ action: "clear_focus" });
       setRightView("deploy");
     }
+    // #portfolio deep-links / browser-nav (and initial load): mirror into the
+    // desktop right-panel view too. Previously the mirror handled only
+    // updates/deploy, so a hash nav from Today to #portfolio left the desktop
+    // still showing Today until the rail was clicked. Functional updater so we
+    // NEVER steal an open symbol board (rightView "board") or no-op a view
+    // that's already "portfolio".
+    if (screen === "portfolio") {
+      setRightView(prev => (prev === "board" || prev === "portfolio") ? prev : "portfolio");
+    }
   }, [screen, panelDispatch, rd]);
 
   const pushSymbolHash = useCallback((symbol: string) => {
