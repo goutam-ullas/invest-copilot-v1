@@ -909,3 +909,86 @@ def test_researcher_prompt_includes_consensus_delta_suppression():
     assert "consensus_priced_in" in prompt or "consensus-delta" in prompt
     assert ("double-count" in prompt or "suppressed" in prompt
             or "already absorbed" in prompt)
+
+
+# ---------------------------------------------------------------------------
+# EPU relabel + recalibration in _apply_macro_tilt
+#
+# The legacy `gpr_index` panel key is FRED USEPUINDXD (Baker-Bloom-Davis
+# Economic Policy Uncertainty / EPU), NOT Caldara-Iacoviello geopolitical-risk
+# GPR — the panel switched the underlying series on 2026-05-18 but kept the key
+# name. These mirror the shipped macro_scenario_tilt fix: the old flat `>150`
+# floor is gone (EPU routinely sits 100–300), the weight is cut, and the note
+# is labelled "policy uncertainty (EPU)", never "GPR"/"geopolitical".
+# ---------------------------------------------------------------------------
+
+def _quiet_panel(**over):
+    """A macro panel with NO bear triggers except whatever the test sets, so
+    the EPU signal can be isolated."""
+    p = {"recproba": None, "lei_yoy": 1.0, "t10y2y": 0.5, "vixcls": 14}
+    p.update(over)
+    return p
+
+
+def _patch_macro_env(monkeypatch, panel, *, trend=None, regime=None):
+    import app.engines.macro_panel as mp
+    import app.engines.macro_regime as mr
+    monkeypatch.setattr(mp, "get_latest_panel", lambda: panel)
+    monkeypatch.setattr(mp, "get_trend", lambda indicator, lookback_days=90: trend)
+    monkeypatch.setattr(mr, "get_latest_regime", lambda: regime or {})
+    monkeypatch.setattr(mr, "sector_elasticity", lambda sec: 1.0)
+
+
+@pytest.mark.unit
+def test_macro_tilt_epu_normal_level_does_not_fire(monkeypatch):
+    """EPU ~150 (the old `>150` flat floor) must NOT contribute now. No trailing
+    history → absolute fallback (~300), so 150 stays quiet."""
+    from app.engines import assumptions_researcher as ar
+    _patch_macro_env(monkeypatch, _quiet_panel(gpr_index=150), trend=None)
+    bull, base, bear, notes = ar._apply_macro_tilt(0.25, 0.50, 0.25, "Technology")
+    assert (bull, base, bear) == (0.25, 0.50, 0.25)
+    assert notes == []
+
+
+@pytest.mark.unit
+def test_macro_tilt_epu_elevated_relative_to_trailing_fires_small(monkeypatch):
+    """EPU well above its 90d trailing baseline → small bear tilt, labelled
+    'policy uncertainty (EPU)', never 'GPR'/'geopolitical'."""
+    from app.engines import assumptions_researcher as ar
+    _patch_macro_env(
+        monkeypatch, _quiet_panel(gpr_index=480),
+        trend={"value": 480, "prior": 200},
+    )
+    bull, base, bear, notes = ar._apply_macro_tilt(0.25, 0.50, 0.25, "Technology")
+    # Bear got a small bump (weight cut to 0.01 → < 3pp before renormalisation).
+    assert bear > 0.25
+    assert bear - 0.25 < 0.03
+    joined = " ".join(notes).lower()
+    assert "policy uncertainty" in joined and "epu" in joined
+    assert "gpr" not in joined and "geopolit" not in joined
+
+
+@pytest.mark.unit
+def test_macro_tilt_epu_absolute_fallback_when_no_trailing_history(monkeypatch):
+    """No trailing baseline → high absolute cutoff (~300), not the old 150:
+    250 stays quiet, 320 fires."""
+    from app.engines import assumptions_researcher as ar
+    _patch_macro_env(monkeypatch, _quiet_panel(gpr_index=250), trend=None)
+    assert ar._apply_macro_tilt(0.25, 0.50, 0.25, "Technology")[3] == []
+
+    _patch_macro_env(monkeypatch, _quiet_panel(gpr_index=320), trend=None)
+    notes = ar._apply_macro_tilt(0.25, 0.50, 0.25, "Technology")[3]
+    assert notes != []
+    assert "policy uncertainty (epu)" in " ".join(notes).lower()
+
+
+@pytest.mark.unit
+def test_macro_tilt_epu_high_absolute_but_not_above_trailing_does_not_fire(monkeypatch):
+    """When EPU is high in absolute terms but flat vs its own trailing baseline
+    (e.g. 250 with a 250 prior), it must NOT fire — the rule is relative."""
+    from app.engines import assumptions_researcher as ar
+    _patch_macro_env(
+        monkeypatch, _quiet_panel(gpr_index=250),
+        trend={"value": 250, "prior": 250},
+    )
+    assert ar._apply_macro_tilt(0.25, 0.50, 0.25, "Technology")[3] == []

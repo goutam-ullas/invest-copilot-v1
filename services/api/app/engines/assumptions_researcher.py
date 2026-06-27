@@ -1417,6 +1417,43 @@ def packet_to_run_overrides(packet: dict) -> dict[str, dict]:
     return overrides
 
 
+# Economic Policy Uncertainty (EPU = FRED USEPUINDXD, the series behind the
+# legacy `gpr_index` panel key after the 2026-05-18 source switch — NOT the
+# Caldara-Iacoviello geopolitical-risk GPR). Mirrors the calibration shipped in
+# `macro_scenario_tilt._stress_tilt`: weight cut (0.03 → 0.01) and an elevated
+# band relative to EPU's own trailing baseline rather than the old flat `>150`
+# floor (which fired on nearly every name — EPU routinely sits 100–300).
+_EPU_BEAR = float(os.getenv("MACRO_TILT_EPU_BEAR", "0.01"))
+_EPU_ELEVATED_RATIO = float(os.getenv("MACRO_TILT_EPU_ELEVATED_RATIO", "1.40"))
+_EPU_ELEVATED_ABS = float(os.getenv("MACRO_TILT_EPU_ELEVATED_ABS", "300"))
+
+
+def _epu_elevated(epu: float) -> bool:
+    """Is policy uncertainty (EPU) GENUINELY elevated right now?
+
+    EPU (FRED USEPUINDXD) routinely sits 100–300, so a flat absolute cutoff
+    (the old `>150`) fires on most days and turns this into a near-universal
+    per-name floor. Judge EPU relative to its OWN recent trailing level:
+    elevated = running ≥`_EPU_ELEVATED_RATIO`× its 90d baseline. When no
+    trailing history is available, fall back to a high absolute cutoff
+    (`_EPU_ELEVATED_ABS` ≈ top-decile) rather than the old median-ish 150.
+    Never raises. Mirror of `macro_scenario_tilt._epu_elevated`.
+    """
+    try:
+        from .macro_panel import get_trend
+        tr = get_trend("gpr_index", lookback_days=90)
+    except Exception:
+        tr = None
+    try:
+        baseline = float((tr or {}).get("prior"))
+    except (TypeError, ValueError):
+        baseline = None
+    if baseline is not None and baseline > 0:
+        return epu >= baseline * _EPU_ELEVATED_RATIO
+    # No trailing baseline → absolute high-cutoff fallback only.
+    return epu >= _EPU_ELEVATED_ABS
+
+
 def _apply_macro_tilt(
     bull: float, base: float, bear: float, sector: str | None,
 ) -> tuple[float, float, float, list[str]]:
@@ -1469,11 +1506,16 @@ def _apply_macro_tilt(
     if vix is not None and float(vix) > 25:
         bear_tilt += 0.02
         notes.append(f"VIX {float(vix):.0f}")
-    gpr = panel.get("gpr_index")
-    # GPR >150 ≈ 95th percentile historically.
-    if gpr is not None and float(gpr) > 150:
-        bear_tilt += 0.03
-        notes.append(f"GPR {float(gpr):.0f}")
+    # Policy uncertainty (EPU): `panel["gpr_index"]` is FRED USEPUINDXD
+    # (Baker-Bloom-Davis Economic Policy Uncertainty), NOT geopolitical-risk
+    # GPR — the panel kept the legacy key after the 2026-05-18 source switch
+    # (macro_panel.py:103-110). EPU routinely sits 100–300, so the old `>150`
+    # cutoff fired on nearly every name as a flat floor. Only nudge when
+    # genuinely elevated vs its own trailing baseline, at a cut weight.
+    epu = panel.get("gpr_index")  # legacy key; series is EPU, not GPR
+    if epu is not None and _epu_elevated(float(epu)):
+        bear_tilt += _EPU_BEAR
+        notes.append(f"policy uncertainty (EPU) elevated {float(epu):.0f}")
 
     # Apply sector elasticity + cap.
     bear_tilt *= elasticity
