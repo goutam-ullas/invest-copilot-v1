@@ -1,19 +1,28 @@
 "use client";
 
 /**
- * DeployBuilder — Track B, section 2: the deploy builder.
+ * DeployBuilder — the ask. Amount-led: the user's question ("I have $___ to put
+ * to work") leads; everything else is a short guided row.
  *
- *   amount ($)        how much freed-up capital to put to work
- *   sectors           multi-select, PREFILLED from the macro view's
- *                     `favored_exposures.lean_into` (sector name parsed out)
+ *   amount ($)        how much capital to put to work — the PROMINENT lead
+ *   mode              new money vs rebalance (a light framing choice)
  *   objective         growth / value / quality / balanced
  *   phased entry      toggle (average-in over tranches)
+ *   sectors           OPTIONAL — multi-select, prefilled from the macro view's
+ *                     `favored_exposures.lean_into`. Not a gate — when the user
+ *                     picks none, the parent defaults to the macro lean_into so
+ *                     Dawo proposes the direction.
  *
  * CTA: "Build my deployment plan" → the parent runs `run_research_plan`.
+ * Build is enabled by an amount + objective alone (sectors are a refinement,
+ * not a requirement).
+ *
+ * Controlled prefill (`seed`) drives goal-seeding, the chat-trigger initial
+ * amount, AND the refine loop (re-open pre-filled with the last-used params).
  *
  * Research-not-advice: the prefilled sectors are Dawo's macro read of where the
- * wind blows; the user steers (adds/removes sectors, sets amount + objective)
- * and authors the actual plan request. No "buy" language.
+ * wind blows; the user steers and authors the actual plan request. No "buy"
+ * language.
  */
 
 import React, { useMemo, useState } from "react";
@@ -21,12 +30,26 @@ import type { MacroView } from "@/lib/types";
 import { exposureSectorName } from "./MacroViewRead";
 
 export type DeployObjective = "growth" | "value" | "quality" | "balanced";
+export type DeployMode = "new_money" | "rebalance";
 
 export type DeployBuilderState = {
   amountUsd: number | null;
   sectors: string[];
   objective: DeployObjective;
   phased: boolean;
+  mode: DeployMode;
+};
+
+/** Optional prefill for the builder — drives goal-seeding, the chat-trigger
+ *  initial amount, and the refine re-open. A bump to `seedKey` re-applies the
+ *  seed even if the values are identical (so "Refine" always re-opens fresh). */
+export type DeployBuilderSeed = {
+  amountUsd?: number | null;
+  sectors?: string[];
+  objective?: DeployObjective;
+  phased?: boolean;
+  mode?: DeployMode;
+  seedKey?: number;
 };
 
 const OBJECTIVES: { id: DeployObjective; label: string; hint: string }[] = [
@@ -34,6 +57,11 @@ const OBJECTIVES: { id: DeployObjective; label: string; hint: string }[] = [
   { id: "quality", label: "Quality", hint: "durable margins, strong balance sheets" },
   { id: "growth", label: "Growth", hint: "faster top-line compounders" },
   { id: "value", label: "Value", hint: "cheaper multiples, mean-reversion" },
+];
+
+const MODES: { id: DeployMode; label: string; hint: string }[] = [
+  { id: "new_money", label: "New money", hint: "fresh capital to put to work" },
+  { id: "rebalance", label: "Rebalance", hint: "reshape what you already hold" },
 ];
 
 const SUB = "0.66rem";
@@ -49,16 +77,63 @@ function SecHead({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** A small token-only chip toggle row (used for objective + mode). */
+function ChipRow<T extends string>({
+  options,
+  value,
+  onPick,
+}: {
+  options: { id: T; label: string; hint: string }[];
+  value: T;
+  onPick: (id: T) => void;
+}) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      {options.map((o) => {
+        const active = value === o.id;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            className="dawoChip"
+            aria-pressed={active}
+            title={o.hint}
+            onClick={() => onPick(o.id)}
+            style={
+              active
+                ? {
+                    color: "var(--accent-text, var(--accent))",
+                    borderColor: "var(--accent-border, var(--accent))",
+                    background: "var(--accent-subtle, var(--accent-bg))",
+                    fontWeight: 600,
+                  }
+                : undefined
+            }
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function DeployBuilder({
   view,
   busy = false,
   onBuild,
+  seed,
+  ctaLabel,
 }: {
   view: MacroView | null;
   busy?: boolean;
   onBuild: (state: DeployBuilderState) => void;
+  /** Controlled prefill — goal-seed, chat-trigger amount, or refine re-open. */
+  seed?: DeployBuilderSeed;
+  /** Override the CTA label (e.g. "Re-run plan" in the refine loop). */
+  ctaLabel?: string;
 }) {
-  // Prefill the sector picker from the macro lean-into list (parsed names).
+  // The macro lean-into list (parsed sector names) — the default direction.
   const leanSectors = useMemo(() => {
     const raw = view?.favored_exposures?.lean_into || [];
     const out: string[] = [];
@@ -74,21 +149,31 @@ export function DeployBuilder({
     return out;
   }, [view]);
 
-  const [amountStr, setAmountStr] = useState("");
-  const [sectors, setSectors] = useState<string[]>(() => leanSectors);
-  const [objective, setObjective] = useState<DeployObjective>("balanced");
-  const [phased, setPhased] = useState(true);
+  const [amountStr, setAmountStr] = useState(() =>
+    seed?.amountUsd != null && seed.amountUsd > 0 ? formatAmount(seed.amountUsd) : "",
+  );
+  const [sectors, setSectors] = useState<string[]>(() => seed?.sectors ?? []);
+  const [objective, setObjective] = useState<DeployObjective>(() => seed?.objective ?? "balanced");
+  const [phased, setPhased] = useState(() => seed?.phased ?? true);
+  const [mode, setMode] = useState<DeployMode>(() => seed?.mode ?? "new_money");
 
-  // Keep selection in sync when the macro view (and its lean-into list) loads
-  // after first paint — but only seed once, never clobber a user edit.
-  const seededRef = React.useRef(false);
+  // Re-apply the controlled seed whenever it changes (goal pick / initial amount
+  // / refine re-open). `seedKey` lets the parent force a re-apply even if the
+  // payload is unchanged. Only fields present on the seed are overwritten.
+  const appliedSeedKeyRef = React.useRef<number | undefined>(undefined);
   React.useEffect(() => {
-    if (seededRef.current) return;
-    if (leanSectors.length > 0) {
-      seededRef.current = true;
-      setSectors(leanSectors);
+    if (!seed) return;
+    if (seed.seedKey !== undefined && seed.seedKey === appliedSeedKeyRef.current) return;
+    appliedSeedKeyRef.current = seed.seedKey;
+    if (seed.amountUsd !== undefined) {
+      setAmountStr(seed.amountUsd != null && seed.amountUsd > 0 ? formatAmount(seed.amountUsd) : "");
     }
-  }, [leanSectors]);
+    if (seed.sectors !== undefined) setSectors(seed.sectors);
+    if (seed.objective !== undefined) setObjective(seed.objective);
+    if (seed.phased !== undefined) setPhased(seed.phased);
+    if (seed.mode !== undefined) setMode(seed.mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed?.seedKey, seed?.amountUsd, seed?.objective, seed?.phased, seed?.mode]);
 
   const amountUsd = (() => {
     const n = Number(amountStr.replace(/[, $]/g, ""));
@@ -99,7 +184,10 @@ export function DeployBuilder({
     setSectors((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
   };
 
-  const canBuild = sectors.length > 0 && !busy;
+  // The gate is now amount + objective; sectors are optional (default to the
+  // macro lean_into in the parent). Objective always has a value, so amount
+  // alone is enough — but we keep a soft prompt to encourage an amount.
+  const canBuild = !busy;
 
   return (
     <section
@@ -108,45 +196,49 @@ export function DeployBuilder({
         display: "flex",
         flexDirection: "column",
         gap: 20,
-        padding: "20px 22px",
+        padding: "22px 24px",
         background: "var(--card)",
-        border: "1px solid var(--border)",
+        border: "1px solid var(--border-strong, var(--border))",
         borderRadius: 14,
       }}
     >
+      {/* The ask — amount leads, prominent. */}
       <div>
-        <h3 className="rd-display" style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "var(--text)" }}>
-          Build your deployment
-        </h3>
-        <p style={{ margin: "4px 0 0", fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>
-          Pre-filled with where the regime leans — steer it. Dawo will screen, deep-dive each name,
-          and show its work. You stay the author.
+        <h2
+          className="rd-display"
+          style={{ margin: 0, fontSize: "1.32rem", fontWeight: 700, color: "var(--text)", letterSpacing: "-0.01em" }}
+        >
+          I have <span style={{ color: "var(--accent-text, var(--accent))" }}>${amountStr || "___"}</span> to put to work
+        </h2>
+        <p style={{ margin: "6px 0 0", fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.55 }}>
+          Name the amount — Dawo proposes the direction from the regime, screens and deep-dives the
+          names, and shows its work. You stay the author of the call.
         </p>
       </div>
 
-      {/* Amount */}
+      {/* Amount — the prominent lead input. */}
       <div>
         <SecHead>How much are you deploying?</SecHead>
         <div
           style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: 4,
+            gap: 6,
             background: "var(--input-bg, var(--card2))",
             border: "1px solid var(--border)",
-            borderRadius: 10,
-            padding: "0 12px",
-            maxWidth: 260,
+            borderRadius: 12,
+            padding: "0 16px",
+            maxWidth: 320,
             width: "100%",
           }}
         >
-          <span style={{ fontSize: "1.05rem", color: "var(--muted)", fontWeight: 600 }}>$</span>
+          <span style={{ fontSize: "1.45rem", color: "var(--muted)", fontWeight: 700 }}>$</span>
           <input
             type="text"
             inputMode="decimal"
             value={amountStr}
             onChange={(e) => setAmountStr(e.target.value)}
-            placeholder="e.g. 25,000"
+            placeholder="25,000"
             aria-label="Amount to deploy in dollars"
             style={{
               flex: 1,
@@ -156,9 +248,9 @@ export function DeployBuilder({
               outline: "none",
               color: "var(--text)",
               fontFamily: "inherit",
-              fontSize: "1.05rem",
-              fontWeight: 600,
-              padding: "11px 4px",
+              fontSize: "1.45rem",
+              fontWeight: 700,
+              padding: "13px 4px",
             }}
           />
         </div>
@@ -167,84 +259,25 @@ export function DeployBuilder({
         </div>
       </div>
 
-      {/* Sectors */}
+      {/* New money vs rebalance — a light framing choice. */}
       <div>
-        <SecHead>Where to lean {leanSectors.length > 0 ? "(pre-filled from the macro view)" : ""}</SecHead>
-        {leanSectors.length === 0 ? (
-          <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 }}>
-            No favored sectors in the current house view — name what you want to screen below.
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {leanSectors.map((s) => {
-              const active = sectors.includes(s);
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  className="dawoChip"
-                  aria-pressed={active}
-                  onClick={() => toggleSector(s)}
-                  style={
-                    active
-                      ? {
-                          color: "var(--accent-text, var(--accent))",
-                          borderColor: "var(--accent-border, var(--accent))",
-                          background: "var(--accent-subtle, var(--accent-bg))",
-                          fontWeight: 600,
-                        }
-                      : undefined
-                  }
-                >
-                  {active ? "✓ " : ""}{s}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {sectors.length === 0 && (
-          <div style={{ fontSize: "0.72rem", color: "var(--tone-warn)", marginTop: 8 }}>
-            Pick at least one sector to lean into.
-          </div>
-        )}
+        <SecHead>New money, or rebalancing?</SecHead>
+        <ChipRow options={MODES} value={mode} onPick={setMode} />
+        <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 6 }}>
+          {MODES.find((m) => m.id === mode)?.hint}
+        </div>
       </div>
 
-      {/* Objective */}
+      {/* Objective. */}
       <div>
         <SecHead>What kind of names?</SecHead>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {OBJECTIVES.map((o) => {
-            const active = objective === o.id;
-            return (
-              <button
-                key={o.id}
-                type="button"
-                className="dawoChip"
-                aria-pressed={active}
-                title={o.hint}
-                onClick={() => setObjective(o.id)}
-                style={
-                  active
-                    ? {
-                        color: "var(--accent-text, var(--accent))",
-                        borderColor: "var(--accent-border, var(--accent))",
-                        background: "var(--accent-subtle, var(--accent-bg))",
-                        fontWeight: 600,
-                      }
-                    : undefined
-                }
-              >
-                {o.label}
-              </button>
-            );
-          })}
-        </div>
+        <ChipRow options={OBJECTIVES} value={objective} onPick={setObjective} />
         <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 6 }}>
           {OBJECTIVES.find((o) => o.id === objective)?.hint}
         </div>
       </div>
 
-      {/* Phased toggle */}
+      {/* Phased toggle. */}
       <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", userSelect: "none" }}>
         <span
           role="switch"
@@ -288,11 +321,58 @@ export function DeployBuilder({
         </span>
       </label>
 
-      {/* CTA */}
+      {/* Sectors — OPTIONAL refinement, not a gate. */}
+      <div>
+        <SecHead>
+          Refine the sectors {leanSectors.length > 0 ? "(optional — defaults to where the regime leans)" : "(optional)"}
+        </SecHead>
+        {leanSectors.length === 0 ? (
+          <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 }}>
+            No favored sectors in the current house view — Dawo will screen broadly across the
+            objective you chose.
+          </div>
+        ) : (
+          <>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {leanSectors.map((s) => {
+                const active = sectors.includes(s);
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    className="dawoChip"
+                    aria-pressed={active}
+                    onClick={() => toggleSector(s)}
+                    style={
+                      active
+                        ? {
+                            color: "var(--accent-text, var(--accent))",
+                            borderColor: "var(--accent-border, var(--accent))",
+                            background: "var(--accent-subtle, var(--accent-bg))",
+                            fontWeight: 600,
+                          }
+                        : undefined
+                    }
+                  >
+                    {active ? "✓ " : ""}{s}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 8 }}>
+              {sectors.length === 0
+                ? "None picked — Dawo proposes from the regime's favored sectors."
+                : `Leaning into ${sectors.length} ${sectors.length === 1 ? "sector" : "sectors"} you chose.`}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* CTA. */}
       <button
         type="button"
         disabled={!canBuild}
-        onClick={() => onBuild({ amountUsd, sectors, objective, phased })}
+        onClick={() => onBuild({ amountUsd, sectors, objective, phased, mode })}
         style={{
           alignSelf: "flex-start",
           display: "inline-flex",
@@ -302,15 +382,22 @@ export function DeployBuilder({
           color: canBuild ? "#fff" : "var(--muted)",
           border: `1px solid ${canBuild ? "var(--accent)" : "var(--border)"}`,
           borderRadius: 10,
-          padding: "12px 22px",
-          fontSize: "0.9rem",
+          padding: "13px 24px",
+          fontSize: "0.92rem",
           fontWeight: 600,
           cursor: canBuild ? "pointer" : "default",
           fontFamily: "inherit",
         }}
       >
-        {busy ? "Building your plan…" : "Build my deployment plan"}
+        {busy ? "Building your plan…" : ctaLabel || "Build my deployment plan"}
       </button>
     </section>
   );
+}
+
+/** Render a dollar amount with thousands separators (no decimals) for the
+ *  amount input's controlled value when seeded. */
+function formatAmount(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "";
+  return Math.round(n).toLocaleString("en-US");
 }

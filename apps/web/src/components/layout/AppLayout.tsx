@@ -1106,6 +1106,8 @@ export function AppLayout() {
                 <UpdatesScreen onOpenResearch={(sym) => openResearch(sym, { source: "holding" })} />
               )}
               {/* Macro Desk Track B (mobile content zone) — rd-gated like desktop. */}
+              {/* TODO(chat-trigger): pass initialAmount from the nav/PanelCommand
+                  state once the "I have $X…" chat detector routes in with it. */}
               {screen === "deploy" && rd && (
                 <DeployScreen />
               )}
@@ -1261,6 +1263,8 @@ export function AppLayout() {
             {/* Macro Desk Track B — the dedicated Macro View → Deploy surface.
                 Redesign-only mount: flag-off never reaches `deploy` (the route +
                 nav entry are `rd`-gated), so flag-off output is byte-identical. */}
+            {/* TODO(chat-trigger): pass initialAmount from the nav/PanelCommand
+                state once the "I have $X…" chat detector routes in with it. */}
             {rightView === "deploy" && rd && (
               <DeployScreen />
             )}
