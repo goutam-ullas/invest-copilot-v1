@@ -330,3 +330,88 @@ def test_empty_substrate_degrades_gracefully(db_engine, monkeypatch):
     res = mv.generate_macro_view(region="us")
     assert res["ok"] is True  # never raises; deterministic view even with no data
     assert res["view"]["model_version"] == "deterministic_fallback"
+
+
+# ── Regression: recession-prob NOWCAST scale (percent) vs base rates (fraction) ─
+
+
+def _seed_benign_nowcast(db_engine):
+    """Seed the REAL prod shape: ``recession_prob`` is the NY Fed smoothed
+    nowcast stored RAW on a 0–100 PERCENT scale, so ``0.44`` means 0.44% (a
+    benign deep-expansion nowcast) — sitting next to base rates that are stored
+    as FRACTIONS (0.53 = 53%). The bug was the context/fallback reading 0.44 as
+    44%, a 100× error that inverts the story."""
+    with db_engine.connect() as conn:
+        # Live regime: recession_prob = 0.44 (PERCENT scale → 0.44%, benign).
+        conn.execute(text("""
+            INSERT INTO macro_regime
+              (asof_date, regime, recession_prob, expansion_score, rate_trend, active_signals)
+            VALUES ('2026-06-01', 'expansion', 0.44, 0.8, 'flat',
+                    '["curve_inverted"]')
+        """))
+        # Base rate as a FRACTION (0.53 = 53% 12-month-ahead conditional).
+        conn.execute(text("""
+            INSERT INTO macro_base_rates
+              (region, condition, numerator, denominator, prob, lookback_years)
+            VALUES ('us', 'curve_inverted_3m->recession_12m', 9, 17, 0.53, 70.0)
+        """))
+        # An ERP anchor so the variant_view has a second grounded bit.
+        conn.execute(text("""
+            INSERT INTO macro_valuation_anchors
+              (region, metric, regime, current_value, hist_mean, hist_median,
+               hist_p25, hist_p75, percentile_now, lookback_years, sample_n)
+            VALUES ('us', 'erp', 'expansion', 2.5, 3.8, 3.5, 2.0, 5.0, 20.0, 35.0, 120)
+        """))
+        conn.commit()
+
+
+def test_nowcast_scale_context_renders_subone_percent(db_engine, monkeypatch):
+    """The assembled context must present the 0.44 NOWCAST as a sub-1% value
+    ('0.4%'), NOT as '44' or '44%'. This is the primary scale-misread fix."""
+    _patch_db(monkeypatch, db_engine)
+    _seed_benign_nowcast(db_engine)
+
+    sub = mv._assemble_substrate("us")
+    # The raw classifier value is untouched (0.44, percent scale).
+    assert sub["regime"]["recession_prob"] == 0.44
+
+    ctx = mv._render_substrate_context(sub)
+    # The nowcast is shown as a sub-1% percent AND the matching fraction.
+    assert "0.4%" in ctx
+    assert "[P=0.004]" in ctx
+    # And it is explicitly labelled a nowcast, distinct from base rates.
+    assert "nowcast" in ctx.lower()
+    # The 100× misread must NOT appear: no bare "44%" and no "recession-prob 0.44".
+    assert "44%" not in ctx
+    assert "recession-prob 0.44" not in ctx
+    # The base rate is on a DIFFERENT (fraction→percent) scale: 0.53 → 53%.
+    assert "53%" in ctx
+
+
+def test_nowcast_scale_fallback_renders_subone_percent(db_engine, monkeypatch):
+    """The deterministic fallback must render the 0.44 nowcast as '0.4%'
+    (sub-1%), NEVER '44%'."""
+    _patch_db(monkeypatch, db_engine)
+    _seed_benign_nowcast(db_engine)
+    monkeypatch.setattr(mv, "MACRO_VIEW_ENABLED", False)
+    mv._view_cache.clear()
+
+    res = mv.generate_macro_view(region="us")
+    assert res["ok"] is True
+    view = res["view"]
+    assert view["model_version"] == "deterministic_fallback"
+
+    # The thesis renders the nowcast as a sub-1% value, not 44%.
+    assert "0.4%" in view["thesis"]
+    assert "44%" not in view["thesis"]
+    # The whole serialized view must not have a 44% anywhere (no 100× error).
+    import json as _json
+    blob = _json.dumps(view)
+    assert "44%" not in blob
+    # benign nowcast (0.44%) is below the 30% threshold → NOT flagged as elevated.
+    assert not any("elevated" in r.lower() for r in view["key_risks"])
+    # The variant_view contrasts the benign nowcast vs the 12m-ahead base rate.
+    assert "53%" in view["variant_view"]
+    assert "nowcast" in view["variant_view"].lower()
+    # And it does NOT invent a numeric consensus recession probability.
+    assert "0.15" not in view["variant_view"]

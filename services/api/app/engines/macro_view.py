@@ -81,6 +81,20 @@ MACRO_VOICE_PROMPT = (
     "anchors + regime outcomes. If the substrate genuinely agrees with consensus, "
     "say so and name the one underappreciated risk instead — never manufacture a "
     "contrarian take the data doesn't support.\n"
+    "- DO NOT INVENT A NUMERIC CONSENSUS. Cite a consensus figure ONLY if it is "
+    "explicitly present in the FORWARD CONSENSUS block. The block does NOT contain "
+    "a consensus recession probability — so NEVER state or imply one (e.g. 'vs a "
+    "0.15 consensus recession probability'). If no consensus figure exists for a "
+    "claim, frame the variant from the grounded substrate tension instead — e.g. "
+    "the benign CURRENT recession nowcast vs. the elevated 12-month-AHEAD "
+    "historical base rate given the current curve — and say the consensus lacks an "
+    "explicit figure for that claim.\n"
+    "- SCALE + HORIZON DISCIPLINE. The recession NOWCAST in the LIVE REGIME block "
+    "is the CURRENT smoothed probability (benign when sub-1%, e.g. 0.4%). The "
+    "CONDITIONAL BASE RATES are 12-month-AHEAD conditional probabilities. These are "
+    "DIFFERENT measures on DIFFERENT horizons — never compare them head-to-head as "
+    "if they were the same number, and read each at the scale the context states "
+    "(a percent shown as '0.4%' is sub-1%, NOT 40%).\n"
     "- favored_exposures MUST be grounded in the REGIME OUTCOMES block (0c): name "
     "the sectors / factors / regions whose historical forward return in THIS "
     "regime supports leaning in or avoiding. Do not invent exposures the outcomes "
@@ -121,7 +135,14 @@ VIEW_SCHEMA: dict = {
         "market-implied) and WHY, anchored in the base rates + valuation anchors + "
         "regime outcomes. If the substrate genuinely agrees with consensus, say so "
         "and name the single most underappreciated risk instead. Never a bare "
-        "contrarian claim the data doesn't support."
+        "contrarian claim the data doesn't support. DO NOT invent a numeric "
+        "consensus figure (e.g. a consensus recession probability) — cite a "
+        "consensus number ONLY if it appears in the FORWARD CONSENSUS block, which "
+        "has NO recession-probability figure. When no consensus number exists, "
+        "frame the tension as the benign CURRENT recession nowcast vs. the elevated "
+        "12-month-AHEAD historical base rate, and note the consensus lacks an "
+        "explicit figure. Keep horizons distinct: the nowcast is current; the base "
+        "rates are 12-month-ahead — never compare them as the same number."
     ),
     "confidence": (
         "string — one of 'low', 'med', 'high'. How firmly the substrate supports "
@@ -205,6 +226,19 @@ def _cache_set(region: str, view: dict) -> None:
 def _pct_fmt(v) -> str:
     try:
         return f"{float(v):.0f}%"
+    except Exception:
+        return str(v)
+
+
+def _nowcast_pct_fmt(v) -> str:
+    """Format the live recession NOWCAST (``recession_prob`` /
+    RECPROUSM156N) which is stored RAW on a 0–100 PERCENT scale — e.g. ``0.44``
+    means 0.44% (a benign deep-expansion nowcast), NOT 44%. Render at one decimal
+    with the ``%`` so a sub-1% reading stays legible ("0.4%") rather than
+    collapsing to "0%". This is a DIFFERENT scale from the 0a base rates, which
+    are stored as fractions (0.53 = 53%)."""
+    try:
+        return f"{float(v):.1f}%"
     except Exception:
         return str(v)
 
@@ -339,10 +373,33 @@ def _render_substrate_context(sub: dict) -> str:
     parts.append("## LIVE REGIME (the anchor)")
     if regime:
         sig = ", ".join(str(s) for s in (regime.get("active_signals") or [])[:6])
+        rec_now = regime.get("recession_prob")
+        # recession_prob (NY Fed smoothed nowcast) is on a 0–100 PERCENT scale —
+        # 0.44 means 0.44%. Render it as a percent AND show the same FRACTION the
+        # base rates use ([P=0.004]) so the LLM cannot read 0.44 as 44%. Label it
+        # a NOWCAST (current) to keep it distinct from the 12-month-ahead base
+        # rates below.
+        if rec_now is not None:
+            try:
+                rec_frac = float(rec_now) / 100.0
+                rec_txt = (
+                    f"recession nowcast (current, NY Fed smoothed): "
+                    f"{_nowcast_pct_fmt(rec_now)} [P={rec_frac:.3f}]"
+                )
+            except Exception:
+                rec_txt = f"recession nowcast (current): {rec_now}"
+        else:
+            rec_txt = "recession nowcast (current): n/a"
         parts.append(
-            f"Regime: {regime.get('regime', 'n/a')} · recession-prob "
-            f"{regime.get('recession_prob')} · rate trend {regime.get('rate_trend', 'n/a')}"
+            f"Regime: {regime.get('regime', 'n/a')} · {rec_txt} "
+            f"· rate trend {regime.get('rate_trend', 'n/a')}"
             + (f" · signals: {sig}" if sig else "")
+        )
+        parts.append(
+            "(SCALE NOTE: the recession NOWCAST above is the CURRENT smoothed "
+            "probability and is benign when sub-1%; it is a DIFFERENT measure from "
+            "the 12-month-AHEAD conditional base rates below — do not compare them "
+            "head-to-head.)"
         )
     else:
         parts.append("Regime: unavailable.")
@@ -544,7 +601,12 @@ def _deterministic_view(sub: dict) -> dict:
         )
     rec_prob = regime.get("recession_prob")
     if rec_prob is not None:
-        thesis_bits.append(f"The model's recession probability sits at {_pct_fmt(rec_prob)}.")
+        # recession_prob is the live NOWCAST on a 0–100 PERCENT scale (0.44 → 0.44%),
+        # NOT a fraction — use the nowcast formatter so a sub-1% reading stays
+        # legible ("0.4%") and is never rendered as "44%".
+        thesis_bits.append(
+            f"The model's current recession nowcast sits at {_nowcast_pct_fmt(rec_prob)}."
+        )
     if cape.get("percentile_now") is not None:
         thesis_bits.append(
             f"On valuation, CAPE is in the {_pct_fmt(cape.get('percentile_now'))} percentile "
@@ -552,15 +614,25 @@ def _deterministic_view(sub: dict) -> dict:
         )
     thesis = " ".join(thesis_bits)
 
-    # Variant view from base rates + valuation anchor (no consensus = note that).
+    # Variant view from base rates + valuation anchor. Frame it as the
+    # benign CURRENT nowcast vs the elevated 12-month-AHEAD historical base rate
+    # (a horizon contrast) — NOT against an invented numeric consensus.
     variant_bits: list[str] = []
     top_br = next((b for b in (sub.get("base_rates") or []) if "curve_inverted" in b.get("condition", "")), None)
     if top_br and top_br.get("prob") is not None:
-        variant_bits.append(
-            f"The historical base rate for recession within 12 months given the curve "
-            f"signal is {_pct_fmt(top_br['prob'] * 100)} — a number worth weighing against "
-            f"forward consensus."
-        )
+        if rec_prob is not None:
+            variant_bits.append(
+                f"The current recession nowcast is benign at {_nowcast_pct_fmt(rec_prob)}, "
+                f"but the 12-month-ahead historical base rate given the curve signal is "
+                f"{_pct_fmt(top_br['prob'] * 100)} — the desk weighs the forward base rate, "
+                f"not the calm nowcast."
+            )
+        else:
+            variant_bits.append(
+                f"The 12-month-ahead historical base rate for recession given the curve "
+                f"signal is {_pct_fmt(top_br['prob'] * 100)} — the desk anchors on that "
+                f"forward base rate."
+            )
     if erp.get("current_value") is not None and erp.get("hist_mean") is not None:
         cmp = "below" if erp["current_value"] < erp["hist_mean"] else "above"
         variant_bits.append(
@@ -594,7 +666,8 @@ def _deterministic_view(sub: dict) -> dict:
     catalysts: list[str] = []
     risks: list[str] = []
     if rec_prob is not None and float(rec_prob) > 30:
-        risks.append(f"Recession probability elevated at {_pct_fmt(rec_prob)}.")
+        # rec_prob is on the 0–100 PERCENT nowcast scale — format accordingly.
+        risks.append(f"Recession nowcast elevated at {_nowcast_pct_fmt(rec_prob)}.")
     if cape.get("percentile_now") is not None and float(cape["percentile_now"]) > 75:
         risks.append(f"CAPE in the {_pct_fmt(cape['percentile_now'])} percentile — rich vs history.")
     for sig in (regime.get("active_signals") or [])[:2]:
