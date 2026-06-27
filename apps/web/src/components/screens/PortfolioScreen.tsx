@@ -7,8 +7,12 @@ import {
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, getTaxUnrealized,
   fetchGoals, brokerConnections,
+  getExaminedConvictions, getOpenQuestions, getAcc,
 } from "@/lib/client";
-import type { EnrichedHolding } from "@/lib/types";
+import type { EnrichedHolding, ACCSummary } from "@/lib/types";
+import { useRedesign } from "@/lib/useRedesign";
+import { OpenQuestionsBlock } from "@/components/insights/OpenQuestionsBlock";
+import { ConvictionCapture } from "@/components/symbol/hero/ConvictionCapture";
 import { supabase } from "@/lib/supabase";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
@@ -168,6 +172,28 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [taxSplitBySymbol, setTaxSplitBySymbol] = useState<Record<string, { st: number; lt: number }>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // ── Conviction surface (ACC / wedge — Batch 1) ──────────────────────────
+  // Flag-gated (redesign): when off, none of the conviction UI mounts and the
+  // page renders byte-identical to before. The per-holding lens REPORTS status
+  // (your view / open question / no view yet) — it is a calm STATUS surface,
+  // never an action queue or a nag. The user authors the conviction; Dawo
+  // supplies evidence + keeps the record. Research, not advice.
+  const rd = useRedesign();
+  // symbol → lens status. "authored" wins, then "revisit" (firing), then
+  // "open" (a surfaced open question), else "none" (calm, not a nag).
+  type ConvictionStatus = "authored" | "revisit" | "open" | "none";
+  const [convictionBySymbol, setConvictionBySymbol] = useState<Record<string, { status: ConvictionStatus; action?: string }>>({});
+  const [acc, setAcc] = useState<ACCSummary | null>(null);
+  // Which row's inline "Record your view" capture form is open (row-expand).
+  const [captureOpenSymbol, setCaptureOpenSymbol] = useState<string | null>(null);
+  // The set of held symbols drives the per-symbol examined-conviction fetch.
+  // Memoized to a stable comma-key so the effect only re-runs when the actual
+  // symbol set changes (not on every metric/price re-render).
+  const heldSymbolsKey = useMemo(
+    () => Array.from(new Set(holdings.map((h) => (h.symbol || "").toUpperCase()).filter(Boolean))).sort().join(","),
+    [holdings],
+  );
 
   // Section refs for scroll-to and IntersectionObserver. After the
   // 2026-05-19 Portfolio+Analysis merge, the embedded AnalysisTerminal
@@ -814,6 +840,86 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return () => window.removeEventListener("portfolio-imported", onPortfolioImported);
   }, [refreshHoldings]);
 
+  // ── Build the per-holding conviction-status map (the lens) ──────────────
+  // One join across two reads: GET /open-questions (held positions with no
+  // fresh authored conviction → "open") and per-symbol GET /examined-conviction
+  // (the user's authored calls → "authored"; an unresolved firing revisit →
+  // "revisit"). Anything not covered stays "none" (calm — not red, not a nag).
+  // Refetches on the `dawo-conviction-committed` window event so the lens flips
+  // live after a capture from the row-expand (or anywhere else in the app).
+  const loadConvictionStatus = useCallback(async () => {
+    if (!rd) return;
+    const symbols = heldSymbolsKey ? heldSymbolsKey.split(",") : [];
+    if (symbols.length === 0) {
+      setConvictionBySymbol({});
+      return;
+    }
+    // Which held symbols are "open questions" (held, no fresh authored view).
+    let openSet = new Set<string>();
+    try {
+      const oq = await getOpenQuestions();
+      if (oq?.ok && Array.isArray(oq.open)) {
+        openSet = new Set(oq.open.map((p) => (p.symbol || "").toUpperCase()));
+      }
+    } catch {
+      /* graceful — open questions just won't tag rows */
+    }
+    // Per-symbol authored calls. authored wins; a firing (unresolved) revisit
+    // condition surfaces as "revisit". Best-effort + tolerant of failures.
+    const next: Record<string, { status: ConvictionStatus; action?: string }> = {};
+    await Promise.all(
+      symbols.map(async (sym) => {
+        try {
+          const res = await getExaminedConvictions(sym);
+          const latest = res?.ok && Array.isArray(res.convictions) ? res.convictions[0] : null;
+          if (latest) {
+            // A revisit condition that has resolved with a fired/changed outcome
+            // reads as "revisit firing"; an authored-but-unresolved call reads
+            // as the user's standing view.
+            const fired = latest.resolved_outcome === "condition_fired";
+            next[sym] = fired
+              ? { status: "revisit", action: latest.stance_action }
+              : { status: "authored", action: latest.stance_action };
+          } else if (openSet.has(sym)) {
+            next[sym] = { status: "open" };
+          } else {
+            next[sym] = { status: "none" };
+          }
+        } catch {
+          next[sym] = openSet.has(sym) ? { status: "open" } : { status: "none" };
+        }
+      }),
+    );
+    setConvictionBySymbol(next);
+  }, [rd, heldSymbolsKey]);
+
+  useEffect(() => {
+    void loadConvictionStatus();
+  }, [loadConvictionStatus]);
+
+  // Live sync — a capture anywhere (row-expand here, the Brief, the Idea Lab)
+  // broadcasts `dawo-conviction-committed`; re-derive the lens so the row flips
+  // to "Your view: … · authored" without a reload. Also refreshes the ACC strip.
+  useEffect(() => {
+    if (!rd) return;
+    const onCommitted = () => {
+      void loadConvictionStatus();
+      getAcc().then((a) => { if (a?.ok) setAcc(a); }).catch(() => {});
+    };
+    window.addEventListener("dawo-conviction-committed", onCommitted);
+    return () => window.removeEventListener("dawo-conviction-committed", onCommitted);
+  }, [rd, loadConvictionStatus]);
+
+  // ── Portfolio-level ACC readout (the calm header strip) ─────────────────
+  useEffect(() => {
+    if (!rd) return;
+    let alive = true;
+    getAcc()
+      .then((a) => { if (alive && a?.ok) setAcc(a); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [rd]);
+
   if (loading && (!metricsReady || !xray)) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
 
   const sortIndicator = (key: SortKey) => {
@@ -1233,6 +1339,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                       {h.conviction}% confidence
                     </span>
                   )}
+                  {/* Per-holding conviction lens — your view status (calm, not a nag). */}
+                  {rd && convictionBySymbol[h.symbol] && (
+                    <ConvictionLens
+                      status={convictionBySymbol[h.symbol].status}
+                      action={convictionBySymbol[h.symbol].action}
+                    />
+                  )}
                 </div>
 
                 {/* Inline actions */}
@@ -1261,34 +1374,55 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               {/* Expanded detail row — inline peek at key metrics */}
               {expandedRow === h.symbol && (() => {
                 const a = h as any;
+                const captureOpen = rd && captureOpenSymbol === h.symbol;
+                const hasView = rd && convictionBySymbol[h.symbol]?.status === "authored";
                 return (
                 <div style={{
                   padding: "10px 16px",
                   background: "var(--card2, var(--card))",
                   borderBottom: "1px solid var(--border)",
                   display: "flex",
-                  flexWrap: "wrap",
-                  gap: 12,
-                  alignItems: "center",
-                }}>
-                  {a.pe_fwd != null && <MiniMetric label="P/E" value={Number(a.pe_fwd).toFixed(1)} />}
-                  {a.fcf_yield != null && <MiniMetric label="FCF Yield" value={`${(Number(a.fcf_yield) * 100).toFixed(1)}%`} />}
-                  {a.revenue_growth != null && <MiniMetric label="Growth" value={`${(Number(a.revenue_growth) * 100).toFixed(0)}%`} />}
-                  {a.ebitda_margin != null && <MiniMetric label="Margin" value={`${Number(a.ebitda_margin).toFixed(0)}%`} />}
-                  {a.beta != null && <MiniMetric label="Beta" value={Number(a.beta).toFixed(2)} />}
-                  {a.piotroski_f != null && <MiniMetric label="Piotroski" value={String(a.piotroski_f)} />}
-                  <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); onOpenResearch(h.symbol); }}
-                      style={{ padding: "3px 10px", borderRadius: 5, fontSize: "0.68rem", fontWeight: 600, border: "1px solid var(--accent)", background: "var(--accent-bg)", color: "var(--accent)", cursor: "pointer", fontFamily: "inherit" }}
-                    >Open Board →</button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); askDawo(`Deep dive on ${h.symbol}`); }}
-                      style={{ padding: "3px 10px", borderRadius: 5, fontSize: "0.68rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
-                    >Ask Dawo</button>
+                  flexDirection: "column",
+                  gap: 10,
+                }} onClick={e => e.stopPropagation()}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+                    {a.pe_fwd != null && <MiniMetric label="P/E" value={Number(a.pe_fwd).toFixed(1)} />}
+                    {a.fcf_yield != null && <MiniMetric label="FCF Yield" value={`${(Number(a.fcf_yield) * 100).toFixed(1)}%`} />}
+                    {a.revenue_growth != null && <MiniMetric label="Growth" value={`${(Number(a.revenue_growth) * 100).toFixed(0)}%`} />}
+                    {a.ebitda_margin != null && <MiniMetric label="Margin" value={`${Number(a.ebitda_margin).toFixed(0)}%`} />}
+                    {a.beta != null && <MiniMetric label="Beta" value={Number(a.beta).toFixed(2)} />}
+                    {a.piotroski_f != null && <MiniMetric label="Piotroski" value={String(a.piotroski_f)} />}
+                    <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                      {/* Capture entry — available, not pushed. A deliberate
+                          portfolio capture is "considered" → provenance "pull". */}
+                      {rd && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setCaptureOpenSymbol(captureOpen ? null : h.symbol); }}
+                          style={{ padding: "3px 10px", borderRadius: 5, fontSize: "0.68rem", fontWeight: 600, border: `1px solid ${captureOpen ? "var(--border)" : "var(--accent)"}`, background: captureOpen ? "transparent" : "var(--accent-bg)", color: captureOpen ? "var(--text-2)" : "var(--accent)", cursor: "pointer", fontFamily: "inherit" }}
+                        >{captureOpen ? "Close" : hasView ? "Update your view" : "Make your call →"}</button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onOpenResearch(h.symbol); }}
+                        style={{ padding: "3px 10px", borderRadius: 5, fontSize: "0.68rem", fontWeight: 600, border: "1px solid var(--accent)", background: "var(--accent-bg)", color: "var(--accent)", cursor: "pointer", fontFamily: "inherit" }}
+                      >Open Board →</button>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); askDawo(`Deep dive on ${h.symbol}`); }}
+                        style={{ padding: "3px 10px", borderRadius: 5, fontSize: "0.68rem", fontWeight: 500, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit" }}
+                      >Ask Dawo</button>
+                    </div>
                   </div>
+                  {/* Inline "Record your view" — the user authors the call; on save
+                      it broadcasts dawo-conviction-committed → the lens flips live. */}
+                  {captureOpen && (
+                    <ConvictionCapture
+                      symbol={h.symbol}
+                      triggerProvenance="pull"
+                      onSaved={() => setCaptureOpenSymbol(null)}
+                    />
+                  )}
                 </div>
                 );
               })()}
@@ -1399,6 +1533,20 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       {/* All non-holdings sections — hidden when holdingsOnly */}
       {!holdingsOnly && <>
+
+      {/* ── Conviction surface header (ACC / wedge — Batch 1) ──
+          A calm, informational STATUS band: how much of the portfolio is under
+          an authored view, plus the passive "open questions" list (held names
+          with no recorded view — the reason to return, never a push). Lives
+          above the performance block so the capture entry point sits where the
+          holdings are. Redesign-gated; graceful when empty. Research, not advice. */}
+      {rd && (
+        <section className="portfolioScrollAnchor" style={{ paddingTop: 4 }}>
+          <AccStrip acc={acc} />
+          <OpenQuestionsBlock onOpenSymbol={onOpenResearch} />
+        </section>
+      )}
+
       <section className="portfolioScrollAnchor" ref={overviewRef}>
         <PerformanceChart
           onUploadCSV={onUploadCSV}
@@ -1750,6 +1898,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <span className={`holdingsVerdict ${verdict ? verdictClass(verdict) : "verdictPending"}`}>
                     {verdict || "Pending"}
                   </span>
+                  {rd && convictionBySymbol[h.symbol] && (
+                    <ConvictionLens
+                      status={convictionBySymbol[h.symbol].status}
+                      action={convictionBySymbol[h.symbol].action}
+                      compact
+                    />
+                  )}
                 </div>
               </div>
             );
@@ -1798,6 +1953,127 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
       <span className="rd-sechead" style={{ fontSize: "0.54rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
       <span className="rd-num" style={{ fontSize: "0.76rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>{value}</span>
+    </div>
+  );
+}
+
+// ── ConvictionLens — the per-holding STATUS chip (ACC / wedge, Batch 1) ────
+// REPORTS whether the user has authored a view on this name. It is a calm
+// status read, NOT a prompt — it never says "make a call!" on every row.
+//   authored → "Your view: {Hold/Add/Trim/Exit} · authored" (tone-good dot)
+//   revisit  → "Revisit firing"                              (tone-warn dot)
+//   open     → "Open question"                               (tone-info dot)
+//   none     → "No view yet"                                 (muted — not red)
+// One compact line, designed to sit beside Dawo's verdict without crowding.
+const STANCE_LABEL: Record<string, string> = { hold: "Hold", add: "Add", trim: "Trim", exit: "Exit" };
+function ConvictionLens({
+  status,
+  action,
+  compact,
+}: {
+  status: "authored" | "revisit" | "open" | "none";
+  action?: string;
+  /** Tighter type on the mobile card / dense rows. */
+  compact?: boolean;
+}) {
+  let dot = "var(--muted)";
+  let color = "var(--muted)";
+  let label = "No view yet";
+  if (status === "authored") {
+    dot = "var(--tone-good)";
+    color = "var(--text-2)";
+    label = `Your view: ${(action && STANCE_LABEL[action]) || "recorded"} · authored`;
+  } else if (status === "revisit") {
+    dot = "var(--tone-warn)";
+    color = "var(--tone-warn)";
+    label = "Revisit firing";
+  } else if (status === "open") {
+    dot = "var(--tone-info)";
+    color = "var(--text-2)";
+    label = "Open question";
+  }
+  return (
+    <span
+      className="htConvictionLens"
+      title="Your conviction status — you author the view, Dawo keeps the record"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 5,
+        fontSize: compact ? "0.62rem" : "0.66rem",
+        fontWeight: 500,
+        color,
+        lineHeight: 1.2,
+        whiteSpace: "nowrap",
+        maxWidth: "100%",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+      }}
+    >
+      <span
+        aria-hidden
+        style={{ flexShrink: 0, width: 5, height: 5, borderRadius: "50%", background: dot }}
+      />
+      {label}
+    </span>
+  );
+}
+
+// ── AccStrip — the calm portfolio-level ACC readout (informational) ────────
+// "{x}% of your portfolio is under an authored view · {n} of {m} holdings."
+// Invitational empty state when nothing is authored yet — never a nag.
+function AccStrip({ acc }: { acc: ACCSummary | null }) {
+  if (!acc || !acc.ok) return null;
+  const examined = acc.examined_positions ?? 0;
+  const held = acc.held_positions ?? 0;
+  if (held === 0) return null;
+  const pct = typeof acc.acc_weight_pct === "number" ? acc.acc_weight_pct : 0;
+  const hasAny = examined > 0;
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 9,
+        padding: "9px 13px",
+        marginBottom: 12,
+        background: "var(--card2)",
+        border: "1px solid var(--border-soft, var(--border))",
+        borderRadius: 10,
+        fontSize: "0.8rem",
+        lineHeight: 1.45,
+        color: "var(--text-2)",
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          flexShrink: 0,
+          width: 7,
+          height: 7,
+          borderRadius: "50%",
+          background: hasAny ? "var(--tone-good)" : "var(--muted)",
+        }}
+      />
+      {hasAny ? (
+        <span>
+          <span className="rd-num" style={{ fontWeight: 700, color: "var(--text)" }}>
+            {pct.toFixed(0)}%
+          </span>{" "}
+          of your portfolio is under an authored view
+          <span style={{ color: "var(--muted)" }}>
+            {" · "}
+            {examined} of {held} holding{held === 1 ? "" : "s"}
+          </span>
+        </span>
+      ) : (
+        <span>
+          Make your first call to start your conviction record
+          <span style={{ color: "var(--muted)" }}>
+            {" · "}0 of {held} holding{held === 1 ? "" : "s"}
+          </span>
+        </span>
+      )}
     </div>
   );
 }
