@@ -821,6 +821,36 @@ def job_macro_panel_refresh():
         log.exception("scheduler: macro_panel_refresh failed: %s", e)
 
 
+def job_macro_history():
+    """Macro Research Desk Phase 0a — long-term cycle/regime substrate.
+
+    Walks decades of FRED history, re-classifies each month with the live
+    `macro_regime` classifier, and recomputes regime episodes + the transition
+    matrix + conditional base rates (e.g. P(recession 12m | curve inverted)).
+    History barely moves → monthly cadence. No-op when MACRO_HISTORY_ENABLED is
+    off. Consumers: Macro Desk Phases 0c (regime-conditional outcomes) + 0d
+    (the Dawo Macro View).
+    """
+    log.info("scheduler: starting macro_history")
+    try:
+        from ..engines.macro_history import (
+            run_macro_history,
+            MACRO_HISTORY_ENABLED,
+        )
+        if not MACRO_HISTORY_ENABLED:
+            log.info("scheduler: macro_history flag off, skipping")
+            return
+        result = run_macro_history(region="us")
+        log.info(
+            "scheduler: macro_history done: episodes=%s transitions=%s base_rates=%s",
+            result.get("episodes"),
+            result.get("transitions"),
+            result.get("base_rates"),
+        )
+    except Exception as e:
+        log.exception("scheduler: macro_history failed: %s", e)
+
+
 def job_policy_refresh():
     """Phase 4 of news/macro plan — central-bank speech ingestion + Haiku
     scoring.
@@ -3068,6 +3098,19 @@ def start_scheduler():
         job_macro_panel_refresh,
         CronTrigger(hour=6, minute=0),
         id="macro_panel_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Macro Research Desk Phase 0a — long-term cycle/regime substrate.
+    # History barely moves, so recompute episodes + transition matrix +
+    # conditional base rates MONTHLY (1st of month, 07:00 UTC — after the
+    # daily macro_panel refresh). No-op when MACRO_HISTORY_ENABLED is off.
+    sched.add_job(
+        job_macro_history,
+        CronTrigger(day=1, hour=7, minute=0),
+        id="macro_history",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
