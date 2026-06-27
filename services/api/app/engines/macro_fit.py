@@ -35,10 +35,12 @@ the weakest sector in this regime", NOT "avoid Energy". The 0d view stores
 lean_into/avoid internally; the user-facing copy stays assessment-framed.
 
 We lead with the DURABLE signal (regime + sector-in-regime outcome + house view)
-and deliberately keep transient cross-asset stress (GPR / VIX) OUT of the
-per-name headline — GPR in particular is currently an undiscriminating,
-market-wide signal, so surfacing a "geopolitical risk" floor per name would be
-noise, not a fit read.
+and deliberately keep transient cross-asset stress (policy uncertainty / VIX)
+OUT of the per-name headline — policy uncertainty in particular (EPU = FRED
+USEPUINDXD, the series behind the panel's legacy `gpr_index` key; NOT
+Caldara-Iacoviello geopolitical-risk GPR) is an undiscriminating, market-wide
+signal, so surfacing a per-name "policy-uncertainty" floor would be noise, not
+a fit read.
 
 Returns None when there is no sector or no substrate, so the frontend renders
 nothing.

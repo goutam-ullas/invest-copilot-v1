@@ -26,8 +26,14 @@ def _install_substrate(
     base_rates: dict | None = None,
     sector_outcomes: list | None = None,
     macro_view: dict | None = None,
+    epu_baseline: float | None = None,
 ):
-    """Patch all five substrate read helpers at their source modules."""
+    """Patch all six substrate read helpers at their source modules.
+
+    `epu_baseline` controls the trailing baseline `macro_panel.get_trend`
+    returns for the EPU (policy-uncertainty) series — the relative-elevation
+    reference. None → no trailing history (forces the absolute-cutoff fallback).
+    """
     import app.engines.macro_history as mh
     import app.engines.macro_regime as mr
     import app.engines.macro_regime_outcomes as mro
@@ -55,10 +61,16 @@ def _install_substrate(
     def _get_latest_regime(conn=None):
         return {"regime": regime} if regime else {}
 
+    def _get_trend(indicator, lookback_days=90, conn=None):
+        if indicator == "gpr_index" and epu_baseline is not None:
+            return {"value": panel.get("gpr_index"), "prior": epu_baseline}
+        return None
+
     monkeypatch.setattr(mh, "fetch_base_rate", _fetch_base_rate)
     monkeypatch.setattr(mro, "get_regime_outcomes", _get_regime_outcomes)
     monkeypatch.setattr(mv, "get_macro_view", _get_macro_view)
     monkeypatch.setattr(mp, "get_latest_panel", _get_latest_panel)
+    monkeypatch.setattr(mp, "get_trend", _get_trend)
     monkeypatch.setattr(mr, "get_latest_regime", _get_latest_regime)
 
 
@@ -257,6 +269,115 @@ def test_only_met_condition_contributes(monkeypatch):
     assert bear_pp == pytest.approx(0.30 * mst._BASE_RATE_GAP_SCALE)
     assert len(signals) == 1
     assert "curve inverted" in signals[0]
+
+
+# ── Policy-uncertainty (EPU) stress signal — relabel + recalibration ───
+
+
+def test_epu_normal_level_does_not_fire(monkeypatch):
+    """EPU at a NORMAL level (150 — routine for the 100–300 series) must NOT
+    contribute, even though the old GPR rule fired at >150. No trailing history
+    → absolute fallback (≥300); 150 is nowhere near it."""
+    import app.engines.macro_panel as mp
+    monkeypatch.setattr(mp, "get_trend", lambda *a, **k: None)
+    bear, signals = mst._stress_tilt({"vixcls": 15, "gpr_index": 150})
+    assert bear == 0.0
+    assert signals == []
+
+
+def test_epu_elevated_relative_to_trailing_fires_small(monkeypatch):
+    """EPU genuinely elevated vs its OWN trailing baseline (≥1.40×) fires, but
+    with a SMALL weight (≤0.01) and a label that says 'policy uncertainty
+    (EPU)', never 'GPR'/'geopolitical'."""
+    import app.engines.macro_panel as mp
+    monkeypatch.setattr(
+        mp, "get_trend",
+        lambda indicator, lookback_days=90, conn=None: (
+            {"value": 480, "prior": 200} if indicator == "gpr_index" else None
+        ),
+    )
+    # 480 / 200 = 2.4× → clearly elevated.
+    bear, signals = mst._stress_tilt({"vixcls": 15, "gpr_index": 480})
+    assert bear == pytest.approx(mst._EPU_BEAR)
+    assert mst._EPU_BEAR <= 0.01
+    assert len(signals) == 1
+    s = signals[0].lower()
+    assert ("policy uncertainty" in s) or ("epu" in s)
+    assert "gpr" not in s
+    assert "geopolit" not in s
+
+
+def test_epu_high_absolute_but_not_above_trailing_does_not_fire(monkeypatch):
+    """EPU high in absolute terms (250) but NOT elevated vs its trailing
+    baseline (also ~250) → does NOT fire. This is the floor-killer: a
+    persistently-elevated EPU regime is the new normal, not a fresh shock."""
+    import app.engines.macro_panel as mp
+    monkeypatch.setattr(
+        mp, "get_trend",
+        lambda indicator, lookback_days=90, conn=None: (
+            {"value": 250, "prior": 250} if indicator == "gpr_index" else None
+        ),
+    )
+    bear, signals = mst._stress_tilt({"vixcls": 15, "gpr_index": 250})
+    assert bear == 0.0
+    assert signals == []
+
+
+def test_epu_absolute_fallback_when_no_trailing_history(monkeypatch):
+    """No trailing history → absolute high-cutoff fallback (≈300). 320 fires,
+    250 does not — neither is the old median-ish 150 floor."""
+    import app.engines.macro_panel as mp
+    monkeypatch.setattr(mp, "get_trend", lambda *a, **k: None)
+    # 250 < 300 → no fire.
+    bear_lo, sig_lo = mst._stress_tilt({"gpr_index": 250})
+    assert bear_lo == 0.0 and sig_lo == []
+    # 320 ≥ 300 → fires (small).
+    bear_hi, sig_hi = mst._stress_tilt({"gpr_index": 320})
+    assert bear_hi == pytest.approx(mst._EPU_BEAR)
+    assert "epu" in sig_hi[0].lower() or "policy uncertainty" in sig_hi[0].lower()
+
+
+def test_epu_cannot_dominate_sector_and_view_signals(monkeypatch):
+    """Even when EPU fires, it must not out-vote the discriminating signals.
+    Construct a name where the sector-outcome + house-view point BULLISH while
+    EPU is elevated: the net tilt should still be bullish/flat, proving EPU is
+    a minor modifier, not the headline."""
+    expansion_sectors = {
+        "Information Technology": 0.14,
+        "Consumer Discretionary": 0.12,
+        "Industrials": 0.10,
+        "Financials": 0.08,
+        "Communication Services": 0.07,
+        "Materials": 0.05,
+        "Energy": 0.04,
+        "Health Care": 0.02,
+        "Real Estate": 0.01,
+        "Consumer Staples": -0.01,
+        "Utilities": -0.03,
+    }
+    _install_substrate(
+        monkeypatch,
+        panel={"t10y2y": 0.31, "lei_yoy": 1.2, "bamlh0a0hym2": 3.1, "vixcls": 14, "gpr_index": 480},
+        regime="expansion",
+        base_rates={
+            "warning_signal_hit_rate:curve_inverted": 0.30,
+            "warning_signal_hit_rate:lei_negative": 0.25,
+            "warning_signal_hit_rate:hy_widening": 0.28,
+        },
+        sector_outcomes=[
+            {**c, "regime": "expansion"} for c in _sector_cells(expansion_sectors)
+        ],
+        macro_view={"favored_exposures": {"lean_into": ["Information Technology"], "avoid": ["Utilities"]}, "confidence": "high"},
+        epu_baseline=200,  # 480/200 = 2.4× → EPU fires
+    )
+    res = mst.compute_macro_scenario_tilt(_BASE, "NVDA", "Information Technology", region="us")
+    # Bullish sector + bullish house view dominate the tiny EPU bear nudge.
+    assert res["applied"] is True
+    assert res["delta_bear_pp"] <= 0  # still bull/flat, EPU did NOT flip it bear
+    # And no signal string mislabels EPU as GPR / geopolitical.
+    joined = " ".join(res["signals"]).lower()
+    assert "gpr" not in joined
+    assert "geopolit" not in joined
 
 
 # ── Clamping + renormalisation ─────────────────────────────────────────

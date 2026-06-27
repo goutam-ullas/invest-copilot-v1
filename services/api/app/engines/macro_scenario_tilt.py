@@ -27,7 +27,14 @@ Design (deterministic, no LLM):
      forward return in the CURRENT regime; bottom tercile → bear, top → bull.
   3. House view (0d) — sector in favored_exposures.avoid → bear, lean_into →
      bull, scaled by confidence.
-  4. Live stress signals (secondary) — VIX>25, GPR>150 → small bear tilt.
+  4. Live stress signals (secondary, market-wide) — VIX>25, and policy
+     uncertainty (EPU) only when GENUINELY elevated → tiny bear nudge. NOTE:
+     `panel["gpr_index"]` is FRED `USEPUINDXD` (Baker-Bloom-Davis Economic
+     Policy Uncertainty), NOT Caldara-Iacoviello geopolitical-risk GPR (the
+     panel kept the legacy key name after the 2026-05-18 source switch). EPU
+     routinely sits 100–300, so the old `>150` cutoff fired on nearly every
+     name as a flat per-name floor; it is now relative-to-trailing + a small
+     weight so it can never dominate the discriminating sector/view signals.
 
 Never raises. Returns the unchanged probs with applied=False on any miss.
 """
@@ -49,7 +56,19 @@ _BASE_RATE_GAP_SCALE = float(os.getenv("MACRO_TILT_BASE_RATE_SCALE", "0.30"))
 _OUTCOME_TERCILE_MAX = float(os.getenv("MACRO_TILT_OUTCOME_MAX", "0.06"))
 _HOUSE_VIEW_MAX = float(os.getenv("MACRO_TILT_HOUSE_VIEW_MAX", "0.05"))
 _VIX_BEAR = float(os.getenv("MACRO_TILT_VIX_BEAR", "0.02"))
-_GPR_BEAR = float(os.getenv("MACRO_TILT_GPR_BEAR", "0.02"))
+# Economic Policy Uncertainty (EPU = FRED USEPUINDXD, the series behind the
+# legacy `gpr_index` panel key) — a small, market-wide nudge, NOT a per-name
+# headline. Weight cut to ≤0.01 (was 0.02) so it can never out-vote the
+# discriminating sector-outcome / house-view / conditions-met base-rate
+# signals. See `_epu_tilt` for the elevated-band rule.
+_EPU_BEAR = float(os.getenv("MACRO_TILT_EPU_BEAR", "0.01"))
+# Relative trigger: EPU must run this far above its own trailing baseline
+# (90d) before it counts as genuinely elevated (vs routine 100–300 noise).
+_EPU_ELEVATED_RATIO = float(os.getenv("MACRO_TILT_EPU_ELEVATED_RATIO", "1.40"))
+# Absolute-cutoff fallback when no trailing history is available — EPU only
+# spends ~the top decile of its history above this, so it is a defensible
+# "genuinely elevated" floor (the old 150 was ~the median).
+_EPU_ELEVATED_ABS = float(os.getenv("MACRO_TILT_EPU_ELEVATED_ABS", "300"))
 
 # Floor on any single scenario after the shift (avoids degenerate 0% legs).
 _SCENARIO_FLOOR = float(os.getenv("MACRO_TILT_SCENARIO_FLOOR", "0.05"))
@@ -275,18 +294,49 @@ def _house_view_tilt(sector: str | None, region: str) -> tuple[float, list[str]]
 # ── Signal 4: live stress (secondary) ──────────────────────────────────
 
 
+def _epu_elevated(epu: float) -> bool:
+    """Is policy uncertainty (EPU) GENUINELY elevated right now?
+
+    EPU (FRED USEPUINDXD) routinely sits 100–300, so a flat absolute cutoff
+    (the old `>150`) fires on most days and turns this into a near-universal
+    per-name floor. Instead we judge EPU relative to its OWN recent trailing
+    level: elevated = running ≥`_EPU_ELEVATED_RATIO`× its 90d baseline. When
+    no trailing history is available, fall back to a high absolute cutoff
+    (`_EPU_ELEVATED_ABS` ≈ top-decile) rather than the old median-ish 150.
+    """
+    try:
+        from .macro_panel import get_trend
+        tr = get_trend("gpr_index", lookback_days=90)
+    except Exception:
+        tr = None
+    baseline = _f((tr or {}).get("prior"))
+    if baseline is not None and baseline > 0:
+        return epu >= baseline * _EPU_ELEVATED_RATIO
+    # No trailing baseline → absolute high-cutoff fallback only.
+    return epu >= _EPU_ELEVATED_ABS
+
+
 def _stress_tilt(panel: dict) -> tuple[float, list[str]]:
-    """Small bear tilt from live cross-asset stress. VIX>25, GPR>150."""
+    """Small, MARKET-WIDE bear nudge from live cross-asset stress.
+
+    Two inputs, both deliberately tiny so they modify rather than headline the
+    per-name tilt:
+      • VIX>25 — realised-vol risk-off.
+      • Policy uncertainty (EPU, `panel["gpr_index"]` = FRED USEPUINDXD), but
+        ONLY when genuinely elevated vs its own trailing baseline (see
+        `_epu_elevated`) — never the old flat `>150` floor that fired on
+        nearly every name.
+    """
     bear = 0.0
     signals: list[str] = []
     vix = _f(panel.get("vixcls"))
     if vix is not None and vix > 25:
         bear += _VIX_BEAR
         signals.append(f"VIX {vix:.0f}")
-    gpr = _f(panel.get("gpr_index"))
-    if gpr is not None and gpr > 150:
-        bear += _GPR_BEAR
-        signals.append(f"GPR {gpr:.0f}")
+    epu = _f(panel.get("gpr_index"))  # legacy key; series is EPU, not GPR
+    if epu is not None and _epu_elevated(epu):
+        bear += _EPU_BEAR
+        signals.append(f"policy uncertainty (EPU) elevated {epu:.0f}")
     return bear, signals
 
 
