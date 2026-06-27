@@ -48,6 +48,12 @@ LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "12")
 # filter catches all rows.
 LEAD_ANALYST_MODEL_VERSION = "lead_analyst:v1"
 
+# Macro Research Desk — Track A1. Regime-conditional scenario tilt applied
+# post-finalize to the verdict's scenario_probabilities. Ship-DARK: default
+# off. When off, run_lead_analyst is byte-identical (no call). Independent of
+# the shelved assumptions_researcher path. See macro_scenario_tilt.py.
+MACRO_SCENARIO_TILT_ENABLED = os.getenv("MACRO_SCENARIO_TILT_ENABLED", "0").lower() in ("1", "true", "yes")
+
 
 # ---------------------------------------------------------------------------
 # System prompt
@@ -2007,6 +2013,47 @@ def run_lead_analyst(
             )
             verdict["_narrative_source"] = "error_fallback"
             verdict["_narrative_fallback_reason"] = f"exception: {_nrv_e}"
+
+        # Macro Research Desk — Track A1 (ship-DARK). Apply the regime-
+        # conditional scenario tilt to the verdict's bull/base/bear odds.
+        # Post-finalize, pre-persist. Behind MACRO_SCENARIO_TILT_ENABLED
+        # (default off) — when off this block is a no-op and run_lead_analyst
+        # is byte-identical. Never raises: any error logs + leaves the verdict
+        # untouched. Provenance is recorded on verdict["_macro_tilt"] for
+        # legibility + A/B-ability.
+        if MACRO_SCENARIO_TILT_ENABLED:
+            try:
+                from .macro_scenario_tilt import compute_macro_scenario_tilt
+                _pre = verdict.get("scenario_probabilities")
+                # run_lead_analyst is US-only today (research_assumptions et al.
+                # hardcode region="us"); the macro substrate is region-keyed and
+                # defaults to "us" too. Keep the same convention here.
+                _tilt = compute_macro_scenario_tilt(
+                    scenario_probs=_pre,
+                    symbol=symbol,
+                    sector=sector,
+                    region="us",
+                )
+                if _tilt.get("applied"):
+                    verdict["scenario_probabilities"] = _tilt["tilted"]
+                    verdict["_macro_tilt"] = {
+                        "pre": _pre,
+                        "post": _tilt["tilted"],
+                        "delta_bear_pp": _tilt.get("delta_bear_pp"),
+                        "rationale": _tilt.get("rationale"),
+                        "signals": _tilt.get("signals"),
+                    }
+                    log.info(
+                        "run_lead_analyst(%s): macro scenario tilt applied "
+                        "(delta_bear=%+.1fpp) — %s",
+                        symbol, _tilt.get("delta_bear_pp") or 0.0,
+                        _tilt.get("rationale"),
+                    )
+            except Exception as _mst_e:
+                log.warning(
+                    "run_lead_analyst(%s): macro scenario tilt skipped: %s",
+                    symbol, _mst_e,
+                )
 
         # Record prediction for calibration tracking
         try:

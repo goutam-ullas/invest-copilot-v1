@@ -1,0 +1,457 @@
+# app/engines/macro_scenario_tilt.py
+"""Macro Research Desk — Track A1: regime-conditional scenario tilt.
+
+Makes the macro substrate genuinely DRIVE the Lead Analyst's bottom-up
+bull/base/bear scenario odds (rather than decorate them in prose).
+
+This is a STANDALONE, substrate-fed tilt applied **post-finalize** to the
+verdict's `scenario_probabilities`, behind its OWN flag
+(`MACRO_SCENARIO_TILT_ENABLED`, default off / ship-dark). It is independent
+of the shelved `assumptions_researcher` (whose `_apply_macro_tilt` is bundled
+inside the gated `ASSUMPTIONS_RESEARCHER_ENABLED=0` path and is nowcast-driven,
+so it never fires while `recproba` ≈ 0.44%).
+
+Design (deterministic, no LLM):
+  Start from the LA's authored {bull, base, bear}. Compute an additive net
+  tilt from four signal families, moderate by sector elasticity, clamp to
+  ±0.12, shift base↔bear (or base↔bull) and renormalise to sum 1.0.
+
+  1. Forward recession base rate (the key signal) — the conditions-met fix:
+     ONLY apply the base rate whose CONDITION IS CURRENTLY MET (e.g. only the
+     curve-inversion base rate if t10y2y < 0 NOW; only the LEI base rate if
+     lei_yoy < -2 NOW; only the HY base rate if HY OAS > 5 NOW). Scale by how
+     far the met base rate exceeds the unconditional recession base rate.
+     This fixes the eval gap where the view leaned on a 53% inverted-curve
+     base rate while the curve was +31bps.
+  2. Regime-conditional sector outcome (0c) — the symbol's sector's 12m
+     forward return in the CURRENT regime; bottom tercile → bear, top → bull.
+  3. House view (0d) — sector in favored_exposures.avoid → bear, lean_into →
+     bull, scaled by confidence.
+  4. Live stress signals (secondary) — VIX>25, GPR>150 → small bear tilt.
+
+Never raises. Returns the unchanged probs with applied=False on any miss.
+"""
+from __future__ import annotations
+
+import logging
+import os
+
+log = logging.getLogger(__name__)
+
+# ── Tunables (env, safe defaults) ──────────────────────────────────────
+
+# Net shift cap (slightly tighter than the old ±0.15 tilt).
+TILT_CLAMP = float(os.getenv("MACRO_SCENARIO_TILT_CLAMP", "0.12"))
+
+# Per-signal magnitudes (absolute pp on the bull/bear axis, pre-elasticity).
+# Recession base-rate gap is scaled, the rest are fixed bands.
+_BASE_RATE_GAP_SCALE = float(os.getenv("MACRO_TILT_BASE_RATE_SCALE", "0.30"))
+_OUTCOME_TERCILE_MAX = float(os.getenv("MACRO_TILT_OUTCOME_MAX", "0.06"))
+_HOUSE_VIEW_MAX = float(os.getenv("MACRO_TILT_HOUSE_VIEW_MAX", "0.05"))
+_VIX_BEAR = float(os.getenv("MACRO_TILT_VIX_BEAR", "0.02"))
+_GPR_BEAR = float(os.getenv("MACRO_TILT_GPR_BEAR", "0.02"))
+
+# Floor on any single scenario after the shift (avoids degenerate 0% legs).
+_SCENARIO_FLOOR = float(os.getenv("MACRO_TILT_SCENARIO_FLOOR", "0.05"))
+
+# House-view confidence → multiplier.
+_CONFIDENCE_MULT = {"low": 0.4, "med": 0.7, "medium": 0.7, "high": 1.0}
+
+# The 12m forward horizon is the core base-rate / outcome horizon.
+_OUTCOME_HORIZON = 12
+
+
+def _sector_elasticity(sector: str | None) -> float:
+    """Macro-tilt multiplier for a GICS sector (cyclicals 1.0 … defensives 0.3,
+    0.7 unknown). Imported from macro_regime (the un-gated home of the map) so
+    we don't import from the shelved assumptions_researcher path."""
+    try:
+        from .macro_regime import sector_elasticity as _se
+        return _se(sector)
+    except Exception:
+        return 0.7
+
+
+def _f(v) -> float | None:
+    try:
+        if v is None:
+            return None
+        f = float(v)
+        if f != f:  # NaN
+            return None
+        return f
+    except (TypeError, ValueError):
+        return None
+
+
+def _normalize_sector(sector: str | None) -> str | None:
+    """Canonicalise a couple of common GICS aliases so the 0c sector-outcome
+    lookup (bucket = GICS name) and house-view matching line up."""
+    if not sector:
+        return None
+    s = sector.strip()
+    aliases = {
+        "Technology": "Information Technology",
+        "Healthcare": "Health Care",
+    }
+    return aliases.get(s, s)
+
+
+# ── Signal 1: forward recession base rate (conditions-met) ─────────────
+
+
+def _recession_base_rate_tilt(panel: dict) -> tuple[float, list[str]]:
+    """Bear tilt from the forward recession base rate — but ONLY for the
+    condition(s) currently MET in the live panel. Scaled by how far the met
+    base rate exceeds the unconditional recession base rate.
+
+    Returns (bear_pp, signals[]). bear_pp >= 0.
+    """
+    from .macro_history import fetch_base_rate
+
+    # Unconditional recession base rate = the warning-signal hit-rate floor.
+    # We approximate the unconditional rate as the min of the available
+    # warning-signal hit rates (a conservative reference), defaulting to a
+    # historical ~0.16 (12m recession incidence) when none resolve.
+    unconditional = 0.16
+    try:
+        floors = []
+        for cond in (
+            "warning_signal_hit_rate:curve_inverted",
+            "warning_signal_hit_rate:lei_negative",
+            "warning_signal_hit_rate:hy_widening",
+        ):
+            br = fetch_base_rate(cond)
+            p = _f((br or {}).get("prob"))
+            if p is not None:
+                floors.append(p)
+        if floors:
+            unconditional = min(floors)
+    except Exception:
+        pass
+
+    t10y2y = _f(panel.get("t10y2y"))
+    lei_yoy = _f(panel.get("lei_yoy"))
+    hy = _f(panel.get("bamlh0a0hym2"))
+
+    # (condition_key, currently_met, short_label)
+    candidates: list[tuple[str, bool, str]] = [
+        ("curve_inverted_3m->recession_12m", t10y2y is not None and t10y2y < 0, "curve inverted"),
+        ("lei_yoy_below_neg2->recession_12m", lei_yoy is not None and lei_yoy < -2.0, "LEI YoY < -2%"),
+        ("hy_oas_above_5->recession_12m", hy is not None and hy > 5.0, "HY OAS > 5%"),
+    ]
+
+    best_excess = 0.0
+    signals: list[str] = []
+    for cond, met, label in candidates:
+        if not met:
+            continue
+        try:
+            br = fetch_base_rate(cond)
+        except Exception:
+            br = None
+        p = _f((br or {}).get("prob"))
+        if p is None:
+            continue
+        excess = p - unconditional
+        if excess > 0:
+            signals.append(f"{label}: P(recession 12m)={p:.0%} (+{excess:.0%} vs base)")
+            if excess > best_excess:
+                best_excess = excess
+
+    # Scale the strongest met-condition excess into a bear pp.
+    bear_pp = best_excess * _BASE_RATE_GAP_SCALE
+    return bear_pp, signals
+
+
+# ── Signal 2: regime-conditional sector outcome (0c) ───────────────────
+
+
+def _sector_outcome_tilt(regime: str | None, sector: str | None) -> tuple[float, list[str]]:
+    """Bear/bull tilt from the symbol sector's 12m forward return in the
+    CURRENT regime vs the cross-sector distribution for that regime.
+    Bottom tercile → bear; top tercile → bull. Magnitude ∝ gap.
+
+    Returns (signed_pp, signals[]). Positive = bear, negative = bull.
+    """
+    if not regime or not sector:
+        return 0.0, []
+    from .macro_regime_outcomes import get_regime_outcomes
+
+    try:
+        rows = get_regime_outcomes(regime, dimension="sector")
+    except Exception:
+        rows = None
+    if not rows:
+        return 0.0, []
+
+    # Filter to the core 12m horizon.
+    cells = [
+        r for r in rows
+        if r.get("horizon_months") == _OUTCOME_HORIZON and r.get("fwd_return_mean") is not None
+    ]
+    if len(cells) < 3:
+        return 0.0, []
+
+    returns = sorted(_f(r["fwd_return_mean"]) for r in cells if _f(r["fwd_return_mean"]) is not None)
+    if len(returns) < 3:
+        return 0.0, []
+
+    # This sector's cell.
+    mine = next((r for r in cells if r.get("bucket") == sector), None)
+    if mine is None:
+        return 0.0, []
+    my_ret = _f(mine.get("fwd_return_mean"))
+    if my_ret is None:
+        return 0.0, []
+
+    n = len(returns)
+    lo = returns[max(0, n // 3 - 1)]            # ~bottom tercile boundary
+    hi = returns[min(n - 1, (2 * n) // 3)]      # ~top tercile boundary
+    mn, mx = returns[0], returns[-1]
+    span = (mx - mn) or 1e-9
+
+    if my_ret <= lo:
+        # Bottom tercile → bear. Gap from the lo boundary, normalised by span.
+        gap = (lo - my_ret) / span
+        pp = min(_OUTCOME_TERCILE_MAX, _OUTCOME_TERCILE_MAX * (0.5 + gap))
+        return pp, [f"{sector} bottom-tercile in {regime} (12m fwd {my_ret:+.0%})"]
+    if my_ret >= hi:
+        gap = (my_ret - hi) / span
+        pp = min(_OUTCOME_TERCILE_MAX, _OUTCOME_TERCILE_MAX * (0.5 + gap))
+        return -pp, [f"{sector} top-tercile in {regime} (12m fwd {my_ret:+.0%})"]
+    return 0.0, []
+
+
+# ── Signal 3: house view (0d) ──────────────────────────────────────────
+
+
+def _house_view_tilt(sector: str | None, region: str) -> tuple[float, list[str]]:
+    """Bear/bull tilt from the Dawo Macro View's favored_exposures, scaled by
+    the view's confidence. Sector in `avoid` → bear; in `lean_into` → bull.
+
+    Matching is substring-insensitive (the view's exposures are free text like
+    "Utilities" / "high-quality defensives") so we test both directions.
+
+    Returns (signed_pp, signals[]). Positive = bear, negative = bull.
+    """
+    if not sector:
+        return 0.0, []
+    from .macro_view import get_macro_view
+
+    try:
+        view = get_macro_view(region) or {}
+    except Exception:
+        return 0.0, []
+    fe = view.get("favored_exposures") or {}
+    if not isinstance(fe, dict):
+        return 0.0, []
+    lean_into = [str(x) for x in (fe.get("lean_into") or [])]
+    avoid = [str(x) for x in (fe.get("avoid") or [])]
+
+    conf = str(view.get("confidence") or "med").lower()
+    mult = _CONFIDENCE_MULT.get(conf, 0.7)
+
+    sec_l = sector.lower()
+
+    def _hit(items: list[str]) -> bool:
+        for it in items:
+            il = it.lower()
+            if sec_l in il or il in sec_l:
+                return True
+        return False
+
+    avoid_hit = _hit(avoid)
+    lean_hit = _hit(lean_into)
+
+    # If both somehow hit, prefer the explicit avoid (downside protection).
+    if avoid_hit:
+        return _HOUSE_VIEW_MAX * mult, [f"house view: avoid {sector} (conf={conf})"]
+    if lean_hit:
+        return -_HOUSE_VIEW_MAX * mult, [f"house view: lean into {sector} (conf={conf})"]
+    return 0.0, []
+
+
+# ── Signal 4: live stress (secondary) ──────────────────────────────────
+
+
+def _stress_tilt(panel: dict) -> tuple[float, list[str]]:
+    """Small bear tilt from live cross-asset stress. VIX>25, GPR>150."""
+    bear = 0.0
+    signals: list[str] = []
+    vix = _f(panel.get("vixcls"))
+    if vix is not None and vix > 25:
+        bear += _VIX_BEAR
+        signals.append(f"VIX {vix:.0f}")
+    gpr = _f(panel.get("gpr_index"))
+    if gpr is not None and gpr > 150:
+        bear += _GPR_BEAR
+        signals.append(f"GPR {gpr:.0f}")
+    return bear, signals
+
+
+# ── Public entry point ─────────────────────────────────────────────────
+
+
+def compute_macro_scenario_tilt(
+    scenario_probs: dict | None,
+    symbol: str,
+    sector: str | None,
+    region: str = "us",
+) -> dict:
+    """Tilt the LA's authored bull/base/bear scenario odds by the macro
+    substrate. Deterministic. Never raises.
+
+    Returns:
+      {
+        "tilted": {bull, base, bear},   # renormalised to 1.0
+        "delta_bear_pp": float,         # post.bear - pre.bear, in pp
+        "rationale": str,               # one-line summary
+        "signals": [str, ...],          # the signals that fired
+        "applied": bool,                # False → tilted == input, no change
+      }
+    """
+    # Default no-op shape (returned unchanged on any degenerate input / error).
+    def _noop(probs: dict | None) -> dict:
+        safe = probs if isinstance(probs, dict) else {}
+        return {
+            "tilted": {
+                "bull": safe.get("bull"),
+                "base": safe.get("base"),
+                "bear": safe.get("bear"),
+            },
+            "delta_bear_pp": 0.0,
+            "rationale": "",
+            "signals": [],
+            "applied": False,
+        }
+
+    try:
+        if not isinstance(scenario_probs, dict):
+            return _noop(scenario_probs)
+
+        bull = _f(scenario_probs.get("bull"))
+        base = _f(scenario_probs.get("base"))
+        bear = _f(scenario_probs.get("bear"))
+        if bull is None or base is None or bear is None:
+            return _noop(scenario_probs)
+
+        total = bull + base + bear
+        if total <= 0:
+            return _noop(scenario_probs)
+        # Normalise the input first so the tilt math is on a clean simplex.
+        bull, base, bear = bull / total, base / total, bear / total
+
+        sector_c = _normalize_sector(sector)
+        elasticity = _sector_elasticity(sector_c)
+
+        # Live macro substrate.
+        try:
+            from .macro_panel import get_latest_panel
+            panel = get_latest_panel() or {}
+        except Exception:
+            panel = {}
+        try:
+            from .macro_regime import get_latest_regime
+            regime_row = get_latest_regime() or {}
+        except Exception:
+            regime_row = {}
+        regime = regime_row.get("regime")
+
+        # Net signed pp: positive = toward bear, negative = toward bull.
+        net = 0.0
+        signals: list[str] = []
+
+        # 1) Forward recession base rate (conditions-met). Bear-only.
+        try:
+            br_pp, br_sig = _recession_base_rate_tilt(panel)
+            net += br_pp
+            signals.extend(br_sig)
+        except Exception as e:
+            log.debug("macro_scenario_tilt: base-rate signal failed: %s", e)
+
+        # 2) Regime-conditional sector outcome (0c). Signed.
+        try:
+            out_pp, out_sig = _sector_outcome_tilt(regime, sector_c)
+            net += out_pp
+            signals.extend(out_sig)
+        except Exception as e:
+            log.debug("macro_scenario_tilt: sector-outcome signal failed: %s", e)
+
+        # 3) House view (0d). Signed.
+        try:
+            hv_pp, hv_sig = _house_view_tilt(sector_c, region)
+            net += hv_pp
+            signals.extend(hv_sig)
+        except Exception as e:
+            log.debug("macro_scenario_tilt: house-view signal failed: %s", e)
+
+        # 4) Live stress (secondary). Bear-only.
+        try:
+            st_pp, st_sig = _stress_tilt(panel)
+            net += st_pp
+            signals.extend(st_sig)
+        except Exception as e:
+            log.debug("macro_scenario_tilt: stress signal failed: %s", e)
+
+        # Moderate by sector elasticity (cyclicals move more, defensives less).
+        net *= elasticity
+
+        # Clamp the net shift.
+        net = max(-TILT_CLAMP, min(TILT_CLAMP, net))
+
+        if abs(net) < 1e-4:
+            res = _noop({"bull": bull, "base": base, "bear": bear})
+            return res
+
+        # Apply: shift weight between base and the directional tail.
+        if net > 0:
+            # Toward bear: pull from base into bear.
+            shift = min(net, max(0.0, base - _SCENARIO_FLOOR))
+            new_base = base - shift
+            new_bear = bear + shift
+            new_bull = bull
+        else:
+            # Toward bull: pull from base into bull.
+            shift = min(-net, max(0.0, base - _SCENARIO_FLOOR))
+            new_base = base - shift
+            new_bull = bull + shift
+            new_bear = bear
+
+        s = new_bull + new_base + new_bear
+        if s <= 0:
+            return _noop({"bull": bull, "base": base, "bear": bear})
+        t_bull = new_bull / s
+        t_base = new_base / s
+        t_bear = new_bear / s
+
+        delta_bear_pp = round((t_bear - bear) * 100, 1)
+
+        direction = "bear" if net > 0 else "bull"
+        regime_lbl = regime or "unknown regime"
+        beta_lbl = (
+            "high-beta cyclical" if elasticity >= 0.9
+            else "defensive" if elasticity <= 0.4
+            else "mid-beta"
+        )
+        rationale = (
+            f"{regime_lbl}: {abs(delta_bear_pp):.0f}pp {direction} tilt for a "
+            f"{beta_lbl} {sector_c or 'name'}"
+        )
+        if signals:
+            rationale += " — " + "; ".join(signals[:3])
+
+        return {
+            "tilted": {
+                "bull": round(t_bull, 4),
+                "base": round(t_base, 4),
+                "bear": round(t_bear, 4),
+            },
+            "delta_bear_pp": delta_bear_pp,
+            "rationale": rationale[:600],
+            "signals": signals,
+            "applied": True,
+        }
+    except Exception as e:
+        log.warning("compute_macro_scenario_tilt(%s) failed: %s", symbol, e)
+        return _noop(scenario_probs)
