@@ -989,6 +989,33 @@ def job_macro_froth():
         log.exception("scheduler: macro_froth failed: %s", e)
 
 
+def job_macro_tail_risk():
+    """Macro Research Desk — regime-conditional tail / crash-risk model.
+
+    Conditions the SEVERITY of the left tail of forward returns on the regime
+    (late-cycle/recession come out fatter-tailed than expansion), and — calibrated
+    on the full Ken French 1926+ market-return series — persists an
+    ``all_history`` worst-case row whose max drawdown captures the 1929–32
+    depression crash (≈ −80%+). Persists one row per (region, regime, cape_bucket)
+    into ``macro_tail_risk``. The inputs are long-history return distributions that
+    barely move week-to-week, so WEEKLY cadence (Monday — after the substrate +
+    house-view + sensitivities + froth jobs). Feeds the Dawo Macro View's risk read.
+    No-op when MACRO_TAIL_RISK_ENABLED is off.
+    """
+    log.info("scheduler: starting macro_tail_risk")
+    try:
+        from ..engines.macro_tail_risk import run_macro_tail_risk
+        result = run_macro_tail_risk(region="us")
+        log.info(
+            "scheduler: macro_tail_risk done: rows=%s all_history_max_dd=%s "
+            "cape_bucketed=%s deferred=%s",
+            result.get("rows"), result.get("all_history_max_drawdown"),
+            result.get("cape_bucketed"), result.get("deferred"),
+        )
+    except Exception as e:
+        log.exception("scheduler: macro_tail_risk failed: %s", e)
+
+
 def job_policy_refresh():
     """Phase 4 of news/macro plan — central-bank speech ingestion + Haiku
     scoring.
@@ -3320,6 +3347,22 @@ def start_scheduler():
         job_macro_froth,
         CronTrigger(day_of_week="mon", hour=9, minute=30),
         id="macro_froth",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Macro Research Desk — regime-conditional tail / crash-risk model. Per-regime
+    # left tail of forward returns (p05/p01/ES + in-regime max drawdown) PLUS the
+    # all-history depression-scale worst case (full 1926+ Ken French series — the
+    # 1929–32 crash). Long-history return distributions barely move week-to-week →
+    # WEEKLY (Monday 10:00 UTC — after the substrate, house-view, sensitivities, and
+    # froth jobs). Feeds the Dawo Macro View's risk read. No-op when
+    # MACRO_TAIL_RISK_ENABLED is off.
+    sched.add_job(
+        job_macro_tail_risk,
+        CronTrigger(day_of_week="mon", hour=10, minute=0),
+        id="macro_tail_risk",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

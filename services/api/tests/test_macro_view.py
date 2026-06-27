@@ -536,3 +536,54 @@ def test_macro_view_context_includes_froth_line(db_engine, monkeypatch):
     assert "inverted" in ctx.lower()
     # It reports the deferred dimension (honest coverage), not a stubbed 50.
     assert "deferred: issuance" in ctx
+
+
+# ── Regime-conditional tail / crash-risk line surfaces in the context ──
+
+
+def test_macro_view_context_includes_tail_risk_line(db_engine, monkeypatch):
+    """The substrate read pulls the live regime's tail row + the all-history
+    worst-case row, and the renderer emits a labeled crash-risk line — the
+    regime-conditional left tail (5th pctile + expected shortfall) AND the
+    all-history depression-scale max drawdown — the prompt can cite in the risk read."""
+    _patch_db(monkeypatch, db_engine)
+    _seed_substrate(db_engine)  # live regime = late_cycle
+
+    with db_engine.connect() as conn:
+        # This-regime tail row (cape_bucket='all') — moderate left tail.
+        conn.execute(text("""
+            INSERT INTO macro_tail_risk
+              (region, regime, cape_bucket, horizon_months,
+               p05_return, p01_return, max_drawdown, expected_shortfall,
+               sample_n, lookback_years)
+            VALUES ('us', 'late_cycle', 'all', 12,
+                    -0.14, -0.22, -0.31, -0.22, 120, 60.0)
+        """))
+        # All-history depression-scale worst case.
+        conn.execute(text("""
+            INSERT INTO macro_tail_risk
+              (region, regime, cape_bucket, horizon_months,
+               p05_return, p01_return, max_drawdown, expected_shortfall,
+               sample_n, lookback_years)
+            VALUES ('us', 'all_history', 'all', 12,
+                    -0.30, -0.48, -0.84, -0.40, 1180, 99.0)
+        """))
+        conn.commit()
+
+    sub = mv._assemble_substrate("us")
+    assert sub["tail_risk"] and sub["tail_risk"]["p05_return"] == pytest.approx(-0.14)
+    assert sub["tail_risk_all_history"] and \
+        sub["tail_risk_all_history"]["max_drawdown"] == pytest.approx(-0.84)
+
+    ctx = mv._render_substrate_context(sub)
+    # The labeled tail section is present.
+    assert "TAIL / CRASH RISK" in ctx
+    # The regime-conditional left tail renders as a percent (−14% / −22% ES).
+    assert "late_cycle" in ctx
+    assert "-14.0%" in ctx  # p05 of this regime
+    assert "expected shortfall -22.0%" in ctx
+    # The all-history depression-scale max drawdown is surfaced + labeled.
+    assert "-84.0%" in ctx
+    assert "1929" in ctx
+    # Framed as a historical READ, not a crash call.
+    assert "not a forecast" in ctx.lower() or "never as a crash call" in ctx.lower()

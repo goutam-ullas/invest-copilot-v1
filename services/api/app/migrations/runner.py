@@ -1093,6 +1093,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260627_0194",
         module="app.migrations.versions.v20260627_0195_macro_froth",
     ),
+    Migration(
+        revision="20260627_0196",
+        down_revision="20260627_0195",
+        module="app.migrations.versions.v20260627_0196_macro_tail_risk",
+    ),
 ]
 
 

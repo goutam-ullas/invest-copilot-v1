@@ -276,6 +276,8 @@ def _assemble_substrate(region: str = "us") -> dict:
         "cape": None,
         "erp_regime": None,
         "froth": None,
+        "tail_risk": None,
+        "tail_risk_all_history": None,
         "outcomes": [],
         "panel_trend": None,
         "outlook": [],
@@ -345,6 +347,20 @@ def _assemble_substrate(region: str = "us") -> dict:
         out["froth"] = get_froth_score(region=region)
     except Exception as e:
         log.debug("macro_view: froth read failed: %s", e)
+
+    # ── regime-conditional tail / crash-risk (severity of the left tail) ──
+    # How BAD the historical downside gets in THIS regime (p05/p01 12m return +
+    # expected shortfall + in-regime max drawdown) PLUS the all-history,
+    # regime-agnostic worst case (the 1929–32 depression-scale max drawdown). A
+    # READ of historical severity, not a crash call or advice. The prompt may cite
+    # it in the risk read.
+    try:
+        from .macro_tail_risk import get_tail_risk
+        if regime_label:
+            out["tail_risk"] = get_tail_risk(regime_label, region=region)
+        out["tail_risk_all_history"] = get_tail_risk("all_history", region=region)
+    except Exception as e:
+        log.debug("macro_view: tail_risk read failed: %s", e)
 
     # ── 0c: regime-conditional outcomes (the grounded favored/avoided buckets) ──
     if regime_label:
@@ -526,6 +542,44 @@ def _render_substrate_context(sub: dict) -> str:
             "bubble-like conditions are — a CONDITION, not a crash prediction. "
             "VIX and HY-OAS are inverted: a LOW VIX / COMPRESSED spread reads as "
             "frothy. Cite it for the risk/variant, never as advice.)"
+        )
+
+    # Regime-conditional tail / crash-risk — the SEVERITY of the left tail in THIS
+    # regime, plus the all-history (1926+) depression-scale worst case. A READ of
+    # historical downside severity (how bad it has gotten), NOT a crash prediction
+    # or advice. Returns are decimals (−0.14 → −14%).
+    tail = sub.get("tail_risk")
+    tail_all = sub.get("tail_risk_all_history")
+    if (tail and tail.get("p05_return") is not None) or (
+        tail_all and tail_all.get("max_drawdown") is not None
+    ):
+        parts.append("\n## TAIL / CRASH RISK (regime-conditional left tail + all-history worst case)")
+        if tail and tail.get("p05_return") is not None:
+            seg = (
+                f"This regime ({regime_label}): 12m left-tail (5th pctile) "
+                f"{_ret_fmt(tail.get('p05_return'))}"
+            )
+            if tail.get("expected_shortfall") is not None:
+                seg += f", expected shortfall {_ret_fmt(tail.get('expected_shortfall'))}"
+            if tail.get("p01_return") is not None:
+                seg += f", 1st pctile {_ret_fmt(tail.get('p01_return'))}"
+            if tail.get("max_drawdown") is not None:
+                seg += f"; worst in-regime drawdown {_ret_fmt(tail.get('max_drawdown'))}"
+            seg += f" (n={tail.get('sample_n')})."
+            parts.append(seg)
+        if tail_all and tail_all.get("max_drawdown") is not None:
+            seg2 = (
+                f"All-history worst case (full 1926+ market history, regime-agnostic): "
+                f"max drawdown {_ret_fmt(tail_all.get('max_drawdown'))}"
+            )
+            if tail_all.get("p01_return") is not None:
+                seg2 += f", 12m 1st-pctile {_ret_fmt(tail_all.get('p01_return'))}"
+            seg2 += " — the depression-scale (1929–32) severity number."
+            parts.append(seg2)
+        parts.append(
+            "(This sizes the HISTORICAL left tail conditioned on the regime — how "
+            "bad the downside has GOTTEN, not a forecast that it will. Cite it for "
+            "the risk read, never as a crash call or advice.)"
         )
 
     outcomes = sub.get("outcomes") or []
