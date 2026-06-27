@@ -1643,6 +1643,43 @@ export type MacroView = {
   favored_exposures: { lean_into: string[]; avoid: string[] };
   positioning_summary: string;
   model_version: string;
+  // Read-time enrichment (GET /engines/macro-view) — surfaced on the Deploy
+  // Macro View read as dedicated, legible elements. Both optional/nullable: a
+  // missing engine just comes back null and the block is omitted.
+  froth?: {
+    froth_score: number | null;
+    band: "calm" | "elevated" | "extreme" | null;
+    // Each driver is one composite dimension (valuation / complacency / …).
+    // `dimension` is the machine name; `detail` is the human read; `contribution`
+    // is its weighted share of the composite. (`name`/`label`/`percentile` kept
+    // optional for forward-compat with a future flatter shape.)
+    drivers?: {
+      dimension?: string;
+      name?: string;
+      label?: string;
+      detail?: string;
+      score?: number;
+      percentile?: number;
+      contribution?: number;
+    }[];
+    deferred?: string[];
+  } | null;
+  tail_risk?: {
+    regime?: string | null;
+    current?: {
+      p05_return?: number | null;
+      p01_return?: number | null;
+      expected_shortfall?: number | null;
+      max_drawdown?: number | null;
+      lookback_years?: number | null;
+    } | null;
+    all_history?: {
+      max_drawdown?: number | null;
+      p01_return?: number | null;
+      p05_return?: number | null;
+      lookback_years?: number | null;
+    } | null;
+  } | null;
 };
 
 // POST /engines/examined-conviction/allocation — capture a top-down "deploy new

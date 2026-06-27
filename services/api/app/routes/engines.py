@@ -11084,6 +11084,37 @@ def get_macro_view_route(
     view = get_macro_view(region)
     if view is None:
         raise HTTPException(status_code=404, detail=f"No macro view for {region}")
+
+    # Read-time enrichment: surface the desk's froth/bubble score + the
+    # regime-conditional tail/crash-risk read alongside the view, so the Deploy
+    # Macro View read can render them as dedicated legible elements (one fetch
+    # for the consumer). Both blocks are best-effort — a missing engine just
+    # comes back null and never breaks the view. The existing view fields are
+    # left untouched.
+    import logging as _logging
+    _log = _logging.getLogger(__name__)
+
+    try:
+        from app.engines.macro_froth import get_froth_score
+        view["froth"] = get_froth_score(region)
+    except Exception as e:
+        _log.debug("macro-view: froth enrichment failed: %s", e)
+        view["froth"] = None
+
+    try:
+        from app.engines.macro_tail_risk import get_tail_risk
+        regime = view.get("regime")
+        current = get_tail_risk(regime, region=region) if regime else None
+        all_history = get_tail_risk("all_history", region=region)
+        view["tail_risk"] = {
+            "regime": regime,
+            "current": current,
+            "all_history": all_history,
+        }
+    except Exception as e:
+        _log.debug("macro-view: tail_risk enrichment failed: %s", e)
+        view["tail_risk"] = None
+
     return view
 
 

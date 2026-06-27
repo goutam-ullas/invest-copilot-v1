@@ -21,6 +21,216 @@ import type { MacroView } from "@/lib/types";
 
 const SUB = "0.66rem";
 
+/** Format a decimal return (−0.168) as a signed percent string ("−16.8%").
+ *  Returns null for nullish/NaN so the caller can omit it gracefully. */
+function pctReturn(v: number | null | undefined): string | null {
+  if (v === null || v === undefined || !Number.isFinite(v)) return null;
+  const sign = v < 0 ? "−" : v > 0 ? "+" : "";
+  return `${sign}${Math.abs(v * 100).toFixed(1)}%`;
+}
+
+/** Band → tone mapping for the froth gauge (tokens only). calm = muted,
+ *  elevated = warn, extreme = bad. */
+function frothTone(band: "calm" | "elevated" | "extreme" | null | undefined): {
+  fg: string;
+  bg: string;
+  bd: string;
+  fill: string;
+  label: string;
+} {
+  if (band === "extreme") {
+    return { fg: "var(--tone-bad)", bg: "var(--tone-bad-bg, var(--card2))", bd: "var(--tone-bad-border, var(--border))", fill: "var(--tone-bad)", label: "Extreme" };
+  }
+  if (band === "elevated") {
+    return { fg: "var(--tone-warn)", bg: "var(--tone-warn-bg, var(--card2))", bd: "var(--tone-warn-border, var(--border))", fill: "var(--tone-warn)", label: "Elevated" };
+  }
+  return { fg: "var(--text-2)", bg: "var(--card2)", bd: "var(--border)", fill: "var(--muted)", label: "Calm" };
+}
+
+/** A compact human label for a froth driver chip. Prefers an explicit
+ *  label/name; otherwise uses the dimension + (when present) its detail read. */
+function frothDriverChip(d: NonNullable<NonNullable<MacroView["froth"]>["drivers"]>[number]): string {
+  const explicit = (d.label || d.name || "").trim();
+  if (explicit) {
+    if (d.percentile !== undefined && Number.isFinite(d.percentile)) {
+      return `${explicit} ${Math.round(d.percentile)}th`;
+    }
+    return explicit;
+  }
+  const dim = (d.dimension || "").replace(/_/g, " ").trim();
+  const detail = (d.detail || "").trim();
+  if (dim && detail) return `${dim}: ${detail}`;
+  return detail || dim || "";
+}
+
+/** Froth / overvaluation gauge — the 0–100 composite as a labeled bar + a band
+ *  chip + the top drivers. Framed as a *condition read*, never a call. Renders
+ *  nothing when there's no score. */
+function FrothReadout({ froth }: { froth: NonNullable<MacroView["froth"]> }) {
+  const score = froth.froth_score;
+  if (score === null || score === undefined || !Number.isFinite(score)) return null;
+  const tone = frothTone(froth.band);
+  const pct = Math.max(0, Math.min(100, score));
+  const drivers = (froth.drivers || [])
+    .slice(0, 3)
+    .map(frothDriverChip)
+    .filter(Boolean);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--text)" }}>
+          Froth / overvaluation
+        </span>
+        <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+          a read of conditions, not a call
+        </span>
+        <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "baseline", gap: 6 }}>
+          <span className="rd-num" style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)" }}>
+            {Math.round(pct)}
+            <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--muted)" }}>/100</span>
+          </span>
+          <span
+            style={{
+              fontSize: "0.68rem",
+              fontWeight: 700,
+              letterSpacing: "0.04em",
+              textTransform: "uppercase",
+              color: tone.fg,
+              padding: "2px 8px",
+              background: tone.bg,
+              border: `1px solid ${tone.bd}`,
+              borderRadius: 999,
+            }}
+          >
+            {tone.label}
+          </span>
+        </span>
+      </div>
+      {/* The labeled bar */}
+      <div
+        aria-hidden
+        style={{
+          position: "relative",
+          height: 8,
+          borderRadius: 999,
+          background: "var(--card2)",
+          border: "1px solid var(--border-soft, var(--border))",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            inset: "0 auto 0 0",
+            width: `${pct}%`,
+            background: tone.fill,
+            borderRadius: 999,
+          }}
+        />
+      </div>
+      {drivers.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {drivers.map((label, i) => (
+            <span
+              key={i}
+              style={{
+                fontSize: "0.72rem",
+                fontWeight: 600,
+                color: "var(--text-2)",
+                padding: "3px 8px",
+                background: "var(--card2)",
+                border: "1px solid var(--border)",
+                borderRadius: 999,
+                maxWidth: "100%",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {label}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Downside / tail read — the regime-conditional left tail + the all-history
+ *  worst case. Historical, conditioned on the regime, NOT a forecast. Renders
+ *  nothing when there's no usable number. */
+function TailReadout({ tail }: { tail: NonNullable<MacroView["tail_risk"]> }) {
+  const cur = tail.current || null;
+  const all = tail.all_history || null;
+
+  const p05 = pctReturn(cur?.p05_return);
+  const es = pctReturn(cur?.expected_shortfall);
+  const allDd = pctReturn(all?.max_drawdown);
+
+  const hasCurrent = !!(p05 || es);
+  const hasAll = !!allDd;
+  if (!hasCurrent && !hasAll) return null;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--text)" }}>
+          Downside / tail read
+        </span>
+        <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+          historical, conditioned on the regime — not a forecast
+        </span>
+      </div>
+      {hasCurrent && (
+        <p style={{ margin: 0, fontSize: "0.82rem", lineHeight: 1.55, color: "var(--text-2)" }}>
+          If this regime breaks: 12-month{" "}
+          {p05 && (
+            <>
+              5th-pctile{" "}
+              <span className="rd-num" style={{ fontWeight: 600, color: "var(--text)" }}>{p05}</span>
+            </>
+          )}
+          {p05 && es ? ", expected shortfall " : es ? "expected shortfall " : ""}
+          {es && (
+            <span className="rd-num" style={{ fontWeight: 600, color: "var(--text)" }}>{es}</span>
+          )}
+          .
+        </p>
+      )}
+      {hasAll && (
+        <p style={{ margin: 0, fontSize: "0.78rem", lineHeight: 1.5, color: "var(--muted)" }}>
+          Historical worst case{" "}
+          <span className="rd-num" style={{ fontWeight: 600, color: "var(--text-2)" }}>{allDd}</span>{" "}
+          (1929–32 depression).
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** "Market conditions" block — the froth gauge + the tail read, side by side
+ *  on wide and stacked on narrow. Renders nothing when BOTH readouts are
+ *  absent so the surface degrades cleanly. */
+function MarketConditions({ view }: { view: MacroView }) {
+  const frothNode =
+    view.froth && view.froth.froth_score !== null && view.froth.froth_score !== undefined ? (
+      <FrothReadout froth={view.froth} />
+    ) : null;
+  const tailNode = view.tail_risk ? <TailReadout tail={view.tail_risk} /> : null;
+  if (!frothNode && !tailNode) return null;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <SecHead>Market conditions</SecHead>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 20 }}>
+        {frothNode && <div style={{ flex: "1 1 280px", minWidth: 0 }}>{frothNode}</div>}
+        {tailNode && <div style={{ flex: "1 1 280px", minWidth: 0 }}>{tailNode}</div>}
+      </div>
+    </div>
+  );
+}
+
 function confTone(c: MacroView["confidence"]): { fg: string; bg: string; bd: string; label: string } {
   if (c === "high") return { fg: "var(--tone-good)", bg: "var(--tone-good-bg, var(--card2))", bd: "var(--tone-good-border, var(--border))", label: "High confidence" };
   if (c === "low") return { fg: "var(--tone-warn)", bg: "var(--tone-warn-bg, var(--card2))", bd: "var(--tone-warn-border, var(--border))", label: "Low confidence" };
@@ -178,6 +388,11 @@ export function MacroViewRead({ view, onJumpToBuilder }: { view: MacroView; onJu
           </p>
         </div>
       )}
+
+      {/* Market conditions — froth/overvaluation gauge + downside/tail read.
+          Dedicated legible elements, framed as condition reads not calls.
+          Renders nothing when neither block has data (graceful). */}
+      <MarketConditions view={view} />
 
       {/* Favored exposures — the lean-into / avoid chips */}
       {(lean.length > 0 || avoid.length > 0) && (
