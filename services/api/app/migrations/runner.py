@@ -1073,6 +1073,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260627_0190",
         module="app.migrations.versions.v20260627_0191_macro_valuation_anchors",
     ),
+    Migration(
+        revision="20260627_0192",
+        down_revision="20260627_0191",
+        module="app.migrations.versions.v20260627_0192_macro_view",
+    ),
 ]
 
 

@@ -1,0 +1,332 @@
+"""Tests for macro_view (Macro Research Desk Phase 0d — the Dawo Macro View).
+
+Strategy: SQLite tmp DB + run_migrations, monkeypatch `get_engine` (both
+`app.db.get_engine`, which the substrate read helpers resolve at call-time, AND
+the module-level `macro_view.get_engine`), seed small rows in the 0a/0b/0c +
+macro_regime + macro_outlook tables, and MOCK `_call_claude` to return a
+schema-valid dict (or raise, to exercise the deterministic fallback). No network,
+no paid LLM call.
+
+We assert:
+  • context assembly pulls from all substrate helpers,
+  • the persisted row carries variant_view + favored_exposures,
+  • the DETERMINISTIC fallback fires + persists when the mocked LLM raises,
+  • idempotent per asof_date,
+  • flag-off no-ops the paid call (deterministic view, no _call_claude),
+  • get_macro_view returns the latest.
+"""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.migrations.runner import run_migrations
+import app.engines.macro_view as mv
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    db_path = tmp_path / "test.db"
+    eng = create_engine(f"sqlite:///{db_path}")
+    run_migrations(engine=eng)
+    return eng
+
+
+def _patch_db(monkeypatch, db_engine):
+    # Substrate read helpers do `from ..db import get_engine` at call time → patch
+    # app.db.get_engine. macro_view imports get_engine at module top → patch it too.
+    import app.db as appdb
+    monkeypatch.setattr(appdb, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(mv, "get_engine", lambda: db_engine)
+
+
+def _seed_substrate(db_engine):
+    """Seed minimal rows across the substrate tables so the assembler has data
+    from every layer (regime + 0a + 0b + 0c + outlook + geopolitics)."""
+    with db_engine.connect() as conn:
+        # Live regime (macro_regime).
+        conn.execute(text("""
+            INSERT INTO macro_regime
+              (asof_date, regime, recession_prob, expansion_score, rate_trend, active_signals)
+            VALUES ('2026-06-01', 'late_cycle', 38.0, 0.4, 'rising',
+                    '["curve_inverted", "recession_prob_high"]')
+        """))
+
+        # 0a: a couple of regime episodes (duration stats) + a transition + base rates.
+        for sd, ed, dur in (("2010-01-01", "2010-12-31", 365),
+                            ("2018-01-01", "2018-09-30", 273),
+                            ("2022-01-01", "2022-08-31", 243)):
+            conn.execute(text("""
+                INSERT INTO macro_regime_episodes (region, regime, start_date, end_date, duration_days)
+                VALUES ('us', 'late_cycle', :sd, :ed, :dur)
+            """), {"sd": sd, "ed": ed, "dur": dur})
+        conn.execute(text("""
+            INSERT INTO macro_regime_transitions (region, from_regime, to_regime, count, prob)
+            VALUES ('us', 'late_cycle', 'recession', 2, 0.66)
+        """))
+        conn.execute(text("""
+            INSERT INTO macro_base_rates
+              (region, condition, numerator, denominator, prob, lookback_years)
+            VALUES ('us', 'curve_inverted_3m->recession_12m', 8, 10, 0.8, 70.0)
+        """))
+
+        # 0b: CAPE (overall) + ERP-by-regime.
+        conn.execute(text("""
+            INSERT INTO macro_valuation_anchors
+              (region, metric, regime, current_value, hist_mean, hist_median,
+               hist_p25, hist_p75, percentile_now, lookback_years, sample_n)
+            VALUES ('us', 'cape', NULL, 38.0, 17.0, 16.0, 12.0, 22.0, 95.0, 150.0, 1800)
+        """))
+        conn.execute(text("""
+            INSERT INTO macro_valuation_anchors
+              (region, metric, regime, current_value, hist_mean, hist_median,
+               hist_p25, hist_p75, percentile_now, lookback_years, sample_n)
+            VALUES ('us', 'erp', 'late_cycle', 2.5, 3.8, 3.5, 2.0, 5.0, 20.0, 35.0, 120)
+        """))
+
+        # 0c: regime-conditional outcomes (12m horizon) — sectors + a factor.
+        rows = [
+            ("late_cycle", "sector", "Health Care", 12, 0.09, 0.085, 0.12, 9),
+            ("late_cycle", "sector", "Consumer Staples", 12, 0.07, 0.065, 0.10, 9),
+            ("late_cycle", "sector", "Information Technology", 12, -0.04, -0.05, 0.22, 9),
+            ("late_cycle", "sector", "Consumer Discretionary", 12, -0.06, -0.07, 0.24, 9),
+            ("late_cycle", "factor", "Mom", 12, 0.03, 0.02, 0.15, 9),
+        ]
+        for reg, dim, bucket, hz, rmean, rmed, vol, n in rows:
+            conn.execute(text("""
+                INSERT INTO macro_regime_outcomes
+                  (region, regime, dimension, bucket, horizon_months,
+                   fwd_return_mean, fwd_return_median, fwd_vol, sample_n)
+                VALUES (:r, :reg, :dim, :b, :hz, :rm, :rmed, :vol, :n)
+            """), {"r": "us", "reg": reg, "dim": dim, "b": bucket, "hz": hz,
+                   "rm": rmean, "rmed": rmed, "vol": vol, "n": n})
+
+        # Forward consensus (macro_outlook) — the thing to form a VARIANT against.
+        conn.execute(text("""
+            INSERT INTO macro_outlook
+              (as_of_date, indicator, horizon, value, central_tendency_low,
+               central_tendency_high, source)
+            VALUES ('2026-06-01', 'fed_funds_rate', '2026', 3.9, 3.6, 4.1, 'fomc_sep')
+        """))
+        conn.execute(text("""
+            INSERT INTO macro_outlook
+              (as_of_date, indicator, horizon, value, central_tendency_low,
+               central_tendency_high, source)
+            VALUES ('2026-06-01', 'real_gdp_growth', '2026', 1.8, 1.4, 2.2, 'spf')
+        """))
+
+        # Geopolitics.
+        conn.execute(text("""
+            INSERT INTO geopolitics_state (asof_date, stress_score, gpr_index, active_themes)
+            VALUES ('2026-06-01', 55, 120.0, '[{"theme": "trade tensions"}]')
+        """))
+        conn.commit()
+
+
+_VALID_LLM_RESPONSE = {
+    "headline": "Late-cycle and richly priced — the curve is the clock",
+    "thesis": (
+        "The US backdrop reads late-cycle, a regime that has historically run a "
+        "median 273 days. CAPE in the 95th percentile leaves little valuation "
+        "cushion."
+    ),
+    "variant_view": (
+        "Against a consensus that prices a soft landing, Dawo weighs the 80% "
+        "historical recession base rate given the inverted curve more heavily."
+    ),
+    "confidence": "med",
+    "key_catalysts": ["next CPI print", "Fed June meeting"],
+    "key_risks": ["recession base rate elevated", "CAPE in top decile"],
+    "favored_exposures": {
+        "lean_into": ["Health Care", "Consumer Staples"],
+        "avoid": ["Consumer Discretionary", "Information Technology"],
+    },
+    "positioning_summary": "Up-in-quality, underweight cyclicals.",
+}
+
+
+# ── Context assembly ───────────────────────────────────────────────────
+
+
+def test_substrate_assembly_pulls_all_layers(db_engine, monkeypatch):
+    _patch_db(monkeypatch, db_engine)
+    _seed_substrate(db_engine)
+
+    sub = mv._assemble_substrate("us")
+    assert sub["regime"] and sub["regime"]["regime"] == "late_cycle"
+    assert sub["regime_stats"] and sub["regime_stats"]["n_episodes"] == 3
+    assert any("curve_inverted" in b["condition"] for b in sub["base_rates"])
+    assert sub["cape"] and sub["cape"]["percentile_now"] == 95.0
+    assert sub["erp_regime"] and sub["erp_regime"]["regime"] == "late_cycle"
+    assert sub["outcomes"] and len(sub["outcomes"]) == 5
+    assert sub["outlook"] and len(sub["outlook"]) == 2
+    assert sub["geopolitics"] and sub["geopolitics"]["stress_score"] == 55
+
+    ctx = mv._render_substrate_context(sub)
+    # The rendered context surfaces facts from every substrate layer.
+    assert "late_cycle" in ctx
+    assert "REGIME HISTORY (0a)" in ctx
+    assert "CONDITIONAL BASE RATES (0a" in ctx
+    assert "CAPE" in ctx and "95%" in ctx
+    assert "REGIME OUTCOMES (0c)" in ctx and "Health Care" in ctx
+    assert "FORWARD CONSENSUS" in ctx and "fed_funds_rate" in ctx
+
+
+# ── LLM path: persists variant_view + favored_exposures ────────────────
+
+
+def test_llm_view_persists_variant_and_exposures(db_engine, monkeypatch):
+    _patch_db(monkeypatch, db_engine)
+    _seed_substrate(db_engine)
+    monkeypatch.setattr(mv, "MACRO_VIEW_ENABLED", True)
+
+    calls = {"n": 0}
+
+    def _fake_call_claude(system, user, schema_hint, model):
+        calls["n"] += 1
+        # Sanity: the prompt + schema steer toward the variant view.
+        assert "variant_view" in schema_hint
+        assert "FORWARD CONSENSUS" in user
+        return dict(_VALID_LLM_RESPONSE)
+
+    import app.integrations.openai_llm as llm
+    monkeypatch.setattr(llm, "_call_claude", _fake_call_claude)
+    mv._view_cache.clear()
+
+    res = mv.generate_macro_view(region="us")
+    assert res["ok"] is True
+    assert res.get("fallback") is not True
+    assert calls["n"] == 1
+    view = res["view"]
+    assert view["variant_view"].startswith("Against a consensus")
+    assert view["favored_exposures"]["lean_into"] == ["Health Care", "Consumer Staples"]
+    assert view["model_version"] == mv.MACRO_VIEW_MODEL
+
+    # Persisted row carries the signature fields.
+    with db_engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT regime, variant_view, favored_exposures, model_version "
+            "FROM macro_view WHERE region = 'us'"
+        )).fetchone()
+    assert row is not None
+    assert row[0] == "late_cycle"
+    assert "consensus" in row[1].lower()
+    assert "Health Care" in row[2]
+
+
+# ── Deterministic fallback fires when the LLM raises ───────────────────
+
+
+def test_deterministic_fallback_on_llm_error(db_engine, monkeypatch):
+    _patch_db(monkeypatch, db_engine)
+    _seed_substrate(db_engine)
+    monkeypatch.setattr(mv, "MACRO_VIEW_ENABLED", True)
+
+    def _boom(system, user, schema_hint, model):
+        raise RuntimeError("anthropic 529 overloaded")
+
+    import app.integrations.openai_llm as llm
+    monkeypatch.setattr(llm, "_call_claude", _boom)
+    mv._view_cache.clear()
+
+    res = mv.generate_macro_view(region="us")
+    assert res["ok"] is True
+    assert res["fallback"] is True
+    view = res["view"]
+    assert view["model_version"] == "deterministic_fallback"
+    # The fallback still produces a substrate-grounded view.
+    assert "late_cycle" in view["thesis"]
+    assert view["variant_view"]  # non-empty
+    # favored_exposures grounded in 0c (Health Care ranks top in the seed).
+    assert any("Health Care" in s for s in view["favored_exposures"]["lean_into"])
+
+    # And it persisted.
+    with db_engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT model_version, variant_view FROM macro_view WHERE region = 'us'"
+        )).fetchone()
+    assert row is not None
+    assert row[0] == "deterministic_fallback"
+
+
+# ── Idempotent per asof_date ───────────────────────────────────────────
+
+
+def test_idempotent_per_asof_date(db_engine, monkeypatch):
+    _patch_db(monkeypatch, db_engine)
+    _seed_substrate(db_engine)
+    monkeypatch.setattr(mv, "MACRO_VIEW_ENABLED", True)
+    import app.integrations.openai_llm as llm
+    monkeypatch.setattr(llm, "_call_claude", lambda system, user, schema_hint, model: dict(_VALID_LLM_RESPONSE))
+
+    for _ in range(3):
+        mv._view_cache.clear()  # bypass the in-process cache to force a re-author
+        res = mv.generate_macro_view(region="us")
+        assert res["ok"] is True
+
+    with db_engine.connect() as conn:
+        n = conn.execute(text("SELECT COUNT(*) FROM macro_view WHERE region = 'us'")).fetchone()[0]
+    assert n == 1  # one row per (region, asof_date), re-run upserts
+
+
+# ── Flag-off no-ops the paid call (deterministic view, no _call_claude) ─
+
+
+def test_flag_off_no_paid_call(db_engine, monkeypatch):
+    _patch_db(monkeypatch, db_engine)
+    _seed_substrate(db_engine)
+    monkeypatch.setattr(mv, "MACRO_VIEW_ENABLED", False)
+
+    called = {"n": 0}
+
+    def _should_not_be_called(*a, **k):
+        called["n"] += 1
+        raise AssertionError("LLM must not be called when the flag is off")
+
+    import app.integrations.openai_llm as llm
+    monkeypatch.setattr(llm, "_call_claude", _should_not_be_called)
+    mv._view_cache.clear()
+
+    res = mv.generate_macro_view(region="us")
+    assert res["ok"] is True
+    assert res["fallback"] is True
+    assert res["reason"] == "feature_disabled"
+    assert called["n"] == 0
+    assert res["view"]["model_version"] == "deterministic_fallback"
+
+
+# ── Read helper returns the latest ─────────────────────────────────────
+
+
+def test_get_macro_view_returns_latest(db_engine, monkeypatch):
+    _patch_db(monkeypatch, db_engine)
+    _seed_substrate(db_engine)
+    monkeypatch.setattr(mv, "MACRO_VIEW_ENABLED", True)
+    import app.integrations.openai_llm as llm
+    monkeypatch.setattr(llm, "_call_claude", lambda system, user, schema_hint, model: dict(_VALID_LLM_RESPONSE))
+    mv._view_cache.clear()
+
+    assert mv.get_macro_view("us") is None  # nothing persisted yet
+
+    mv.generate_macro_view(region="us")
+    got = mv.get_macro_view("us")
+    assert got is not None
+    assert got["regime"] == "late_cycle"
+    assert got["variant_view"]
+    assert got["favored_exposures"]["lean_into"] == ["Health Care", "Consumer Staples"]
+    assert got["confidence"] == "med"
+    assert got["asof_date"]
+
+
+# ── Empty substrate → still a (degraded) view, never raises ────────────
+
+
+def test_empty_substrate_degrades_gracefully(db_engine, monkeypatch):
+    _patch_db(monkeypatch, db_engine)
+    # No seed at all.
+    monkeypatch.setattr(mv, "MACRO_VIEW_ENABLED", False)
+    mv._view_cache.clear()
+
+    res = mv.generate_macro_view(region="us")
+    assert res["ok"] is True  # never raises; deterministic view even with no data
+    assert res["view"]["model_version"] == "deterministic_fallback"

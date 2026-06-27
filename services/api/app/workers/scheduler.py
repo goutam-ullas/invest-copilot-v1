@@ -914,6 +914,39 @@ def job_valuation_anchors():
         log.exception("scheduler: valuation_anchors failed: %s", e)
 
 
+def job_macro_view():
+    """Macro Research Desk Phase 0d — the Dawo Macro View (house thesis).
+
+    Assembles the full substrate (0a regime history + base rates, 0b valuation
+    anchors, 0c regime-conditional outcomes, plus the live regime + forward
+    consensus + geopolitics) and authors ONE Sonnet house macro thesis whose
+    signature element is the VARIANT VIEW (where Dawo differs from the Fed/SPF/
+    CBO consensus). ONE shared region-level view, refreshed WEEKLY (Monday,
+    after the substrate jobs). Falls back to a deterministic substrate view when
+    the LLM is off/fails, so there is always a view. `generate_macro_view`
+    no-ops the paid call (but still persists the deterministic view) when
+    MACRO_VIEW_ENABLED is off.
+
+    NOTE (follow-up, not built here): a regime-flip trigger could re-author the
+    view off-cadence when `macro_regime` flips — wire that to the event-driven
+    path later rather than a new cron.
+    """
+    log.info("scheduler: starting macro_view")
+    try:
+        from ..engines.macro_view import generate_macro_view
+        result = generate_macro_view(region="us")
+        view = result.get("view") or {}
+        log.info(
+            "scheduler: macro_view done: ok=%s fallback=%s regime=%s confidence=%s",
+            result.get("ok"),
+            result.get("fallback", False),
+            view.get("regime"),
+            view.get("confidence"),
+        )
+    except Exception as e:
+        log.exception("scheduler: macro_view failed: %s", e)
+
+
 def job_policy_refresh():
     """Phase 4 of news/macro plan — central-bank speech ingestion + Haiku
     scoring.
@@ -3202,6 +3235,22 @@ def start_scheduler():
         job_valuation_anchors,
         CronTrigger(day=1, hour=8, minute=0),
         id="valuation_anchors",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Macro Research Desk Phase 0d — the Dawo Macro View (house thesis).
+    # Sonnet-authored house macro view + variant-vs-consensus, grounded in the
+    # 0a/0b/0c substrate. The substrate barely moves week-to-week, so author
+    # WEEKLY (Monday 08:30 UTC — after the monthly substrate jobs, and on a
+    # cadence that catches the live regime / forward consensus / geopolitics
+    # drift). LLM-calling: no-ops the paid call (persists the deterministic
+    # substrate view) when MACRO_VIEW_ENABLED is off.
+    sched.add_job(
+        job_macro_view,
+        CronTrigger(day_of_week="mon", hour=8, minute=30),
+        id="macro_view",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
