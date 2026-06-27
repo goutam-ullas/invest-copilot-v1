@@ -89,6 +89,12 @@ const MORE_NAV = NAV_ITEMS.filter((n) => SECONDARY_VIEWS.includes(n.view));
 // CTA — so it no longer gets its own rail item (the `#deploy` route still works).
 const MARKETS_NAV: NavItem = { label: VIEW_TITLES.markets, view: "markets", screen: "markets", icon: ICON.markets };
 
+// Under the redesign, IPOs is promoted out of "More" to sit beside Markets on
+// the primary rail. With Sectors now folded into Markets, "More" would hold
+// only IPOs — so it's emptied + hidden under `rd`. Flag-off keeps the
+// SIMPLE_NAV "More" popover (IPOs + Sectors) byte-identical.
+const IPO_NAV: NavItem = { label: VIEW_TITLES.ipo, view: "ipo", icon: ICON.ipo };
+
 function RailIcon({ name }: { name: IconName }) {
   return <Icon name={name} size={19} />;
 }
@@ -99,6 +105,14 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
+  // Rail composition. Under the redesign the macro READ (Markets) + IPOs are
+  // both promoted to the primary rail and "More" disappears (it would be empty
+  // now that Sectors folds into Markets). Flag-off keeps the SIMPLE_NAV behavior
+  // (PRIMARY + "More" holding IPOs + Sectors), byte-identical.
+  const railItems: NavItem[] = SIMPLE_NAV
+    ? (rd ? [...PRIMARY_NAV, MARKETS_NAV, IPO_NAV] : PRIMARY_NAV)
+    : (rd ? [...NAV_ITEMS.filter((n) => n.view !== "sectors"), MARKETS_NAV] : NAV_ITEMS);
+  const moreItems: NavItem[] = SIMPLE_NAV && !rd ? MORE_NAV : [];
 
   useEffect(() => {
     if (!menu) return;
@@ -156,7 +170,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
             Markets (the Macro Desk READ front page) is appended rd-gated —
             flag-off omits it (byte-identical). Deploy is folded into Markets'
             CTA, so it has no rail item; the `#deploy` route still works. */}
-        {[...(SIMPLE_NAV ? PRIMARY_NAV : NAV_ITEMS), ...(rd ? [MARKETS_NAV] : [])].map((item) => {
+        {railItems.map((item) => {
           const active = rightView === item.view;
           return (
             <button
@@ -207,9 +221,11 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
               <span className="navRailLabel rd-display">{VIEW_TITLES.saved}</span>
             </button>
 
-            {/* More — the demoted secondary views (IPOs / Markets) under
-                SIMPLE_NAV. Popover opens bottom-left like the other rail menus. */}
-            {SIMPLE_NAV && (
+            {/* More — flag-off only now: under the redesign, IPOs + Markets are
+                primary and Sectors folds into Markets, so `moreItems` is empty
+                and the popover is hidden. Flag-off keeps the SIMPLE_NAV popover
+                (IPOs + Sectors). */}
+            {moreItems.length > 0 && (
               <>
                 <button
                   type="button"
@@ -224,13 +240,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
                 </button>
                 {menu === "more" && (
                   <div className="navRailPopover" role="menu">
-                    {/* The legacy "Sectors" surface is superseded by the new
-                        #markets screen under the redesign (which folds in the
-                        sector scorecard), and under `rd` the old `sectors`
-                        rightView orphans to Idea Studio — so hide it from "More"
-                        when `rd`. It stays for flag-off, where #markets isn't
-                        rendered and `sectors` is the only macro/sectors entry. */}
-                    {MORE_NAV.filter((item) => !(rd && item.view === "sectors")).map((item) => (
+                    {moreItems.map((item) => (
                       <button
                         key={item.view}
                         type="button"
