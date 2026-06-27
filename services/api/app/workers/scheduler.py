@@ -966,6 +966,29 @@ def job_macro_sensitivities():
         log.exception("scheduler: macro_sensitivities failed: %s", e)
 
 
+def job_macro_froth():
+    """Macro Research Desk — composite froth/bubble score.
+
+    Builds the regime-aware 0–100 froth composite (valuation CAPE+ERP, complacency
+    VIX+HY-OAS inverted, breadth narrowness, best-effort leverage) from whichever
+    sub-signals are reachable, and upserts one row per (region, asof_date) into
+    `macro_froth`. The inputs are slow-moving long-history percentiles, so WEEKLY
+    cadence (Monday — after the substrate + house-view + sensitivities jobs). Feeds
+    the Dawo Macro View's risk/variant. No-op when MACRO_FROTH_ENABLED is off.
+    """
+    log.info("scheduler: starting macro_froth")
+    try:
+        from ..engines.macro_froth import run_macro_froth
+        result = run_macro_froth(region="us")
+        log.info(
+            "scheduler: macro_froth done: score=%s band=%s covered=%s deferred=%s",
+            result.get("froth_score"), result.get("band"),
+            result.get("covered"), result.get("deferred"),
+        )
+    except Exception as e:
+        log.exception("scheduler: macro_froth failed: %s", e)
+
+
 def job_policy_refresh():
     """Phase 4 of news/macro plan — central-bank speech ingestion + Haiku
     scoring.
@@ -3283,6 +3306,20 @@ def start_scheduler():
         job_macro_sensitivities,
         CronTrigger(day_of_week="mon", hour=9, minute=0),
         id="macro_sensitivities",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Macro Research Desk — composite froth/bubble score. Valuation + complacency
+    # + breadth + (best-effort) leverage percentiles → one regime-aware 0–100
+    # mania gauge feeding the house view's risk/variant. Long-history percentiles
+    # barely move week-to-week → WEEKLY (Monday 09:30 UTC — after the substrate,
+    # house-view, and sensitivities jobs). No-op when MACRO_FROTH_ENABLED is off.
+    sched.add_job(
+        job_macro_froth,
+        CronTrigger(day_of_week="mon", hour=9, minute=30),
+        id="macro_froth",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

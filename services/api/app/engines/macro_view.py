@@ -275,6 +275,7 @@ def _assemble_substrate(region: str = "us") -> dict:
         "curve_forward_recession": None,
         "cape": None,
         "erp_regime": None,
+        "froth": None,
         "outcomes": [],
         "panel_trend": None,
         "outlook": [],
@@ -334,6 +335,16 @@ def _assemble_substrate(region: str = "us") -> dict:
             out["erp_regime"] = get_valuation_anchor("erp", region=region)
     except Exception as e:
         log.debug("macro_view: valuation anchor read failed: %s", e)
+
+    # ── composite froth/bubble score (valuation + complacency + breadth + leverage) ──
+    # A regime-aware read of how broad bubble-like conditions are (a single CAPE
+    # print can't say that). A READ, not advice — the prompt may cite it in the
+    # risk/variant, never as a crash call.
+    try:
+        from .macro_froth import get_froth_score
+        out["froth"] = get_froth_score(region=region)
+    except Exception as e:
+        log.debug("macro_view: froth read failed: %s", e)
 
     # ── 0c: regime-conditional outcomes (the grounded favored/avoided buckets) ──
     if regime_label:
@@ -488,6 +499,34 @@ def _render_substrate_context(sub: dict) -> str:
                 f"ERP {erp['current_value']:.2f}% vs hist mean {erp.get('hist_mean')}"
                 f"{reg_tag} — {_pct_fmt(erp.get('percentile_now'))} percentile."
             )
+
+    # Composite froth/bubble score — a regime-aware read of HOW BROAD bubble-like
+    # conditions are across valuation + complacency + breadth + leverage (one CAPE
+    # print can't say that). A READ of CONDITIONS, never a crash call or advice.
+    froth = sub.get("froth")
+    if froth and froth.get("froth_score") is not None:
+        drv = ", ".join(
+            (d.get("detail") or d.get("dimension", ""))
+            for d in (froth.get("drivers") or [])[:4]
+            if d
+        )
+        deferred = (froth.get("components") or {})
+        deferred_dims = [
+            k for k, v in deferred.items()
+            if isinstance(v, dict) and v.get("deferred")
+        ]
+        parts.append(
+            f"Froth/bubble score: {froth['froth_score']:.0f}/100 "
+            f"({froth.get('band', 'n/a')})"
+            + (f" — drivers: {drv}" if drv else "")
+            + (f" [deferred: {', '.join(deferred_dims)}]" if deferred_dims else "")
+        )
+        parts.append(
+            "(This is a composite percentile-of-history read of how BROAD "
+            "bubble-like conditions are — a CONDITION, not a crash prediction. "
+            "VIX and HY-OAS are inverted: a LOW VIX / COMPRESSED spread reads as "
+            "frothy. Cite it for the risk/variant, never as advice.)"
+        )
 
     outcomes = sub.get("outcomes") or []
     if outcomes and regime_label:

@@ -492,3 +492,47 @@ def test_nowcast_scale_fallback_renders_subone_percent(db_engine, monkeypatch):
     assert "nowcast" in view["variant_view"].lower()
     # And it does NOT invent a numeric consensus recession probability.
     assert "0.15" not in view["variant_view"]
+
+
+# ── Composite froth/bubble line surfaces in the rendered context ───────
+
+
+def test_macro_view_context_includes_froth_line(db_engine, monkeypatch):
+    """The substrate read pulls the latest macro_froth row, and the renderer emits
+    a labeled 'Froth/bubble score: NN/100 (band)' line the prompt can cite."""
+    _patch_db(monkeypatch, db_engine)
+    _seed_substrate(db_engine)
+
+    # Seed a froth row (extreme) with a couple of drivers + a deferred dim.
+    drivers = [
+        {"dimension": "valuation", "score": 97.0, "eff_weight": 0.46,
+         "contribution": 44.6, "detail": "CAPE 99th pctile + ERP 95th pctile(inv)"},
+        {"dimension": "complacency", "score": 88.0, "eff_weight": 0.39,
+         "contribution": 34.6,
+         "detail": "VIX 12th pctile (compressed→frothy) + HY_OAS 4th pctile (compressed→frothy)"},
+    ]
+    components = {
+        "valuation": {"available": True, "deferred": False, "score": 97.0},
+        "complacency": {"available": True, "deferred": False, "score": 88.0},
+        "issuance": {"available": False, "deferred": True, "weight": 0.08},
+    }
+    import json as _json
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO macro_froth (region, asof_date, froth_score, band, drivers, components)
+            VALUES ('us', '2026-06-01', 82.0, 'extreme', :d, :c)
+        """), {"d": _json.dumps(drivers), "c": _json.dumps(components)})
+        conn.commit()
+
+    sub = mv._assemble_substrate("us")
+    assert sub["froth"] and sub["froth"]["froth_score"] == 82.0
+
+    ctx = mv._render_substrate_context(sub)
+    # The labeled froth line is present with the score + band.
+    assert "Froth/bubble score: 82/100 (extreme)" in ctx
+    # It names the firing drivers.
+    assert "CAPE 99th pctile" in ctx
+    # It flags the inversion handling so the LLM reads low VIX/spread correctly.
+    assert "inverted" in ctx.lower()
+    # It reports the deferred dimension (honest coverage), not a stubbed 50.
+    assert "deferred: issuance" in ctx
