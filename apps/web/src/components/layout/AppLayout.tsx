@@ -1662,6 +1662,34 @@ export function AppLayout() {
         </>
       )}
 
+      {/* Mobile (chat-home): persistent "Ask Dawo" dock — the conversational
+          front door on every content screen. Under MOBILE_CHAT_HOME the chat is
+          the landing and the bottom tab bar is hidden, so content screens have
+          no composer; this slim pill restores it (in context) + reopens the
+          chat and focuses its composer. Hidden while the chat is open (its own
+          composer shows) and during symbol/compare overlays. */}
+      {MOBILE_CHAT_HOME && !chatDrawerOpen && !selectedSymbol && !compareSyms && (
+        <button
+          type="button"
+          className="mobileAskDock"
+          aria-label="Ask Dawo"
+          onClick={() => { toggleChatDrawer(); setTimeout(() => window.dispatchEvent(new Event("dawo-focus-composer")), 70); }}
+        >
+          <Icon name="dawo" size={18} className="mobileAskDockIcon" />
+          <span className="mobileAskDockText">
+            {screen === "updates" ? "Ask about today…"
+              : screen === "portfolio" ? (rightView === "positions" ? "Ask about your positions…" : "Ask about your portfolio…")
+              : screen === "opportunities" ? "Ask about ideas…"
+              : screen === "deploy" ? "Ask about deploying…"
+              : screen === "markets" ? "Ask about the market…"
+              : "Ask Dawo…"}
+          </span>
+          <span className="mobileAskDockSend" aria-hidden>
+            <Icon name="send" size={15} />
+          </span>
+        </button>
+      )}
+
       {/* Mobile: Bottom Tab Bar — 3 tabs + three-dot */}
       <nav className="mobileBottomBar">
         <button

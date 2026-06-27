@@ -6344,6 +6344,10 @@ html { scroll-behavior: smooth; }
   -webkit-backdrop-filter: saturate(180%) blur(16px);
 }
 
+/* "Ask Dawo" dock — mobile-only (the chat is always present on desktop). The
+   styled, visible rule lives in the max-width:768px block. */
+.mobileAskDock { display: none; }
+
 @media (max-width: 768px) {
   /* Prevent iOS auto-zoom on input focus (requires font-size ≥ 16px) */
   .input, select.input, .chatInputField, textarea, input[type="text"], input[type="email"], input[type="password"], input[type="search"] { font-size: 16px; }
@@ -6531,11 +6535,52 @@ html { scroll-behavior: smooth; }
     border-radius: 8px; -webkit-tap-highlight-color: transparent;
   }
   .mobileChatHome .mobileBottomBar { display: none !important; }
-  /* No bottom bar → chat overlay + scroll containers reclaim the bottom. */
+  /* No bottom bar → chat overlay reclaims the bottom; content screens reserve
+     room for the fixed "Ask Dawo" dock (see .mobileAskDock below). */
   .mobileChatHome .mobileChatScreen { bottom: env(safe-area-inset-bottom, 0px); }
-  .mobileChatHome .mobileContentZone { padding-bottom: calc(env(safe-area-inset-bottom, 4px) + 16px); }
-  .mobileChatHome .contentZone { padding-bottom: calc(env(safe-area-inset-bottom, 4px) + 16px); }
-  .mobileChatHome .anRoot { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .mobileChatHome .mobileContentZone { padding-bottom: calc(env(safe-area-inset-bottom, 8px) + 78px); }
+  .mobileChatHome .contentZone { padding-bottom: calc(env(safe-area-inset-bottom, 8px) + 78px); }
+  .mobileChatHome .anRoot { padding-bottom: calc(env(safe-area-inset-bottom, 8px) + 70px); }
+
+  /* Mobile "Ask Dawo" dock — slim composer pill on content screens. */
+  .mobileAskDock {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(env(safe-area-inset-bottom, 8px) + 10px);
+    z-index: 45;
+    padding: 10px 11px 10px 14px;
+    background: var(--card);
+    border: 1px solid var(--border-strong, var(--border));
+    border-radius: 999px;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.30);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mobileAskDockIcon { color: var(--accent-text, var(--accent)); flex-shrink: 0; }
+  .mobileAskDockText {
+    flex: 1;
+    text-align: left;
+    font-size: 0.92rem;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobileAskDockSend {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+  }
   /* The menu = a left slide-in drawer (account pinned at the bottom via the
      base rule's display:flex column + .mobileMenuSheetAccount margin-top:auto). */
   .mobileChatHome .mobileMenuSheet {

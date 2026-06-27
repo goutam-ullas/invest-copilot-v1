@@ -466,6 +466,14 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolTimesRef = useRef<Map<string, number>>(new Map());
+
+  // Mobile "Ask Dawo" dock → focus the composer when the chat is opened from a
+  // content screen (the dock dispatches this after toggling the chat open).
+  useEffect(() => {
+    const onAsk = () => { try { inputRef.current?.focus(); } catch {} };
+    window.addEventListener("dawo-focus-composer", onAsk);
+    return () => window.removeEventListener("dawo-focus-composer", onAsk);
+  }, []);
   // Tools the user has manually toggled (either direction) — once a
   // user opens or closes a tool card, we respect their choice and
   // never auto-collapse it later. Tools NOT in this set are still
