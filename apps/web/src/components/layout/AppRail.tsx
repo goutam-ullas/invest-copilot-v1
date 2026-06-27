@@ -81,13 +81,15 @@ const SECONDARY_VIEWS: ViewId[] = ["ipo", "sectors"];
 const PRIMARY_NAV = NAV_ITEMS.filter((n) => !SECONDARY_VIEWS.includes(n.view));
 const MORE_NAV = NAV_ITEMS.filter((n) => SECONDARY_VIEWS.includes(n.view));
 
-// Macro Desk — the dedicated "Markets" READ front page (house macro view +
-// regime sector playbook + sectors + collapsed indicators). A first-class
-// primary nav item, but ONLY under the redesign flag (rd-gated below) so
-// flag-off keeps the rail byte-identical. Routes via screen=#markets (mirrored
-// to rightView). Deploy is folded IN — reached via Markets' "Ready to deploy →"
-// CTA — so it no longer gets its own rail item (the `#deploy` route still works).
+// Macro Desk — two first-class, rd-gated primary nav items: "Markets" (the READ
+// front page) and "Deploy" (the ACT surface — "I have $X to deploy" → a plan,
+// the activation wedge under test). Both flag-off-hidden (rd-gated below) so the
+// rail stays byte-identical; Markets routes via screen=#markets, Deploy via
+// screen=#deploy (both mirrored to rightView). Deploy is ALSO reachable from
+// Markets' "Ready to deploy →" CTA + the chat trigger — but a tested wedge needs
+// to be discoverable on its own, so it gets its own rail item.
 const MARKETS_NAV: NavItem = { label: VIEW_TITLES.markets, view: "markets", screen: "markets", icon: ICON.markets };
+const DEPLOY_NAV: NavItem = { label: VIEW_TITLES.deploy, view: "deploy", screen: "deploy", icon: ICON.deploy };
 
 // Under the redesign, IPOs is promoted out of "More" to sit beside Markets on
 // the primary rail. With Sectors now folded into Markets, "More" would hold
@@ -105,13 +107,14 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
-  // Rail composition. Under the redesign the macro READ (Markets) + IPOs are
-  // both promoted to the primary rail and "More" disappears (it would be empty
-  // now that Sectors folds into Markets). Flag-off keeps the SIMPLE_NAV behavior
-  // (PRIMARY + "More" holding IPOs + Sectors), byte-identical.
+  // Rail composition. Under the redesign the macro READ (Markets), the macro ACT
+  // (Deploy — the activation wedge under test), and IPOs are all promoted to the
+  // primary rail and "More" disappears (it would be empty now that Sectors folds
+  // into Markets). Flag-off keeps the SIMPLE_NAV behavior (PRIMARY + "More"
+  // holding IPOs + Sectors), byte-identical.
   const railItems: NavItem[] = SIMPLE_NAV
-    ? (rd ? [...PRIMARY_NAV, MARKETS_NAV, IPO_NAV] : PRIMARY_NAV)
-    : (rd ? [...NAV_ITEMS.filter((n) => n.view !== "sectors"), MARKETS_NAV] : NAV_ITEMS);
+    ? (rd ? [...PRIMARY_NAV, MARKETS_NAV, DEPLOY_NAV, IPO_NAV] : PRIMARY_NAV)
+    : (rd ? [...NAV_ITEMS.filter((n) => n.view !== "sectors"), MARKETS_NAV, DEPLOY_NAV] : NAV_ITEMS);
   const moreItems: NavItem[] = SIMPLE_NAV && !rd ? MORE_NAV : [];
 
   useEffect(() => {
