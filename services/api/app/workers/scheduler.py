@@ -881,6 +881,39 @@ def job_regime_outcomes():
         log.exception("scheduler: regime_outcomes failed: %s", e)
 
 
+def job_valuation_anchors():
+    """Macro Research Desk Phase 0b — long-run valuation mean-reversion anchors.
+
+    Pulls Shiller's monthly CAPE (canonical xls → multpl mirror), derives the
+    cyclically-adjusted earnings yield + a proxy ERP (earnings yield − real 10Y
+    yield via FRED DFII10), and computes each metric's current value vs its
+    long-run mean / median / p25 / p75 / percentile. ERP is also grouped by
+    Phase-0a's historical regime labels (ERP-by-regime). Like the rest of the
+    desk's history layer the inputs barely move month-to-month → monthly cadence
+    (runs after job_regime_outcomes). No-op when MACRO_VALUATION_ANCHORS_ENABLED
+    is off. Consumers: Track A (regime-anchored "cheap/expensive") + the Dawo
+    Macro View.
+    """
+    log.info("scheduler: starting valuation_anchors")
+    try:
+        from ..engines.macro_valuation_anchors import (
+            run_valuation_anchors,
+            MACRO_VALUATION_ANCHORS_ENABLED,
+        )
+        if not MACRO_VALUATION_ANCHORS_ENABLED:
+            log.info("scheduler: valuation_anchors flag off, skipping")
+            return
+        result = run_valuation_anchors(region="us")
+        log.info(
+            "scheduler: valuation_anchors done: anchors=%s cape_source=%s deferred=%s",
+            result.get("anchors"),
+            result.get("cape_source"),
+            result.get("deferred"),
+        )
+    except Exception as e:
+        log.exception("scheduler: valuation_anchors failed: %s", e)
+
+
 def job_policy_refresh():
     """Phase 4 of news/macro plan — central-bank speech ingestion + Haiku
     scoring.
@@ -3155,6 +3188,20 @@ def start_scheduler():
         job_regime_outcomes,
         CronTrigger(day=1, hour=7, minute=30),
         id="regime_outcomes",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Macro Research Desk Phase 0b — long-run valuation mean-reversion anchors.
+    # CAPE / earnings yield / ERP-by-regime vs their own long-run history barely
+    # move month-to-month → recompute MONTHLY (1st of month, 08:00 UTC — after
+    # macro_history + regime_outcomes, since ERP-by-regime reuses the regime
+    # series). No-op when MACRO_VALUATION_ANCHORS_ENABLED is off.
+    sched.add_job(
+        job_valuation_anchors,
+        CronTrigger(day=1, hour=8, minute=0),
+        id="valuation_anchors",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
