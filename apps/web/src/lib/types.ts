@@ -468,6 +468,19 @@ export type ScenarioProbabilities = {
   bear: number;
 };
 
+// Macro Research Desk — Track A1 scenario-tilt provenance. Records how the
+// current macro regime moved the bull/base/bear odds (e.g. shifted the bear
+// scenario +5pp because the sector faces a regime headwind in this cycle).
+// Persisted into thesis_json.checklist.macro_tilt. Present only when the tilt
+// flag is on AND a tilt was applied. An EXPLANATION of the odds the analyst
+// already published (they include the adjustment) — never advice. The richer
+// scenario-page consumer type lives in symbolTypes.ts (MacroTilt).
+export type MacroTiltProvenance = {
+  delta_bear_pp?: number | null;
+  rationale?: string | null;
+  signals?: string[] | null;
+};
+
 export type PerScenarioBlendedPrices = {
   bull: number;  // dollar target for bull scenario
   base: number;

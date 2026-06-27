@@ -2272,6 +2272,12 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         # reverse_dcf). blend_analyst_verdict unpacks these into the
         # checklist on the persistence side.
         "_tool_derived": verdict.get("_tool_derived"),
+        # Macro Research Desk — Track A1. Pass the scenario-tilt provenance
+        # through so blend_analyst_verdict (the batch/read persist path) can
+        # route it into checklist.macro_tilt — exactly like _tool_derived
+        # above. Without this whitelist entry the `_`-prefixed key is dropped
+        # by this mapping and the provenance never reaches thesis_json.
+        "_macro_tilt": verdict.get("_macro_tilt"),
         # Phase 7.2 — reconciler fields.
         "scenario_probabilities": verdict.get("scenario_probabilities"),
         "expected_price": verdict.get("expected_price"),
@@ -2858,6 +2864,20 @@ def persist_verdict(
         ),
         # Phase 7.2 — verdict reconciliation artifacts
         "scenario_probabilities": verdict.get("scenario_probabilities"),
+        # Macro Research Desk — Track A1 provenance. The regime-conditional
+        # scenario tilt (gated MACRO_SCENARIO_TILT_ENABLED) records how the
+        # current regime moved the bull/base/bear odds on the runtime-only
+        # key verdict["_macro_tilt"]. Route a durable copy here — the direct
+        # persist path bypasses blend_analyst_verdict (which also routes it),
+        # so without this the EOG/NVDA-style live re-runs lose the provenance.
+        # Shape {pre, post, delta_bear_pp, rationale, signals}; null when the
+        # flag is off or no tilt applied. Frontend reads ck.macro_tilt to
+        # explain that the odds INCLUDE a macro adjustment (not advice).
+        "macro_tilt": (
+            verdict.get("_macro_tilt")
+            if isinstance(verdict.get("_macro_tilt"), dict)
+            else None
+        ),
         "expected_price": verdict.get("expected_price"),
         # Caveats: prefer agent-authored. When empty (the agent stubbornly
         # skips them on certain symbols even with the >=2 reconciler floor),

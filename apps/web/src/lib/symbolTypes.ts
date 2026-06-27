@@ -370,6 +370,28 @@ export type ScenarioProbabilities = {
   rationale?: string | null;
 };
 
+/**
+ * Macro Research Desk — Track A1 scenario-tilt provenance. Records HOW the
+ * current macro regime moved the bull/base/bear odds (e.g. shifted the bear
+ * scenario +5pp because the sector faces a regime headwind in this cycle).
+ * Persisted into `thesis_json.checklist.macro_tilt` (backend evidence.py +
+ * lead_analyst.persist_verdict). Present only when MACRO_SCENARIO_TILT_ENABLED
+ * is on AND a tilt was applied — absent/null otherwise. This is an EXPLANATION
+ * of the odds (the odds shown already include the adjustment), never advice.
+ */
+export type MacroTilt = {
+  /** Scenario odds before the regime adjustment. */
+  pre?: ScenarioProbabilities | null;
+  /** Scenario odds after the regime adjustment (== the odds rendered). */
+  post?: ScenarioProbabilities | null;
+  /** Change to the bear weight, in percentage points (e.g. +5.0). */
+  delta_bear_pp?: number | null;
+  /** One-line plain-English summary of the regime read. */
+  rationale?: string | null;
+  /** The specific macro signals that fired (e.g. "curve_inverted_3m"). */
+  signals?: string[] | null;
+};
+
 // ---------------------------------------------------------------------------
 // Phase 7 — Aggregated checklist type for the redesigned per-symbol page
 // ---------------------------------------------------------------------------
@@ -406,6 +428,9 @@ export type PhaseSixChecklist = {
   // Phase 7.2 — verdict reconciliation artifacts
   expected_price?: number | null;
   scenario_probabilities?: ScenarioProbabilities | null;
+  // Macro Research Desk — Track A1: how the current regime moved the odds
+  // above. Present only when the tilt flag is on AND a tilt was applied.
+  macro_tilt?: MacroTilt | null;
   caveats?: Caveat[];
   reconciliation_forced?: boolean;
   reconciliation_errors?: string[];

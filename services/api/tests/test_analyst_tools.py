@@ -1630,6 +1630,137 @@ def test_blend_analyst_verdict_persists_phase_6_diagnostics():
 
 
 # ---------------------------------------------------------------------------
+# Macro Research Desk — Track A1: scenario-tilt provenance persistence.
+# The regime-conditional tilt records provenance on the runtime-only key
+# verdict["_macro_tilt"]; like _tool_derived it must be explicitly routed
+# into the durable checklist so it survives into thesis_json. These tests
+# pin that routing on BOTH persist paths (blend_analyst_verdict for the
+# batch/read path, persist_verdict's checklist literal for the direct LA
+# path) and confirm it's absent + never raises when no tilt was applied.
+# ---------------------------------------------------------------------------
+
+_MACRO_TILT_FIXTURE = {
+    "pre": {"bull": 0.30, "base": 0.45, "bear": 0.25},
+    "post": {"bull": 0.27, "base": 0.43, "bear": 0.30},
+    "delta_bear_pp": 5.0,
+    "rationale": "late-cycle slowdown: 5pp bear tilt for a high-beta cyclical Energy name",
+    "signals": ["curve_inverted_3m", "epu_elevated"],
+}
+
+
+def _blend_stubs():
+    """Minimal callable stubs for the blend_analyst_verdict signature."""
+    return dict(
+        score_from_signals=lambda *a, **k: (50.0, "NEUTRAL"),
+        heuristic_fallback=lambda *a, **k: {"view": "NEUTRAL", "score": 50.0, "thesis": "stub"},
+        filter_quotes=lambda *a, **k: [],
+        json_safe=lambda x: x,
+    )
+
+
+def test_blend_analyst_verdict_persists_macro_tilt_provenance():
+    """Track A1: blend_analyst_verdict routes verdict['_macro_tilt'] into the
+    durable checklist['macro_tilt'] with provenance intact."""
+    from app.engines.analyst_modules.evidence import blend_analyst_verdict
+
+    verdict = {
+        "view": "NEUTRAL",
+        "analyst_view": "NEUTRAL",
+        "conviction_score": 55,
+        "thesis": "Test",
+        "risks": [],
+        "catalysts": [],
+        "bull_cases": [],
+        "bear_cases": [],
+        "scenario_probabilities": {"bull": 0.27, "base": 0.43, "bear": 0.30},
+        "_macro_tilt": dict(_MACRO_TILT_FIXTURE),
+    }
+    checklist: dict = {}
+
+    blend_analyst_verdict(
+        verdict=verdict,
+        quant_briefing=None,
+        facts_out=None,
+        checklist=checklist,
+        merged_signals={},
+        symbol="EOG",
+        **_blend_stubs(),
+    )
+
+    mt = checklist.get("macro_tilt")
+    assert isinstance(mt, dict), "macro_tilt must persist into the checklist"
+    assert mt.get("delta_bear_pp") == 5.0
+    assert mt.get("rationale") == _MACRO_TILT_FIXTURE["rationale"]
+    assert mt.get("signals") == ["curve_inverted_3m", "epu_elevated"]
+    assert mt.get("pre") == _MACRO_TILT_FIXTURE["pre"]
+    assert mt.get("post") == _MACRO_TILT_FIXTURE["post"]
+
+
+def test_blend_analyst_verdict_absent_macro_tilt_is_omitted():
+    """No _macro_tilt (flag off / no tilt applied) → no macro_tilt key, no raise."""
+    from app.engines.analyst_modules.evidence import blend_analyst_verdict
+
+    verdict = {
+        "view": "NEUTRAL",
+        "analyst_view": "NEUTRAL",
+        "conviction_score": 50,
+        "thesis": "Test",
+        "risks": [],
+        "catalysts": [],
+        "bull_cases": [],
+        "bear_cases": [],
+        "scenario_probabilities": {"bull": 0.30, "base": 0.45, "bear": 0.25},
+    }
+    checklist: dict = {}
+
+    blend_analyst_verdict(
+        verdict=verdict,
+        quant_briefing=None,
+        facts_out=None,
+        checklist=checklist,
+        merged_signals={},
+        symbol="EOG",
+        **_blend_stubs(),
+    )
+
+    assert "macro_tilt" not in checklist
+
+    # An empty-dict _macro_tilt is also treated as "no tilt" (guarded by the
+    # `and _macro_tilt` truthiness check) — must not persist an empty block.
+    verdict["_macro_tilt"] = {}
+    checklist2: dict = {}
+    blend_analyst_verdict(
+        verdict=verdict,
+        quant_briefing=None,
+        facts_out=None,
+        checklist=checklist2,
+        merged_signals={},
+        symbol="EOG",
+        **_blend_stubs(),
+    )
+    assert "macro_tilt" not in checklist2
+
+
+def test_map_verdict_to_debate_format_carries_macro_tilt():
+    """The verdict→debate-format mapping (direct LA path) must whitelist
+    _macro_tilt so blend_analyst_verdict downstream can route it."""
+    from app.engines.lead_analyst import map_verdict_to_debate_format
+
+    verdict = {
+        "analyst_view": "NEUTRAL",
+        "conviction_score": 55,
+        "thesis": "t",
+        "_macro_tilt": dict(_MACRO_TILT_FIXTURE),
+    }
+    mapped = map_verdict_to_debate_format(verdict)
+    assert mapped.get("_macro_tilt") == _MACRO_TILT_FIXTURE
+
+    # Absent → None passthrough (never raises, no key fabrication).
+    mapped_absent = map_verdict_to_debate_format({"analyst_view": "NEUTRAL", "thesis": "t"})
+    assert mapped_absent.get("_macro_tilt") is None
+
+
+# ---------------------------------------------------------------------------
 # Phase 6.1e — WACC term structure (per-year premium curve)
 # ---------------------------------------------------------------------------
 

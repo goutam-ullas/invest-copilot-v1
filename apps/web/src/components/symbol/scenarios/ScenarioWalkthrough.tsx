@@ -18,7 +18,9 @@
  */
 
 import React from "react";
+import { useRedesign } from "@/lib/useRedesign";
 import { ScenarioCard } from "./ScenarioCard";
+import { MacroTiltLine } from "./MacroTiltLine";
 import {
   bucketCasesByScenario,
   pickAssumptions,
@@ -28,7 +30,7 @@ import {
   type ScenarioKind,
 } from "./scenarioFilters";
 import type { BullBearCase } from "../thesis/bullBearTypes";
-import type { ScenarioDetail, Caveat } from "@/lib/symbolTypes";
+import type { ScenarioDetail, Caveat, MacroTilt } from "@/lib/symbolTypes";
 
 export type ScenarioWalkthroughProps = {
   bullCases: BullBearCase[];
@@ -55,8 +57,20 @@ export function ScenarioWalkthrough({
   caveats,
   symbol,
 }: ScenarioWalkthroughProps) {
+  const rd = useRedesign();
   const bucketed = bucketCasesByScenario(bullCases, bearCases, baseCases);
   const probs = pickProbabilities(checklist, legacyScenarios);
+
+  // Macro Research Desk — Track A1. When the current regime moved these odds,
+  // surface a single research-framed line so the reader knows the bull/base/
+  // bear weights below already INCLUDE a macro adjustment. Provenance is
+  // persisted at checklist.macro_tilt (backend evidence.py + persist_verdict);
+  // absent on rows where the tilt flag was off or no tilt applied. Gated on
+  // the redesign flag + degrades to nothing when missing.
+  const macroTilt: MacroTilt | null =
+    rd && checklist && typeof checklist === "object"
+      ? (checklist.macro_tilt as MacroTilt | null) ?? null
+      : null;
 
   // "What changes this scenario" framing per kind:
   //   - bull: strengthens if (catalyst + variant_perception if upside-leaning)
@@ -92,6 +106,9 @@ export function ScenarioWalkthrough({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* How the macro regime moved these odds — an explanation of the
+          weights below (they already include the adjustment), not advice. */}
+      <MacroTiltLine tilt={macroTilt} />
       {cards.map(({ kind, conditionsLabel, conditionsText, defaultExpanded, caveatBullets }) => (
         <ScenarioCard
           key={kind}

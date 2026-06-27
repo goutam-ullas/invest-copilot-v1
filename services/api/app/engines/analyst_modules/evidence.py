@@ -562,6 +562,18 @@ def blend_analyst_verdict(
         checklist["expected_price"] = verdict["expected_price"]
     if verdict.get("scenario_probabilities") is not None:
         checklist["scenario_probabilities"] = json_safe(verdict["scenario_probabilities"])
+    # Macro Research Desk — Track A1. The regime-conditional scenario tilt
+    # (lead_analyst.py, gated MACRO_SCENARIO_TILT_ENABLED) records its
+    # provenance on the runtime-only key verdict["_macro_tilt"]. Like
+    # _tool_derived, this `_`-prefixed key does NOT auto-persist — route a
+    # durable copy into the checklist next to the odds it explains so the
+    # read path (get_research / /analyst/research / the bundle, which all
+    # return thesis_json) can surface "how the regime moved the odds".
+    # Shape: {pre, post, delta_bear_pp, rationale, signals}. Absent when the
+    # tilt flag is off or no tilt was applied. Never raises.
+    _macro_tilt = verdict.get("_macro_tilt")
+    if isinstance(_macro_tilt, dict) and _macro_tilt:
+        checklist["macro_tilt"] = json_safe(_macro_tilt)
     if verdict.get("caveats") is not None:
         checklist["caveats"] = json_safe(verdict["caveats"])
     if verdict.get("_reconciliation_forced"):
