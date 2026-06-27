@@ -234,6 +234,26 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     };
   }
 
+  if (screen === "deploy") {
+    // The Deploy surface is the "I have $X — what now?" moment. Frame the chat
+    // around the deployment decision (the regime read, portfolio fit, the plan,
+    // entry timing) — not the generic portfolio diagnostic. Research, not advice:
+    // Dawo supplies the case + names; the allocation call stays the user's.
+    const sector = biggestSector(holdings);
+    const cards: Card[] = [
+      { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Where should I lean?", subtitle: "What the regime favors now", message: "I've got cash to put to work. Given the current market regime, which sectors and factors does the cycle favor right now — and where does it say to be cautious? Keep it grounded in the regime read." },
+      { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Build me a deployment plan", subtitle: "Sized by conviction, work shown", message: "Build me a deployment plan for new capital — screen for high-quality names in the sectors the regime favors, size them by conviction, and show your work. This is research; the call is mine." },
+    ];
+    if (sector) {
+      const pct = (sector.pct * 100).toFixed(0);
+      cards.push({ icon: "M4 6h16M4 12h8m-8 6h16", label: `You're ${pct}% in ${sector.name}`, subtitle: "Where new capital diversifies", message: `My portfolio is ${pct}% ${sector.name}. If I'm adding new capital, which underweight sectors should it fill to cut that concentration without selling — and what quality names fit?` });
+    } else {
+      cards.push({ icon: "M4 6h16M4 12h8m-8 6h16", label: "Quality names to start with", subtitle: "Matched to the regime", message: "I'm putting new capital to work and starting fresh. Screen for high-quality names in the sectors the regime favors right now — show me the top 5 with the bull and bear case." });
+    }
+    cards.push({ icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Deploy now or phase in?", subtitle: "Entry timing for this market", message: "Given current valuations and the regime, should I deploy all at once or phase in over several tranches? Walk me through the trade-off." });
+    return { heading: "Put new capital to work", cards: cards.slice(0, 4) };
+  }
+
   // Default / research / analysis
   return {
     heading: "Ask Dawo anything",

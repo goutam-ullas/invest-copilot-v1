@@ -21,7 +21,7 @@ export type Holding = {
 };
 
 export type SuggestionContext = {
-  screen: "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo" | "updates";
+  screen: "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo" | "updates" | "deploy";
   isDemoSession?: boolean;
   holdings: Holding[];
   currentSymbol?: string | null;
@@ -240,6 +240,40 @@ function opportunitiesChips(holdings: Holding[]): SuggestionChip[] {
   ];
 }
 
+// ─── Deploy-tab chips (the "I have $X — what now?" moment) ──────────
+// Framed around the deployment decision — the regime read, the plan, portfolio
+// fit, entry timing. Research, not advice: Dawo supplies the case + names; the
+// allocation call stays the user's.
+function deployChips(holdings: Holding[]): SuggestionChip[] {
+  const sector = biggestSector(holdings);
+  const out: SuggestionChip[] = [
+    {
+      label: "Where to lean now?",
+      message: "I've got cash to put to work. Which sectors and factors does the current market regime favor right now, and where should I be cautious? Keep it grounded in the regime read.",
+    },
+    {
+      label: "Build a deployment plan",
+      message: "Build me a deployment plan for new capital — screen for high-quality names in the sectors the regime favors, size them by conviction, and show your work. Research, not advice — the call is mine.",
+    },
+  ];
+  if (sector) {
+    out.push({
+      label: `Diversify out of ${sector}`,
+      message: `My portfolio leans heavily into ${sector}. If I'm adding new capital, which underweight sectors should it fill to cut that concentration without selling — and what quality names fit?`,
+    });
+  } else {
+    out.push({
+      label: "Fill my sector gaps",
+      message: "If I'm adding new capital, which underweight sectors should it fill to improve diversification? Suggest quality names that fit.",
+    });
+  }
+  out.push({
+    label: "Now or phase in?",
+    message: "Given current valuations and the regime, should I deploy all at once or phase in over several tranches? Walk me through the trade-off.",
+  });
+  return out;
+}
+
 // ─── IPO-tab chips ──────────────────────────────────────────────────
 // Each message routes to a focused IPO tool (ipo_calendar / ipo_prospectus_risks
 // / ipo_verdict / ipo_lockup).
@@ -401,6 +435,7 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   if (ctx.screen === "sectors") return sectorChips();
   if (ctx.screen === "positions") return positionsChips(holdings);
   if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
+  if (ctx.screen === "deploy") return deployChips(holdings);
   if (ctx.screen === "updates") return updatesChips(holdings);
 
   // Post-analysis: tools have run and we're on portfolio/analysis — show "what next"

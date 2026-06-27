@@ -2055,7 +2055,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       <div className="copilotChips">
         {contextualSuggestions({
           screen:
-            emptyScreenOverride ? ((emptyScreenOverride === "deploy" || emptyScreenOverride === "markets") ? "opportunities" : emptyScreenOverride)
+            emptyScreenOverride ? (emptyScreenOverride === "markets" ? "sectors" : emptyScreenOverride)
               : rightView === "ipo" ? "ipo"
               : rightView === "ideas" ? "opportunities"
               : rightView === "board" && boardSymbol ? "research"
@@ -2065,9 +2065,9 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               : rightView === "portfolio" ? "portfolio"
               : screen === "updates" ? "updates"
               : screen === "opportunities" ? "opportunities"
-              // Deploy + Markets (Macro Desk) reuse the opportunities/sectors
-              // chip set — top-down macro/idea surfaces; no dedicated chips yet.
-              : screen === "deploy" ? "opportunities"
+              // Deploy has its own chip set (the "I have $X — what now?" moment);
+              // Markets (Macro Desk READ) reuses the sectors chip set for now.
+              : screen === "deploy" ? "deploy"
               : screen === "markets" ? "sectors"
               : screen,
           isDemoSession,
