@@ -84,17 +84,23 @@ MACRO_VOICE_PROMPT = (
     "- DO NOT INVENT A NUMERIC CONSENSUS. Cite a consensus figure ONLY if it is "
     "explicitly present in the FORWARD CONSENSUS block. The block does NOT contain "
     "a consensus recession probability — so NEVER state or imply one (e.g. 'vs a "
-    "0.15 consensus recession probability'). If no consensus figure exists for a "
-    "claim, frame the variant from the grounded substrate tension instead — e.g. "
-    "the benign CURRENT recession nowcast vs. the elevated 12-month-AHEAD "
-    "historical base rate given the current curve — and say the consensus lacks an "
-    "explicit figure for that claim.\n"
+    "0.15 consensus recession probability'). For the curve/recession view, CITE "
+    "THE CURVE-MODEL FORWARD RECESSION PROBABILITY block — a REAL fitted "
+    "12-month-AHEAD probability (Estrella-Mishkin logistic on the yield-curve "
+    "spread). Use that exact number; do NOT invent a '~15% derived yield-curve' "
+    "figure. If that block is absent, frame the variant from the grounded substrate "
+    "tension instead — e.g. the benign CURRENT recession nowcast vs. the elevated "
+    "12-month-AHEAD historical base rate given the current curve — and say the "
+    "consensus lacks an explicit figure for that claim.\n"
     "- SCALE + HORIZON DISCIPLINE. The recession NOWCAST in the LIVE REGIME block "
     "is the CURRENT smoothed probability (benign when sub-1%, e.g. 0.4%). The "
-    "CONDITIONAL BASE RATES are 12-month-AHEAD conditional probabilities. These are "
-    "DIFFERENT measures on DIFFERENT horizons — never compare them head-to-head as "
-    "if they were the same number, and read each at the scale the context states "
-    "(a percent shown as '0.4%' is sub-1%, NOT 40%).\n"
+    "CONDITIONAL BASE RATES and the CURVE-MODEL FORWARD RECESSION PROBABILITY are "
+    "both 12-month-AHEAD probabilities (the curve-model figure is the single fitted "
+    "forward number; the base rates are conditional hit-rates). The nowcast is a "
+    "DIFFERENT measure on a DIFFERENT horizon from those forward numbers — never "
+    "compare the nowcast head-to-head with them as if it were the same number, and "
+    "read each at the scale the context states (a percent shown as '0.4%' is "
+    "sub-1%, NOT 40%).\n"
     "- favored_exposures MUST be grounded in the REGIME OUTCOMES block (0c): name "
     "the sectors / factors / regions whose historical forward return in THIS "
     "regime supports leaning in or avoiding. Do not invent exposures the outcomes "
@@ -138,11 +144,14 @@ VIEW_SCHEMA: dict = {
         "contrarian claim the data doesn't support. DO NOT invent a numeric "
         "consensus figure (e.g. a consensus recession probability) — cite a "
         "consensus number ONLY if it appears in the FORWARD CONSENSUS block, which "
-        "has NO recession-probability figure. When no consensus number exists, "
-        "frame the tension as the benign CURRENT recession nowcast vs. the elevated "
-        "12-month-AHEAD historical base rate, and note the consensus lacks an "
-        "explicit figure. Keep horizons distinct: the nowcast is current; the base "
-        "rates are 12-month-ahead — never compare them as the same number."
+        "has NO recession-probability figure. For the curve/recession view, cite "
+        "the REAL fitted CURVE-MODEL FORWARD RECESSION PROBABILITY (Estrella-"
+        "Mishkin, 12m-ahead) from the substrate — never invent a '~15% derived' "
+        "figure. Frame the tension as the benign CURRENT recession nowcast vs. that "
+        "elevated 12-month-AHEAD curve-model probability (or the conditional base "
+        "rate). Keep horizons distinct: the nowcast is current; the curve-model "
+        "figure and base rates are 12-month-ahead — never compare them as the same "
+        "number."
     ),
     "confidence": (
         "string — one of 'low', 'med', 'high'. How firmly the substrate supports "
@@ -263,6 +272,7 @@ def _assemble_substrate(region: str = "us") -> dict:
         "regime": None,
         "regime_stats": None,
         "base_rates": [],
+        "curve_forward_recession": None,
         "cape": None,
         "erp_regime": None,
         "outcomes": [],
@@ -300,6 +310,18 @@ def _assemble_substrate(region: str = "us") -> dict:
                 out["base_rates"].append(br)
     except Exception as e:
         log.debug("macro_view: base_rate read failed: %s", e)
+
+    # ── 0a: curve-model 12-month-AHEAD recession probability (Estrella-Mishkin) ──
+    # A REAL fitted forward probability — distinct from the CURRENT nowcast above
+    # and from the CONDITIONAL base rates. Grounds the curve/recession view so the
+    # house view cites a number instead of inventing one.
+    try:
+        from .macro_history import get_forward_recession_prob
+        cfr = get_forward_recession_prob(region=region)
+        if cfr and cfr.get("prob") is not None:
+            out["curve_forward_recession"] = cfr
+    except Exception as e:
+        log.debug("macro_view: forward recession prob read failed: %s", e)
 
     # ── 0b: CAPE percentile + ERP vs THIS regime's mean ──
     try:
@@ -425,6 +447,30 @@ def _render_substrate_context(sub: dict) -> str:
                 f"- {br['condition']}: {_pct_fmt((br.get('prob') or 0) * 100)} "
                 f"(n={br.get('denominator')}, ~{br.get('lookback_years')}y)"
             )
+
+    # Curve-model 12-month-AHEAD recession probability (Estrella-Mishkin logistic
+    # fit on the yield-curve spread). A REAL fitted forward number, on a 0..1
+    # fraction scale (0.12 → 12%). Distinct from BOTH the current nowcast and the
+    # conditional base rates — label it clearly so the LLM cites it for the
+    # curve/recession view rather than inventing one.
+    cfr = sub.get("curve_forward_recession")
+    if cfr and cfr.get("prob") is not None:
+        acc = cfr.get("in_sample_accuracy")
+        beta = cfr.get("beta")
+        parts.append("\n## CURVE-MODEL FORWARD RECESSION PROBABILITY (0a — Estrella-Mishkin)")
+        parts.append(
+            f"Curve-model forward recession probability (12m-ahead, Estrella-Mishkin "
+            f"logistic on the yield-curve spread): {_pct_fmt(cfr['prob'] * 100)} "
+            f"[P={cfr['prob']:.3f}]"
+            + (f" (fit beta={beta:+.3f}" if beta is not None else "")
+            + (f", in-sample accuracy {_pct_fmt(acc * 100)}" if acc is not None else "")
+            + (")" if beta is not None or acc is not None else "")
+        )
+        parts.append(
+            "(This is a REAL fitted 12-month-AHEAD probability — cite THIS number "
+            "for the curve/recession view. It is distinct from the CURRENT nowcast "
+            "and from the conditional base rates above.)"
+        )
 
     cape = sub.get("cape")
     erp = sub.get("erp_regime")
@@ -614,12 +660,30 @@ def _deterministic_view(sub: dict) -> dict:
         )
     thesis = " ".join(thesis_bits)
 
-    # Variant view from base rates + valuation anchor. Frame it as the
-    # benign CURRENT nowcast vs the elevated 12-month-AHEAD historical base rate
-    # (a horizon contrast) — NOT against an invented numeric consensus.
+    # Variant view from the curve-model forward prob / base rates + valuation
+    # anchor. Frame it as the benign CURRENT nowcast vs the elevated
+    # 12-month-AHEAD forward probability (a horizon contrast) — NOT against an
+    # invented numeric consensus. Prefer the REAL fitted Estrella-Mishkin
+    # curve-model figure; fall back to the conditional base rate.
     variant_bits: list[str] = []
+    cfr = sub.get("curve_forward_recession") or {}
     top_br = next((b for b in (sub.get("base_rates") or []) if "curve_inverted" in b.get("condition", "")), None)
-    if top_br and top_br.get("prob") is not None:
+    if cfr.get("prob") is not None:
+        fwd_txt = _pct_fmt(cfr["prob"] * 100)
+        if rec_prob is not None:
+            variant_bits.append(
+                f"The current recession nowcast is benign at {_nowcast_pct_fmt(rec_prob)}, "
+                f"but the curve-model 12-month-ahead recession probability "
+                f"(Estrella-Mishkin) sits at {fwd_txt} — the desk weighs the fitted "
+                f"forward curve model, not the calm nowcast."
+            )
+        else:
+            variant_bits.append(
+                f"The curve-model 12-month-ahead recession probability "
+                f"(Estrella-Mishkin) sits at {fwd_txt} — the desk anchors on that "
+                f"fitted forward number."
+            )
+    elif top_br and top_br.get("prob") is not None:
         if rec_prob is not None:
             variant_bits.append(
                 f"The current recession nowcast is benign at {_nowcast_pct_fmt(rec_prob)}, "

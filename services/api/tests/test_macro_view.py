@@ -332,6 +332,83 @@ def test_empty_substrate_degrades_gracefully(db_engine, monkeypatch):
     assert res["view"]["model_version"] == "deterministic_fallback"
 
 
+# ── Curve-model forward recession probability surfaces in the context ──
+
+
+def test_curve_forward_recession_line_in_context(db_engine, monkeypatch):
+    """When the curve-model forward recession prob is persisted (0a Estrella-
+    Mishkin rows), the assembled substrate + rendered context must surface it as a
+    clearly-LABELED 12-month-AHEAD percentage, distinct from the nowcast."""
+    _patch_db(monkeypatch, db_engine)
+    _seed_substrate(db_engine)
+    # Seed the curve-model rows the way macro_history persists them.
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO macro_base_rates
+              (region, condition, numerator, denominator, prob, lookback_years)
+            VALUES ('us', 'curve_forward_recession_12m', 18, 150, 0.12, 70.0)
+        """))
+        conn.execute(text("""
+            INSERT INTO macro_base_rates
+              (region, condition, numerator, denominator, prob, lookback_years)
+            VALUES ('us', 'curve_forward_recession_12m:coef_alpha', 0, 0, -1.2, 70.0)
+        """))
+        conn.execute(text("""
+            INSERT INTO macro_base_rates
+              (region, condition, numerator, denominator, prob, lookback_years)
+            VALUES ('us', 'curve_forward_recession_12m:coef_beta', 0, 0, -0.85, 70.0)
+        """))
+        conn.execute(text("""
+            INSERT INTO macro_base_rates
+              (region, condition, numerator, denominator, prob, lookback_years)
+            VALUES ('us', 'curve_forward_recession_12m:in_sample_accuracy', 0, 0, 0.88, 70.0)
+        """))
+        conn.commit()
+
+    sub = mv._assemble_substrate("us")
+    cfr = sub.get("curve_forward_recession")
+    assert cfr is not None
+    assert cfr["prob"] == pytest.approx(0.12, abs=1e-4)
+    assert cfr["beta"] == pytest.approx(-0.85, abs=1e-4)
+
+    ctx = mv._render_substrate_context(sub)
+    # The line is present, labeled, and on the 12m-ahead horizon as a percent.
+    assert "CURVE-MODEL FORWARD RECESSION PROBABILITY" in ctx
+    assert "Estrella-Mishkin" in ctx
+    assert "12m-ahead" in ctx
+    assert "12%" in ctx  # 0.12 → 12%
+    # It is explicitly distinct from the nowcast.
+    assert "distinct from the CURRENT nowcast" in ctx
+
+
+def test_deterministic_view_cites_curve_forward_recession(db_engine, monkeypatch):
+    """The deterministic fallback variant_view cites the REAL curve-model forward
+    recession probability (not an invented figure) when it is in the substrate."""
+    _patch_db(monkeypatch, db_engine)
+    _seed_benign_nowcast(db_engine)  # recession_prob = 0.44 (nowcast, percent scale)
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO macro_base_rates
+              (region, condition, numerator, denominator, prob, lookback_years)
+            VALUES ('us', 'curve_forward_recession_12m', 18, 150, 0.12, 70.0)
+        """))
+        conn.commit()
+    monkeypatch.setattr(mv, "MACRO_VIEW_ENABLED", False)
+    mv._view_cache.clear()
+
+    res = mv.generate_macro_view(region="us")
+    view = res["view"]
+    assert view["model_version"] == "deterministic_fallback"
+    # Cites the fitted forward number (12%) + names the model, not an invented one.
+    assert "12%" in view["variant_view"]
+    assert "Estrella-Mishkin" in view["variant_view"]
+    # And still contrasts it with the benign current nowcast.
+    assert "nowcast" in view["variant_view"].lower()
+    # No 100× misread anywhere.
+    import json as _json
+    assert "44%" not in _json.dumps(view)
+
+
 # ── Regression: recession-prob NOWCAST scale (percent) vs base rates (fraction) ─
 
 

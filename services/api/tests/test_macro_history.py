@@ -261,3 +261,144 @@ def test_read_helpers_return_none_on_empty(db_engine, monkeypatch):
     monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
     assert macro_history.get_regime_stats("expansion", region="us") is None
     assert macro_history.fetch_base_rate("nonexistent->recession_12m", region="us") is None
+
+
+# ── Curve-model forward recession probability (Estrella-Mishkin, numpy IRLS) ──
+
+
+def test_no_scipy_sklearn_import():
+    """The curve fit must be numpy-only — assert scipy/sklearn/statsmodels are
+    NOT importable (the venv has only numpy) and that numpy IS importable, so the
+    IRLS path is the only one available."""
+    import importlib
+
+    import numpy  # noqa: F401  — must be present
+
+    for forbidden in ("scipy", "sklearn", "statsmodels"):
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(forbidden)
+
+
+def test_irls_recovers_negative_beta_on_synthetic_inversions():
+    """On a synthetic series where inversions (negative spread) precede recession,
+    the numpy IRLS logistic fit must recover beta<0 (inverted curve → higher prob),
+    and the fitted probabilities must order correctly: deeply inverted → high prob,
+    steeply positive → low prob."""
+    import math
+
+    # Build (spread, y) pairs: negative spreads → recession (y=1), positive → 0.
+    # A clean, separable-ish pattern with a little noise so the fit isn't degenerate.
+    xs: list[float] = []
+    ys: list[int] = []
+    # 60 benign positive-spread months, no recession.
+    for i in range(60):
+        xs.append(1.0 + (i % 5) * 0.1)  # 1.0 .. 1.4
+        ys.append(0)
+    # 40 inverted-spread months, recession within 12m.
+    for i in range(40):
+        xs.append(-0.5 - (i % 4) * 0.1)  # -0.5 .. -0.8
+        ys.append(1)
+    # A few mildly-positive months that still preceded a recession (noise).
+    for i in range(8):
+        xs.append(0.2)
+        ys.append(1)
+
+    fit = macro_history._fit_logistic_irls(xs, ys)
+    assert fit is not None
+    alpha, beta, acc = fit
+    # Inverted curve raises recession probability → beta must be negative.
+    assert beta < 0
+    assert 0.0 <= acc <= 1.0
+
+    def prob(spread: float) -> float:
+        z = alpha + beta * spread
+        return 1.0 / (1.0 + math.exp(-z))
+
+    p_inverted = prob(-1.0)   # deeply inverted
+    p_steep = prob(2.5)       # steep / very positive
+    # Deeply inverted → high prob; steep → low prob; monotone in the right dir.
+    assert p_inverted > p_steep
+    assert p_inverted > 0.5
+    assert p_steep < 0.5
+
+
+def test_irls_short_history_returns_none():
+    """Too few points (or a single class) → the fit declines gracefully, no raise."""
+    # < 24 points.
+    assert macro_history._fit_logistic_irls([1.0, -0.5, 0.3], [0, 1, 0]) is None
+    # Enough points but a single class (no variation in y) → None.
+    xs = [float(i % 3 - 1) for i in range(40)]
+    assert macro_history._fit_logistic_irls(xs, [0] * 40) is None
+
+
+def test_curve_forward_recession_persists_and_round_trips(db_engine, monkeypatch, mock_fred):
+    monkeypatch.setattr(macro_history, "get_engine", lambda: db_engine, raising=False)
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+
+    result = macro_history.run_macro_history(region="us")
+    assert result["ok"] is True
+    # The run surfaces the current curve-model forward recession prob.
+    assert "curve_forward_recession_prob" in result
+    assert result["curve_forward_recession_prob"] is not None
+    assert 0.0 <= result["curve_forward_recession_prob"] <= 1.0
+
+    # The primary base-rate row persisted.
+    br = macro_history.fetch_base_rate(
+        macro_history.CURVE_FWD_REC_CONDITION, region="us"
+    )
+    assert br is not None
+    assert br["prob"] is not None
+    assert 0.0 <= br["prob"] <= 1.0
+    # num/den = the unconditional recession-within-12m reference counts.
+    assert br["denominator"] > 0
+
+    # The read helper round-trips prob + coefficients.
+    cfr = macro_history.get_forward_recession_prob(region="us")
+    assert cfr is not None
+    assert cfr["prob"] == pytest.approx(br["prob"], abs=1e-4)
+    assert cfr["alpha"] is not None
+    assert cfr["beta"] is not None
+    # Inversion precedes recession in the synthetic data → beta < 0.
+    assert cfr["beta"] < 0
+    assert cfr["in_sample_accuracy"] is not None
+    assert 0.0 <= cfr["in_sample_accuracy"] <= 1.0
+
+
+def test_curve_forward_recession_none_on_short_history(db_engine, monkeypatch):
+    """With too little overlapping history, the curve fit declines (None) and the
+    run still succeeds without it."""
+    monkeypatch.setattr(macro_history, "get_engine", lambda: db_engine, raising=False)
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+
+    # A tiny series with one regime point but classifiable → episodes exist, but
+    # too few months for a 12m-forward logistic fit.
+    tiny = {
+        "T10Y2Y": [{"date": "2020-01-01", "value": -0.4},
+                   {"date": "2020-02-01", "value": -0.4}],
+        "USREC": [{"date": "2020-01-01", "value": 0.0},
+                  {"date": "2020-02-01", "value": 0.0}],
+        "RECPROUSM156N": [{"date": "2020-01-01", "value": 40.0},
+                          {"date": "2020-02-01", "value": 40.0}],
+        "BAMLH0A0HYM2": [{"date": "2020-01-01", "value": 6.0},
+                         {"date": "2020-02-01", "value": 6.0}],
+    }
+
+    def fake_fetch(series_id, *, start_date=None, api_key=None):
+        return {"ok": True, "series_id": series_id, "observations": tiny.get(series_id, [])}
+
+    import app.engines.macro_sources.fred_client as fc
+    monkeypatch.setattr(fc, "fetch_series", fake_fetch)
+
+    result = macro_history.run_macro_history(region="us")
+    # Either ok with no curve prob, or ok=False no_history — never raises.
+    assert result["ok"] in (True, False)
+    if result["ok"]:
+        assert result.get("curve_forward_recession_prob") is None
+    # Helper returns None (nothing persisted).
+    assert macro_history.get_forward_recession_prob(region="us") is None
+
+
+def test_get_forward_recession_prob_none_on_empty(db_engine, monkeypatch):
+    monkeypatch.setattr(macro_history, "get_engine", lambda: db_engine, raising=False)
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+    assert macro_history.get_forward_recession_prob(region="us") is None

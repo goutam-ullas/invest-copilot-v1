@@ -399,6 +399,268 @@ def _compute_base_rates(
     return rows
 
 
+# ── Estrella-Mishkin curve-model forward recession probability ─────────
+#
+# Ground the curve-based 12-month-ahead recession probability in real history
+# instead of inventing a "~15% derived" figure. We fit the canonical
+# Estrella-Mishkin logistic model
+#
+#     P(NBER recession within the next 12 months) = sigmoid(alpha + beta * spread)
+#
+# where `spread` is the yield-curve slope. The canonical Estrella spread is the
+# 10y-3m (DGS10 - DGS3MO); 0a already loads T10Y2Y (10y-2y) for the regime
+# classifier + the curve-inversion base rates, so we default to T10Y2Y for
+# CONSISTENCY with those existing rates (both then read the same spread). We
+# expect beta < 0 — an inverted (negative) curve raises the forward recession
+# probability.
+#
+# Fit is a numpy-only IRLS (iteratively reweighted least squares / Newton-Raphson)
+# loop — NO scipy / sklearn / statsmodels (not in the venv). Never raises; returns
+# None when there is too little overlapping history to fit.
+
+# Which spread the curve model is fit on. Default T10Y2Y for consistency with the
+# existing curve-inversion base rates (both read the same spread). Set to
+# "10y3m" to use the canonical Estrella DGS10-DGS3MO spread instead.
+CURVE_MODEL_SPREAD = os.getenv("MACRO_CURVE_MODEL_SPREAD", "10y2y").lower()
+
+# Base-rate condition keys the curve model persists into macro_base_rates.
+CURVE_FWD_REC_CONDITION = "curve_forward_recession_12m"
+CURVE_FWD_REC_ALPHA_CONDITION = "curve_forward_recession_12m:coef_alpha"
+CURVE_FWD_REC_BETA_CONDITION = "curve_forward_recession_12m:coef_beta"
+CURVE_FWD_REC_ACC_CONDITION = "curve_forward_recession_12m:in_sample_accuracy"
+
+
+def _sigmoid(z):
+    """Numerically stable logistic sigmoid (numpy array in → array out)."""
+    import numpy as np
+
+    z = np.asarray(z, dtype=float)
+    out = np.empty_like(z)
+    pos = z >= 0
+    out[pos] = 1.0 / (1.0 + np.exp(-z[pos]))
+    ez = np.exp(z[~pos])
+    out[~pos] = ez / (1.0 + ez)
+    return out
+
+
+def _fit_logistic_irls(
+    x: list[float], y: list[int], *, max_iter: int = 50, tol: float = 1e-8
+) -> tuple[float, float, float] | None:
+    """Fit P(y=1) = sigmoid(alpha + beta*x) by numpy-only IRLS (Newton-Raphson on
+    the logistic log-likelihood). Returns (alpha, beta, in_sample_accuracy) or
+    None when the problem is degenerate (too few points, no class variation, or a
+    singular Hessian). Never raises."""
+    try:
+        import numpy as np
+
+        xa = np.asarray(x, dtype=float)
+        ya = np.asarray(y, dtype=float)
+        n = xa.shape[0]
+        # Need enough points AND both classes present for a meaningful fit.
+        if n < 24:
+            return None
+        if ya.min() == ya.max():
+            return None
+        if np.allclose(xa.min(), xa.max()):
+            return None
+
+        # Design matrix [1, x].
+        X = np.column_stack([np.ones(n), xa])
+        beta = np.zeros(2)  # [alpha, beta]
+        ridge = 1e-6  # tiny ridge keeps the Hessian invertible if x is collinear
+
+        # Silence benign intermediate overflow warnings — a Newton step can
+        # momentarily blow `eta` up before damping back; `_sigmoid` is stable and
+        # we clip below, so the math is correct, just noisy.
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            for _ in range(max_iter):
+                # Clip eta to a sane range so exp() can't overflow mid-iteration.
+                eta = np.clip(X @ beta, -50.0, 50.0)
+                p = _sigmoid(eta)
+                p = np.clip(p, 1e-9, 1 - 1e-9)
+                w = p * (1.0 - p)
+                # Gradient of the log-likelihood and the (negative) Hessian.
+                grad = X.T @ (ya - p)
+                H = X.T @ (X * w[:, None]) + ridge * np.eye(2)
+                try:
+                    step = np.linalg.solve(H, grad)
+                except Exception:
+                    return None
+                beta_new = beta + step
+                if not np.all(np.isfinite(beta_new)):
+                    return None
+                if np.max(np.abs(beta_new - beta)) < tol:
+                    beta = beta_new
+                    break
+                beta = beta_new
+
+            alpha_hat, beta_hat = float(beta[0]), float(beta[1])
+            if not (np.isfinite(alpha_hat) and np.isfinite(beta_hat)):
+                return None
+
+            # In-sample accuracy at a 0.5 threshold (a lightweight sanity number).
+            preds = (_sigmoid(np.clip(X @ beta, -50.0, 50.0)) >= 0.5).astype(float)
+            acc = float(np.mean(preds == ya))
+        return alpha_hat, beta_hat, acc
+    except Exception as e:
+        log.warning("macro_history: IRLS fit failed: %s", e)
+        return None
+
+
+def _curve_forward_recession(
+    series: list[tuple[str, str]],
+    usrec: dict[str, int],
+    api_key: str | None,
+) -> dict | None:
+    """Fit the Estrella-Mishkin curve→recession logistic model over the full
+    overlapping history and compute the CURRENT 12-month-ahead recession
+    probability from the latest spread.
+
+    Returns a dict with everything needed to persist + audit:
+      {prob, alpha, beta, in_sample_accuracy, current_spread, spread_label,
+       num_uncond, den_uncond, lookback_years}
+    or None when there is not enough history to fit. Never raises.
+    """
+    months = [ym for ym, _ in series]
+    if not months or not usrec:
+        return None
+
+    # Build the spread month-map. Default T10Y2Y (consistency with the existing
+    # curve-inversion base rates); fall back to DGS10-DGS2; optionally the
+    # canonical 10y-3m (DGS10 - DGS3MO) when configured + cleanly available.
+    t10y2y = _to_month_map(_fred(_PANEL_SERIES["t10y2y"][0], api_key))
+    dgs10 = _to_month_map(_fred(_PANEL_SERIES["dgs10"][0], api_key))
+    dgs2 = _to_month_map(_fred(_PANEL_SERIES["dgs2"][0], api_key))
+
+    spread_label = "10y2y (T10Y2Y)"
+    spread_map: dict[str, float] = {}
+
+    use_10y3m = CURVE_MODEL_SPREAD in ("10y3m", "10y-3m", "dgs3mo")
+    dgs3mo: dict[str, float] = {}
+    if use_10y3m:
+        dgs3mo = _to_month_map(_fred("DGS3MO", api_key))
+
+    if use_10y3m and dgs3mo:
+        # Canonical Estrella spread; needs both legs in a month.
+        for ym, ten in dgs10.items():
+            tre = dgs3mo.get(ym)
+            if tre is not None:
+                spread_map[ym] = ten - tre
+        if spread_map:
+            spread_label = "10y3m (DGS10-DGS3MO)"
+        else:
+            use_10y3m = False  # fall through to T10Y2Y
+
+    if not spread_map:
+        # T10Y2Y where present, else DGS10 - DGS2.
+        for ym in months:
+            v = t10y2y.get(ym)
+            if v is None:
+                a, b = dgs10.get(ym), dgs2.get(ym)
+                v = (a - b) if (a is not None and b is not None) else None
+            if v is not None:
+                spread_map[ym] = v
+
+    if not spread_map:
+        return None
+
+    # Training pairs (spread_t, y_t): y_t = 1 if NBER recession in ANY of t+1..t+12.
+    # Use the full ordered set of months for which we have a spread, so the
+    # forward window is well-defined.
+    spread_months = sorted(spread_map)
+    xs: list[float] = []
+    ys: list[int] = []
+    for i, ym in enumerate(spread_months):
+        fut = _recession_within_12m(spread_months, usrec, i)
+        if fut is None:
+            continue
+        xs.append(spread_map[ym])
+        ys.append(1 if fut else 0)
+
+    if len(xs) < 24 or not xs:
+        return None
+
+    fit = _fit_logistic_irls(xs, ys)
+    if fit is None:
+        return None
+    alpha_hat, beta_hat, acc = fit
+
+    # Current spread = the latest available month's spread.
+    current_ym = spread_months[-1]
+    current_spread = spread_map[current_ym]
+    try:
+        import numpy as np
+
+        current_prob = float(_sigmoid(np.array([alpha_hat + beta_hat * current_spread]))[0])
+    except Exception:
+        return None
+    if not (0.0 <= current_prob <= 1.0):
+        return None
+
+    # Unconditional reference: how often a recession occurred within 12m at ALL.
+    num_uncond = int(sum(ys))
+    den_uncond = int(len(ys))
+
+    return {
+        "prob": round(current_prob, 4),
+        "alpha": round(alpha_hat, 6),
+        "beta": round(beta_hat, 6),
+        "in_sample_accuracy": round(acc, 4),
+        "current_spread": round(float(current_spread), 4),
+        "spread_label": spread_label,
+        "num_uncond": num_uncond,
+        "den_uncond": den_uncond,
+        "lookback_years": _years_span(series),
+    }
+
+
+def _persist_curve_forward_recession(conn, region: str, cm: dict) -> None:
+    """Persist the curve-model forward recession probability into macro_base_rates
+    (no migration — reuses the existing table). One primary row holds the current
+    prob; three lightweight extra rows stash alpha / beta / in-sample accuracy in
+    the `prob` column so the value is auditable (the table has no JSON column)."""
+    reg = region.lower()
+    # Idempotent: clear any prior curve-model rows for this region first.
+    conn.execute(
+        text(
+            "DELETE FROM macro_base_rates WHERE region = :r AND condition IN "
+            "(:c0, :c1, :c2, :c3)"
+        ),
+        {
+            "r": reg,
+            "c0": CURVE_FWD_REC_CONDITION,
+            "c1": CURVE_FWD_REC_ALPHA_CONDITION,
+            "c2": CURVE_FWD_REC_BETA_CONDITION,
+            "c3": CURVE_FWD_REC_ACC_CONDITION,
+        },
+    )
+
+    def _ins(condition: str, prob: float | None, num: int, den: int) -> None:
+        conn.execute(
+            text(
+                "INSERT INTO macro_base_rates "
+                "(region, condition, numerator, denominator, prob, lookback_years) "
+                "VALUES (:region, :cond, :num, :den, :prob, :lb)"
+            ),
+            {
+                "region": reg,
+                "cond": condition,
+                "num": int(num),
+                "den": int(den),
+                "prob": prob,
+                "lb": cm.get("lookback_years"),
+            },
+        )
+
+    # Primary row: current forward-recession prob; num/den = the historical
+    # UNCONDITIONAL recession-within-12m count (for reference).
+    _ins(CURVE_FWD_REC_CONDITION, cm["prob"], cm["num_uncond"], cm["den_uncond"])
+    # Auditable coefficients + accuracy stashed in `prob` (no JSON column).
+    _ins(CURVE_FWD_REC_ALPHA_CONDITION, cm["alpha"], 0, 0)
+    _ins(CURVE_FWD_REC_BETA_CONDITION, cm["beta"], 0, 0)
+    _ins(CURVE_FWD_REC_ACC_CONDITION, cm["in_sample_accuracy"], 0, 0)
+
+
 # ── Persistence (idempotent: delete + reinsert per region) ─────────────
 
 
@@ -471,13 +733,37 @@ def run_macro_history(region: str = "us") -> dict:
         transitions = _compute_transitions(episodes)
         base_rates = _compute_base_rates(series, usrec, api_key)
 
+        # Estrella-Mishkin curve→recession logistic fit (numpy-only IRLS). Best-
+        # effort: None when there is too little history. Persisted into
+        # macro_base_rates alongside the conditional base rates (no migration).
+        curve_model = None
+        try:
+            curve_model = _curve_forward_recession(series, usrec, api_key)
+        except Exception as e:
+            log.warning("macro_history: curve forward-recession fit failed: %s", e)
+
         from ..db import get_engine
         with get_engine().connect() as conn:
             _persist(conn, region, episodes, transitions, base_rates)
+            if curve_model is not None:
+                try:
+                    _persist_curve_forward_recession(conn, region, curve_model)
+                except Exception as e:
+                    log.warning("macro_history: persist curve model failed: %s", e)
             try:
                 conn.commit()
             except Exception:
                 pass
+
+        if curve_model is not None:
+            log.info(
+                "macro_history: curve forward-recession (%s) — prob=%.1f%% "
+                "alpha=%.3f beta=%.3f acc=%.2f spread=%.2f",
+                curve_model.get("spread_label"),
+                (curve_model.get("prob") or 0) * 100,
+                curve_model.get("alpha"), curve_model.get("beta"),
+                curve_model.get("in_sample_accuracy"), curve_model.get("current_spread"),
+            )
 
         log.info(
             "macro_history: %s — %d episodes, %d transitions, %d base_rates over ~%sy",
@@ -488,6 +774,7 @@ def run_macro_history(region: str = "us") -> dict:
             "episodes": len(episodes),
             "transitions": len(transitions),
             "base_rates": len(base_rates),
+            "curve_forward_recession_prob": (curve_model or {}).get("prob"),
         }
     except Exception as e:
         log.exception("macro_history: run failed: %s", e)
@@ -585,4 +872,57 @@ def fetch_base_rate(condition: str, region: str = "us") -> dict | None:
         }
     except Exception as e:
         log.debug("fetch_base_rate(%s) failed: %s", condition, e)
+        return None
+
+
+def get_forward_recession_prob(region: str = "us") -> dict | None:
+    """Read the stored Estrella-Mishkin curve-model 12-month-AHEAD recession
+    probability + its fitted coefficients.
+
+    Returns ``{prob, alpha, beta, in_sample_accuracy, as_of, lookback_years}``
+    (prob on a 0..1 fraction scale, e.g. 0.12 = 12%) or None on miss / error.
+    Never raises."""
+    try:
+        from ..db import get_engine
+        with get_engine().connect() as conn:
+            rows = conn.execute(text("""
+                SELECT condition, prob, lookback_years, created_at
+                FROM macro_base_rates
+                WHERE region = :r AND condition IN (:c0, :c1, :c2, :c3)
+                ORDER BY id DESC
+            """), {
+                "r": region.lower(),
+                "c0": CURVE_FWD_REC_CONDITION,
+                "c1": CURVE_FWD_REC_ALPHA_CONDITION,
+                "c2": CURVE_FWD_REC_BETA_CONDITION,
+                "c3": CURVE_FWD_REC_ACC_CONDITION,
+            }).fetchall()
+        if not rows:
+            return None
+        # Latest value per condition (rows are ORDER BY id DESC → first wins).
+        vals: dict[str, float | None] = {}
+        as_of = None
+        for cond, prob, _lb, created in rows:
+            if cond not in vals:
+                vals[cond] = float(prob) if prob is not None else None
+            if cond == CURVE_FWD_REC_CONDITION and as_of is None:
+                as_of = str(created) if created is not None else None
+        prob = vals.get(CURVE_FWD_REC_CONDITION)
+        if prob is None:
+            return None
+        lb = None
+        for cond, _prob, lookback, _created in rows:
+            if cond == CURVE_FWD_REC_CONDITION:
+                lb = float(lookback) if lookback is not None else None
+                break
+        return {
+            "prob": prob,
+            "alpha": vals.get(CURVE_FWD_REC_ALPHA_CONDITION),
+            "beta": vals.get(CURVE_FWD_REC_BETA_CONDITION),
+            "in_sample_accuracy": vals.get(CURVE_FWD_REC_ACC_CONDITION),
+            "lookback_years": lb,
+            "as_of": as_of,
+        }
+    except Exception as e:
+        log.debug("get_forward_recession_prob failed: %s", e)
         return None
