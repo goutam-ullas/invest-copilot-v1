@@ -11031,3 +11031,30 @@ def list_examined_convictions_route(
     """The user's authored convictions for one symbol, newest first ('your calls')."""
     from app.engines.examined_conviction import list_examined_convictions
     return list_examined_convictions(user_id, symbol.upper(), region=region, limit=limit)
+
+
+# ---------------------------------------------------------------------------
+# Macro Research Desk — Track A3: per-symbol "macro fit" regime read.
+#
+# A one-line, RESEARCH-FRAMED read of how the current regime sits against a
+# given stock (regime + sector-in-regime 0c outcome + 0d house view). The
+# user-facing, informational sibling of A1's scenario tilt. Non-user-specific
+# (regime + sector level), so it's auth-OPTIONAL — no user dependency. Returns
+# 404 when there's no sector / no substrate so the frontend renders nothing.
+# ---------------------------------------------------------------------------
+
+@router.get("/macro-fit/{symbol}")
+def get_macro_fit_route(
+    symbol: str,
+    region: str = "us",
+):
+    """How the current macro regime fits this stock — a research-framed one-liner.
+
+    Deterministic (no LLM), non-user-specific. 404 when there's no resolvable
+    sector or no macro substrate yet (frontend then renders nothing).
+    """
+    from app.engines.macro_fit import compute_macro_fit
+    result = compute_macro_fit(symbol.upper(), region=region)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No macro fit for {symbol}")
+    return result

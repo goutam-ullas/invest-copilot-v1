@@ -1614,6 +1614,19 @@ export type MacroSectorImplications = {
   elasticity: Record<string, number>;
 };
 
+// Macro Research Desk — Track A3: per-symbol "macro fit" regime read.
+// A research-framed one-liner on the Brief about how the current regime sits
+// against a given stock. Returned by GET /engines/macro-fit/{symbol}; null when
+// there's no resolvable sector / no macro substrate (frontend renders nothing).
+export type MacroFit = {
+  label: "tailwind" | "headwind" | "neutral";
+  headline: string;
+  detail: string;
+  regime: string | null;
+  sector: string;
+  signals: string[];
+};
+
 export type MacroSnapshot = {
   asof: {
     panel_date: string | null;

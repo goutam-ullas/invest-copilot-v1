@@ -1248,6 +1248,20 @@ export async function fetchPortfolioMacroExposure(region = "us") {
   );
 }
 
+// Macro Research Desk — Track A3: per-symbol "macro fit" regime read.
+// soft404 → null when there's no resolvable sector / no macro substrate, so the
+// Brief simply renders nothing (no error surfaced).
+export async function getMacroFit(
+  symbol: string,
+  region = "us",
+): Promise<import("./types").MacroFit | null> {
+  return fetchJson<import("./types").MacroFit | null>(
+    `/engines/macro-fit/${encodeURIComponent(symbol)}?region=${encodeURIComponent(region)}`,
+    undefined,
+    { soft404: true },
+  );
+}
+
 // ── News events (Macro tab event strip + symbol-page timeline) ────────
 
 export async function fetchMacroNewsStream(

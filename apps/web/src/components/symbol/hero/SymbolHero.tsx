@@ -36,6 +36,7 @@ import { YourConvictions } from "./YourConvictions";
 import ChartMovesPanel from "./ChartMovesPanel";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { SuperinvestorLine } from "./SuperinvestorLine";
+import { MacroFitLine } from "./MacroFitLine";
 import { AnalysisProgressChecklist } from "./AnalysisProgressChecklist";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import { ThreeWayCompare } from "../compare/ThreeWayCompare";
@@ -1191,6 +1192,10 @@ export function SymbolHero({
           superinvestor={data?.superinvestor}
           gated={data?.gated}
         />
+        {/* Track A3 — per-symbol "macro fit" regime read (research-framed).
+            Redesign-gated: flag-off = not rendered. Self-fetches + renders
+            nothing on miss (no sector / no substrate). */}
+        {rd && <MacroFitLine symbol={symbol} />}
       </div>
   );
 
