@@ -19,7 +19,9 @@ export type SymbolSelection = {
     // 2026-05-18 — added "updates" so symbols opened from the Updates
     // feed can navigate back to it.
     // 2026-05-19 — added "opportunities" for the new top-level tab.
-    screen: "updates" | "portfolio" | "analysis" | "research" | "opportunities";
+    // 2026-06-27 — added "deploy" (Macro Desk Track B) for symbols opened
+    // from the Deploy surface's plan.
+    screen: "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy";
     scrollY: number;
   };
 };

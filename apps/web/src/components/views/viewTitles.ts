@@ -18,6 +18,7 @@ export const VIEW_TITLES: Record<Exclude<ViewId, "board">, string> = {
   ipo: "IPOs",
   sectors: "Markets",
   saved: "Saved",
+  deploy: "Deploy",
 };
 
 /** Resolve a view's display title (board → the symbol, else the canonical label). */

@@ -1289,6 +1289,56 @@ export async function recordAllocationConviction(
   );
 }
 
+// (3) Run the agentic `run_research_plan` flagship directly (NOT via chat) for
+//     the Macro Desk Track B builder. POST /engines/tools/execute — Pro-gated
+//     at the route (require_pro_via_key_or_jwt → HTTP 403 for non-Pro JWT, demo
+//     JWTs pass). The result shape is `ResearchPlanResult` (allocation, phasing,
+//     steps, candidates, portfolio-fit). A non-Pro 403 is swallowed by fetchJson
+//     (the `__PLAN_LIMIT__` sentinel → null); we translate null into a `gated`
+//     result so the UI shows the show-don't-hide upgrade nudge, never an error.
+export type RunResearchPlanParams = {
+  screen_query: string;
+  amount_usd?: number;
+  top_n?: number;
+  phased?: boolean;
+  objective?: string;
+};
+
+export async function runResearchPlan(
+  params: RunResearchPlanParams,
+): Promise<import("@/components/chat/ResearchPlanCard").ResearchPlanResult> {
+  try {
+    const res = await fetchJson<import("@/components/chat/ResearchPlanCard").ResearchPlanResult | null>(
+      "/engines/tools/execute",
+      {
+        method: "POST",
+        body: JSON.stringify({ tool: "run_research_plan", params }),
+      },
+      { directBackend: true, timeoutMs: 120_000 },
+    );
+    // null = the Pro gate fired (403 → __PLAN_LIMIT__ sentinel → null) OR a soft
+    // empty. Surface it as a gated preview, not an error or a blank card.
+    if (res == null) {
+      return {
+        ok: true,
+        gated: true,
+        upgrade_feature: "agentic_research_plan",
+        user_message:
+          "Building a full deployment plan — screen, deep-dive each name, and a phased allocation — is a Pro feature.",
+      };
+    }
+    return res;
+  } catch (e) {
+    return {
+      ok: false,
+      user_message:
+        e instanceof Error
+          ? e.message
+          : "I couldn't build a deployment plan just now — try again in a moment.",
+    };
+  }
+}
+
 // ── News events (Macro tab event strip + symbol-page timeline) ────────
 
 export async function fetchMacroNewsStream(

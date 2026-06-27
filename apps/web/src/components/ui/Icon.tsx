@@ -65,6 +65,7 @@ import {
   FileText,
   Shuffle,
   ShieldCheck,
+  Compass,
 } from "lucide-react";
 
 /** Semantic glyph names used across the nav/chrome. Intent-named, not icon-named. */
@@ -79,6 +80,7 @@ export const ICON_MAP = {
   sectors: PieChart,
   macro: Activity,
   saved: Bookmark,
+  deploy: Compass,
   // ── chat / conversation controls ──
   newChat: SquarePen,
   newChatPlus: Plus,

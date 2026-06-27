@@ -30,6 +30,7 @@ import { RunningAnalysesBadge } from "@/components/notifications/RunningAnalyses
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { useRedesign } from "@/lib/useRedesign";
 
 type Props = {
   screen: Screen;
@@ -57,6 +58,7 @@ const ICON = {
   ipo: "ipo",
   markets: "markets",
   saved: "saved",
+  deploy: "deploy",
 } satisfies Record<string, IconName>;
 
 // Labels from the canonical VIEW_TITLES map (rail owns the icons + screen wiring).
@@ -79,11 +81,17 @@ const SECONDARY_VIEWS: ViewId[] = ["ipo", "sectors"];
 const PRIMARY_NAV = NAV_ITEMS.filter((n) => !SECONDARY_VIEWS.includes(n.view));
 const MORE_NAV = NAV_ITEMS.filter((n) => SECONDARY_VIEWS.includes(n.view));
 
+// Macro Desk Track B — the dedicated "Deploy" surface. A first-class primary
+// nav item, but ONLY under the redesign flag (rd-gated below) so flag-off keeps
+// the rail byte-identical. Routes via screen=#deploy (mirrored to rightView).
+const DEPLOY_NAV: NavItem = { label: VIEW_TITLES.deploy, view: "deploy", screen: "deploy", icon: ICON.deploy };
+
 function RailIcon({ name }: { name: IconName }) {
   return <Icon name={name} size={19} />;
 }
 
 export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat, onToggleSessions, sessionsOpen, onGoHome, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
+  const rd = useRedesign();
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -141,8 +149,9 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
 
         <div className="navRailDivider" />
 
-        {/* Primary navigation (SIMPLE_NAV trims IPOs + Markets → "More" below) */}
-        {(SIMPLE_NAV ? PRIMARY_NAV : NAV_ITEMS).map((item) => {
+        {/* Primary navigation (SIMPLE_NAV trims IPOs + Markets → "More" below).
+            Deploy (Macro Desk Track B) is appended rd-gated — flag-off omits it. */}
+        {[...(SIMPLE_NAV ? PRIMARY_NAV : NAV_ITEMS), ...(rd ? [DEPLOY_NAV] : [])].map((item) => {
           const active = rightView === item.view;
           return (
             <button

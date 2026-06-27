@@ -28,6 +28,9 @@ import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { ResearchChecklist } from "@/components/board/ResearchChecklist";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
+// 2026-06-27 — Macro Desk Track B: the dedicated "Macro View → Deploy" surface.
+// useRedesign()-gated (mount + nav both guarded by `rd`) so flag-off is identical.
+import { DeployScreen } from "@/components/deploy/DeployScreen";
 import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -625,7 +628,14 @@ export function AppLayout() {
       panelDispatch({ action: "clear_focus" });
       setRightView("updates");
     }
-  }, [screen, panelDispatch]);
+    // Macro Desk Track B — mirror `#deploy` into the desktop right-panel view so
+    // deep-links (the Macro panel CTA, a shared link) land on the Deploy surface.
+    // rd-gated so flag-off never moves the desktop view (byte-identical).
+    if (screen === "deploy" && rd) {
+      panelDispatch({ action: "clear_focus" });
+      setRightView("deploy");
+    }
+  }, [screen, panelDispatch, rd]);
 
   const pushSymbolHash = useCallback((symbol: string) => {
     // Push so browser Back pops us out of the detail view. Suppress the
@@ -816,7 +826,8 @@ export function AppLayout() {
   const railNavigate = useCallback((s: Screen) => {
     navigate(s);
     const v: ViewId | undefined =
-      s === "updates" ? "updates" : s === "portfolio" ? "portfolio" : s === "opportunities" ? "ideas" : undefined;
+      s === "updates" ? "updates" : s === "portfolio" ? "portfolio"
+        : s === "opportunities" ? "ideas" : s === "deploy" ? "deploy" : undefined;
     if (v) changeView(v);
   }, [navigate, changeView]);
 
@@ -1077,6 +1088,10 @@ export function AppLayout() {
               {screen === "updates" && (
                 <UpdatesScreen onOpenResearch={(sym) => openResearch(sym, { source: "holding" })} />
               )}
+              {/* Macro Desk Track B (mobile content zone) — rd-gated like desktop. */}
+              {screen === "deploy" && rd && (
+                <DeployScreen />
+              )}
             </>
           )}
         </div>
@@ -1220,6 +1235,12 @@ export function AppLayout() {
             )}
             {rightView === "ipo" && (
               <IpoPanel onOpenResearch={openBoard} />
+            )}
+            {/* Macro Desk Track B — the dedicated Macro View → Deploy surface.
+                Redesign-only mount: flag-off never reaches `deploy` (the route +
+                nav entry are `rd`-gated), so flag-off output is byte-identical. */}
+            {rightView === "deploy" && rd && (
+              <DeployScreen />
             )}
             {rightView === "saved" && !rd && (
               <SavedView onOpenSymbol={openBoard} />

@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { VIEW_TITLES, viewTitle } from "./viewTitles";
 
-export type ViewId = "updates" | "portfolio" | "ideas" | "board" | "positions" | "sectors" | "saved" | "ipo";
+export type ViewId = "updates" | "portfolio" | "ideas" | "board" | "positions" | "sectors" | "saved" | "ipo" | "deploy";
 
 type Props = {
   activeView: ViewId;
