@@ -1083,6 +1083,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260627_0192",
         module="app.migrations.versions.v20260627_0193_examined_conviction_allocation",
     ),
+    Migration(
+        revision="20260627_0194",
+        down_revision="20260627_0193",
+        module="app.migrations.versions.v20260627_0194_macro_sensitivities",
+    ),
 ]
 
 

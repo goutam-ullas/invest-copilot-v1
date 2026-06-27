@@ -91,6 +91,55 @@ def _sector_elasticity(sector: str | None) -> float:
         return 0.7
 
 
+# ── A2 integration: per-name macro-sensitivity → elasticity blend ──────
+
+# How much the name's OWN macro sensitivity (vs a sector/universe norm) is
+# allowed to scale the sector elasticity. The blended multiplier is bounded to
+# [1-SPAN, 1+SPAN] so a high-sensitivity name tilts modestly MORE and a
+# low-sensitivity name modestly LESS — never a sign flip, never a runaway.
+_SENS_ELASTICITY_SPAN = float(os.getenv("MACRO_TILT_SENS_SPAN", "0.40"))
+# Reference total |rate_beta|+|credit_beta| that maps to a neutral (1.0)
+# multiplier — roughly the cross-universe norm for a mid-beta name. A name far
+# above this is "more macro-sensitive than typical"; far below, less.
+_SENS_REF_TOTAL = float(os.getenv("MACRO_TILT_SENS_REF", "0.030"))
+# Minimum regression fit before we trust the betas to modulate magnitude.
+_SENS_MIN_R2 = float(os.getenv("MACRO_TILT_SENS_MIN_R2", "0.05"))
+
+
+def _sensitivity_elasticity_mult(symbol: str, region: str) -> tuple[float, dict | None]:
+    """Per-name magnitude multiplier from A2 macro sensitivities.
+
+    Uses the name's OWN rate + credit betas (the two with a clean directional
+    macro meaning) relative to a universe-norm reference. Returns a multiplier
+    in [1-SPAN, 1+SPAN] (neutral 1.0) and the sensitivity row (for provenance).
+    Falls back to (1.0, None) — i.e. NO change, current behavior — whenever
+    there is no usable sensitivity data, so SECTOR_ELASTICITY stays the driver.
+
+    This only scales MAGNITUDE; the sign of every signal is untouched.
+    """
+    try:
+        from .macro_sensitivity import get_macro_sensitivity
+        sens = get_macro_sensitivity(symbol, region)
+    except Exception:
+        sens = None
+    if not sens:
+        return 1.0, None
+    r2 = _f(sens.get("r2"))
+    rate_b = _f(sens.get("rate_beta"))
+    credit_b = _f(sens.get("credit_beta"))
+    if r2 is None or r2 < _SENS_MIN_R2 or rate_b is None or credit_b is None:
+        return 1.0, sens
+    total = abs(rate_b) + abs(credit_b)
+    if _SENS_REF_TOTAL <= 0:
+        return 1.0, sens
+    # Ratio>1 → more sensitive than the norm; <1 → less. Map deviation onto the
+    # bounded span via a clamped linear blend.
+    ratio = total / _SENS_REF_TOTAL
+    dev = max(-1.0, min(1.0, ratio - 1.0))
+    mult = 1.0 + (_SENS_ELASTICITY_SPAN * dev)
+    return mult, sens
+
+
 def _f(v) -> float | None:
     try:
         if v is None:
@@ -393,7 +442,13 @@ def compute_macro_scenario_tilt(
         bull, base, bear = bull / total, base / total, bear / total
 
         sector_c = _normalize_sector(sector)
-        elasticity = _sector_elasticity(sector_c)
+        base_elasticity = _sector_elasticity(sector_c)
+
+        # A2: blend the name's OWN macro sensitivity into the elasticity
+        # (magnitude only, never sign). Falls back to the sector elasticity
+        # unchanged when there is no sensitivity data.
+        sens_mult, sens_row = _sensitivity_elasticity_mult(symbol, region)
+        elasticity = base_elasticity * sens_mult
 
         # Live macro substrate.
         try:
@@ -444,7 +499,19 @@ def compute_macro_scenario_tilt(
         except Exception as e:
             log.debug("macro_scenario_tilt: stress signal failed: %s", e)
 
-        # Moderate by sector elasticity (cyclicals move more, defensives less).
+        # A2 provenance: note when the name's own sensitivity meaningfully
+        # scaled the magnitude (sign untouched).
+        if sens_row is not None and abs(sens_mult - 1.0) >= 0.05:
+            rate_b = _f(sens_row.get("rate_beta"))
+            credit_b = _f(sens_row.get("credit_beta"))
+            lean = "more" if sens_mult > 1.0 else "less"
+            signals.append(
+                f"macro-sensitivity {lean} ({sens_mult:.2f}×; rate β="
+                f"{rate_b:+.3f}, credit β={credit_b:+.3f})"
+            )
+
+        # Moderate by sector elasticity (cyclicals move more, defensives less),
+        # already blended with the name's own A2 sensitivity above.
         net *= elasticity
 
         # Clamp the net shift.
@@ -491,7 +558,7 @@ def compute_macro_scenario_tilt(
         if signals:
             rationale += " — " + "; ".join(signals[:3])
 
-        return {
+        out = {
             "tilted": {
                 "bull": round(t_bull, 4),
                 "base": round(t_base, 4),
@@ -502,6 +569,16 @@ def compute_macro_scenario_tilt(
             "signals": signals,
             "applied": True,
         }
+        # A2 provenance: record the per-name sensitivity that shaped magnitude.
+        if sens_row is not None:
+            out["sensitivity"] = {
+                "rate_beta": _f(sens_row.get("rate_beta")),
+                "fx_beta": _f(sens_row.get("fx_beta")),
+                "credit_beta": _f(sens_row.get("credit_beta")),
+                "r2": _f(sens_row.get("r2")),
+                "elasticity_mult": round(sens_mult, 3),
+            }
+        return out
     except Exception as e:
         log.warning("compute_macro_scenario_tilt(%s) failed: %s", symbol, e)
         return _noop(scenario_probs)

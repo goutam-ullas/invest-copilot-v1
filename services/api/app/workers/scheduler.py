@@ -947,6 +947,25 @@ def job_macro_view():
         log.exception("scheduler: macro_view failed: %s", e)
 
 
+def job_macro_sensitivities():
+    """Macro Research Desk Track A2 — per-stock macro sensitivities.
+
+    Computes each active-coverage name's rate / FX / credit betas (numpy
+    multivariate OLS of weekly stock returns on weekly DGS10 / DTWEXBGS /
+    BAMLH0A0HYM2 changes, ~3y lookback) and upserts one row per (symbol,
+    region) into `macro_sensitivities`. These feed A1's scenario-tilt magnitude
+    and A3's macro-fit sensitivity clause. Sensitivities move slowly, so WEEKLY
+    cadence (Monday, alongside the other macro substrate jobs).
+    """
+    log.info("scheduler: starting macro_sensitivities")
+    try:
+        from ..engines.macro_sensitivity import run_macro_sensitivities
+        result = run_macro_sensitivities(region="us")
+        log.info("scheduler: macro_sensitivities done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: macro_sensitivities failed: %s", e)
+
+
 def job_policy_refresh():
     """Phase 4 of news/macro plan — central-bank speech ingestion + Haiku
     scoring.
@@ -3251,6 +3270,19 @@ def start_scheduler():
         job_macro_view,
         CronTrigger(day_of_week="mon", hour=8, minute=30),
         id="macro_view",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Macro Research Desk A2 — per-stock macro sensitivities (rate/fx/credit
+    # betas). Sensitivities move slowly, so author WEEKLY (Monday 09:00 UTC —
+    # after the substrate + house-view jobs). Feeds the A1 tilt magnitude and
+    # the A3 macro-fit sensitivity clause.
+    sched.add_job(
+        job_macro_sensitivities,
+        CronTrigger(day_of_week="mon", hour=9, minute=0),
+        id="macro_sensitivities",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

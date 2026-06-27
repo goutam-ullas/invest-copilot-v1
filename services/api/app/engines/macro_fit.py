@@ -246,6 +246,62 @@ def _house_view_read(sector: str | None, region: str) -> dict | None:
     return {"vote": vote, "confidence": conf}
 
 
+# ── Signal 3 (A2): per-name macro sensitivity attribute ────────────────
+
+# Thresholds for calling a beta "notable" — set so only genuinely sensitive
+# names earn the clause (a weak |beta| reads as just market noise).
+_RATE_NOTABLE = float(os.getenv("MACRO_FIT_RATE_NOTABLE", "0.020"))    # |Δreturn|/Δ10Y
+_CREDIT_NOTABLE = float(os.getenv("MACRO_FIT_CREDIT_NOTABLE", "0.020"))  # |Δreturn|/ΔHY OAS
+_FX_NOTABLE = float(os.getenv("MACRO_FIT_FX_NOTABLE", "0.50"))         # |Δreturn|/USD %ret
+_SENS_MIN_R2 = float(os.getenv("MACRO_FIT_SENS_MIN_R2", "0.05"))
+
+
+def _sensitivity_clause(symbol: str, region: str) -> str | None:
+    """A short, RESEARCH-FRAMED ATTRIBUTE describing the name's OWN macro
+    exposure from A2 betas — e.g. "a rate-sensitive, long-duration name",
+    "credit-sensitive", "USD-sensitive". An attribute, never advice.
+
+    Picks the single most pronounced exposure (so the line stays short). Returns
+    None when there is no sensitivity data, the fit is too weak (r2 < min), or no
+    beta clears its notable threshold — graceful no-op."""
+    try:
+        from .macro_sensitivity import get_macro_sensitivity
+        sens = get_macro_sensitivity(symbol, region)
+    except Exception:
+        sens = None
+    if not sens:
+        return None
+    r2 = _f(sens.get("r2"))
+    if r2 is None or r2 < _SENS_MIN_R2:
+        return None
+    rate_b = _f(sens.get("rate_beta"))
+    credit_b = _f(sens.get("credit_beta"))
+    fx_b = _f(sens.get("fx_beta"))
+
+    # Rank candidate exposures by how far each clears its notable threshold.
+    candidates: list[tuple[float, str]] = []
+    # Rate: NEGATIVE rate_beta = hurt by rising rates = long-duration.
+    if rate_b is not None and abs(rate_b) >= _RATE_NOTABLE:
+        score = abs(rate_b) / _RATE_NOTABLE
+        if rate_b < 0:
+            candidates.append((score, "a rate-sensitive, long-duration name"))
+        else:
+            candidates.append((score, "a name that has tended to benefit from rising rates"))
+    # Credit: NEGATIVE credit_beta = hurt by widening spreads = credit-sensitive.
+    if credit_b is not None and abs(credit_b) >= _CREDIT_NOTABLE and credit_b < 0:
+        score = abs(credit_b) / _CREDIT_NOTABLE
+        candidates.append((score, "a credit-sensitive name"))
+    # FX: read on magnitude (sign less directionally clean).
+    if fx_b is not None and abs(fx_b) >= _FX_NOTABLE:
+        score = abs(fx_b) / _FX_NOTABLE
+        candidates.append((score, "a USD-sensitive name"))
+
+    if not candidates:
+        return None
+    candidates.sort(reverse=True)
+    return candidates[0][1]
+
+
 # ── Copy assembly (assessment-framed; NO imperative verbs) ─────────────
 
 
@@ -262,9 +318,11 @@ def _build_detail(
     sector: str,
     outcome: dict | None,
     house: dict | None,
+    sensitivity_clause: str | None = None,
 ) -> str:
     """One grounded, assessment-framed sentence citing the real 0c figure +
-    the regime + (where present) the house-view stance. Never imperative."""
+    the regime + (where present) the house-view stance + (A2) the name's own
+    macro-sensitivity attribute. Never imperative."""
     regime_phrase = _regime_label(regime)
     bits: list[str] = []
 
@@ -301,14 +359,24 @@ def _build_detail(
 
     if not bits:
         # Truly neutral with thin substrate — keep it honest, no fabrication.
-        return (
+        base = (
             f"{sector} sits mid-pack against the {(_regime_label(regime))[:-1]} "
-            f"backdrop — no decisive regime read either way."
+            f"backdrop — no decisive regime read either way"
         )
+        if sensitivity_clause:
+            # Even with a thin regime read we can still note the name's own
+            # macro exposure (an attribute, not advice).
+            return f"{base}, though it screens as {sensitivity_clause}."
+        return base + "."
 
     sentence = "; ".join(bits)
-    # Capitalize first letter, end with a period.
+    # Capitalize first letter.
     sentence = sentence[0].upper() + sentence[1:]
+    # A2: append the name's own macro-sensitivity ATTRIBUTE as a short trailing
+    # clause (assessment-framed, never imperative). Kept brief so the line
+    # doesn't bloat.
+    if sensitivity_clause:
+        sentence += f" — it also screens as {sensitivity_clause}"
     if not sentence.endswith("."):
         sentence += "."
     return sentence
@@ -394,9 +462,14 @@ def compute_macro_fit(
             # Conflict (one tailwind + one headwind) → neutral.
             label = "neutral"
 
+        # A2: the name's OWN macro-sensitivity attribute (graceful None on no data).
+        sens_clause = _sensitivity_clause(sym, region)
+
         headline = _HEADLINES[label]
-        detail = _build_detail(label, regime, sector_c, outcome, house)
+        detail = _build_detail(label, regime, sector_c, outcome, house, sens_clause)
         signals = _build_signals(outcome, house, regime)
+        if sens_clause:
+            signals.append(f"sensitivity: {sens_clause}")
 
         return {
             "label": label,
