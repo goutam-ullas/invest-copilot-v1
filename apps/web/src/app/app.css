@@ -5778,6 +5778,24 @@ select.input,
   cursor: default;
 }
 
+/* CTA plan 2a — sibling-CTA rows (investigate + "Make your call"). The
+   inner buttons keep their own styling; the wrapper just lays them out
+   inline-wrap so the capture CTA sits beside the investigate CTA. */
+.anInvestigateCardCtas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+  align-self: flex-start;
+}
+.anInvestigateCardCtas .anInvestigateCardCta { margin-top: 0; }
+.rptExploreBtnRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
 .rptDisclaimer {
   font-size: 0.68rem; color: var(--muted); margin-top: 16px;
   padding-top: 8px; border-top: 1px solid var(--border);

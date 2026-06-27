@@ -433,11 +433,11 @@ function positionsChips(holdings: Holding[]): SuggestionChip[] {
 
   out.push(
     {
-      label: "Which position to trim?",
+      label: "Which position is weakest?",
       message: "Which of my positions has the weakest outlook right now? Consider valuation, momentum, and quality. Rank them.",
     },
     {
-      label: "Rebalance suggestions",
+      label: "Concentration impact of rebalancing?",
       message: "If I wanted to rebalance my portfolio, what changes would the math suggest? Show me the concentration impact.",
     },
     {

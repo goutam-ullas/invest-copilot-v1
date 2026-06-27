@@ -205,8 +205,8 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
       cards.push({ icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: `Deep dive on ${top[0].symbol}`, subtitle: "Your biggest holding", message: `Deep dive on ${top[0].symbol} — my largest holding. Is the position justified by the fundamentals?` });
     }
     cards.push(
-      { icon: "M19 14l-7 7m0 0l-7-7m7 7V3", label: "Which position to trim?", subtitle: "Weakest outlook ranked", message: "Which of my positions has the weakest outlook right now? Consider valuation, momentum, and quality. Rank them." },
-      { icon: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15", label: "Rebalance suggestions", subtitle: "What the math says", message: "If I wanted to rebalance, what changes would the math suggest? Show concentration impact." },
+      { icon: "M19 14l-7 7m0 0l-7-7m7 7V3", label: "Which position is weakest?", subtitle: "Weakest outlook ranked", message: "Which of my positions has the weakest outlook right now? Consider valuation, momentum, and quality. Rank them." },
+      { icon: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15", label: "Concentration impact of rebalancing?", subtitle: "Concentration math", message: "If I wanted to rebalance, what changes would the math suggest? Show concentration impact." },
       { icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Tax-loss opportunities", subtitle: "Harvest unrealized losses", message: "Are any of my positions at a loss I could harvest for tax purposes? Show unrealized losses ranked by size." },
     );
     return { heading: `${holdings.length} positions`, cards: cards.slice(0, 4) };

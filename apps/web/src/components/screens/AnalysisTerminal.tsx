@@ -83,7 +83,7 @@ const SECTION_LABELS: Record<Section, string> = {
  * neutral inlineToolBtn house style as the other in-section affordances. The
  * "Challenge" prompt is framed as research/second-opinion, never trade advice.
  */
-function PortfolioSectionAsk({
+export function PortfolioSectionAsk({
   ask,
   challenge,
   onAsk,

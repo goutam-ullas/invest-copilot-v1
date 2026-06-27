@@ -28,7 +28,7 @@ import { useChat } from "@/providers/ChatProvider";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
-import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
+import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 
@@ -1693,6 +1693,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 : "Risk analytics require sufficient price history."}
           />
         </div>
+        {/* CTA plan 2b — the Health scorecard was a dead-end (read six tiles,
+            no next move). Mount the same Ask/Challenge footer the diagnostic
+            sections use, with a portfolio-health-level prompt. rd-gated;
+            research/second-opinion framing, never trade advice. */}
+        {rd && (
+          <PortfolioSectionAsk
+            ask="What stands out in my portfolio's health — concentration, valuation, quality, risk?"
+            challenge="Push back on Dawo's read of my portfolio health."
+            onAsk={askDawo}
+          />
+        )}
       </section>
 
       {/* ══════════════════════════════════════════

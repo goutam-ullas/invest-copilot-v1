@@ -10,6 +10,7 @@
  */
 
 import React from "react";
+import { useRedesign } from "@/lib/useRedesign";
 
 export type FindingSeverity = "high" | "medium" | "info";
 
@@ -43,6 +44,32 @@ type Props = {
   onOpenResearch?: (symbol: string) => void;
   disabled?: boolean;
 };
+
+// Held-name finding types — these carry a single resolvable symbol the user
+// owns, so the decision they raise can route into authoring a view (capture)
+// rather than only a chat investigation. Screener "top rated" chips
+// (sector_gap) are NOT held names — they stay chat/research-only.
+const HELD_NAME_TYPES = new Set<FindingType>([
+  "concentration",
+  "forensic",
+  "etf_strategy",
+  "factor_tilt",
+  "earnings",
+]);
+
+// Resolve the single held symbol a finding is about (if any). Direct-symbol
+// findings (concentration/forensic/etf_strategy) carry `finding.symbol`;
+// a single-name earnings finding falls back to its lone earningTag. Multi-name
+// findings (HHI/correlation/sector_gap, or earnings with several names)
+// resolve to null → the capture CTA is omitted gracefully.
+function resolveHeldSymbol(finding: Finding): string | null {
+  if (!HELD_NAME_TYPES.has(finding.type)) return null;
+  if (finding.symbol) return finding.symbol;
+  if (finding.type === "earnings" && finding.earningTags?.length === 1) {
+    return finding.earningTags[0].symbol;
+  }
+  return null;
+}
 
 const SEVERITY_TO_RICH_VARIANT: Record<FindingType, string> = {
   concentration: "warning",
@@ -105,6 +132,38 @@ function Icon({ type }: { type: FindingType }) {
 
 export function FindingCard({ finding, onInvestigate, onOpenResearch, disabled }: Props) {
   const { severity, type, title, description, sectorChips, earningTags, cta } = finding;
+  const rd = useRedesign();
+
+  // CTA plan 2a — for findings about a held name, route the decision into
+  // authoring a view (capture), not only chat. Opens the symbol's Brief via
+  // the existing symbol-nav path, then fires `dawo-conviction-focus` so the
+  // Brief's YourConvictions capture scrolls into focus + opens its form. The
+  // user authors the call; Dawo keeps the record (research, not advice).
+  // rd-gated; omitted when no single held symbol resolves.
+  const heldSymbol = resolveHeldSymbol(finding);
+  const showCapture = rd && !!heldSymbol && !!onOpenResearch;
+  const makeYourCall = () => {
+    if (!heldSymbol) return;
+    onOpenResearch?.(heldSymbol);
+    if (typeof window !== "undefined") {
+      // Defer so the freshly-mounted Brief registers its focus listener before
+      // the event fires (the listener re-binds per symbol on mount).
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent("dawo-conviction-focus", { detail: { symbol: heldSymbol } }),
+        );
+      }, 350);
+    }
+  };
+  const captureCta = showCapture ? (
+    <button
+      className={severity === "high" ? "anInvestigateCardCta" : "rptExploreBtn"}
+      onClick={makeYourCall}
+      disabled={disabled}
+    >
+      Make your call on {heldSymbol} →
+    </button>
+  ) : null;
 
   if (severity === "high") {
     const variant = SEVERITY_TO_RICH_VARIANT[type] || "warning";
@@ -143,13 +202,16 @@ export function FindingCard({ finding, onInvestigate, onOpenResearch, disabled }
             </>
           )}
         </div>
-        <button
-          className="anInvestigateCardCta"
-          onClick={() => onInvestigate(cta.prompt)}
-          disabled={disabled}
-        >
-          {cta.label}
-        </button>
+        <div className="anInvestigateCardCtas">
+          <button
+            className="anInvestigateCardCta"
+            onClick={() => onInvestigate(cta.prompt)}
+            disabled={disabled}
+          >
+            {cta.label}
+          </button>
+          {captureCta}
+        </div>
       </div>
     );
   }
@@ -188,13 +250,16 @@ export function FindingCard({ finding, onInvestigate, onOpenResearch, disabled }
           </>
         )}
       </div>
-      <button
-        className="rptExploreBtn"
-        onClick={() => onInvestigate(cta.prompt)}
-        disabled={disabled}
-      >
-        {cta.label}
-      </button>
+      <div className="rptExploreBtnRow">
+        <button
+          className="rptExploreBtn"
+          onClick={() => onInvestigate(cta.prompt)}
+          disabled={disabled}
+        >
+          {cta.label}
+        </button>
+        {captureCta}
+      </div>
     </div>
   );
 }
