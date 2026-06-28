@@ -168,7 +168,13 @@ Both are validated server-side. Plan for them from turn 1, not at finalize time.
   carries a `demand_composition` (the headline demand decomposed into named END-MARKETS), do NOT
   cite the bare aggregate — ATTRIBUTE it to its named drivers (e.g. "+14% fab output is ~65% AI/HBM
   at +30% supply-short vs ~35% non-AI digesting"); a forward-demand variant is usually about WHICH
-  named end-market the Street is mis-weighting, not the headline number. Consensus co-authoring
+  named end-market the Street is mis-weighting, not the headline number. The same read also carries
+  a `margin_composition` (the margin move decomposed into a named price/cost/mix BRIDGE): when your
+  margin path differs from the Street's, attribute it to the named bridge leg (e.g. "+200bps = ASP
+  +250bps offset by metals −80bps"), and when the PRICE leg is the swing factor, name the COMPETITIVE
+  mechanism behind it (`competitive_basis` / `pricing_power_basis` — concentration, switching costs,
+  entrant threat) — "they can hold price because X" or "the price war the comps don't yet reflect".
+  Consensus co-authoring
   (above) remains a cross-check — but a `variant_perception` that merely restates consensus is NOT
   differentiated. The strongest theses pair an independent demand call with the consensus it
   disagrees with. (If your independent read agrees with consensus, say so honestly — do not

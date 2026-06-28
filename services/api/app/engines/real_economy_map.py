@@ -127,6 +127,64 @@ DEMAND_DRIVERS: dict[str, dict] = {
     },
 }
 
+# ── COST DRIVERS (Phase 7, margin composition) ──────────────────────────────
+# Input-cost / wage / commodity indicators → the industries whose MARGIN they
+# pressure. `direction` here is the indicator's effect on MARGIN ("-" = a rising
+# reading is a margin HEADWIND; "+" = a rising reading helps margin). Indicators
+# may be `real_cost` series OR existing cross_asset commodity series already in
+# macro_panel (copper_monthly / iron_ore_monthly / dcoilwtico) — both resolve.
+COST_DRIVERS: dict[str, dict] = {
+    "ppi_metals_yoy": {
+        "industries": ["Steel", "Aluminum", "Auto - Manufacturers", "Auto - Parts",
+                       "Industrial - Machinery", "Electrical Equipment & Parts",
+                       "Construction Materials", "Aerospace & Defense", "Conglomerates"],
+        "direction": "-", "lag_months": 0,
+        "mechanism": "metals input cost; rising prices compress gross margin for metal-intensive makers",
+    },
+    "ppi_all_commodities_yoy": {
+        "industries": ["Chemicals", "Chemicals - Specialty", "Construction Materials",
+                       "Paper, Lumber & Forest Products", "Industrial Materials", "Packaging & Containers"],
+        "direction": "-", "lag_months": 0,
+        "mechanism": "broad input-cost index; rising commodities → COGS pressure absent pricing pass-through",
+    },
+    "eci_comp_yoy": {
+        "industries": ["Specialty Retail", "Apparel - Retail", "Discount Stores", "Restaurants",
+                       "Leisure", "Healthcare Plans", "Medical Care Facilities", "Integrated Freight & Logistics"],
+        "direction": "-", "lag_months": 0,
+        "mechanism": "employment-cost index; wage inflation is the dominant opex headwind for labor-intensive models",
+    },
+    "avg_hourly_earnings_yoy": {
+        "industries": ["Specialty Retail", "Apparel - Retail", "Restaurants", "Discount Stores",
+                       "Trucking", "Leisure"],
+        "direction": "-", "lag_months": 0,
+        "mechanism": "wage growth; labor cost per unit rises → margin headwind unless productivity/price offsets",
+    },
+    "import_price_yoy": {
+        "industries": ["Apparel - Retail", "Specialty Retail", "Consumer Electronics",
+                       "Auto - Parts", "Footwear & Accessories", "Furnishings, Fixtures & Appliances"],
+        "direction": "-", "lag_months": 0,
+        "mechanism": "import-price index; rising landed cost on sourced goods squeezes retail/assembler gross margin",
+    },
+    "dcoilwtico": {
+        "industries": ["Airlines", "Trucking", "Integrated Freight & Logistics", "Railroads",
+                       "Chemicals", "Chemicals - Specialty"],
+        "direction": "-", "lag_months": 0,
+        "mechanism": "crude oil; fuel + petrochemical feedstock cost — direct margin driver for transport/chemicals",
+    },
+    "copper_monthly": {
+        "industries": ["Electrical Equipment & Parts", "Auto - Manufacturers",
+                       "Construction Materials", "Industrial - Machinery"],
+        "direction": "-", "lag_months": 0,
+        "mechanism": "copper; wiring/motor/construction input cost",
+    },
+    "iron_ore_monthly": {
+        "industries": ["Steel"],
+        "direction": "-", "lag_months": 0,
+        "mechanism": "iron ore; primary steelmaking input — spread vs steel price drives steel margin",
+    },
+}
+
+
 # Sector → representative FMP industries (only those in DEMAND_DRIVERS). Lets
 # `drivers_for_sector` work when the specific industry isn't mapped.
 SECTOR_TO_INDUSTRIES: dict[str, list[str]] = {
@@ -218,6 +276,55 @@ def drivers_with_values(industry: str | None, conn=None) -> list[dict]:
         # Fallback: get_trend needs ≥2 rows; when a real_demand series has only
         # one reading yet (fresh substrate), fall back to the latest spot value
         # so the indicator is still usable — the 90d trend is a bonus, not a gate.
+        if val is None:
+            try:
+                val = macro_panel.get_signal(d["indicator"], conn=conn)
+            except Exception:
+                val = None
+        if val is None:
+            continue
+        out.append({
+            **d,
+            "value": val,
+            "change_pct": (tr or {}).get("change_pct"),
+            "trend": (tr or {}).get("direction"),
+        })
+    return out
+
+
+def cost_drivers_for_industry(industry: str | None) -> list[dict]:
+    """Reverse lookup: the input-cost drivers that pressure `industry`'s margin
+    (Phase 7). Returns [{indicator, direction, lag_months, mechanism}]. [] when
+    no map. `direction` is the indicator's effect on MARGIN ('-' = headwind)."""
+    if not industry:
+        return []
+    out: list[dict] = []
+    for indicator, spec in COST_DRIVERS.items():
+        if any(_industry_matches(industry, ind) for ind in spec["industries"]):
+            out.append({
+                "indicator": indicator,
+                "direction": spec["direction"],
+                "lag_months": spec["lag_months"],
+                "mechanism": spec["mechanism"],
+            })
+    return out
+
+
+def cost_drivers_with_values(industry: str | None, conn=None) -> list[dict]:
+    """`cost_drivers_for_industry` enriched with each driver's LIVE value + 90d
+    trend from macro_panel (same get_trend → get_signal fallback as demand).
+    Drivers with no panel data are dropped. NEVER raises — returns [] on fail."""
+    try:
+        from . import macro_panel
+    except Exception:
+        return []
+    out: list[dict] = []
+    for d in cost_drivers_for_industry(industry):
+        try:
+            tr = macro_panel.get_trend(d["indicator"], conn=conn)
+        except Exception:
+            tr = None
+        val = tr.get("value") if tr else None
         if val is None:
             try:
                 val = macro_panel.get_signal(d["indicator"], conn=conn)

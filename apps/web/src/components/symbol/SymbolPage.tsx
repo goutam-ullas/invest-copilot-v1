@@ -190,7 +190,10 @@ export function SymbolPage({
       .catch(() => { if (alive) setFwd(null); });
     return () => { alive = false; };
   }, [symbol]);
-  const hasDemandMix = !!(fwd?.industry_demand_supply?.demand_composition?.components?.length);
+  const hasDemandMix = !!(
+    fwd?.industry_demand_supply?.demand_composition?.components?.length ||
+    fwd?.industry_demand_supply?.margin_composition?.bridge?.length
+  );
 
   // M1 (redesign / area-nav IA): the per-symbol page gets a top-level AREA NAV
   // — [ Dawo's Brief | Your View | Street | Company | Sources ]. The identity
@@ -432,7 +435,7 @@ export function SymbolPage({
               </FlowSection>
 
               {hasDemandMix && fwd ? (
-                <FlowSection id="demand" label="what's driving demand" title="What's driving demand" symbol={symbol} onAskDawo={onAskDawo}>
+                <FlowSection id="demand" label="what's driving demand & margins" title="What's driving demand & margins" symbol={symbol} onAskDawo={onAskDawo}>
                   <DemandComposition data={fwd} />
                 </FlowSection>
               ) : null}
@@ -575,7 +578,7 @@ export function SymbolPage({
             </FlowSection>
 
             {hasDemandMix && fwd ? (
-              <FlowSection id="demand" label="what's driving demand" title="What's driving demand" symbol={symbol} onAskDawo={onAskDawo}>
+              <FlowSection id="demand" label="what's driving demand & margins" title="What's driving demand & margins" symbol={symbol} onAskDawo={onAskDawo}>
                 <DemandComposition data={fwd} />
               </FlowSection>
             ) : null}

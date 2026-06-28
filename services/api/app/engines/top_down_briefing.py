@@ -209,7 +209,7 @@ def _industry_section(industry: str, conn) -> str:
                    risks_json, confidence_score, as_of_date,
                    supply_response, demand_supply_balance, pricing_power,
                    margin_direction, variant_vs_consensus_json,
-                   demand_composition_json
+                   demand_composition_json, margin_composition_json
             FROM industry_outlook
             WHERE industry = :ind
             ORDER BY as_of_date DESC
@@ -305,6 +305,33 @@ def _industry_section(industry: str, conn) -> str:
             f"- VARIANT vs consensus: {vc.get('claim')}"
             + (f" [{ev}]" if ev else "")
         )
+
+    # Phase 7: margin bridge (index 15) — "Margin bridge: ASP +250bps · metals -80bps · …"
+    try:
+        mcomp = _json.loads(row[15]) if isinstance(row[15], str) else (row[15] or {})
+    except Exception:
+        mcomp = {}
+    if isinstance(mcomp, dict) and isinstance(mcomp.get("bridge"), list) and mcomp["bridge"]:
+        legs = []
+        for leg in mcomp["bridge"][:4]:
+            if not isinstance(leg, dict) or not leg.get("driver"):
+                continue
+            seg = str(leg["driver"])
+            bps = leg.get("contribution_bps")
+            if bps is not None:
+                try:
+                    bv = float(bps)
+                    if math.isfinite(bv):
+                        seg += f" {int(round(bv)):+d}bps"
+                except (TypeError, ValueError, OverflowError):
+                    pass
+            legs.append(seg)
+        if legs:
+            mline = "- Margin bridge: " + " · ".join(legs)
+            ppb = mcomp.get("pricing_power_basis")
+            if ppb:
+                mline += f" — pricing basis: {ppb}"
+            lines.append(mline)
 
     if catalysts:
         cat_lines = []

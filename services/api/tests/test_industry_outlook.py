@@ -882,3 +882,80 @@ def test_synthesis_prompt_and_schema_carry_composition():
     from app.engines.industry_outlook import _SYSTEM_PROMPT, _TOOL_SCHEMA
     assert "DEMAND COMPOSITION" in _SYSTEM_PROMPT
     assert "demand_composition" in _TOOL_SCHEMA["input_schema"]["properties"]
+
+
+# ── Phase 7: margin composition (price/cost/mix bridge + competitive basis) ──
+
+def _valid_view_with_margin() -> dict[str, Any]:
+    v = _valid_view_with_balance()
+    v["margin_composition"] = {
+        "bridge": [
+            {"driver": "ASP / pricing", "contribution_bps": 250, "direction": "tailwind",
+             "mechanism": "AI mix lifts blended ASP", "competitive_basis": "supply-short, low rivalry"},
+            {"driver": "Wafer / packaging cost", "contribution_bps": -80, "direction": "headwind",
+             "mechanism": "leading-edge capacity tight"},
+            {"driver": "Opex leverage", "contribution_bps": 30, "direction": "tailwind"},
+        ],
+        "pricing_power_basis": "concentrated market + high switching costs",
+        "variant_vs_consensus": "Street models flat margins; we see expansion from mix",
+    }
+    return v
+
+
+def test_validate_accepts_margin_composition():
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    cleaned, err = V(_valid_view_with_margin())
+    assert cleaned is not None, err
+    mc = cleaned["margin_composition"]
+    assert mc is not None and len(mc["bridge"]) == 3
+    assert mc["bridge"][0]["driver"] == "ASP / pricing"
+    assert mc["bridge"][0]["contribution_bps"] == 250
+    assert mc["bridge"][0]["competitive_basis"].startswith("supply-short")
+    assert mc["pricing_power_basis"].startswith("concentrated")
+
+
+def test_margin_composition_absent_is_none_and_tolerant():
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    # absent → None; never rejects the view
+    assert V(_valid_view_with_balance())[0]["margin_composition"] is None
+    for bad in ("nope", {"bridge": "x"}, {"bridge": []}, {"bridge": [{"no_driver": 1}]}):
+        cleaned, err = V({**_valid_view_with_balance(), "margin_composition": bad})
+        assert cleaned is not None, f"wrongly rejected for {bad!r}: {err}"
+        assert cleaned["margin_composition"] is None, bad
+
+
+def test_margin_bridge_direction_inferred_and_clamped():
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    view = {**_valid_view_with_balance(), "margin_composition": {"bridge": [
+        {"driver": "price", "contribution_bps": 9999},   # clamp to 2000, infer tailwind
+        {"driver": "cost", "contribution_bps": -50},      # infer headwind
+    ]}}
+    legs = V(view)[0]["margin_composition"]["bridge"]
+    assert legs[0]["contribution_bps"] == 2000 and legs[0]["direction"] == "tailwind"
+    assert legs[1]["direction"] == "headwind"
+
+
+def test_persist_round_trips_margin_composition(eng):
+    from app.engines.industry_outlook import (
+        _validate_industry_view_schema, _persist_industry_outlook_row,
+    )
+    cleaned, _ = _validate_industry_view_schema(_valid_view_with_margin())
+    with eng.connect() as conn:
+        ok = _persist_industry_outlook_row(
+            industry="Semis7", as_of_date="2026-06-28", view=cleaned,
+            sources={}, haiku_cost_usd=0.0, haiku_input_tokens=0,
+            haiku_output_tokens=0, conn=conn,
+        )
+        assert ok
+        row = conn.execute(text(
+            "SELECT margin_composition_json FROM industry_outlook WHERE industry='Semis7'"
+        )).fetchone()
+    assert row is not None and row[0] is not None
+    assert "ASP / pricing" in row[0] and "competitive_basis" in row[0]
+
+
+def test_prompt_and_schema_carry_margin_composition():
+    from app.engines.industry_outlook import _SYSTEM_PROMPT, _TOOL_SCHEMA
+    assert "MARGIN COMPOSITION" in _SYSTEM_PROMPT
+    assert "competitive_basis" in _SYSTEM_PROMPT
+    assert "margin_composition" in _TOOL_SCHEMA["input_schema"]["properties"]

@@ -1658,6 +1658,18 @@ export type DemandComposition = {
   components: DemandComponent[];
   swing_factor?: string | null;
 };
+export type MarginBridgeLeg = {
+  driver: string;
+  contribution_bps?: number | null;
+  direction?: string | null; // tailwind | headwind | neutral
+  mechanism?: string | null;
+  competitive_basis?: string | null; // where competition enters (price leg)
+};
+export type MarginComposition = {
+  bridge: MarginBridgeLeg[];
+  pricing_power_basis?: string | null;
+  variant_vs_consensus?: string | null;
+};
 export type ForwardDemand = {
   ok?: boolean;
   symbol?: string;
@@ -1679,6 +1691,7 @@ export type ForwardDemand = {
     margin_direction?: string | null;
     variant_vs_consensus?: { has_variant?: boolean; claim?: string; evidence?: string } | null;
     demand_composition?: DemandComposition | null;
+    margin_composition?: MarginComposition | null;
   } | null;
   value_chain_themes?: Array<{
     theme_name?: string;

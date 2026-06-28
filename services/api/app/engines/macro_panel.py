@@ -165,6 +165,17 @@ INDICATORS: list[MacroSeries] = [
     MacroSeries("total_inv_to_sales", "ISRATIO", "real_demand"),
     MacroSeries("cass_freight_shipments_yoy", "FRGSHPUSM649NCIS", "real_demand", transform="yoy_pct"),  # validate id live
     MacroSeries("semi_production_yoy", "IPG3344S", "real_demand", transform="yoy_pct"),  # validate id live
+
+    # ── Real-economy COST substrate (Phase 7, margin composition): free FRED
+    #    input-cost / pricing series feeding the margin bridge. Mapped to
+    #    industries by real_economy_map.COST_DRIVERS. (commodity inputs —
+    #    WTI/copper/iron/brent — already exist above under cross_asset and the
+    #    cost map references those directly.) Validate any flagged id live.
+    MacroSeries("ppi_all_commodities_yoy", "PPIACO", "real_cost", transform="yoy_pct"),  # broad input-cost
+    MacroSeries("ppi_metals_yoy", "WPU10", "real_cost", transform="yoy_pct"),  # metals & metal products
+    MacroSeries("eci_comp_yoy", "ECIALLCIV", "real_cost", transform="yoy_pct"),  # employment cost index (labor)
+    MacroSeries("avg_hourly_earnings_yoy", "CES0500000003", "real_cost", transform="yoy_pct"),  # wage cost
+    MacroSeries("import_price_yoy", "IR", "real_cost", transform="yoy_pct"),  # import cost; validate id live
 ]
 
 

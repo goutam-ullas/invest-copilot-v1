@@ -158,6 +158,65 @@ def _clean_demand_composition(raw: Any) -> dict[str, Any] | None:
     return out
 
 
+_VALID_BRIDGE_DIRECTION = {"tailwind", "headwind", "neutral"}
+
+
+def _clean_margin_composition(raw: Any) -> dict[str, Any] | None:
+    """Normalize the Phase-7 `margin_composition` object — the margin move
+    decomposed into a named price/cost/mix BRIDGE, plus the competitive basis
+    for pricing power. TOLERANT (like demand_composition): None on malformed
+    top-level shape; drops bad legs; caps at 4. `competitive_basis` is where
+    the competitive landscape enters (per-leg). Never raises."""
+    if not isinstance(raw, dict):
+        return None
+    legs_raw = raw.get("bridge")
+    if not isinstance(legs_raw, list):
+        return None
+    legs: list[dict[str, Any]] = []
+    for lg in legs_raw:
+        if not isinstance(lg, dict):
+            continue
+        driver = lg.get("driver")
+        if not isinstance(driver, str) or not driver.strip():
+            continue
+        item: dict[str, Any] = {"driver": driver.strip()[:80]}
+        # contribution_bps → clamp to a sane band [-2000, 2000]
+        bps = lg.get("contribution_bps")
+        if bps is not None:
+            try:
+                bv = float(bps)
+                if not (math.isnan(bv) or math.isinf(bv)):
+                    item["contribution_bps"] = max(-2000.0, min(2000.0, bv))
+            except (TypeError, ValueError):
+                pass
+        # direction: explicit tailwind/headwind/neutral, else infer from bps sign
+        dr = lg.get("direction")
+        if isinstance(dr, str) and dr.strip().lower() in _VALID_BRIDGE_DIRECTION:
+            item["direction"] = dr.strip().lower()
+        elif "contribution_bps" in item:
+            b = item["contribution_bps"]
+            item["direction"] = "tailwind" if b > 0 else "headwind" if b < 0 else "neutral"
+        mech = lg.get("mechanism")
+        if isinstance(mech, str) and mech.strip():
+            item["mechanism"] = mech.strip()[:240]
+        cb = lg.get("competitive_basis")
+        if isinstance(cb, str) and cb.strip():
+            item["competitive_basis"] = cb.strip()[:240]
+        legs.append(item)
+        if len(legs) >= 4:
+            break
+    if not legs:
+        return None
+    out: dict[str, Any] = {"bridge": legs}
+    ppb = raw.get("pricing_power_basis")
+    if isinstance(ppb, str) and ppb.strip():
+        out["pricing_power_basis"] = ppb.strip()[:280]
+    vc = raw.get("variant_vs_consensus")
+    if isinstance(vc, str) and vc.strip():
+        out["variant_vs_consensus"] = vc.strip()[:280]
+    return out
+
+
 def _validate_industry_view_schema(
     view: dict[str, Any],
 ) -> tuple[dict[str, Any] | None, str | None]:
@@ -374,6 +433,9 @@ def _validate_industry_view_schema(
     # demand_composition (optional — Phase 6 named-driver attribution). Tolerant:
     # malformed shapes degrade to None rather than rejecting the whole view.
     cleaned["demand_composition"] = _clean_demand_composition(view.get("demand_composition"))
+    # margin_composition (optional — Phase 7 price/cost/mix bridge + competitive
+    # basis for pricing). Same tolerance.
+    cleaned["margin_composition"] = _clean_margin_composition(view.get("margin_composition"))
 
     return cleaned, None
 
@@ -676,6 +738,15 @@ def _gather_with_conn(industry: str, conn) -> dict[str, Any]:
         log.debug("industry_outlook gather real_economy failed: %s", e)
         out["fetch_errors"].append(f"real_economy:{e}")
 
+    # --- Real-economy COST substrate (Phase 7): the input-cost drivers the
+    #     margin bridge must anchor its cost legs to.
+    try:
+        from . import real_economy_map as _rem
+        out["real_cost"] = _rem.cost_drivers_with_values(industry, conn=conn)
+    except Exception as e:
+        log.debug("industry_outlook gather real_cost failed: %s", e)
+        out["fetch_errors"].append(f"real_cost:{e}")
+
     return out
 
 
@@ -715,6 +786,8 @@ and to where this forward read DIVERGES from where the Street (consensus) is pos
 You are given an evidence packet: a `real_economy_substrate` (INDEPENDENT
 forward-demand indicators derived from economic activity — capacity utilization,
 orders/backlog, inventory-to-sales, freight, vehicle SAAR, housing starts, etc.),
+a `real_cost_substrate` (INDEPENDENT input-cost indicators — PPI/commodities,
+metals, wages/ECI, import prices, oil — for the margin bridge),
 plus top companies, 10-K Item 1 excerpts, transcript summaries, government/association
 reports, and a macro snapshot. Produce a structured view via `submit_industry_view`.
 
@@ -748,6 +821,18 @@ REASONING CHAIN (do this in order):
    inventory-to-sales (high inv/sales → discounting → weak).
 5. MARGIN DIRECTION — `margin_direction`: expanding | stable | compressing (pricing power
    vs input-cost drivers).
+5b. MARGIN COMPOSITION — `margin_composition`: decompose the margin move into a named price/
+   cost/mix BRIDGE (2-4 legs). Use the `real_cost_substrate` (PPI, metals, wages/ECI, import
+   prices, oil) for the COST legs and pricing/mix for the price legs. Each leg:
+   {driver (e.g. "ASP/pricing", "metals input cost", "wage inflation", "AI mix shift"),
+   contribution_bps (signed, +tailwind/−headwind, approximate), direction (tailwind|headwind),
+   mechanism, competitive_basis (ONLY on the price/pricing leg: WHY they can or can't hold price —
+   concentration, switching costs, entrant threat, rational oligopoly — drawn from the filings/
+   transcripts in the packet)}. Also set `pricing_power_basis` (the competitive reason behind your
+   `pricing_power` call) and `variant_vs_consensus` (where your margin PATH differs from the
+   Street's EPS-embedded margins). Example bridge: "+200bps op-margin = ASP +250bps tailwind
+   (AI mix, supply-short low-rivalry) − wafer/packaging cost −80bps headwind + opex leverage
+   +30bps". Omit `margin_composition` entirely if you can't decompose with confidence.
 6. VARIANT VS CONSENSUS — `variant_vs_consensus`: {has_variant (bool), claim (one sentence:
    where your forward-demand read DIFFERS from where the Street is positioned), evidence
    (the substrate indicator(s) that support it)}. Set has_variant=false if your read simply
@@ -794,6 +879,19 @@ EXAMPLE OUTPUT (for "Automobiles & Components"):
   "demand_supply_balance": -0.35,
   "pricing_power": "weak",
   "margin_direction": "compressing",
+  "margin_composition": {
+    "bridge": [
+      {"driver": "Incentives / ASP", "contribution_bps": -180, "direction": "headwind",
+       "mechanism": "rising dealer inventory forces incentives → net pricing erosion",
+       "competitive_basis": "low concentration + EV entrants → no pricing discipline; weak switching costs"},
+      {"driver": "Metals / input cost", "contribution_bps": -40, "direction": "headwind",
+       "mechanism": "steel/aluminum still elevated vs pre-cycle"},
+      {"driver": "Mix / fixed-cost leverage", "contribution_bps": 60, "direction": "tailwind",
+       "mechanism": "truck/SUV mix + plant utilization partially offsets"}
+    ],
+    "pricing_power_basis": "fragmented market + EV new entrants → little pricing discipline",
+    "variant_vs_consensus": "Street models stable incentives; we see margin compression from a price war the comps don't yet reflect"
+  },
   "variant_vs_consensus": {
     "has_variant": true,
     "claim": "Unit demand is rolling over while consensus still models flat-to-up SAAR and stable incentives.",
@@ -890,6 +988,35 @@ _TOOL_SCHEMA = {
                 },
                 "required": ["components"],
             },
+            # ── Phase 7: margin bridge (price/cost/mix) + competitive basis ──
+            "margin_composition": {
+                "type": "object",
+                "description": (
+                    "The margin move decomposed into a named price/cost/mix bridge. "
+                    "competitive_basis on the price leg is where competition enters. "
+                    "Omit entirely if you cannot decompose."
+                ),
+                "properties": {
+                    "bridge": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "driver": {"type": "string"},
+                                "contribution_bps": {"type": "number"},
+                                "direction": {"type": "string", "enum": ["tailwind", "headwind", "neutral"]},
+                                "mechanism": {"type": "string"},
+                                "competitive_basis": {"type": "string"},
+                            },
+                            "required": ["driver"],
+                        },
+                    },
+                    "pricing_power_basis": {"type": "string"},
+                    "variant_vs_consensus": {"type": "string"},
+                },
+                "required": ["bridge"],
+            },
             "regulatory_pressure": {
                 "type": "string",
                 "enum": ["low", "medium", "high", "severe"],
@@ -944,6 +1071,7 @@ def _build_user_message(industry: str, inputs: dict[str, Any]) -> str:
         "as_of_date": inputs.get("as_of_date"),
         "macro_snapshot": inputs.get("macro_snapshot") or {},
         "real_economy_substrate": inputs.get("real_economy") or [],
+        "real_cost_substrate": inputs.get("real_cost") or [],
         "companies": inputs.get("companies") or [],
         "filings_excerpts": inputs.get("filings_excerpts") or {},
         "transcript_summaries": inputs.get("transcript_summaries") or [],
@@ -1157,6 +1285,8 @@ def _persist_industry_outlook_row(
         "vc": json.dumps(view["variant_vs_consensus"]) if view.get("variant_vs_consensus") is not None else None,
         # Phase 6 demand-composition (named-driver attribution, nullable)
         "dcomp": json.dumps(view["demand_composition"]) if view.get("demand_composition") is not None else None,
+        # Phase 7 margin-composition (price/cost/mix bridge + competitive basis, nullable)
+        "mcomp": json.dumps(view["margin_composition"]) if view.get("margin_composition") is not None else None,
     }
     try:
         if is_sqlite:
@@ -1169,14 +1299,14 @@ def _persist_industry_outlook_row(
                    haiku_cost_usd, haiku_input_tokens, haiku_output_tokens,
                    demand_drivers_json, supply_response, demand_supply_balance,
                    pricing_power, margin_direction, variant_vs_consensus_json,
-                   demand_composition_json)
+                   demand_composition_json, margin_composition_json)
                 VALUES (:as_of, :ind, :cp,
                         :dg12, :dg3y, :sg3y,
                         :rp, :cats, :risks,
                         :conf, :src,
                         :cost, :in_t, :out_t,
                         :dd, :sr, :dsb, :pp, :md, :vc,
-                        :dcomp)
+                        :dcomp, :mcomp)
                 ON CONFLICT(as_of_date, industry)
                 DO UPDATE SET
                   cycle_position        = excluded.cycle_position,
@@ -1198,6 +1328,7 @@ def _persist_industry_outlook_row(
                   margin_direction      = excluded.margin_direction,
                   variant_vs_consensus_json = excluded.variant_vs_consensus_json,
                   demand_composition_json = excluded.demand_composition_json,
+                  margin_composition_json = excluded.margin_composition_json,
                   ingested_at           = CURRENT_TIMESTAMP
             """), params)
         else:
@@ -1210,14 +1341,14 @@ def _persist_industry_outlook_row(
                    haiku_cost_usd, haiku_input_tokens, haiku_output_tokens,
                    demand_drivers_json, supply_response, demand_supply_balance,
                    pricing_power, margin_direction, variant_vs_consensus_json,
-                   demand_composition_json)
+                   demand_composition_json, margin_composition_json)
                 VALUES (:as_of, :ind, :cp,
                         :dg12, :dg3y, :sg3y,
                         :rp, CAST(:cats AS jsonb), CAST(:risks AS jsonb),
                         :conf, CAST(:src AS jsonb),
                         :cost, :in_t, :out_t,
                         CAST(:dd AS jsonb), :sr, :dsb, :pp, :md, CAST(:vc AS jsonb),
-                        CAST(:dcomp AS jsonb))
+                        CAST(:dcomp AS jsonb), CAST(:mcomp AS jsonb))
                 ON CONFLICT (as_of_date, industry)
                 DO UPDATE SET
                   cycle_position        = EXCLUDED.cycle_position,
@@ -1239,6 +1370,7 @@ def _persist_industry_outlook_row(
                   margin_direction      = EXCLUDED.margin_direction,
                   variant_vs_consensus_json = EXCLUDED.variant_vs_consensus_json,
                   demand_composition_json = EXCLUDED.demand_composition_json,
+                  margin_composition_json = EXCLUDED.margin_composition_json,
                   ingested_at           = now()
             """), params)
         try:

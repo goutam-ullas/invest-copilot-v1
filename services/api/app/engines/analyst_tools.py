@@ -10095,15 +10095,19 @@ def _handle_get_forward_demand(params: dict, **kwargs) -> dict:
         try:
             from . import real_economy_map
             out["forward_demand_drivers"] = real_economy_map.drivers_with_values(industry, conn=conn)
+            # Phase 7: the live input-cost drivers pressuring this industry's margin.
+            out["forward_cost_drivers"] = real_economy_map.cost_drivers_with_values(industry, conn=conn)
         except Exception:
             out["forward_demand_drivers"] = []
+            out["forward_cost_drivers"] = []
 
         # 2. Dawo's industry demand/supply model (Phase 2).
         try:
             irow = conn.execute(text("""
                 SELECT cycle_position, demand_growth_12m, demand_supply_balance,
                        supply_response, pricing_power, margin_direction,
-                       variant_vs_consensus_json, demand_composition_json
+                       variant_vs_consensus_json, demand_composition_json,
+                       margin_composition_json
                 FROM industry_outlook WHERE industry = :ind
                 ORDER BY as_of_date DESC LIMIT 1
             """), {"ind": industry}).fetchone()
@@ -10116,6 +10120,10 @@ def _handle_get_forward_demand(params: dict, **kwargs) -> dict:
                     dcomp = json.loads(irow[7]) if isinstance(irow[7], str) else (irow[7] or None)
                 except Exception:
                     dcomp = None
+                try:
+                    mcomp = json.loads(irow[8]) if isinstance(irow[8], str) else (irow[8] or None)
+                except Exception:
+                    mcomp = None
                 out["industry_demand_supply"] = {
                     "cycle_position": irow[0],
                     "demand_growth_12m": irow[1],
@@ -10126,6 +10134,8 @@ def _handle_get_forward_demand(params: dict, **kwargs) -> dict:
                     "variant_vs_consensus": vc,
                     # Phase 6: the headline demand decomposed into named end-markets
                     "demand_composition": dcomp,
+                    # Phase 7: the margin move decomposed into a price/cost/mix bridge
+                    "margin_composition": mcomp,
                 }
         except Exception:
             pass
@@ -10176,10 +10186,12 @@ _register(
         "NOT sell-side consensus. Returns the live demand drivers, the "
         "industry's demand/supply balance, pricing power, margin direction, its "
         "variant-vs-consensus claim, the demand COMPOSITION (the headline demand "
-        "decomposed into named end-markets, each with share/growth/trend), and "
-        "the cross-sector themes the industry sits on. Use this to form a "
-        "forward-demand view you can DEFEND against the Street — attribute the "
-        "headline number to its named end-markets and name where it diverges."
+        "decomposed into named end-markets, each with share/growth/trend), the "
+        "MARGIN COMPOSITION (the margin move decomposed into a named price/cost/mix "
+        "bridge with the competitive basis for pricing), the live input-cost "
+        "drivers, and the cross-sector themes the industry sits on. Use this to "
+        "form forward demand + margin views you can DEFEND against the Street — "
+        "attribute the headline numbers to their named drivers and name where they diverge."
     ),
     input_schema={
         "type": "object",

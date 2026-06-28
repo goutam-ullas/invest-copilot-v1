@@ -1,6 +1,6 @@
 "use client";
 
-import type { ForwardDemand, DemandComponent } from "@/lib/types";
+import type { ForwardDemand, DemandComponent, MarginBridgeLeg } from "@/lib/types";
 
 // "What's driving demand" — the real-economy depth program's reader-facing
 // element. Renders the industry's headline forward demand DECOMPOSED into named
@@ -12,6 +12,42 @@ import type { ForwardDemand, DemandComponent } from "@/lib/types";
 function pct(v?: number | null, digits = 0): string | null {
   if (v === null || v === undefined || !isFinite(v)) return null;
   return `${v >= 0 ? "+" : ""}${(v * 100).toFixed(digits)}%`;
+}
+
+function bps(v?: number | null): string | null {
+  if (v === null || v === undefined || !isFinite(v)) return null;
+  return `${v >= 0 ? "+" : ""}${Math.round(v)}bps`;
+}
+
+function MarginLeg({ leg }: { leg: MarginBridgeLeg }) {
+  const b = bps(leg.contribution_bps);
+  const bv = leg.contribution_bps;
+  const bColor =
+    bv === null || bv === undefined || !isFinite(bv)
+      ? "var(--muted)"
+      : bv > 0
+      ? "var(--tone-good)"
+      : bv < 0
+      ? "var(--tone-bad)"
+      : "var(--muted)";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
+        <span style={{ fontSize: 13, color: "var(--text)", fontWeight: 500 }}>{leg.driver}</span>
+        {b ? (
+          <span style={{ fontSize: 12.5, color: bColor, fontWeight: 600, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{b}</span>
+        ) : null}
+      </div>
+      {leg.mechanism ? (
+        <div style={{ fontSize: 11.5, color: "var(--muted)", lineHeight: 1.45 }}>{leg.mechanism}</div>
+      ) : null}
+      {leg.competitive_basis ? (
+        <div style={{ fontSize: 11.5, color: "var(--text-2)", lineHeight: 1.45 }}>
+          <span style={{ fontWeight: 600 }}>Competitive basis: </span>{leg.competitive_basis}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function ComponentRow({ c, maxShare }: { c: DemandComponent; maxShare: number }) {
@@ -55,37 +91,61 @@ export function DemandComposition({ data }: { data: ForwardDemand }) {
   const ids = data.industry_demand_supply;
   const comp = ids?.demand_composition;
   const comps = (comp?.components ?? []).filter((c) => c && c.name);
-  if (!comps.length) return null;
+  const margin = ids?.margin_composition;
+  const legs = (margin?.bridge ?? []).filter((l) => l && l.driver);
+  // Render when EITHER the demand decomposition OR the margin bridge is present.
+  if (!comps.length && !legs.length) return null;
 
   const headline = pct(comp?.headline_growth, 0);
   const variant = ids?.variant_vs_consensus;
   const maxShare = Math.max(...comps.map((c) => Number(c.share_pct) || 0), 1);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.5 }}>
-        {data.industry ? <span style={{ color: "var(--text)", fontWeight: 600 }}>{data.industry}</span> : "Industry"}
-        {headline ? (
-          <>
-            {" "}forward demand{" "}
-            <span style={{ color: "var(--text)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{headline}</span>
-            {" "}— broken down by the end-markets driving it, not a single number:
-          </>
-        ) : (
-          <> forward demand by end-market:</>
-        )}
-      </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {comps.length > 0 ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+          <div style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.5 }}>
+            {data.industry ? <span style={{ color: "var(--text)", fontWeight: 600 }}>{data.industry}</span> : "Industry"}
+            {headline ? (
+              <>
+                {" "}forward demand{" "}
+                <span style={{ color: "var(--text)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{headline}</span>
+                {" "}— broken down by the end-markets driving it, not a single number:
+              </>
+            ) : (
+              <> forward demand by end-market:</>
+            )}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+            {comps.map((c, i) => (
+              <ComponentRow key={i} c={c} maxShare={maxShare} />
+            ))}
+          </div>
+          {comp?.swing_factor ? (
+            <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5 }}>
+              <span style={{ color: "var(--text-2)", fontWeight: 600 }}>What tips the mix: </span>
+              {comp.swing_factor}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-        {comps.map((c, i) => (
-          <ComponentRow key={i} c={c} maxShare={maxShare} />
-        ))}
-      </div>
-
-      {comp?.swing_factor ? (
-        <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5 }}>
-          <span style={{ color: "var(--text-2)", fontWeight: 600 }}>What tips the mix: </span>
-          {comp.swing_factor}
+      {legs.length > 0 ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+          <div style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.5 }}>
+            And the <span style={{ color: "var(--text)", fontWeight: 600 }}>margin path</span> — decomposed into its price, cost and mix drivers:
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+            {legs.map((l, i) => (
+              <MarginLeg key={i} leg={l} />
+            ))}
+          </div>
+          {margin?.pricing_power_basis ? (
+            <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5 }}>
+              <span style={{ color: "var(--text-2)", fontWeight: 600 }}>Can they hold price? </span>
+              {margin.pricing_power_basis}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

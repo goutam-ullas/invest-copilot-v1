@@ -127,6 +127,35 @@ def test_render_demand_context_never_raises_on_unknown():
     assert rem.render_demand_context(None) == ""
 
 
+def test_cost_drivers_reverse_lookup():
+    inds = {d["indicator"] for d in rem.cost_drivers_for_industry("Steel")}
+    assert "iron_ore_monthly" in inds or "ppi_metals_yoy" in inds
+
+
+def test_cost_drivers_direction_is_margin_headwind():
+    ds = rem.cost_drivers_for_industry("Steel")
+    assert ds
+    metals = [d for d in ds if d["indicator"] in ("ppi_metals_yoy", "iron_ore_monthly")]
+    assert metals and metals[0]["direction"] == "-"  # rising input = margin headwind
+
+
+def test_cost_drivers_unknown_or_empty():
+    assert rem.cost_drivers_for_industry("Banks") == []
+    assert rem.cost_drivers_for_industry(None) == []
+
+
+def test_cost_drivers_with_values(db_engine):
+    with db_engine.connect() as conn:
+        _seed_macro_panel(conn, [
+            ("ppi_metals_yoy", "2026-01-01", 8.0),
+            ("ppi_metals_yoy", "2026-06-01", 11.0),
+        ])
+        ds = rem.cost_drivers_with_values("Steel", conn=conn)
+        match = [d for d in ds if d["indicator"] == "ppi_metals_yoy"]
+        assert match and match[0]["value"] == 11.0
+        assert "mechanism" in match[0]
+
+
 def test_render_demand_context_disabled(monkeypatch, db_engine):
     monkeypatch.setattr(rem, "REAL_ECONOMY_MAP_ENABLED", False)
     with db_engine.connect() as conn:

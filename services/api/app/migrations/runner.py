@@ -1108,6 +1108,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260628_0197",
         module="app.migrations.versions.v20260628_0198_industry_demand_composition",
     ),
+    Migration(
+        revision="20260628_0199",
+        down_revision="20260628_0198",
+        module="app.migrations.versions.v20260628_0199_industry_margin_composition",
+    ),
 ]
 
 
