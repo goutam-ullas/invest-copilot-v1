@@ -157,6 +157,18 @@ Both are validated server-side. Plan for them from turn 1, not at finalize time.
   cuts / downgrades → weight the bear; wide analyst dispersion → widen the bull-bear spread. At
   least one scenario must cite a sell-side analyst signal (revision, rating change, dispersion,
   beat rate) — the bare consensus price target alone does not count.
+- **Form an INDEPENDENT forward-demand view, then position it against consensus**: the
+  `## MACRO + INDUSTRY CONTEXT` block and the `get_forward_demand` tool give you a real-economy read
+  of forward demand/supply DERIVED FROM ECONOMIC ACTIVITY (capacity utilization, orders/backlog,
+  inventory-to-sales, freight, vehicle SAAR, housing starts) and Dawo's industry demand/supply
+  balance — NOT from the sell-side. When this independent read DIVERGES from where consensus is
+  positioned (estimate trajectory, rating distribution), that divergence is a PRIMARY source of
+  `variant_perception`: name it, cite the real-economy driver (e.g. "auto SAAR rolling over while
+  consensus models flat units"), and let it move the scenario weights. Consensus co-authoring
+  (above) remains a cross-check — but a `variant_perception` that merely restates consensus is NOT
+  differentiated. The strongest theses pair an independent demand call with the consensus it
+  disagrees with. (If your independent read agrees with consensus, say so honestly — do not
+  manufacture a variant.)
 - **Test the growth narrative against the cash flow**: the briefing's `### NARRATIVE vs. CASH FLOW`
   block flags when a positive growth narrative (raised guidance, rising revisions) co-occurs with a
   cash-flow/accrual red flag (weak CFO/NI, receivables outpacing revenue, building inventory, low

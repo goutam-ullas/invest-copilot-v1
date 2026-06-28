@@ -519,6 +519,15 @@ def _scenario_pipeline_enabled() -> bool:
     return _flag("LA_SCENARIO_PIPELINE")
 
 
+def _forward_demand_enabled() -> bool:
+    """Phase 4a gate (real-economy depth program): the get_forward_demand tool.
+    Surfaces an INDEPENDENT forward-demand read (real-economy substrate +
+    industry demand/supply model + cross-sector value chain) the agent can
+    DIVERGE from consensus on. Off until the substrate + industry_outlook data
+    are live in prod."""
+    return _flag("LA_FORWARD_DEMAND_TOOL_ENABLED")
+
+
 # Fields the Lead Analyst is allowed to override mid-run via the Level-2 tool.
 # Keep this tight — the goal is to let the agent calibrate the handful of
 # assumptions that drive DCF output, not to rewrite the whole model.
@@ -562,6 +571,8 @@ _FLAG_GATED_TOOLS: dict[str, Any] = {
     "propose_scenarios": _scenario_pipeline_enabled,
     "run_scenario_valuation": _scenario_pipeline_enabled,
     "reconcile_scenario_methods": _scenario_pipeline_enabled,
+    # Phase 4a — real-economy forward-demand tool (ship-dark until data live).
+    "get_forward_demand": _forward_demand_enabled,
 }
 
 
@@ -10025,4 +10036,152 @@ _register(
         "required": [],
     },
     handler=_handle_query_news_events,
+)
+
+
+# ---------------------------------------------------------------------------
+# Phase 4a (real-economy depth program) — get_forward_demand
+# ---------------------------------------------------------------------------
+
+def _handle_get_forward_demand(params: dict, **kwargs) -> dict:
+    """Independent forward real-demand read for the symbol's industry + its
+    value-chain position. Reads (1) the live real-economy substrate
+    (`real_economy_map`), (2) Dawo's industry demand/supply model
+    (`industry_outlook` Phase-2 fields), and (3) the cross-sector value chain
+    (`theme_cascade_graph`) — NONE of which is sell-side consensus. This is the
+    read the agent forms a variant view against the Street with. Never raises."""
+    from sqlalchemy import text
+
+    symbol = (kwargs.get("symbol") or "").upper()
+    conn = kwargs.get("conn")
+    include_vc = bool(params.get("include_value_chain", True))
+    out: dict[str, Any] = {"ok": True, "symbol": symbol}
+
+    own_conn = False
+    if conn is None:
+        try:
+            from ..db import get_engine
+            conn = get_engine().connect()
+            own_conn = True
+        except Exception:
+            return {"ok": False, "reason": "no_conn"}
+
+    try:
+        # Resolve sector + industry for the symbol.
+        sector = industry = None
+        try:
+            row = conn.execute(text(
+                "SELECT sector, industry FROM company_profiles WHERE symbol = :s LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            if row:
+                sector, industry = row[0], row[1]
+        except Exception:
+            pass
+        if not industry:
+            try:
+                row = conn.execute(text(
+                    "SELECT industry FROM analyst_research WHERE symbol = :s "
+                    "AND industry IS NOT NULL AND industry != '' "
+                    "ORDER BY run_ts DESC LIMIT 1"
+                ), {"s": symbol}).fetchone()
+                if row:
+                    industry = row[0]
+            except Exception:
+                pass
+        out["industry"] = industry
+        out["sector"] = sector
+
+        # 1. Live real-economy forward-demand substrate driving this industry.
+        try:
+            from . import real_economy_map
+            out["forward_demand_drivers"] = real_economy_map.drivers_with_values(industry, conn=conn)
+        except Exception:
+            out["forward_demand_drivers"] = []
+
+        # 2. Dawo's industry demand/supply model (Phase 2).
+        try:
+            irow = conn.execute(text("""
+                SELECT cycle_position, demand_growth_12m, demand_supply_balance,
+                       supply_response, pricing_power, margin_direction,
+                       variant_vs_consensus_json
+                FROM industry_outlook WHERE industry = :ind
+                ORDER BY as_of_date DESC LIMIT 1
+            """), {"ind": industry}).fetchone()
+            if irow:
+                try:
+                    vc = json.loads(irow[6]) if isinstance(irow[6], str) else (irow[6] or None)
+                except Exception:
+                    vc = None
+                out["industry_demand_supply"] = {
+                    "cycle_position": irow[0],
+                    "demand_growth_12m": irow[1],
+                    "demand_supply_balance": irow[2],
+                    "supply_response": irow[3],
+                    "pricing_power": irow[4],
+                    "margin_direction": irow[5],
+                    "variant_vs_consensus": vc,
+                }
+        except Exception:
+            pass
+
+        # 3. Cross-sector value-chain themes touching this industry.
+        if include_vc and industry:
+            try:
+                from . import theme_cascade_graph
+                vcwl = theme_cascade_graph.value_chain_winners_losers(conn=conn)
+                il = industry.lower()
+                hits = []
+                for t in (vcwl.get("themes") or []):
+                    def _match(edges):
+                        return [e for e in edges if e.get("industry")
+                                and (e["industry"].lower() in il or il in e["industry"].lower())]
+                    ben = _match(t.get("beneficiaries", []))
+                    vic = _match(t.get("victims", []))
+                    if ben or vic:
+                        edge = (ben or vic)[0]
+                        hits.append({
+                            "theme_name": t.get("theme_name"),
+                            "position": "beneficiary" if ben else "victim",
+                            "mechanism": edge.get("mechanism"),
+                            "magnitude": edge.get("magnitude"),
+                        })
+                out["value_chain_themes"] = hits
+            except Exception:
+                out["value_chain_themes"] = []
+
+        if not industry:
+            out["note"] = "no industry mapped for this symbol; forward-demand substrate unavailable"
+        return out
+    finally:
+        if own_conn and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+_register(
+    name="get_forward_demand",
+    description=(
+        "Independent forward real-demand read for this symbol's industry and "
+        "its value-chain position — grounded in real-economy indicators "
+        "(capacity utilization, orders/backlog, inventory-to-sales, freight, "
+        "vehicle SAAR, housing starts) and Dawo's industry demand/supply model, "
+        "NOT sell-side consensus. Returns the live demand drivers, the "
+        "industry's demand/supply balance, pricing power, margin direction, its "
+        "variant-vs-consensus claim, and the cross-sector themes the industry "
+        "sits on. Use this to form a forward-demand view you can DEFEND against "
+        "the Street — and name where it diverges from consensus."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "include_value_chain": {
+                "type": "boolean",
+                "description": "Include cross-sector value-chain themes. Default true.",
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_get_forward_demand,
 )
