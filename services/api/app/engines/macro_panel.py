@@ -144,6 +144,27 @@ INDICATORS: list[MacroSeries] = [
     MacroSeries("cn_pmi",      "BSCICP03CNM665S",     "activity", region="CN"),
     MacroSeries("g7_cli",      "USALOLITONOSTSAM",     "cycle", region="global"),
     MacroSeries("us_deficit",  "FYFSD",               "debt"),
+    # ── Real-economy forward-demand panel (2026-06-28) — Phase 1 of the
+    #    real-economy depth program. The substrate that `real_economy_map`
+    #    + `industry_outlook` reason over: forward demand (orders / backlog
+    #    / starts / SAAR), supply tightness (capacity util), the inventory
+    #    cycle (inv-to-sales), and goods flow (freight, semiconductor IP).
+    #    All free FRED series. `refresh_macro_panel` logs+skips any id that
+    #    404s, so a retired/renamed id degrades gracefully — validate the
+    #    handful flagged below resolve on the first live refresh.
+    MacroSeries("capacity_util", "TCU", "real_demand"),  # supply tightness → pricing power
+    MacroSeries("industrial_production_yoy", "INDPRO", "real_demand", transform="yoy_pct"),
+    MacroSeries("mfg_production_yoy", "IPMAN", "real_demand", transform="yoy_pct"),
+    MacroSeries("durable_new_orders_yoy", "DGORDER", "real_demand", transform="yoy_pct"),
+    MacroSeries("core_capex_orders_yoy", "NEWORDER", "real_demand", transform="yoy_pct"),  # nondefense cap goods ex-air
+    MacroSeries("durable_unfilled_orders", "AMDMUO", "real_demand"),  # backlog = demand visibility
+    MacroSeries("housing_starts", "HOUST", "real_demand"),
+    MacroSeries("building_permits", "PERMIT", "real_demand"),
+    MacroSeries("auto_saar", "TOTALSA", "real_demand"),  # total vehicle sales (SAAR)
+    MacroSeries("retail_inv_to_sales", "RETAILIRSA", "real_demand"),
+    MacroSeries("total_inv_to_sales", "ISRATIO", "real_demand"),
+    MacroSeries("cass_freight_shipments_yoy", "FRGSHPUSM649NCIS", "real_demand", transform="yoy_pct"),  # validate id live
+    MacroSeries("semi_production_yoy", "IPG3344S", "real_demand", transform="yoy_pct"),  # validate id live
 ]
 
 
