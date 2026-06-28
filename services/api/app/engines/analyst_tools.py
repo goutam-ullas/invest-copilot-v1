@@ -8372,6 +8372,98 @@ def _consensus_delta_gate(
     return []
 
 
+# ── Verdict-coherence gate (Layer 3, 2026-06-28) ────────────────────────────
+# The NVDA incoherence class: the LLM-authored variant_perception cites a
+# scenario WEIGHT its own structured scenario_probabilities does not have
+# (e.g. "78.1% bull leg" while scenario_probabilities.bull = 0.454). A
+# probability the prose invents is a hard analytical-rigor failure. This gate
+# parses scenario-tied probability claims and rejects when they contradict the
+# structured weights. Independently flag-gated (LA_VARIANT_COHERENCE_GATE:
+# off / 1=enforce / 2=dry_run) + symbol-scoped via the existing gate infra so
+# it ships dark + dry-run-validated before universe enforcement.
+def _coherence_gate_mode() -> str:
+    raw = os.getenv("LA_VARIANT_COHERENCE_GATE", "0").strip().lower()
+    if raw in {"2", "dry_run", "dryrun"}:
+        return "dry_run"
+    if raw in {"1", "true", "yes", "on"}:
+        return "enforced"
+    return "off"
+
+
+# A scenario probability/weight claim where the % IMMEDIATELY precedes the
+# scenario word — the unambiguous form ("78.1% bull", "23%-probability bear",
+# "45% base case"). We deliberately do NOT match the reverse order
+# ("bull leg ... 23%"): a scenario word followed within N chars by ANY % cross-
+# associates with a % that belongs to a DIFFERENT scenario (e.g. "45% bull leg
+# dominates the 23% bear" would wrongly read "23% bull"). For a gate that
+# REJECTS verdicts, precision > recall; the Layer-4 verifier catches the
+# reverse-order / semantic cases this misses.
+_SCEN_PROB_PAT_A = re.compile(
+    r"(\d{1,3}(?:\.\d+)?)\s*%[\s\-]*"
+    r"(?:probability\s+|prob\.?\s+|weighted?\s+|weight\s+|chance\s+(?:of\s+)?)?"
+    r"(bull|base|bear)\b",
+    re.IGNORECASE,
+)
+_COHERENCE_PROB_TOL = 0.10  # 10 percentage-point tolerance (rounding-safe)
+
+
+def _variant_scenario_prob_grounding_gate(
+    params: dict, symbol: str | None = None,
+) -> list[str]:
+    """Reject finalize_report when variant_perception cites a scenario WEIGHT
+    that contradicts the structured `scenario_probabilities` beyond tolerance.
+    Returns error strings (empty when passing / off / dry_run). Never raises."""
+    mode = _coherence_gate_mode()
+    if mode == "off" or not _gate_in_scope(symbol):
+        return []
+    try:
+        vp = params.get("variant_perception")
+        sp = params.get("scenario_probabilities")
+        if not isinstance(vp, str) or not vp.strip() or not isinstance(sp, dict):
+            return []
+        probs: dict[str, float] = {}
+        for k in ("bull", "base", "bear"):
+            v = sp.get(k)
+            if isinstance(v, (int, float)) and 0.0 <= float(v) <= 1.0:
+                probs[k] = float(v)
+        if not probs:
+            return []
+        errs: list[str] = []
+        seen: set = set()
+        for m in _SCEN_PROB_PAT_A.finditer(vp):
+            try:
+                claimed = float(m.group(1)) / 100.0
+            except (TypeError, ValueError):
+                continue
+            if not (0.0 <= claimed <= 1.0):
+                continue
+            scen = m.group(2).lower()
+            actual = probs.get(scen)
+            if actual is None:
+                continue
+            key = (scen, round(claimed, 3))
+            if key in seen:
+                continue
+            seen.add(key)
+            if abs(claimed - actual) > _COHERENCE_PROB_TOL:
+                errs.append(
+                    f"variant_perception cites '{m.group(1)}% {scen}' as the "
+                    f"{scen} scenario weight, but scenario_probabilities.{scen} = "
+                    f"{actual:.0%} ({abs(claimed - actual) * 100:.0f}pp off, tol "
+                    f"{_COHERENCE_PROB_TOL * 100:.0f}pp). Cite the ACTUAL weight or "
+                    f"drop the figure — never invent a scenario probability."
+                )
+        if errs:
+            log.info(
+                "variant_coherence_gate %s fire: %s %d mismatch(es): %s",
+                mode.upper(), symbol, len(errs), "; ".join(errs)[:300],
+            )
+        return errs if mode == "enforced" else []
+    except Exception as e:
+        log.debug("_variant_scenario_prob_grounding_gate(%s) failed: %s", symbol, e)
+        return []
+
+
 def _validate_consensus_citations(
     params: dict, symbol: str | None = None,
 ) -> list[str]:
@@ -9040,6 +9132,12 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     if symbol:
         delta_gate_errors = _consensus_delta_gate(params, symbol)
 
+    # Verdict-coherence gate (Layer 3, 2026-06-28) — reject when the prose cites
+    # a scenario WEIGHT that contradicts the structured scenario_probabilities
+    # (the NVDA "78% bull leg" vs actual 45% class). Flag-gated by
+    # LA_VARIANT_COHERENCE_GATE (off/dry_run/enforce); symbol-scoped.
+    coherence_errors: list[str] = _variant_scenario_prob_grounding_gate(params, symbol)
+
     # Bug-fix #3 (2026-06-01) — commodity-spot leak guard at finalize. Catches
     # the EOG ($65 oil) / TOST ($499) class where the agent's prose cites a
     # commodity spot price as a per-share figure, one stage before the
@@ -9047,12 +9145,13 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     # context instead of falling back to a templated narrative).
     spot_errors: list[str] = _variant_commodity_spot_errors(params, current_price)
 
-    if (not result["ok"]) or pipeline_errors or citation_errors or delta_gate_errors or spot_errors:
+    if (not result["ok"]) or pipeline_errors or citation_errors or delta_gate_errors or coherence_errors or spot_errors:
         combined = (
             list(result["errors"])
             + list(pipeline_errors)
             + list(citation_errors)
             + list(delta_gate_errors)
+            + list(coherence_errors)
             + list(spot_errors)
         )
         return {
