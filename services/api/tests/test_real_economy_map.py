@@ -35,16 +35,16 @@ def _seed_macro_panel(conn, rows):
 # ── Pure lookups (no DB) ──────────────────────────────────────────────
 
 def test_drivers_for_industry_reverse_lookup():
-    inds = {d["indicator"] for d in rem.drivers_for_industry("Automobiles")}
+    inds = {d["indicator"] for d in rem.drivers_for_industry("Auto - Manufacturers")}
     assert "auto_saar" in inds
 
 
 def test_drivers_for_industry_fuzzy_match():
-    # substring either direction → GICS variants resolve
-    assert any(d["indicator"] == "auto_saar"
-               for d in rem.drivers_for_industry("Automobiles & Components"))
+    # exact FMP names + substring variants both resolve
     assert any(d["indicator"] == "semi_production_yoy"
                for d in rem.drivers_for_industry("Semiconductors"))
+    assert any(d["indicator"] == "auto_saar"
+               for d in rem.drivers_for_industry("Auto - Parts"))
 
 
 def test_drivers_for_industry_unknown_or_empty():
@@ -80,7 +80,7 @@ def test_driver_shape_and_direction():
 
 def test_drivers_with_values_empty_when_no_panel(db_engine):
     with db_engine.connect() as conn:
-        assert rem.drivers_with_values("Automobiles", conn=conn) == []
+        assert rem.drivers_with_values("Auto - Manufacturers", conn=conn) == []
 
 
 def test_drivers_with_values_with_data(db_engine):
@@ -89,7 +89,7 @@ def test_drivers_with_values_with_data(db_engine):
             ("auto_saar", "2026-01-01", 15.0),
             ("auto_saar", "2026-06-01", 15.6),
         ])
-        ds = rem.drivers_with_values("Automobiles", conn=conn)
+        ds = rem.drivers_with_values("Auto - Manufacturers", conn=conn)
         match = [d for d in ds if d["indicator"] == "auto_saar"]
         assert match and match[0]["value"] == 15.6
         assert "mechanism" in match[0]
@@ -99,7 +99,7 @@ def test_drivers_with_values_single_row_fallback(db_engine):
     # One reading only → get_trend returns None, but get_signal fallback keeps it.
     with db_engine.connect() as conn:
         _seed_macro_panel(conn, [("auto_saar", "2026-06-01", 16.5)])
-        ds = rem.drivers_with_values("Automobiles", conn=conn)
+        ds = rem.drivers_with_values("Auto - Manufacturers", conn=conn)
         match = [d for d in ds if d["indicator"] == "auto_saar"]
         assert match and match[0]["value"] == 16.5
         assert match[0]["change_pct"] is None  # no trend with one row
@@ -107,7 +107,7 @@ def test_drivers_with_values_single_row_fallback(db_engine):
 
 def test_render_demand_context_empty_when_no_data(db_engine):
     with db_engine.connect() as conn:
-        assert rem.render_demand_context("Automobiles", conn=conn) == ""
+        assert rem.render_demand_context("Auto - Manufacturers", conn=conn) == ""
 
 
 def test_render_demand_context_renders_block(db_engine):
@@ -116,7 +116,7 @@ def test_render_demand_context_renders_block(db_engine):
             ("auto_saar", "2026-01-01", 15.0),
             ("auto_saar", "2026-06-01", 15.6),
         ])
-        block = rem.render_demand_context("Automobiles", conn=conn)
+        block = rem.render_demand_context("Auto - Manufacturers", conn=conn)
         assert "FORWARD-DEMAND SUBSTRATE" in block
         assert "auto_saar" in block
 
@@ -134,4 +134,4 @@ def test_render_demand_context_disabled(monkeypatch, db_engine):
             ("auto_saar", "2026-01-01", 15.0),
             ("auto_saar", "2026-06-01", 15.6),
         ])
-        assert rem.render_demand_context("Automobiles", conn=conn) == ""
+        assert rem.render_demand_context("Auto - Manufacturers", conn=conn) == ""

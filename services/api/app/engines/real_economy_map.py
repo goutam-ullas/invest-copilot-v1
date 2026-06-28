@@ -47,100 +47,105 @@ REAL_ECONOMY_MAP_ENABLED = os.getenv(
 # Industries use GICS industry names (matched fuzzily — see _industry_matches).
 # ---------------------------------------------------------------------------
 
+# NOTE: industries use the FMP industry taxonomy (what `company_profiles.industry`
+# + `analyst_research.industry` actually carry in prod — e.g. "Auto - Manufacturers",
+# "Semiconductors", "Specialty Retail"), NOT GICS-group names. Validated against
+# the live taxonomy 2026-06-28. Matching is fuzzy (substring either way) so close
+# variants still resolve.
 DEMAND_DRIVERS: dict[str, dict] = {
     "auto_saar": {
-        "industries": ["Automobiles", "Auto Components", "Automobile Components",
-                       "Specialty Retail", "Distributors"],
+        "industries": ["Auto - Manufacturers", "Auto - Parts", "Auto - Dealerships"],
         "direction": "+", "lag_months": 0,
         "mechanism": "light-vehicle unit demand → OEM + parts + dealer revenue",
     },
     "housing_starts": {
-        "industries": ["Building Products", "Homebuilding", "Household Durables",
-                       "Construction Materials", "Specialty Retail",
-                       "Construction & Engineering"],
+        "industries": ["Residential Construction", "Construction Materials",
+                       "Construction", "Home Improvement", "Engineering & Construction"],
         "direction": "+", "lag_months": 3,
         "mechanism": "starts lead materials, fixtures and appliance pull-through by ~1-2 quarters",
     },
     "building_permits": {
-        "industries": ["Homebuilding", "Building Products", "Construction Materials"],
+        "industries": ["Residential Construction", "Construction Materials"],
         "direction": "+", "lag_months": 6,
         "mechanism": "permits lead starts → forward construction-materials demand",
     },
     "core_capex_orders_yoy": {
-        "industries": ["Machinery", "Electrical Equipment", "Industrial Conglomerates",
-                       "Trading Companies & Distributors"],
+        "industries": ["Industrial - Machinery", "Electrical Equipment & Parts",
+                       "Agricultural - Machinery", "Industrial - Distribution", "Conglomerates"],
         "direction": "+", "lag_months": 6,
         "mechanism": "nondefense capex orders → industrial revenue ~2 quarters out",
     },
     "durable_new_orders_yoy": {
-        "industries": ["Machinery", "Aerospace & Defense", "Electrical Equipment"],
+        "industries": ["Industrial - Machinery", "Aerospace & Defense", "Electrical Equipment & Parts"],
         "direction": "+", "lag_months": 3,
         "mechanism": "durable-goods orders → forward production schedules",
     },
     "durable_unfilled_orders": {
-        "industries": ["Machinery", "Aerospace & Defense", "Industrial Conglomerates"],
+        "industries": ["Industrial - Machinery", "Aerospace & Defense", "Conglomerates"],
         "direction": "+", "lag_months": 0,
         "mechanism": "backlog = booked-but-unshipped demand visibility",
     },
     "capacity_util": {
-        "industries": ["Machinery", "Chemicals", "Paper & Forest Products",
-                       "Metals & Mining", "Containers & Packaging"],
+        "industries": ["Chemicals", "Chemicals - Specialty", "Steel", "Aluminum",
+                       "Copper", "Paper, Lumber & Forest Products", "Industrial Materials"],
         "direction": "+", "lag_months": 0,
         "mechanism": "high utilization → pricing power + capex restart; low → margin/pricing erosion",
     },
     "industrial_production_yoy": {
-        "industries": ["Machinery", "Electrical Equipment", "Road & Rail",
-                       "Trading Companies & Distributors"],
+        "industries": ["Industrial - Machinery", "Electrical Equipment & Parts",
+                       "Industrial - Distribution"],
         "direction": "+", "lag_months": 0,
         "mechanism": "goods output = downstream industrial + freight demand",
     },
     "mfg_production_yoy": {
-        "industries": ["Machinery", "Electrical Equipment", "Chemicals"],
+        "industries": ["Industrial - Machinery", "Electrical Equipment & Parts", "Chemicals"],
         "direction": "+", "lag_months": 0,
         "mechanism": "manufacturing output drives industrial input demand",
     },
     "retail_inv_to_sales": {
-        "industries": ["Specialty Retail", "Multiline Retail",
-                       "Textiles, Apparel & Luxury Goods", "Household Durables"],
+        "industries": ["Specialty Retail", "Apparel - Retail", "Discount Stores",
+                       "Luxury Goods", "Apparel - Footwear & Accessories"],
         "direction": "-", "lag_months": 0,
         "mechanism": "high inventory-to-sales → destock + discounting → gross-margin hit",
     },
     "total_inv_to_sales": {
-        "industries": ["Trading Companies & Distributors", "Air Freight & Logistics",
-                       "Road & Rail"],
+        "industries": ["Industrial - Distribution", "Integrated Freight & Logistics",
+                       "Railroads", "Trucking"],
         "direction": "-", "lag_months": 0,
         "mechanism": "whole-economy inventory overhang → goods-flow + restocking slowdown",
     },
     "cass_freight_shipments_yoy": {
-        "industries": ["Road & Rail", "Air Freight & Logistics", "Marine", "Trucking"],
+        "industries": ["Railroads", "Trucking", "Integrated Freight & Logistics"],
         "direction": "+", "lag_months": 0,
         "mechanism": "shipment volume = freight revenue + real goods-demand nowcast",
     },
     "semi_production_yoy": {
-        "industries": ["Semiconductors", "Semiconductors & Semiconductor Equipment",
-                       "Technology Hardware, Storage & Peripherals",
-                       "Electronic Equipment, Instruments & Components"],
+        "industries": ["Semiconductors", "Computer Hardware", "Consumer Electronics",
+                       "Hardware, Equipment & Parts", "Communication Equipment"],
         "direction": "+", "lag_months": 0,
         "mechanism": "fab output → semiconductor equipment + downstream electronics demand",
     },
 }
 
-# GICS sector → representative industries (only those that appear in
-# DEMAND_DRIVERS). Lets `drivers_for_sector` work when an industry isn't known.
+# Sector → representative FMP industries (only those in DEMAND_DRIVERS). Lets
+# `drivers_for_sector` work when the specific industry isn't mapped.
 SECTOR_TO_INDUSTRIES: dict[str, list[str]] = {
-    "Consumer Discretionary": ["Automobiles", "Auto Components", "Specialty Retail",
-                               "Multiline Retail", "Household Durables",
-                               "Textiles, Apparel & Luxury Goods", "Homebuilding"],
-    "Industrials": ["Machinery", "Electrical Equipment", "Industrial Conglomerates",
-                    "Aerospace & Defense", "Road & Rail", "Air Freight & Logistics",
-                    "Building Products", "Construction & Engineering",
-                    "Trading Companies & Distributors", "Marine"],
-    "Materials": ["Chemicals", "Construction Materials", "Metals & Mining",
-                  "Paper & Forest Products", "Containers & Packaging"],
-    "Information Technology": ["Semiconductors",
-                              "Semiconductors & Semiconductor Equipment",
-                              "Technology Hardware, Storage & Peripherals",
-                              "Electronic Equipment, Instruments & Components"],
+    "Consumer Discretionary": ["Auto - Manufacturers", "Auto - Parts", "Specialty Retail",
+                               "Apparel - Retail", "Discount Stores", "Luxury Goods",
+                               "Residential Construction", "Home Improvement"],
+    "Consumer Cyclical": ["Auto - Manufacturers", "Auto - Parts", "Specialty Retail",
+                          "Apparel - Retail", "Residential Construction", "Home Improvement"],
+    "Industrials": ["Industrial - Machinery", "Electrical Equipment & Parts", "Conglomerates",
+                    "Aerospace & Defense", "Railroads", "Trucking",
+                    "Integrated Freight & Logistics", "Industrial - Distribution",
+                    "Engineering & Construction"],
+    "Materials": ["Chemicals", "Chemicals - Specialty", "Steel", "Aluminum", "Copper",
+                  "Construction Materials", "Paper, Lumber & Forest Products", "Industrial Materials"],
+    "Basic Materials": ["Chemicals", "Steel", "Aluminum", "Copper", "Construction Materials"],
+    "Information Technology": ["Semiconductors", "Computer Hardware", "Consumer Electronics",
+                              "Hardware, Equipment & Parts", "Communication Equipment"],
+    "Technology": ["Semiconductors", "Computer Hardware", "Consumer Electronics",
+                   "Hardware, Equipment & Parts", "Communication Equipment"],
 }
 
 

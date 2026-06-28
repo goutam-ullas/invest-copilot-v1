@@ -35,7 +35,7 @@ def test_handler_returns_substrate_for_known_symbol(eng):
     with eng.connect() as conn:
         conn.execute(text(
             "INSERT INTO company_profiles (symbol, sector, industry) "
-            "VALUES ('F', 'Consumer Discretionary', 'Automobiles')"
+            "VALUES ('F', 'Consumer Discretionary', 'Auto - Manufacturers')"
         ))
         for d, v in (("2026-01-01", 16.2), ("2026-06-01", 15.4)):
             conn.execute(text(
@@ -44,7 +44,7 @@ def test_handler_returns_substrate_for_known_symbol(eng):
         conn.commit()
         res = at.run_analyst_tool("get_forward_demand", {}, symbol="F", conn=conn)
     assert res["ok"] is True
-    assert res["industry"] == "Automobiles"
+    assert res["industry"] == "Auto - Manufacturers"
     inds = [d["indicator"] for d in res.get("forward_demand_drivers", [])]
     assert "auto_saar" in inds
 
