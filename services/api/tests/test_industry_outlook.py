@@ -221,6 +221,13 @@ def test_validate_industry_view_schema_rules():
     cleaned, err = V(bad)
     assert cleaned is None and "confidence_score_out_of_range" in err
 
+    # ABSENT confidence_score is TOLERATED → defaults to neutral 0.5 (Haiku drops
+    # this trailing scalar on long outputs; don't discard the whole view over it).
+    ok = _valid_view()
+    del ok["confidence_score"]
+    cleaned, err = V(ok)
+    assert cleaned is not None and cleaned["confidence_score"] == 0.5, err
+
     # bad risk severity
     bad = _valid_view()
     bad["risks"] = [{"name": "X", "severity": "extreme"}]

@@ -277,17 +277,23 @@ def _validate_industry_view_schema(
         cleaned_risks.append({"name": name.strip(), "severity": sev})
     cleaned["risks"] = cleaned_risks
 
-    # confidence_score (required, [0,1])
+    # confidence_score ([0,1]): a PRESENT value is validated strictly; an ABSENT
+    # value defaults to a neutral 0.5 rather than rejecting the whole view — Haiku
+    # intermittently drops this trailing scalar on long outputs, and a complete
+    # demand/composition/variant view is not worth discarding over it (same
+    # tolerance rationale as catalysts/risks). cycle_position + regulatory_pressure
+    # remain hard-required (they define the view).
     conf_raw = view.get("confidence_score")
-    try:
-        conf = float(conf_raw) if conf_raw is not None else None
-    except (TypeError, ValueError):
-        return None, f"confidence_score_not_numeric:{conf_raw!r}"
-    if conf is None:
-        return None, "confidence_score_missing"
-    if math.isnan(conf) or math.isinf(conf) or conf < 0.0 or conf > 1.0:
-        return None, f"confidence_score_out_of_range:{conf}"
-    cleaned["confidence_score"] = conf
+    if conf_raw is None:
+        cleaned["confidence_score"] = 0.5
+    else:
+        try:
+            conf = float(conf_raw)
+        except (TypeError, ValueError):
+            return None, f"confidence_score_not_numeric:{conf_raw!r}"
+        if math.isnan(conf) or math.isinf(conf) or conf < 0.0 or conf > 1.0:
+            return None, f"confidence_score_out_of_range:{conf}"
+        cleaned["confidence_score"] = conf
 
     # ── Phase 2 forward demand/supply-balance chain (all OPTIONAL — additive,
     #    nullable; validate shape if present, default None if absent). Keeps
@@ -752,9 +758,10 @@ ALSO: cycle_position (early_expansion | mid_expansion | late_expansion | recessi
 recovery); 1-5 catalysts (named, horizon_months, sign); 1-5 risks (named, severity);
 regulatory_pressure (low|medium|high|severe); confidence_score (how much grounding you had).
 Be calibrated, not promotional. Keep names concrete and quotable.
-Always include BOTH `catalysts` and `risks` (1-5 each) — never omit `risks`. `demand_composition`
-is optional: if the response is getting long, keep it terse (2-3 components), but never drop a
-required field to make room for it.
+ALWAYS emit ALL required fields, even on a long response: `catalysts` (1-5), `risks` (1-5), AND
+`confidence_score` (0-1) — these are the ones most often forgotten at the end. `demand_composition`
+is optional: if the response is getting long, keep it terse (2-3 components) or omit it, but NEVER
+drop a required field to make room for it. End your output by double-checking `confidence_score` is set.
 
 NUMERIC OUTPUT FORMAT (CRITICAL):
 - `demand_growth_12m`, `demand_growth_3y`, `supply_growth_3y` MUST be decimal fractions, NOT percentages.
