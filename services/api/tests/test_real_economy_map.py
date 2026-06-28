@@ -95,6 +95,16 @@ def test_drivers_with_values_with_data(db_engine):
         assert "mechanism" in match[0]
 
 
+def test_drivers_with_values_single_row_fallback(db_engine):
+    # One reading only → get_trend returns None, but get_signal fallback keeps it.
+    with db_engine.connect() as conn:
+        _seed_macro_panel(conn, [("auto_saar", "2026-06-01", 16.5)])
+        ds = rem.drivers_with_values("Automobiles", conn=conn)
+        match = [d for d in ds if d["indicator"] == "auto_saar"]
+        assert match and match[0]["value"] == 16.5
+        assert match[0]["change_pct"] is None  # no trend with one row
+
+
 def test_render_demand_context_empty_when_no_data(db_engine):
     with db_engine.connect() as conn:
         assert rem.render_demand_context("Automobiles", conn=conn) == ""

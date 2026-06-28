@@ -209,13 +209,22 @@ def drivers_with_values(industry: str | None, conn=None) -> list[dict]:
             tr = macro_panel.get_trend(d["indicator"], conn=conn)
         except Exception:
             tr = None
-        if not tr or tr.get("value") is None:
+        val = tr.get("value") if tr else None
+        # Fallback: get_trend needs ≥2 rows; when a real_demand series has only
+        # one reading yet (fresh substrate), fall back to the latest spot value
+        # so the indicator is still usable — the 90d trend is a bonus, not a gate.
+        if val is None:
+            try:
+                val = macro_panel.get_signal(d["indicator"], conn=conn)
+            except Exception:
+                val = None
+        if val is None:
             continue
         out.append({
             **d,
-            "value": tr.get("value"),
-            "change_pct": tr.get("change_pct"),
-            "trend": tr.get("direction"),
+            "value": val,
+            "change_pct": (tr or {}).get("change_pct"),
+            "trend": (tr or {}).get("direction"),
         })
     return out
 
