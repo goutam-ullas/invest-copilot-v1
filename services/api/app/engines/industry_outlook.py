@@ -82,6 +82,12 @@ _VALID_CYCLE_POSITIONS = {
 _VALID_REG_PRESSURES = {"low", "medium", "high", "severe"}
 _VALID_CATALYST_SIGNS = {"positive", "negative"}
 _VALID_RISK_SEVERITIES = {"low", "medium", "high", "severe"}
+# Phase 2 forward demand/supply-balance enums
+_VALID_SUPPLY_RESPONSE = {"tightening", "balanced", "loosening"}
+_VALID_PRICING_POWER = {"strong", "neutral", "weak"}
+_VALID_MARGIN_DIRECTION = {"expanding", "stable", "compressing"}
+_VALID_DRIVER_CONTRIBUTION = {"strong", "moderate", "weak"}
+_VALID_DRIVER_DIRECTION = {"+", "-"}
 
 
 def _validate_industry_view_schema(
@@ -206,6 +212,82 @@ def _validate_industry_view_schema(
     if math.isnan(conf) or math.isinf(conf) or conf < 0.0 or conf > 1.0:
         return None, f"confidence_score_out_of_range:{conf}"
     cleaned["confidence_score"] = conf
+
+    # ── Phase 2 forward demand/supply-balance chain (all OPTIONAL — additive,
+    #    nullable; validate shape if present, default None if absent). Keeps
+    #    the schema gate tolerant so a partial response still persists the
+    #    existing fields rather than getting rejected wholesale. ──
+
+    # demand_drivers (optional list, ≤6)
+    dd_raw = view.get("demand_drivers")
+    if dd_raw is None:
+        cleaned["demand_drivers"] = None
+    elif not isinstance(dd_raw, list):
+        return None, "demand_drivers_not_list"
+    else:
+        dd_clean: list[dict[str, Any]] = []
+        for i, d in enumerate(dd_raw[:6]):
+            if not isinstance(d, dict):
+                return None, f"demand_driver_{i}_not_dict"
+            ind = d.get("indicator")
+            if not isinstance(ind, str) or not ind.strip():
+                return None, f"demand_driver_{i}_indicator_invalid"
+            item: dict[str, Any] = {"indicator": ind.strip(),
+                                    "rationale": str(d.get("rationale", "")).strip()}
+            dirn = d.get("direction")
+            if isinstance(dirn, str) and dirn.strip() in _VALID_DRIVER_DIRECTION:
+                item["direction"] = dirn.strip()
+            contrib = d.get("contribution")
+            if isinstance(contrib, str) and contrib.strip().lower() in _VALID_DRIVER_CONTRIBUTION:
+                item["contribution"] = contrib.strip().lower()
+            cv = d.get("current_value")
+            if cv is not None:
+                try:
+                    item["current_value"] = float(cv)
+                except (TypeError, ValueError):
+                    pass
+            dd_clean.append(item)
+        cleaned["demand_drivers"] = dd_clean
+
+    # supply_response / pricing_power / margin_direction (optional enums)
+    for key, valid in (
+        ("supply_response", _VALID_SUPPLY_RESPONSE),
+        ("pricing_power", _VALID_PRICING_POWER),
+        ("margin_direction", _VALID_MARGIN_DIRECTION),
+    ):
+        raw = view.get(key)
+        if raw is None:
+            cleaned[key] = None
+        elif isinstance(raw, str) and raw.strip().lower() in valid:
+            cleaned[key] = raw.strip().lower()
+        else:
+            return None, f"{key}_invalid:{raw!r}"
+
+    # demand_supply_balance (optional, [-1, +1])
+    bal_raw = view.get("demand_supply_balance")
+    if bal_raw is None:
+        cleaned["demand_supply_balance"] = None
+    else:
+        try:
+            bal = float(bal_raw)
+        except (TypeError, ValueError):
+            return None, f"demand_supply_balance_not_numeric:{bal_raw!r}"
+        if math.isnan(bal) or math.isinf(bal) or bal < -1.0 or bal > 1.0:
+            return None, f"demand_supply_balance_out_of_range:{bal}"
+        cleaned["demand_supply_balance"] = bal
+
+    # variant_vs_consensus (optional object {has_variant, claim, evidence})
+    vc_raw = view.get("variant_vs_consensus")
+    if vc_raw is None:
+        cleaned["variant_vs_consensus"] = None
+    elif not isinstance(vc_raw, dict):
+        return None, "variant_vs_consensus_not_dict"
+    else:
+        cleaned["variant_vs_consensus"] = {
+            "has_variant": bool(vc_raw.get("has_variant", False)),
+            "claim": str(vc_raw.get("claim", "")).strip(),
+            "evidence": str(vc_raw.get("evidence", "")).strip(),
+        }
 
     return cleaned, None
 
@@ -354,6 +436,7 @@ def _gather_with_conn(industry: str, conn) -> dict[str, Any]:
         "assoc_reports": [],
         "sellside_excerpts": [],
         "macro_snapshot": {},
+        "real_economy": [],  # Phase 1 substrate: forward-demand indicators driving this industry
         "fetch_errors": [],
     }
 
@@ -497,6 +580,16 @@ def _gather_with_conn(industry: str, conn) -> dict[str, Any]:
         log.debug("industry_outlook gather macro_snapshot failed: %s", e)
         out["fetch_errors"].append(f"macro_snapshot:{e}")
 
+    # --- Real-economy forward-demand substrate (Phase 1). The INDEPENDENT
+    #     activity-derived demand read the synthesis must anchor its
+    #     demand_growth + demand/supply balance to (vs the GDP proxy alone).
+    try:
+        from . import real_economy_map
+        out["real_economy"] = real_economy_map.drivers_with_values(industry, conn=conn)
+    except Exception as e:
+        log.debug("industry_outlook gather real_economy failed: %s", e)
+        out["fetch_errors"].append(f"real_economy:{e}")
+
     return out
 
 
@@ -528,51 +621,79 @@ def _trim_for_prompt(result: dict, *, max_chars: int = 4000) -> dict:
 # Synthesis call
 # ---------------------------------------------------------------------------
 
-_SYSTEM_PROMPT = """You are a senior sell-side industry strategist.
+_SYSTEM_PROMPT = """You are a forward demand/supply analyst for a single GICS industry-group.
+You reason like a discretionary hedge-fund analyst: from where END-DEMAND is going,
+to how SUPPLY responds, to the balance between them, to pricing power, to margins —
+and to where this forward read DIVERGES from where the Street (consensus) is positioned.
 
-Given a packet of evidence about a single GICS industry-group (top
-companies, recent 10-K Item 1 excerpts, transcript summaries,
-government / association reports, sell-side excerpts, and a macro
-snapshot), produce a structured top-down view via the
-`submit_industry_view` tool.
+You are given an evidence packet: a `real_economy_substrate` (INDEPENDENT
+forward-demand indicators derived from economic activity — capacity utilization,
+orders/backlog, inventory-to-sales, freight, vehicle SAAR, housing starts, etc.),
+plus top companies, 10-K Item 1 excerpts, transcript summaries, government/association
+reports, and a macro snapshot. Produce a structured view via `submit_industry_view`.
 
-Be calibrated, not promotional. demand_growth_3y is treated as the
-3-year structural growth anchor downstream — round-trip honestly:
-prefer the macro_snapshot's real_gdp_yoy + recession_prob_12m as a
-sanity check and only deviate when the industry packet justifies it.
+REASONING CHAIN (do this in order):
+1. DEMAND DRIVERS — anchor demand_growth to the `real_economy_substrate`, NOT the GDP
+   proxy alone. For each indicator that materially drives this industry, record it in
+   `demand_drivers` with {indicator (use the substrate's `indicator` key verbatim),
+   current_value, direction ("+"/"-"), contribution ("strong"/"moderate"/"weak"),
+   rationale}. demand_growth_12m / demand_growth_3y MUST be justified by these drivers.
+   If the substrate is empty, fall back to the macro snapshot + filings and say so in
+   the rationale (lower confidence_score).
+2. SUPPLY RESPONSE — `supply_response`: tightening | balanced | loosening. Read capacity
+   utilization, capex/orders, announced additions. High utilization + flat capex →
+   tightening; oversupply / capex boom → loosening.
+3. DEMAND/SUPPLY BALANCE — `demand_supply_balance` in [-1, +1]: + = demand outruns
+   supply (short market, pricing power); - = oversupply. This is the alpha variable.
+4. PRICING POWER — `pricing_power`: strong | neutral | weak, derived from the balance +
+   inventory-to-sales (high inv/sales → discounting → weak).
+5. MARGIN DIRECTION — `margin_direction`: expanding | stable | compressing (pricing power
+   vs input-cost drivers).
+6. VARIANT VS CONSENSUS — `variant_vs_consensus`: {has_variant (bool), claim (one sentence:
+   where your forward-demand read DIFFERS from where the Street is positioned), evidence
+   (the substrate indicator(s) that support it)}. Set has_variant=false if your read simply
+   agrees with consensus — do NOT manufacture a variant. The strongest views name a real
+   divergence (e.g. "SAAR rolling over while consensus models flat units").
 
-cycle_position MUST be one of: early_expansion, mid_expansion,
-late_expansion, recession, recovery. Lean on macro_snapshot
-(composite_leading_idx, recession_prob_12m, fed_funds) plus any
-explicit industry cycle signals in the evidence.
-
-Provide 1-5 catalysts (named, with horizon_months and sign) and 1-5
-risks (named, with severity). Keep names concrete and quotable.
-
-confidence_score should reflect how much grounding evidence you had.
+ALSO: cycle_position (early_expansion | mid_expansion | late_expansion | recession |
+recovery); 1-5 catalysts (named, horizon_months, sign); 1-5 risks (named, severity);
+regulatory_pressure (low|medium|high|severe); confidence_score (how much grounding you had).
+Be calibrated, not promotional. Keep names concrete and quotable.
 
 NUMERIC OUTPUT FORMAT (CRITICAL):
 - `demand_growth_12m`, `demand_growth_3y`, `supply_growth_3y` MUST be decimal fractions, NOT percentages.
-- Example: 5% growth → `0.05` (NOT `5` or `5.0`)
-- Example: -2% contraction → `-0.02` (NOT `-2` or `-2.0`)
-- Range: typically `-0.20` to `+0.30` for demand growth.
+- Example: 5% growth → `0.05` (NOT `5`); -2% → `-0.02`. Range typically `-0.20`..`+0.30`.
+- `demand_supply_balance` is a fraction in [-1, +1].
 
-EXAMPLE OUTPUT (for "Pharmaceuticals, Biotechnology & Life Sciences"):
+EXAMPLE OUTPUT (for "Automobiles & Components"):
 {
-  "cycle_position": "mid_expansion",
-  "demand_growth_12m": 0.06,
-  "demand_growth_3y": 0.05,
-  "supply_growth_3y": 0.04,
-  "regulatory_pressure": "high",
+  "cycle_position": "late_expansion",
+  "demand_growth_12m": -0.03,
+  "demand_growth_3y": 0.01,
+  "supply_growth_3y": 0.02,
+  "demand_drivers": [
+    {"indicator": "auto_saar", "current_value": 15.4, "direction": "-", "contribution": "strong",
+     "rationale": "light-vehicle SAAR rolling over from 16.2 → unit demand softening into 2026"},
+    {"indicator": "retail_inv_to_sales", "current_value": 1.42, "direction": "-", "contribution": "moderate",
+     "rationale": "dealer inventory rebuild → incentive/discount pressure on ASPs"}
+  ],
+  "supply_response": "loosening",
+  "demand_supply_balance": -0.35,
+  "pricing_power": "weak",
+  "margin_direction": "compressing",
+  "variant_vs_consensus": {
+    "has_variant": true,
+    "claim": "Unit demand is rolling over while consensus still models flat-to-up SAAR and stable incentives.",
+    "evidence": "auto_saar falling + retail inventory-to-sales rising"
+  },
+  "regulatory_pressure": "medium",
   "catalysts": [
-    {"name": "GLP-1 obesity TAM expansion", "horizon_months": 18, "sign": "positive"},
-    {"name": "IRA Medicare price negotiation cohort 2", "horizon_months": 24, "sign": "negative"}
+    {"name": "EV price war / incentive escalation", "horizon_months": 12, "sign": "negative"}
   ],
   "risks": [
-    {"name": "Patent cliff exposure 2026-2028", "severity": "high"},
-    {"name": "FDA staffing-driven approval delays", "severity": "medium"}
+    {"name": "Affordability ceiling caps unit demand", "severity": "high"}
   ],
-  "confidence_score": 0.74
+  "confidence_score": 0.71
 }
 """
 
@@ -599,6 +720,35 @@ _TOOL_SCHEMA = {
             "demand_growth_12m": {"type": "number"},
             "demand_growth_3y": {"type": "number"},
             "supply_growth_3y": {"type": "number"},
+            # ── Phase 2: forward demand/supply-balance chain ──
+            "demand_drivers": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "indicator": {"type": "string"},
+                        "current_value": {"type": "number"},
+                        "direction": {"type": "string", "enum": ["+", "-"]},
+                        "contribution": {"type": "string", "enum": ["strong", "moderate", "weak"]},
+                        "rationale": {"type": "string"},
+                    },
+                    "required": ["indicator", "rationale"],
+                },
+            },
+            "supply_response": {"type": "string", "enum": ["tightening", "balanced", "loosening"]},
+            "demand_supply_balance": {"type": "number", "minimum": -1.0, "maximum": 1.0},
+            "pricing_power": {"type": "string", "enum": ["strong", "neutral", "weak"]},
+            "margin_direction": {"type": "string", "enum": ["expanding", "stable", "compressing"]},
+            "variant_vs_consensus": {
+                "type": "object",
+                "properties": {
+                    "has_variant": {"type": "boolean"},
+                    "claim": {"type": "string"},
+                    "evidence": {"type": "string"},
+                },
+                "required": ["has_variant"],
+            },
             "regulatory_pressure": {
                 "type": "string",
                 "enum": ["low", "medium", "high", "severe"],
@@ -652,6 +802,7 @@ def _build_user_message(industry: str, inputs: dict[str, Any]) -> str:
         "industry": industry,
         "as_of_date": inputs.get("as_of_date"),
         "macro_snapshot": inputs.get("macro_snapshot") or {},
+        "real_economy_substrate": inputs.get("real_economy") or [],
         "companies": inputs.get("companies") or [],
         "filings_excerpts": inputs.get("filings_excerpts") or {},
         "transcript_summaries": inputs.get("transcript_summaries") or [],
@@ -800,6 +951,20 @@ def synthesize_industry_view(
             "raw_usage": raw_usage,
         }
 
+    # Soft grounding telemetry (Phase 2): when substrate indicators were
+    # supplied, did the model actually cite at least one in demand_drivers?
+    # Non-blocking — informs whether to tighten the gate / escalate the model.
+    try:
+        sub_inds = {d.get("indicator") for d in (inputs.get("real_economy") or [])}
+        cited = {d.get("indicator") for d in (cleaned.get("demand_drivers") or [])}
+        if sub_inds and not (sub_inds & cited):
+            log.info(
+                "industry_outlook %s: demand_drivers cited none of %d supplied substrate indicators",
+                industry, len(sub_inds),
+            )
+    except Exception:
+        pass
+
     return {
         "ok": True,
         "view": cleaned,
@@ -842,6 +1007,13 @@ def _persist_industry_outlook_row(
         "cost": float(haiku_cost_usd),
         "in_t": int(haiku_input_tokens),
         "out_t": int(haiku_output_tokens),
+        # Phase 2 forward demand/supply-balance fields (nullable)
+        "dd": json.dumps(view["demand_drivers"]) if view.get("demand_drivers") is not None else None,
+        "sr": view.get("supply_response"),
+        "dsb": view.get("demand_supply_balance"),
+        "pp": view.get("pricing_power"),
+        "md": view.get("margin_direction"),
+        "vc": json.dumps(view["variant_vs_consensus"]) if view.get("variant_vs_consensus") is not None else None,
     }
     try:
         if is_sqlite:
@@ -851,12 +1023,15 @@ def _persist_industry_outlook_row(
                    demand_growth_12m, demand_growth_3y, supply_growth_3y,
                    regulatory_pressure, catalysts_json, risks_json,
                    confidence_score, sources_json,
-                   haiku_cost_usd, haiku_input_tokens, haiku_output_tokens)
+                   haiku_cost_usd, haiku_input_tokens, haiku_output_tokens,
+                   demand_drivers_json, supply_response, demand_supply_balance,
+                   pricing_power, margin_direction, variant_vs_consensus_json)
                 VALUES (:as_of, :ind, :cp,
                         :dg12, :dg3y, :sg3y,
                         :rp, :cats, :risks,
                         :conf, :src,
-                        :cost, :in_t, :out_t)
+                        :cost, :in_t, :out_t,
+                        :dd, :sr, :dsb, :pp, :md, :vc)
                 ON CONFLICT(as_of_date, industry)
                 DO UPDATE SET
                   cycle_position        = excluded.cycle_position,
@@ -871,6 +1046,12 @@ def _persist_industry_outlook_row(
                   haiku_cost_usd        = excluded.haiku_cost_usd,
                   haiku_input_tokens    = excluded.haiku_input_tokens,
                   haiku_output_tokens   = excluded.haiku_output_tokens,
+                  demand_drivers_json   = excluded.demand_drivers_json,
+                  supply_response       = excluded.supply_response,
+                  demand_supply_balance = excluded.demand_supply_balance,
+                  pricing_power         = excluded.pricing_power,
+                  margin_direction      = excluded.margin_direction,
+                  variant_vs_consensus_json = excluded.variant_vs_consensus_json,
                   ingested_at           = CURRENT_TIMESTAMP
             """), params)
         else:
@@ -880,12 +1061,15 @@ def _persist_industry_outlook_row(
                    demand_growth_12m, demand_growth_3y, supply_growth_3y,
                    regulatory_pressure, catalysts_json, risks_json,
                    confidence_score, sources_json,
-                   haiku_cost_usd, haiku_input_tokens, haiku_output_tokens)
+                   haiku_cost_usd, haiku_input_tokens, haiku_output_tokens,
+                   demand_drivers_json, supply_response, demand_supply_balance,
+                   pricing_power, margin_direction, variant_vs_consensus_json)
                 VALUES (:as_of, :ind, :cp,
                         :dg12, :dg3y, :sg3y,
                         :rp, CAST(:cats AS jsonb), CAST(:risks AS jsonb),
                         :conf, CAST(:src AS jsonb),
-                        :cost, :in_t, :out_t)
+                        :cost, :in_t, :out_t,
+                        CAST(:dd AS jsonb), :sr, :dsb, :pp, :md, CAST(:vc AS jsonb))
                 ON CONFLICT (as_of_date, industry)
                 DO UPDATE SET
                   cycle_position        = EXCLUDED.cycle_position,
@@ -900,6 +1084,12 @@ def _persist_industry_outlook_row(
                   haiku_cost_usd        = EXCLUDED.haiku_cost_usd,
                   haiku_input_tokens    = EXCLUDED.haiku_input_tokens,
                   haiku_output_tokens   = EXCLUDED.haiku_output_tokens,
+                  demand_drivers_json   = EXCLUDED.demand_drivers_json,
+                  supply_response       = EXCLUDED.supply_response,
+                  demand_supply_balance = EXCLUDED.demand_supply_balance,
+                  pricing_power         = EXCLUDED.pricing_power,
+                  margin_direction      = EXCLUDED.margin_direction,
+                  variant_vs_consensus_json = EXCLUDED.variant_vs_consensus_json,
                   ingested_at           = now()
             """), params)
         try:

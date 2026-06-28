@@ -1098,6 +1098,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260627_0195",
         module="app.migrations.versions.v20260627_0196_macro_tail_risk",
     ),
+    Migration(
+        revision="20260628_0197",
+        down_revision="20260627_0196",
+        module="app.migrations.versions.v20260628_0197_industry_outlook_balance",
+    ),
 ]
 
 

@@ -662,3 +662,99 @@ def test_analyst_research_industry_column_added(eng):
             "SELECT industry FROM analyst_research WHERE symbol = 'TEST'"
         )).fetchone()
         assert row is not None and row[0] == "Banks"
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 — forward demand/supply-balance fields (2026-06-28)
+# ---------------------------------------------------------------------------
+
+def _valid_view_with_balance() -> dict[str, Any]:
+    v = _valid_view()
+    v.update({
+        "demand_drivers": [
+            {"indicator": "auto_saar", "current_value": 15.4, "direction": "-",
+             "contribution": "strong", "rationale": "SAAR rolling over"},
+        ],
+        "supply_response": "loosening",
+        "demand_supply_balance": -0.35,
+        "pricing_power": "weak",
+        "margin_direction": "compressing",
+        "variant_vs_consensus": {"has_variant": True, "claim": "units rolling over", "evidence": "auto_saar"},
+    })
+    return v
+
+
+def test_validate_accepts_balance_fields():
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    cleaned, err = V(_valid_view_with_balance())
+    assert cleaned is not None, err
+    assert cleaned["demand_supply_balance"] == -0.35
+    assert cleaned["pricing_power"] == "weak"
+    assert cleaned["supply_response"] == "loosening"
+    assert cleaned["margin_direction"] == "compressing"
+    assert cleaned["variant_vs_consensus"]["has_variant"] is True
+    assert cleaned["demand_drivers"][0]["indicator"] == "auto_saar"
+
+
+def test_validate_balance_fields_optional_additive():
+    # Old view without the new fields still validates; new fields default None.
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    cleaned, err = V(_valid_view())
+    assert cleaned is not None, err
+    for k in ("demand_supply_balance", "pricing_power", "supply_response",
+              "margin_direction", "demand_drivers", "variant_vs_consensus"):
+        assert cleaned[k] is None
+
+
+def test_validate_rejects_bad_balance_fields():
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    base = _valid_view_with_balance()
+    assert V({**base, "pricing_power": "bogus"})[0] is None
+    assert V({**base, "supply_response": "nope"})[0] is None
+    assert V({**base, "margin_direction": "x"})[0] is None
+    assert V({**base, "demand_supply_balance": 5})[0] is None
+    assert V({**base, "demand_supply_balance": -2})[0] is None
+    # demand_driver missing the required indicator key rejects
+    assert V({**base, "demand_drivers": [{"rationale": "x"}]})[0] is None
+
+
+def test_persist_round_trips_balance_fields(eng):
+    from app.engines.industry_outlook import (
+        _validate_industry_view_schema, _persist_industry_outlook_row,
+    )
+    cleaned, _ = _validate_industry_view_schema(_valid_view_with_balance())
+    with eng.connect() as conn:
+        ok = _persist_industry_outlook_row(
+            industry="Automobiles", as_of_date="2026-06-28", view=cleaned,
+            sources={}, haiku_cost_usd=0.0, haiku_input_tokens=0,
+            haiku_output_tokens=0, conn=conn,
+        )
+        assert ok
+        row = conn.execute(text(
+            "SELECT demand_supply_balance, pricing_power, supply_response, "
+            "margin_direction, demand_drivers_json, variant_vs_consensus_json "
+            "FROM industry_outlook WHERE industry='Automobiles'"
+        )).fetchone()
+    assert row is not None
+    assert row[0] == -0.35
+    assert row[1] == "weak"
+    assert row[2] == "loosening"
+    assert row[4] is not None and "auto_saar" in row[4]
+    assert row[5] is not None and "has_variant" in row[5]
+
+
+def test_gather_injects_real_economy_substrate(eng):
+    import app.engines.industry_outlook as io
+    # Seed a forward-demand indicator that real_economy_map links to Automobiles.
+    with eng.connect() as conn:
+        for d, v in (("2026-01-01", 16.2), ("2026-06-01", 15.4)):
+            conn.execute(text(
+                "INSERT INTO macro_panel (asof_date, indicator, value, source, category, region) "
+                "VALUES (:d,'auto_saar',:v,'TEST','real_demand','US')"), {"d": d, "v": v})
+        conn.execute(text(
+            "INSERT INTO analyst_research (symbol, industry) VALUES ('F','Automobiles')"))
+        conn.commit()
+    with eng.connect() as conn:
+        out = io._gather_with_conn("Automobiles", conn)
+    inds = {d["indicator"] for d in out.get("real_economy", [])}
+    assert "auto_saar" in inds

@@ -205,7 +205,9 @@ def _industry_section(industry: str, conn) -> str:
         row = conn.execute(text("""
             SELECT cycle_position, demand_growth_12m, demand_growth_3y,
                    supply_growth_3y, regulatory_pressure, catalysts_json,
-                   risks_json, confidence_score, as_of_date
+                   risks_json, confidence_score, as_of_date,
+                   supply_response, demand_supply_balance, pricing_power,
+                   margin_direction, variant_vs_consensus_json
             FROM industry_outlook
             WHERE industry = :ind
             ORDER BY as_of_date DESC
@@ -235,6 +237,33 @@ def _industry_section(industry: str, conn) -> str:
         dg3y = f"{row[2]:.1%}" if row[2] is not None else "n/a"
         sg3y = f"{row[3]:.1%}" if row[3] is not None else "n/a"
         lines.append(f"- Demand growth: 12mo {dg12}, 3y {dg3y}; supply 3y {sg3y}")
+
+    # Phase 2: forward demand/supply balance + the variant-vs-consensus claim
+    # (indices 9-13 — supply_response, demand_supply_balance, pricing_power,
+    # margin_direction, variant_vs_consensus_json).
+    sr, dsb, pp, md = row[9], row[10], row[11], row[12]
+    if dsb is not None or pp or sr or md:
+        parts = []
+        if dsb is not None:
+            parts.append(f"balance {dsb:+.2f}")
+        if sr:
+            parts.append(f"supply {sr}")
+        if pp:
+            parts.append(f"pricing power {pp}")
+        if md:
+            parts.append(f"margins {md}")
+        if parts:
+            lines.append("- Demand/supply: " + "; ".join(parts))
+    try:
+        vc = _json.loads(row[13]) if isinstance(row[13], str) else (row[13] or {})
+    except Exception:
+        vc = {}
+    if isinstance(vc, dict) and vc.get("has_variant") and vc.get("claim"):
+        ev = vc.get("evidence")
+        lines.append(
+            f"- VARIANT vs consensus: {vc.get('claim')}"
+            + (f" [{ev}]" if ev else "")
+        )
 
     if catalysts:
         cat_lines = []
