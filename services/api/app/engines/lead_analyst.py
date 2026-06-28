@@ -597,9 +597,17 @@ Call `finalize_report` with:
     NUMBER-GROUNDING (hard): every scenario WEIGHT or PRICE you cite in the prose
     MUST match your structured `scenario_probabilities` / scenario targets — never
     invent a probability (e.g. do not write "78% bull" when your bull weight is
-    45%). A variant that leaves the reader pointing the OPPOSITE way from
-    (fair value − consensus) WITHOUT an explicit reconciliation, or that cites a
-    fabricated scenario weight, will be REJECTED.
+    45%). CONSENSUS-GROUNDING (hard): when you name "the Street consensus" /
+    "consensus mean target", you MUST use the EXACT figure from the SELL-SIDE
+    ANALYST CONSENSUS block in the briefing — never substitute your OWN fair value,
+    your base-case target, or a number from another source. (Failure mode to
+    avoid: citing your $739 fair value as "the ~$735 consensus" when the briefing's
+    consensus is $827 — that silently flips your apparent direction.) If the
+    briefing shows NO consensus PT, say "no reliable Street target" rather than
+    inventing one. A variant that leaves the reader pointing the OPPOSITE way from
+    (fair value − consensus) WITHOUT an explicit reconciliation, that cites a
+    fabricated scenario weight, or that mislabels your own number as the Street's,
+    will be REJECTED.
 
     **Independent-grounding rule** (evidence-independence): your variant view
     MUST rest on at least one INDEPENDENT or MARKET-DERIVED signal, not a mere

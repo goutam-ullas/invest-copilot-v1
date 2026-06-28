@@ -371,7 +371,46 @@ class QuantBriefing:
                     f"{counts.get('sell', 0) + counts.get('strong_sell', 0)} Sell "
                     f"({buy/total:.0%} Buy)" if total > 0 else "  No ratings"
                 )
-            if ss.get("target_mean"):
+            # Degenerate-target guard (2026-06-29): the FMP price-target
+            # endpoint intermittently persists a zero-dispersion triad
+            # (mean == high == low, e.g. META $735/$735/$735) into
+            # sell_side_ratings. Surfacing it here as "the canonical consensus"
+            # makes the LA cite a corrupt number and author a variant that
+            # contradicts the authoritative ranged consensus (META $827.50,
+            # $700-$910) — an observed verdict-incoherence. Replace a degenerate
+            # triad with the ranged value from fetch_consensus_signals (which
+            # already skips degenerate rows); if none is trustworthy, suppress
+            # the PT line so the LA never anchors on a corrupt consensus.
+            # No-op for normal names (the guard returns False → output is
+            # byte-identical).
+            t_low = ss.get("target_low")
+            t_mean = ss.get("target_mean")
+            t_high = ss.get("target_high")
+            n_analysts = ss.get("num_analysts")
+            try:
+                from .consensus_engine import (
+                    _consensus_target_degenerate,
+                    fetch_consensus_signals,
+                )
+                if t_mean and _consensus_target_degenerate(
+                    t_mean, t_high, t_low, n_analysts or None
+                ):
+                    sig = fetch_consensus_signals(self.symbol) or {}
+                    a_mean = sig.get("sell_side_pt_mean")
+                    a_high = sig.get("sell_side_pt_high")
+                    a_low = sig.get("sell_side_pt_low")
+                    if a_mean and not _consensus_target_degenerate(
+                        a_mean, a_high, a_low, None
+                    ):
+                        t_low, t_mean, t_high = a_low or a_mean, a_mean, a_high or a_mean
+                    else:
+                        t_mean = None  # no trustworthy consensus → suppress
+            except Exception as _e:
+                log.debug(
+                    "quant_briefing degenerate-consensus guard failed for %s: %s",
+                    self.symbol, _e,
+                )
+            if t_mean:
                 # Surface freshness so the LLM can recognize the briefing
                 # is post-its-training-cutoff and defer to it over its
                 # prior. Format: "PT: $L - $M - $H (n=N, as of YYYY-MM-DD)".
@@ -381,7 +420,6 @@ class QuantBriefing:
                 # agent cited "$584" while stored mean was $551.75 from
                 # 2026-04-09.
                 meta_parts: list[str] = []
-                n_analysts = ss.get("num_analysts")
                 if n_analysts:
                     meta_parts.append(f"n={n_analysts}")
                 last_updated = ss.get("last_updated") or ss.get("ratings_fetched_at")
@@ -392,8 +430,8 @@ class QuantBriefing:
                         meta_parts.append(f"as of {date_str}")
                 meta_suffix = f" ({', '.join(meta_parts)})" if meta_parts else ""
                 lines.append(
-                    f"  PT: ${ss.get('target_low', 0):.0f} - ${ss.get('target_mean', 0):.0f} - "
-                    f"${ss.get('target_high', 0):.0f}{meta_suffix}"
+                    f"  PT: ${(t_low or 0):.0f} - ${(t_mean or 0):.0f} - "
+                    f"${(t_high or 0):.0f}{meta_suffix}"
                 )
                 lines.append(
                     f"  # ↑ This $L - $M - $H is the canonical analyst "
