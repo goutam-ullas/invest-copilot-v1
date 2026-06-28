@@ -359,9 +359,32 @@ class QuantBriefing:
                     lines.append(f"  Conviction composite: {c['consensus_conviction']}")
 
         # ── Sell-Side ───────────────────────────────────────────────
-        if self.sell_side:
+        # Backfill an empty sell-side consensus from the authoritative ranged
+        # source. fetch_sell_side_consensus returns {} for some names (e.g. META)
+        # that DO have a real consensus via fetch_consensus_signals; with an
+        # empty block the LA has no Street PT to anchor on and editorializes the
+        # consensus (observed 2026-06-29: META variant said "Street near today's
+        # price" while the real consensus was $827.50). No-op when the prepared
+        # block already carries a target_mean.
+        ss = dict(self.sell_side) if isinstance(self.sell_side, dict) else {}
+        if not ss.get("target_mean"):
+            try:
+                from .consensus_engine import (
+                    _consensus_target_degenerate,
+                    fetch_consensus_signals,
+                )
+                _sig = fetch_consensus_signals(self.symbol) or {}
+                _am = _sig.get("sell_side_pt_mean")
+                if _am and not _consensus_target_degenerate(
+                    _am, _sig.get("sell_side_pt_high"), _sig.get("sell_side_pt_low"), None
+                ):
+                    ss.setdefault("target_mean", _am)
+                    ss.setdefault("target_high", _sig.get("sell_side_pt_high") or _am)
+                    ss.setdefault("target_low", _sig.get("sell_side_pt_low") or _am)
+            except Exception:
+                pass
+        if ss:
             lines.append(f"\n### SELL-SIDE ANALYST CONSENSUS (the only valid \"consensus PT\")")
-            ss = self.sell_side
             counts = ss.get("counts") or {}
             if counts:
                 total = sum(counts.values())
