@@ -269,14 +269,15 @@ def _validate_industry_view_schema(
             return None, f"{key}_out_of_range:{v} not in [{lo},{hi}]"
         cleaned[key] = v
 
-    # regulatory_pressure (required, enum)
+    # regulatory_pressure: supplementary context (NOT the cycle anchor) — an
+    # absent/invalid value defaults to neutral "medium" rather than discarding a
+    # complete demand+margin view. Same tolerance as confidence_score: the longer
+    # Phase-6/7 output makes Haiku drop this trailing enum on ~20% of runs, and a
+    # full demand/margin/variant analysis is not worth tossing over it. Only
+    # cycle_position stays hard-required (it defines the view).
     rp_raw = view.get("regulatory_pressure")
-    if not isinstance(rp_raw, str):
-        return None, "regulatory_pressure_missing_or_not_string"
-    rp = rp_raw.strip().lower()
-    if rp not in _VALID_REG_PRESSURES:
-        return None, f"regulatory_pressure_invalid:{rp_raw}"
-    cleaned["regulatory_pressure"] = rp
+    rp = rp_raw.strip().lower() if isinstance(rp_raw, str) else ""
+    cleaned["regulatory_pressure"] = rp if rp in _VALID_REG_PRESSURES else "medium"
 
     # catalysts (best-effort list 0..5). An ABSENT/empty list is tolerated and
     # defaults to [] — a model that drops this supplementary list on a long

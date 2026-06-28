@@ -203,11 +203,21 @@ def test_validate_industry_view_schema_rules():
     cleaned, err = V(bad)
     assert cleaned is None and "catalysts_size_out_of_range" in err
 
-    # missing required field
+    # missing HARD-required field (cycle_position is the only strict anchor)
     bad = _valid_view()
-    del bad["regulatory_pressure"]
+    del bad["cycle_position"]
     cleaned, err = V(bad)
-    assert cleaned is None and "regulatory_pressure" in err
+    assert cleaned is None and "cycle_position" in err
+
+    # absent/invalid regulatory_pressure is TOLERATED → defaults to "medium"
+    # (it's supplementary context, dropped on long outputs; don't toss the view).
+    ok = _valid_view()
+    del ok["regulatory_pressure"]
+    cleaned, err = V(ok)
+    assert cleaned is not None and cleaned["regulatory_pressure"] == "medium", err
+    ok2 = _valid_view()
+    ok2["regulatory_pressure"] = "bogus"
+    assert V(ok2)[0]["regulatory_pressure"] == "medium"
 
     # negative confidence
     bad = _valid_view()
