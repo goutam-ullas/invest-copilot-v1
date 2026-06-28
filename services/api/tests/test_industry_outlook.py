@@ -337,10 +337,14 @@ def test_gather_industry_inputs_pulls_top_companies(monkeypatch, eng):
     # Seed 8 symbols in this industry with varied market caps.
     rows = [(f"SYM{i}", industry) for i in range(8)]
     _seed_analyst_research_industry(eng, rows)
+    # Seed market caps in company_profiles — the table the gather query reads
+    # (`LEFT JOIN company_profiles cp ... ORDER BY cp.market_cap DESC`), NOT
+    # symbol_enrichment. Seeding the wrong table left every mcap at 0, so the
+    # rows tied and fell back to insertion order (the long-standing failure).
     with eng.connect() as conn:
         for i in range(8):
             conn.execute(text(
-                "INSERT INTO symbol_enrichment (symbol, sector, industry, market_cap) "
+                "INSERT INTO company_profiles (symbol, sector, industry, market_cap) "
                 "VALUES (:s, 'Information Technology', :i, :mc)"
             ), {"s": f"SYM{i}", "i": industry, "mc": float(i + 1) * 1e10})
         conn.commit()
