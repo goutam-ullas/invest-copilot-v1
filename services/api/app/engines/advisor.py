@@ -295,6 +295,38 @@ def _attach_industry_context(
     symbols = [str(r.get("symbol") or "").upper().strip() for r in rows if r.get("symbol")]
     screen_map = _load_latest_screen_sector_industry_by_symbol(symbols=symbols, region=region, user_id=user_id)
 
+    # Phase 4c (real-economy depth program): forward demand/supply + variant per
+    # industry, batched into a dict for per-row attach. Flag-gated (ship-dark);
+    # degrades to {} on any failure so the existing context is unaffected.
+    re_by_industry: dict[str, dict[str, Any]] = {}
+    if os.getenv("ADVISOR_REAL_ECONOMY_ENABLED", "0").lower() in ("1", "true", "yes"):
+        try:
+            import json as _json
+            from ..db import get_engine as _get_engine
+            from sqlalchemy import text as _text
+            with _get_engine().connect() as _c:
+                _rows = _c.execute(_text("""
+                    SELECT io.industry, io.demand_supply_balance, io.pricing_power,
+                           io.margin_direction, io.variant_vs_consensus_json
+                    FROM industry_outlook io
+                    JOIN (SELECT industry, MAX(as_of_date) md FROM industry_outlook GROUP BY industry) l
+                      ON l.industry = io.industry AND l.md = io.as_of_date
+                    WHERE io.demand_supply_balance IS NOT NULL
+                """)).fetchall()
+            for _r in _rows:
+                try:
+                    _vc = _json.loads(_r[4]) if isinstance(_r[4], str) else (_r[4] or None)
+                except Exception:
+                    _vc = None
+                re_by_industry[str(_r[0]).strip().lower()] = {
+                    "demand_supply_balance": float(_r[1]) if _r[1] is not None else None,
+                    "pricing_power": _r[2],
+                    "margin_direction": _r[3],
+                    "variant": (_vc.get("claim") if isinstance(_vc, dict) and _vc.get("has_variant") else None),
+                }
+        except Exception:
+            re_by_industry = {}
+
     out: list[dict[str, Any]] = []
     for r in rows:
         sym = str(r.get("symbol") or "").upper().strip()
@@ -321,6 +353,10 @@ def _attach_industry_context(
                 "symbols_count": insight.get("symbols_count"),
                 "top_symbols": insight.get("top_symbols_json") if isinstance(insight.get("top_symbols_json"), list) else [],
             }
+        if re_by_industry and industry:
+            rec_re = re_by_industry.get(industry.lower())
+            if rec_re:
+                row["real_economy_context"] = rec_re
         out.append(row)
     return out
 

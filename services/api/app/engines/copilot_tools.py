@@ -5592,12 +5592,68 @@ def _rp_synthesize(selected, seed, fit, sector_weights, objective, amount, phase
             "fills_gap": c["symbol"] in fit.get("fills_gaps", []),
             "seed_pct": round(seed.get(c["symbol"], 0) * 100, 1),
         } for c in selected]
+
+        # Phase 4c (real-economy depth program): enrich each candidate with its
+        # industry's forward demand/supply balance + variant-vs-consensus, so the
+        # strategist can lean (within the existing +/-5pt guardrail) toward names
+        # in demand-favored / Street-mispriced industries. Flag-gated, ship-dark.
+        fd_note = ""
+        if os.getenv("RESEARCH_PLAN_FORWARD_DEMAND_ENABLED", "0").lower() in ("1", "true", "yes"):
+            try:
+                from ..db import get_engine as _ge
+                from sqlalchemy import text as _t2
+                syms = [c["symbol"] for c in selected]
+                with _ge().connect() as _c:
+                    ph = ",".join(f":s{i}" for i in range(len(syms)))
+                    prm = {f"s{i}": s for i, s in enumerate(syms)}
+                    ind_rows = _c.execute(_t2(
+                        f"SELECT symbol, industry FROM company_profiles WHERE symbol IN ({ph})"
+                    ), prm).fetchall() if syms else []
+                    sym_ind = {r[0]: r[1] for r in ind_rows if r[1]}
+                    io_rows = _c.execute(_t2("""
+                        SELECT io.industry, io.demand_supply_balance, io.variant_vs_consensus_json
+                        FROM industry_outlook io
+                        JOIN (SELECT industry, MAX(as_of_date) md FROM industry_outlook GROUP BY industry) l
+                          ON l.industry = io.industry AND l.md = io.as_of_date
+                        WHERE io.demand_supply_balance IS NOT NULL
+                    """)).fetchall()
+                io_map: dict = {}
+                for r in io_rows:
+                    try:
+                        vc = _json.loads(r[2]) if isinstance(r[2], str) else (r[2] or None)
+                    except Exception:
+                        vc = None
+                    io_map[str(r[0]).strip().lower()] = (
+                        float(r[1]) if r[1] is not None else None,
+                        (vc.get("claim") if isinstance(vc, dict) and vc.get("has_variant") else None),
+                    )
+                any_fd = False
+                for cb in cand_brief:
+                    ind = sym_ind.get(cb["symbol"])
+                    bv = io_map.get(ind.strip().lower()) if ind else None
+                    if bv:
+                        cb["forward_demand_balance"] = bv[0]
+                        if bv[1]:
+                            cb["forward_demand_variant"] = bv[1]
+                        any_fd = True
+                if any_fd:
+                    fd_note = (
+                        " Each candidate may carry a forward_demand_balance (Dawo's INDEPENDENT "
+                        "demand/supply read, -1..+1; + = demand outrunning supply) and a "
+                        "forward_demand_variant (where it diverges from consensus). Within the "
+                        "+/-5pt guardrail, lean weight toward higher forward_demand_balance names "
+                        "and cite the variant in the rationale where it applies."
+                    )
+            except Exception:
+                fd_note = ""
+
         system = (
             "You are Dawo's portfolio strategist. You are given screened candidates, each with our "
             "existing Dawo Research verdict, a deterministic seed allocation (%), and the user's portfolio "
             "concentration. Refine the RANKING and write the RATIONALE narrative. You may nudge weights "
             "within +/-5 absolute points of the seed but must keep positions modest and favor names that "
             "fill the user's sector gaps. This is research, not advice — never tell the user to place a trade."
+            + fd_note
         )
         user = _json.dumps({
             "objective": objective or "balanced quality growth",

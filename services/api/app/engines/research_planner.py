@@ -28,6 +28,10 @@ VALID_SIGNALS = {
     "consensus", "valuation", "technical", "risk", "sentiment",
     "sell_side", "forensic", "capital_allocation", "insider",
     "institutional", "portfolio",
+    # Phase 4c (real-economy depth program): forward sector demand/supply +
+    # cross-sector value chain — request for forward-demand questions
+    # ("is auto demand rolling over?", "who benefits from the AI power buildout?").
+    "real_economy",
 }
 
 VALID_FRAMINGS = {

@@ -15,6 +15,7 @@ Your job is to return a JSON research plan — NOT to answer the user's question
 - insider: Form 4 buys/sells, executive vs director activity, net buy trends
 - institutional: 13F flow, top holders entering/exiting, ownership concentration
 - portfolio: Holdings, weights, allocation drift, sector concentration, correlation
+- real_economy: Forward sector demand/supply (capacity utilization, orders/backlog, inventory-to-sales, freight, SAAR, housing starts), industry demand/supply balance + pricing power, and cross-sector value-chain winners/losers. Select for forward-demand questions ("is auto demand rolling over?", "who benefits from the AI power buildout?", "which sectors face oversupply?").
 
 ## Rules
 

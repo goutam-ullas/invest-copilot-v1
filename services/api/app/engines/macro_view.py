@@ -52,6 +52,12 @@ log = logging.getLogger(__name__)
 
 # --- Tunables (safe defaults; LLM-calling → ship dark) ----------------------
 MACRO_VIEW_ENABLED = os.getenv("MACRO_VIEW_ENABLED", "0").lower() in ("1", "true", "yes")
+# Phase 4b (real-economy depth program): ground the house view + deploy in
+# forward sector demand + the cross-sector value chain. Ship-dark until the
+# industry_outlook + theme_cascade data are live.
+MACRO_VIEW_FORWARD_DEMAND_ENABLED = os.getenv(
+    "MACRO_VIEW_FORWARD_DEMAND_ENABLED", "0"
+).lower() in ("1", "true", "yes")
 MACRO_VIEW_MODEL = os.getenv("MACRO_VIEW_MODEL", "claude-sonnet-4-6")
 MACRO_VIEW_CACHE_TTL = int(os.getenv("MACRO_VIEW_CACHE_TTL", "86400"))  # 24h
 
@@ -282,6 +288,8 @@ def _assemble_substrate(region: str = "us") -> dict:
         "panel_trend": None,
         "outlook": [],
         "geopolitics": None,
+        "forward_demand": [],   # Phase 4b: industries ranked by demand/supply balance
+        "value_chain": None,    # Phase 4b: cross-sector theme winners/losers
     }
 
     # ── Live regime (the anchor everything conditions on) ──
@@ -409,6 +417,44 @@ def _assemble_substrate(region: str = "us") -> dict:
         out["geopolitics"] = get_latest_geopolitics()
     except Exception as e:
         log.debug("macro_view: geopolitics read failed: %s", e)
+
+    # ── Real-economy forward demand + cross-sector value chain (Phase 4b) ──
+    # Industries ranked by Dawo's forward demand/supply balance + the value-chain
+    # winners/losers — so the house view + deploy cite forward demand, not just
+    # regime/CAPE/base-rates. Flag-gated (ship-dark); degrades to [] / None.
+    if MACRO_VIEW_FORWARD_DEMAND_ENABLED:
+        try:
+            with get_engine().connect() as c:
+                rows = c.execute(text("""
+                    SELECT io.industry, io.demand_supply_balance, io.pricing_power,
+                           io.margin_direction, io.variant_vs_consensus_json
+                    FROM industry_outlook io
+                    JOIN (SELECT industry, MAX(as_of_date) md FROM industry_outlook GROUP BY industry) l
+                      ON l.industry = io.industry AND l.md = io.as_of_date
+                    WHERE io.demand_supply_balance IS NOT NULL
+                    ORDER BY io.demand_supply_balance DESC
+                """)).fetchall()
+            fd = []
+            for r in rows:
+                try:
+                    vc = json.loads(r[4]) if isinstance(r[4], str) else (r[4] or None)
+                except Exception:
+                    vc = None
+                fd.append({
+                    "industry": r[0],
+                    "balance": float(r[1]) if r[1] is not None else None,
+                    "pricing_power": r[2],
+                    "margin_direction": r[3],
+                    "variant": (vc.get("claim") if isinstance(vc, dict) and vc.get("has_variant") else None),
+                })
+            out["forward_demand"] = fd
+        except Exception as e:
+            log.debug("macro_view: forward_demand read failed: %s", e)
+        try:
+            from .theme_cascade_graph import value_chain_winners_losers
+            out["value_chain"] = value_chain_winners_losers()
+        except Exception as e:
+            log.debug("macro_view: value_chain read failed: %s", e)
 
     return out
 
@@ -634,11 +680,47 @@ def _render_substrate_context(sub: dict) -> str:
             + (f" · themes: {themes}" if themes else "")
         )
 
+    # ── Phase 4b: forward sector demand + cross-sector value chain ──
+    fd = sub.get("forward_demand") or []
+    if fd:
+        parts.append(
+            "\n## FORWARD SECTOR DEMAND (Dawo's demand/supply balance — derived "
+            "from real economic activity, independent of the Street)"
+        )
+        favored = [x for x in fd if (x.get("balance") or 0) > 0][:4]
+        disfavored = [x for x in fd if (x.get("balance") or 0) < 0][-3:]
+        for x in favored:
+            line = (f"- {x['industry']}: balance {x['balance']:+.2f}, pricing "
+                    f"{x.get('pricing_power') or 'n/a'}, margins {x.get('margin_direction') or 'n/a'}")
+            if x.get("variant"):
+                line += f" — VARIANT vs consensus: {x['variant']}"
+            parts.append(line)
+        for x in disfavored:
+            line = f"- {x['industry']}: balance {x['balance']:+.2f} (demand-disfavored)"
+            if x.get("variant"):
+                line += f" — VARIANT vs consensus: {x['variant']}"
+            parts.append(line)
+
+    vc = sub.get("value_chain") or {}
+    vthemes = vc.get("themes") or []
+    if vthemes:
+        parts.append("\n## CROSS-SECTOR VALUE CHAIN (theme → beneficiary / victim industries)")
+        for t in vthemes[:5]:
+            bens = ", ".join(b["industry"] for b in (t.get("beneficiaries") or [])[:3])
+            vics = ", ".join(v["industry"] for v in (t.get("victims") or [])[:2])
+            line = f"- {t.get('theme_name')}"
+            if bens:
+                line += f" → winners: {bens}"
+            if vics:
+                line += f"; losers: {vics}"
+            parts.append(line)
+
     parts.append(
         "\n## YOUR TASK\nAuthor the Dawo Macro View as the structured JSON. Take a "
         "clear house view of this environment. Your VARIANT VIEW — where Dawo "
         "differs from the FORWARD CONSENSUS above and why — is the signature "
-        "output. Ground favored_exposures in the REGIME OUTCOMES block. Cite only "
+        "output. Ground favored_exposures in the REGIME OUTCOMES block and the "
+        "FORWARD SECTOR DEMAND / VALUE CHAIN blocks when present. Cite only "
         "the facts above. Research, not advice."
     )
     return "\n".join(parts)
