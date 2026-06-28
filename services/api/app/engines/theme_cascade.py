@@ -90,6 +90,13 @@ Avoid:
   - Generic single-word themes ("AI", "ESG")
   - Themes with no concrete trigger
   - Macro indicators dressed as themes
+  - Themes that merely restate a widely-held narrative (no edge)
+
+PRIORITIZE themes that connect to industries the snapshot flags with a
+`variant` claim (a forward-demand read that DIVERGES from where the Street is
+positioned) or an extreme `demand_supply_balance`. Those are where the
+cross-sector value chain is MISPRICED — the only place a theme earns its keep.
+A theme everyone already agrees on has no tradeable cross-sector edge.
 
 Output via the `submit_theme_identification` tool — strict JSON shape.
 """
@@ -145,6 +152,10 @@ edges via the `submit_theme_cascade` tool.
     3 = second-order ripple (e.g. real estate near data centers)
   - direction ∈ {positive, negative, neutral}
   - magnitude ∈ [0.0, 1.0] — your conviction in the impact size
+  - rationale: MUST state the CAUSAL MECHANISM as an explicit chain
+    (e.g. "AI capex → data-center power demand → utilities revenue +
+    grid-equipment orders"), NOT a label or restated theme name. If you
+    cannot articulate the causal link, drop the edge.
 
 Be thorough — surface non-obvious edges as well as the obvious ones.
 Industries should be canonical GICS industry-group names (e.g.
@@ -509,7 +520,8 @@ def _load_snapshot(conn) -> dict[str, Any]:
         with conn.begin_nested():
             irows = conn.execute(text("""
                 SELECT io.industry, io.demand_growth_3y, io.cycle_position,
-                       io.regulatory_pressure, io.confidence_score
+                       io.regulatory_pressure, io.confidence_score,
+                       io.demand_supply_balance, io.variant_vs_consensus_json
                 FROM industry_outlook io
                 JOIN (
                   SELECT industry, MAX(as_of_date) AS max_dt
@@ -517,6 +529,18 @@ def _load_snapshot(conn) -> dict[str, Any]:
                   GROUP BY industry
                 ) latest ON latest.industry = io.industry AND latest.max_dt = io.as_of_date
             """)).fetchall()
+
+            def _variant_claim(raw):
+                # Phase 2: surface the industry's variant-vs-consensus claim
+                # so identification can anchor themes on mispriced forward demand.
+                try:
+                    vc = json.loads(raw) if isinstance(raw, str) else (raw or {})
+                except Exception:
+                    vc = {}
+                if isinstance(vc, dict) and vc.get("has_variant") and vc.get("claim"):
+                    return vc.get("claim")
+                return None
+
             snap["industries"] = [
                 {
                     "industry": r[0],
@@ -524,6 +548,8 @@ def _load_snapshot(conn) -> dict[str, Any]:
                     "cycle_position": r[2],
                     "regulatory_pressure": r[3],
                     "confidence_score": float(r[4]) if r[4] is not None else None,
+                    "demand_supply_balance": float(r[5]) if r[5] is not None else None,
+                    "variant": _variant_claim(r[6]),
                 }
                 for r in irows
             ]

@@ -89,6 +89,95 @@ def _query_themes_touching(conn, industry: str, max_hop: int,
     ]
 
 
+def value_chain_winners_losers(
+    *,
+    conn=None,
+    min_magnitude: float = 0.4,
+    limit_per_theme: int = 4,
+    max_themes: int = 8,
+) -> dict[str, Any]:
+    """Aggregate the latest theme→industry edges into a deploy/advisor-ready
+    cross-sector value-chain view: for each active theme, its beneficiary +
+    victim industries with the causal MECHANISM (the edge rationale) + magnitude.
+
+    This is the single entry point Deploy (`run_research_plan` / `macro_view`)
+    and the advisor call — they never touch the graph tables directly.
+
+    Shape:
+      {"themes": [
+        {theme_slug, theme_name, maturity, time_horizon_months, confidence,
+         beneficiaries: [{industry, hop_distance, magnitude, mechanism}],
+         victims:       [{industry, hop_distance, magnitude, mechanism}]}
+      ]}
+    Returns {} when no rows. NEVER raises.
+    """
+    if conn is None:
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as c:
+            return _value_chain(c, min_magnitude, limit_per_theme, max_themes)
+    return _value_chain(conn, min_magnitude, limit_per_theme, max_themes)
+
+
+def _value_chain(conn, min_magnitude: float, limit_per_theme: int, max_themes: int) -> dict[str, Any]:
+    try:
+        rows = conn.execute(text("""
+            SELECT tc.theme_slug, tc.theme_name, tc.maturity,
+                   tc.time_horizon_months, tc.confidence,
+                   tii.industry, tii.hop_distance, tii.direction,
+                   tii.magnitude, tii.rationale
+            FROM theme_industry_impact tii
+            JOIN theme_cascade tc
+              ON tc.as_of_date = tii.as_of_date
+             AND tc.theme_slug = tii.theme_slug
+            JOIN (
+              SELECT theme_slug, MAX(as_of_date) AS max_dt
+              FROM theme_cascade
+              GROUP BY theme_slug
+            ) latest
+              ON latest.theme_slug = tc.theme_slug
+             AND latest.max_dt = tc.as_of_date
+            WHERE tii.magnitude >= :min_mag
+              AND tii.direction IN ('positive', 'negative')
+            ORDER BY tc.confidence DESC, tii.magnitude DESC
+        """), {"min_mag": float(min_magnitude)}).fetchall()
+    except Exception as e:
+        log.debug("value_chain_winners_losers failed: %s", e)
+        return {}
+
+    if not rows:
+        return {}
+
+    themes: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        slug = r[0]
+        t = themes.get(slug)
+        if t is None:
+            t = {
+                "theme_slug": slug,
+                "theme_name": r[1],
+                "maturity": r[2],
+                "time_horizon_months": r[3],
+                "confidence": float(r[4]) if r[4] is not None else None,
+                "beneficiaries": [],
+                "victims": [],
+            }
+            themes[slug] = t
+        edge = {
+            "industry": r[5],
+            "hop_distance": r[6],
+            "magnitude": float(r[8]) if r[8] is not None else None,
+            "mechanism": r[9],
+        }
+        bucket = "beneficiaries" if r[7] == "positive" else "victims"
+        if len(t[bucket]) < limit_per_theme:
+            t[bucket].append(edge)
+
+    # Insertion order follows confidence DESC (the query's primary sort).
+    ordered = [t for t in themes.values() if t["beneficiaries"] or t["victims"]]
+    return {"themes": ordered[:max_themes]}
+
+
 def industries_touched_by_theme(
     theme_slug: str,
     *,
