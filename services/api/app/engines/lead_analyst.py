@@ -575,6 +575,25 @@ Call `finalize_report` with:
     while overweighting 'Demand compression 20% YoY' bear risk"). Do not invent
     disagreement — if you agree with consensus, say so.
 
+    **Directional-coherence rule (REQUIRED — verdict must not contradict itself)**:
+    your `variant_perception` MUST point the SAME way as your numbers. BEFORE
+    writing it, compare your probability-weighted fair value (scenario-weighted
+    expected price) to the consensus price target:
+      - fair value BELOW consensus → you are MORE BEARISH than the Street. Your
+        variant explains what the Street is too OPTIMISTIC about — the bull
+        catalyst it OVERWEIGHTS and/or the bear risk it UNDERWEIGHTS — and states
+        the direction, e.g. "we sit ~X% below consensus because the Street
+        overweights [bull catalyst]". NEVER write that the Street is "too
+        cautious", "underprices" the bull, or "sits below our fair value" when
+        your fair value is below consensus.
+      - fair value ABOVE consensus → you are MORE BULLISH. Explain what the
+        Street is too CAUTIOUS about.
+      - within ~5% → say you broadly agree and name the second-order nuance.
+    A `variant_perception` whose prose direction contradicts the sign of
+    (your fair value − consensus target) — e.g. a bull-leaning "Street too
+    cautious" narrative paired with a BELOW-consensus target — will be REJECTED.
+    Get the direction right the FIRST time.
+
     **Independent-grounding rule** (evidence-independence): your variant view
     MUST rest on at least one INDEPENDENT or MARKET-DERIVED signal, not a mere
     re-reading of the company's own disclosures. Name it explicitly — e.g.
