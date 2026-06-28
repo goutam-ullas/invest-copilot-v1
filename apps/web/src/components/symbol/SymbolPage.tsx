@@ -45,6 +45,9 @@ import { CompanyArea } from "./areas/CompanyArea";
 import { SourcesArea } from "./areas/SourcesArea";
 import { EtfBody } from "./EtfBody";
 import { IpoSymbolBody } from "./IpoSymbolBody";
+import { DemandComposition } from "./DemandComposition";
+import { forwardDemand } from "@/lib/client";
+import type { ForwardDemand } from "@/lib/types";
 
 type Props = {
   symbol: string;
@@ -173,6 +176,21 @@ export function SymbolPage({
   // "Your View" — the user's repriced counter-thesis, bubbled up from the
   // Valuation section editors to the hero twin.
   const [yourView, setYourView] = useState<YourViewSummary | null>(null);
+
+  // Forward sector demand (real-economy depth program) — the headline industry
+  // demand decomposed into named end-markets, rendered as the Brief's "What's
+  // driving demand" section. soft404 → null when the symbol has no mapped
+  // industry / no decomposition yet, so the section simply doesn't mount.
+  const [fwd, setFwd] = useState<ForwardDemand | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setFwd(null);
+    forwardDemand(symbol)
+      .then((r) => { if (alive) setFwd(r); })
+      .catch(() => { if (alive) setFwd(null); });
+    return () => { alive = false; };
+  }, [symbol]);
+  const hasDemandMix = !!(fwd?.industry_demand_supply?.demand_composition?.components?.length);
 
   // M1 (redesign / area-nav IA): the per-symbol page gets a top-level AREA NAV
   // — [ Dawo's Brief | Your View | Street | Company | Sources ]. The identity
@@ -413,6 +431,12 @@ export function SymbolPage({
                 <ScenariosTab data={data} held={held} symbol={symbol} onAskDawo={onAskDawo} />
               </FlowSection>
 
+              {hasDemandMix && fwd ? (
+                <FlowSection id="demand" label="what's driving demand" title="What's driving demand" symbol={symbol} onAskDawo={onAskDawo}>
+                  <DemandComposition data={fwd} />
+                </FlowSection>
+              ) : null}
+
               <FlowSection id="valuation" label="the valuation" title="How it's valued" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("valuation", symbol, "the valuation")}>
                 <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} autoExpand onYourViewChange={setYourView} />
               </FlowSection>
@@ -549,6 +573,12 @@ export function SymbolPage({
             <FlowSection id="why" label="the thesis" title="Why" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("why", symbol, "the thesis")}>
               <ScenariosTab data={data} held={held} symbol={symbol} onAskDawo={onAskDawo} />
             </FlowSection>
+
+            {hasDemandMix && fwd ? (
+              <FlowSection id="demand" label="what's driving demand" title="What's driving demand" symbol={symbol} onAskDawo={onAskDawo}>
+                <DemandComposition data={fwd} />
+              </FlowSection>
+            ) : null}
 
             <FlowSection id="valuation" label="the valuation" title="How it's valued" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("valuation", symbol, "the valuation")}>
               {/* Read-only in the Brief — the Idea Lab is the sole edit surface.

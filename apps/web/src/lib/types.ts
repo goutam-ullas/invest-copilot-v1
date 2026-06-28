@@ -1643,6 +1643,51 @@ export type MacroFit = {
 // GET /engines/macro-view — the desk's HOUSE macro view (Macro Desk Track B).
 // ONE shared read per region (region-level, NOT per-user). The signature field
 // is `variant_view` — where Dawo differs from the Fed/SPF/CBO consensus.
+// Forward sector demand — the real-economy depth program's symbol-level read
+// (GET /engines/forward-demand/{symbol}). The headline industry demand
+// DECOMPOSED into named end-markets, plus the demand/supply balance + variant.
+export type DemandComponent = {
+  name: string;
+  share_pct?: number | null;
+  growth?: number | null; // decimal fraction (0.30 = +30%)
+  trend?: string | null;
+  consensus_gap?: string | null;
+};
+export type DemandComposition = {
+  headline_growth?: number | null;
+  components: DemandComponent[];
+  swing_factor?: string | null;
+};
+export type ForwardDemand = {
+  ok?: boolean;
+  symbol?: string;
+  industry?: string | null;
+  sector?: string | null;
+  forward_demand_drivers?: Array<{
+    indicator: string;
+    value?: number | null;
+    change_pct?: number | null;
+    trend?: string | null;
+    mechanism?: string | null;
+  }>;
+  industry_demand_supply?: {
+    cycle_position?: string | null;
+    demand_growth_12m?: number | null;
+    demand_supply_balance?: number | null;
+    supply_response?: string | null;
+    pricing_power?: string | null;
+    margin_direction?: string | null;
+    variant_vs_consensus?: { has_variant?: boolean; claim?: string; evidence?: string } | null;
+    demand_composition?: DemandComposition | null;
+  } | null;
+  value_chain_themes?: Array<{
+    theme_name?: string;
+    position?: string;
+    mechanism?: string;
+    magnitude?: string;
+  }>;
+};
+
 export type MacroView = {
   region: string;
   asof_date?: string | null;

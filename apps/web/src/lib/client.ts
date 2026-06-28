@@ -1275,6 +1275,20 @@ export async function getMacroView(
   );
 }
 
+// Forward sector demand for a symbol's industry — the headline demand decomposed
+// into named end-markets (real-economy depth program Phase 6). soft404 → null
+// when the symbol has no mapped industry or no forward-demand data yet, so the
+// Brief's "What's driving demand" section simply renders nothing.
+export async function forwardDemand(
+  symbol: string,
+): Promise<import("./types").ForwardDemand | null> {
+  return fetchJson<import("./types").ForwardDemand | null>(
+    `/engines/forward-demand/${encodeURIComponent(symbol)}`,
+    undefined,
+    { directBackend: true, soft404: true, timeoutMs: 10_000 },
+  );
+}
+
 // (1b) Regime-conditional forward outcomes (the base-rate layer): for the macro
 //      view's regime, what each bucket (sector / region / factor) historically
 //      returned over the next N months. Region-level (NOT per-user) — soft404 →

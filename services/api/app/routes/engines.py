@@ -11118,6 +11118,26 @@ def get_macro_view_route(
     return view
 
 
+@router.get("/forward-demand/{symbol}")
+def get_forward_demand_route(symbol: str):
+    """The symbol's industry forward-demand read: the headline demand DECOMPOSED
+    into named end-markets (`industry_demand_supply.demand_composition`), plus the
+    demand/supply balance, pricing power, margin direction, the live real-economy
+    drivers, and the variant-vs-consensus claim — all derived from real economic
+    activity, NOT sell-side consensus (real-economy depth program Phase 6).
+    Resolves the symbol's industry (company_profiles → analyst_research) then
+    reads Dawo's `industry_outlook` + `real_economy_map`. Industry-level (not
+    user-specific), so auth-optional. 404 when the symbol has no mapped industry
+    or no forward-demand data persisted for it yet."""
+    from app.engines.analyst_tools import _handle_get_forward_demand
+    from app.db import get_engine
+    with get_engine().connect() as conn:
+        res = _handle_get_forward_demand({}, symbol=symbol.upper(), conn=conn)
+    if not res or not res.get("industry"):
+        raise HTTPException(status_code=404, detail=f"No forward-demand data for {symbol}")
+    return res
+
+
 @router.get("/macro-regime-outcomes")
 def get_macro_regime_outcomes_route(
     regime: str,
