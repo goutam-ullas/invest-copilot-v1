@@ -504,6 +504,24 @@ export function ThreeWayCompare({
               </>
             )}
           </div>
+          {/* L2 (distribution-aware): when the bear→bull span STRADDLES the
+              Street, the single weighted-mean % flattens a two-sided picture —
+              say so, so the headline can't be read as one-directional (and the
+              variant prose, which may reason about the bull leg above consensus,
+              isn't seen as contradicting the below-consensus mean). */}
+          {targetLow != null && targetHigh != null && targetBase != null &&
+            streetMean != null && targetLow < streetMean && streetMean < targetHigh &&
+            Math.abs(divergencePct) >= 1 && (
+              <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.5 }}>
+                Your scenarios straddle the Street: bull{" "}
+                <span className="rd-num">{fmtPrice(targetHigh)}</span> above, base{" "}
+                <span className="rd-num">{fmtPrice(targetBase)}</span>{" "}
+                {targetBase >= streetMean ? "above" : "below"}, bear{" "}
+                <span className="rd-num">{fmtPrice(targetLow)}</span> below — the{" "}
+                {divergencePct >= 0 ? "+" : ""}{divergencePct.toFixed(0)}% is the
+                probability-weighted mean across the spread, not a one-way call.
+              </div>
+            )}
           {variantPerception && (
             <div style={{ fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.5 }}>
               {variantPerception}
