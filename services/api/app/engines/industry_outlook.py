@@ -219,11 +219,16 @@ def _validate_industry_view_schema(
         return None, f"regulatory_pressure_invalid:{rp_raw}"
     cleaned["regulatory_pressure"] = rp
 
-    # catalysts (required list 1..5)
+    # catalysts (best-effort list 0..5). An ABSENT/empty list is tolerated and
+    # defaults to [] — a model that drops this supplementary list on a long
+    # output must NOT cause the whole (otherwise-complete) industry view to be
+    # discarded. When PRESENT, each item is still validated strictly.
     cats_raw = view.get("catalysts")
+    if cats_raw is None:
+        cats_raw = []
     if not isinstance(cats_raw, list):
         return None, "catalysts_not_list"
-    if not (1 <= len(cats_raw) <= 5):
+    if len(cats_raw) > 5:
         return None, f"catalysts_size_out_of_range:{len(cats_raw)}"
     cleaned_cats: list[dict[str, Any]] = []
     for i, c in enumerate(cats_raw):
@@ -247,11 +252,14 @@ def _validate_industry_view_schema(
         cleaned_cats.append({"name": name.strip(), "horizon_months": hm, "sign": sign})
     cleaned["catalysts"] = cleaned_cats
 
-    # risks (required list 1..5)
+    # risks (best-effort list 0..5). Same tolerance as catalysts: an absent/empty
+    # list defaults to [] (don't discard the whole view); present items validated.
     risks_raw = view.get("risks")
+    if risks_raw is None:
+        risks_raw = []
     if not isinstance(risks_raw, list):
         return None, "risks_not_list"
-    if not (1 <= len(risks_raw) <= 5):
+    if len(risks_raw) > 5:
         return None, f"risks_size_out_of_range:{len(risks_raw)}"
     cleaned_risks: list[dict[str, Any]] = []
     for i, r in enumerate(risks_raw):
@@ -744,6 +752,9 @@ ALSO: cycle_position (early_expansion | mid_expansion | late_expansion | recessi
 recovery); 1-5 catalysts (named, horizon_months, sign); 1-5 risks (named, severity);
 regulatory_pressure (low|medium|high|severe); confidence_score (how much grounding you had).
 Be calibrated, not promotional. Keep names concrete and quotable.
+Always include BOTH `catalysts` and `risks` (1-5 each) — never omit `risks`. `demand_composition`
+is optional: if the response is getting long, keep it terse (2-3 components), but never drop a
+required field to make room for it.
 
 NUMERIC OUTPUT FORMAT (CRITICAL):
 - `demand_growth_12m`, `demand_growth_3y`, `supply_growth_3y` MUST be decimal fractions, NOT percentages.

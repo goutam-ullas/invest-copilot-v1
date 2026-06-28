@@ -184,11 +184,16 @@ def test_validate_industry_view_schema_rules():
     cleaned, err = V(bad)
     assert cleaned is None and "nan_or_inf" in err
 
-    # catalysts list too short
-    bad = _valid_view()
-    bad["catalysts"] = []
-    cleaned, err = V(bad)
-    assert cleaned is None and "catalysts_size_out_of_range" in err
+    # catalysts empty/absent is TOLERATED (defaults to []) — a dropped
+    # supplementary list must not discard an otherwise-complete view.
+    ok = _valid_view()
+    ok["catalysts"] = []
+    cleaned, err = V(ok)
+    assert cleaned is not None and cleaned["catalysts"] == [], err
+    ok2 = _valid_view()
+    del ok2["catalysts"]
+    cleaned, err = V(ok2)
+    assert cleaned is not None and cleaned["catalysts"] == [], err
 
     # catalysts list too long
     bad = _valid_view()
@@ -227,6 +232,17 @@ def test_validate_industry_view_schema_rules():
     bad["catalysts"] = [{"name": "X", "horizon_months": 100, "sign": "positive"}]
     cleaned, err = V(bad)
     assert cleaned is None and "horizon_months_out_of_range" in err
+
+    # absent `risks` is salvaged to [] (the regression that motivated Phase-6's
+    # tolerance — a long demand_composition output sometimes drops `risks`).
+    ok = _valid_view()
+    del ok["risks"]
+    cleaned, err = V(ok)
+    assert cleaned is not None and cleaned["risks"] == [], err
+    # but a PRESENT malformed risk is still rejected (strictness preserved)
+    bad = _valid_view()
+    bad["risks"] = [{"name": "X", "severity": "extreme"}]
+    assert V(bad)[0] is None
 
 
 def test_validator_coerces_value_above_1():
