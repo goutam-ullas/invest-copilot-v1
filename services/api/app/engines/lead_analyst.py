@@ -575,24 +575,31 @@ Call `finalize_report` with:
     while overweighting 'Demand compression 20% YoY' bear risk"). Do not invent
     disagreement — if you agree with consensus, say so.
 
-    **Directional-coherence rule (REQUIRED — verdict must not contradict itself)**:
-    your `variant_perception` MUST point the SAME way as your numbers. BEFORE
-    writing it, compare your probability-weighted fair value (scenario-weighted
-    expected price) to the consensus price target:
-      - fair value BELOW consensus → you are MORE BEARISH than the Street. Your
-        variant explains what the Street is too OPTIMISTIC about — the bull
-        catalyst it OVERWEIGHTS and/or the bear risk it UNDERWEIGHTS — and states
-        the direction, e.g. "we sit ~X% below consensus because the Street
-        overweights [bull catalyst]". NEVER write that the Street is "too
-        cautious", "underprices" the bull, or "sits below our fair value" when
-        your fair value is below consensus.
-      - fair value ABOVE consensus → you are MORE BULLISH. Explain what the
-        Street is too CAUTIOUS about.
-      - within ~5% → say you broadly agree and name the second-order nuance.
-    A `variant_perception` whose prose direction contradicts the sign of
-    (your fair value − consensus target) — e.g. a bull-leaning "Street too
-    cautious" narrative paired with a BELOW-consensus target — will be REJECTED.
-    Get the direction right the FIRST time.
+    **Reconciliation rule (REQUIRED — verdict must not contradict itself)**:
+    your `variant_perception` must RECONCILE the scenario distribution with
+    consensus, not just assert a direction. Your probability-weighted fair value
+    (scenario-weighted expected price) is what the headline compares to the
+    consensus target — so the prose cannot imply the opposite. BEFORE writing it,
+    locate THREE things: where your BULL target sits vs consensus, where your
+    BASE/BEAR sit, and where your PROB-WEIGHTED fair value lands vs consensus.
+    Then:
+      - If your weighted fair value is BELOW consensus, the headline reads as
+        DOWNSIDE-to-the-Street — so you may NOT leave the reader with a pure
+        "Street is too cautious / underprices the bull" impression. If your bull
+        case genuinely exceeds consensus while your weighted value is below it,
+        SAY BOTH and reconcile: e.g. "our bull ($345) tops the Street's $317, but
+        our prob-weighted fair value sits ~13% below it because we carry a fatter
+        23% bear tail than consensus implies." The net direction the reader is
+        left with MUST match the sign of (fair value − consensus).
+      - If your weighted fair value is ABOVE consensus → lead with what the Street
+        is too cautious about.
+      - Within ~5% → broadly agree, name the second-order nuance.
+    NUMBER-GROUNDING (hard): every scenario WEIGHT or PRICE you cite in the prose
+    MUST match your structured `scenario_probabilities` / scenario targets — never
+    invent a probability (e.g. do not write "78% bull" when your bull weight is
+    45%). A variant that leaves the reader pointing the OPPOSITE way from
+    (fair value − consensus) WITHOUT an explicit reconciliation, or that cites a
+    fabricated scenario weight, will be REJECTED.
 
     **Independent-grounding rule** (evidence-independence): your variant view
     MUST rest on at least one INDEPENDENT or MARKET-DERIVED signal, not a mere
