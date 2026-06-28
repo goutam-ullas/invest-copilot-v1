@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -427,7 +428,8 @@ def _assemble_substrate(region: str = "us") -> dict:
             with get_engine().connect() as c:
                 rows = c.execute(text("""
                     SELECT io.industry, io.demand_supply_balance, io.pricing_power,
-                           io.margin_direction, io.variant_vs_consensus_json
+                           io.margin_direction, io.variant_vs_consensus_json,
+                           io.demand_composition_json
                     FROM industry_outlook io
                     JOIN (SELECT industry, MAX(as_of_date) md FROM industry_outlook GROUP BY industry) l
                       ON l.industry = io.industry AND l.md = io.as_of_date
@@ -440,13 +442,28 @@ def _assemble_substrate(region: str = "us") -> dict:
                     vc = json.loads(r[4]) if isinstance(r[4], str) else (r[4] or None)
                 except Exception:
                     vc = None
-                fd.append({
+                row_out = {
                     "industry": r[0],
                     "balance": float(r[1]) if r[1] is not None else None,
                     "pricing_power": r[2],
                     "margin_direction": r[3],
                     "variant": (vc.get("claim") if isinstance(vc, dict) and vc.get("has_variant") else None),
-                })
+                }
+                # Phase 6: the lead named end-market driving this industry's demand,
+                # so the house view can say "favoring semis — led by AI/HBM" not just "semis".
+                try:
+                    dc = json.loads(r[5]) if isinstance(r[5], str) else (r[5] or None)
+                    comps = dc.get("components") if isinstance(dc, dict) else None
+                    if isinstance(comps, list) and comps and isinstance(comps[0], dict) and comps[0].get("name"):
+                        lead = {"name": comps[0]["name"]}
+                        if comps[0].get("growth") is not None:
+                            lead["growth"] = comps[0]["growth"]
+                        if comps[0].get("trend"):
+                            lead["trend"] = comps[0]["trend"]
+                        row_out["lead_demand_driver"] = lead
+                except Exception:
+                    pass
+                fd.append(row_out)
             out["forward_demand"] = fd
         except Exception as e:
             log.debug("macro_view: forward_demand read failed: %s", e)
@@ -689,9 +706,26 @@ def _render_substrate_context(sub: dict) -> str:
         )
         favored = [x for x in fd if (x.get("balance") or 0) > 0][:4]
         disfavored = [x for x in fd if (x.get("balance") or 0) < 0][-3:]
+        def _lead_str(x: dict) -> str:
+            ld = x.get("lead_demand_driver")
+            if not isinstance(ld, dict) or not ld.get("name"):
+                return ""
+            bits = []
+            if ld.get("growth") is not None:
+                try:
+                    gv = float(ld["growth"])
+                    if math.isfinite(gv):
+                        bits.append(f"{gv:+.0%}")
+                except (TypeError, ValueError):
+                    pass
+            if ld.get("trend"):
+                bits.append(str(ld["trend"]))
+            suffix = f" ({', '.join(bits)})" if bits else ""
+            return f", led by {ld['name']}{suffix}"
         for x in favored:
             line = (f"- {x['industry']}: balance {x['balance']:+.2f}, pricing "
                     f"{x.get('pricing_power') or 'n/a'}, margins {x.get('margin_direction') or 'n/a'}")
+            line += _lead_str(x)
             if x.get("variant"):
                 line += f" — VARIANT vs consensus: {x['variant']}"
             parts.append(line)

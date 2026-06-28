@@ -307,7 +307,8 @@ def _attach_industry_context(
             with _get_engine().connect() as _c:
                 _rows = _c.execute(_text("""
                     SELECT io.industry, io.demand_supply_balance, io.pricing_power,
-                           io.margin_direction, io.variant_vs_consensus_json
+                           io.margin_direction, io.variant_vs_consensus_json,
+                           io.demand_composition_json
                     FROM industry_outlook io
                     JOIN (SELECT industry, MAX(as_of_date) md FROM industry_outlook GROUP BY industry) l
                       ON l.industry = io.industry AND l.md = io.as_of_date
@@ -318,12 +319,26 @@ def _attach_industry_context(
                     _vc = _json.loads(_r[4]) if isinstance(_r[4], str) else (_r[4] or None)
                 except Exception:
                     _vc = None
-                re_by_industry[str(_r[0]).strip().lower()] = {
+                try:
+                    _dc = _json.loads(_r[5]) if isinstance(_r[5], str) else (_r[5] or None)
+                except Exception:
+                    _dc = None
+                _entry = {
                     "demand_supply_balance": float(_r[1]) if _r[1] is not None else None,
                     "pricing_power": _r[2],
                     "margin_direction": _r[3],
                     "variant": (_vc.get("claim") if isinstance(_vc, dict) and _vc.get("has_variant") else None),
                 }
+                # Phase 6: the headline demand decomposed into named end-markets,
+                # so chat can answer "who's exposed / which part is driving it".
+                if isinstance(_dc, dict) and isinstance(_dc.get("components"), list) and _dc["components"]:
+                    _entry["composition"] = [
+                        {k: comp.get(k) for k in ("name", "share_pct", "growth", "trend") if comp.get(k) is not None}
+                        for comp in _dc["components"][:4] if isinstance(comp, dict) and comp.get("name")
+                    ]
+                    if _dc.get("swing_factor"):
+                        _entry["swing_factor"] = _dc["swing_factor"]
+                re_by_industry[str(_r[0]).strip().lower()] = _entry
         except Exception:
             re_by_industry = {}
 

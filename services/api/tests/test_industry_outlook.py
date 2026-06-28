@@ -745,16 +745,113 @@ def test_persist_round_trips_balance_fields(eng):
 
 def test_gather_injects_real_economy_substrate(eng):
     import app.engines.industry_outlook as io
-    # Seed a forward-demand indicator that real_economy_map links to Automobiles.
+    # Seed a forward-demand indicator that real_economy_map links to the FMP
+    # industry name "Auto - Manufacturers" (the prod taxonomy — NOT the GICS
+    # "Automobiles"; the map is keyed on FMP names).
     with eng.connect() as conn:
         for d, v in (("2026-01-01", 16.2), ("2026-06-01", 15.4)):
             conn.execute(text(
                 "INSERT INTO macro_panel (asof_date, indicator, value, source, category, region) "
                 "VALUES (:d,'auto_saar',:v,'TEST','real_demand','US')"), {"d": d, "v": v})
         conn.execute(text(
-            "INSERT INTO analyst_research (symbol, industry) VALUES ('F','Automobiles')"))
+            "INSERT INTO analyst_research (symbol, industry) VALUES ('F','Auto - Manufacturers')"))
         conn.commit()
     with eng.connect() as conn:
-        out = io._gather_with_conn("Automobiles", conn)
+        out = io._gather_with_conn("Auto - Manufacturers", conn)
     inds = {d["indicator"] for d in out.get("real_economy", [])}
     assert "auto_saar" in inds
+
+
+# ── Phase 6: demand composition (named-driver attribution) ────────────
+
+def _valid_view_with_composition() -> dict[str, Any]:
+    v = _valid_view_with_balance()
+    v["demand_composition"] = {
+        "headline_growth": -0.03,
+        "components": [
+            {"name": "New-vehicle units", "share_pct": 70, "growth": -0.05, "trend": "declining",
+             "consensus_gap": "Street models flat SAAR"},
+            {"name": "Pro / services", "share_pct": 18, "growth": 0.08, "trend": "accelerating"},
+            {"name": "EV", "share_pct": 12, "growth": -0.02, "trend": "digesting"},
+        ],
+        "swing_factor": "services attach offsets unit softness",
+    }
+    return v
+
+
+def test_validate_accepts_demand_composition():
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    cleaned, err = V(_valid_view_with_composition())
+    assert cleaned is not None, err
+    dc = cleaned["demand_composition"]
+    assert dc is not None
+    assert dc["headline_growth"] == -0.03
+    assert len(dc["components"]) == 3
+    assert dc["components"][0]["name"] == "New-vehicle units"
+    assert dc["components"][0]["share_pct"] == 70
+    assert dc["components"][0]["growth"] == -0.05
+    assert dc["swing_factor"].startswith("services")
+
+
+def test_composition_optional_absent_is_none():
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    cleaned, _ = V(_valid_view_with_balance())  # no composition key
+    assert cleaned["demand_composition"] is None
+
+
+def test_composition_tolerant_never_rejects_view():
+    # A malformed composition must NOT reject the whole view — it degrades to None.
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    for bad in ("not a dict", {"components": "nope"}, {"components": []},
+                {"components": [{"no_name": 1}]}, {"components": [{"name": "  "}]}):
+        cleaned, err = V({**_valid_view_with_balance(), "demand_composition": bad})
+        assert cleaned is not None, f"view wrongly rejected for {bad!r}: {err}"
+        assert cleaned["demand_composition"] is None, bad
+
+
+def test_composition_percentage_growth_coercion_and_clamps():
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    view = {**_valid_view_with_balance(), "demand_composition": {
+        "components": [
+            {"name": "AI/HBM", "share_pct": 140, "growth": 30, "trend": "supply-short"},  # 30 → 0.30; share clamps 100
+            {"name": "blank-share", "growth": -200},  # growth -200 → dropped (>200 abs after /100? -200→-2.0 clamp -0.95)
+        ],
+    }}
+    cleaned, err = V(view)
+    assert cleaned is not None, err
+    comps = cleaned["demand_composition"]["components"]
+    assert comps[0]["growth"] == 0.30          # percentage coerced
+    assert comps[0]["share_pct"] == 100.0      # clamped to 100
+    assert comps[1]["growth"] == -0.95         # clamped floor
+
+
+def test_composition_caps_at_four_components():
+    from app.engines.industry_outlook import _validate_industry_view_schema as V
+    many = {"components": [{"name": f"seg{i}"} for i in range(8)]}
+    cleaned, _ = V({**_valid_view_with_balance(), "demand_composition": many})
+    assert len(cleaned["demand_composition"]["components"]) == 4
+
+
+def test_persist_round_trips_composition(eng):
+    from app.engines.industry_outlook import (
+        _validate_industry_view_schema, _persist_industry_outlook_row,
+    )
+    cleaned, _ = _validate_industry_view_schema(_valid_view_with_composition())
+    with eng.connect() as conn:
+        ok = _persist_industry_outlook_row(
+            industry="Autos6", as_of_date="2026-06-28", view=cleaned,
+            sources={}, haiku_cost_usd=0.0, haiku_input_tokens=0,
+            haiku_output_tokens=0, conn=conn,
+        )
+        assert ok
+        row = conn.execute(text(
+            "SELECT demand_composition_json FROM industry_outlook WHERE industry='Autos6'"
+        )).fetchone()
+    assert row is not None and row[0] is not None
+    assert "New-vehicle units" in row[0]
+
+
+def test_synthesis_prompt_and_schema_carry_composition():
+    from app.engines.industry_outlook import _SYSTEM_PROMPT, _TOOL_SCHEMA
+    assert "DEMAND COMPOSITION" in _SYSTEM_PROMPT
+    assert "demand_composition" in _TOOL_SCHEMA["input_schema"]["properties"]

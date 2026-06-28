@@ -18,6 +18,7 @@ list trimming so it doesn't dominate the LA's input window.
 from __future__ import annotations
 
 import logging
+import math
 import os
 from datetime import datetime, timezone
 from typing import Any
@@ -207,7 +208,8 @@ def _industry_section(industry: str, conn) -> str:
                    supply_growth_3y, regulatory_pressure, catalysts_json,
                    risks_json, confidence_score, as_of_date,
                    supply_response, demand_supply_balance, pricing_power,
-                   margin_direction, variant_vs_consensus_json
+                   margin_direction, variant_vs_consensus_json,
+                   demand_composition_json
             FROM industry_outlook
             WHERE industry = :ind
             ORDER BY as_of_date DESC
@@ -237,6 +239,45 @@ def _industry_section(industry: str, conn) -> str:
         dg3y = f"{row[2]:.1%}" if row[2] is not None else "n/a"
         sg3y = f"{row[3]:.1%}" if row[3] is not None else "n/a"
         lines.append(f"- Demand growth: 12mo {dg12}, 3y {dg3y}; supply 3y {sg3y}")
+
+    # Phase 6: demand composition — the headline number decomposed into named
+    # end-markets (index 14). Renders "Demand mix: AI/HBM (~65%, +30%, supply-short) · …".
+    try:
+        dcomp = _json.loads(row[14]) if isinstance(row[14], str) else (row[14] or {})
+    except Exception:
+        dcomp = {}
+    if isinstance(dcomp, dict) and isinstance(dcomp.get("components"), list) and dcomp["components"]:
+        comp_parts = []
+        for comp in dcomp["components"][:4]:
+            if not isinstance(comp, dict) or not comp.get("name"):
+                continue
+            seg = str(comp["name"])
+            bits = []
+            if comp.get("share_pct") is not None:
+                try:
+                    sv = float(comp["share_pct"])
+                    if math.isfinite(sv):
+                        bits.append(f"~{sv:.0f}%")
+                except (TypeError, ValueError):
+                    pass
+            if comp.get("growth") is not None:
+                try:
+                    gv = float(comp["growth"])
+                    if math.isfinite(gv):
+                        bits.append(f"{gv:+.0%}")
+                except (TypeError, ValueError):
+                    pass
+            if comp.get("trend"):
+                bits.append(str(comp["trend"]))
+            if bits:
+                seg += " (" + ", ".join(bits) + ")"
+            comp_parts.append(seg)
+        if comp_parts:
+            mix_line = "- Demand mix: " + " · ".join(comp_parts)
+            sf = dcomp.get("swing_factor")
+            if sf:
+                mix_line += f" — swing: {sf}"
+            lines.append(mix_line)
 
     # Phase 2: forward demand/supply balance + the variant-vs-consensus claim
     # (indices 9-13 — supply_response, demand_supply_balance, pricing_power,

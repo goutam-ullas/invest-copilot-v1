@@ -164,7 +164,11 @@ Both are validated server-side. Plan for them from turn 1, not at finalize time.
   balance — NOT from the sell-side. When this independent read DIVERGES from where consensus is
   positioned (estimate trajectory, rating distribution), that divergence is a PRIMARY source of
   `variant_perception`: name it, cite the real-economy driver (e.g. "auto SAAR rolling over while
-  consensus models flat units"), and let it move the scenario weights. Consensus co-authoring
+  consensus models flat units"), and let it move the scenario weights. When the forward-demand read
+  carries a `demand_composition` (the headline demand decomposed into named END-MARKETS), do NOT
+  cite the bare aggregate — ATTRIBUTE it to its named drivers (e.g. "+14% fab output is ~65% AI/HBM
+  at +30% supply-short vs ~35% non-AI digesting"); a forward-demand variant is usually about WHICH
+  named end-market the Street is mis-weighting, not the headline number. Consensus co-authoring
   (above) remains a cross-check — but a `variant_perception` that merely restates consensus is NOT
   differentiated. The strongest theses pair an independent demand call with the consensus it
   disagrees with. (If your independent read agrees with consensus, say so honestly — do not

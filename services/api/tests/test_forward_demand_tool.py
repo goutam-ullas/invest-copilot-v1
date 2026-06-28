@@ -55,3 +55,31 @@ def test_handler_safe_on_unknown_symbol(eng):
     assert res["ok"] is True
     assert res.get("industry") in (None, "")
     assert "forward_demand_drivers" in res
+
+
+def test_handler_returns_demand_composition(eng):
+    # Phase 6: the handler surfaces the industry's demand_composition when present.
+    import json
+    with eng.connect() as conn:
+        conn.execute(text(
+            "INSERT INTO company_profiles (symbol, sector, industry) "
+            "VALUES ('NVDA', 'Technology', 'Semiconductors')"
+        ))
+        comp = {"headline_growth": 0.144, "components": [
+            {"name": "AI/HBM", "share_pct": 65, "growth": 0.30, "trend": "supply-short"},
+            {"name": "non-AI", "share_pct": 35, "growth": -0.05, "trend": "digesting"},
+        ], "swing_factor": "mix-shift to AI"}
+        conn.execute(text(
+            "INSERT INTO industry_outlook (as_of_date, industry, cycle_position, "
+            "regulatory_pressure, catalysts_json, risks_json, confidence_score, "
+            "sources_json, demand_supply_balance, demand_composition_json) "
+            "VALUES ('2026-06-28','Semiconductors','mid_expansion','low','[]','[]',0.7,'{}',0.45,:dc)"
+        ), {"dc": json.dumps(comp)})
+        conn.commit()
+        res = at.run_analyst_tool("get_forward_demand", {}, symbol="NVDA", conn=conn)
+    assert res["ok"] is True
+    ids = res.get("industry_demand_supply") or {}
+    dc = ids.get("demand_composition")
+    assert dc is not None
+    assert dc["components"][0]["name"] == "AI/HBM"
+    assert dc["components"][0]["growth"] == 0.30

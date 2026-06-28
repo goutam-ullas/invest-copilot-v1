@@ -90,6 +90,74 @@ _VALID_DRIVER_CONTRIBUTION = {"strong", "moderate", "weak"}
 _VALID_DRIVER_DIRECTION = {"+", "-"}
 
 
+def _coerce_growth_fraction(raw: Any) -> float | None:
+    """Coerce a growth value to a decimal fraction. Tolerates percentage form
+    (|v| in (1.5, 200] → v/100, so Haiku's "30" means 30% → 0.30). Returns a
+    sanity-clamped float, or None on anything unparseable. Never raises."""
+    if raw is None:
+        return None
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(v) or math.isinf(v) or abs(v) > 200.0:
+        return None
+    if abs(v) > 1.5:
+        v = v / 100.0
+    return max(-0.95, min(3.0, v))
+
+
+def _clean_demand_composition(raw: Any) -> dict[str, Any] | None:
+    """Normalize the Phase-6 `demand_composition` object — the headline demand
+    decomposed into named end-markets. TOLERANT by design: returns None on any
+    malformed top-level shape and silently drops bad components (caps at 4),
+    so a bad composition never rejects an otherwise-valid industry view. Never
+    raises."""
+    if not isinstance(raw, dict):
+        return None
+    comps_raw = raw.get("components")
+    if not isinstance(comps_raw, list):
+        return None
+    comps: list[dict[str, Any]] = []
+    for c in comps_raw:
+        if not isinstance(c, dict):
+            continue
+        name = c.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        item: dict[str, Any] = {"name": name.strip()[:80]}
+        sp = c.get("share_pct")
+        if sp is not None:
+            try:
+                spf = float(sp)
+                if not (math.isnan(spf) or math.isinf(spf)):
+                    item["share_pct"] = max(0.0, min(100.0, spf))
+            except (TypeError, ValueError):
+                pass
+        g = _coerce_growth_fraction(c.get("growth"))
+        if g is not None:
+            item["growth"] = g
+        tr = c.get("trend")
+        if isinstance(tr, str) and tr.strip():
+            item["trend"] = tr.strip()[:40]
+        cg = c.get("consensus_gap")
+        if isinstance(cg, str) and cg.strip():
+            item["consensus_gap"] = cg.strip()[:240]
+        comps.append(item)
+        if len(comps) >= 4:
+            break
+    if not comps:
+        return None
+    out: dict[str, Any] = {"components": comps}
+    hg = _coerce_growth_fraction(raw.get("headline_growth"))
+    if hg is not None:
+        out["headline_growth"] = hg
+    sf = raw.get("swing_factor")
+    if isinstance(sf, str) and sf.strip():
+        out["swing_factor"] = sf.strip()[:280]
+    return out
+
+
 def _validate_industry_view_schema(
     view: dict[str, Any],
 ) -> tuple[dict[str, Any] | None, str | None]:
@@ -288,6 +356,10 @@ def _validate_industry_view_schema(
             "claim": str(vc_raw.get("claim", "")).strip(),
             "evidence": str(vc_raw.get("evidence", "")).strip(),
         }
+
+    # demand_composition (optional — Phase 6 named-driver attribution). Tolerant:
+    # malformed shapes degrade to None rather than rejecting the whole view.
+    cleaned["demand_composition"] = _clean_demand_composition(view.get("demand_composition"))
 
     return cleaned, None
 
@@ -640,6 +712,19 @@ REASONING CHAIN (do this in order):
    rationale}. demand_growth_12m / demand_growth_3y MUST be justified by these drivers.
    If the substrate is empty, fall back to the macro snapshot + filings and say so in
    the rationale (lower confidence_score).
+1b. DEMAND COMPOSITION — `demand_composition`: decompose the industry's forward demand into
+   2-4 named END-MARKETS (the actual demand POOLS, NOT macro indicators — e.g. for
+   Semiconductors: "AI/HPC + HBM", "consumer/PC/handset", "auto/industrial"; for Autos:
+   "new-vehicle units", "Pro/commercial + services", "EV"). For each component record
+   {name, share_pct (approximate % of industry demand, they need not sum to exactly 100),
+   growth (its OWN growth as a decimal fraction), trend (e.g. "supply-short" | "accelerating"
+   | "stable" | "digesting" | "declining"), consensus_gap (one phrase ONLY when the Street
+   mis-weights this pool, else omit)}. Add `swing_factor`: the one thing that tips the mix.
+   This makes the headline demand number CAUSAL rather than a bare aggregate — e.g.
+   "+14% fab output is ~65% AI/HBM at +30% (supply-short) vs ~35% non-AI digesting." The
+   variant (step 6) is USUALLY about which named end-market the Street is mis-weighting,
+   not the aggregate. Omit `demand_composition` entirely if you cannot decompose with
+   any confidence — do not invent shares.
 2. SUPPLY RESPONSE — `supply_response`: tightening | balanced | loosening. Read capacity
    utilization, capex/orders, announced additions. High utilization + flat capex →
    tightening; oversupply / capex boom → loosening.
@@ -677,6 +762,16 @@ EXAMPLE OUTPUT (for "Automobiles & Components"):
     {"indicator": "retail_inv_to_sales", "current_value": 1.42, "direction": "-", "contribution": "moderate",
      "rationale": "dealer inventory rebuild → incentive/discount pressure on ASPs"}
   ],
+  "demand_composition": {
+    "headline_growth": -0.03,
+    "components": [
+      {"name": "New-vehicle units (ICE)", "share_pct": 70, "growth": -0.05, "trend": "declining",
+       "consensus_gap": "Street models flat-to-up SAAR; affordability ceiling caps units"},
+      {"name": "Pro / commercial + services", "share_pct": 18, "growth": 0.08, "trend": "accelerating"},
+      {"name": "EV", "share_pct": 12, "growth": -0.02, "trend": "digesting"}
+    ],
+    "swing_factor": "services/commercial attach offsets unit softness; EV incentive war is the downside tip"
+  },
   "supply_response": "loosening",
   "demand_supply_balance": -0.35,
   "pricing_power": "weak",
@@ -748,6 +843,34 @@ _TOOL_SCHEMA = {
                     "evidence": {"type": "string"},
                 },
                 "required": ["has_variant"],
+            },
+            # ── Phase 6: named-driver decomposition of the headline demand ──
+            "demand_composition": {
+                "type": "object",
+                "description": (
+                    "The headline demand decomposed into 2-4 named END-MARKETS (demand "
+                    "pools, not macro indicators). Omit entirely if you cannot decompose."
+                ),
+                "properties": {
+                    "headline_growth": {"type": "number"},
+                    "components": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "share_pct": {"type": "number", "minimum": 0, "maximum": 100},
+                                "growth": {"type": "number"},
+                                "trend": {"type": "string"},
+                                "consensus_gap": {"type": "string"},
+                            },
+                            "required": ["name"],
+                        },
+                    },
+                    "swing_factor": {"type": "string"},
+                },
+                "required": ["components"],
             },
             "regulatory_pressure": {
                 "type": "string",
@@ -1014,6 +1137,8 @@ def _persist_industry_outlook_row(
         "pp": view.get("pricing_power"),
         "md": view.get("margin_direction"),
         "vc": json.dumps(view["variant_vs_consensus"]) if view.get("variant_vs_consensus") is not None else None,
+        # Phase 6 demand-composition (named-driver attribution, nullable)
+        "dcomp": json.dumps(view["demand_composition"]) if view.get("demand_composition") is not None else None,
     }
     try:
         if is_sqlite:
@@ -1025,13 +1150,15 @@ def _persist_industry_outlook_row(
                    confidence_score, sources_json,
                    haiku_cost_usd, haiku_input_tokens, haiku_output_tokens,
                    demand_drivers_json, supply_response, demand_supply_balance,
-                   pricing_power, margin_direction, variant_vs_consensus_json)
+                   pricing_power, margin_direction, variant_vs_consensus_json,
+                   demand_composition_json)
                 VALUES (:as_of, :ind, :cp,
                         :dg12, :dg3y, :sg3y,
                         :rp, :cats, :risks,
                         :conf, :src,
                         :cost, :in_t, :out_t,
-                        :dd, :sr, :dsb, :pp, :md, :vc)
+                        :dd, :sr, :dsb, :pp, :md, :vc,
+                        :dcomp)
                 ON CONFLICT(as_of_date, industry)
                 DO UPDATE SET
                   cycle_position        = excluded.cycle_position,
@@ -1052,6 +1179,7 @@ def _persist_industry_outlook_row(
                   pricing_power         = excluded.pricing_power,
                   margin_direction      = excluded.margin_direction,
                   variant_vs_consensus_json = excluded.variant_vs_consensus_json,
+                  demand_composition_json = excluded.demand_composition_json,
                   ingested_at           = CURRENT_TIMESTAMP
             """), params)
         else:
@@ -1063,13 +1191,15 @@ def _persist_industry_outlook_row(
                    confidence_score, sources_json,
                    haiku_cost_usd, haiku_input_tokens, haiku_output_tokens,
                    demand_drivers_json, supply_response, demand_supply_balance,
-                   pricing_power, margin_direction, variant_vs_consensus_json)
+                   pricing_power, margin_direction, variant_vs_consensus_json,
+                   demand_composition_json)
                 VALUES (:as_of, :ind, :cp,
                         :dg12, :dg3y, :sg3y,
                         :rp, CAST(:cats AS jsonb), CAST(:risks AS jsonb),
                         :conf, CAST(:src AS jsonb),
                         :cost, :in_t, :out_t,
-                        CAST(:dd AS jsonb), :sr, :dsb, :pp, :md, CAST(:vc AS jsonb))
+                        CAST(:dd AS jsonb), :sr, :dsb, :pp, :md, CAST(:vc AS jsonb),
+                        CAST(:dcomp AS jsonb))
                 ON CONFLICT (as_of_date, industry)
                 DO UPDATE SET
                   cycle_position        = EXCLUDED.cycle_position,
@@ -1090,6 +1220,7 @@ def _persist_industry_outlook_row(
                   pricing_power         = EXCLUDED.pricing_power,
                   margin_direction      = EXCLUDED.margin_direction,
                   variant_vs_consensus_json = EXCLUDED.variant_vs_consensus_json,
+                  demand_composition_json = EXCLUDED.demand_composition_json,
                   ingested_at           = now()
             """), params)
         try:

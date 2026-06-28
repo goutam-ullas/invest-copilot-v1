@@ -10103,7 +10103,7 @@ def _handle_get_forward_demand(params: dict, **kwargs) -> dict:
             irow = conn.execute(text("""
                 SELECT cycle_position, demand_growth_12m, demand_supply_balance,
                        supply_response, pricing_power, margin_direction,
-                       variant_vs_consensus_json
+                       variant_vs_consensus_json, demand_composition_json
                 FROM industry_outlook WHERE industry = :ind
                 ORDER BY as_of_date DESC LIMIT 1
             """), {"ind": industry}).fetchone()
@@ -10112,6 +10112,10 @@ def _handle_get_forward_demand(params: dict, **kwargs) -> dict:
                     vc = json.loads(irow[6]) if isinstance(irow[6], str) else (irow[6] or None)
                 except Exception:
                     vc = None
+                try:
+                    dcomp = json.loads(irow[7]) if isinstance(irow[7], str) else (irow[7] or None)
+                except Exception:
+                    dcomp = None
                 out["industry_demand_supply"] = {
                     "cycle_position": irow[0],
                     "demand_growth_12m": irow[1],
@@ -10120,6 +10124,8 @@ def _handle_get_forward_demand(params: dict, **kwargs) -> dict:
                     "pricing_power": irow[4],
                     "margin_direction": irow[5],
                     "variant_vs_consensus": vc,
+                    # Phase 6: the headline demand decomposed into named end-markets
+                    "demand_composition": dcomp,
                 }
         except Exception:
             pass
@@ -10169,9 +10175,11 @@ _register(
         "vehicle SAAR, housing starts) and Dawo's industry demand/supply model, "
         "NOT sell-side consensus. Returns the live demand drivers, the "
         "industry's demand/supply balance, pricing power, margin direction, its "
-        "variant-vs-consensus claim, and the cross-sector themes the industry "
-        "sits on. Use this to form a forward-demand view you can DEFEND against "
-        "the Street — and name where it diverges from consensus."
+        "variant-vs-consensus claim, the demand COMPOSITION (the headline demand "
+        "decomposed into named end-markets, each with share/growth/trend), and "
+        "the cross-sector themes the industry sits on. Use this to form a "
+        "forward-demand view you can DEFEND against the Street — attribute the "
+        "headline number to its named end-markets and name where it diverges."
     ),
     input_schema={
         "type": "object",
