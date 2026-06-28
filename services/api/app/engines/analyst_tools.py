@@ -8464,6 +8464,137 @@ def _variant_scenario_prob_grounding_gate(
         return []
 
 
+# ── Coherence verifier (Layer 4, 2026-06-28) — LLM critic backstop ──────────
+# A cheap Haiku pass that reads the verdict's STRUCTURED numbers + the analyst
+# NARRATIVE and flags semantic contradictions the deterministic gate can't:
+# net-direction (prose leaves the reader pointing opposite to sign(fair value −
+# consensus) without reconciliation), cited prices that don't match the weighted
+# expected price (the NVDA "$241 vs $272" residual), reverse-order probability
+# citations, internal logic. Runs ONLY on otherwise-valid submissions (≤1 LLM
+# call per accepted verdict). Fail-open: any error → no rejection. Gated by
+# LA_COHERENCE_VERIFIER (off / 1=enforce / 2=dry_run); symbol-scoped.
+def _verifier_mode() -> str:
+    raw = os.getenv("LA_COHERENCE_VERIFIER", "0").strip().lower()
+    if raw in {"2", "dry_run", "dryrun"}:
+        return "dry_run"
+    if raw in {"1", "true", "yes", "on"}:
+        return "enforced"
+    return "off"
+
+
+_COHERENCE_VERIFIER_MODEL = os.getenv("LA_COHERENCE_VERIFIER_MODEL", "claude-haiku-4-5-20251001")
+
+_COHERENCE_VERIFIER_SCHEMA = {
+    "coherent": "boolean — true ONLY if the narrative has NO contradiction with the structured numbers",
+    "primary_issue": "string — the single worst contradiction in one sentence, or '' if coherent",
+    "issues": "list of strings — each a specific narrative-vs-number contradiction (empty if coherent)",
+}
+
+_COHERENCE_VERIFIER_SYSTEM = (
+    "You are a strict internal-coherence auditor for an equity analyst's verdict. "
+    "You are given the verdict's STRUCTURED numbers and the analyst's NARRATIVE "
+    "(variant_perception + thesis). Your ONLY job is to flag where the narrative "
+    "CONTRADICTS its own numbers — NOT to judge the analysis quality. Check:\n"
+    "1. NET DIRECTION: compare the probability-weighted fair value to the consensus "
+    "target. If fair value is BELOW consensus, the verdict is NET more cautious than "
+    "the Street — the narrative must NOT leave the reader believing the Street is "
+    "'too cautious' / 'underprices' the upside UNLESS it explicitly reconciles (e.g. "
+    "'our bull exceeds consensus but our weighted value sits below it due to the "
+    "bear tail'). If fair value is ABOVE consensus, the reverse. Within ~5% = broadly "
+    "agree.\n"
+    "2. CITED FIGURES: every probability or price stated in the narrative must match "
+    "the structured values — scenario probabilities within 10 percentage points, "
+    "prices (incl. any stated 'fair value') within 8%. A fabricated figure is a hard "
+    "fail.\n"
+    "3. INTERNAL LOGIC: the narrative must not assert two things that cannot both be "
+    "true.\n"
+    "Set coherent=true ONLY if NONE fail. Be literal and specific."
+)
+
+
+def _run_coherence_verifier(params: dict, *, symbol: str | None = None) -> list[str]:
+    """L4 critic. Returns error strings (enforce + incoherent) or [] (coherent /
+    off / dry_run / missing-data / any error — fail-open). Never raises."""
+    mode = _verifier_mode()
+    if mode == "off" or not _gate_in_scope(symbol):
+        return []
+    try:
+        vp = params.get("variant_perception")
+        if not isinstance(vp, str) or not vp.strip():
+            return []
+        sp = params.get("scenario_probabilities")
+        if not isinstance(sp, dict):
+            return []
+        # scenario targets: bull→target_high, base→target_base, bear→target_low
+        def _f(x):
+            try:
+                return float(x)
+            except (TypeError, ValueError):
+                return None
+        t_bull, t_base, t_bear = _f(params.get("target_high")), _f(params.get("target_base")), _f(params.get("target_low"))
+        p_bull, p_base, p_bear = _f(sp.get("bull")), _f(sp.get("base")), _f(sp.get("bear"))
+        if None in (t_bull, t_base, t_bear, p_bull, p_base, p_bear):
+            return []
+        expected = p_bull * t_bull + p_base * t_base + p_bear * t_bear
+        # consensus
+        consensus = None
+        try:
+            from .consensus_engine import fetch_consensus_signals
+            sig = fetch_consensus_signals(symbol) or {}
+            consensus = _f(sig.get("sell_side_pt_mean"))
+        except Exception:
+            consensus = None
+        if not consensus or consensus <= 0:
+            return []  # can't check direction without consensus
+        import json as _json
+        facts = {
+            "probability_weighted_fair_value": round(expected, 2),
+            "consensus_target_mean": round(consensus, 2),
+            "fair_value_vs_consensus_pct": round((expected / consensus - 1) * 100, 1),
+            "scenario_probabilities": {"bull": p_bull, "base": p_base, "bear": p_bear},
+            "scenario_targets": {"bull": t_bull, "base": t_base, "bear": t_bear},
+            "view": params.get("view"),
+        }
+        user = (
+            "STRUCTURED NUMBERS:\n" + _json.dumps(facts, default=str)
+            + "\n\nNARRATIVE — variant_perception:\n" + vp.strip()[:2000]
+            + "\n\nNARRATIVE — thesis:\n" + str(params.get("thesis") or "")[:1500]
+        )
+        from ..integrations.openai_llm import _call_claude
+        raw = _call_claude(
+            system=_COHERENCE_VERIFIER_SYSTEM, user=user,
+            schema_hint=_COHERENCE_VERIFIER_SCHEMA, model=_COHERENCE_VERIFIER_MODEL,
+        )
+        if not isinstance(raw, dict):
+            return []
+        coherent = bool(raw.get("coherent", True))
+        issues = raw.get("issues") if isinstance(raw.get("issues"), list) else []
+        issues = [str(i).strip() for i in issues if str(i).strip()][:5]
+        if coherent or not issues:
+            return []
+        primary = str(raw.get("primary_issue") or issues[0])
+        log.info(
+            "coherence_verifier %s fire: %s fv=$%.2f cons=$%.2f (%+.1f%%) issue=%s",
+            mode.upper(), symbol, expected, consensus,
+            (expected / consensus - 1) * 100, primary[:200],
+        )
+        if mode != "enforced":
+            return []
+        return [
+            "Coherence verifier REJECT — the narrative contradicts the numbers. "
+            "Your probability-weighted fair value is "
+            f"${expected:.2f} vs consensus ${consensus:.2f} "
+            f"({(expected / consensus - 1) * 100:+.1f}%). Fix: " + "; ".join(issues)
+            + ". Rewrite variant_perception so the net direction the reader is left "
+            "with matches the sign of (fair value − consensus), reconcile the "
+            "scenario spread explicitly, and cite only figures that match the "
+            "structured probabilities/targets."
+        ]
+    except Exception as e:
+        log.debug("_run_coherence_verifier(%s) failed (fail-open): %s", symbol, e)
+        return []
+
+
 def _validate_consensus_citations(
     params: dict, symbol: str | None = None,
 ) -> list[str]:
@@ -9145,7 +9276,20 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     # context instead of falling back to a templated narrative).
     spot_errors: list[str] = _variant_commodity_spot_errors(params, current_price)
 
-    if (not result["ok"]) or pipeline_errors or citation_errors or delta_gate_errors or coherence_errors or spot_errors:
+    # Coherence verifier (Layer 4) — the LLM critic backstop. Runs ONLY when the
+    # submission is otherwise valid (≤1 Haiku call per accepted verdict). Catches
+    # semantic narrative↔number contradictions the deterministic gate misses
+    # (net-direction, cited fair-value price mismatch, reverse-order weights).
+    # Flag-gated LA_COHERENCE_VERIFIER (off/dry_run/enforce); fail-open.
+    verifier_errors: list[str] = []
+    _otherwise_ok = result["ok"] and not (
+        pipeline_errors or citation_errors or delta_gate_errors
+        or coherence_errors or spot_errors
+    )
+    if _otherwise_ok and symbol:
+        verifier_errors = _run_coherence_verifier(params, symbol=symbol)
+
+    if (not result["ok"]) or pipeline_errors or citation_errors or delta_gate_errors or coherence_errors or spot_errors or verifier_errors:
         combined = (
             list(result["errors"])
             + list(pipeline_errors)
@@ -9153,6 +9297,7 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
             + list(delta_gate_errors)
             + list(coherence_errors)
             + list(spot_errors)
+            + list(verifier_errors)
         )
         return {
             "ok": False,
