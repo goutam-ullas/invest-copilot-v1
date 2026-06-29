@@ -404,6 +404,13 @@ class Settings:
     ACC_WINDOW_DAYS: int = int(os.getenv("ACC_WINDOW_DAYS", "90"))
     ACC_SNAPSHOT_ENABLED: bool = os.getenv("ACC_SNAPSHOT_ENABLED", "1").lower() in {"1", "true", "yes"}   # gate the scheduler job
 
+    # Holistic-agentic build (2026-06-29) — gate the nightly Portfolio Review Agent
+    # job + the weekly Top-Down (market read) job. Default OFF (ship-dark); the
+    # agents themselves also self-gate on their own *_AGENT_ENABLED flags.
+    PORTFOLIO_REVIEW_JOB_ENABLED: bool = os.getenv("PORTFOLIO_REVIEW_JOB_ENABLED", "0").lower() in {"1", "true", "yes"}
+    MARKET_READ_JOB_ENABLED: bool = os.getenv("MARKET_READ_JOB_ENABLED", "0").lower() in {"1", "true", "yes"}
+    PORTFOLIO_REVIEW_MAX_PER_RUN: int = int(os.getenv("PORTFOLIO_REVIEW_MAX_PER_RUN", "100"))
+
     # Lead Analyst freshness window (Phase Q5, 2026-05-12) — single source
     # of truth for "how stale before we hide / retrigger". Pre-Q5 the
     # symbol-detail read (`analyst.get_research`) defaulted to 7 days

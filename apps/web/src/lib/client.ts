@@ -3256,6 +3256,9 @@ export function streamAnalysis(
   accountId?: string | null,
   viewContext?: { screen?: string; currentSymbol?: string; greeting?: boolean; documentContext?: string },
   onSources?: (payload: any) => void,
+  // A1/A2 (2026-06-29) — stream meta events: { type: 'stream_id'|'steer_ack'|'agent_step', ... }.
+  // Appended last to stay backward-compatible with existing positional callers.
+  onMeta?: (event: any) => void,
 ): () => void {
   let aborted = false;
   const controller = new AbortController();
@@ -3362,6 +3365,10 @@ export function streamAnalysis(
               // (symbols / by_symbol / ungrounded_figure_count) is stored.
               const { type: _t, ...sourcesPayload } = event;
               onSources?.(sourcesPayload);
+            } else if (event.type === "stream_id" || event.type === "steer_ack" || event.type === "agent_step") {
+              // A1/A2 — stream meta. stream_id lets the client target steering
+              // at this exact run; steer_ack confirms a redirect landed.
+              onMeta?.(event);
             } else if (event.type === "done") {
               onDone();
               return;
@@ -4248,6 +4255,91 @@ export async function getAcc(region = "us"): Promise<ACCSummary> {
     `/engines/thesis/acc?region=${encodeURIComponent(region)}`,
     undefined,
     { directBackend: true, timeoutMs: 10_000 },
+  );
+}
+
+export type PortfolioAgentReview = {
+  verdict: "KEEP" | "REBALANCE" | "PIVOT" | null;
+  the_one_thing: string | null;
+  confidence: number | null;
+  rationale: string | null;
+  portfolio_bear_case: string | null;
+  priorities: string[];
+  cross_holding_conflicts: string[];
+  run_ts: string | null;
+  source: string;
+};
+
+/** The holistic Portfolio Review Agent verdict (KEEP/REBALANCE/PIVOT). Pro-gated;
+ *  {ok:false, reason:'no_review_yet'} until the agent has run for the user. */
+export async function getPortfolioAgentReview(
+  region = "us",
+): Promise<{ ok: boolean; reason?: string; review?: PortfolioAgentReview }> {
+  return fetchJson(
+    `/portfolio/agent-review?region=${encodeURIComponent(region)}`,
+    undefined,
+    { directBackend: true, timeoutMs: 10_000, soft404: true },
+  );
+}
+
+export type DeployVerificationVerdict = {
+  verdict: "PROCEED" | "ADJUST" | "RECONSIDER" | null;
+  plan_risks: string[];
+  sizing_critique: string | null;
+  worst_case_drawdown: string | null;
+  regime_fit: string | null;
+  rationale: string | null;
+};
+
+/** B3 — adversarially pressure-test a proposed allocation before capture. Runs
+ *  the Deploy Verification agent synchronously (~10-30s). Pro-gated. */
+export async function runDeployVerification(
+  plan: unknown,
+  allocationBatchId?: string,
+): Promise<{ ok: boolean; reason?: string; verdict?: DeployVerificationVerdict }> {
+  return fetchJson(
+    `/engines/deploy/verify`,
+    { method: "POST", body: JSON.stringify({ plan, allocation_batch_id: allocationBatchId }) },
+    { directBackend: true, timeoutMs: 120_000, soft404: true },
+  );
+}
+
+export type MarketRead = {
+  regime: string | null;
+  regime_confidence: string | null;
+  thesis: string | null;
+  variant_vs_consensus: string | null;
+  market_bear_case: string | null;
+  favored_sectors: string[];
+  avoided_sectors: string[];
+  name_shortlist: string[];
+  run_ts: string | null;
+  source: string;
+};
+
+/** The Top-Down Orchestrator's persisted market read (regime → favored sectors
+ *  → name shortlist). Region-level; {ok:false, reason:'no_read_yet'} until run. */
+export async function getMarketRead(
+  region = "us",
+): Promise<{ ok: boolean; reason?: string; read?: MarketRead }> {
+  return fetchJson(
+    `/engines/market/read?region=${encodeURIComponent(region)}`,
+    undefined,
+    { directBackend: true, timeoutMs: 10_000, soft404: true },
+  );
+}
+
+/** A2 — queue a mid-stream steering redirect for a running agentic analysis,
+ *  targeting the stream's nonce (from the 'stream_id' meta event). Fire-and-
+ *  forget; the loop folds it in at the next iteration. */
+export async function sendSteerMessage(
+  streamId: string,
+  message: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  return fetchJson(
+    `/advisor/steer/${encodeURIComponent(streamId)}`,
+    { method: "POST", body: JSON.stringify({ message }) },
+    { directBackend: true, timeoutMs: 8_000 },
   );
 }
 

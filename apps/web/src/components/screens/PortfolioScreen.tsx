@@ -7,8 +7,10 @@ import {
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, getTaxUnrealized,
   fetchGoals, brokerConnections,
-  getExaminedConvictions, getOpenQuestions, getAcc,
+  getExaminedConvictions, getOpenQuestions, getAcc, getPortfolioAgentReview,
 } from "@/lib/client";
+import type { PortfolioAgentReview } from "@/lib/client";
+import { PortfolioVerdictCard } from "@/components/screens/PortfolioVerdictCard";
 import type { EnrichedHolding, ACCSummary } from "@/lib/types";
 import { useRedesign } from "@/lib/useRedesign";
 import { OpenQuestionsBlock } from "@/components/insights/OpenQuestionsBlock";
@@ -185,6 +187,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   type ConvictionStatus = "authored" | "revisit" | "open" | "none";
   const [convictionBySymbol, setConvictionBySymbol] = useState<Record<string, { status: ConvictionStatus; action?: string }>>({});
   const [acc, setAcc] = useState<ACCSummary | null>(null);
+  const [portfolioReview, setPortfolioReview] = useState<PortfolioAgentReview | null>(null);
   // Which row's inline "Record your view" capture form is open (row-expand).
   const [captureOpenSymbol, setCaptureOpenSymbol] = useState<string | null>(null);
   // The set of held symbols drives the per-symbol examined-conviction fetch.
@@ -905,6 +908,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     const onCommitted = () => {
       void loadConvictionStatus();
       getAcc().then((a) => { if (a?.ok) setAcc(a); }).catch(() => {});
+      getPortfolioAgentReview().then((r) => { if (r?.ok && r.review) setPortfolioReview(r.review); }).catch(() => {});
     };
     window.addEventListener("dawo-conviction-committed", onCommitted);
     return () => window.removeEventListener("dawo-conviction-committed", onCommitted);
@@ -916,6 +920,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     let alive = true;
     getAcc()
       .then((a) => { if (alive && a?.ok) setAcc(a); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [rd]);
+
+  // ── Holistic Portfolio Review Agent verdict (B1) ────────────────────────
+  // Read-only; populated by the nightly job / on-demand trigger. Ships dark
+  // (the endpoint returns {ok:false, reason:'no_review_yet'} until the agent
+  // runs), so the card simply doesn't render until a verdict exists.
+  useEffect(() => {
+    if (!rd) return;
+    let alive = true;
+    getPortfolioAgentReview()
+      .then((r) => { if (alive && r?.ok && r.review) setPortfolioReview(r.review); })
       .catch(() => {});
     return () => { alive = false; };
   }, [rd]);
@@ -1542,6 +1559,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           holdings are. Redesign-gated; graceful when empty. Research, not advice. */}
       {rd && (
         <section className="portfolioScrollAnchor" style={{ paddingTop: 4 }}>
+          {portfolioReview && <PortfolioVerdictCard review={portfolioReview} onAsk={askDawo} />}
           <AccStrip acc={acc} />
           <OpenQuestionsBlock onOpenSymbol={onOpenResearch} />
         </section>

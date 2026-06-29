@@ -11118,6 +11118,41 @@ def get_macro_view_route(
     return view
 
 
+@router.get("/market/read")
+def get_market_read_route(region: str = "us"):
+    """The Top-Down Orchestrator's persisted market read (regime → favored/avoided
+    sectors → name shortlist + thesis + variant + bear case). Region-level
+    (not user-specific), so auth-optional. {ok:false, reason:'no_read_yet'} when
+    the agent hasn't produced one (weekly job / on-demand trigger populates it)."""
+    from app.engines.top_down_orchestrator import fetch_latest_market_read
+    read = fetch_latest_market_read(region)
+    if read is None:
+        return {"ok": False, "reason": "no_read_yet"}
+    return {"ok": True, "read": read}
+
+
+class DeployVerifyReq(BaseModel):
+    plan: dict  # a run_research_plan result (must carry an `allocation`)
+    allocation_batch_id: str | None = None
+
+
+@router.post("/deploy/verify")
+def post_deploy_verify_route(
+    req: DeployVerifyReq,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """B3 — adversarially pressure-test a proposed allocation BEFORE the user
+    captures conviction. Runs the Deploy Verification agent synchronously on the
+    plan the Deploy screen is showing (≈10-30s) and returns a PROCEED/ADJUST/
+    RECONSIDER verdict + plan risks. Pro-gated. {ok:false, reason} when the
+    feature is off or the plan has no allocation."""
+    from app.engines.deploy_verification import run_deploy_verification
+    res = run_deploy_verification(user_id, req.plan or {}, allocation_batch_id=req.allocation_batch_id)
+    if not res.get("ok"):
+        return {"ok": False, "reason": res.get("reason") or res.get("error") or "unavailable"}
+    return {"ok": True, "verdict": res.get("verdict")}
+
+
 @router.get("/forward-demand/{symbol}")
 def get_forward_demand_route(symbol: str):
     """The symbol's industry forward-demand read: the headline demand DECOMPOSED

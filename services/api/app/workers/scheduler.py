@@ -442,6 +442,67 @@ def job_acc_snapshot():
         log.exception("scheduler: acc_snapshot failed: %s", e)
 
 
+def job_portfolio_review():
+    """Holistic-agentic build (2026-06-29) — nightly Portfolio Review Agent run
+    per active user. Mirrors job_acc_snapshot's per-user enumeration; throttled
+    so a user reviewed within PORTFOLIO_REVIEW_DEDUP_HOURS is skipped, and capped
+    at PORTFOLIO_REVIEW_MAX_PER_RUN. run_portfolio_review self-gates on
+    PORTFOLIO_REVIEW_AGENT_ENABLED and on no_holdings, so this is safe even if the
+    agent flag is off (it'll just skip)."""
+    log.info("scheduler: portfolio_review starting")
+    try:
+        import os as _os
+        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+        from app.engines.portfolio_review_agent import run_portfolio_review
+        from app.db import get_engine
+        from sqlalchemy import text
+        dedup_hours = int(_os.getenv("PORTFOLIO_REVIEW_DEDUP_HOURS", "20"))
+        max_per_run = settings.PORTFOLIO_REVIEW_MAX_PER_RUN
+        eng = get_engine()
+        # Compute the cutoff in Python as the SAME ISO format _persist writes
+        # (isoformat with 'T'), bound as a parameter — so the string compare is
+        # correct on BOTH dialects. (An SQLite `datetime('now',...)` cutoff is
+        # space-separated and sorts wrong lexically vs the 'T'-separated rows.)
+        cutoff_iso = (_dt.now(_tz.utc) - _td(hours=dedup_hours)).isoformat()
+        with eng.connect() as conn:
+            users = [r[0] for r in conn.execute(text(
+                "SELECT DISTINCT user_id FROM portfolio_positions "
+                "WHERE qty > 0 AND user_id IS NOT NULL LIMIT 500")).fetchall()]
+            # Drop users whose review already ran inside the dedup window.
+            fresh = set()
+            for uid in users:
+                row = conn.execute(text(
+                    "SELECT 1 FROM portfolio_reviews WHERE user_id = :u "
+                    "AND run_ts >= :cutoff LIMIT 1"), {"u": uid, "cutoff": cutoff_iso}).fetchone()
+                if row is None:
+                    fresh.add(uid)
+        targets = [u for u in users if u in fresh][:max_per_run]
+        ok = 0
+        for uid in targets:
+            r = run_portfolio_review(uid, region="us")
+            if r.get("ok"):
+                ok += 1
+        log.info("scheduler: portfolio_review done: %d/%d ran ok (%d users, %d eligible)",
+                 ok, len(targets), len(users), len(fresh))
+    except Exception as e:
+        log.exception("scheduler: portfolio_review failed: %s", e)
+
+
+def job_market_read():
+    """Holistic-agentic build (2026-06-29) — weekly Top-Down Orchestrator run
+    (region-level, ONE agentic call per region; mirrors job_macro_view). Builds
+    the regime → favored-sectors → name-shortlist market read. Self-gates on
+    TOP_DOWN_AGENT_ENABLED."""
+    log.info("scheduler: market_read starting")
+    try:
+        from ..engines.top_down_orchestrator import run_market_read
+        result = run_market_read(region="us")
+        log.info("scheduler: market_read done: ok=%s skipped=%s",
+                 result.get("ok"), result.get("skipped"))
+    except Exception as e:
+        log.exception("scheduler: market_read failed: %s", e)
+
+
 def job_assumption_refresh():
     """Level 1 — weekly refresh of per-symbol DCF assumptions.
 
@@ -3207,6 +3268,33 @@ def start_scheduler():
             replace_existing=True,
             max_instances=1,
             coalesce=True,
+        )
+
+    # Portfolio Review Agent (daily 6:50 AM UTC — offset from the crowded 6:00
+    # slot). Holistic KEEP/REBALANCE/PIVOT verdict per active user, throttled +
+    # capped. Ship-dark: gated by PORTFOLIO_REVIEW_JOB_ENABLED (default off).
+    if settings.PORTFOLIO_REVIEW_JOB_ENABLED:
+        sched.add_job(
+            job_portfolio_review,
+            CronTrigger(hour=6, minute=50),
+            id="portfolio_review",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=3600,
+        )
+
+    # Top-Down market read (weekly Monday 10:30 UTC — free slot after the macro
+    # jobs at 8:30/9:00/9:30/10:00). Ship-dark: MARKET_READ_JOB_ENABLED (off).
+    if settings.MARKET_READ_JOB_ENABLED:
+        sched.add_job(
+            job_market_read,
+            CronTrigger(day_of_week="mon", hour=10, minute=30),
+            id="market_read",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=3600,
         )
 
     # Phase 1A: consensus estimates refresh (daily 6 AM UTC)

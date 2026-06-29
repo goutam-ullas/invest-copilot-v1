@@ -14,7 +14,9 @@
  */
 
 import { useEffect, useState, useMemo, useCallback } from "react";
-import { opportunities, watchlistGet } from "@/lib/client";
+import { opportunities, watchlistGet, getMarketRead } from "@/lib/client";
+import type { MarketRead } from "@/lib/client";
+import { MarketReadCard } from "@/components/screens/MarketReadCard";
 import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem } from "@/lib/types";
 import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -74,6 +76,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
   useEffect(() => { setView(initialView); }, [initialView]);
   const [wlItems, setWlItems] = useState<WatchlistItem[]>([]);
   const [wlLoading, setWlLoading] = useState(false);
+  const [marketRead, setMarketRead] = useState<MarketRead | null>(null);
 
   // NL screener (search bar) state
   const [screenResult, setScreenResult] = useState<NlScreenResult | null>(null);
@@ -127,6 +130,18 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
+
+  // B2 — the Top-Down Orchestrator's market read, shown atop the Market
+  // backdrop tab. Loads only when that tab is active. Ships dark (the endpoint
+  // returns ok:false until the agent has run), so the card just doesn't render.
+  useEffect(() => {
+    if (view !== "macro") return;
+    let cancelled = false;
+    getMarketRead()
+      .then((r) => { if (!cancelled && r?.ok && r.read) setMarketRead(r.read); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [view]);
 
   // Enriched watchlist (price · day-change · verdict) — loaded only when the
   // Saved view is open; re-fetches when the shared watched set changes.
@@ -247,6 +262,9 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {/* ── Market backdrop (macro) ──────────────────────────────── */}
       {view === "macro" && (
         <div style={{ marginTop: 12 }}>
+          {marketRead && (
+            <MarketReadCard read={marketRead} onAskDawo={askDawo} onOpenSymbol={onOpenResearch} />
+          )}
           <MacroResearchPanel />
         </div>
       )}

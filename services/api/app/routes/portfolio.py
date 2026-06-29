@@ -2086,6 +2086,23 @@ def get_portfolio_review(
     return result
 
 
+@router.get("/agent-review", dependencies=[])
+def get_portfolio_agent_review(
+    region: str = "us",
+    user_id: str = Depends(require_plan("pro")),
+):
+    """The holistic Portfolio Review Agent verdict (KEEP/REBALANCE/PIVOT +
+    the_one_thing + cross-holding conflicts + portfolio bear case), read from the
+    persisted `portfolio_reviews` row. Distinct from /review (the rule-based live
+    compute). Pro-gated; returns {ok:False, reason:'no_review_yet'} when the agent
+    hasn't run for this user (the nightly job / on-demand trigger populates it)."""
+    from ..engines.portfolio_review_agent import fetch_latest_portfolio_review
+    review = fetch_latest_portfolio_review(user_id, region=region)
+    if review is None:
+        return {"ok": False, "reason": "no_review_yet"}
+    return {"ok": True, "review": review}
+
+
 @router.get("/health", dependencies=[])
 def portfolio_health(
     account_id: str | None = None,

@@ -10,6 +10,7 @@ import { ScreenerResultsTable } from "./ScreenerResultsTable";
 import { RiskToolResultCard, hasRichRenderer } from "./RiskToolResultCard";
 import { CompareResultCard } from "./CompareResultCard";
 import { GenericToolResult } from "./GenericToolResult";
+import { VerificationCard } from "./VerificationCard";
 import { WhatIfResultCard } from "./WhatIfResultCard";
 import { ModelDiffCard } from "./ModelDiffCard";
 import { ResearchPlanCard } from "./ResearchPlanCard";
@@ -177,6 +178,11 @@ function cleanToolSummary(toolName: string, summary: string | undefined, result:
 // a compact chip in chat instead of a full inline card (no double-render).
 // Scannable/compact tools (screener, forensic, sizing, opportunities) stay
 // inline. Each listed tool has a real renderer in CanvasPanel's PanelBody.
+// A2 — mid-stream steering UX. Default off; when on, the composer stays usable
+// during a stream and Enter sends a redirect into the running analysis. Matches
+// the backend CHAT_STEERING_ENABLED gate.
+const STEERING_ON = process.env.NEXT_PUBLIC_CHAT_STEERING_ENABLED === "1";
+
 const PROMOTE_WHITELIST = new Set<string>([
   "stress_test",
   "monte_carlo_simulation",
@@ -370,7 +376,7 @@ function deriveTodayInsight(b: _BriefLite | null | undefined): TodayInsight | nu
 export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, showSessions: showSessionsControlled, onSetShowSessions, metrics, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, emptyScreenOverride }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
-    sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
+    sendMessage, steerMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
     artifact,
     sessions, currentSessionId, sessionLoading, newSession, switchSession, deleteSession,
   } = useChat();
@@ -960,7 +966,19 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
 
   const handleSend = () => {
     const text = input.trim();
-    if (!text || streaming) return;
+    if (!text) return;
+    // A2 — soft-steer: while a stream is in flight, Enter sends a redirect into
+    // the running analysis (the ◼ button still stops). Gated by a frontend flag
+    // (default off); when off we keep the original "locked during streaming"
+    // behavior. The backend also self-gates on CHAT_STEERING_ENABLED.
+    if (streaming) {
+      if (STEERING_ON) {
+        steerMessage(text);
+        setInput("");
+        setMentionOpen(false);
+      }
+      return;
+    }
     setInput("");
     setMentionOpen(false);
     userScrolledUpRef.current = false;
@@ -1864,6 +1882,14 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                     <GenericToolResult result={toolResult} />
                   )
                 )}
+                {/* A3 — adversarial self-check. Shown beneath the verdict row
+                    even for promotable tools (the chip routes the full card to
+                    the panel) so the trust signal stays in the conversation.
+                    Backend only attaches `verification` when
+                    VERIFICATION_CARD_ENABLED is on. */}
+                {toolResult?.verification?.challenged && (
+                  <VerificationCard verification={toolResult.verification} />
+                )}
                 {!streaming && toolResult?.next_actions?.length > 0 && (
                   <NextActionsBar
                     actions={toolResult.next_actions}
@@ -2287,7 +2313,9 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             className="copilotInput"
             placeholder={
               streaming
-                ? "Dawo is replying — click ◼ to stop, or wait to send a follow-up"
+                ? (STEERING_ON
+                    ? "Dawo is working — type to redirect it, or click ◼ to stop"
+                    : "Dawo is replying — click ◼ to stop, or wait to send a follow-up")
                 : currentSymbolForChat
                   ? `Ask about ${currentSymbolForChat} — 'Is it fairly valued?' or 'What's the risk?'`
                   : PLACEHOLDERS[screen]
@@ -2296,13 +2324,13 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             rows={1}
-            // Lock input while a stream is in flight. Previously the
-            // textarea stayed editable: users would type a follow-up,
-            // not realize Send was a Stop button mid-stream, and either
-            // get confused or lose context.
-            readOnly={streaming}
-            aria-disabled={streaming}
-            style={streaming ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
+            // Lock input while a stream is in flight UNLESS steering is enabled
+            // — then the composer stays usable so the user can redirect the
+            // running analysis (A2). Without steering, locking avoids the
+            // "typed a follow-up, Send was a Stop button" confusion.
+            readOnly={streaming && !STEERING_ON}
+            aria-disabled={streaming && !STEERING_ON}
+            style={streaming && !STEERING_ON ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
           />
           <button
             className="copilotSendBtn copilotSendIcon"

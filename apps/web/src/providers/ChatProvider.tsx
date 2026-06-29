@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import type { UnifiedMessage, ChatArtifact, ChatSession, ArtifactType, GreetingChip } from "@/lib/chat-types";
-import { streamAnalysis, listChatSessions, upsertChatSession, upsertChatMessages, getChatMessages, deleteChatSession as apiDeleteSession } from "@/lib/client";
+import { streamAnalysis, sendSteerMessage, listChatSessions, upsertChatSession, upsertChatMessages, getChatMessages, deleteChatSession as apiDeleteSession } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
@@ -113,6 +113,7 @@ type ChatContextValue = {
    *  Never touches a real conversation (any user message = engaged). */
   clearGreetingIfUnengaged: () => void;
   stopStreaming: () => void;
+  steerMessage: (text: string) => void;
   retryLastMessage: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
   toggleVizPanel: () => void;
@@ -233,6 +234,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [investigationId, setInvestigationId] = useState<string | null>(null);
   const [onFindingsUpdateCb, setOnFindingsUpdateCb] = useState<((findings: any[]) => void) | null>(null);
   const abortRef = useRef<(() => void) | null>(null);
+  // A2 — the running stream's nonce (from the 'stream_id' meta event); the
+  // target for mid-stream steering. Null when no stream is in flight.
+  const streamIdRef = useRef<string | null>(null);
   const textAccumRef = useRef("");
   const tokenRafRef = useRef<number | null>(null);
 
@@ -524,6 +528,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       setStreaming(true);
       setThinking(true);
+      // A2 — clear any prior stream's nonce so a steer can't target a dead
+      // stream during the window before this stream's stream_id meta arrives.
+      streamIdRef.current = null;
       setThinkingSlow(false);
       setThinkingText("");
       lastUserMessageRef.current = text.trim();
@@ -719,6 +726,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         () => {
           setStreaming(false);
           setThinking(false);
+          streamIdRef.current = null;  // A2 — stream done; no steer target
           // 2026-05-15 — safety net for the case where the LLM ran
           // analytical tools but forgot to call update_plan_step (or
           // finalize_analysis). Mark any remaining pending steps as
@@ -754,6 +762,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         (err) => {
           setStreaming(false);
           setThinking(false);
+          streamIdRef.current = null;  // A2 — stream ended; no steer target
           if (tokenRafRef.current) { cancelAnimationFrame(tokenRafRef.current); tokenRafRef.current = null; }
           if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
           setStreamError(err);
@@ -794,14 +803,34 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             m.id === targetId && m.type === "assistant" ? ({ ...m, sources: payload } as any) : m
           ));
         },
+        // onMeta (A1/A2) — capture the stream nonce so the composer can target
+        // a steering redirect at this exact run. steer_ack/agent_step are
+        // currently no-ops on the client (the steered row renders optimistically).
+        (event: any) => {
+          if (event?.type === "stream_id" && event.id) {
+            streamIdRef.current = String(event.id);
+          }
+        },
       );
       abortRef.current = abort;
     },
     [streaming, currentSessionId, messages, investigationId, onFindingsUpdateCb],
   );
 
+  // A2 — soft-steer a running analysis. Appends the redirect as a user row
+  // (rendered like a normal turn) and queues it server-side targeting the
+  // in-flight stream; the loop folds it in at the next iteration. No-op unless
+  // a stream is actually running and we have its nonce.
+  const steerMessage = useCallback((text: string) => {
+    const t = (text || "").trim();
+    if (!t || !streaming || !streamIdRef.current) return;
+    setMessages((prev) => [...prev, { id: genId(), type: "user", content: t, ts: Date.now() }]);
+    void sendSteerMessage(streamIdRef.current, t).catch(() => {});
+  }, [streaming]);
+
   const stopStreaming = useCallback(() => {
     abortRef.current?.();
+    streamIdRef.current = null;
     setStreaming(false);
     setThinking(false);
     if (tokenRafRef.current) { cancelAnimationFrame(tokenRafRef.current); tokenRafRef.current = null; }
@@ -925,7 +954,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       value={{
         messages, sessions, currentSessionId, sessionLoading, streaming, thinking, thinkingSlow, thinkingText, streamError,
         chatLimitReached, artifact, recentArtifacts, vizPanelOpen, chatDrawerOpen, investigationId,
-        sendMessage, addLocalMessage, postGreeting, clearGreetingIfUnengaged, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
+        sendMessage, steerMessage, addLocalMessage, postGreeting, clearGreetingIfUnengaged, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
         newSession, switchSession, deleteSession, removeArtifact,
         clearSuggestions, setInvestigationId,
         onFindingsUpdate: onFindingsUpdateCb,

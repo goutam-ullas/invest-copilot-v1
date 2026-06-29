@@ -39,6 +39,7 @@ import {
   type DeployObjective,
 } from "./DeployBuilder";
 import { AllocationCapture, type AllocationCaptureItem } from "./AllocationCapture";
+import { DeployVerificationPanel } from "./DeployVerificationPanel";
 
 const REGION = "us";
 
@@ -527,6 +528,11 @@ export function DeployScreen({ initialAmount }: { initialAmount?: number }) {
           )}
         </div>
       )}
+
+      {/* 4.5 — Pressure-test the plan (B3) before committing. On-demand; the
+          backend Deploy Verification agent is ship-dark (returns unavailable
+          until DEPLOY_VERIFY_AGENT_ENABLED), so the panel degrades quietly. */}
+      {planIsBuildable && <DeployVerificationPanel plan={plan} />}
 
       {/* 5 — The capture (the wedge) — only once the plan has real names. */}
       {planIsBuildable && (

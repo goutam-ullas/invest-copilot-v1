@@ -2589,6 +2589,69 @@ def _la_reasoning_block(cl: dict) -> dict:
     return {k: v for k, v in block.items() if v}
 
 
+# A3 (holistic-agentic build, 2026-06-29) — surface the LA's adversarial
+# self-check (bear + bull challengers) in chat. Default off; no extra payload
+# ships until flipped. Frontend renders whatever `verification` is present.
+_VERIFICATION_CARD_ENABLED = os.getenv(
+    "VERIFICATION_CARD_ENABLED", "0"
+).lower() in ("1", "true", "yes", "on")
+
+_SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def _verification_block(cl: dict, view: str | None, conviction: Any, *, include_items: bool) -> dict | None:
+    """A3 — surface the Lead Analyst's adversarial self-check.
+
+    The LA runs `adversarial_challenge` (bear) + `bull_champion` (bull) on every
+    run and persists them into checklist_json. This packs them into a compact,
+    honestly-framed block the chat's VerificationCard renders. There is NO
+    "survived" boolean — the framing is "Dawo stress-tested this and landed at
+    conviction X", never a fabricated pass/fail. Returns None when neither
+    challenge is present (e.g. legacy rows)."""
+    ac = cl.get("adversarial_challenge") if isinstance(cl.get("adversarial_challenge"), dict) else {}
+    bc = cl.get("bull_champion") if isinstance(cl.get("bull_champion"), dict) else {}
+    if not ac and not bc:
+        return None
+
+    def _top(items: list, key_field: str, n: int = 3) -> list:
+        if not isinstance(items, list):
+            return []
+        ranked = sorted(
+            items,
+            key=lambda x: _SEVERITY_RANK.get(str((x or {}).get("severity", "")).lower(), 1),
+        )
+        out = []
+        for it in ranked[:n]:
+            if not isinstance(it, dict):
+                continue
+            out.append({
+                "assumption_targeted": it.get("assumption_targeted"),
+                key_field: it.get(key_field),
+                "severity": it.get("severity"),
+            })
+        return out
+
+    block: dict[str, Any] = {
+        "challenged": True,
+        "view": view,
+        "conviction_landed": conviction,
+        "bear": {
+            "strongest_bear_case": ac.get("strongest_bear_case"),
+            "thesis_challenge": ac.get("thesis_challenge"),
+            "rebuttals": _top(ac.get("rebuttals") or [], "rebuttal"),
+        } if ac else None,
+        "bull": {
+            "strongest_bull_case": bc.get("strongest_bull_case"),
+            "thesis_reinforcement": bc.get("thesis_reinforcement"),
+            "reinforcements": _top(bc.get("reinforcements") or [], "reinforcement"),
+        } if bc else None,
+    }
+    if include_items:
+        block["bear_items"] = (ac.get("items") or [])[:6] if ac else []
+        block["bull_items"] = (bc.get("items") or [])[:6] if bc else []
+    return block
+
+
 def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
     """Cheap structured read of the most recent Lead Analyst verdict.
 
@@ -2776,6 +2839,14 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         "source": "lead_analyst:v1",
         "guidance": guidance,
     }
+    # A3 — verification: the adversarial bear + bull self-check the LA already
+    # ran, surfaced so the chat can render "Dawo stress-tested this" (honest
+    # framing — where conviction landed, never a fabricated pass/fail). EDGAR
+    # citation items only at full depth to keep the summary payload lean.
+    if _VERIFICATION_CARD_ENABLED:
+        _verif = _verification_block(cl, view, conviction, include_items=(depth in ("full", "deep", "reasoning")))
+        if _verif:
+            out["verification"] = _verif
     # depth="full" — attach the analyst's REASONING (already persisted in
     # checklist_json) so a deep dive cites the actual case, not just the target.
     if depth in ("full", "deep", "reasoning"):
@@ -6283,3 +6354,502 @@ _register(
     },
     handler=_ipo_lockup,
 )
+
+
+# ===========================================================================
+# Portfolio Review Agent — Part-C tools exposed to chat (2026-06-29).
+# Thin adapters over portfolio_review_agent (whose handlers take (user_id,
+# params)); copilot handlers take (params, user_id). Lazy-imported to avoid an
+# import cycle. Registered only when the agent feature is on so they don't
+# bloat tool-selection while shipped dark.
+# ===========================================================================
+_PORTFOLIO_REVIEW_AGENT_ENABLED = os.getenv(
+    "PORTFOLIO_REVIEW_AGENT_ENABLED", "0"
+).lower() in ("1", "true", "yes", "on")
+
+
+def _pf_stress_ranking(params: dict, user_id: str | None = None) -> dict:
+    from .portfolio_review_agent import _h_portfolio_stress_ranking
+    out = _h_portfolio_stress_ranking(user_id or "", params or {})
+    out.setdefault("type", "portfolio_stress_ranking")
+    return out
+
+
+def _pf_thesis_coherence(params: dict, user_id: str | None = None) -> dict:
+    from .portfolio_review_agent import _h_portfolio_thesis_coherence
+    out = _h_portfolio_thesis_coherence(user_id or "", params or {})
+    out.setdefault("type", "portfolio_thesis_coherence")
+    return out
+
+
+def _pf_get_review(params: dict, user_id: str | None = None) -> dict:
+    from .portfolio_review_agent import fetch_latest_portfolio_review
+    r = fetch_latest_portfolio_review(user_id or "")
+    if not r:
+        return {"type": "portfolio_review", "ok": False, "reason": "no_review_yet",
+                "guidance": "No holistic portfolio review on file yet. Tell the user the "
+                            "nightly review hasn't run for them, or to open the Portfolio page."}
+    return {"type": "portfolio_review", "ok": True, **r}
+
+
+if _PORTFOLIO_REVIEW_AGENT_ENABLED:
+    _register(
+        name="portfolio_stress_ranking",
+        description=(
+            "Rank the user's holdings by how much each could hurt the WHOLE portfolio "
+            "(weight × beta) and name the single biggest risk contributor. Use when the "
+            "user asks 'what's my biggest risk', 'what should I worry about', or 'what "
+            "hurts most if the market drops'."
+        ),
+        parameters={"type": "object", "properties": {}, "required": []},
+        handler=_pf_stress_ranking,
+    )
+    _register(
+        name="portfolio_thesis_coherence",
+        description=(
+            "Check the user's holdings for thesis coherence: how much portfolio value sits "
+            "in 'threatened' or unexamined theses, and flag conflicts. Use when the user "
+            "asks whether their portfolio 'hangs together' or whether their bets conflict."
+        ),
+        parameters={"type": "object", "properties": {}, "required": []},
+        handler=_pf_thesis_coherence,
+    )
+    _register(
+        name="get_portfolio_review",
+        description=(
+            "Read Dawo's holistic Portfolio Review verdict (KEEP/REBALANCE/PIVOT + the "
+            "single highest-leverage fix + cross-holding conflicts + portfolio bear case). "
+            "Call this when the user asks 'how's my portfolio doing', 'what's the one thing "
+            "to fix', or 'should I rebalance'. Research, not advice."
+        ),
+        parameters={"type": "object", "properties": {}, "required": []},
+        handler=_pf_get_review,
+    )
+
+# Stage labels for the new portfolio tools (cosmetic workflow metadata).
+_TOOL_STAGE.setdefault("portfolio_stress_ranking", "risks")
+_TOOL_STAGE.setdefault("portfolio_thesis_coherence", "strategy")
+_TOOL_STAGE.setdefault("get_portfolio_review", "strategy")
+
+
+# ===========================================================================
+# Top-Down Orchestrator — Part-C tools exposed to chat (2026-06-29).
+# Thin adapters over top_down_orchestrator (handlers take (params)). Registered
+# only when the agent feature is on. Let the conversational agent reason
+# regime → sectors → names directly ("what does this market favor?").
+# ===========================================================================
+_TOP_DOWN_AGENT_ENABLED = os.getenv(
+    "TOP_DOWN_AGENT_ENABLED", "0"
+).lower() in ("1", "true", "yes", "on")
+
+
+def _td_regime_sectors(params: dict, user_id: str | None = None) -> dict:
+    from .top_down_orchestrator import _h_get_regime_sector_opportunities
+    out = _h_get_regime_sector_opportunities(params or {})
+    out.setdefault("type", "regime_sector_opportunities")
+    return out
+
+
+def _td_sector_valuation(params: dict, user_id: str | None = None) -> dict:
+    from .top_down_orchestrator import _h_get_sector_valuation_regime
+    out = _h_get_sector_valuation_regime(params or {})
+    out.setdefault("type", "sector_valuation_regime")
+    return out
+
+
+def _td_get_market_read(params: dict, user_id: str | None = None) -> dict:
+    from .top_down_orchestrator import fetch_latest_market_read
+    r = fetch_latest_market_read((params or {}).get("region", "us"))
+    if not r:
+        return {"type": "market_read", "ok": False, "reason": "no_read_yet",
+                "guidance": "No market read on file yet — tell the user the weekly top-down "
+                            "read hasn't run, or answer from market_pulse + sector_lens instead."}
+    return {"type": "market_read", "ok": True, **r}
+
+
+if _TOP_DOWN_AGENT_ENABLED:
+    _register(
+        name="get_regime_sector_opportunities",
+        description=(
+            "Read the current market regime and rank sectors by regime-conditional "
+            "12-month forward return, cross-referenced with Dawo's house view. Use when "
+            "the user asks 'what sectors does this market favor', 'where are we in the "
+            "cycle', or 'what should I lean into / avoid right now'."
+        ),
+        parameters={"type": "object", "properties": {"region": {"type": "string"}}, "required": []},
+        handler=_td_regime_sectors,
+    )
+    _register(
+        name="get_market_read",
+        description=(
+            "Read Dawo's holistic top-down market read (regime + favored/avoided sectors "
+            "+ a name shortlist + the variant-vs-consensus view + a market bear case). "
+            "Call this for 'what's your read on the market', 'how are you positioned', or "
+            "'where are the opportunities'. Research, not advice."
+        ),
+        parameters={"type": "object", "properties": {"region": {"type": "string"}}, "required": []},
+        handler=_td_get_market_read,
+    )
+    _register(
+        name="get_sector_valuation_regime",
+        description=(
+            "For ONE sector: its regime-conditional expected return/vol plus current "
+            "valuation label and recommendation. Use to judge whether a sector is "
+            "attractive in THIS regime (favorable regime + cheap = the sweet spot)."
+        ),
+        parameters={"type": "object", "properties": {"sector": {"type": "string", "description": "GICS sector name, e.g. Technology"}}, "required": ["sector"]},
+        handler=_td_sector_valuation,
+    )
+
+_TOOL_STAGE.setdefault("get_regime_sector_opportunities", "strategy")
+_TOOL_STAGE.setdefault("get_market_read", "strategy")
+_TOOL_STAGE.setdefault("get_sector_valuation_regime", "idea_generation")
+
+
+# ===========================================================================
+# Deploy Verification — Part-C tool exposed to chat (2026-06-29).
+# verify_deploy_plan builds a research plan from a screen query, then runs the
+# Deploy Verification agent over it ("what could go wrong with this plan?")
+# BEFORE the user captures conviction. Gated on DEPLOY_VERIFY_AGENT_ENABLED.
+# ===========================================================================
+_DEPLOY_VERIFY_AGENT_ENABLED = os.getenv(
+    "DEPLOY_VERIFY_AGENT_ENABLED", "0"
+).lower() in ("1", "true", "yes", "on")
+
+
+def _verify_deploy_plan(params: dict, user_id: str | None = None) -> dict:
+    """Build a plan (run_research_plan) then adversarially verify it. Returns the
+    plan + the verification verdict. Research, not advice; never executes."""
+    p = params or {}
+    # 1) build (or accept) the plan
+    plan_result = _run_research_plan(p, user_id=user_id)
+    if not isinstance(plan_result, dict) or not plan_result.get("ok"):
+        return {"type": "deploy_verification", "ok": False, "reason": "plan_failed", "plan": plan_result}
+    if plan_result.get("gated"):
+        return {"type": "deploy_verification", "ok": False, "gated": True,
+                "upgrade_feature": plan_result.get("upgrade_feature")}
+    # 2) verify it
+    try:
+        from .deploy_verification import run_deploy_verification
+        vr = run_deploy_verification(user_id or "", plan_result)
+    except Exception as e:
+        log.warning("verify_deploy_plan failed: %s", e)
+        vr = {"ok": False, "error": str(e)}
+    return {
+        "type": "deploy_verification",
+        "ok": True,
+        "plan": plan_result,
+        "verification": (vr or {}).get("verdict") if vr.get("ok") else None,
+        "verification_status": "ok" if vr.get("ok") else (vr.get("reason") or vr.get("error")),
+    }
+
+
+if _DEPLOY_VERIFY_AGENT_ENABLED:
+    _register(
+        name="verify_deploy_plan",
+        description=(
+            "Build an allocation plan for a screen query AND adversarially stress-test it "
+            "('what could go wrong with this plan?') before the user deploys capital — "
+            "applies the plan, stresses the result, and surfaces concentration/sizing/regime "
+            "risks with a PROCEED/ADJUST/RECONSIDER verdict. Use when the user is about to "
+            "put money to work. Research, not advice — Dawo never executes."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "screen_query": {"type": "string", "description": "What to screen for, e.g. 'quality healthcare under $50B'"},
+                "amount_usd": {"type": "number"},
+                "objective": {"type": "string"},
+            },
+            "required": ["screen_query"],
+        },
+        handler=_verify_deploy_plan,
+    )
+
+_TOOL_STAGE.setdefault("verify_deploy_plan", "sizing")
+
+
+# ===========================================================================
+# Idea-generation Part-C tools (2026-06-29) — sharpen the Opportunities surface:
+#   explain_idea_rank  — decompose WHY a name ranks where it does
+#   refine_screen      — iterate a screen, auto-loosen when 0 results (pivot)
+#   challenge_idea     — the bear case for a surfaced idea (LA adversarial)
+#   backtest_screen    — trailing performance of a screen's current matches
+# All deterministic + cheap. Gated by IDEA_GEN_TOOLS_ENABLED (default off).
+# ===========================================================================
+_IDEA_GEN_TOOLS_ENABLED = os.getenv(
+    "IDEA_GEN_TOOLS_ENABLED", "0"
+).lower() in ("1", "true", "yes", "on")
+
+_CONSTRAINT_STRIP_PATTERNS = [
+    (r"p/?e\s*(?:under|below|<|less than|over|above|>|greater than)\s*\d+(?:\.\d+)?", "P/E filter"),
+    (r"(?:market\s*cap|mkt\s*cap|mcap|cap)\s*(?:of\s*)?(?:over|above|>|greater than|under|below|<|less than|at least|min(?:imum)?)?\s*\$?\s*\d+(?:\.\d+)?\s*(?:t|tn|trillion|bn?|billion|mm?|million)?\b", "market-cap filter"),
+    (r"(?:under|below|over|above)\s*\$\s*\d+(?:\.\d+)?\s*(?:b|bn|billion|m|mm|million)?", "price/size threshold"),
+    (r"\b(?:large|mega|mid|small|micro)[-\s]?cap\b", "size bucket"),
+    (r"\bdividend\b|\bhigh[-\s]?yield\b", "dividend constraint"),
+]
+
+
+def _explain_idea_rank(params: dict, user_id: str | None = None) -> dict:
+    """Decompose a name's opportunity score into its weighted factors so the user
+    can see WHY it ranks where it does (conviction is the dominant 50% term)."""
+    symbol = (params or {}).get("symbol", "")
+    if not isinstance(symbol, str) or not symbol.strip():
+        return {"type": "explain_idea_rank", "ok": False, "error": "symbol required"}
+    sym = symbol.strip().upper()
+    verdict = _get_la_verdict({"symbol": sym, "depth": "summary"}, user_id=user_id)
+    if not verdict.get("ok"):
+        return {"type": "explain_idea_rank", "ok": False, "symbol": sym,
+                "reason": verdict.get("reason") or "no_verdict",
+                "guidance": f"No Dawo verdict for {sym} yet — can't decompose a rank. Suggest opening the symbol page to analyze."}
+    try:
+        from .opportunities import (W_CONVICTION, W_EXPECTED_RETURN, W_FIT,
+                                     W_RECENCY, W_DEPTH, _clamp)
+    except Exception:
+        W_CONVICTION, W_EXPECTED_RETURN, W_FIT, W_RECENCY, W_DEPTH = 0.5, 0.2, 0.15, 0.1, 0.05
+        _clamp = lambda v, lo, hi: max(lo, min(hi, v))
+
+    conviction = float(verdict.get("conviction_score") or 50)
+    upside = verdict.get("upside_pct")
+    upside_frac = 0.0
+    if isinstance(upside, (int, float)):
+        upside_frac = float(upside) / 100.0 if abs(float(upside)) > 1.5 else float(upside)
+    age = verdict.get("verdict_age_days")
+    recency_norm = _clamp(1.0 - (float(age) / 14.0), 0.0, 1.0) if isinstance(age, (int, float)) else 0.5
+
+    conviction_norm = _clamp(conviction / 100.0, 0.0, 1.0)
+    expected_return_norm = _clamp(upside_frac * 2.0, 0.0, 1.0)
+    depth_norm = 1.0  # LA-covered rows are deep
+
+    factors = [
+        {"factor": "conviction", "weight": W_CONVICTION, "normalized": round(conviction_norm, 3),
+         "points": round(W_CONVICTION * conviction_norm * 100, 1), "raw": f"{conviction:.0f}/100"},
+        {"factor": "expected_return", "weight": W_EXPECTED_RETURN, "normalized": round(expected_return_norm, 3),
+         "points": round(W_EXPECTED_RETURN * expected_return_norm * 100, 1), "raw": f"{upside_frac*100:.0f}% upside"},
+        {"factor": "recency", "weight": W_RECENCY, "normalized": round(recency_norm, 3),
+         "points": round(W_RECENCY * recency_norm * 100, 1), "raw": (f"{age}d old" if age is not None else "age unknown")},
+        {"factor": "narrative_depth", "weight": W_DEPTH, "normalized": depth_norm,
+         "points": round(W_DEPTH * depth_norm * 100, 1), "raw": "deep coverage"},
+    ]
+    factors.sort(key=lambda f: f["points"], reverse=True)
+    score_excl_fit = round(sum(f["points"] for f in factors), 1)
+    dominant = factors[0]["factor"]
+    return {
+        "type": "explain_idea_rank", "ok": True, "symbol": sym,
+        "score_excl_fit": score_excl_fit,
+        "fit_note": f"+ up to {W_FIT*100:.0f} more from portfolio fit (your sector gaps) — personalized, not shown here",
+        "factors": factors,
+        "dominant_factor": dominant,
+        "guidance": (f"{sym} ranks mostly on {dominant}. Explain the decomposition: conviction is the "
+                     f"heaviest term (50%), then expected return (20%). Cite the points per factor."),
+    }
+
+
+def _refine_screen(params: dict, user_id: str | None = None) -> dict:
+    """Run an NL screen and, when it returns nothing, auto-loosen (strip the most
+    restrictive constraints) and retry — closing the one-shot 'no pivot on zero
+    results' gap. Reports what was relaxed."""
+    import re
+    query = (params or {}).get("query", "")
+    if not isinstance(query, str) or not query.strip():
+        return {"type": "refine_screen", "ok": False, "error": "query required"}
+    try:
+        from .nl_screener import run_nl_screen
+    except Exception as e:
+        return {"type": "refine_screen", "ok": False, "error": str(e)}
+
+    res = run_nl_screen(query)
+    results = (res or {}).get("results") or []
+    if results or not res.get("ok", True):
+        return {"type": "refine_screen", "ok": True, "query_used": query, "relaxed": False,
+                "results": results[:15], "total_matches": res.get("total_matches", len(results))}
+
+    # Zero results → loosen: strip constraint phrases and retry once.
+    loosened = query
+    removed: list[str] = []
+    for pat, label in _CONSTRAINT_STRIP_PATTERNS:
+        if re.search(pat, loosened, flags=re.IGNORECASE):
+            loosened = re.sub(pat, "", loosened, flags=re.IGNORECASE)
+            removed.append(label)
+    loosened = re.sub(r"\s{2,}", " ", loosened).strip(" ,") or query
+    if loosened == query or not removed:
+        return {"type": "refine_screen", "ok": True, "query_used": query, "relaxed": False,
+                "results": [], "total_matches": 0,
+                "guidance": f"No matches for '{query}' and no relaxable constraints found — suggest a broader query."}
+    res2 = run_nl_screen(loosened)
+    r2 = (res2 or {}).get("results") or []
+    return {
+        "type": "refine_screen", "ok": True,
+        "original_query": query, "query_used": loosened, "relaxed": True,
+        "removed_constraints": removed,
+        "results": r2[:15], "total_matches": res2.get("total_matches", len(r2)),
+        "guidance": (f"'{query}' returned nothing, so I relaxed: {', '.join(removed)}. "
+                     f"Tell the user what was loosened and show the broader matches."),
+    }
+
+
+def _fetch_la_adversarial(sym: str) -> tuple[dict, str | None, Any] | None:
+    """Read the persisted LA adversarial/bull checklist for a symbol. Returns
+    (checklist, view, conviction) or None. Never raises."""
+    from ..db import get_engine
+    from sqlalchemy import text
+    import json as _json
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(
+                text("SELECT view, conviction, checklist_json FROM analyst_research "
+                     "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
+                     "ORDER BY run_ts DESC LIMIT 1"),
+                {"s": sym},
+            ).fetchone()
+        if not row:
+            return None
+        cl = row[2]
+        if isinstance(cl, str):
+            try:
+                cl = _json.loads(cl)
+            except Exception:
+                cl = {}
+        return (cl if isinstance(cl, dict) else {}), row[0], row[1]
+    except Exception as e:
+        log.warning("_fetch_la_adversarial(%s) failed: %s", sym, e)
+        return None
+
+
+def _challenge_idea(params: dict, user_id: str | None = None) -> dict:
+    """The bear case for a surfaced idea — reuses the LA's persisted adversarial
+    challenge (strongest bear case + rebuttals + secular shifts)."""
+    symbol = (params or {}).get("symbol", "")
+    if not isinstance(symbol, str) or not symbol.strip():
+        return {"type": "challenge_idea", "ok": False, "error": "symbol required"}
+    sym = symbol.strip().upper()
+    fetched = _fetch_la_adversarial(sym)
+    if fetched is None:
+        return {"type": "challenge_idea", "ok": False, "symbol": sym, "reason": "no_verdict",
+                "guidance": f"No Dawo analysis for {sym} yet — open the symbol page to generate the bear case."}
+    cl, view, conviction = fetched
+    block = _verification_block(cl, view, conviction, include_items=True)
+    if not block or not block.get("bear"):
+        return {"type": "challenge_idea", "ok": False, "symbol": sym, "reason": "no_bear_case",
+                "guidance": f"{sym}'s analysis predates the symmetric bear/bull challenge — no structured bear case on file."}
+    bear = block["bear"]
+    return {
+        "type": "challenge_idea", "ok": True, "symbol": sym, "view": view, "conviction": conviction,
+        "strongest_bear_case": bear.get("strongest_bear_case"),
+        "thesis_challenge": bear.get("thesis_challenge"),
+        "rebuttals": bear.get("rebuttals"),
+        "edgar_items": block.get("bear_items"),
+        "guidance": (f"Present the bear case for {sym} honestly. Note that Dawo's view is {view} at "
+                     f"conviction {conviction}/100 AFTER weighing these — surface the tension, don't bury it."),
+    }
+
+
+def _backtest_screen(params: dict, user_id: str | None = None) -> dict:
+    """Trailing performance of a screen's CURRENT matches. Honestly labeled — it's
+    survivorship-/look-ahead-biased (today's matches, run backwards), NOT a true
+    point-in-time backtest."""
+    query = (params or {}).get("query", "")
+    if not isinstance(query, str) or not query.strip():
+        return {"type": "backtest_screen", "ok": False, "error": "query required"}
+    lookback_days = int((params or {}).get("lookback_days", 252))
+    lookback_days = max(60, min(lookback_days, 756))
+    try:
+        from .nl_screener import run_nl_screen
+        from .risk_analytics import _fetch_returns
+        from ..db import get_engine
+    except Exception as e:
+        return {"type": "backtest_screen", "ok": False, "error": str(e)}
+
+    res = run_nl_screen(query, max_results=20)
+    syms = [r.get("symbol") for r in (res.get("results") or []) if r.get("symbol")]
+    if not syms:
+        return {"type": "backtest_screen", "ok": True, "query": query, "n_names": 0,
+                "reason": "no_matches"}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rets_by_sym = _fetch_returns(conn, syms, lookback_days=lookback_days)
+    except Exception as e:
+        return {"type": "backtest_screen", "ok": False, "error": str(e)}
+
+    per_name = []
+    for sym in syms:
+        rets = rets_by_sym.get(sym)
+        if not rets:
+            continue
+        total = 1.0
+        for r in rets:
+            total *= (1.0 + r)
+        per_name.append({"symbol": sym, "trailing_return_pct": round((total - 1.0) * 100, 1)})
+    if not per_name:
+        return {"type": "backtest_screen", "ok": True, "query": query, "n_names": len(syms),
+                "reason": "no_price_history"}
+    rets_pct = sorted(p["trailing_return_pct"] for p in per_name)
+    n = len(rets_pct)
+    mean = round(sum(rets_pct) / n, 1)
+    median = round(rets_pct[n // 2], 1)
+    hit = round(100.0 * sum(1 for r in rets_pct if r > 0) / n, 0)
+    per_name.sort(key=lambda p: p["trailing_return_pct"], reverse=True)
+    return {
+        "type": "backtest_screen", "ok": True, "query": query,
+        "n_names": len(per_name), "lookback_days": lookback_days,
+        "basket_mean_return_pct": mean, "basket_median_return_pct": median,
+        "hit_rate_pct": hit,
+        "best": per_name[0], "worst": per_name[-1],
+        "per_name": per_name[:15],
+        "caveat": ("Trailing return of the names that match this screen TODAY, run backwards — "
+                   "survivorship- and look-ahead-biased. NOT a point-in-time backtest; treat as a "
+                   "rough 'how have these names done' read, not a strategy result."),
+    }
+
+
+if _IDEA_GEN_TOOLS_ENABLED:
+    _register(
+        name="explain_idea_rank",
+        description=(
+            "Explain WHY a stock ranks where it does in Dawo's opportunities feed — decompose its "
+            "score into conviction (50%), expected return (20%), recency, and depth. Use when the "
+            "user asks 'why is X ranked so high/low' or 'what's driving this idea'."
+        ),
+        parameters={"type": "object", "properties": {"symbol": {"type": "string"}}, "required": ["symbol"]},
+        handler=_explain_idea_rank,
+    )
+    _register(
+        name="refine_screen",
+        description=(
+            "Run a stock screen and, if it returns nothing, automatically loosen the most restrictive "
+            "constraints and retry — then report what was relaxed. Use to iterate a screen ('tighten "
+            "this', 'why no results', 'broaden it')."
+        ),
+        parameters={"type": "object", "properties": {"query": {"type": "string", "description": "Natural-language screen query"}}, "required": ["query"]},
+        handler=_refine_screen,
+    )
+    _register(
+        name="challenge_idea",
+        description=(
+            "Give the BEAR case for a stock — the strongest argument against it, the rebuttals to its "
+            "bull thesis, and what would break it (from Dawo's adversarial analysis). Use for 'what's "
+            "the bear case for X', 'why might this be wrong', 'argue the other side'."
+        ),
+        parameters={"type": "object", "properties": {"symbol": {"type": "string"}}, "required": ["symbol"]},
+        handler=_challenge_idea,
+    )
+    _register(
+        name="backtest_screen",
+        description=(
+            "Show how the stocks matching a screen have performed over a trailing window (default 12m). "
+            "Honestly caveated as the trailing return of TODAY's matches (survivorship-biased), not a "
+            "true backtest. Use for 'how would this screen have done' / 'have these names worked'."
+        ),
+        parameters={"type": "object", "properties": {
+            "query": {"type": "string"},
+            "lookback_days": {"type": "integer", "description": "Trailing window, 60-756 days (default 252)"},
+        }, "required": ["query"]},
+        handler=_backtest_screen,
+    )
+
+_TOOL_STAGE.setdefault("explain_idea_rank", "idea_generation")
+_TOOL_STAGE.setdefault("refine_screen", "idea_generation")
+_TOOL_STAGE.setdefault("challenge_idea", "contrarian")
+_TOOL_STAGE.setdefault("backtest_screen", "idea_generation")

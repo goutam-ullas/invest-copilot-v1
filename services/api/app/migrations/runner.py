@@ -1113,6 +1113,31 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260628_0198",
         module="app.migrations.versions.v20260628_0199_industry_margin_composition",
     ),
+    Migration(
+        revision="20260629_0200",
+        down_revision="20260628_0199",
+        module="app.migrations.versions.v20260629_0200_agent_run_progress",
+    ),
+    Migration(
+        revision="20260629_0201",
+        down_revision="20260629_0200",
+        module="app.migrations.versions.v20260629_0201_portfolio_reviews",
+    ),
+    Migration(
+        revision="20260629_0202",
+        down_revision="20260629_0201",
+        module="app.migrations.versions.v20260629_0202_chat_steering_signals",
+    ),
+    Migration(
+        revision="20260629_0203",
+        down_revision="20260629_0202",
+        module="app.migrations.versions.v20260629_0203_market_reads",
+    ),
+    Migration(
+        revision="20260629_0204",
+        down_revision="20260629_0203",
+        module="app.migrations.versions.v20260629_0204_deploy_reviews",
+    ),
 ]
 
 

@@ -421,6 +421,7 @@ def call_claude_agentic(
                         tool_executor=tool_executor,
                         repair_model=settings.LA_FINALIZE_REPAIR_MODEL,
                         cumulative_usage=cumulative_usage,
+                        terminal_tool=terminal_tool,
                     )
                     if repair_ok and repair_term is not None:
                         verdict = dict(repair_term.get("verdict") or {})
@@ -812,6 +813,7 @@ def _attempt_finalize_repair(
     tool_executor: Any,
     repair_model: str,
     cumulative_usage: dict[str, int],
+    terminal_tool: str = "finalize_report",
 ) -> tuple[dict[str, Any] | None, bool]:
     """Try once to repair a rejected finalize_report submission via a
     cheaper LLM. Returns (term_result, succeeded).
@@ -894,9 +896,12 @@ def _attempt_finalize_repair(
         _agentic_log.warning("finalize repair: JSON parse failed: %s", e)
         return None, False
 
-    # Re-run the handler against the repaired payload.
+    # Re-run the handler against the repaired payload. Use the loop's actual
+    # terminal tool name (not a hardcoded "finalize_report") so the repair path
+    # works for every agent that reuses this loop (portfolio/top-down/deploy),
+    # whose terminal tools are named differently.
     try:
-        term_result = tool_executor("finalize_report", dict(repaired))
+        term_result = tool_executor(terminal_tool, dict(repaired))
     except Exception as exc:
         _agentic_log.warning("finalize repair: handler raised: %s", exc)
         return None, False

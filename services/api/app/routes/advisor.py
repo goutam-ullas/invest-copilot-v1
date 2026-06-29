@@ -879,6 +879,20 @@ _CHAT_CITATION_PROMPT_ENABLED = os.getenv(
     "CHAT_CITATION_PROMPT_ENABLED", "0"
 ).lower() in ("1", "true", "yes", "on")
 
+# A4 (holistic-agentic build, 2026-06-29) — ambient conviction memory. Every
+# chat turn implicitly carries "what you've concluded and captured" about the
+# symbol in focus + a portfolio-level open-questions nudge — the analog of a
+# coding agent carrying CLAUDE.md + the repo. READ-ONLY: the agent references
+# captured convictions and supplies evidence; it never auto-authors one.
+# Default off; flip after eval.
+_AMBIENT_MEMORY_ENABLED = os.getenv(
+    "AMBIENT_MEMORY_ENABLED", "0"
+).lower() in ("1", "true", "yes", "on")
+
+# Hard cap on the injected memory block so it can't blow the token budget on a
+# user with a long conviction history (~1200 tokens ≈ 4800 chars).
+_AMBIENT_MEMORY_MAX_CHARS = int(os.getenv("AMBIENT_MEMORY_MAX_CHARS", "4800"))
+
 _CHAT_CITATION_PROMPT = """
 
 --- EVIDENCE GROUNDING (the Sources panel is shown to the user) ---
@@ -1421,6 +1435,122 @@ def get_advisor_usage(user_id: str = Depends(get_authenticated_user_id)):
 # ---------------------------------------------------------------------------
 # B5: GET /advisor/stream — SSE streaming response with Analyst persona (B6)
 # ---------------------------------------------------------------------------
+
+def _build_conviction_context(user_id: str, symbol: str | None) -> str:
+    """A4 — ambient conviction memory.
+
+    Assemble a compact, READ-ONLY block of "what this user has already
+    concluded and captured" so every chat turn carries it the way a coding
+    agent carries CLAUDE.md. Two parts:
+
+    - Symbol-scoped (when a symbol is in focus): the last few authored
+      convictions (action + the "because →" reason + any pending revisit
+      condition), the current living thesis (statement / view / conviction /
+      breakers), and whether the user saved a custom valuation model.
+    - Portfolio-level (always): the user's ACC % and the top un-examined
+      holdings, as a one-line "open questions" nudge.
+
+    The agent should *reference* these and *supply evidence*, never author a
+    conviction itself. Returns "" on any failure or when there's nothing to
+    say. Never raises. Hard-capped at ``_AMBIENT_MEMORY_MAX_CHARS``.
+    """
+    if not user_id:
+        return ""
+    parts: list[str] = []
+    sym = (symbol or "").upper().strip() or None
+
+    # ── Symbol-scoped memory ──────────────────────────────────────────
+    if sym:
+        try:
+            from ..engines.examined_conviction import list_examined_convictions
+            ec = list_examined_convictions(user_id, sym, limit=20)
+            convs = (ec or {}).get("convictions") or []
+            if convs:
+                lines = []
+                for c in convs[:3]:
+                    act = (c.get("stance_action") or "").upper() or "?"
+                    conv = c.get("conviction")
+                    conv_s = f" @ conviction {conv}" if conv is not None else ""
+                    reason = (c.get("reason") or "").strip()
+                    when = str(c.get("created_at") or "")[:10]
+                    line = f"  • {act}{conv_s} ({when}) — because: {reason}"
+                    rc = (c.get("revisit_condition") or "").strip()
+                    if rc and not c.get("resolved_outcome"):
+                        line += f"  [revisit if: {rc}]"
+                    outcome = (c.get("resolved_outcome") or "").strip()
+                    if outcome:
+                        line += f"  [resolved: {outcome}]"
+                    lines.append(line)
+                parts.append(
+                    f"Your authored convictions on {sym} (newest first):\n"
+                    + "\n".join(lines)
+                )
+        except Exception as e:
+            logger.debug("ambient memory: convictions(%s) failed: %s", sym, e)
+
+        try:
+            from ..engines.thesis_manager import fetch_thesis
+            th = fetch_thesis(sym, user_id)
+            if th:
+                tj = th.get("thesis_json") or {}
+                stmt = (tj.get("thesis_statement") or "").strip()
+                breakers = tj.get("thesis_breakers") or []
+                bits = []
+                if stmt:
+                    bits.append(f'statement: "{stmt}"')
+                view = th.get("view")
+                conv = th.get("conviction")
+                if view:
+                    bits.append(f"view {view} @ conviction {conv}")
+                if breakers:
+                    bits.append("breakers: " + "; ".join(str(b) for b in breakers[:4]))
+                if bits:
+                    parts.append(f"Your living thesis on {sym} — " + " | ".join(bits))
+        except Exception as e:
+            logger.debug("ambient memory: thesis(%s) failed: %s", sym, e)
+
+        try:
+            from ..engines.valuation_edits import get_valuation_edits
+            ve = get_valuation_edits(user_id, sym)
+            if ve and (ve.get("assumptions") or ve.get("method_weights") or ve.get("probabilities")):
+                parts.append(
+                    f"You saved a custom valuation model for {sym} (your own DCF "
+                    "assumptions / method weights / scenario odds) — defer to it as "
+                    "your view when discussing fair value."
+                )
+        except Exception as e:
+            logger.debug("ambient memory: valuation_edits(%s) failed: %s", sym, e)
+
+    # ── Portfolio-level nudge (always) ────────────────────────────────
+    try:
+        from ..engines.examined_conviction import compute_acc, open_questions
+        acc = compute_acc(user_id)
+        if acc and acc.get("ok"):
+            acc_pct = acc.get("acc_weight_pct")
+            oq = open_questions(user_id)
+            open_list = (oq or {}).get("open") or []
+            top = ", ".join(
+                f"{o.get('symbol')} ({o.get('weight_pct'):.0f}%)"
+                for o in open_list[:3]
+                if o.get("symbol") is not None and o.get("weight_pct") is not None
+            )
+            nudge = ""
+            if acc_pct is not None:
+                nudge = f"Your Authored-Conviction Coverage is {acc_pct:.0f}% of portfolio value."
+            if top:
+                nudge += f" Largest holdings without an examined conviction: {top}."
+            if nudge:
+                parts.append(nudge.strip())
+    except Exception as e:
+        logger.debug("ambient memory: acc/open_questions failed: %s", e)
+
+    if not parts:
+        return ""
+    block = "\n\n".join(parts)
+    if len(block) > _AMBIENT_MEMORY_MAX_CHARS:
+        block = block[: _AMBIENT_MEMORY_MAX_CHARS].rstrip() + " …"
+    return block
+
 
 def _build_full_user_context(user_id: str) -> str:
     """Build comprehensive user context for the Dawo system prompt.
@@ -2430,6 +2560,24 @@ async def _stream_agentic_analysis(
         user_ctx = _build_full_user_context(user_id)
         if user_ctx:
             system += f"\n\n--- USER DATA ---\n{user_ctx}\n--- END USER DATA ---"
+        # A4 — ambient conviction memory: what the user has already concluded
+        # and captured (per-symbol convictions/thesis/model + portfolio ACC).
+        # READ-ONLY grounding the agent references; it never authors a conviction.
+        if _AMBIENT_MEMORY_ENABLED:
+            try:
+                conviction_ctx = _build_conviction_context(user_id, current_symbol)
+                if conviction_ctx:
+                    system += (
+                        "\n\n--- YOUR CONVICTIONS (what you've already decided) ---\n"
+                        f"{conviction_ctx}\n"
+                        "Reference these naturally — remind the user what they concluded and "
+                        "why, note when new evidence supports or threatens it, and surface a "
+                        "pending revisit condition when it's relevant. Do NOT author or change "
+                        "a conviction for them; you supply evidence, the user decides.\n"
+                        "--- END YOUR CONVICTIONS ---"
+                    )
+            except Exception as _mem_err:
+                logger.warning("agentic: ambient memory build failed (non-blocking): %s", _mem_err)
         # Add account focus context if user has selected a specific account
         if account_id:
             system += f"\n\nThe user is currently viewing their '{account_id}' account. Tailor your analysis to this specific account's holdings and tax treatment."
@@ -2602,8 +2750,42 @@ async def _stream_agentic_analysis(
     _STRUCTURAL_TOOLS = {"propose_plan", "update_plan_step", "finalize_analysis", "ask_user"}
     _ANALYTICAL_LIKE = lambda n: n not in _STRUCTURAL_TOOLS and n != "compare_symbols"
 
+    # A1/A2 (2026-06-29) — emit a per-stream nonce as the FIRST event so the
+    # client can target mid-stream steering at exactly this run. Both the
+    # stream_id nonce and the per-iteration agent_step marker are gated so that
+    # with all flags OFF the stream is byte-identical to before (true ship-dark).
+    import uuid as _uuid
+    stream_id = _uuid.uuid4().hex[:16]
+    _steering_on = os.getenv("CHAT_STEERING_ENABLED", "0").lower() in ("1", "true", "yes", "on")
+    _agent_streaming_on = os.getenv("AGENT_STREAMING_ENABLED", "0").lower() in ("1", "true", "yes", "on")
+    if _steering_on or _agent_streaming_on:
+        yield f"data: {json.dumps({'type': 'stream_id', 'id': stream_id})}\n\n"
+
     try:
         for iteration in range(max_iterations):
+            # A2 — soft-steer: fold any queued user redirects into the next
+            # turn boundary (preserves role alternation; never kills the
+            # in-flight tool). Best-effort — steering must never break the stream.
+            if _steering_on and iteration > 0:
+                try:
+                    from ..engines.chat_steering import drain_steer
+                    _steers = drain_steer(user_id, stream_id)
+                    if _steers:
+                        _steer_text = "\n\n".join(f"[User steering — adjust course now]: {s}" for s in _steers)
+                        _last = conv_messages[-1] if conv_messages else None
+                        if _last and _last.get("role") == "user":
+                            if isinstance(_last.get("content"), list):
+                                _last["content"].append({"type": "text", "text": _steer_text})
+                            else:
+                                _last["content"] = (_last.get("content") or "") + _steer_text
+                        else:
+                            conv_messages.append({"role": "user", "content": _steer_text})
+                        yield f"data: {json.dumps({'type': 'steer_ack', 'count': len(_steers)})}\n\n"
+                except Exception as _se:
+                    logger.debug("steering drain failed (non-blocking): %s", _se)
+            # A1 — lightweight per-iteration transparency marker (gated).
+            if _agent_streaming_on:
+                yield f"data: {json.dumps({'type': 'agent_step', 'n': iteration})}\n\n"
             logger.info("agentic iteration %d starting (messages=%d)", iteration, len(conv_messages))
             # Stream Claude response — thinking text arrives in real-time,
             # then process final message for text + tool_use blocks.
@@ -3364,6 +3546,25 @@ async def stream_analysis(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+class SteerReq(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+
+
+@router.post("/steer/{stream_id}", dependencies=[Depends(rate_limit("30/minute"))])
+async def steer_stream(
+    stream_id: str,
+    req: SteerReq,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """A2 — queue a mid-stream steering redirect for a running agentic analysis.
+    The loop drains it at the next iteration boundary (soft-steer). Fire-and-
+    forget: returns immediately. No-op if CHAT_STEERING_ENABLED is off."""
+    if os.getenv("CHAT_STEERING_ENABLED", "0").lower() not in ("1", "true", "yes", "on"):
+        return {"ok": False, "reason": "steering_disabled"}
+    from ..engines.chat_steering import queue_steer
+    return queue_steer(user_id, stream_id, req.message)
 
 
 # ---------------------------------------------------------------------------
