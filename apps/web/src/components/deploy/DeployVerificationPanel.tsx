@@ -1,17 +1,17 @@
 "use client";
 
 /**
- * DeployVerificationPanel — B3 polish (holistic-agentic build, 2026-06-29).
+ * DeployVerificationPanel — B3 + A1 bridge (holistic-agentic build, 2026-06-29).
  *
  * Sits between the proposed allocation (ResearchPlanCard) and the conviction
- * capture (AllocationCapture) on the Deploy screen. On demand, it runs the
- * Deploy Verification agent against the CURRENT plan and surfaces a
- * PROCEED / ADJUST / RECONSIDER verdict + the plan's risks + a sizing critique
- * — so the user commits with eyes open. Research, not advice; never executes.
+ * capture (AllocationCapture). On demand it runs the Deploy Verification agent
+ * and STREAMS its stages live (applying the plan → stress-testing → challenging
+ * it → writing the verdict) before showing a PROCEED / ADJUST / RECONSIDER
+ * verdict + plan risks + sizing critique. Research, not advice; never executes.
  */
 
-import { useState } from "react";
-import { runDeployVerification, type DeployVerificationVerdict } from "@/lib/client";
+import { useEffect, useRef, useState } from "react";
+import { streamDeployVerification, type DeployVerificationVerdict, type DeployVerifyStage } from "@/lib/client";
 
 const TONE: Record<string, { bg: string; border: string; text: string; label: string }> = {
   PROCEED: { bg: "var(--tone-good-bg)", border: "var(--tone-good-border)", text: "var(--tone-good)", label: "Proceed" },
@@ -23,23 +23,27 @@ export function DeployVerificationPanel({ plan }: { plan: unknown }) {
   const [state, setState] = useState<"idle" | "running" | "done" | "error">("idle");
   const [verdict, setVerdict] = useState<DeployVerificationVerdict | null>(null);
   const [reason, setReason] = useState<string | null>(null);
+  const [stages, setStages] = useState<DeployVerifyStage[]>([]);
+  const [curIdx, setCurIdx] = useState<number>(-1);
+  const abortRef = useRef<(() => void) | null>(null);
 
-  const run = async () => {
+  useEffect(() => () => abortRef.current?.(), []);
+
+  const run = () => {
     setState("running");
     setReason(null);
-    try {
-      const res = await runDeployVerification(plan);
-      if (res?.ok && res.verdict) {
-        setVerdict(res.verdict);
-        setState("done");
-      } else {
-        setReason(res?.reason || "unavailable");
-        setState("error");
-      }
-    } catch {
-      setReason("request failed");
-      setState("error");
-    }
+    setVerdict(null);
+    setStages([]);
+    setCurIdx(-1);
+    abortRef.current = streamDeployVerification(plan, {
+      onStage: (s) => {
+        setCurIdx(s.index);
+        setStages((prev) => (prev.some((p) => p.index === s.index) ? prev : [...prev, s]));
+      },
+      onVerdict: (v) => { setVerdict(v); setState("done"); },
+      onError: (r) => { setReason(r); setState("error"); },
+      onDone: () => setState((s) => (s === "running" ? "error" : s)),  // stream ended w/o verdict
+    });
   };
 
   const v = (verdict?.verdict || "").toUpperCase();
@@ -62,17 +66,41 @@ export function DeployVerificationPanel({ plan }: { plan: unknown }) {
       )}
 
       {state === "running" && (
-        <div style={{ color: "var(--muted)", fontSize: "0.85rem", padding: "8px 2px" }}>
-          Dawo is stress-testing the plan — applying it, stressing the result, and challenging it…
+        <div style={{ border: "1px solid var(--border)", background: "var(--card)", borderRadius: 12, padding: "12px 14px" }}>
+          <div style={{ fontSize: "0.8rem", color: "var(--text-2)", fontWeight: 600, marginBottom: 8 }}>
+            Dawo is pressure-testing the plan…
+          </div>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {stages.map((s) => {
+              const isCur = s.index === curIdx;
+              return (
+                <li key={s.index} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 5, fontSize: "0.84rem" }}>
+                  <span aria-hidden style={{ color: isCur ? "var(--accent, #1A8FD4)" : "var(--tone-good)", width: 14 }}>
+                    {isCur ? "◐" : "✓"}
+                  </span>
+                  <span style={{ color: isCur ? "var(--text)" : "var(--muted)" }}>{s.label || s.name}</span>
+                </li>
+              );
+            })}
+            {stages.length === 0 && (
+              <li style={{ color: "var(--muted)", fontSize: "0.82rem" }}>Starting…</li>
+            )}
+          </ul>
         </div>
       )}
 
       {state === "error" && (
         <div style={{ color: "var(--muted)", fontSize: "0.82rem", padding: "8px 2px" }}>
-          Couldn&apos;t pressure-test the plan{reason ? ` (${reason})` : ""}.{" "}
-          <button type="button" onClick={run} style={{ background: "none", border: "none", color: "var(--accent, #1A8FD4)", cursor: "pointer", fontFamily: "inherit", padding: 0 }}>
-            Try again
-          </button>
+          {reason === "pro_required"
+            ? "Pressure-testing plans is a Pro feature."
+            : reason === "feature_disabled"
+              ? "Plan pressure-testing isn't enabled yet."
+              : `Couldn't pressure-test the plan${reason ? ` (${reason})` : ""}.`}{" "}
+          {reason !== "pro_required" && reason !== "feature_disabled" && (
+            <button type="button" onClick={run} style={{ background: "none", border: "none", color: "var(--accent, #1A8FD4)", cursor: "pointer", fontFamily: "inherit", padding: 0 }}>
+              Try again
+            </button>
+          )}
         </div>
       )}
 

@@ -11153,6 +11153,85 @@ def post_deploy_verify_route(
     return {"ok": True, "verdict": res.get("verdict")}
 
 
+@router.post("/deploy/verify-stream")
+async def post_deploy_verify_stream(
+    req: DeployVerifyReq,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """A1 bridge — the streaming sibling of /deploy/verify. Runs the Deploy
+    Verification agent in a worker thread and streams its agent_run_progress
+    stages live (so the user watches "applying the plan → stress-testing →
+    challenging it → writing the verdict" instead of a spinner), then emits the
+    verdict. SSE events: {type:run_id} · {type:stage,...} · {type:verdict|error} ·
+    {type:done}."""
+    import asyncio as _asyncio
+    import json as _json
+    import uuid as _uuid
+    from starlette.responses import StreamingResponse
+    from app.engines.deploy_verification import run_deploy_verification, DEPLOY_VERIFY_AGENT_ENABLED
+    from app.engines.agent_progress import get_progress
+
+    run_id = f"dpv-{_uuid.uuid4().hex[:12]}"
+    plan = req.plan or {}
+    batch = req.allocation_batch_id
+
+    def _sse(obj: dict) -> str:
+        return f"data: {_json.dumps(obj)}\n\n"
+
+    async def _gen():
+        if not DEPLOY_VERIFY_AGENT_ENABLED:
+            yield _sse({"type": "error", "reason": "feature_disabled"})
+            yield _sse({"type": "done"})
+            return
+        yield _sse({"type": "run_id", "id": run_id})
+        loop = _asyncio.get_event_loop()
+        fut = loop.run_in_executor(
+            None,
+            lambda: run_deploy_verification(user_id, plan, allocation_batch_id=batch, run_id=run_id),
+        )
+        last_idx = -1
+        # Poll the shared agent_run_progress table while the thread works.
+        # State is in Postgres, so this is robust across machines.
+        for _ in range(180):  # ~180s hard ceiling
+            if fut.done():
+                break
+            await _asyncio.sleep(1.0)
+            try:
+                prog = get_progress(run_id)
+            except Exception:
+                prog = None
+            if not prog:
+                continue
+            idx = prog.get("current_stage_index")
+            if idx is not None and idx != last_idx:
+                last_idx = idx
+                label = None
+                for s in (prog.get("stages") or []):
+                    if s.get("index") == idx:
+                        label = s.get("label")
+                        break
+                yield _sse({"type": "stage", "index": idx, "label": label,
+                            "name": prog.get("current_stage_name"),
+                            "total": prog.get("total_stages")})
+        try:
+            res = await fut
+        except Exception as e:
+            yield _sse({"type": "error", "reason": str(e)})
+            yield _sse({"type": "done"})
+            return
+        if res.get("ok"):
+            yield _sse({"type": "verdict", "verdict": res.get("verdict")})
+        else:
+            yield _sse({"type": "error", "reason": res.get("reason") or res.get("error") or "unavailable"})
+        yield _sse({"type": "done"})
+
+    return StreamingResponse(
+        _gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.get("/forward-demand/{symbol}")
 def get_forward_demand_route(symbol: str):
     """The symbol's industry forward-demand read: the headline demand DECOMPOSED

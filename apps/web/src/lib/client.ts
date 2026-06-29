@@ -4304,6 +4304,67 @@ export async function runDeployVerification(
   );
 }
 
+export type DeployVerifyStage = { index: number; label: string | null; name: string | null; total: number | null };
+
+/** Streaming variant — runs the agent in a worker thread server-side and streams
+ *  its stages live, then the verdict. Returns an abort fn. */
+export function streamDeployVerification(
+  plan: unknown,
+  callbacks: {
+    onStage?: (s: DeployVerifyStage) => void;
+    onVerdict?: (v: DeployVerificationVerdict) => void;
+    onError?: (reason: string) => void;
+    onDone?: () => void;
+  },
+  allocationBatchId?: string,
+): () => void {
+  const controller = new AbortController();
+  let aborted = false;
+  (async () => {
+    try {
+      const headers: Record<string, string> = { Accept: "text/event-stream", "Content-Type": "application/json" };
+      const { data: { session } } = await supabase.auth.getSession();
+      const demoToken = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+      const bearer = session?.access_token ?? demoToken;
+      if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
+      const res = await fetch(`${STREAM_BASE}/engines/deploy/verify-stream`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ plan, allocation_batch_id: allocationBatchId }),
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        callbacks.onError?.(res.status === 403 ? "pro_required" : `http_${res.status}`);
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done || aborted) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const ev = JSON.parse(line.slice(6));
+            if (ev.type === "stage") callbacks.onStage?.(ev);
+            else if (ev.type === "verdict") callbacks.onVerdict?.(ev.verdict);
+            else if (ev.type === "error") callbacks.onError?.(ev.reason || "error");
+            else if (ev.type === "done") { callbacks.onDone?.(); return; }
+          } catch { /* skip malformed */ }
+        }
+      }
+      if (!aborted) callbacks.onDone?.();
+    } catch (err: unknown) {
+      if (!aborted) callbacks.onError?.(err instanceof Error ? err.message : "stream failed");
+    }
+  })();
+  return () => { aborted = true; controller.abort(); };
+}
+
 export type MarketRead = {
   regime: string | null;
   regime_confidence: string | null;
