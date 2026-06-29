@@ -2338,6 +2338,41 @@ def _expected_price_with_fallback(verdict: dict) -> float | None:
     return round(total, 4)
 
 
+def _coherent_view(verdict: dict, current_view: str, spot: float | None) -> str:
+    """The view that agrees with the resolved headline expected_price.
+
+    The persisted view MUST point the same way as the headline expected_price
+    (the system's own decision rule: >+10% POSITIVE / <-10% NEGATIVE / else
+    NEUTRAL — see analyst_tools._derive_view). NEUTRAL verdicts that omit the
+    discrete target ladder can carry a view that contradicts the blended-ladder
+    expected_price — observed TSM: prob-weighted fair value +25% over spot, prose
+    "we read TSM as undervalued", 12 Buy / 0 Sell, yet view stuck NEUTRAL because
+    the ladder-less reconcile left the view at its NEUTRAL default.
+
+    Returns ``current_view`` UNCHANGED when:
+      - there is no resolvable expected_price or spot, OR
+      - the expected price is out of a sane band vs spot
+        (``[STRESS_SCALE_LO_FRAC, STRESS_SCALE_HI_FRAC]·spot``) — a scale-broken
+        or placeholder value (e.g. pre-IPO SPCX's $9.95 vs $153 spot) must NOT
+        fabricate a directional view, OR
+      - the derived view already equals the current one (idempotent).
+
+    Pure; never raises.
+    """
+    try:
+        ep = _expected_price_with_fallback(verdict)
+        s = float(spot) if spot else 0.0
+        if ep is None or s <= 0:
+            return current_view
+        if not (STRESS_SCALE_LO_FRAC * s <= float(ep) <= STRESS_SCALE_HI_FRAC * s):
+            return current_view  # scale-broken / placeholder — don't fabricate
+        from .analyst_tools import _derive_view
+        dv = _derive_view(float(ep), s)
+        return dv if dv in ("POSITIVE", "NEUTRAL", "NEGATIVE") else current_view
+    except Exception:
+        return current_view
+
+
 # ---------------------------------------------------------------------------
 # Map Lead Analyst verdict to debate-compatible format
 # ---------------------------------------------------------------------------
@@ -2867,6 +2902,22 @@ def persist_verdict(
     run_ts = datetime.now(timezone.utc)
 
     view = mapped.get("analyst_view", "NEUTRAL")
+
+    # View↔expected-price coherence enforcement (2026-06-29). Re-derive the
+    # persisted view from the SAME resolved expected_price the hero headline uses,
+    # so the verdict badge can never contradict its own number (see
+    # `_coherent_view`). Idempotent for verdicts already coherent (12/15 covered).
+    _cv = _coherent_view(verdict, view, price)
+    if _cv != view:
+        log.info(
+            "persist_verdict(%s): view %s -> %s (coherence with expected_price)",
+            symbol, view, _cv,
+        )
+        verdict["_view_coherence_corrected"] = {"from": view, "to": _cv}
+        view = _cv
+        if isinstance(mapped, dict):
+            mapped["analyst_view"] = _cv
+
     conviction = int(mapped.get("conviction_score", 50))
     thesis = mapped.get("thesis", "")
     risks_list = mapped.get("risks", [])

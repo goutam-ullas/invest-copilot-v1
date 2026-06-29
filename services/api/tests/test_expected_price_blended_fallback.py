@@ -94,3 +94,54 @@ def test_never_raises_on_garbage():
     for bad in (None, 123, "x", [], {"per_scenario_blended_prices": None, "scenario_probabilities": None}):
         v = bad if isinstance(bad, dict) else {}
         assert _expected_price_with_fallback(v) is None
+
+
+# --- View↔expected-price coherence (_coherent_view) -------------------------
+
+from app.engines.lead_analyst import _coherent_view
+
+
+def test_coherent_view_flips_TSM_neutral_to_positive():
+    # Real TSM: blended {360,530,690} x {.30,.37,.33} -> ~$540 vs $432 spot
+    # (+25%) — the ladder-less NEUTRAL must become POSITIVE.
+    v = {"per_scenario_blended_prices": {"bull": 690, "base": 530, "bear": 360},
+         "scenario_probabilities": {"bull": 0.33, "base": 0.37, "bear": 0.30}}
+    assert _coherent_view(v, "NEUTRAL", 432.35) == "POSITIVE"
+
+
+def test_coherent_view_flips_LLY_neutral_to_negative():
+    # Real LLY: expected $1024 vs $1208 spot (-15%) -> NEGATIVE by the rule.
+    v = {"expected_price": 1024.33}
+    assert _coherent_view(v, "NEUTRAL", 1208.12) == "NEGATIVE"
+
+
+def test_coherent_view_noop_when_already_coherent():
+    # A name whose expected (+3%) already maps to its NEUTRAL view — unchanged.
+    v = {"expected_price": 103.0}
+    assert _coherent_view(v, "NEUTRAL", 100.0) == "NEUTRAL"
+
+
+def test_coherent_view_guards_scale_broken_expected_SPCX():
+    # Pre-IPO SPCX class: expected $9.95 vs $153 spot (6.5% of spot, far below the
+    # 25% band) must NOT fabricate a NEGATIVE — keep the original view.
+    v = {"expected_price": 9.95}
+    assert _coherent_view(v, "NEUTRAL", 153.23) == "NEUTRAL"
+
+
+def test_coherent_view_guards_absurd_high_expected():
+    # >4x spot is equally untrustworthy — keep the original view.
+    v = {"expected_price": 900.0}
+    assert _coherent_view(v, "NEUTRAL", 100.0) == "NEUTRAL"
+
+
+def test_coherent_view_passthrough_when_no_expected_or_spot():
+    assert _coherent_view({}, "POSITIVE", 100.0) == "POSITIVE"
+    assert _coherent_view({"expected_price": 120.0}, "POSITIVE", None) == "POSITIVE"
+    assert _coherent_view({"expected_price": 120.0}, "POSITIVE", 0) == "POSITIVE"
+
+
+def test_coherent_view_never_raises():
+    for bad_v, bad_view, bad_spot in [(None, "NEUTRAL", 100), ("x", "NEUTRAL", 100),
+                                       ({"expected_price": "nan"}, "NEUTRAL", "y")]:
+        v = bad_v if isinstance(bad_v, dict) else {}
+        assert _coherent_view(v, bad_view, bad_spot) in ("POSITIVE", "NEUTRAL", "NEGATIVE")
