@@ -678,6 +678,7 @@ def _enrich_sell_side(candidates: dict[str, dict], eng: Any) -> None:
                     FROM sell_side_ratings
                     WHERE symbol IN ({ph})
                 """), params).fetchall()
+        from .consensus_engine import _consensus_target_degenerate
         for r in rows:
             sym = r[0]
             if sym not in candidates:
@@ -697,6 +698,14 @@ def _enrich_sell_side(candidates: dict[str, dict], eng: Any) -> None:
                 rating_label = "Sell"
             else:
                 rating_label = "Strong Sell"
+            # Drop a degenerate (zero-dispersion, e.g. $735/$735/$735) FMP triad
+            # so the opportunities surface never shows a corrupt consensus
+            # target. The rating mix on the same row stays valid. (cols:
+            # target_mean=r[7], target_low=r[8], target_high=r[9])
+            _tm, _tl, _th = r[7], r[8], r[9]
+            _n = int(r[1] or 0) + int(r[2] or 0) + int(r[3] or 0) + int(r[4] or 0) + int(r[5] or 0)
+            if _consensus_target_degenerate(_tm, _th, _tl, _n or None):
+                _tm = _tl = _th = None
             candidates[sym]["sell_side_consensus"] = {
                 "rating": rating_label,
                 "consensus_rating": rating_val,
@@ -705,9 +714,9 @@ def _enrich_sell_side(candidates: dict[str, dict], eng: Any) -> None:
                 "hold_count": int(r[3] or 0),
                 "sell_count": int(r[4] or 0),
                 "strong_sell_count": int(r[5] or 0),
-                "target_mean": float(r[7]) if r[7] is not None else None,
-                "target_low": float(r[8]) if r[8] is not None else None,
-                "target_high": float(r[9]) if r[9] is not None else None,
+                "target_mean": float(_tm) if _tm is not None else None,
+                "target_low": float(_tl) if _tl is not None else None,
+                "target_high": float(_th) if _th is not None else None,
             }
     except Exception as e:
         log.warning("opportunities: sell-side enrichment failed: %s", e)

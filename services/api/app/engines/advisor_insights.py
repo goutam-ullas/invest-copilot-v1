@@ -983,9 +983,12 @@ def _rating_change_insights(eng, user_id: str) -> list[dict]:
         rows = conn.execute(
             text(
                 f"""
-                SELECT s.symbol, s.consensus_rating, s.target_mean, s.run_ts,
+                SELECT s.symbol, s.consensus_rating, s.target_mean,
+                       s.target_high, s.target_low, s.run_ts,
                        LAG(s.consensus_rating) OVER (PARTITION BY s.symbol ORDER BY s.run_ts ASC) AS prior_rating,
-                       LAG(s.target_mean) OVER (PARTITION BY s.symbol ORDER BY s.run_ts ASC) AS prior_target
+                       LAG(s.target_mean) OVER (PARTITION BY s.symbol ORDER BY s.run_ts ASC) AS prior_target,
+                       LAG(s.target_high) OVER (PARTITION BY s.symbol ORDER BY s.run_ts ASC) AS prior_target_high,
+                       LAG(s.target_low) OVER (PARTITION BY s.symbol ORDER BY s.run_ts ASC) AS prior_target_low
                 FROM sell_side_ratings s
                 JOIN portfolio_positions p ON p.symbol = s.symbol AND p.user_id = :uid
                 WHERE s.run_ts >= {interval_now}
@@ -1007,6 +1010,16 @@ def _rating_change_insights(eng, user_id: str) -> list[dict]:
         prior_rating = d.get("prior_rating")
         cur_target = d.get("target_mean")
         prior_target = d.get("prior_target")
+        # Suppress a degenerate (zero-dispersion, e.g. $735/$735/$735) FMP triad
+        # on either end of the comparison so a corrupt snapshot can't fabricate a
+        # "price target moved" insight for a held name. No counts in this query →
+        # n=None, which flags any identical mean==high==low triad. The rating
+        # delta on the same row is independent and stays intact.
+        from .consensus_engine import _consensus_target_degenerate
+        if _consensus_target_degenerate(cur_target, d.get("target_high"), d.get("target_low"), None):
+            cur_target = None
+        if _consensus_target_degenerate(prior_target, d.get("prior_target_high"), d.get("prior_target_low"), None):
+            prior_target = None
 
         rating_delta = None
         if cur_rating is not None and prior_rating is not None:

@@ -174,12 +174,20 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
     # channel below is the paid challenger that must beat it on realized
     # returns. Ranks the scored universe by max(consensus upside, DCF upside).
     try:
-        # latest sell-side mean target per symbol
+        # latest sell-side mean target per symbol — skip degenerate
+        # (zero-dispersion, e.g. $735/$735/$735) FMP triads so a corrupt
+        # consensus can't drive a bogus upside ranking for an idea candidate.
+        from .consensus_engine import _consensus_target_degenerate
         pt: dict[str, float] = {}
         for r in conn.execute(text(
-            "SELECT DISTINCT ON (symbol) symbol, target_mean FROM sell_side_ratings "
+            "SELECT DISTINCT ON (symbol) symbol, target_mean, target_high, target_low, "
+            "       strong_buy_count, buy_count, hold_count, sell_count, strong_sell_count "
+            "FROM sell_side_ratings "
             "WHERE region = :r ORDER BY symbol, run_ts DESC"
         ), {"r": region}).fetchall():
+            n = int(r[4] or 0) + int(r[5] or 0) + int(r[6] or 0) + int(r[7] or 0) + int(r[8] or 0)
+            if _consensus_target_degenerate(r[1], r[2], r[3], n or None):
+                continue
             if r[1]:
                 pt[(r[0] or "").upper()] = float(r[1])
         # latest DCF base intrinsic per symbol (best-effort)

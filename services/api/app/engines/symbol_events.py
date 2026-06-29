@@ -342,7 +342,7 @@ def _rating_target_events(conn, sym: str, reg: str, start: str) -> list[dict]:
     """
     try:
         rows = conn.execute(text("""
-            SELECT run_ts, target_mean, source
+            SELECT run_ts, target_mean, target_high, target_low, source
             FROM sell_side_ratings
             WHERE symbol = :sym AND region = :reg AND run_ts >= :start
             ORDER BY run_ts ASC
@@ -350,6 +350,8 @@ def _rating_target_events(conn, sym: str, reg: str, start: str) -> list[dict]:
     except Exception as e:
         log.warning("symbol_events: sell_side_ratings query failed for %s: %s", sym, e)
         return []
+
+    from .consensus_engine import _consensus_target_degenerate
 
     # Drop synthetic backfill snapshots so PT-change markers reflect only real
     # consensus prints, not snapshot-to-snapshot panel noise (dialect-safe
@@ -365,6 +367,12 @@ def _rating_target_events(conn, sym: str, reg: str, start: str) -> list[dict]:
         m = r._mapping
         tm = m.get("target_mean")
         if not isinstance(tm, (int, float)) or tm <= 0:
+            continue
+        # Skip a degenerate (zero-dispersion, e.g. $735/$735/$735) FMP triad so a
+        # corrupt snapshot never fabricates a "price target moved" marker against
+        # its real neighbours. No analyst counts in this query → n=None, which
+        # flags any identical mean==high==low triad.
+        if _consensus_target_degenerate(tm, m.get("target_high"), m.get("target_low"), None):
             continue
         if prev is not None and prev > 0:
             change = (tm - prev) / prev

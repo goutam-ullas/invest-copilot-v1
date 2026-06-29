@@ -756,6 +756,34 @@ def _persist_sell_side_ratings_fmp(symbol: str, conn) -> bool:
                 sym, target_mean, total,
             )
             target_mean = target_high = target_low = target_median = None
+            # Supersede any stale degenerate rows already persisted for this
+            # symbol+region (written before this guard existed, or by an
+            # earlier corrupt FMP response) by nulling their target fields. The
+            # rating mix on those rows stays intact. Without this, a read that
+            # filters `target_mean IS NOT NULL` would skip the freshly-nulled
+            # row and resurrect an older corrupt triad. SAVEPOINT-guarded so a
+            # failure can't poison the caller's transaction; scoped to the
+            # analyst-count threshold so a legitimately thin (1-2 analyst)
+            # single-target name is never touched.
+            try:
+                with conn.begin_nested():
+                    conn.execute(text("""
+                        UPDATE sell_side_ratings
+                           SET target_mean = NULL, target_low = NULL, target_high = NULL
+                         WHERE UPPER(symbol) = UPPER(:sym)
+                           AND COALESCE(region, 'us') = COALESCE(:reg, 'us')
+                           AND target_mean IS NOT NULL
+                           AND target_mean = target_low
+                           AND target_low = target_high
+                           AND (COALESCE(strong_buy_count, 0) + COALESCE(buy_count, 0)
+                                + COALESCE(hold_count, 0) + COALESCE(sell_count, 0)
+                                + COALESCE(strong_sell_count, 0)) >= :min_n
+                    """), {
+                        "sym": sym, "reg": _region,
+                        "min_n": CONSENSUS_MIN_ANALYSTS_FOR_TARGET_DISPERSION,
+                    })
+            except Exception as _e:
+                log.debug("consensus: degenerate supersede failed for %s: %s", sym, _e)
 
         # We need EITHER price targets or counts to be useful
         if not target_mean and not derived_counts:
@@ -1298,6 +1326,24 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
                 except Exception:
                     pass
 
+            # Guard the live target the same way the persist + read paths do.
+            # FMP's price-target endpoint intermittently returns a corrupt
+            # zero-dispersion triad (mean==high==low across enough analysts to
+            # expect real dispersion, e.g. META $735/$735/$735); nulling it here
+            # means every downstream consumer of fetch_consensus_signals
+            # (analyst.py, get_guarded_consensus_target, the Brief) inherits a
+            # clean value instead of the bad triad. Partial Finnhub targets
+            # (mean-only) are never flagged degenerate.
+            if _consensus_target_degenerate(
+                sell_side_pt_mean, sell_side_pt_high, sell_side_pt_low, num_analysts
+            ):
+                log.warning(
+                    "fetch_consensus_signals: dropping degenerate live target for "
+                    "%s (mean=high=low=%s across %s analysts)",
+                    sym, sell_side_pt_mean, num_analysts,
+                )
+                sell_side_pt_mean = sell_side_pt_high = sell_side_pt_low = None
+
             revision_momentum = compute_revision_momentum(sym, conn)
             beat_info = compute_beat_streak(sym, conn)
 
@@ -1391,6 +1437,106 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
         }
     except Exception as e:
         log.warning("fetch_consensus_signals(%s) failed: %s", sym, e)
+        return None
+
+
+def get_guarded_consensus_target(
+    symbol: str, conn: Any = None, *, prefer_live: bool = True
+) -> dict[str, Any] | None:
+    """Single source of truth for a degenerate-guarded sell-side consensus
+    PRICE TARGET. Every read site that wants "the Street's price target" should
+    route through here rather than reading ``sell_side_ratings.target_mean`` raw.
+
+    FMP's price-target endpoint intermittently writes a zero-dispersion triad
+    (mean==high==low, e.g. META $735/$735/$735) into ``sell_side_ratings``.
+    Read raw, that corrupt value surfaces as a "Street consensus" that flatly
+    contradicts the authoritative ranged value (META: real $827.50) and has been
+    observed making the Lead Analyst cite a bogus consensus in ``variant_perception``.
+
+    Resolution order:
+      1. ``fetch_consensus_signals`` live ranged value — the authoritative
+         source the Brief/valuation already persist against (it now self-guards
+         its live FMP value). Skipped when ``prefer_live=False``.
+      2. The most-recent NON-degenerate ``sell_side_ratings`` row (walks the
+         last few snapshots, skipping degenerate ones). Uses ``conn`` when
+         supplied (cheap, transaction-reusable), else opens its own.
+
+    Returns ``{"mean", "high", "low", "source"}`` with ``mean > 0``, or ``None``
+    when no healthy target is available. Never raises.
+
+    Note: ``prefer_live`` does a live FMP call via ``fetch_consensus_signals`` —
+    fine for single-symbol paths, but bulk/loop callers should either pass
+    ``prefer_live=False`` or apply ``_consensus_target_degenerate`` inline over a
+    batch query instead of calling this per symbol.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    if prefer_live:
+        try:
+            sig = fetch_consensus_signals(sym) or {}
+            m = sig.get("sell_side_pt_mean")
+            hi = sig.get("sell_side_pt_high")
+            lo = sig.get("sell_side_pt_low")
+            # fetch_consensus_signals already nulls a degenerate live triad;
+            # re-checking here keeps this reader correct even if that changes.
+            if (
+                m is not None
+                and float(m) > 0
+                and not _consensus_target_degenerate(m, hi, lo, sig.get("num_analysts"))
+            ):
+                return {
+                    "mean": float(m),
+                    "high": float(hi) if hi is not None else None,
+                    "low": float(lo) if lo is not None else None,
+                    "source": "fmp_consensus",
+                }
+        except Exception as e:
+            log.debug("get_guarded_consensus_target(%s): live source failed: %s", sym, e)
+
+    def _from_table(c: Any) -> dict[str, Any] | None:
+        rows = c.execute(text("""
+            SELECT target_mean, target_high, target_low,
+                   strong_buy_count, buy_count, hold_count, sell_count, strong_sell_count
+            FROM sell_side_ratings
+            WHERE UPPER(symbol) = UPPER(:sym)
+              AND target_mean IS NOT NULL
+            ORDER BY run_ts DESC NULLS LAST
+            LIMIT 8
+        """), {"sym": sym}).mappings().all()
+        for cand in rows:
+            n = (
+                int(cand.get("strong_buy_count") or 0)
+                + int(cand.get("buy_count") or 0)
+                + int(cand.get("hold_count") or 0)
+                + int(cand.get("sell_count") or 0)
+                + int(cand.get("strong_sell_count") or 0)
+            )
+            if _consensus_target_degenerate(
+                cand.get("target_mean"), cand.get("target_high"),
+                cand.get("target_low"), n or None,
+            ):
+                continue
+            m = cand.get("target_mean")
+            if m is None or float(m) <= 0:
+                continue
+            return {
+                "mean": float(m),
+                "high": float(cand["target_high"]) if cand.get("target_high") is not None else None,
+                "low": float(cand["target_low"]) if cand.get("target_low") is not None else None,
+                "source": "sell_side_ratings",
+            }
+        return None
+
+    try:
+        if conn is not None:
+            return _from_table(conn)
+        eng = get_engine()
+        with eng.connect() as c:
+            return _from_table(c)
+    except Exception as e:
+        log.warning("get_guarded_consensus_target(%s) table read failed: %s", sym, e)
         return None
 
 
