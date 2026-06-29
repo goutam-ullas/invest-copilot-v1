@@ -2103,6 +2103,84 @@ def get_portfolio_agent_review(
     return {"ok": True, "review": review}
 
 
+@router.post("/agent-review/run", dependencies=[])
+async def run_portfolio_agent_review_stream(
+    region: str = "us",
+    user_id: str = Depends(require_plan("pro")),
+):
+    """On-demand trigger for the Portfolio Review Agent (B1 has no other live
+    trigger when the nightly cron is held). Runs the agentic loop in a worker
+    thread and streams its stages live, then the verdict. SSE events:
+    {type:run_id} · {type:stage,...} · {type:verdict|error} · {type:done}."""
+    import asyncio as _asyncio
+    import json as _json
+    import uuid as _uuid
+    from starlette.responses import StreamingResponse
+    from ..engines.portfolio_review_agent import run_portfolio_review, PORTFOLIO_REVIEW_AGENT_ENABLED
+    from ..engines.agent_progress import get_progress
+
+    run_id = f"prv-{_uuid.uuid4().hex[:12]}"
+
+    def _sse(obj: dict) -> str:
+        return f"data: {_json.dumps(obj)}\n\n"
+
+    async def _gen():
+        if not PORTFOLIO_REVIEW_AGENT_ENABLED:
+            yield _sse({"type": "error", "reason": "feature_disabled"})
+            yield _sse({"type": "done"})
+            return
+        yield _sse({"type": "run_id", "id": run_id})
+        loop = _asyncio.get_event_loop()
+        fut = loop.run_in_executor(
+            None, lambda: run_portfolio_review(user_id, region=region, run_id=run_id)
+        )
+        last_idx = -1
+        for _ in range(240):  # bound the stage-polling phase
+            if fut.done():
+                break
+            await _asyncio.sleep(1.0)
+            try:
+                prog = get_progress(run_id)
+            except Exception:
+                prog = None
+            if not prog:
+                continue
+            idx = prog.get("current_stage_index")
+            if idx is not None and idx != last_idx:
+                last_idx = idx
+                label = None
+                for s in (prog.get("stages") or []):
+                    if s.get("index") == idx:
+                        label = s.get("label")
+                        break
+                yield _sse({"type": "stage", "index": idx, "label": label,
+                            "name": prog.get("current_stage_name"), "total": prog.get("total_stages")})
+        try:
+            # Enforce a real ceiling: if the worker is still running after the
+            # poll phase, end the SSE with a timeout (the thread can't be
+            # cancelled, but its result persists on its own — the user can refetch).
+            res = await _asyncio.wait_for(fut, timeout=20)
+        except _asyncio.TimeoutError:
+            yield _sse({"type": "error", "reason": "timeout"})
+            yield _sse({"type": "done"})
+            return
+        except Exception as e:
+            yield _sse({"type": "error", "reason": str(e)})
+            yield _sse({"type": "done"})
+            return
+        if res.get("ok") and res.get("verdict"):
+            yield _sse({"type": "verdict", "verdict": res.get("verdict")})
+        else:
+            yield _sse({"type": "error", "reason": res.get("error") or res.get("reason") or "unavailable"})
+        yield _sse({"type": "done"})
+
+    return StreamingResponse(
+        _gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.get("/health", dependencies=[])
 def portfolio_health(
     account_id: str | None = None,

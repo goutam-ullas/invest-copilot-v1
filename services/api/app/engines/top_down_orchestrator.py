@@ -264,11 +264,29 @@ def _h_finalize_market_read(params: dict) -> dict:
     if errors:
         return {"ok": False, "reconciliation_ok": False, "errors": errors,
                 "instruction": "Fix the fields and call finalize_market_read again.", "last_attempt": p}
+    # `regime` must be a SHORT label for the UI chip. The LLM sometimes dumps
+    # prose here (the analysis belongs in `thesis`). For US, prefer the canonical
+    # short regime label from the live regime read (macro_regime is US-only —
+    # get_latest_regime is NOT region-scoped, so do NOT apply it to other
+    # regions or it would clobber a regional regime with the US one). Always
+    # apply the prose-truncation safety net regardless of region.
+    region = (p.get("region") or "us").lower()
+    regime_label = (p.get("regime") or "").strip()
+    if region == "us":
+        try:
+            from .macro_regime import get_latest_regime
+            live = (get_latest_regime() or {}).get("regime")
+            if live:
+                regime_label = live
+        except Exception:
+            pass
+    if len(regime_label) > 48:
+        regime_label = regime_label.split(".")[0].split(" — ")[0].strip()[:48]
     return {
         "ok": True,
         "reconciliation_ok": True,
         "verdict": {
-            "regime": p.get("regime"),
+            "regime": regime_label,
             "regime_confidence": p.get("regime_confidence"),
             "thesis": str(p.get("thesis")).strip(),
             "variant_vs_consensus": p.get("variant_vs_consensus"),
@@ -324,7 +342,8 @@ def get_top_down_tool_definitions() -> list[dict]:
         {"name": "finalize_market_read",
          "description": "TERMINAL. Emit the market read: regime, favored/avoided sectors, name shortlist, thesis, variant vs consensus, bear case.",
          "input_schema": {"type": "object", "properties": {
-             "regime": {"type": "string"}, "regime_confidence": {"type": "string"},
+             "regime": {"type": "string", "description": "SHORT regime label ONLY (e.g. 'late_cycle', 'US Expansion') — a chip label, NOT prose. Put the analysis in `thesis`."},
+             "regime_confidence": {"type": "string"},
              "thesis": {"type": "string"}, "variant_vs_consensus": {"type": "string"},
              "market_bear_case": {"type": "string"},
              "favored_sectors": {"type": "array", "items": {"type": "string"}},

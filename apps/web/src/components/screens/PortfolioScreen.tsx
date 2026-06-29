@@ -10,7 +10,7 @@ import {
   getExaminedConvictions, getOpenQuestions, getAcc, getPortfolioAgentReview,
 } from "@/lib/client";
 import type { PortfolioAgentReview } from "@/lib/client";
-import { PortfolioVerdictCard } from "@/components/screens/PortfolioVerdictCard";
+import { PortfolioReviewLauncher } from "@/components/screens/PortfolioReviewLauncher";
 import type { EnrichedHolding, ACCSummary } from "@/lib/types";
 import { useRedesign } from "@/lib/useRedesign";
 import { OpenQuestionsBlock } from "@/components/insights/OpenQuestionsBlock";
@@ -1559,7 +1559,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           holdings are. Redesign-gated; graceful when empty. Research, not advice. */}
       {rd && (
         <section className="portfolioScrollAnchor" style={{ paddingTop: 4 }}>
-          {portfolioReview && <PortfolioVerdictCard review={portfolioReview} onAsk={askDawo} />}
+          <PortfolioReviewLauncher initialReview={portfolioReview} onAsk={askDawo} />
           <AccStrip acc={acc} />
           <OpenQuestionsBlock onOpenSymbol={onOpenResearch} />
         </section>

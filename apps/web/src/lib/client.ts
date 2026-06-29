@@ -4282,6 +4282,63 @@ export async function getPortfolioAgentReview(
   );
 }
 
+export type AgentStageEvent = { index: number; label: string | null; name: string | null; total: number | null };
+
+/** On-demand trigger for the Portfolio Review Agent — runs it server-side and
+ *  streams stages live, then the verdict. Returns an abort fn. Pro-gated. */
+export function streamPortfolioReview(
+  callbacks: {
+    onStage?: (s: AgentStageEvent) => void;
+    onVerdict?: (v: PortfolioAgentReview) => void;
+    onError?: (reason: string) => void;
+    onDone?: () => void;
+  },
+  region = "us",
+): () => void {
+  const controller = new AbortController();
+  let aborted = false;
+  (async () => {
+    try {
+      const headers: Record<string, string> = { Accept: "text/event-stream", "Content-Type": "application/json" };
+      const { data: { session } } = await supabase.auth.getSession();
+      const demoToken = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+      const bearer = session?.access_token ?? demoToken;
+      if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
+      const res = await fetch(`${STREAM_BASE}/portfolio/agent-review/run?region=${encodeURIComponent(region)}`, {
+        method: "POST", headers, signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        callbacks.onError?.(res.status === 403 ? "pro_required" : `http_${res.status}`);
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done || aborted) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const ev = JSON.parse(line.slice(6));
+            if (ev.type === "stage") callbacks.onStage?.(ev);
+            else if (ev.type === "verdict") callbacks.onVerdict?.(ev.verdict);
+            else if (ev.type === "error") callbacks.onError?.(ev.reason || "error");
+            else if (ev.type === "done") { callbacks.onDone?.(); return; }
+          } catch { /* skip malformed */ }
+        }
+      }
+      if (!aborted) callbacks.onDone?.();
+    } catch (err: unknown) {
+      if (!aborted) callbacks.onError?.(err instanceof Error ? err.message : "stream failed");
+    }
+  })();
+  return () => { aborted = true; controller.abort(); };
+}
+
 export type DeployVerificationVerdict = {
   verdict: "PROCEED" | "ADJUST" | "RECONSIDER" | null;
   plan_risks: string[];

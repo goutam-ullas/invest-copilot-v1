@@ -129,6 +129,34 @@ def test_run_market_read_persists(db_engine, monkeypatch):
     assert latest["market_bear_case"].startswith("A rate")
 
 
+def test_finalize_regime_label_overrides_prose(db_engine):
+    # The LLM sometimes dumps prose into `regime`; finalize must coerce it to the
+    # canonical SHORT label from the live regime read (db_engine stubs it to late_cycle).
+    out = tdo._h_finalize_market_read({
+        "regime": "US Expansion — Falling Rates. Nowcast recession 0.44% but curve model 26%...",
+        "thesis": "Lean into quality.", "favored_sectors": ["Technology"]})
+    assert out["reconciliation_ok"] is True
+    assert out["verdict"]["regime"] == "late_cycle"  # short canonical label, not prose
+
+
+def test_finalize_regime_not_overridden_for_non_us(db_engine):
+    # db_engine stubs get_latest_regime → late_cycle (US). A non-US read must NOT
+    # be clobbered with the US regime; it keeps the model's (truncated) label.
+    out = tdo._h_finalize_market_read({
+        "region": "eu", "regime": "EU Late Cycle", "thesis": "t", "favored_sectors": ["Energy"]})
+    assert out["verdict"]["regime"] == "EU Late Cycle"  # NOT "late_cycle"
+
+
+def test_finalize_regime_truncates_when_no_live_regime(monkeypatch):
+    # No live regime → long prose is truncated to a short label (not left as a paragraph).
+    monkeypatch.setattr("app.engines.macro_regime.get_latest_regime", lambda conn=None: None)
+    out = tdo._h_finalize_market_read({
+        "regime": "US Expansion — Falling Rates. " + ("x" * 200),
+        "thesis": "t", "favored_sectors": ["Energy"]})
+    assert len(out["verdict"]["regime"]) <= 48
+    assert "US Expansion" in out["verdict"]["regime"]
+
+
 def test_run_skips_when_disabled(db_engine, monkeypatch):
     monkeypatch.setattr(tdo, "TOP_DOWN_AGENT_ENABLED", False)
     assert tdo.run_market_read("us")["skipped"] is True

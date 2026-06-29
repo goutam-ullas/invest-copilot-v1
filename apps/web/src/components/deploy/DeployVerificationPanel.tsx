@@ -30,6 +30,8 @@ export function DeployVerificationPanel({ plan }: { plan: unknown }) {
   useEffect(() => () => abortRef.current?.(), []);
 
   const run = () => {
+    abortRef.current?.();  // abort any prior in-flight stream (kills its callbacks)
+    abortRef.current = null;
     setState("running");
     setReason(null);
     setVerdict(null);

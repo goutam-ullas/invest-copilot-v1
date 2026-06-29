@@ -11192,7 +11192,7 @@ async def post_deploy_verify_stream(
         last_idx = -1
         # Poll the shared agent_run_progress table while the thread works.
         # State is in Postgres, so this is robust across machines.
-        for _ in range(180):  # ~180s hard ceiling
+        for _ in range(180):  # bound the stage-polling phase
             if fut.done():
                 break
             await _asyncio.sleep(1.0)
@@ -11214,7 +11214,13 @@ async def post_deploy_verify_stream(
                             "name": prog.get("current_stage_name"),
                             "total": prog.get("total_stages")})
         try:
-            res = await fut
+            # Real ceiling: end the SSE with a timeout if the worker overruns the
+            # poll phase (the thread can't be cancelled, but its work is harmless).
+            res = await _asyncio.wait_for(fut, timeout=20)
+        except _asyncio.TimeoutError:
+            yield _sse({"type": "error", "reason": "timeout"})
+            yield _sse({"type": "done"})
+            return
         except Exception as e:
             yield _sse({"type": "error", "reason": str(e)})
             yield _sse({"type": "done"})
