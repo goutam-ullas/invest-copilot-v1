@@ -8,6 +8,7 @@ import { Jargon } from "@/components/shared/Jargon";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { RichText } from "@/components/shared/RichText";
 import { useFormat } from "@/lib/useFormat";
+import { sanePrice } from "@/lib/format";
 import { useAuth } from "@/providers/AuthProvider";
 import UpgradeGate from "@/app/components/UpgradeGate";
 import {
@@ -514,11 +515,15 @@ export function SymbolCard({
                 ].map(({ key, label, color, scenario }) => scenario && (
                   <div key={key} style={{ background: `${color}0a`, border: `1px solid ${color}22`, borderRadius: 10, padding: "14px 12px", textAlign: "center" }}>
                     <div style={{ fontSize: "0.66rem", color, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 8 }}>{label}</div>
-                    {scenario.price != null && (
-                      <div style={{ fontSize: "1.2rem", fontWeight: 700, color, marginBottom: 4, letterSpacing: "-0.02em" }}>
-                        {fmtC(Number(scenario.price), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}
-                      </div>
-                    )}
+                    {/* Scale guard: drop a scenario price that's degenerate vs spot (AMD bug). */}
+                    {(() => {
+                      const sp = sanePrice(scenario.price != null ? Number(scenario.price) : null, price);
+                      return sp != null ? (
+                        <div style={{ fontSize: "1.2rem", fontWeight: 700, color, marginBottom: 4, letterSpacing: "-0.02em" }}>
+                          {fmtC(sp, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}
+                        </div>
+                      ) : null;
+                    })()}
                     {scenario.weight != null && (
                       <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 8 }}>
                         Prob: <span style={{ color, fontWeight: 600 }}>{Math.round(scenario.weight * 100)}%</span>

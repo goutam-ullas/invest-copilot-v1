@@ -19,6 +19,7 @@
  */
 
 import React, { useState } from "react";
+import { sanePrice } from "@/lib/format";
 
 type Tone = "good" | "warn" | "bad" | "muted";
 const TONE_COLOR: Record<Tone, string> = {
@@ -127,8 +128,12 @@ export function GenericToolResult({ result }: { result: any }) {
   const headlineKey = HEADLINE_KEYS.find((k) => typeof result[k] === "string" && result[k].trim());
   const headline = headlineKey ? String(result[headlineKey]).trim() : null;
 
+  // Spot reference for the stress-price sanity guard — drop a scale-broken
+  // `expected_price` (the AMD $13-vs-$522 defect) rather than show it as a metric.
+  const refPrice = num(result.current_price) ?? num(result.price) ?? num(result.price_snapshot?.price) ?? null;
   const metrics = METRIC_FIELDS
     .filter((m) => result[m.key] != null && !(m.label === "Conviction" && metricsHasConviction(result, m.key)))
+    .filter((m) => m.key !== "expected_price" || sanePrice(num(result.expected_price), refPrice) != null)
     .map((m) => ({ label: m.label, value: m.fmt(result[m.key]) }));
 
   const sections = SECTION_FIELDS

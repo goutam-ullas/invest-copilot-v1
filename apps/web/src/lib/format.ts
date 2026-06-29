@@ -249,3 +249,35 @@ export function humanizeConsistencyFlag(flag: string | null | undefined): string
   const cleaned = flag.replace(/_/g, " ").trim();
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
+
+/**
+ * Defense-in-depth sanity guard for `stress_summary`-derived prices.
+ *
+ * The Lead Analyst occasionally persists scale-broken scenario prices into
+ * `stress_summary.{expected_price,min_price,max_price}` — e.g. AMD with
+ * `expected_price=$13.79` / `min_price=$12.01` while spot is ~$522 (an XBRL
+ * share-scale defect upstream). A broken $12–15 band rendered next to a $500+
+ * bull case reads as a product bug, so every render site that reads one of
+ * those fields runs the raw value through this guard first.
+ *
+ * Returns `raw` only when it sits within a plausible band of the reference
+ * (current/spot) price — `[ref·0.1, ref·4]` — and `null` otherwise, so the
+ * caller's existing null-degradation (filter / empty state / "—") swallows
+ * the bad value. Mirrors (and replaces) the floor guard that was inlined in
+ * SymbolHero / StreetArea / IdeaLab.
+ *
+ * When `ref` is missing/non-positive we can't judge scale, so the value is
+ * passed through unchanged — the guard only ever discards, never invents,
+ * and never throws.
+ */
+export function sanePrice(
+  raw: number | null | undefined,
+  ref: number | null | undefined,
+): number | null {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
+  // No usable reference → can't assess scale; pass the value through.
+  if (typeof ref !== "number" || !Number.isFinite(ref) || ref <= 0) return raw;
+  if (raw < ref * 0.1) return null;
+  if (raw > ref * 4) return null;
+  return raw;
+}

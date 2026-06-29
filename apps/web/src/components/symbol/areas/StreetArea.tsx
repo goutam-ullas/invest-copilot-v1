@@ -40,6 +40,7 @@ import {
   type ConsensusTrendResponse,
 } from "@/lib/client";
 import { streetRatingLabel } from "@/lib/signals";
+import { sanePrice } from "@/lib/format";
 import { StreetConsensusCard } from "../hero/StreetConsensusCard";
 import { ConsensusTrendPanel } from "../valuation/ConsensusTrendPanel";
 import { ConsensusDispersionCard } from "../valuation/ConsensusDispersionCard";
@@ -151,12 +152,12 @@ export function StreetArea({ symbol, data }: StreetAreaProps) {
     scenariosRaw?.base?.price ?? tr?.target_base ?? ck?.target_base ?? null;
   const targetHigh: number | null =
     scenariosRaw?.bull?.price ?? tr?.target_high ?? ck?.target_high ?? null;
-  const rawBear: number | null =
-    scenariosRaw?.bear?.price ?? ck?.stress_summary?.min_price ?? tr?.target_low ?? ck?.target_low ?? null;
-  const bearPrice: number | null =
-    rawBear != null && typeof price === "number" && price > 0 && rawBear < price * 0.1
-      ? null
-      : rawBear;
+  // Floor/ceiling guard — drop a scale-broken stress_summary.min_price vs spot
+  // (shared `sanePrice`, mirrors the hero).
+  const bearPrice: number | null = sanePrice(
+    scenariosRaw?.bear?.price ?? ck?.stress_summary?.min_price ?? tr?.target_low ?? ck?.target_low ?? null,
+    price,
+  );
   const priceDistribution =
     data?.price_distribution ?? research?.price_distribution ?? null;
   const variantPerception: string | null = ck?.variant_perception ?? null;

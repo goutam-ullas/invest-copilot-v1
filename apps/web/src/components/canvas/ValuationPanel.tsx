@@ -12,6 +12,7 @@ import { ModelDiffCard } from "@/components/chat/ModelDiffCard";
 import { analystResearch, compareAssumptions, type CompareResult } from "@/lib/client";
 import type { PriceDistribution, ModelingFrame } from "@/lib/symbolTypes";
 import type { WhatIfOverrides } from "@/providers/PanelCommandProvider";
+import { sanePrice } from "@/lib/format";
 
 type Props = {
   data: any;
@@ -130,7 +131,12 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch, whatif
     if (whatifDeltas.exit_multiple != null) defaults.exit_multiple = whatifDeltas.exit_multiple;
   }
 
-  const originalPrice = n(data?.expected_price) ?? n(baseScenario?.blended_price) ?? n(data?.target_base);
+  // Spot reference for the stress-price sanity guard (MC snapshot → verdict snapshot).
+  const refPrice = mcCurrentPrice ?? n(data?.price_snapshot?.price);
+  // `expected_price` can be a scale-broken stress figure — discard it (and fall
+  // through to the scenario blend / base target) when it's implausible vs spot.
+  const originalPrice =
+    sanePrice(n(data?.expected_price), refPrice) ?? n(baseScenario?.blended_price) ?? n(data?.target_base);
   const view = data?.view ?? data?.analyst_view;
   const conviction = n(data?.conviction_score) ?? n(data?.conviction);
 
@@ -263,7 +269,7 @@ export function ValuationPanel({ data, symbol, onAskDawo, onOpenResearch, whatif
           bearPrice={scenarioPoints.find((p) => p.label === "bear")?.price ?? null}
         />
       ) : scenarioPoints.length >= 2 ? (
-        <ScenarioCurve points={scenarioPoints} expected={n(data?.expected_price)} youEstimate={liveEstimate} />
+        <ScenarioCurve points={scenarioPoints} expected={sanePrice(n(data?.expected_price), refPrice)} youEstimate={liveEstimate} />
       ) : null}
 
       {/* Editable method weights — drag a boundary to trade weight between

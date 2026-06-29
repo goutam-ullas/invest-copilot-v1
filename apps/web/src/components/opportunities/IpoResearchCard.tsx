@@ -3,6 +3,7 @@
 import type { IpoResearch, IpoCalendarEntry } from "@/lib/types";
 import { ChannelBadge } from "./ChannelBadge";
 import { convictionColor, convictionLabel } from "@/lib/signals";
+import { sanePrice } from "@/lib/format";
 
 type Props = {
   research: IpoResearch;
@@ -103,6 +104,17 @@ export function IpoResearchCard({ research: r, calendarEntry: cal, onOpenResearc
   const quality = ck.ipo_quality as any | undefined;
   const prePricing = !!ck.pre_pricing;
   const ftr = r.first_trade_range;
+
+  // Stress-price sanity guard — discard scale-broken DCF outputs vs the best
+  // available reference (last-trade snapshot → offer price). Pre-pricing names
+  // have no reference, so sanePrice passes the value through untouched.
+  const ipoRef = r.price_snapshot?.price ?? cal?.offer_price ?? null;
+  const ipoFairValue =
+    dcf && dcf.expected_price != null ? sanePrice(Number(dcf.expected_price), ipoRef) : null;
+  const ipoBear =
+    dcf && dcf.scenarios?.bear?.price != null ? sanePrice(Number(dcf.scenarios.bear.price), ipoRef) : null;
+  const ipoBull =
+    dcf && dcf.scenarios?.bull?.price != null ? sanePrice(Number(dcf.scenarios.bull.price), ipoRef) : null;
 
   return (
     <div
@@ -292,11 +304,11 @@ export function IpoResearchCard({ research: r, calendarEntry: cal, onOpenResearc
             <div style={{ marginTop: 3, color: "var(--muted)", fontSize: "0.66rem" }}>
               A conventional DCF can&apos;t value this name (pre-profitable / optionality) — you&apos;re paying for growth, not current cash flows.
             </div>
-          ) : dcf.expected_price != null ? (
+          ) : ipoFairValue != null ? (
             <div style={{ marginTop: 3, color: "var(--muted)", fontSize: "0.66rem" }}>
-              Model fair value ~${Number(dcf.expected_price).toFixed(2)}
-              {dcf.scenarios?.bear?.price != null && dcf.scenarios?.bull?.price != null && (
-                <> (bear ${Number(dcf.scenarios.bear.price).toFixed(2)} / bull ${Number(dcf.scenarios.bull.price).toFixed(2)})</>
+              Model fair value ~${ipoFairValue.toFixed(2)}
+              {ipoBear != null && ipoBull != null && (
+                <> (bear ${ipoBear.toFixed(2)} / bull ${ipoBull.toFixed(2)})</>
               )}.
             </div>
           ) : null}
