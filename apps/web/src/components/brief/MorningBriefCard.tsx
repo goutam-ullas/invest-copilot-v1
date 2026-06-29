@@ -406,7 +406,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
               const changeAmt = valueUsesWeek ? (recap.wtd_change ?? recap.day_change) : recap.day_change;
               const periodWord = valueUsesWeek ? weekLabel.toLowerCase() : (mctx && mctx.is_market_open === false ? "" : "today");
               const changeSub = typeof changeAmt === "number" && changeAmt !== 0
-                ? `${changeAmt >= 0 ? "+" : ""}$${Math.abs(changeAmt).toLocaleString(undefined, { maximumFractionDigits: 0 })}${periodWord ? ` ${periodWord}` : ""}`
+                ? `${changeAmt >= 0 ? "+" : "-"}$${Math.abs(changeAmt).toLocaleString(undefined, { maximumFractionDigits: 0 })}${periodWord ? ` ${periodWord}` : ""}`
                 : undefined;
               return <Metric label="Portfolio" value={`$${recap.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} sub={changeSub} />;
             })()}
