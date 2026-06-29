@@ -479,6 +479,19 @@ def call_claude_agentic(
                     verdict["_reconciliation_forced"] = True
                     verdict["_reconciliation_errors"] = errors
                     verdict["_finalize_retries"] = finalize_retries
+                    # Force-accept persists the agent's raw finalize submission,
+                    # which never carries `expected_price` (the reconciler computes
+                    # it server-side on the success path). Without it persist_verdict
+                    # writes a null checklist.expected_price and the symbol-page hero
+                    # renders a blank headline. Recompute the prob-weighted value so
+                    # force-accepted rows (<2% of runs) still get a headline. Set
+                    # ONLY when absent AND the inputs are complete — never overwrite
+                    # an agent-supplied value.
+                    if verdict.get("expected_price") is None:
+                        _ep_fallback = _compute_expected_price_fallback(verdict)
+                        if _ep_fallback is not None:
+                            verdict["expected_price"] = _ep_fallback
+                            verdict["_expected_price_source"] = "force_accept_fallback"
                     _log_and_attach_usage(verdict, cumulative_usage, model)
                     return verdict
 
@@ -571,6 +584,40 @@ def _estimate_cost_usd(usage: dict[str, int], model: str) -> float:
         + usage.get("cache_creation_input_tokens", 0) * prices["cache_creation"]
     ) / 1_000_000.0
     return round(cost, 4)
+
+
+def _compute_expected_price_fallback(verdict: dict[str, Any]) -> float | None:
+    """Prob-weight the scenario triad into expected_price — force-accept fallback.
+
+    On the normal success path the reconciler computes the authoritative
+    expected_price server-side (analyst_tools._reconcile_verdict:
+    bull*target_high + base*target_base + bear*target_low) and promotes it onto
+    verdict["expected_price"]. persist_verdict then lifts that into
+    checklist.expected_price (lead_analyst.py) — the value the symbol-page hero
+    reads (ck.expected_price).
+
+    The `_reconciliation_forced` path returns the agent's raw
+    last_finalize_attempt, which never carries expected_price (the agent doesn't
+    submit it — it's deprecated/server-derived), so those rows persist with a
+    null headline and the hero renders blank.
+
+    Mirror the reconciler's arithmetic so force-accepted verdicts still get a
+    headline. Returns None unless all three scenario probabilities AND all three
+    target prices are present and numerically coercible — never guesses.
+    """
+    probs = verdict.get("scenario_probabilities")
+    if not isinstance(probs, dict):
+        return None
+    try:
+        pb = float(probs["bull"])
+        pbase = float(probs["base"])
+        pbear = float(probs["bear"])
+        th = float(verdict["target_high"])
+        tb = float(verdict["target_base"])
+        tl = float(verdict["target_low"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return pb * th + pbase * tb + pbear * tl
 
 
 def _log_and_attach_usage(verdict: dict[str, Any], usage: dict[str, int], model: str) -> None:
