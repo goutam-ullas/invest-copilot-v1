@@ -57,6 +57,21 @@ def test_diagnose_portfolio_assembles_all_dimensions(monkeypatch):
     assert out["overall_status"] == "attention_needed"
 
 
+def test_factor_dict_top_contributors_does_not_crash(monkeypatch):
+    # Regression: top_contributors_json sometimes comes back as a DICT, not a
+    # list — the [:5] slice used to crash → factor block dropped → model inferred.
+    _patch(monkeypatch)
+    monkeypatch.setattr(ct, "_factor_attribution", lambda p, user_id=None: {
+        "ok": True, "tilts_json": {"quality": {"tilt": 0.66, "label": "significant_overweight"}},
+        "market_factor_loading": 0.32, "nav_capm_beta": 1.4,
+        "top_contributors_json": {"NVDA": 0.56},  # a DICT, not a list
+    })
+    out = ct._diagnose_portfolio({}, user_id="u1")
+    assert out["factor_tilts"]["available"] is True  # did NOT crash → still available
+    assert out["factor_tilts"]["tilts"]["quality"]["tilt"] == 0.66
+    assert out["factor_tilts"]["top_contributors"] == []  # dict safely ignored
+
+
 def test_factor_unavailable_is_marked_not_inferred(monkeypatch):
     # When factor_attribution can't compute, factor_tilts must be present with
     # available=False (so the LLM says "unavailable" rather than fabricating).

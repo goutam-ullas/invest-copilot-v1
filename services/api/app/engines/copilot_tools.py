@@ -6925,13 +6925,17 @@ def _diagnose_portfolio(params: dict, user_id: str | None = None) -> dict:
         f = _factor_attribution({}, user_id=user_id) or {}
         tj = f.get("tilts_json") if f.get("ok") else None
         if tj:
+            # top_contributors_json is sometimes a dict (not a list) — guard the
+            # slice, or the whole factor block crashes and gets dropped (which is
+            # what blanked factor tilts and made the model infer them).
+            _tc = f.get("top_contributors_json")
             out["factor_tilts"] = {
                 "available": True,
                 # tilts = {factor: {portfolio, benchmark, tilt (z-score), label}}
                 "tilts": tj,
                 "market_factor_loading": f.get("market_factor_loading"),
                 "nav_capm_beta": f.get("nav_capm_beta"),
-                "top_contributors": (f.get("top_contributors_json") or [])[:5],
+                "top_contributors": _tc[:5] if isinstance(_tc, list) else [],
             }
         else:
             out["factor_tilts"] = {
