@@ -55,6 +55,7 @@ import type { YourViewSummary } from "../hero/YourViewCard";
 import { usePanelCommand, type WhatIfOverrides } from "@/providers/PanelCommandProvider";
 import { scrollToSection } from "../SectionRail";
 import { useRedesign } from "@/lib/useRedesign";
+import { sanePrice } from "@/lib/format";
 
 export type ValuationTabProps = {
   data: any;
@@ -922,15 +923,20 @@ export function ValuationTab(props: ValuationTabProps) {
   const scenarioDetailBlended = data?.scenario_detail?.per_scenario_blended_prices || null;
   const bullPrice = scenarios?.bull?.price ?? scenarioDetailBlended?.bull ?? null;
   const basePrice = scenarios?.base?.price ?? scenarioDetailBlended?.base ?? null;
+  // Floor/ceiling guard: `stress_summary.min_price` can degrade to a scale-broken
+  // ~$0–15 band (AMD bug) and compress the strip; sanePrice nulls it vs spot.
   const bearPrice =
-    scenarios?.bear?.price ??
-    scenarioDetailBlended?.bear ??
-    ck?.stress_summary?.min_price ??
-    null;
+    sanePrice(
+      scenarios?.bear?.price ??
+        scenarioDetailBlended?.bear ??
+        ck?.stress_summary?.min_price ??
+        null,
+      price,
+    );
 
-  // Expected price + probabilities from stress_summary
+  // Expected price + probabilities from stress_summary (same scale guard).
   const stressSummary = ck?.stress_summary || null;
-  const expectedPrice = stressSummary?.expected_price ?? null;
+  const expectedPrice = sanePrice(stressSummary?.expected_price ?? null, price);
   const probs = stressSummary?.probability_weights;
 
   // ── PUBLISHED Dawo headline (the reprice/readout anchor) ──────────────────

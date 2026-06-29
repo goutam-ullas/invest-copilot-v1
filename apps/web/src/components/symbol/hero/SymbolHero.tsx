@@ -44,6 +44,7 @@ import type { HoldingSnapshot } from "@/lib/signals";
 import { streetRatingLabel } from "@/lib/signals";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useRedesign } from "@/lib/useRedesign";
+import { sanePrice } from "@/lib/format";
 import { getConsensusTrend, stockEvents, stockChartNarrative, type ConsensusTrendResponse } from "@/lib/client";
 import type { SymbolEvent, ChartNarrativeResponse } from "@/lib/types";
 
@@ -540,14 +541,13 @@ export function SymbolHero({
   })();
 
   // Bear price for the target strip.
-  // Floor: discard any value less than 10% of current price — stress_summary.min_price
-  // can degrade to ~$0.01 (seen on TSLA) and compresses the strip scale.
-  const rawBear: number | null =
-    scenariosRaw?.bear?.price ?? ck?.stress_summary?.min_price ?? targetLow ?? null;
-  const bearPrice: number | null =
-    rawBear != null && typeof price === "number" && price > 0 && rawBear < price * 0.1
-      ? null
-      : rawBear;
+  // Floor/ceiling: discard a scale-broken stress_summary.min_price — it can
+  // degrade to ~$0.01 (seen on TSLA) or a $12 band on a $500 name (AMD),
+  // either of which compresses the strip scale. (Shared `sanePrice` guard.)
+  const bearPrice: number | null = sanePrice(
+    scenariosRaw?.bear?.price ?? ck?.stress_summary?.min_price ?? targetLow ?? null,
+    price,
+  );
 
   // Consensus — read ONLY ck fields, not the scenario fallback, so the Consensus
   // marker on the strip is distinct from the Base (Dawo) marker.

@@ -66,6 +66,7 @@ import { verdictFromUpside } from "../hero/verdictFromUpside";
 import { approachDescription } from "../scenarios/approachHelpers";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { sanePrice } from "@/lib/format";
 import type { LazySection } from "../useSymbolData";
 
 export type IdeaLabProps = {
@@ -197,13 +198,11 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     scenariosRaw?.base?.price ?? tr?.target_base ?? ck?.target_base ?? null;
   const targetHigh: number | null =
     scenariosRaw?.bull?.price ?? tr?.target_high ?? ck?.target_high ?? null;
-  // Bear floor mirrors the hero (discard degenerate ~$0 stress mins).
-  const rawBear: number | null =
-    scenariosRaw?.bear?.price ?? ck?.stress_summary?.min_price ?? tr?.target_low ?? ck?.target_low ?? null;
-  const bearPrice: number | null =
-    rawBear != null && typeof price === "number" && price > 0 && rawBear < price * 0.1
-      ? null
-      : rawBear;
+  // Bear floor/ceiling mirrors the hero (discard scale-broken stress mins vs spot).
+  const bearPrice: number | null = sanePrice(
+    scenariosRaw?.bear?.price ?? ck?.stress_summary?.min_price ?? tr?.target_low ?? ck?.target_low ?? null,
+    price,
+  );
 
   const approachText = approachDescription(
     ck?.canonical_targets?.source || ck?.triad_source || null,
