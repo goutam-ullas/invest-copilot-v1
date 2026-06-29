@@ -2295,6 +2295,49 @@ def _error_verdict(msg: str) -> dict:
     }
 
 
+def _expected_price_with_fallback(verdict: dict) -> float | None:
+    """Published headline expected_price, with a blended-ladder fallback.
+
+    On the success path the reconciler computes expected_price from the discrete
+    target ladder (bull*target_high + base*target_base + bear*target_low) and
+    sets ``verdict["expected_price"]`` — the value the symbol-page hero reads
+    (``ck.expected_price``). But NEUTRAL verdicts frequently OMIT the discrete
+    ladder (target_low/base/high stay None) while still carrying the blended
+    scenario ladder ``per_scenario_blended_prices`` — which the targets are
+    REQUIRED to match (finalize 1% tolerance). With no discrete ladder the
+    reconciler leaves expected_price None, so the hero renders a BLANK headline
+    (observed 2026-06-29 on F and TSM — both NEUTRAL, neither force-accepted).
+
+    Prefer the authoritative value; otherwise prob-weight the blended ladder
+    (only when the three legs are present and the probabilities sum to ~1, to
+    guard a partial ladder). Returns None when neither is available. This is a
+    DISPLAY fallback only — it never re-derives the view, which is already set
+    upstream from the same arithmetic. Never raises.
+    """
+    ep = verdict.get("expected_price")
+    if ep is not None:
+        try:
+            return float(ep)
+        except (TypeError, ValueError):
+            pass
+    blended = verdict.get("per_scenario_blended_prices")
+    probs = verdict.get("scenario_probabilities")
+    if not isinstance(blended, dict) or not isinstance(probs, dict):
+        return None
+    try:
+        total = 0.0
+        wsum = 0.0
+        for leg in ("bull", "base", "bear"):
+            p = float(probs[leg])
+            total += p * float(blended[leg])
+            wsum += p
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (0.9 <= wsum <= 1.1):
+        return None
+    return round(total, 4)
+
+
 # ---------------------------------------------------------------------------
 # Map Lead Analyst verdict to debate-compatible format
 # ---------------------------------------------------------------------------
@@ -2352,7 +2395,7 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         "_macro_tilt": verdict.get("_macro_tilt"),
         # Phase 7.2 — reconciler fields.
         "scenario_probabilities": verdict.get("scenario_probabilities"),
-        "expected_price": verdict.get("expected_price"),
+        "expected_price": _expected_price_with_fallback(verdict),
         "caveats": verdict.get("caveats"),
         "target_low": verdict.get("target_low"),
         "target_base": verdict.get("target_base"),
@@ -3055,7 +3098,7 @@ def persist_verdict(
             if isinstance(verdict.get("_macro_tilt"), dict)
             else None
         ),
-        "expected_price": verdict.get("expected_price"),
+        "expected_price": _expected_price_with_fallback(verdict),
         # Caveats: prefer agent-authored. When empty (the agent stubbornly
         # skips them on certain symbols even with the >=2 reconciler floor),
         # synthesize from adversarial_challenge.items so the Thesis tab
