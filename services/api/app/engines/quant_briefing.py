@@ -369,18 +369,13 @@ class QuantBriefing:
         ss = dict(self.sell_side) if isinstance(self.sell_side, dict) else {}
         if not ss.get("target_mean"):
             try:
-                from .consensus_engine import (
-                    _consensus_target_degenerate,
-                    fetch_consensus_signals,
-                )
-                _sig = fetch_consensus_signals(self.symbol) or {}
-                _am = _sig.get("sell_side_pt_mean")
-                if _am and not _consensus_target_degenerate(
-                    _am, _sig.get("sell_side_pt_high"), _sig.get("sell_side_pt_low"), None
-                ):
+                from .consensus_engine import get_guarded_consensus_target
+                _gt = get_guarded_consensus_target(self.symbol) or {}
+                _am = _gt.get("mean")
+                if _am:
                     ss.setdefault("target_mean", _am)
-                    ss.setdefault("target_high", _sig.get("sell_side_pt_high") or _am)
-                    ss.setdefault("target_low", _sig.get("sell_side_pt_low") or _am)
+                    ss.setdefault("target_high", _gt.get("high") or _am)
+                    ss.setdefault("target_low", _gt.get("low") or _am)
             except Exception:
                 pass
         if ss:

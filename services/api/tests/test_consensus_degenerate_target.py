@@ -18,6 +18,7 @@ from app.engines.consensus_engine import (
     _consensus_target_degenerate,
     _ct_rating_history_full,
     _ct_price_target,
+    get_guarded_consensus_target,
 )
 
 
@@ -160,3 +161,184 @@ def test_price_target_returns_none_when_only_degenerate(db_engine, monkeypatch):
         pt = _ct_price_target(conn, "NVDA", "us")
 
     assert pt is None
+
+
+# ---------------------------------------------------------------------------
+# shared reader — get_guarded_consensus_target
+# ---------------------------------------------------------------------------
+
+def test_guarded_target_table_skips_degenerate_latest(db_engine, monkeypatch):
+    """Table fallback: the corrupt $735 latest row is skipped; the healthy
+    older row supplies the guarded target."""
+    monkeypatch.setattr(ce, "get_engine", lambda: db_engine)
+    now = datetime.now(tz=timezone.utc)
+    with db_engine.begin() as conn:
+        _insert(
+            conn, sym="META", buy=40, hold=5, sell=1, sb=15, ss=0, cr=4.20,
+            tm=827.5, tl=720.0, th=950.0, src="fmp",
+            ts=(now - timedelta(days=20)).strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        _insert(
+            conn, sym="META", buy=40, hold=5, sell=1, sb=15, ss=0, cr=4.20,
+            tm=735.0, tl=735.0, th=735.0, src="fmp",
+            ts=(now - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+        )
+
+    # prefer_live=False → pure table path, no live FMP call.
+    got = get_guarded_consensus_target("META", prefer_live=False)
+    assert got is not None
+    assert got["mean"] == pytest.approx(827.5)
+    assert got["high"] == pytest.approx(950.0)
+    assert got["low"] == pytest.approx(720.0)
+    assert got["source"] == "sell_side_ratings"
+
+
+def test_guarded_target_byte_identical_for_healthy_name(db_engine, monkeypatch):
+    """A non-degenerate name returns its most-recent row's target verbatim —
+    no behavior change vs a raw read."""
+    monkeypatch.setattr(ce, "get_engine", lambda: db_engine)
+    now = datetime.now(tz=timezone.utc)
+    with db_engine.begin() as conn:
+        _insert(
+            conn, sym="AAPL", buy=30, hold=8, sell=2, sb=10, ss=0, cr=3.90,
+            tm=240.0, tl=200.0, th=290.0, src="fmp",
+            ts=(now - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+        )
+    got = get_guarded_consensus_target("AAPL", prefer_live=False)
+    assert got["mean"] == pytest.approx(240.0)
+    assert got["high"] == pytest.approx(290.0)
+    assert got["low"] == pytest.approx(200.0)
+
+
+def test_guarded_target_none_when_only_degenerate(db_engine, monkeypatch):
+    """Only a degenerate row exists and no live value → None (never the triad)."""
+    monkeypatch.setattr(ce, "get_engine", lambda: db_engine)
+    now = datetime.now(tz=timezone.utc)
+    with db_engine.begin() as conn:
+        _insert(
+            conn, sym="META", buy=40, hold=5, sell=1, sb=15, ss=0, cr=4.20,
+            tm=735.0, tl=735.0, th=735.0, src="fmp",
+            ts=(now - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+        )
+    assert get_guarded_consensus_target("META", prefer_live=False) is None
+
+
+def test_guarded_target_prefers_live_ranged_value(db_engine, monkeypatch):
+    """prefer_live=True takes the authoritative ranged value from
+    fetch_consensus_signals over a (here stale) table row."""
+    monkeypatch.setattr(ce, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(ce, "fetch_consensus_signals", lambda sym: {
+        "sell_side_pt_mean": 827.5,
+        "sell_side_pt_high": 950.0,
+        "sell_side_pt_low": 720.0,
+        "num_analysts": 61,
+    })
+    with db_engine.begin() as conn:
+        _insert(
+            conn, sym="META", buy=40, hold=5, sell=1, sb=15, ss=0, cr=4.20,
+            tm=800.0, tl=700.0, th=900.0, src="fmp",
+            ts="2026-01-01 00:00:00",
+        )
+    got = get_guarded_consensus_target("META")
+    assert got["mean"] == pytest.approx(827.5)
+    assert got["source"] == "fmp_consensus"
+
+
+def test_guarded_target_skips_degenerate_live_then_falls_back(db_engine, monkeypatch):
+    """A degenerate live value is rejected and the reader falls back to the
+    most-recent NON-degenerate table row."""
+    monkeypatch.setattr(ce, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(ce, "fetch_consensus_signals", lambda sym: {
+        "sell_side_pt_mean": 735.0,
+        "sell_side_pt_high": 735.0,
+        "sell_side_pt_low": 735.0,
+        "num_analysts": 61,
+    })
+    with db_engine.begin() as conn:
+        _insert(
+            conn, sym="META", buy=40, hold=5, sell=1, sb=15, ss=0, cr=4.20,
+            tm=827.5, tl=720.0, th=950.0, src="fmp",
+            ts="2026-06-20 00:00:00",
+        )
+    got = get_guarded_consensus_target("META")
+    assert got["mean"] == pytest.approx(827.5)
+    assert got["source"] == "sell_side_ratings"
+
+
+# ---------------------------------------------------------------------------
+# fetch_consensus_signals self-guards its live FMP value
+# ---------------------------------------------------------------------------
+
+def test_fetch_consensus_signals_nulls_degenerate_live_target(db_engine, monkeypatch):
+    monkeypatch.setattr(ce, "get_engine", lambda: db_engine)
+    # Seed a future-period estimate so the function doesn't bail early.
+    future = (datetime.now(tz=timezone.utc) + timedelta(days=120)).strftime("%Y-%m-%d")
+    with db_engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO consensus_estimates
+              (symbol, region, period_type, period_end, eps_est_mean,
+               eps_est_high, eps_est_low, rev_est_mean, num_analysts)
+            VALUES ('META', 'us', 'annual', :pe, 25.0, 27.0, 23.0, 1.9e11, 61)
+        """), {"pe": future})
+    # FMP live returns a corrupt zero-dispersion triad.
+    monkeypatch.setattr(ce.fmp_client, "get_price_target_consensus", lambda sym: {
+        "targetConsensus": 735.0, "targetHigh": 735.0, "targetLow": 735.0,
+    })
+    sig = ce.fetch_consensus_signals("META")
+    assert sig is not None
+    assert sig["sell_side_pt_mean"] is None
+    assert sig["sell_side_pt_high"] is None
+    assert sig["sell_side_pt_low"] is None
+
+
+# ---------------------------------------------------------------------------
+# persist path supersedes stale degenerate rows
+# ---------------------------------------------------------------------------
+
+def test_persist_supersedes_existing_degenerate_rows(db_engine, monkeypatch):
+    """When FMP delivers a fresh degenerate triad, any older stale-degenerate
+    rows for the same symbol get their target fields NULLed so a
+    `target_mean IS NOT NULL` read can't resurrect the corrupt value."""
+    monkeypatch.setattr(ce, "get_engine", lambda: db_engine)
+    now = datetime.now(tz=timezone.utc)
+    with db_engine.begin() as conn:
+        # Pre-existing stale degenerate row (written before the guard existed):
+        # large analyst count, identical triad.
+        _insert(
+            conn, sym="META", buy=40, hold=5, sell=1, sb=15, ss=0, cr=4.20,
+            tm=735.0, tl=735.0, th=735.0, src="fmp",
+            ts=(now - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        # A legitimately thin single-analyst identical triad must NOT be touched.
+        _insert(
+            conn, sym="TINYCO", buy=0, hold=0, sell=0, sb=1, ss=0, cr=5.0,
+            tm=50.0, tl=50.0, th=50.0, src="fmp",
+            ts=(now - timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S"),
+        )
+
+    # Fresh FMP response for META is itself degenerate; Finnhub supplies counts.
+    monkeypatch.setattr(ce.fmp_client, "get_price_target_consensus", lambda sym: {
+        "targetConsensus": 735.0, "targetHigh": 735.0, "targetLow": 735.0,
+    })
+    monkeypatch.setattr(ce.fmp_client, "get_price_targets", lambda sym, limit=20: None)
+    monkeypatch.setattr(ce.finnhub, "get_recommendation", lambda sym: {
+        "buy": 40, "hold": 5, "sell": 1, "strongBuy": 15, "strongSell": 0,
+    })
+
+    with db_engine.connect() as conn:
+        ce._persist_sell_side_ratings_fmp("META", conn)
+        conn.commit()
+
+    with db_engine.connect() as conn:
+        # No non-null META target survives anywhere.
+        meta_rows = conn.execute(text(
+            "SELECT target_mean, target_low, target_high FROM sell_side_ratings "
+            "WHERE symbol = 'META'"
+        )).fetchall()
+        assert meta_rows, "expected META rows to exist"
+        assert all(r[0] is None and r[1] is None and r[2] is None for r in meta_rows)
+        # The thin 1-analyst name is left alone.
+        tiny = conn.execute(text(
+            "SELECT target_mean FROM sell_side_ratings WHERE symbol = 'TINYCO'"
+        )).fetchone()
+        assert tiny[0] == pytest.approx(50.0)

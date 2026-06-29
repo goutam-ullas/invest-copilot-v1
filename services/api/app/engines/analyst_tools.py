@@ -1763,23 +1763,16 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         if _peg_fair and _peg_fair > 0:
             _val_methods.append(("PEG fair value", _peg_fair, 0.15, f"peg_ratio={_fwd_pe.get('peg_ratio')}"))
 
-        # 3. Sell-side consensus target — route through fetch_consensus_signals,
-        # which already DROPS degenerate (zero-dispersion, e.g. $735/$735/$735)
-        # FMP rows and returns the authoritative ranged mean. Reading
+        # 3. Sell-side consensus target — route through the shared guarded
+        # reader, which prefers the authoritative ranged value and falls back to
+        # the most-recent NON-degenerate sell_side_ratings row. Reading
         # sell_side_ratings.target_mean RAW here previously fed the LA a corrupt
         # $735 "consensus" anchor (META, 2026-06-29) that contradicted the
         # authoritative $827.50 the verdict persisted — the LA then cited the
-        # bad $735 in variant_perception, an observed verdict-incoherence. Fall
-        # back to the raw row only if the guarded source has nothing.
+        # bad $735 in variant_perception, an observed verdict-incoherence.
         try:
-            from .consensus_engine import fetch_consensus_signals
-            _ss_mean = (fetch_consensus_signals(symbol) or {}).get("sell_side_pt_mean")
-            if not (_ss_mean and float(_ss_mean) > 0):
-                _ss_row = conn.execute(text(
-                    "SELECT target_mean FROM sell_side_ratings "
-                    "WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
-                ), {"s": symbol}).fetchone()
-                _ss_mean = _ss_row[0] if (_ss_row and _ss_row[0]) else None
+            from .consensus_engine import get_guarded_consensus_target
+            _ss_mean = (get_guarded_consensus_target(symbol, conn) or {}).get("mean")
             if _ss_mean and float(_ss_mean) > 0:
                 _val_methods.append(("Sell-side consensus", float(_ss_mean), 0.25,
                                      "analyst_price_target"))
