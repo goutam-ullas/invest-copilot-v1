@@ -2550,6 +2550,21 @@ async def _stream_agentic_analysis(
         system += _MARKET_TOOLS_PROMPT
     if _CHAT_CITATION_PROMPT_ENABLED:
         system += _CHAT_CITATION_PROMPT
+    # Fix 2 — when the one-shot diagnostic tool is enabled, supersede the static
+    # "run portfolio_summary + factor_attribution + stress_test (3 tools)" mandate:
+    # one diagnose_portfolio call returns every dimension, so the model spends its
+    # budget on synthesis instead of orchestrating 3 round-trips.
+    if os.getenv("DIAGNOSE_PORTFOLIO_ENABLED", "0").lower() in ("1", "true", "yes", "on"):
+        system += (
+            "\n\n--- PORTFOLIO DIAGNOSTIC (overrides the 3-tool rule above) ---\n"
+            "For any 'diagnose / review / how's my portfolio' request, call `diagnose_portfolio` "
+            "ONCE — it returns concentration, factor tilts, missing sectors, risk-adjusted return, "
+            "stress scenarios, and prioritized attention items in a single structured payload. Do "
+            "NOT separately call portfolio_summary + factor_attribution + stress_test. Then write "
+            "the full synthesis from its fields — cover every dimension and, if the user asked for "
+            "N observations, produce exactly N.\n"
+            "--- END PORTFOLIO DIAGNOSTIC ---"
+        )
     # P1.3 — mark where the STATIC system prompt ends. Everything appended after
     # this is per-turn Dawo data (USER DATA, view context, attached document),
     # which is exactly the grounding corpus for the chat ground-check footer.
@@ -2747,6 +2762,12 @@ async def _stream_agentic_analysis(
     plan_finalize_called: bool = False
     force_completion_attempts: int = 0
     MAX_FORCE_COMPLETION_ATTEMPTS = 2
+    # Fix 1 (2026-06-29) — mid-synthesis continuation. If the model is streaming
+    # prose and hits max_tokens (no tool calls), continue from where it left off
+    # instead of dead-ending a truncated answer. Bounded.
+    MAX_CONTINUATIONS = 2
+    continuation_attempts: int = 0
+    _continue_next: bool = False
     _STRUCTURAL_TOOLS = {"propose_plan", "update_plan_step", "finalize_analysis", "ask_user"}
     _ANALYTICAL_LIKE = lambda n: n not in _STRUCTURAL_TOOLS and n != "compare_symbols"
 
@@ -2794,9 +2815,16 @@ async def _stream_agentic_analysis(
             # the model to emit `update_plan_step` or `finalize_analysis`
             # rather than just produce more prose and exit again.
             _force_tool = force_completion_attempts > 0 and force_completion_attempts <= MAX_FORCE_COMPLETION_ATTEMPTS
+            # Fix 1 — is THIS turn a max_tokens continuation? (one-shot, consumed here)
+            _is_continuation = _continue_next
+            _continue_next = False
             _stream_kwargs: dict = dict(
                 model=model,
-                max_tokens=24000,
+                # Fix 1 — 32000 (was 24000) so an 8K thinking budget doesn't
+                # starve a long multi-part synthesis (the 3-observation diagnostic
+                # was truncating at ~24K). Continuation turns drop thinking entirely
+                # (below) so all the budget goes to finishing the prose.
+                max_tokens=32000,
                 system=system,
                 messages=conv_messages,
                 tools=tools,
@@ -2804,6 +2832,9 @@ async def _stream_agentic_analysis(
             if _force_tool:
                 _stream_kwargs["tool_choice"] = {"type": "any"}
                 # Anthropic API rejects thinking when tool_choice is constrained.
+            elif _is_continuation:
+                # Pure prose continuation — no thinking, no need to re-deliberate.
+                pass
             else:
                 _stream_kwargs["thinking"] = {"type": "enabled", "budget_tokens": 8000}
             try:
@@ -3062,6 +3093,33 @@ async def _stream_agentic_analysis(
             stop_reason = getattr(response, "stop_reason", None) or "unknown"
             _plan_active = plan_total_steps > 0 and not plan_finalize_called
 
+            # Fix 1 (2026-06-29) — mid-synthesis continuation. If the model was
+            # streaming prose (no tool calls this turn) and hit the output cap,
+            # do NOT dead-end the answer. Feed the partial back and let it
+            # continue exactly where it left off (the already-streamed tokens
+            # stay on the client; the next turn appends seamlessly). Bounded by
+            # MAX_CONTINUATIONS. This rescues long multi-part answers (e.g. the
+            # 3-observation portfolio diagnostic) that previously truncated at
+            # observation 1. Applies regardless of plan state.
+            if (
+                not tool_use_blocks
+                and stop_reason == "max_tokens"
+                and emitted_text
+                and continuation_attempts < MAX_CONTINUATIONS
+            ):
+                continuation_attempts += 1
+                logger.info(
+                    "agentic: max_tokens mid-synthesis — continuing (%d/%d)",
+                    continuation_attempts, MAX_CONTINUATIONS,
+                )
+                conv_messages.append({"role": "assistant", "content": response.content})
+                conv_messages.append({
+                    "role": "user",
+                    "content": "Continue exactly where you left off — do NOT repeat any text you already wrote. Just keep going and complete the response (including any remaining observations and the closing [SUGGEST: ...] follow-ups).",
+                })
+                _continue_next = True
+                continue
+
             # max_tokens: cannot retry the same streaming call — it will
             # hit the limit again. Recover by emitting a synthesis from
             # collected tool results and breaking cleanly.
@@ -3213,7 +3271,14 @@ async def _stream_agentic_analysis(
             else:
                 tool_results_msg.append({
                     "type": "text",
-                    "text": "Now synthesize all the tool results above into a clear, concise narrative for the user. Lead with the most important finding. End with [SUGGEST: ...] follow-ups.",
+                    "text": (
+                        "Now synthesize all the tool results above into a clear narrative for the user. "
+                        "Lead with the most important finding, then COVER EVERY dimension the user asked "
+                        "about and that the tool data supports — do not stop after the first finding. If "
+                        "the user requested a specific number of observations (e.g. 'the 3 most "
+                        "informative observations'), produce exactly that many, each with its tradeoff. "
+                        "End with [SUGGEST: ...] follow-ups."
+                    ),
                 })
 
             conv_messages.append({"role": "user", "content": tool_results_msg})

@@ -6853,3 +6853,134 @@ _TOOL_STAGE.setdefault("explain_idea_rank", "idea_generation")
 _TOOL_STAGE.setdefault("refine_screen", "idea_generation")
 _TOOL_STAGE.setdefault("challenge_idea", "contrarian")
 _TOOL_STAGE.setdefault("backtest_screen", "idea_generation")
+
+
+# ===========================================================================
+# Fix 2 (2026-06-29) — one-shot portfolio diagnostic. Replaces the LLM
+# free-forming 3 separate tool calls (portfolio_summary + factor_attribution +
+# stress_test) with ONE structured payload covering every diagnostic dimension
+# (concentration, factor tilts, missing sectors, risk-adjusted return, stress,
+# prioritized attention items). The LLM then spends its whole budget on
+# synthesis — it can't skip a dimension (they're all present) and the single
+# round-trip is far less truncation-prone. Curated/compact so the assembled
+# payload stays well under the agentic loop's ~20K per-tool-result cap.
+# Gated by DIAGNOSE_PORTFOLIO_ENABLED (default off until verified).
+# ===========================================================================
+_DIAGNOSE_PORTFOLIO_ENABLED = os.getenv(
+    "DIAGNOSE_PORTFOLIO_ENABLED", "0"
+).lower() in ("1", "true", "yes", "on")
+
+
+def _diagnose_portfolio(params: dict, user_id: str | None = None) -> dict:
+    """Assemble a compact, complete portfolio diagnostic in ONE call. Reuses the
+    existing (cached) analytics handlers + the deterministic review engine, then
+    extracts a curated set of fields. Never raises; each block degrades to None.
+
+    Fix 3 — read-through the durable shared snapshot (cross-worker, beyond the
+    120s process caches): return a fresh persisted blob if present, else assemble
+    and persist. Invalidated on portfolio mutation."""
+    account_id = (params or {}).get("account_id")
+    region = (params or {}).get("region", "us")
+    try:
+        from .portfolio_snapshot import fetch_portfolio_snapshot
+        cached = fetch_portfolio_snapshot(user_id or "", account_id, region)
+        if cached:
+            return cached
+    except Exception as e:
+        log.debug("diagnose_portfolio: snapshot read failed (non-blocking): %s", e)
+
+    out: dict[str, Any] = {"type": "portfolio_diagnostic", "ok": True}
+
+    # 1. Core snapshot (concentration, sectors, missing sectors, risk-adjusted).
+    try:
+        s = _portfolio_summary({}, user_id=user_id) or {}
+        out["concentration"] = s.get("concentration")
+        out["sector_weights"] = s.get("sector_weights")
+        out["missing_sectors"] = s.get("missing_sectors")
+        out["risk_adjusted_return"] = s.get("performance")  # sharpe/sortino/beta/alpha/return/vol/mdd
+        ra = s.get("risk_analytics") or {}
+        out["risk_analytics"] = {
+            "portfolio_var_95": ra.get("portfolio_var_95"),
+            "portfolio_cvar_95": ra.get("portfolio_cvar_95"),
+            "diversification_ratio": ra.get("diversification_ratio"),
+            "max_correlated_pair": ra.get("max_correlated_pair"),
+        }
+    except Exception as e:
+        log.warning("diagnose_portfolio: summary block failed: %s", e)
+
+    # 2. Factor tilts.
+    try:
+        f = _factor_attribution({}, user_id=user_id) or {}
+        if f.get("ok"):
+            out["factor_tilts"] = {
+                "tilts": f.get("tilts_json"),
+                "market_factor_loading": f.get("market_factor_loading"),
+                "nav_capm_beta": f.get("nav_capm_beta"),
+                "top_contributors": (f.get("top_contributors_json") or [])[:5],
+            }
+    except Exception as e:
+        log.warning("diagnose_portfolio: factor block failed: %s", e)
+
+    # 3. Stress scenarios (compact — label + loss% + vs benchmark per scenario).
+    try:
+        st = _stress_test({"scenario": "all"}, user_id=user_id) or {}
+        scen = st.get("scenarios") or []
+        compact = [
+            {"scenario": sc.get("scenario") or sc.get("scenario_label"),
+             "loss_pct": sc.get("estimated_total_loss_pct") or sc.get("estimated_loss_pct"),
+             "vs_benchmark_pct": sc.get("benchmark_impact_pct"),
+             "worst_positions": [
+                 {"symbol": w.get("symbol"), "loss_pct": w.get("estimated_loss_pct")}
+                 for w in (sc.get("worst_positions") or [])[:3]
+             ]}
+            for sc in scen if isinstance(sc, dict)
+        ]
+        # Losses are negative — worst case = largest magnitude (abs), sign-agnostic.
+        worst = max(compact, key=lambda c: abs(c.get("loss_pct") or 0), default=None) if compact else None
+        out["stress"] = {"scenarios": compact, "worst_case": worst}
+    except Exception as e:
+        log.warning("diagnose_portfolio: stress block failed: %s", e)
+
+    # 4. Prioritized attention items + ranked actions (deterministic review engine).
+    try:
+        from .portfolio_review import generate_portfolio_review
+        rv = generate_portfolio_review(user_id) or {}
+        review = rv.get("review") or {}
+        out["attention_items"] = (review.get("attention_items") or [])[:8]
+        out["actions"] = (review.get("actions") or [])[:5]
+        out["overall_status"] = review.get("overall_status")
+    except Exception as e:
+        log.warning("diagnose_portfolio: review block failed: %s", e)
+
+    out["guidance"] = (
+        "This is a COMPLETE portfolio diagnostic — every dimension the user asked about is "
+        "present above (concentration, factor_tilts, missing_sectors, risk_adjusted_return, "
+        "stress). Synthesize one clear narrative: lead with the single most important finding, "
+        "then cover EACH dimension; if the user asked for N observations, produce exactly N, "
+        "each with its tradeoff. Do not stop after the first finding. Research, not advice."
+    )
+    # Fix 3 — persist for cross-worker reuse (read-through cache; no-op when off).
+    try:
+        from .portfolio_snapshot import persist_portfolio_snapshot
+        persist_portfolio_snapshot(user_id or "", out, account_id, region)
+    except Exception as e:
+        log.debug("diagnose_portfolio: snapshot persist failed (non-blocking): %s", e)
+    return out
+
+
+if _DIAGNOSE_PORTFOLIO_ENABLED:
+    _register(
+        name="diagnose_portfolio",
+        description=(
+            "Run a COMPLETE one-shot portfolio diagnostic — concentration, factor tilts, "
+            "missing sectors, risk-adjusted return (Sharpe/Sortino/beta), stress scenarios, and "
+            "prioritized attention items + ranked actions — in a single call. Use this as the "
+            "FOUNDATION for any 'diagnose / review / how's my portfolio' request instead of "
+            "calling portfolio_summary + factor_attribution + stress_test separately; then "
+            "synthesize from its fields. Research, not advice."
+        ),
+        parameters={"type": "object", "properties": {}, "required": []},
+        handler=_diagnose_portfolio,
+    )
+
+_TOOL_STAGE.setdefault("diagnose_portfolio", "strategy")

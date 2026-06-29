@@ -87,12 +87,16 @@ def _invalidate_all_portfolio_caches(user_id: str) -> None:
         from ..engines.portfolio_metrics import invalidate_metrics_cache
         from ..engines.risk_analytics import invalidate_risk_cache
         from ..engines.factor_exposure import invalidate_factor_cache
+        from ..engines.portfolio_snapshot import invalidate_portfolio_snapshot
         invalidate_enrich_cache(user_id)
         invalidate_perf_cache(user_id)
         invalidate_xray_cache(user_id)
         invalidate_metrics_cache(user_id)
         invalidate_risk_cache(user_id)
         invalidate_factor_cache(user_id)
+        # Fix 3 — bust the durable diagnostic snapshot too, so the chat never
+        # serves a diagnostic computed against stale holdings.
+        invalidate_portfolio_snapshot(user_id)
     except Exception as e:
         log.warning("cache invalidation failed for %s: %s", user_id, e)
 

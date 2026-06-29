@@ -1138,6 +1138,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260629_0203",
         module="app.migrations.versions.v20260629_0204_deploy_reviews",
     ),
+    Migration(
+        revision="20260629_0205",
+        down_revision="20260629_0204",
+        module="app.migrations.versions.v20260629_0205_portfolio_analytics_snapshot",
+    ),
 ]
 
 
