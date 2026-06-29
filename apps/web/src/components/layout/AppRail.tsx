@@ -107,17 +107,16 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
-  // Rail order (rd): Today · Portfolio · Positions · Deploy · Markets · Ideas ·
-  // IPOs — grouped by job: daily check-in -> your holdings -> the macro desk
-  // (Deploy LEADS the pair as the activation wedge under test, Markets is the
-  // read behind it) -> the down-ranked Ideas feed -> niche IPOs. "More"
-  // disappears (it would be empty now that Sectors folds into Markets). Flag-off
-  // keeps the SIMPLE_NAV behavior (PRIMARY + "More" holding IPOs + Sectors)
-  // byte-identical.
+  // Rail order (rd): Today · Portfolio · Positions · Deploy · Ideas · IPOs ·
+  // Markets — grouped by job: daily check-in -> your holdings -> the Deploy
+  // activation wedge -> the down-ranked Ideas feed -> niche IPOs -> Markets (the
+  // macro desk READ) demoted to last. "More" disappears (it would be empty now
+  // that Sectors folds into Markets). Flag-off keeps the SIMPLE_NAV behavior
+  // (PRIMARY + "More" holding IPOs + Sectors) byte-identical.
   const rdCore = PRIMARY_NAV.filter((n) => n.view !== "ideas"); // Today, Portfolio, Positions
   const rdIdeas = PRIMARY_NAV.filter((n) => n.view === "ideas"); // [Ideas]
   const railItems: NavItem[] = SIMPLE_NAV
-    ? (rd ? [...rdCore, DEPLOY_NAV, MARKETS_NAV, ...rdIdeas, IPO_NAV] : PRIMARY_NAV)
+    ? (rd ? [...rdCore, DEPLOY_NAV, ...rdIdeas, IPO_NAV, MARKETS_NAV] : PRIMARY_NAV)
     : (rd ? [...NAV_ITEMS.filter((n) => n.view !== "sectors"), DEPLOY_NAV, MARKETS_NAV] : NAV_ITEMS);
   const moreItems: NavItem[] = SIMPLE_NAV && !rd ? MORE_NAV : [];
 

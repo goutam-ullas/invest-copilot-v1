@@ -1581,21 +1581,16 @@ export function AppLayout() {
                   <Icon name="positions" size={18} strokeWidth={1.5} />
                   Positions
                 </button>
-                {/* Macro Desk (rd): Deploy (the activation wedge, lead it) +
-                    Markets (the READ front page) — mirror the desktop rail order.
-                    They replace the old Sectors + Market backdrop items (below),
-                    which fold into Markets under the redesign. */}
+                {/* Macro Desk (rd): Deploy (the activation wedge, lead it) —
+                    Markets (the READ front page) is demoted to last (after IPOs,
+                    below) to mirror the desktop rail order. Both replace the old
+                    Sectors + Market backdrop items (below), which fold into
+                    Markets under the redesign. */}
                 {rd && (
-                  <>
-                    <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("deploy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                      <Icon name="deploy" size={18} strokeWidth={1.5} />
-                      Deploy
-                    </button>
-                    <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("markets"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                      <Icon name="markets" size={18} strokeWidth={1.5} />
-                      Markets
-                    </button>
-                  </>
+                  <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("deploy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                    <Icon name="deploy" size={18} strokeWidth={1.5} />
+                    Deploy
+                  </button>
                 )}
                 <button className="mobileMenuSheetItem" onClick={() => goOpp("ideas")}>
                   <Icon name="ideas" size={18} strokeWidth={1.5} />
@@ -1609,6 +1604,13 @@ export function AppLayout() {
                   <Icon name="ipo" size={18} strokeWidth={1.5} />
                   IPOs
                 </button>
+                {/* Markets — demoted to last (after IPOs), mirrors desktop rail. */}
+                {rd && (
+                  <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("markets"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                    <Icon name="markets" size={18} strokeWidth={1.5} />
+                    Markets
+                  </button>
+                )}
                 {/* Flag-off only: under the redesign these fold into Markets (above). */}
                 {!rd && (
                   <>
