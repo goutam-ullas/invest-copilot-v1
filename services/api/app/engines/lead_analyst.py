@@ -54,6 +54,22 @@ LEAD_ANALYST_MODEL_VERSION = "lead_analyst:v1"
 # the shelved assumptions_researcher path. See macro_scenario_tilt.py.
 MACRO_SCENARIO_TILT_ENABLED = os.getenv("MACRO_SCENARIO_TILT_ENABLED", "0").lower() in ("1", "true", "yes")
 
+# Persist-time scale-coherence guard for `stress_summary` (2026-06-29). The
+# run_scenario_stress tool persists a *pure single-method DCF* band
+# (`_project_scenario`), separate from the blended ladder
+# (`per_scenario_blended_prices`) and the published headline
+# (`checklist.expected_price`). For a name where the market prices growth or
+# optionality the GAAP DCF can't capture, that pure-DCF band collapses far
+# below spot — AMD ~$13 vs $467 spot ($537 headline); AVGO ~$58 vs $414. When
+# the band's representative price lands OUTSIDE [lo×spot, hi×spot] we treat it
+# as off-scale and re-anchor it to the headline (see
+# `_reconcile_stress_summary_scale`). In-scale bands (the other ~13 covered
+# names — NVDA at 121% of spot, KO at 39%) are returned untouched. The lower
+# bound is intentionally tighter than the frontend `sanePrice` 10% guard so it
+# also catches the AVGO-style 14%-of-spot band that slips past the UI band-aid.
+STRESS_SCALE_LO_FRAC = float(os.getenv("STRESS_SCALE_LO_FRAC", "0.25"))
+STRESS_SCALE_HI_FRAC = float(os.getenv("STRESS_SCALE_HI_FRAC", "4.0"))
+
 
 # ---------------------------------------------------------------------------
 # System prompt
@@ -2659,6 +2675,111 @@ def _synthesize_caveats_from_adversarial(
     return out
 
 
+def _reconcile_stress_summary_scale(
+    stress_summary: Any,
+    spot: float | None,
+    headline: float | None,
+) -> Any:
+    """Persist-time scale-coherence guard for a verdict's `stress_summary`.
+
+    `run_scenario_stress` persists a *pure single-method DCF* price band
+    (`_project_scenario` per scenario). That is a different computation from the
+    blended scenario ladder (`per_scenario_blended_prices`) and the published
+    headline (`checklist.expected_price`), and for a name where the market
+    prices growth / optionality that the GAAP-margin DCF can't capture, the pure
+    band collapses far below spot:
+
+      AMD  → min $12.01 / max $14.84 / expected $13.79  (vs $467.51 spot, $537.6 headline)
+      AVGO → min $42.24 / max $83.25 / expected $58.44  (vs $414.14 spot, $325.3 headline)
+
+    The blended ladder and headline are correct; only this summary is off. When
+    the band's representative price falls outside ``[lo×spot, hi×spot]`` we treat
+    it as off-scale and **re-anchor** the absolute price fields to the published
+    headline (preserving the band's shape / spread), so the persisted summary is
+    coherent with the rest of the verdict. When there is no sane headline to
+    anchor to, the broken absolute-price fields are dropped instead (the
+    frontend then falls back to its own headline-derived ladder).
+
+    In-scale bands — the other ~13 covered names (NVDA at 121% of spot, KO at
+    39%) — are returned **unchanged** (same object, byte-identical). Never raises.
+
+    Returns the (possibly corrected) stress_summary, or the input unchanged when
+    it isn't a dict / there's no usable scale reference.
+    """
+    if not isinstance(stress_summary, dict):
+        return stress_summary
+    ss = stress_summary
+
+    rep = ss.get("expected_price")
+    if rep is None:
+        rep = ss.get("mean_price")
+    try:
+        rep = float(rep) if rep is not None else None
+    except (TypeError, ValueError):
+        rep = None
+
+    # Scale reference: prefer the persist-time spot, fall back to the spot
+    # captured at stress time (`current_price`). Without a reference we cannot
+    # assess scale — pass through (matches the frontend `sanePrice` contract).
+    try:
+        spot_f = float(spot) if spot is not None else None
+    except (TypeError, ValueError):
+        spot_f = None
+    if spot_f is None or spot_f <= 0:
+        try:
+            _cp = ss.get("current_price")
+            spot_f = float(_cp) if _cp is not None else None
+        except (TypeError, ValueError):
+            spot_f = None
+
+    if rep is None or rep <= 0 or not spot_f or spot_f <= 0:
+        return ss
+
+    lo, hi = STRESS_SCALE_LO_FRAC * spot_f, STRESS_SCALE_HI_FRAC * spot_f
+    if lo <= rep <= hi:
+        return ss  # in-scale — the working names are untouched
+
+    # --- Off-scale band ------------------------------------------------------
+    # Anchor to the headline only when the headline is itself sane vs spot;
+    # otherwise drop the broken absolute prices (never re-anchor to garbage).
+    try:
+        anchor = float(headline) if headline is not None else None
+    except (TypeError, ValueError):
+        anchor = None
+    headline_sane = bool(anchor and anchor > 0 and lo <= anchor <= hi)
+
+    fixed = dict(ss)
+    fixed["_scale_corrected"] = True
+    fixed["_scale_uncorrected_expected_price"] = round(rep, 2)
+    _PRICE_KEYS = ("min_price", "max_price", "mean_price", "expected_price")
+
+    if headline_sane:
+        factor = anchor / rep
+        fixed["_scale_factor"] = round(factor, 4)
+        for k in _PRICE_KEYS:
+            v = ss.get(k)
+            if isinstance(v, (int, float)):
+                fixed[k] = round(float(v) * factor, 2)
+        # Re-anchoring shifts the band, so any spot-relative legs computed at
+        # stress time are stale. Recompute them ONLY when they were present
+        # (do not invent a risk/reward leg the original summary lacked).
+        if any(k in ss for k in ("upside_pct", "downside_pct", "risk_reward_ratio")):
+            bull, bear = fixed.get("max_price"), fixed.get("min_price")
+            if isinstance(bull, (int, float)) and isinstance(bear, (int, float)):
+                up = (bull - spot_f) / spot_f
+                down = (spot_f - bear) / spot_f
+                fixed["current_price"] = round(spot_f, 2)
+                fixed["upside_pct"] = round(up, 4)
+                fixed["downside_pct"] = round(down, 4)
+                fixed["risk_reward_ratio"] = round(up / down, 2) if down > 0 else None
+    else:
+        fixed["_scale_dropped"] = True
+        for k in _PRICE_KEYS + ("upside_pct", "downside_pct", "risk_reward_ratio"):
+            fixed.pop(k, None)
+
+    return fixed
+
+
 def persist_verdict(
     symbol: str,
     verdict: dict,
@@ -3081,6 +3202,26 @@ def persist_verdict(
         "ntm_rev_est": _ntm_rev_est,
         "consensus": _consensus_signals,
     }
+
+    # Scale-coherence guard (2026-06-29). The run_scenario_stress path persists
+    # a pure single-method DCF band that, for names where the market prices
+    # growth the GAAP DCF can't capture (AMD, AVGO), collapses ~5-40x below the
+    # blended headline. Re-anchor an off-scale band to the published
+    # expected_price so the persisted stress_summary is coherent with the rest
+    # of the verdict. In-scale bands (the ~13 working names) pass through
+    # untouched. Runs before price_distribution (which reads the checklist) and
+    # never raises. See `_reconcile_stress_summary_scale`.
+    try:
+        checklist["stress_summary"] = _reconcile_stress_summary_scale(
+            checklist.get("stress_summary"),
+            spot=price,
+            headline=verdict.get("expected_price"),
+        )
+    except Exception as _ss_e:
+        log.warning(
+            "persist_verdict(%s): stress_summary scale guard failed: %s",
+            symbol, _ss_e,
+        )
 
     # Phase X — Monte Carlo price distribution. Computes once at finalize
     # from per_scenario_assumptions + per_scenario_blended_prices +
