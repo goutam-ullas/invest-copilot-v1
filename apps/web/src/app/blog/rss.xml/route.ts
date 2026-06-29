@@ -2,6 +2,14 @@ const SITE_URL = "https://www.dawo.ai";
 
 const POSTS = [
   {
+    slug: "hims-hers-regulatory-bet",
+    title: "Hims & Hers at $34: A Regulatory Bet Disguised as a Growth Story",
+    description:
+      "Wall Street price targets on Hims & Hers run from $12.50 to $60 — a five-fold spread that makes the consensus mean meaningless. Why the regulatory risk and the growth story are the same story.",
+    date: "2026-06-29T00:00:00Z",
+    author: "project_owner Mahapatra",
+  },
+  {
     slug: "nvidia-valuation-decomposition",
     title: "Nvidia at $5 Trillion: A Valuation Decomposition",
     description:
