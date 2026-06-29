@@ -560,15 +560,25 @@ def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
     # cross-user results. Reproduces the "0.30× beta" contradiction users
     # keep reporting: the 0.30 is not from their portfolio at all.
     def _resolve_acct() -> str:
+        # Prefer the user's own account; fall back to shared/sample positions
+        # stored under user_id IS NULL (demo + CSV-sample). compute_portfolio_xray
+        # matches `(user_id = :uid OR user_id IS NULL)`, so WITHOUT this fallback
+        # the factor tool resolved an empty/default account while x-ray (which
+        # feeds the diagnostic's concentration/sectors) saw the real holdings —
+        # leaving factor_tilts blank and the LLM inferring loadings from sector
+        # weights (often wrong). Match the x-ray scoping so factor sees the SAME
+        # positions.
         try:
             eng = get_engine()
             with eng.connect() as conn:
-                row = conn.execute(_text(
-                    "SELECT DISTINCT account_id FROM portfolio_positions "
-                    "WHERE user_id = :uid LIMIT 1"
-                ), {"uid": uid}).fetchone()
-                if row and row[0]:
-                    return str(row[0])
+                for clause in ("user_id = :uid", "user_id IS NULL"):
+                    row = conn.execute(_text(
+                        f"SELECT account_id FROM portfolio_positions "
+                        f"WHERE {clause} AND COALESCE(qty, 0) <> 0 "
+                        f"AND account_id IS NOT NULL LIMIT 1"
+                    ), {"uid": uid}).fetchone()
+                    if row and row[0]:
+                        return str(row[0])
         except Exception:
             pass
         return settings.DEFAULT_ACCOUNT_ID
@@ -6908,18 +6918,29 @@ def _diagnose_portfolio(params: dict, user_id: str | None = None) -> dict:
     except Exception as e:
         log.warning("diagnose_portfolio: summary block failed: %s", e)
 
-    # 2. Factor tilts.
+    # 2. Factor tilts — ALWAYS present (with an `available` flag) so the model
+    # never silently falls back to inferring loadings from sector weights when
+    # the factor tool comes back empty.
     try:
         f = _factor_attribution({}, user_id=user_id) or {}
-        if f.get("ok"):
+        tj = f.get("tilts_json") if f.get("ok") else None
+        if tj:
             out["factor_tilts"] = {
-                "tilts": f.get("tilts_json"),
+                "available": True,
+                # tilts = {factor: {portfolio, benchmark, tilt (z-score), label}}
+                "tilts": tj,
                 "market_factor_loading": f.get("market_factor_loading"),
                 "nav_capm_beta": f.get("nav_capm_beta"),
                 "top_contributors": (f.get("top_contributors_json") or [])[:5],
             }
+        else:
+            out["factor_tilts"] = {
+                "available": False,
+                "reason": f.get("error") or f.get("message") or "factor exposure unavailable for this portfolio",
+            }
     except Exception as e:
         log.warning("diagnose_portfolio: factor block failed: %s", e)
+        out["factor_tilts"] = {"available": False, "reason": "factor computation error"}
 
     # 3. Stress scenarios (compact — label + loss% + vs benchmark per scenario).
     try:
@@ -6957,7 +6978,13 @@ def _diagnose_portfolio(params: dict, user_id: str | None = None) -> dict:
         "present above (concentration, factor_tilts, missing_sectors, risk_adjusted_return, "
         "stress). Synthesize one clear narrative: lead with the single most important finding, "
         "then cover EACH dimension; if the user asked for N observations, produce exactly N, "
-        "each with its tradeoff. Do not stop after the first finding. Research, not advice."
+        "each with its tradeoff. Do not stop after the first finding. "
+        "FACTOR TILTS: use ONLY `factor_tilts.tilts` (each factor carries a numeric `tilt` "
+        "z-score + a `label` like 'significant_overweight'); cite them verbatim, e.g. 'quality "
+        "+0.66 (significant overweight), momentum -0.24 (underweight)'. If "
+        "`factor_tilts.available` is false, state plainly that factor-tilt data isn't available "
+        "for this portfolio — do NOT infer or estimate factor loadings from sector weights or "
+        "beta. Research, not advice."
     )
     # Fix 3 — persist for cross-worker reuse (read-through cache; no-op when off).
     try:

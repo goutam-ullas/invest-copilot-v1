@@ -45,6 +45,7 @@ def test_diagnose_portfolio_assembles_all_dimensions(monkeypatch):
     assert out["concentration"]["max_single"]["symbol"] == "NVDA"
     assert "Utilities" in out["missing_sectors"]
     assert out["risk_adjusted_return"]["sharpe_ratio"] == 0.07
+    assert out["factor_tilts"]["available"] is True
     assert out["factor_tilts"]["tilts"]["growth"] == 1.4
     # stress compacted + worst_case picked + correlation_matrix NOT dragged in
     assert out["stress"]["worst_case"]["scenario"] == "Market crash"
@@ -54,6 +55,29 @@ def test_diagnose_portfolio_assembles_all_dimensions(monkeypatch):
     assert len(out["attention_items"]) == 8
     assert len(out["actions"]) == 5
     assert out["overall_status"] == "attention_needed"
+
+
+def test_factor_unavailable_is_marked_not_inferred(monkeypatch):
+    # When factor_attribution can't compute, factor_tilts must be present with
+    # available=False (so the LLM says "unavailable" rather than fabricating).
+    _patch(monkeypatch)
+    monkeypatch.setattr(ct, "_factor_attribution",
+                        lambda p, user_id=None: {"type": "factor_attribution", "ok": False, "error": "Could not compute factor exposure"})
+    out = ct._diagnose_portfolio({}, user_id="user-1")
+    assert out["factor_tilts"]["available"] is False
+    assert "reason" in out["factor_tilts"]
+    assert "tilts" not in out["factor_tilts"]  # nothing to infer from
+    # guidance instructs the model not to fabricate
+    assert "do NOT infer" in out["guidance"]
+
+
+def test_factor_ok_but_empty_tilts_marked_unavailable(monkeypatch):
+    # ok:True but no tilts_json (e.g. no_positions message) → still unavailable.
+    _patch(monkeypatch)
+    monkeypatch.setattr(ct, "_factor_attribution",
+                        lambda p, user_id=None: {"ok": True, "message": "no_positions"})
+    out = ct._diagnose_portfolio({}, user_id="user-1")
+    assert out["factor_tilts"]["available"] is False
 
 
 def test_diagnose_portfolio_degrades_on_failure(monkeypatch):
