@@ -15,6 +15,14 @@ import { CompareResultCard } from "./CompareResultCard";
 // tiles + concentration + sector mix + risk flags + missing sectors).
 // Replaces the previous JSON-dump fallback.
 import { PortfolioSummaryResult } from "./PortfolioSummaryResult";
+// 2026-06-30 — portfolio-analytics cards that previously rendered as a
+// bare "Done" chip → raw-JSON: factor tilts, concentration, and the
+// diagnose_portfolio one-shot. See PortfolioDiagnosticCards.tsx.
+import { FactorTiltsCard, ConcentrationCard, PortfolioDiagnosticCard } from "./PortfolioDiagnosticCards";
+// 2026-06-30 Phase 1.5/2 — what-if / peers / momentum / technicals cards.
+import { PortfolioWhatIfCard, PeerComparisonCard, MomentumCard, TechnicalsCard } from "./MoreToolCards";
+// options_deep_dive already has a rich card on the canvas; reuse it inline.
+import { OptionsSignalCard } from "@/components/canvas/OptionsSignalCard";
 
 /**
  * Phase 7.55-E3 — chat tool-result router.
@@ -59,15 +67,23 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
   const hasError =
     r.ok === false ||
     (r.error && !r.daily_nav && !r.scenarios);
-  if (hasError) {
+  // A graceful, non-error message: ETF-not-supported note, "no verdict on
+  // file" answer, or an availability note. Surfaced as the same muted line so
+  // a force-routed card (hasRichRenderer) never renders blank. Existing risk
+  // tools don't set these on success, so this adds no regression.
+  const friendlyMsg =
+    (r.is_etf && typeof r.message === "string" && r.message) ? r.message
+    : (typeof r.answer === "string" && r.answer) ? r.answer
+    : null;
+  if (hasError || friendlyMsg) {
     const toolLabel =
       tool === "monte_carlo_simulation" ? "Monte Carlo"
       : tool === "historical_scenario_replay" ? "Historical Replay"
       : tool === "stress_test" ? "Stress test"
-      : tool;
+      : tool.replace(/_/g, " ");
     const errorMsg = (typeof r.error === "string" && r.error)
       ? r.error
-      : "no data";
+      : friendlyMsg || "no data";
     return (
       <div
         style={{
@@ -78,7 +94,7 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
           color: "var(--text-2)",
         }}
       >
-        {toolLabel} couldn’t run: {errorMsg}
+        {friendlyMsg && !hasError ? errorMsg : `${toolLabel} couldn’t run: ${errorMsg}`}
       </div>
     );
   }
@@ -122,6 +138,22 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
       return <CompareResultCard data={r} onOpenResearch={onOpenResearch} />;
     case "portfolio_summary":
       return <PortfolioSummaryResult data={r} />;
+    case "factor_attribution":
+      return <FactorTiltsCard data={r} />;
+    case "concentration_analysis":
+      return <ConcentrationCard data={r} />;
+    case "diagnose_portfolio":
+      return <PortfolioDiagnosticCard data={r} />;
+    case "portfolio_what_if":
+      return <PortfolioWhatIfCard data={r} />;
+    case "peer_comparison":
+      return <PeerComparisonCard data={r} />;
+    case "estimate_momentum":
+      return <MomentumCard data={r} />;
+    case "advanced_technicals":
+      return <TechnicalsCard data={r} />;
+    case "options_deep_dive":
+      return <OptionsSignalCard data={r} symbol={r.symbol} />;
     case "forensic_check":
       return <ForensicResultCard data={r} onOpenResearch={onOpenResearch} />;
     case "historical_scenario_replay":
@@ -155,6 +187,14 @@ export function hasRichRenderer(tool: string): boolean {
     tool === "historical_scenario_replay" ||
     tool === "monte_carlo_simulation" ||
     tool === "portfolio_summary" ||
-    tool === "stress_test"
+    tool === "stress_test" ||
+    tool === "factor_attribution" ||
+    tool === "concentration_analysis" ||
+    tool === "diagnose_portfolio" ||
+    tool === "portfolio_what_if" ||
+    tool === "peer_comparison" ||
+    tool === "estimate_momentum" ||
+    tool === "advanced_technicals" ||
+    tool === "options_deep_dive"
   );
 }

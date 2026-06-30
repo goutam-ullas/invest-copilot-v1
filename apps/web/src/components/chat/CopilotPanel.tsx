@@ -193,6 +193,15 @@ const PROMOTE_WHITELIST = new Set<string>([
   "valuation_deep_dive",
   "quick_dcf",
   "get_la_verdict",
+  // 2026-06-30 — portfolio-analytics cards (were chip-only → raw JSON).
+  "factor_attribution",
+  "concentration_analysis",
+  "diagnose_portfolio",
+  // 2026-06-30 Phase 1.5/2 — newly given rich renderers.
+  "peer_comparison",
+  "estimate_momentum",
+  "advanced_technicals",
+  "options_deep_dive",
 ]);
 
 // Redesign-only ("Editorial Terminal", [data-rd="1"]) promotions. These tools
