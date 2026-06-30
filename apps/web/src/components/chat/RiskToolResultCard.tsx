@@ -23,6 +23,12 @@ import { FactorTiltsCard, ConcentrationCard, PortfolioDiagnosticCard } from "./P
 import { PortfolioWhatIfCard, PeerComparisonCard, MomentumCard, TechnicalsCard } from "./MoreToolCards";
 // options_deep_dive already has a rich card on the canvas; reuse it inline.
 import { OptionsSignalCard } from "@/components/canvas/OptionsSignalCard";
+// 2026-06-30 batch 2 — remaining backlog cards (symbol intel, opportunities,
+// ETF, sector lens, supply chain, superinvestor, IPO, stress rank, pulse).
+import {
+  SymbolIntelCard, OpportunitiesCard, EtfAnalysisCard, SectorLensCard,
+  SupplyChainCard, SuperinvestorCard, IpoVerdictCard, StressRankingCard, MarketPulseCard,
+} from "./ToolCardsExtra";
 
 /**
  * Phase 7.55-E3 — chat tool-result router.
@@ -154,6 +160,24 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
       return <TechnicalsCard data={r} />;
     case "options_deep_dive":
       return <OptionsSignalCard data={r} symbol={r.symbol} />;
+    case "symbol_intel":
+      return <SymbolIntelCard data={r} />;
+    case "get_opportunities":
+      return <OpportunitiesCard data={r} onOpenResearch={onOpenResearch} />;
+    case "etf_analysis":
+      return <EtfAnalysisCard data={r} />;
+    case "sector_lens":
+      return <SectorLensCard data={r} onOpenResearch={onOpenResearch} />;
+    case "supply_chain_map":
+      return <SupplyChainCard data={r} onOpenResearch={onOpenResearch} />;
+    case "superinvestor_holdings":
+      return <SuperinvestorCard data={r} onOpenResearch={onOpenResearch} />;
+    case "ipo_verdict":
+      return <IpoVerdictCard data={r} />;
+    case "portfolio_stress_ranking":
+      return <StressRankingCard data={r} onOpenResearch={onOpenResearch} />;
+    case "market_pulse":
+      return <MarketPulseCard data={r} />;
     case "forensic_check":
       return <ForensicResultCard data={r} onOpenResearch={onOpenResearch} />;
     case "historical_scenario_replay":
@@ -195,6 +219,15 @@ export function hasRichRenderer(tool: string): boolean {
     tool === "peer_comparison" ||
     tool === "estimate_momentum" ||
     tool === "advanced_technicals" ||
-    tool === "options_deep_dive"
+    tool === "options_deep_dive" ||
+    tool === "symbol_intel" ||
+    tool === "get_opportunities" ||
+    tool === "etf_analysis" ||
+    tool === "sector_lens" ||
+    tool === "supply_chain_map" ||
+    tool === "superinvestor_holdings" ||
+    tool === "ipo_verdict" ||
+    tool === "portfolio_stress_ranking" ||
+    tool === "market_pulse"
   );
 }

@@ -565,3 +565,35 @@ export function Chips({ items }: { items: string[] }) {
 export function humanize(s: string): string {
   return String(s).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
+
+// ─── VerdictPill — view / rating / stance chip ──────────────────────
+
+export function viewTone(v: string | null | undefined): Tone {
+  const s = String(v || "").toUpperCase();
+  if (/POSITIVE|BUY|BULL|STRONG|OUTPERFORM|OVERWEIGHT|KEEP|ATTRACTIVE|FAVORABLE/.test(s)) return "good";
+  if (/NEGATIVE|SELL|BEAR|WEAK|UNDERPERFORM|UNDERWEIGHT|AVOID|EXIT|STRETCHED|UNFAVORABLE|PIVOT/.test(s)) return "bad";
+  if (/REBALANCE|MIXED|NEUTRAL|HOLD/.test(s)) return "warn";
+  return "muted";
+}
+
+export function VerdictPill({ label, tone }: { label: string; tone?: Tone }) {
+  const t = tone ?? viewTone(label);
+  const color = TONE_COLOR[t];
+  return (
+    <span
+      style={{
+        fontSize: "0.7rem",
+        fontWeight: 700,
+        letterSpacing: "0.04em",
+        textTransform: "uppercase",
+        color,
+        border: `1px solid ${color === "var(--muted)" ? "var(--border)" : color}`,
+        borderRadius: 5,
+        padding: "2px 8px",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {label}
+    </span>
+  );
+}

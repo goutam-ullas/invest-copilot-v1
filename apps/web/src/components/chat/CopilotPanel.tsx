@@ -202,6 +202,14 @@ const PROMOTE_WHITELIST = new Set<string>([
   "estimate_momentum",
   "advanced_technicals",
   "options_deep_dive",
+  // 2026-06-30 batch 2 — deep/wide cards worth the working surface. Scannable
+  // lists (get_opportunities, sector_lens, superinvestor_holdings) stay inline.
+  "symbol_intel",
+  "etf_analysis",
+  "supply_chain_map",
+  "ipo_verdict",
+  "portfolio_stress_ranking",
+  "market_pulse",
 ]);
 
 // Redesign-only ("Editorial Terminal", [data-rd="1"]) promotions. These tools
