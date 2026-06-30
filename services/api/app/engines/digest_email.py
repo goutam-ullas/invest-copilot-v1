@@ -121,11 +121,19 @@ def _esc(s) -> str:
     return str(s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _render_narrative_html(n: dict) -> str:
+def _render_narrative_html(n: dict, held_set: set[str] | None = None) -> str:
     """Render the Analyst's Note as prose HTML for the email body — the same
     object the Today surface renders, here as a written note (lede →
     portfolio read → what stands out → worth a look → what we're watching).
+
+    `held_set` (uppercase tickers) marks which symbols the reader owns so held
+    names render in accent and adjacent context ('Worth a look', watch items)
+    reads as not-yours.
     """
+    held_set = held_set or set()
+
+    def _held(symbol: str | None) -> bool:
+        return (symbol or "").strip().upper() in held_set
     label = (f'<div style="font-size:0.7rem;font-weight:700;letter-spacing:0.08em;'
              f'text-transform:uppercase;color:{_C_MUTED};margin:18px 0 8px;">{{}}</div>')
     p_lead = f'<p style="font-size:1rem;font-weight:600;color:{_C_TEXT};line-height:1.5;margin:0 0 12px;">{{}}</p>'
@@ -146,18 +154,19 @@ def _render_narrative_html(n: dict) -> str:
     if stock_notes:
         parts.append(label.format("What stands out"))
         for s in stock_notes:
-            pill = _sym_link(s.get("symbol"))
+            pill = _sym_link(s.get("symbol"), held=_held(s.get("symbol")))
             parts.append(p_body.format(pill + _esc(s.get("body"))))
     pitch = n.get("idea_pitch")
     if pitch and pitch.get("body"):
         parts.append(label.format("Worth a look"))
-        pill = _sym_link(pitch.get("symbol"))
+        # The idea pitch is, by schema, the most compelling NOT-held idea.
+        pill = _sym_link(pitch.get("symbol"), held=_held(pitch.get("symbol")))
         parts.append(p_body.format(pill + _esc(pitch.get("body"))))
     watch = n.get("watch_items") or []
     if watch:
         parts.append(label.format("What we&#39;re watching"))
         for w in watch:
-            pill = _sym_link(w.get("symbol"))
+            pill = _sym_link(w.get("symbol"), held=_held(w.get("symbol")))
             parts.append(p_body.format(pill + _esc(w.get("body"))))
     return f'<div style="padding:4px 16px 8px;">{"".join(parts)}</div>'
 
@@ -188,17 +197,40 @@ _SECTION_LABEL = (
 )
 
 
-def _sym_link(symbol: str | None) -> str:
-    """Ticker pill that deep-links to the symbol's deep-dive on the web app
+def _sym_link(symbol: str | None, held: bool = True) -> str:
+    """Ticker link that deep-links to the symbol's deep-dive on the web app
     ({APP_BASE_URL}/#symbol/<TICKER>) so an email reader jumps straight to the
-    specific name, not the generic Today surface. '' for a missing symbol."""
+    specific name. Held names render in accent (yours); not-held names render
+    muted with a small 'watch' tag so adjacent context isn't mistaken for a
+    holding. '' for a missing symbol."""
     s = _esc((symbol or "").strip().upper())
     if not s:
         return ""
-    return (
-        f'<a href="{with_email_src(f"{APP_BASE_URL}/#symbol/{s}")}" '
-        f'style="font-weight:700;color:{_C_ACCENT_TEXT};text-decoration:none;">{s} </a>'
-    )
+    href = with_email_src(f"{APP_BASE_URL}/#symbol/{s}")
+    if held:
+        return (f'<a href="{href}" '
+                f'style="font-weight:700;color:{_C_ACCENT_TEXT};text-decoration:none;">{s} </a>')
+    watch_tag = (f'<span style="font-size:0.62rem;font-weight:600;color:{_C_MUTED};'
+                 f'border:1px solid {_C_SUBBORDER};border-radius:4px;padding:0 4px;'
+                 f'margin-left:2px;text-transform:uppercase;letter-spacing:0.04em;'
+                 f'vertical-align:1px;">watch</span>')
+    return (f'<a href="{href}" '
+            f'style="font-weight:700;color:{_C_TEXT2};text-decoration:none;">{s}</a>{watch_tag} ')
+
+
+def _trim_to_word(s: str, limit: int = 250) -> str:
+    """Trim to a sentence boundary under `limit` (else the last whole word), so a
+    digest detail never ends mid-word with an ellipsis."""
+    s = (s or "").strip()
+    if len(s) <= limit:
+        return s
+    cut = s[:limit]
+    for term in (". ", "! ", "? "):
+        idx = cut.rfind(term)
+        if idx >= limit * 0.5:
+            return cut[: idx + 1].strip()
+    idx = cut.rfind(" ")
+    return (cut[:idx] if idx > 0 else cut).rstrip(" ,;:") + "…"
 
 
 def _money(n) -> str:
@@ -224,10 +256,21 @@ def _tone_hex(n) -> str:
 
 
 def _fmt_event_date(s) -> str:
-    """ISO 'YYYY-MM-DD' → 'Jun 17'. Cross-platform; falls back to the raw value."""
+    """ISO 'YYYY-MM-DD' → a reader-proof date. Upcoming dates render relative
+    ('today' / 'tomorrow' / 'in 6 days') so a same-week read is instant; dates
+    beyond two weeks (or in the past, for an archived email) keep the year
+    ('Jun 17, 2026') so they're never ambiguous. Falls back to the raw value."""
     try:
-        dt = datetime.strptime(str(s)[:10], "%Y-%m-%d")
-        return dt.strftime("%b ") + str(dt.day)
+        dt = datetime.strptime(str(s)[:10], "%Y-%m-%d").date()
+        today = datetime.now(timezone.utc).date()
+        delta = (dt - today).days
+        if delta == 0:
+            return "today"
+        if delta == 1:
+            return "tomorrow"
+        if 2 <= delta <= 14:
+            return f"in {delta} days"
+        return dt.strftime("%b ") + f"{dt.day}, {dt.year}"
     except Exception:
         return _esc(s)
 
@@ -276,7 +319,8 @@ def _render_market_block_html(snap: dict | None) -> str:
                   for m in moves[:3]]
         bits.append(f'<div style="font-size:0.8rem;color:{_C_TEXT2};margin-bottom:6px;">'
                     f'<span style="color:{_C_MUTED};">Notable:</span> {" · ".join(mparts)}</div>')
-    # Risk gauge
+    # Risk gauge — each cryptic term gets a plain-English read so a new reader
+    # knows whether it's good or bad without already speaking the dialect.
     gauge: list[str] = []
     regime = snap.get("regime") or {}
     if regime.get("regime"):
@@ -284,10 +328,18 @@ def _render_market_block_html(snap: dict | None) -> str:
     breadth = snap.get("breadth") or {}
     p = breadth.get("pct_positive_mom_12m")
     if p is not None:
-        gauge.append("breadth broad" if p >= 60 else ("breadth weak" if p < 40 else "breadth mixed"))
+        if p >= 60:
+            gauge.append("breadth broad (healthy)")
+        elif p < 40:
+            gauge.append("breadth weak (fragile)")
+        else:
+            gauge.append("breadth mixed")
     vix = snap.get("vix") or {}
     if vix.get("band"):
-        gauge.append(f'VIX {_esc(vix["band"])}')
+        band = str(vix["band"]).strip().lower()
+        read = {"elevated": " (caution)", "high": " (caution)",
+                "low": " (calm)", "calm": ""}.get(band, "")
+        gauge.append(f'VIX {_esc(vix["band"])}{read}')
     if gauge:
         bits.append(f'<div style="font-size:0.76rem;color:{_C_MUTED};">{" · ".join(gauge)}</div>')
     return _subcard("".join(bits))
@@ -312,9 +364,13 @@ def _thesis_summary_line(td) -> str:
         syms = ", ".join(_esc(t.get("symbol")) for t in at_risk[:3])
         extra = (f'<span style="color:{_C_MUTED};"> · {on_track} on track</span>'
                  if on_track > 0 else "")
-        return (f'<div style="font-size:0.8rem;margin-bottom:6px;">'
+        # One-line legend: 'at risk' is jargon until defined, and an email can't
+        # tooltip — so the reader knows whether a click is warranted.
+        legend = (f'<div style="font-size:0.72rem;color:{_C_MUTED};margin:-2px 0 6px;">'
+                  f'at risk = a thesis assumption broke or a catalyst slipped</div>')
+        return (f'<div style="font-size:0.8rem;margin-bottom:2px;">'
                 f'<span style="color:{_C_MUTED};">Theses:</span> '
-                f'<span style="color:{_C_BAD};">{syms} at risk</span>{extra}</div>')
+                f'<span style="color:{_C_BAD};">{syms} at risk</span>{extra}</div>{legend}')
     if total > 0:
         return (f'<div style="font-size:0.8rem;margin-bottom:6px;">'
                 f'<span style="color:{_C_MUTED};">Theses:</span> '
@@ -422,9 +478,17 @@ def render_digest_html(insights: list[dict], updates_url: str,
             f'background:{urgency_color};margin-right:8px;"></span>'
         )
         headline = (ins.get("headline") or "").strip()
-        detail = (ins.get("detail") or "").strip()
-        if len(detail) > 250:
-            detail = detail[:247] + "…"
+        detail = _trim_to_word(ins.get("detail") or "", 250)
+        # Per-insight action: a high-value surface should be transactional, not
+        # just informational. Deep-link straight to the name's brief.
+        action_link = ""
+        if symbol:
+            action_link = (
+                f'<div style="margin-top:8px;">'
+                f'<a href="{with_email_src(f"{APP_BASE_URL}/#symbol/{sym_u}")}" '
+                f'style="font-size:0.8rem;font-weight:600;color:{_C_ACCENT_TEXT};'
+                f'text-decoration:none;">Review {_esc(symbol.upper())} &rarr;</a></div>'
+            )
         rows.append(
             f"""
             <tr><td style="padding:14px 16px;border-bottom:1px solid {_C_SUBBORDER};">
@@ -432,6 +496,7 @@ def render_digest_html(insights: list[dict], updates_url: str,
                 <span style="font-weight:600;color:{_C_TEXT};">{_esc(headline)}</span>
               </div>
               <div style="font-size:0.86rem;color:{_C_MUTED};line-height:1.5;">{_esc(detail)}</div>
+              {action_link}
             </td></tr>
             """
         )
@@ -452,12 +517,30 @@ def render_digest_html(insights: list[dict], updates_url: str,
 
     verdict_chip = ""
     if pulse in _PULSE_LABEL:
+        # Anchor the mood word to a concrete number: portfolio move vs the S&P
+        # over the same window ('Steady · -0.4% vs S&P -0.7%'). Prefers
+        # week-to-date (weekly cadence) and degrades to nothing if the recap
+        # didn't carry deltas.
+        anchor = ""
+        port_d = recap.get("wtd_change_pct")
+        spy_d = recap.get("spy_wtd_change_pct")
+        if port_d is None:
+            port_d, spy_d = recap.get("day_change_pct"), recap.get("spy_change_pct")
+        if port_d is not None:
+            spy_bit = (f' <span style="color:{_C_MUTED};">vs S&amp;P '
+                       f'<span style="color:{_tone_hex(spy_d)};">{_pct(spy_d)}</span></span>'
+                       if spy_d is not None else "")
+            anchor = (
+                f'<span style="font-size:0.78rem;color:{_C_MUTED};margin-left:8px;">'
+                f'<span style="color:{_tone_hex(port_d)};font-weight:600;">{_pct(port_d)}</span>'
+                f'{spy_bit}</span>'
+            )
         verdict_chip = (
             f'<div style="margin-bottom:8px;">'
             f'<span style="display:inline-block;padding:3px 10px;border-radius:999px;'
             f'background:{_PULSE_TINT[pulse]};color:{_PULSE_HEX[pulse]};'
             f'font-size:0.66rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;">'
-            f'{_PULSE_LABEL[pulse]}</span></div>'
+            f'{_PULSE_LABEL[pulse]}</span>{anchor}</div>'
         )
     value_line = ""
     if has_facts and recap.get("total_value"):
@@ -485,11 +568,21 @@ def render_digest_html(insights: list[dict], updates_url: str,
         facts = f'<div style="padding:8px 16px 0;">{market_block}{portfolio_block}</div>'
 
     # ── Tier 3: Dawo's analysis (the note prose) ──
+    # Held symbols (from the recap movers + tracked theses) drive accent vs
+    # 'watch' ticker styling so the reader can tell their names from context.
+    held_set: set[str] = set()
+    for m in (recap.get("top_movers") or []):
+        if isinstance(m, dict) and m.get("symbol"):
+            held_set.add(str(m["symbol"]).strip().upper())
+    if isinstance(thesis_dashboard, list):
+        for t in thesis_dashboard:
+            if isinstance(t, dict) and t.get("symbol"):
+                held_set.add(str(t["symbol"]).strip().upper())
     analysis = ""
     if narrative:
         analysis = (
             f'<div style="{_SECTION_LABEL}padding:14px 16px 0;">Dawo&#39;s analysis</div>'
-            f'{_render_narrative_html(narrative)}'
+            f'{_render_narrative_html(narrative, held_set)}'
         )
 
     # ── Tier 4: What changed (or the bare fallback list) ──
@@ -524,7 +617,7 @@ def render_digest_html(insights: list[dict], updates_url: str,
             {content}
             <div style="padding:18px 16px 4px;">
               <a href="{updates_url}" style="display:inline-block;background:{_C_ACCENT};color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:600;font-size:0.9rem;">
-                See your full brief →
+                Open your dashboard →
               </a>
             </div>
             <div style="padding:14px 16px 4px;">

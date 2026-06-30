@@ -261,13 +261,13 @@ def _held_sectors(conn, held_symbols: list[str]) -> set[str]:
 
 
 def _positioning_line(conn, held_symbols: list[str], rotation: dict | None) -> str | None:
-    """One 'what you might be missing' line: a held sector sitting in today's
-    laggards, or a market leader you don't own. Cheap, per-user."""
-    if not rotation:
-        return None
+    """One personalized 'how your portfolio sits vs the market' line. Priority:
+    a held sector in today's laggards or leaders, or a market leader you don't
+    own. Falls back to naming your largest held sector so this line — the email's
+    single most differentiated sentence — is never empty when you hold names."""
     held = _held_sectors(conn, held_symbols)
-    leading = rotation.get("leading") or []
-    lagging = rotation.get("lagging") or []
+    leading = (rotation or {}).get("leading") or []
+    lagging = (rotation or {}).get("lagging") or []
     # A leader you don't own (the clearer "missing" signal) takes priority.
     for sec in leading:
         if sec and sec not in held:
@@ -275,6 +275,34 @@ def _positioning_line(conn, held_symbols: list[str], rotation: dict | None) -> s
     for sec in lagging:
         if sec and sec in held:
             return f"Your {sec} exposure sits in today's market laggards."
+    # A held sector that's leading (positive framing).
+    for sec in leading:
+        if sec and sec in held:
+            return f"Your {sec} exposure is among today's market leaders."
+    # Deterministic fallback: name the largest held sector so every send carries
+    # at least one portfolio-contextual observation.
+    top = _largest_held_sector(conn, held_symbols)
+    if top:
+        return f"Your largest exposure is {top[0]} ({top[1]} holding{'s' if top[1] != 1 else ''})."
+    return None
+
+
+def _largest_held_sector(conn, held_symbols: list[str]) -> tuple[str, int] | None:
+    """(sector, holding_count) for the user's most-represented sector, or None."""
+    if not held_symbols:
+        return None
+    try:
+        ph = ", ".join(f":s{i}" for i in range(len(held_symbols)))
+        params = {f"s{i}": s.upper() for i, s in enumerate(held_symbols)}
+        rows = conn.execute(text(
+            f"SELECT sector, COUNT(DISTINCT symbol) AS n FROM company_profiles "
+            f"WHERE UPPER(symbol) IN ({ph}) AND sector IS NOT NULL "
+            f"GROUP BY sector ORDER BY n DESC"
+        ), params).fetchall()
+        if rows and rows[0][0]:
+            return (str(rows[0][0]), int(rows[0][1]))
+    except Exception:
+        pass
     return None
 
 

@@ -146,3 +146,33 @@ def test_persist_cooldown_allows_distinct_event(db_engine, monkeypatch):
             {"u": uid},
         ).scalar()
     assert n == 2, f"distinct event headlines should both persist; got {n}"
+
+
+# --- News-insight v2 (2026-06-30): drop misleading label/count, no raw fallback ---
+
+def test_trim_to_sentence_no_midword_ellipsis():
+    from app.engines.advisor_insights import _trim_to_sentence
+    s = ("AMD is gaining share in AI accelerators and benchmarks well against "
+         "Nvidia which could pressure pricing dramatically over the coming year ahead")
+    out = _trim_to_sentence(s, 80)
+    assert len(out) <= 81
+    # ends on a sentence terminator or a clean ellipsis after a whole word
+    assert out.endswith("…") or out[-1] in ".!?"
+    assert not out.rstrip("…").endswith(" ")
+
+
+def test_summarize_news_returns_none_without_key(monkeypatch):
+    # v2: no API key → None (caller skips), never a raw fallback.
+    monkeypatch.setattr("app.engines.advisor_insights.NEWS_INSIGHT_V2_ENABLED", True)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    from app.engines.advisor_insights import _summarize_news_for_holding
+    assert _summarize_news_for_holding("AMD", ["Some headline about NVDA"], "mixed") is None
+    assert _summarize_news_for_holding("AMD", [], "mixed") is None
+
+
+def test_summarize_news_legacy_fallback_when_flagged_off(monkeypatch):
+    monkeypatch.setattr("app.engines.advisor_insights.NEWS_INSIGHT_V2_ENABLED", False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    from app.engines.advisor_insights import _summarize_news_for_holding
+    # legacy behavior preserved: returns the raw headline rather than None
+    assert _summarize_news_for_holding("AMD", ["Raw headline"], "mixed") == "Raw headline"

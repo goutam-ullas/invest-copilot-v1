@@ -742,33 +742,62 @@ def _conviction_change_insights(eng, user_id: str) -> list[dict]:
     return insights
 
 
-def _summarize_news_for_holding(symbol: str, headlines: list[str], sentiment_label: str) -> str:
-    """Use Haiku to produce a 1-2 sentence summary of news impact on a holding."""
+# News-insight v2 (2026-06-30): drop the misleading binary sentiment label +
+# the article-count metadata, sentence-boundary-trim the summary, and skip the
+# insight rather than fall back to a raw (often unrelated) headline. Flag-gated
+# so the old behavior is a one-secret rollback.
+NEWS_INSIGHT_V2_ENABLED = os.getenv("NEWS_INSIGHT_V2_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
+def _trim_to_sentence(s: str, limit: int = 240) -> str:
+    """Trim to the last sentence terminator under `limit` (else the last word),
+    so an email summary never ends mid-word with an ellipsis."""
+    s = (s or "").strip()
+    if len(s) <= limit:
+        return s
+    cut = s[:limit]
+    for term in (". ", "! ", "? "):
+        idx = cut.rfind(term)
+        if idx >= limit * 0.5:
+            return cut[: idx + 1].strip()
+    idx = cut.rfind(" ")
+    return (cut[:idx] if idx > 0 else cut).rstrip(" ,;:") + "…"
+
+
+def _summarize_news_for_holding(symbol: str, headlines: list[str], sentiment_label: str) -> str | None:
+    """Use Haiku to produce a 1-2 sentence summary of news impact on a holding.
+
+    Returns None when no real per-holding summary can be produced. Under
+    NEWS_INSIGHT_V2_ENABLED the caller skips the insight on None instead of
+    emitting a raw headline (which is often about a *different* company)."""
     if not headlines:
-        return f"Recent news coverage for {symbol}."
+        return None if NEWS_INSIGHT_V2_ENABLED else f"Recent news coverage for {symbol}."
+    _raw_fallback = None if NEWS_INSIGHT_V2_ENABLED else headlines[0]
     try:
         import anthropic
         api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
         if not api_key:
-            return headlines[0]
+            return _raw_fallback
         client = anthropic.Anthropic(api_key=api_key, timeout=5.0)
         prompt = (
             f"The user holds {symbol} in their portfolio. "
             f"Recent news sentiment is {sentiment_label}. Headlines:\n"
             + "\n".join(f"- {h}" for h in headlines[:3])
             + f"\n\nIn 1-2 sentences, explain what this news means for someone holding {symbol}. "
-            "Be specific and direct. No hedging."
+            "Be specific and direct. No hedging. End on a complete sentence."
         )
         response = client.messages.create(
             model="claude-haiku-4-5",
-            max_tokens=120,
+            max_tokens=200,
             messages=[{"role": "user", "content": prompt}],
         )
         text_out = response.content[0].text.strip() if response.content else ""
-        return text_out or headlines[0]
+        if not text_out:
+            return _raw_fallback
+        return _trim_to_sentence(text_out)
     except Exception as exc:
         log.debug("_summarize_news_for_holding(%s) LLM failed: %s", symbol, exc)
-        return headlines[0]
+        return _raw_fallback
 
 
 def _news_headline_insights(eng, user_id: str) -> list[dict]:
@@ -798,10 +827,15 @@ def _news_headline_insights(eng, user_id: str) -> list[dict]:
                 if articles:
                     headlines = [a.get("title", "") for a in articles if a.get("title")]
                     detail = _summarize_news_for_holding(sym, headlines, "mixed")
+                    # v2: no real per-holding takeaway → skip (don't emit a raw,
+                    # possibly-unrelated headline as if it were analysis).
+                    if detail is None and NEWS_INSIGHT_V2_ENABLED:
+                        continue
                     insights.append({
                         "type": "news_sentiment",
                         "symbol": sym,
-                        "headline": f"{sym}: Recent news coverage",
+                        "headline": ("News worth a look" if NEWS_INSIGHT_V2_ENABLED
+                                     else f"{sym}: Recent news coverage"),
                         "detail": detail,
                         "action": sym,
                         "action_type": "open_research",
@@ -826,13 +860,27 @@ def _news_headline_insights(eng, user_id: str) -> list[dict]:
         count = signal["total_articles"]
         urgency = "high" if label == "negative_news" else "normal"
         detail = _summarize_news_for_holding(sym, headlines, label) if headlines else (
+            None if NEWS_INSIGHT_V2_ENABLED else
             f"Recent news coverage is {'negative' if label == 'negative_news' else 'positive'} for {sym}"
         )
+        # v2: skip when there's no real takeaway rather than emit a bare label.
+        if detail is None and NEWS_INSIGHT_V2_ENABLED:
+            continue
+
+        # v2 headline: lead with the ticker pill + a neutral "worth a look"; the
+        # analytical takeaway lives in `detail`. The old binary "Positive/Negative
+        # news trend (N articles)" mislabeled contrarian coverage and surfaced
+        # article-count metadata instead of substance. Urgency (the red dot) still
+        # tracks negative_news internally without making a text claim.
+        if NEWS_INSIGHT_V2_ENABLED:
+            headline = "News worth a look"
+        else:
+            headline = f"{sym}: {'Negative' if label == 'negative_news' else 'Positive'} news trend ({count} articles)"
 
         insights.append({
             "type": "news_sentiment",
             "symbol": sym,
-            "headline": f"{sym}: {'Negative' if label == 'negative_news' else 'Positive'} news trend ({count} articles)",
+            "headline": headline,
             "detail": detail,
             "action": sym,
             "action_type": "open_research",

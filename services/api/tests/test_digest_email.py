@@ -319,3 +319,50 @@ def test_send_user_digest_embeds_light_footer(db, monkeypatch):
     # Body carries /unsubscribe?u= → the real _send would NOT append the dark footer.
     assert "/unsubscribe?u=" in sent["body"]
     assert "#0a0b0d" not in sent["body"] and "#12141a" not in sent["body"]
+
+
+# --- Email quality pass (2026-06-30): anchor, watch pills, reads, CTAs --------
+
+def test_status_anchor_and_regime_reads_and_action_cta():
+    brief = dict(_BRIEF_FACTS)
+    brief["pulse"] = "steady"
+    brief["portfolio_recap"] = {
+        "total_value": 364558, "day_change_pct": -0.4, "spy_change_pct": -0.7,
+        "top_movers": [{"symbol": "NVDA", "change_pct": 4.2}],
+    }
+    brief["market_snapshot"] = dict(_BRIEF_FACTS["market_snapshot"])
+    brief["market_snapshot"]["vix"] = {"band": "elevated"}
+    insight = {"symbol": "NVDA", "type": "news_sentiment", "headline": "News worth a look",
+               "detail": "Competitive pricing pressure on margins.", "urgency": "high"}
+    html = de.render_digest_html([insight], "http://x/#updates", narrative=_NOTE, brief=brief)
+    assert "vs S&amp;P" in html and "-0.4%" in html          # B1 status anchor
+    assert "(healthy)" in html and "(caution)" in html       # C1 regime reads
+    assert "Review NVDA" in html                             # C4 per-insight CTA
+    assert "Open your dashboard" in html                     # C5 footer rename
+    assert "news trend (" not in html                        # old label gone
+
+
+def test_watch_pill_marks_not_held_idea():
+    note = dict(_NOTE)
+    note["idea_pitch"] = {"symbol": "EOG", "body": "energy idea you don't own."}
+    note["stock_notes"] = [{"symbol": "NVDA", "body": "your holding."}]
+    brief = dict(_BRIEF_FACTS)
+    brief["portfolio_recap"] = {"total_value": 1, "top_movers": [{"symbol": "NVDA", "change_pct": 1}]}
+    brief["thesis_dashboard"] = [{"symbol": "NVDA", "status": "on_track"}]
+    html = de.render_digest_html([], "http://x/#updates", narrative=note, brief=brief)
+    assert ">watch</span>" in html                           # B2: EOG (not held) tagged
+
+
+def test_fmt_event_date_relative_and_year():
+    from datetime import datetime, timezone, timedelta
+    today = datetime.now(timezone.utc).date()
+    assert de._fmt_event_date((today + timedelta(days=6)).isoformat()) == "in 6 days"
+    assert de._fmt_event_date((today + timedelta(days=1)).isoformat()) == "tomorrow"
+    far = de._fmt_event_date((today + timedelta(days=60)).isoformat())
+    assert str(today.year + (1 if today.month > 10 else 0)) in far or "," in far  # year present
+
+
+def test_at_risk_legend_present():
+    td = [{"symbol": "ADBE", "status": "threatened"}, {"symbol": "KO", "status": "on_track"}]
+    line = de._thesis_summary_line(td)
+    assert "at risk" in line and "catalyst slipped" in line
