@@ -6949,7 +6949,11 @@ def _diagnose_portfolio(params: dict, user_id: str | None = None) -> dict:
     # 3. Stress scenarios (compact — label + loss% + vs benchmark per scenario).
     try:
         st = _stress_test({"scenario": "all"}, user_id=user_id) or {}
-        scen = st.get("scenarios") or []
+        # stress_test('all') returns `scenarios` as a DICT keyed by scenario name
+        # (not a list) — normalize so iteration sees the per-scenario dicts, not
+        # the string keys (which silently yielded 0 scenarios in the diagnostic).
+        _scen_raw = st.get("scenarios") or []
+        scen = list(_scen_raw.values()) if isinstance(_scen_raw, dict) else _scen_raw
         compact = [
             {"scenario": sc.get("scenario") or sc.get("scenario_label"),
              "loss_pct": sc.get("estimated_total_loss_pct") or sc.get("estimated_loss_pct"),

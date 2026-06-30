@@ -57,6 +57,22 @@ def test_diagnose_portfolio_assembles_all_dimensions(monkeypatch):
     assert out["overall_status"] == "attention_needed"
 
 
+def test_stress_scenarios_dict_shape_is_normalized(monkeypatch):
+    # Regression: stress_test('all') returns `scenarios` as a DICT keyed by name,
+    # not a list. The diagnostic used to iterate the keys → 0 scenarios.
+    _patch(monkeypatch)
+    monkeypatch.setattr(ct, "_stress_test", lambda p, user_id=None: {
+        "type": "stress_test", "scenario": "All scenarios",
+        "scenarios": {  # DICT, the real prod shape
+            "market_crash": {"scenario": "Market crash", "estimated_total_loss_pct": -31.4, "benchmark_impact_pct": -28.0, "worst_positions": []},
+            "tech_crash": {"scenario": "Tech crash", "estimated_total_loss_pct": -25.8, "benchmark_impact_pct": -20.0, "worst_positions": []},
+        },
+    })
+    out = ct._diagnose_portfolio({}, user_id="u1")
+    assert len(out["stress"]["scenarios"]) == 2  # normalized from dict
+    assert out["stress"]["worst_case"]["scenario"] == "Market crash"  # -31.4 is worst
+
+
 def test_factor_dict_top_contributors_does_not_crash(monkeypatch):
     # Regression: top_contributors_json sometimes comes back as a DICT, not a
     # list — the [:5] slice used to crash → factor block dropped → model inferred.
