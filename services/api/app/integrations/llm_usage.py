@@ -39,7 +39,10 @@ LLM_USAGE_TRACKING_ENABLED = os.getenv("LLM_USAGE_TRACKING_ENABLED", "1").lower(
 # Mirrors openai_llm._PRICE_PER_MTOK; kept self-contained to avoid importing the
 # heavy agentic module at startup.
 _PRICE_PER_MTOK: dict[str, dict[str, float]] = {
-    "claude-opus-4-8":          {"input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75},
+    # Anthropic Opus 4.8 repriced from the older Opus 4.x $15/$75 tier to
+    # $5/$25 input/output. Keep older Opus ids at their historical prices for
+    # attribution of rows already logged under those snapshots.
+    "claude-opus-4-8":          {"input": 5.00,  "output": 25.00, "cache_read": 0.50, "cache_creation": 6.25},
     "claude-opus-4-7":          {"input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75},
     "claude-sonnet-4-20250514": {"input": 3.00,  "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75},
     "claude-sonnet-4-6":        {"input": 3.00,  "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75},
@@ -126,6 +129,11 @@ def record_usage(
     feature: str | None = None,
     symbol: str | None = None,
     meta: dict | None = None,
+    provider: str | None = None,
+    use_case: str | None = None,
+    tier: str | None = None,
+    resolved_model: str | None = None,
+    fallback_used: bool = False,
 ) -> None:
     """Append one row to ``llm_usage``. Never raises."""
     if not LLM_USAGE_TRACKING_ENABLED:
@@ -141,9 +149,11 @@ def record_usage(
             conn.execute(text("""
                 INSERT INTO llm_usage
                   (ts, feature, model, symbol, input_tokens, output_tokens,
-                   cache_read_tokens, cache_creation_tokens, estimated_cost_usd, meta_json)
+                   cache_read_tokens, cache_creation_tokens, estimated_cost_usd,
+                   meta_json, provider, use_case, tier, resolved_model, fallback_used)
                 VALUES
-                  (:ts, :feat, :model, :sym, :it, :ot, :crt, :cct, :cost, :meta)
+                  (:ts, :feat, :model, :sym, :it, :ot, :crt, :cct, :cost,
+                   :meta, :provider, :use_case, :tier, :resolved_model, :fallback_used)
             """), {
                 "ts": datetime.now(timezone.utc),
                 "feat": feat, "model": model, "sym": (symbol or None),
@@ -151,6 +161,11 @@ def record_usage(
                 "crt": u["cache_read_tokens"], "cct": u["cache_creation_tokens"],
                 "cost": cost,
                 "meta": json.dumps(meta) if meta else None,
+                "provider": provider,
+                "use_case": use_case,
+                "tier": tier,
+                "resolved_model": resolved_model or model,
+                "fallback_used": bool(fallback_used),
             })
             conn.commit()
     except Exception as e:
@@ -183,7 +198,8 @@ def install_llm_usage_tracking() -> bool:
                     usage = getattr(result, "usage", None)
                     if usage is not None:
                         model = kwargs.get("model") or getattr(result, "model", None)
-                        record_usage(model, usage, feature=_infer_feature())
+                        provider = "anthropic" if str(model or "").startswith("claude-") else None
+                        record_usage(model, usage, feature=_infer_feature(), provider=provider, resolved_model=model)
             except Exception:
                 pass
             return result
@@ -207,13 +223,13 @@ def summarize_spend(hours: int = 24) -> dict:
         eng = get_engine()
         with eng.connect() as conn:
             rows = conn.execute(text("""
-                SELECT feature, model, COUNT(*) AS calls,
+                SELECT feature, model, provider, use_case, tier, COUNT(*) AS calls,
                        SUM(estimated_cost_usd) AS cost,
                        SUM(input_tokens + output_tokens + cache_read_tokens
                            + cache_creation_tokens) AS tokens
                 FROM llm_usage
                 WHERE ts > :cutoff
-                GROUP BY feature, model
+                GROUP BY feature, model, provider, use_case, tier
                 ORDER BY cost DESC
             """), {"cutoff": cutoff}).mappings().all()
         total = round(sum(float(r["cost"] or 0) for r in rows), 4)

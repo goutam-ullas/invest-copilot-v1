@@ -212,8 +212,9 @@ def extract_supply_chain(symbol: str, region: str = "us") -> dict[str, Any]:
     )
 
     try:
-        from ..integrations.openai_llm import _call_claude
-        raw = _call_claude(
+        from ..integrations.openai_llm import complete_json
+        raw = complete_json(
+            "supply_chain",
             system=_SYSTEM_PROMPT,
             user=prompt,
             schema_hint=_SCHEMA_HINT,
@@ -540,8 +541,9 @@ def _verify_counterparties(symbol: str, counterparties: list[dict]) -> list[dict
             f"{i}. {c.get('counterparty_name')} ({c.get('relation_type')})"
             for i, c in enumerate(counterparties)
         )
-        from ..integrations.openai_llm import _call_claude
-        raw = _call_claude(
+        from ..integrations.openai_llm import complete_json
+        raw = complete_json(
+            "supply_chain_verify",
             system=_VERIFY_SYSTEM.format(symbol=symbol),
             user=f"Counterparties extracted for {symbol}:\n{listing}\n\nReturn a keep/reject verdict for each.",
             schema_hint=_VERIFY_SCHEMA,

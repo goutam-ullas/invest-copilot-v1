@@ -189,8 +189,9 @@ def refresh_geopolitics() -> dict:
 
         prompt = _build_prompt(headlines, gpr)
         try:
-            from ..integrations.openai_llm import _call_claude
-            raw = _call_claude(
+            from ..integrations.openai_llm import complete_json
+            raw = complete_json(
+                "geopolitics",
                 system=_SYSTEM_PROMPT,
                 user=prompt,
                 schema_hint=_SCHEMA_HINT,

@@ -740,7 +740,7 @@ def answer_question(
                 "- Include valuation vs peers using multiples if price targets are not available.\n"
                 "- Include a brief comparison vs other analysts (use internal quant/analyst view and sell-side consensus if provided).\n"
             )
-            out = call_openai_json(system, prompt, schema)
+            out = call_openai_json(system, prompt, schema, use_case="advisor_chat")
             # Audit numeric claims against grounded context
             if ADVISOR_STRICT_GROUNDING_ENABLED:
                 ctx_data = grounded.get("context", {})
@@ -924,7 +924,7 @@ def _llm_parse_intent(prompt: str) -> Optional[dict[str, Any]]:
         "confidence": 0.0
     }
     try:
-        return call_openai_json(system, prompt, schema)
+        return call_openai_json(system, prompt, schema, use_case="advisor_chat")
     except LLMError:
         return None
 

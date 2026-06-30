@@ -214,7 +214,7 @@ def run_deploy_verification(user_id: str, plan: dict, allocation_batch_id: str |
     if start_run:
         start_run(run_id, "deploy_verify", scope_key=allocation_batch_id or user_id, user_id=user_id)
 
-    from ..integrations.openai_llm import call_claude_agentic
+    from ..integrations.openai_llm import run_llm_agentic
 
     def tool_executor(tool_name: str, tool_input: dict) -> dict:
         if emit_stage and stage_index_for_tool:
@@ -245,7 +245,8 @@ def run_deploy_verification(user_id: str, plan: dict, allocation_batch_id: str |
     )
 
     try:
-        verdict = call_claude_agentic(
+        verdict = run_llm_agentic(
+            use_case="deploy_verification",
             system=_SYSTEM_PROMPT,
             initial_message=initial,
             tools=get_deploy_tool_definitions(),

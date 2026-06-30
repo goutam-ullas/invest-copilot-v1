@@ -1463,7 +1463,7 @@ def run_lead_analyst(
         return {"error": "Lead Analyst is disabled", "ok": False}
 
     from .analyst_tools import get_analyst_tool_definitions, run_analyst_tool, get_framework_for_sector
-    from ..integrations.openai_llm import call_claude_agentic, LLMError
+    from ..integrations.openai_llm import LLMError, run_llm_agentic
 
     log.info("run_lead_analyst(%s): starting agentic loop", symbol)
 
@@ -1888,7 +1888,8 @@ def run_lead_analyst(
         )
 
     try:
-        verdict = call_claude_agentic(
+        verdict = run_llm_agentic(
+            use_case="lead_analyst",
             system=system,
             initial_message=initial_message,
             tools=tools,

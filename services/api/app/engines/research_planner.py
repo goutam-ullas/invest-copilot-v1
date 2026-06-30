@@ -17,7 +17,7 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 PLANNER_ENABLED = os.getenv("RESEARCH_PLANNER_ENABLED", "1").lower() in ("1", "true", "yes")
-PLANNER_MODEL = os.getenv("RESEARCH_PLANNER_MODEL", "claude-3-5-haiku-latest")
+PLANNER_MODEL = os.getenv("RESEARCH_PLANNER_MODEL", "").strip() or None
 PLANNER_TIMEOUT = float(os.getenv("RESEARCH_PLANNER_TIMEOUT", "10"))
 
 # Simple LRU cache for identical questions within 5 min
@@ -73,8 +73,18 @@ def _cache_key(question: str, symbols_hint: list[str] | None) -> str:
     return f"{question.strip().lower()}|{','.join(sorted(symbols_hint or []))}"
 
 
-def _parse_plan(raw: str) -> ResearchPlan:
+def _parse_plan(raw: str | dict[str, Any]) -> ResearchPlan:
     """Parse LLM response into a validated ResearchPlan."""
+    if isinstance(raw, dict):
+        data = raw
+        return ResearchPlan(
+            symbols=[s.upper() for s in data.get("symbols", []) if isinstance(s, str)][:10],
+            signals=[s for s in data.get("signals", []) if s in VALID_SIGNALS][:6],
+            peers=[s.upper() for s in data.get("peers", []) if isinstance(s, str)][:3],
+            depth=data.get("depth", "full") if data.get("depth") in VALID_DEPTHS else "full",
+            framing=data.get("framing", "general_research") if data.get("framing") in VALID_FRAMINGS else "general_research",
+        )
+
     # Strip markdown code fences if present
     text = raw.strip()
     if text.startswith("```"):
@@ -183,47 +193,20 @@ def plan_research(
 
 def _call_llm(system_prompt: str, user_msg: str) -> ResearchPlan:
     """Call the LLM to generate a research plan."""
-    # Try Anthropic first (preferred for haiku)
-    anthropic_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
-    if anthropic_key:
-        return _call_anthropic(system_prompt, user_msg, anthropic_key)
+    from ..integrations.openai_llm import complete_json
 
-    # Fallback to OpenAI
-    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
-    if openai_key:
-        return _call_openai(system_prompt, user_msg, openai_key)
-
-    log.warning("no LLM keys available for research planner")
-    return ResearchPlan()
-
-
-def _call_anthropic(system_prompt: str, user_msg: str, api_key: str) -> ResearchPlan:
-    """Call Anthropic Claude for research planning."""
-    import anthropic
-
-    client = anthropic.Anthropic(api_key=api_key, timeout=PLANNER_TIMEOUT)
-    response = client.messages.create(
+    schema_hint = {
+        "symbols": "list of ticker symbols mentioned or implied by the question",
+        "signals": f"list of up to 6 signal categories from: {', '.join(sorted(VALID_SIGNALS))}",
+        "peers": "list of up to 3 ticker symbols useful as peers",
+        "depth": "quick or full",
+        "framing": f"one of: {', '.join(sorted(VALID_FRAMINGS))}",
+    }
+    raw = complete_json(
+        "research_planner",
+        system_prompt,
+        user_msg,
+        schema_hint,
         model=PLANNER_MODEL,
-        max_tokens=300,
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_msg}],
     )
-    raw = response.content[0].text if response.content else ""
-    return _parse_plan(raw)
-
-
-def _call_openai(system_prompt: str, user_msg: str, api_key: str) -> ResearchPlan:
-    """Call OpenAI for research planning (fallback)."""
-    import openai
-
-    client = openai.OpenAI(api_key=api_key, timeout=PLANNER_TIMEOUT)
-    response = client.chat.completions.create(
-        model="gpt-4o-mini",
-        max_tokens=300,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_msg},
-        ],
-    )
-    raw = response.choices[0].message.content or ""
     return _parse_plan(raw)

@@ -216,7 +216,12 @@ def create_thesis(
     user_prompt = _build_thesis_prompt(sym, analyst_output, forward_model_output)
 
     try:
-        thesis_json = call_openai_json(system_prompt, user_prompt, _THESIS_JSON_SCHEMA)
+        thesis_json = call_openai_json(
+            system_prompt,
+            user_prompt,
+            _THESIS_JSON_SCHEMA,
+            use_case="narrative_composer",
+        )
     except LLMError as e:
         log.warning("create_thesis(%s): LLM error: %s", sym, e)
         return {"ok": False, "error": f"LLM error: {e}"}

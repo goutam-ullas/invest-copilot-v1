@@ -172,7 +172,7 @@ def _equity_etf_verdict(symbol: str, data: dict) -> dict:
             "required": ["verdict", "thesis", "risks", "conviction"],
         }
 
-        result = call_openai_json(system, context, schema_hint)
+        result = call_openai_json(system, context, schema_hint, use_case="etf_verdict", model=ETF_VERDICT_MODEL)
 
         verdict = result.get("verdict", "NEUTRAL").upper()
         if verdict not in ("POSITIVE", "NEUTRAL", "NEGATIVE"):

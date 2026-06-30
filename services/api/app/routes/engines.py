@@ -16,6 +16,7 @@ from ..core.config import settings
 from ..core.rate_limit import rate_limit
 from ..core.ops_control import DEFAULT_OPS_CONFIG, get_ops_control_config, set_ops_control_config
 from ..core.user_scope import get_authenticated_user_id, get_request_user_id, normalize_user_id, require_plan
+from ..llm.registry import list_llm_configs, set_llm_config
 from ..security.api_key_auth import require_pro_via_key_or_jwt
 from ..db import get_engine
 from ..utils.serialize import serialize_row
@@ -760,6 +761,15 @@ class OpsControlConfigReq(BaseModel):
     durable_global_timeout_minutes: int | None = None
     durable_docloader_timeout_minutes: int | None = None
     durable_analyst_pipeline_timeout_minutes: int | None = None
+
+
+class LLMConfigPatchReq(BaseModel):
+    provider: Literal["anthropic", "openai"] | None = None
+    tier: Literal["deep", "balanced", "fast", "bulk"] | None = None
+    model_override: str | None = None
+    fallback_provider: Literal["anthropic", "openai"] | None = None
+    fallback_model_override: str | None = None
+    options_json: dict[str, Any] | None = None
 
 
 class SourceRegistrySyncReq(BaseModel):
@@ -2401,11 +2411,27 @@ def ops_llm_spend(hours: int = 24):
 
 
 @router.post("/ops/reanalysis-queue/{queue_id}/approve", dependencies=[Depends(require_api_key)])
-def ops_reanalysis_approve(queue_id: int, model: str = "opus"):
-    """Approve a queued candidate → enqueue a Lead Analyst run on `model`
-    ('opus' deep, or 'sonnet' ~1/5 cost)."""
+def ops_reanalysis_approve(
+    queue_id: int,
+    model: str | None = None,
+    provider: str | None = None,
+    tier: str | None = None,
+    model_override: str | None = None,
+):
+    """Approve a queued candidate → enqueue a Lead Analyst run.
+
+    Back-compat: model=opus|sonnet still works. New callers should pass
+    provider/tier/model_override and let the LLM registry resolve the model.
+    """
     from app.engines.reanalysis_queue import approve
-    return approve(queue_id, model=model, operator=_ops_user_id())
+    return approve(
+        queue_id,
+        model=model,
+        provider=provider,
+        tier=tier,
+        model_override=model_override,
+        operator=_ops_user_id(),
+    )
 
 
 @router.post("/ops/reanalysis-queue/{queue_id}/dismiss", dependencies=[Depends(require_api_key)])
@@ -2580,6 +2606,7 @@ def ops_llm_cost(days: int = 7, region: str = "us"):
         raw = []
 
     by_model: dict[str, list[dict]] = {}
+    by_group: dict[tuple[str, str, str, str | None], list[dict]] = {}
     for sym, run_ts, cj in raw:
         # checklist_json comes as dict (Postgres JSONB) or string (SQLite)
         if isinstance(cj, str):
@@ -2593,7 +2620,12 @@ def ops_llm_cost(days: int = 7, region: str = "us"):
         if not isinstance(usage, dict):
             continue
         mdl = usage.get("model") or "unknown"
-        by_model.setdefault(mdl, []).append({
+        provider = usage.get("provider")
+        if not provider:
+            provider = "anthropic" if str(mdl).startswith("claude-") else ("openai" if str(mdl).startswith(("gpt-", "o")) else "unknown")
+        use_case = usage.get("use_case") or "lead_analyst"
+        tier = usage.get("tier")
+        row = {
             "symbol": sym,
             "run_ts": run_ts,
             "cost": usage.get("estimated_cost_usd"),
@@ -2602,7 +2634,9 @@ def ops_llm_cost(days: int = 7, region: str = "us"):
             "output_toks": usage.get("output_tokens") or 0,
             "cache_read": usage.get("cache_read_input_tokens") or 0,
             "cache_create": usage.get("cache_creation_input_tokens") or 0,
-        })
+        }
+        by_model.setdefault(mdl, []).append(row)
+        by_group.setdefault((str(provider), str(use_case), str(mdl), str(tier) if tier else None), []).append(row)
 
     def _pct(vs: list[float], p: float) -> float | None:
         if not vs:
@@ -2611,11 +2645,10 @@ def ops_llm_cost(days: int = 7, region: str = "us"):
         idx = min(int(len(sv) * p), len(sv) - 1)
         return round(sv[idx], 3)
 
-    summary: dict[str, dict] = {}
-    for mdl, rs in by_model.items():
+    def _summarize_rows(rs: list[dict]) -> dict:
         costs = [float(x["cost"]) for x in rs if x.get("cost") is not None]
         hits = [float(x["cache_hit"]) for x in rs if x.get("cache_hit") is not None]
-        summary[mdl] = {
+        return {
             "n_symbols": len(rs),
             "total_cost_usd": round(sum(costs), 2) if costs else 0.0,
             "mean_cost_usd": round(sum(costs) / len(costs), 3) if costs else None,
@@ -2638,6 +2671,22 @@ def ops_llm_cost(days: int = 7, region: str = "us"):
             ),
         }
 
+    summary: dict[str, dict] = {}
+    for mdl, rs in by_model.items():
+        summary[mdl] = _summarize_rows(rs)
+
+    grouped_rows: list[dict] = []
+    for (provider, use_case, mdl, tier), rs in by_group.items():
+        row = _summarize_rows(rs)
+        row.update({
+            "provider": provider,
+            "use_case": use_case,
+            "model": mdl,
+            "tier": tier,
+        })
+        grouped_rows.append(row)
+    grouped_rows.sort(key=lambda r: float(r.get("total_cost_usd") or 0), reverse=True)
+
     return {
         "days": days,
         "region": region,
@@ -2646,6 +2695,7 @@ def ops_llm_cost(days: int = 7, region: str = "us"):
             datetime.now(timezone.utc) - timedelta(days=days)
         ).isoformat(),
         "by_model": summary,
+        "rows": grouped_rows,
     }
 
 
@@ -6273,7 +6323,23 @@ def ops_config_get():
 def ops_config_set(req: OpsControlConfigReq):
     patch = req.model_dump(exclude_unset=True)
     cfg = set_ops_control_config(patch)
-    return {"ok": True, "config": serialize_row(cfg)}
+    return {"ok": True, "item": serialize_row(cfg)}
+
+
+@router.get("/ops/llm-config", dependencies=[Depends(require_api_key)])
+def ops_llm_config_get():
+    return list_llm_configs()
+
+
+@router.patch("/ops/llm-config/{use_case}", dependencies=[Depends(require_api_key)])
+def ops_llm_config_set(use_case: str, req: LLMConfigPatchReq):
+    try:
+        cfg = set_llm_config(use_case, req.model_dump(exclude_unset=True))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    return {"ok": True, "item": serialize_row(cfg)}
 
 
 def _retry_run_by_state(state: Any) -> dict[str, Any]:
@@ -7149,6 +7215,7 @@ def stock_chat_endpoint(req: StockChatReq, user_id: str = Depends(get_authentica
                     "window": "optional string — one of: month, year, 3y, 5y, all — only if user asks to change the chart time period",
                 },
             },
+            use_case="advisor_chat",
         )
         return {
             "ok": True,

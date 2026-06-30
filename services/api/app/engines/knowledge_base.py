@@ -363,7 +363,7 @@ def update_from_earnings(
                             + "\n".join(f"- {t}" for t in history_texts)
                             + "\n\nReturn JSON: {\"pattern\": \"one sentence summary\"}"
                         )
-                        llm_out = call_openai_json(system, user, {"pattern": "string"})
+                        llm_out = call_openai_json(system, user, {"pattern": "string"}, use_case="generic_json")
                         pattern = str(llm_out.get("pattern") or "").strip()
                         if pattern:
                             result = upsert_knowledge(
@@ -451,6 +451,7 @@ def update_from_analyst(
                     llm_out = call_openai_json(
                         system, user,
                         {"competitive_position": "string or null"},
+                        use_case="generic_json",
                     )
                     comp_pos = llm_out.get("competitive_position")
                     if comp_pos and str(comp_pos).strip().lower() not in ("null", "none", ""):

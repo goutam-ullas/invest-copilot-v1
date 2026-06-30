@@ -39,6 +39,13 @@ import {
   opsApproveReanalysis,
   opsDismissReanalysis,
   type ReanalysisQueueItem,
+  opsLlmConfig,
+  opsUpdateLlmConfig,
+  type LlmConfigResponse,
+  type LlmConfigPatch,
+  type LlmProvider,
+  type LlmTier,
+  type ReanalysisApproveOptions,
   opsRunPhase1Sources,
   opsRunMarketDataSync,
   opsRunDocLoader,
@@ -117,6 +124,8 @@ export default function FounderDashboard() {
   const [reanalysisQueue, setReanalysisQueue] = useState<ReanalysisQueueItem[]>([]);
   const [reanalysisActive, setReanalysisActive] = useState<ReanalysisQueueItem[]>([]);
   const [reanalysisBusy, setReanalysisBusy] = useState<Record<number, boolean>>({});
+  const [llmConfig, setLlmConfig] = useState<LlmConfigResponse | null>(null);
+  const [llmConfigBusy, setLlmConfigBusy] = useState<Record<string, boolean>>({});
 
   // Split the pending queue into two views:
   //  1) proactive screening candidates (Sonnet pre-screen / screener / new-eligible)
@@ -169,8 +178,13 @@ export default function FounderDashboard() {
     opsForwardPredictionAccuracy("SPY").then(setForwardAccuracy).catch(() => {});
     opsStaleJobs().then(setStaleJobs).catch(() => {});
     opsCoveredUniverse().then(setCoveredUniverse).catch(() => {});
+    refreshLlmConfig();
     refreshReanalysisQueue();
   }, []);
+
+  function refreshLlmConfig() {
+    opsLlmConfig().then(setLlmConfig).catch(() => {});
+  }
 
   function refreshReanalysisQueue() {
     opsReanalysisQueue("pending").then((r) => setReanalysisQueue(r?.items ?? [])).catch(() => {});
@@ -191,11 +205,26 @@ export default function FounderDashboard() {
     return () => clearInterval(t);
   }, [reanalysisHasActivity]);
 
-  async function reanalysisApprove(id: number, model: "opus" | "sonnet") {
+  async function reanalysisApprove(id: number, options: ReanalysisApproveOptions) {
     setReanalysisBusy((s) => ({ ...s, [id]: true }));
-    try { await opsApproveReanalysis(id, model); } catch {}
+    try { await opsApproveReanalysis(id, options); } catch {}
     setReanalysisBusy((s) => ({ ...s, [id]: false }));
     refreshReanalysisQueue();
+  }
+
+  async function updateLlmUseCase(useCase: string, patch: LlmConfigPatch) {
+    setLlmConfigBusy((s) => ({ ...s, [useCase]: true }));
+    try {
+      const res = await opsUpdateLlmConfig(useCase, patch);
+      setLlmConfig((prev) => {
+        if (!prev?.items || !res?.item) return prev;
+        return {
+          ...prev,
+          items: prev.items.map((it) => it.use_case === useCase ? res.item : it),
+        };
+      });
+    } catch {}
+    setLlmConfigBusy((s) => ({ ...s, [useCase]: false }));
   }
 
   async function reanalysisDismiss(id: number) {
@@ -230,8 +259,10 @@ export default function FounderDashboard() {
   const totalCost7d = llmCost?.by_model
     ? Object.values(llmCost.by_model).reduce((s: number, m: any) => s + (m?.total_cost_usd ?? 0), 0)
     : null;
-  const opusEntry = llmCost?.by_model?.["claude-opus-4-8"] ?? llmCost?.by_model?.["claude-opus-4-7"];
-  const opusCacheHit = opusEntry?.mean_cache_hit_rate;
+  const deepCostEntry = Array.isArray(llmCost?.rows)
+    ? llmCost.rows.find((r: any) => r?.use_case === "lead_analyst" && r?.tier === "deep")
+    : (llmCost?.by_model?.["claude-opus-4-8"] ?? llmCost?.by_model?.["claude-opus-4-7"]);
+  const deepCacheHit = deepCostEntry?.mean_cache_hit_rate;
 
   // Find Phase 7.12 scenario_rigor + valuation backtest per_method blocks
   const scenarioRigor = (holistic?.dimensions ?? []).find((d: any) => d?.name === "scenario_rigor");
@@ -290,7 +321,7 @@ export default function FounderDashboard() {
               totalCost7d == null
                 ? "Cost 7d —"
                 : `Cost 7d ${fmtUSD(totalCost7d as number, 2)}${
-                    opusCacheHit != null ? ` · Opus ${(opusCacheHit * 100).toFixed(0)}% cache` : ""
+                    deepCacheHit != null ? ` · Deep ${(deepCacheHit * 100).toFixed(0)}% cache` : ""
                   }`
             }
             tone="neutral"
@@ -731,6 +762,20 @@ export default function FounderDashboard() {
         )}
       </section>
 
+      {/* ─── Section 3.4: LLM configuration ─────────────────────────────── */}
+      <SectionHeader
+        title="LLM configuration"
+        subtitle="Ops-controlled provider and auto-selected model tier per agent/use case"
+      />
+      <section className="opsPanel" style={{ marginBottom: 20 }}>
+        <LlmConfigPanel
+          data={llmConfig}
+          busy={llmConfigBusy}
+          onUpdate={updateLlmUseCase}
+          onRefresh={refreshLlmConfig}
+        />
+      </section>
+
       {/* ─── Section 3.5a: Screening candidates (Sonnet-ranked) ──────────── */}
       <SectionHeader
         title={`Screening candidates${reanalysisScreening.length ? ` (${reanalysisScreening.length})` : ""}`}
@@ -799,7 +844,7 @@ function ReanalysisQueuePanel({
   items: ReanalysisQueueItem[];
   active: ReanalysisQueueItem[];
   busy: Record<number, boolean>;
-  onApprove: (id: number, model: "opus" | "sonnet") => void;
+  onApprove: (id: number, options: ReanalysisApproveOptions) => void;
   onDismiss: (id: number) => void;
   onRefresh: () => void;
   variant?: "screening" | "events";
@@ -907,16 +952,22 @@ function ReanalysisQueuePanel({
               <div style={{ display: "flex", gap: 6 }}>
                 <button
                   disabled={isBusy}
-                  onClick={() => onApprove(it.id, "opus")}
+                  onClick={() => onApprove(it.id, { tier: "deep" })}
                   style={btn("var(--accent, #1A8FD4)")}
-                  title="Run the Lead Analyst on Opus (deep, ~$4-5)"
-                >Run · Opus</button>
+                  title="Run Lead Analyst using configured provider with the deep tier model"
+                >Run · Auto</button>
                 <button
                   disabled={isBusy}
-                  onClick={() => onApprove(it.id, "sonnet")}
+                  onClick={() => onApprove(it.id, { provider: "anthropic", tier: "deep" })}
                   style={btn("rgba(74,222,128,0.18)")}
-                  title="Run the Lead Analyst on Sonnet (~1/5 the cost)"
-                >Run · Sonnet</button>
+                  title="Run Lead Analyst on Anthropic's deep-tier default"
+                >Run · Anthropic</button>
+                <button
+                  disabled={isBusy}
+                  onClick={() => onApprove(it.id, { provider: "openai", tier: "deep" })}
+                  style={btn("rgba(59,130,246,0.20)")}
+                  title="Run Lead Analyst on OpenAI's deep-tier default"
+                >Run · OpenAI</button>
                 <button
                   disabled={isBusy}
                   onClick={() => onDismiss(it.id)}
@@ -947,6 +998,173 @@ function EmptyState({ label }: { label: string }) {
   return (
     <div style={{ padding: "14px 0", color: "var(--muted)", fontSize: "0.85rem", textAlign: "center" }}>
       {label}
+    </div>
+  );
+}
+
+const LLM_CONFIG_USE_CASES = [
+  "lead_analyst",
+  "advisor_chat",
+  "advisor_agentic",
+  "portfolio_review",
+  "market_read",
+  "deploy_verification",
+  "ipo_analyst",
+  "narrative_composer",
+  "assumptions_researcher",
+  "etf_verdict",
+  "research_planner",
+  "screenshot_extract",
+  "llm_judge",
+  "embeddings",
+];
+
+function LlmConfigPanel({
+  data,
+  busy,
+  onUpdate,
+  onRefresh,
+}: {
+  data: LlmConfigResponse | null;
+  busy: Record<string, boolean>;
+  onUpdate: (useCase: string, patch: LlmConfigPatch) => void;
+  onRefresh: () => void;
+}) {
+  const items = useMemo(() => {
+    const all = data?.items ?? [];
+    const byKey = new Map(all.map((it) => [it.use_case, it]));
+    return LLM_CONFIG_USE_CASES.map((k) => byKey.get(k)).filter(Boolean) as NonNullable<LlmConfigResponse["items"]>;
+  }, [data]);
+
+  if (!data) {
+    return <EmptyState label="Loading LLM config ..." />;
+  }
+
+  const selectStyle: CSSProperties = {
+    width: "100%",
+    minWidth: 108,
+    borderRadius: 6,
+    border: "1px solid var(--border)",
+    background: "var(--bg)",
+    color: "var(--fg)",
+    padding: "5px 7px",
+    fontSize: "0.74rem",
+  };
+
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 10, alignItems: "center" }}>
+        <div style={{ color: "var(--muted)", fontSize: "0.78rem" }}>
+          Auto mode resolves model from provider + tier. Explicit override is optional.
+        </div>
+        <button className="opsBtn" onClick={onRefresh} style={{ fontSize: "0.78rem" }}>Refresh</button>
+      </div>
+      <div style={{ border: "1px solid var(--border-soft)", borderRadius: 8, overflow: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.76rem", minWidth: 980 }}>
+          <thead>
+            <tr style={{ background: "color-mix(in srgb, var(--accent) 5%, transparent)" }}>
+              <th style={th}>Use case</th>
+              <th style={th}>Provider</th>
+              <th style={th}>Tier</th>
+              <th style={th}>Effective model</th>
+              <th style={th}>Override</th>
+              <th style={th}>Fallback</th>
+              <th style={th}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((it) => {
+              const isBusy = !!busy[it.use_case];
+              const fallbackValue = it.fallback_provider ?? "";
+              return (
+                <tr key={it.use_case} style={{ borderTop: "1px solid var(--border-soft)", opacity: isBusy ? 0.55 : 1 }}>
+                  <td style={{ ...td, minWidth: 180 }}>
+                    <div style={{ fontWeight: 700 }}>{it.label}</div>
+                    <div style={{ color: "var(--muted)", fontFamily: "var(--mono, ui-monospace, monospace)", fontSize: "0.68rem" }}>
+                      {it.use_case}
+                    </div>
+                  </td>
+                  <td style={td}>
+                    <select
+                      value={it.provider}
+                      disabled={isBusy}
+                      onChange={(e) => onUpdate(it.use_case, { provider: e.target.value as LlmProvider })}
+                      style={selectStyle}
+                    >
+                      {(data.providers ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                  </td>
+                  <td style={td}>
+                    <select
+                      value={it.tier}
+                      disabled={isBusy || it.use_case === "embeddings"}
+                      onChange={(e) => onUpdate(it.use_case, { tier: e.target.value as LlmTier })}
+                      style={selectStyle}
+                    >
+                      {(data.tiers ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </td>
+                  <td style={{ ...td, fontFamily: "var(--mono, ui-monospace, monospace)" }}>
+                    {it.model}
+                    <div style={{ color: "var(--muted)", fontFamily: "inherit", fontSize: "0.68rem" }}>
+                      {it.source}
+                    </div>
+                  </td>
+                  <td style={td}>
+                    <input
+                      key={`${it.use_case}:${it.model_override ?? ""}`}
+                      defaultValue={it.model_override ?? ""}
+                      disabled={isBusy}
+                      placeholder="Auto"
+                      onBlur={(e) => {
+                        const next = e.currentTarget.value.trim();
+                        if (next !== (it.model_override ?? "")) {
+                          onUpdate(it.use_case, { model_override: next || null });
+                        }
+                      }}
+                      style={{
+                        ...selectStyle,
+                        minWidth: 180,
+                        fontFamily: "var(--mono, ui-monospace, monospace)",
+                      }}
+                    />
+                  </td>
+                  <td style={td}>
+                    <select
+                      value={fallbackValue}
+                      disabled={isBusy || it.use_case === "embeddings"}
+                      onChange={(e) => onUpdate(it.use_case, { fallback_provider: (e.target.value || null) as LlmProvider | null })}
+                      style={selectStyle}
+                    >
+                      <option value="">none</option>
+                      {(data.providers ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
+                    </select>
+                    {it.fallback_model && (
+                      <div style={{ color: "var(--muted)", fontFamily: "var(--mono, ui-monospace, monospace)", fontSize: "0.68rem", marginTop: 3 }}>
+                        {it.fallback_model}
+                      </div>
+                    )}
+                  </td>
+                  <td style={td}>
+                    <Pill
+                      label={it.key_available ? "key ok" : "key missing"}
+                      tone={it.key_available ? "ok" : "warn"}
+                    />
+                    {it.fallback_provider && (
+                      <div style={{ marginTop: 4 }}>
+                        <Pill
+                          label={`fallback ${it.fallback_key_available ? "ok" : "missing"}`}
+                          tone={it.fallback_key_available ? "ok" : "warn"}
+                        />
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -3078,6 +3296,7 @@ function CostBlock({ data }: { data: any }) {
   }
   const models = data?.by_model ?? {};
   const totalCost = Object.values(models).reduce((s: number, m: any) => s + (m?.total_cost_usd ?? 0), 0);
+  const groupedRows = Array.isArray(data?.rows) ? data.rows : null;
   const rows = Object.entries(models).sort(
     ([, a]: any, [, b]: any) => (b?.total_cost_usd ?? 0) - (a?.total_cost_usd ?? 0),
   );
@@ -3091,6 +3310,36 @@ function CostBlock({ data }: { data: any }) {
           last {data?.days ?? 7}d · {data?.n_total ?? 0} runs
         </div>
       </div>
+      {groupedRows ? (
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+          <thead>
+            <tr style={{ color: "var(--muted)", fontSize: "0.7rem", textAlign: "left" }}>
+              <th style={{ padding: "6px 8px", fontWeight: 600 }}>Provider</th>
+              <th style={{ padding: "6px 8px", fontWeight: 600 }}>Use case</th>
+              <th style={{ padding: "6px 8px", fontWeight: 600 }}>Tier</th>
+              <th style={{ padding: "6px 8px", fontWeight: 600 }}>Model</th>
+              <th style={{ padding: "6px 8px", fontWeight: 600 }}>Symbols</th>
+              <th style={{ padding: "6px 8px", fontWeight: 600 }}>Total $</th>
+              <th style={{ padding: "6px 8px", fontWeight: 600 }}>Mean $</th>
+              <th style={{ padding: "6px 8px", fontWeight: 600 }}>Cache hit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groupedRows.map((m: any) => (
+              <tr key={`${m.provider}:${m.use_case}:${m.model}:${m.tier ?? ""}`} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                <td style={{ padding: "8px", fontWeight: 600 }}>{m.provider || "unknown"}</td>
+                <td style={{ padding: "8px", color: "var(--muted)" }}>{m.use_case || "unknown"}</td>
+                <td style={{ padding: "8px", color: "var(--muted)" }}>{m.tier || "—"}</td>
+                <td style={{ padding: "8px", fontFamily: "var(--mono, ui-monospace, monospace)" }}>{m.model}</td>
+                <td style={{ padding: "8px", color: "var(--muted)" }}>{m?.n_symbols ?? 0}</td>
+                <td style={{ padding: "8px" }}>{fmtUSD(m?.total_cost_usd, 2)}</td>
+                <td style={{ padding: "8px", color: "var(--muted)" }}>{fmtUSD(m?.mean_cost_usd, 3)}</td>
+                <td style={{ padding: "8px", color: "var(--muted)" }}>{fmtPct(m?.mean_cache_hit_rate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
         <thead>
           <tr style={{ color: "var(--muted)", fontSize: "0.7rem", textAlign: "left" }}>
@@ -3115,6 +3364,7 @@ function CostBlock({ data }: { data: any }) {
           ))}
         </tbody>
       </table>
+      )}
     </div>
   );
 }

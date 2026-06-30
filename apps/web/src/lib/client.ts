@@ -2526,6 +2526,39 @@ export type ReanalysisQueueItem = {
   sonnet_upside_pct?: number | null;
 };
 
+export type LlmProvider = "anthropic" | "openai";
+export type LlmTier = "deep" | "balanced" | "fast" | "bulk";
+export type LlmConfigItem = {
+  use_case: string;
+  label: string;
+  provider: LlmProvider;
+  tier: LlmTier;
+  model: string;
+  source: string;
+  key_available: boolean;
+  fallback_provider?: LlmProvider | null;
+  fallback_model?: string | null;
+  fallback_key_available?: boolean;
+  model_override?: string | null;
+  fallback_model_override?: string | null;
+  options?: Record<string, unknown>;
+};
+export type LlmConfigResponse = {
+  ok: boolean;
+  providers: LlmProvider[];
+  tiers: LlmTier[];
+  default_models: Record<LlmProvider, Record<LlmTier, string>>;
+  items: LlmConfigItem[];
+};
+export type LlmConfigPatch = {
+  provider?: LlmProvider;
+  tier?: LlmTier;
+  model_override?: string | null;
+  fallback_provider?: LlmProvider | null;
+  fallback_model_override?: string | null;
+  options_json?: Record<string, unknown>;
+};
+
 export async function opsReanalysisQueue(status = "pending", region?: string | null, limit = 200) {
   const params = new URLSearchParams({ status, limit: String(limit) });
   if (region) params.set("region", region);
@@ -2534,10 +2567,39 @@ export async function opsReanalysisQueue(status = "pending", region?: string | n
   );
 }
 
-export async function opsApproveReanalysis(queueId: number, model: "opus" | "sonnet" = "opus") {
-  return fetchJsonOps<{ ok: boolean; symbol?: string; model?: string; run_id?: string; error?: string }>(
-    `/engines/ops/reanalysis-queue/${queueId}/approve?model=${model}`,
+export type ReanalysisApproveOptions =
+  | "opus"
+  | "sonnet"
+  | { provider?: LlmProvider; tier?: LlmTier; modelOverride?: string | null };
+
+export async function opsApproveReanalysis(
+  queueId: number,
+  options: ReanalysisApproveOptions = { tier: "deep" },
+) {
+  const params = new URLSearchParams();
+  if (typeof options === "string") {
+    params.set("model", options);
+  } else {
+    if (options.provider) params.set("provider", options.provider);
+    if (options.tier) params.set("tier", options.tier);
+    if (options.modelOverride) params.set("model_override", options.modelOverride);
+  }
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  return fetchJsonOps<{ ok: boolean; symbol?: string; model?: string; provider?: string; tier?: string; run_id?: string; error?: string }>(
+    `/engines/ops/reanalysis-queue/${queueId}/approve${suffix}`,
     { method: "POST" },
+  );
+}
+
+export async function opsLlmConfig() {
+  return fetchJsonOps<LlmConfigResponse>("/engines/ops/llm-config", undefined, { timeoutMs: 30_000 });
+}
+
+export async function opsUpdateLlmConfig(useCase: string, patch: LlmConfigPatch) {
+  return fetchJsonOps<{ ok: boolean; item: LlmConfigItem }>(
+    `/engines/ops/llm-config/${encodeURIComponent(useCase)}`,
+    { method: "PATCH", body: JSON.stringify(patch) },
+    { timeoutMs: 30_000 },
   );
 }
 

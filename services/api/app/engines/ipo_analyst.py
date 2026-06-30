@@ -855,7 +855,7 @@ def run_ipo_analyst(
 
     # 7. Run agentic loop with self-contained IPO tool set
     try:
-        from ..integrations.openai_llm import call_claude_agentic, LLMError
+        from ..integrations.openai_llm import LLMError, run_llm_agentic
 
         ipo_tools = get_ipo_tool_definitions()
 
@@ -907,7 +907,8 @@ def run_ipo_analyst(
                 return handle_ipo_tool(tool_name, tool_input, sym)
             return {"error": f"Unknown tool: {tool_name}"}
 
-        verdict = call_claude_agentic(
+        verdict = run_llm_agentic(
+            use_case="ipo_analyst",
             system=system,
             initial_message=user_message,
             tools=ipo_tools,

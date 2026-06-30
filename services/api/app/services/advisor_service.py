@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 from ..db import get_engine
-from ..integrations.openai_client import get_openai_client
+from ..integrations.openai_llm import complete_text
 from ..core.user_scope import normalize_user_id
 
 SYSTEM = """You are Invest Copilot.
@@ -83,27 +83,16 @@ def ask_advisor(question: str, top_n: int = 10, region: str | None = "us", user_
         user_id=user_id,
     )
 
-    client = get_openai_client()
-
-    # Responses API (simple non-streaming)
-    resp = client.responses.create(
-        model="gpt-5-mini",
-        input=[
-            {"role": "system", "content": SYSTEM},
-            {
-                "role": "user",
-                "content": (
-                    f"User question:\n{question}\n\n"
-                    f"Latest screener context (top rows):\n{context}\n\n"
-                    "Answer the user. If you reference specific symbols from context, mention them."
-                ),
-            },
-        ],
+    answer_text = complete_text(
+        "advisor_chat",
+        SYSTEM,
+        (
+            f"User question:\n{question}\n\n"
+            f"Latest screener context (top rows):\n{context}\n\n"
+            "Answer the user. If you reference specific symbols from context, mention them."
+        ),
+        max_tokens=2048,
     )
-
-    # Most SDKs expose a convenience text field (varies by version),
-    # but this pattern is safe:
-    answer_text = getattr(resp, "output_text", None) or str(resp)
 
     return {
         "ok": True,

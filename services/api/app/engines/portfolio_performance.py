@@ -538,6 +538,7 @@ def _plain_english_summary(
                 "Summarize performance and explain the most important metric."
             ),
             schema_hint={"plain_english": "string (3-4 sentences)"},
+            use_case="advisor_chat",
         )
         return str(result.get("plain_english", ""))
     except (LLMError, Exception) as e:
@@ -837,6 +838,7 @@ def portfolio_chat_response(
                     "chart_metric": "optional string — 'return' (cumulative % TWR-based) or 'nav' (portfolio value in $) — only when user asks to change what the chart shows",
                 },
             },
+            use_case="advisor_chat",
         )
         return {
             "ok": True,

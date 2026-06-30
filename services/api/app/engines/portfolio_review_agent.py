@@ -425,7 +425,7 @@ def run_portfolio_review(user_id: str, region: str = "us", run_id: str | None = 
             mark_failed(run_id, "no_holdings")
         return {"ok": False, "error": "no_holdings", "run_id": run_id}
 
-    from ..integrations.openai_llm import call_claude_agentic
+    from ..integrations.openai_llm import run_llm_agentic
 
     def tool_executor(tool_name: str, tool_input: dict) -> dict:
         if emit_stage and stage_index_for_tool:
@@ -444,7 +444,8 @@ def run_portfolio_review(user_id: str, region: str = "us", run_id: str | None = 
     )
 
     try:
-        verdict = call_claude_agentic(
+        verdict = run_llm_agentic(
+            use_case="portfolio_review",
             system=_SYSTEM_PROMPT,
             initial_message=initial,
             tools=get_portfolio_tool_definitions(),

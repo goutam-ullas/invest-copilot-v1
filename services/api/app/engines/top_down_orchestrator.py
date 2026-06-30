@@ -382,7 +382,7 @@ def run_market_read(region: str = "us", run_id: str | None = None) -> dict:
     if start_run:
         start_run(run_id, "top_down", scope_key=region)
 
-    from ..integrations.openai_llm import call_claude_agentic
+    from ..integrations.openai_llm import run_llm_agentic
 
     def tool_executor(tool_name: str, tool_input: dict) -> dict:
         if emit_stage and stage_index_for_tool:
@@ -402,7 +402,8 @@ def run_market_read(region: str = "us", run_id: str | None = None) -> dict:
     )
 
     try:
-        verdict = call_claude_agentic(
+        verdict = run_llm_agentic(
+            use_case="market_read",
             system=_SYSTEM_PROMPT,
             initial_message=initial,
             tools=get_top_down_tool_definitions(),

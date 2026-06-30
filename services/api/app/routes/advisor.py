@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from ..core.auth import require_api_key
 from ..core.config import settings
 from ..core.user_scope import get_authenticated_user_id, require_plan
+from ..llm.registry import resolve_llm
 from ..engines.advisor import (
     answer_question,
     set_screener_from_prompt,
@@ -2298,8 +2299,13 @@ async def _stream_dawo_response(
         history: Previous conversation turns [{"role": "user"|"assistant", "content": "..."}].
                  Last 10 turns are sent to the LLM for context.
     """
-    model = settings.ADVISOR_MODEL or "claude-opus-4-6"
-    use_openai = not model.startswith("claude-")
+    resolved_llm = resolve_llm("advisor_chat")
+    model = resolved_llm.model
+    provider = resolved_llm.provider
+    if not resolved_llm.key_available and resolved_llm.fallback_key_available and resolved_llm.fallback_provider and resolved_llm.fallback_model:
+        provider = resolved_llm.fallback_provider
+        model = resolved_llm.fallback_model
+    use_openai = provider == "openai"
 
     if use_openai and not settings.OPENAI_API_KEY:
         error_chunk = json.dumps({"token": "Streaming requires OPENAI_API_KEY to be configured.", "done": True})
@@ -2465,11 +2471,11 @@ async def _stream_dawo_response(
                         pass
             except Exception as claude_err:
                 # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
-                if settings.OPENAI_API_KEY:
+                if resolved_llm.fallback_provider == "openai" and resolved_llm.fallback_model and settings.OPENAI_API_KEY:
                     logger.info("advisor stream: Claude failed (%s), falling back to OpenAI", str(claude_err)[:60])
                     from openai import OpenAI
                     client = OpenAI(api_key=settings.OPENAI_API_KEY)
-                    fallback_model = getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-4o")
+                    fallback_model = resolved_llm.fallback_model
                     oai_messages = [{"role": "system", "content": system}] + conv_messages
                     stream = client.chat.completions.create(
                         model=fallback_model,
@@ -2536,9 +2542,12 @@ async def _stream_agentic_analysis(
     import anthropic
     from ..engines.copilot_tools import get_anthropic_tool_definitions, run_tool
 
-    model = settings.ADVISOR_MODEL or "claude-sonnet-4-6"
-    if not model.startswith("claude-"):
-        model = "claude-sonnet-4-6"  # agentic requires Claude
+    resolved_llm = resolve_llm("advisor_agentic")
+    model = resolved_llm.model
+    if resolved_llm.provider != "anthropic":
+        async for chunk in _stream_dawo_response(message, user_id, history):
+            yield chunk
+        return
 
     # Build system prompt with user context
     system = _ANALYST_SYSTEM_PROMPT
@@ -2872,12 +2881,12 @@ async def _stream_agentic_analysis(
             except Exception as stream_err:
                 logger.exception("agentic iteration %d stream failed: %s", iteration, stream_err)
                 # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
-                if settings.OPENAI_API_KEY:
+                if resolved_llm.fallback_provider == "openai" and resolved_llm.fallback_model and settings.OPENAI_API_KEY:
                     logger.info("agentic: Claude failed on iteration %d, falling back to OpenAI", iteration)
                     try:
                         from openai import OpenAI as _OAI
                         oai_client = _OAI(api_key=settings.OPENAI_API_KEY)
-                        fallback_model = getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-4o")
+                        fallback_model = resolved_llm.fallback_model
                         # Build OpenAI messages — include tool result summaries if tools already ran
                         oai_messages = [{"role": "system", "content": system}]
                         if all_tool_results:

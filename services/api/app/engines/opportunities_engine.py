@@ -462,8 +462,9 @@ def extract_opportunities(symbol: str, region: str = "us") -> dict[str, Any]:
     )
 
     try:
-        from ..integrations.openai_llm import _call_claude
-        raw = _call_claude(
+        from ..integrations.openai_llm import complete_json
+        raw = complete_json(
+            "opportunities",
             system=_SYSTEM_PROMPT,
             user=prompt,
             schema_hint=_SCHEMA_HINT,

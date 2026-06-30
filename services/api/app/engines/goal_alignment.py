@@ -39,8 +39,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from ..core.config import settings
-from ..integrations.openai_llm import _call_claude, _call_openai, LLMError
+from ..integrations.openai_llm import complete_json, LLMError
 
 log = logging.getLogger(__name__)
 
@@ -213,22 +212,13 @@ def score_opportunity_alignment(
     }
 
     try:
-        if GOAL_ALIGNMENT_MODEL.startswith("claude-") and settings.ANTHROPIC_API_KEY:
-            raw = _call_claude(
-                system=_SYSTEM_PROMPT,
-                user=payload,
-                schema_hint=schema_hint,
-                model=GOAL_ALIGNMENT_MODEL,
-            )
-        elif settings.OPENAI_API_KEY:
-            raw = _call_openai(
-                system=_SYSTEM_PROMPT,
-                user=payload,
-                schema_hint=schema_hint,
-                model=getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-4o-mini"),
-            )
-        else:
-            return _fallback("no_api_key")
+        raw = complete_json(
+            "goal_alignment",
+            system=_SYSTEM_PROMPT,
+            user=payload,
+            schema_hint=schema_hint,
+            model=GOAL_ALIGNMENT_MODEL,
+        )
     except LLMError as e:
         log.warning("goal_alignment: LLM error for %s: %s", sym, e)
         return _fallback(f"llm_error: {e}")

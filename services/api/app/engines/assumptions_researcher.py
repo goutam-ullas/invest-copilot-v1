@@ -867,7 +867,7 @@ def _call_haiku(prompt: str, model: str) -> dict[str, Any]:
     We use the existing `_call_claude` helper (which does tool_use to force
     valid JSON). The schema_hint for that helper is loose — we validate
     strictly with Pydantic after."""
-    from ..integrations.openai_llm import _call_claude
+    from ..integrations.openai_llm import complete_json
 
     schema_hint = {
         "symbol": "str",
@@ -881,7 +881,8 @@ def _call_haiku(prompt: str, model: str) -> dict[str, Any]:
         "generated_at": "str (ISO timestamp)",
         "model": "str",
     }
-    return _call_claude(
+    return complete_json(
+        "assumptions_researcher",
         system=_SYSTEM_PROMPT,
         user=prompt,
         schema_hint=schema_hint,

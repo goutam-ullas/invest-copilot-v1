@@ -33,7 +33,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
-from ..integrations.openai_llm import _call_claude, LLMError
+from ..integrations.openai_llm import complete_json, LLMError
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +44,11 @@ log = logging.getLogger(__name__)
 # Judge model is pinned to Sonnet regardless of ADVISOR_MODEL. The judge must
 # NOT accidentally route to Opus pricing. Override via env for experiments.
 JUDGE_MODEL = os.getenv("JUDGE_MODEL", "claude-sonnet-4-6")
+
+
+def _call_claude(system: str, user: str, schema_hint: dict[str, Any], model: str) -> dict[str, Any]:
+    """Compatibility shim for existing tests; resolves through llm_judge config."""
+    return complete_json("llm_judge", system, user, schema_hint, model=model)
 
 _GOLDEN_PATH = Path(__file__).parent.parent.parent / "tests" / "golden" / "dawo_golden_symbols.json"
 

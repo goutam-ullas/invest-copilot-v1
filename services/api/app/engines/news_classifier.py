@@ -580,6 +580,43 @@ def _classify_one_article(
     Never raises.
     """
     use_model = model or settings.NEWS_CLASSIFIER_HAIKU_MODEL
+    if client is None:
+        try:
+            from ..llm.registry import resolve_llm
+            resolved = resolve_llm("news_classifier", legacy_model=use_model)
+            use_model = resolved.model
+            if resolved.provider == "openai":
+                from ..integrations.openai_llm import complete_json
+                system_arg, user_msg = _build_classification_prompt(article)
+                schema_hint = {
+                    name: json.dumps(spec, default=str)
+                    for name, spec in (_TOOL_SCHEMA.get("input_schema", {}).get("properties", {}) or {}).items()
+                }
+                raw_view = complete_json(
+                    "news_classifier",
+                    system_arg,
+                    user_msg,
+                    schema_hint,
+                    model=use_model,
+                )
+                return {
+                    "ok": True,
+                    "raw_view": raw_view,
+                    "haiku_cost_usd": 0.0,
+                    "haiku_input_tokens": 0,
+                    "haiku_output_tokens": 0,
+                    "raw_usage": {"provider": "openai", "model": use_model},
+                }
+        except Exception as e:
+            log.warning("news_classifier provider-resolved call failed: %s", e)
+            return {
+                "ok": False,
+                "reason": f"provider_resolve_error:{e}",
+                "haiku_cost_usd": 0.0,
+                "haiku_input_tokens": 0,
+                "haiku_output_tokens": 0,
+                "raw_usage": {},
+            }
 
     if client is None:
         try:

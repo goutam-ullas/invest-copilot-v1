@@ -526,10 +526,8 @@ class Settings:
 
         # Only require an API key if you actually turned on LLM usage
         if self.ADVISOR_USE_LLM:
-            if self.ADVISOR_MODEL.startswith("claude-") and not self.ANTHROPIC_API_KEY:
-                raise RuntimeError("ADVISOR_MODEL is a Claude model but ANTHROPIC_API_KEY is not set")
-            if not self.ADVISOR_MODEL.startswith("claude-") and not self.OPENAI_API_KEY:
-                raise RuntimeError("OPENAI_API_KEY not set but ADVISOR_USE_LLM=true")
+            if not self.ANTHROPIC_API_KEY and not self.OPENAI_API_KEY:
+                raise RuntimeError("ADVISOR_USE_LLM=true but no Anthropic or OpenAI API key is set")
 
         if self.ENABLE_AUTH and not self.SERVICE_API_KEY:
             raise RuntimeError("ENABLE_AUTH=true but SERVICE_API_KEY not set")

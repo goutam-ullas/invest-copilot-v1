@@ -44,8 +44,7 @@ import os
 import re
 from typing import Any
 
-from ..core.config import settings
-from ..integrations.openai_llm import _call_claude, _call_openai, LLMError
+from ..integrations.openai_llm import complete_json, LLMError
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +58,11 @@ NARRATIVE_COMPOSER_ENABLED = os.getenv(
 # user-facing surface and deserves the same reasoning tier. Override via
 # env var if cost-tiering becomes desirable.
 NARRATIVE_MODEL = os.getenv("NARRATIVE_MODEL", "claude-opus-4-8")
+
+
+def _call_claude(system: str, user: str, schema_hint: dict[str, Any], model: str) -> dict[str, Any]:
+    """Compatibility shim for existing tests; resolves through narrative config."""
+    return complete_json("narrative_composer", system, user, schema_hint, model=model)
 
 # Max prose-generation attempts (1 initial + N-1 retries on validation
 # failure). The retry feeds the specific anchor/spot-leak error back so the
@@ -190,19 +194,10 @@ def generate_final_narrative(
         n_attempts = _attempt + 1
         try:
             _user = payload + retry_note
-            if NARRATIVE_MODEL.startswith("claude-") and settings.ANTHROPIC_API_KEY:
-                raw = _call_claude(
-                    system=_SYSTEM_PROMPT, user=_user,
-                    schema_hint=schema_hint, model=NARRATIVE_MODEL,
-                )
-            elif settings.OPENAI_API_KEY:
-                fallback_model = getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-4o")
-                raw = _call_openai(
-                    system=_SYSTEM_PROMPT, user=_user,
-                    schema_hint=schema_hint, model=fallback_model,
-                )
-            else:
-                return _fallback("no_llm_api_key")
+            raw = _call_claude(
+                system=_SYSTEM_PROMPT, user=_user,
+                schema_hint=schema_hint, model=NARRATIVE_MODEL,
+            )
         except LLMError as e:
             log.warning("narrative: LLM error for %s: %s", symbol, e)
             return _fallback(f"llm_error: {e}")

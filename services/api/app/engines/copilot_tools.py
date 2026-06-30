@@ -4890,7 +4890,7 @@ def _map_whatif_clause(clause: str, symbol: str, context: dict) -> dict:
         "rationale": "string — one sentence: why these deltas follow from the clause, citing the analyst grounding.",
         "interpretation": "string — plain-English restatement of the change (e.g. 'Base revenue growth cut from 14% to 8%, near the bear path').",
     }
-    return call_openai_json(system, user, schema_hint)
+    return call_openai_json(system, user, schema_hint, use_case="advisor_agentic")
 
 
 def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
@@ -5750,7 +5750,7 @@ def _rp_synthesize(selected, seed, fit, sector_weights, objective, amount, phase
             "phasing": "list of {tranche: int, symbols: list of str, day_offset: int, note: str}",
             "overall_rationale": "str, 2-3 sentences tying the plan to the objective + portfolio fit",
         }
-        out = call_openai_json(system, user, schema_hint)
+        out = call_openai_json(system, user, schema_hint, use_case="advisor_agentic")
         if not isinstance(out, dict):
             return fb, "deterministic"
         sel_syms = {c["symbol"] for c in selected}

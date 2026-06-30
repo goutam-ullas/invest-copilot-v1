@@ -197,7 +197,7 @@ def _call_haiku_judge(
     """Return (score, rationale) from the Haiku judge. Returns
     (None, None) on any failure — quantitative error still persists."""
     try:
-        from ..integrations.openai_llm import _call_claude
+        from ..integrations.openai_llm import complete_json
     except Exception as e:
         log.debug("forward_pe_backtest: openai_llm unavailable: %s", e)
         return (None, None)
@@ -219,7 +219,8 @@ def _call_haiku_judge(
     )
 
     try:
-        raw = _call_claude(
+        raw = complete_json(
+            "forward_pe_backtest",
             system=_JUDGE_SYSTEM_PROMPT,
             user=user_prompt,
             schema_hint=_JUDGE_SCHEMA,

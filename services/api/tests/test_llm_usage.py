@@ -55,11 +55,14 @@ def test_record_usage_writes_row(db_engine):
     llm_usage.record_usage(
         "claude-haiku-4-5", _FakeUsage(i=1000, o=500),
         feature="filing_sentiment.run", symbol="AAPL",
+        provider="anthropic", use_case="filing_sentiment",
+        tier="balanced", resolved_model="claude-haiku-4-5",
+        fallback_used=False,
     )
     with db_engine.connect() as c:
         row = c.execute(text(
             "SELECT feature, model, symbol, input_tokens, output_tokens, "
-            "estimated_cost_usd FROM llm_usage"
+            "estimated_cost_usd, provider, use_case, tier, resolved_model, fallback_used FROM llm_usage"
         )).fetchone()
     assert row is not None
     assert row[0] == "filing_sentiment.run"
@@ -67,6 +70,11 @@ def test_record_usage_writes_row(db_engine):
     assert row[2] == "AAPL"
     assert row[3] == 1000 and row[4] == 500
     assert row[5] > 0
+    assert row[6] == "anthropic"
+    assert row[7] == "filing_sentiment"
+    assert row[8] == "balanced"
+    assert row[9] == "claude-haiku-4-5"
+    assert row[10] in (0, False)
 
 
 def test_record_usage_accepts_dict(db_engine):

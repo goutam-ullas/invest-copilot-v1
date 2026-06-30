@@ -462,7 +462,7 @@ def _llm_plan(*, objective: str, strategy_note: str | None, risk_profile: str | 
         "Do not use internal codenames or technical version labels."
     )
     try:
-        out = call_openai_json(system_prompt, user_prompt, schema_hint)
+        out = call_openai_json(system_prompt, user_prompt, schema_hint, use_case="research_planner")
     except LLMError:
         return None
     except Exception:

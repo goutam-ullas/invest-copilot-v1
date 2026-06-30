@@ -4007,10 +4007,11 @@ For the secular-shift enumeration, prefer the disclosed forward risks when prese
 supplement with your own world knowledge only if the disclosed set is thin."""
 
     try:
-        from ..integrations.openai_llm import _call_claude, LLMError
+        from ..integrations.openai_llm import complete_json, LLMError
 
         bear_model = os.getenv("DEBATE_BEAR_MODEL", "claude-haiku-4-5")
-        result = _call_claude(
+        result = complete_json(
+            "debate_bear",
             system=_BEAR_CHALLENGER_SYSTEM,
             user=user_msg,
             schema_hint=_BEAR_CHALLENGER_SCHEMA,
@@ -4317,10 +4318,11 @@ narratives and transcript bull signals when present; supplement with
 your own world knowledge only if the disclosed set is thin."""
 
     try:
-        from ..integrations.openai_llm import _call_claude
+        from ..integrations.openai_llm import complete_json
 
         bull_model = os.getenv("DEBATE_BULL_MODEL", "claude-haiku-4-5")
-        result = _call_claude(
+        result = complete_json(
+            "debate_bull",
             system=_BULL_CHAMPION_SYSTEM,
             user=user_msg,
             schema_hint=_BULL_CHAMPION_SCHEMA,
@@ -8564,8 +8566,9 @@ def _run_coherence_verifier(params: dict, *, symbol: str | None = None) -> list[
             + "\n\nNARRATIVE — variant_perception:\n" + vp.strip()[:2000]
             + "\n\nNARRATIVE — thesis:\n" + str(params.get("thesis") or "")[:1500]
         )
-        from ..integrations.openai_llm import _call_claude
-        raw = _call_claude(
+        from ..integrations.openai_llm import complete_json
+        raw = complete_json(
+            "lead_analyst_coherence",
             system=_COHERENCE_VERIFIER_SYSTEM, user=user,
             schema_hint=_COHERENCE_VERIFIER_SCHEMA, model=_COHERENCE_VERIFIER_MODEL,
         )

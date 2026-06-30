@@ -346,8 +346,9 @@ def _call_haiku(symbol: str, items: list[dict[str, Any]], news: list[dict[str, A
     }
 
     try:
-        from ..integrations.openai_llm import _call_claude
-        raw = _call_claude(
+        from ..integrations.openai_llm import complete_json
+        raw = complete_json(
+            "risk_validity",
             system=_SYSTEM_PROMPT,
             user=user,
             schema_hint=schema_hint,

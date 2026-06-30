@@ -10,6 +10,7 @@ Never raises.
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
 
@@ -103,13 +104,19 @@ def extract_portfolio_from_screenshot(image_bytes: bytes, mime_type: str = "imag
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
 
     try:
+        from ..llm.registry import resolve_llm
+
+        resolved = resolve_llm("screenshot_extract", legacy_model=SCREENSHOT_EXTRACT_MODEL)
+        if resolved.provider == "openai":
+            return _extract_with_openai(image_bytes, mime_type, resolved.model)
+
         from ..integrations.anthropic_client import get_anthropic_client
 
         client = get_anthropic_client()
         b64_data = base64.b64encode(image_bytes).decode("utf-8")
 
         response = client.messages.create(
-            model=SCREENSHOT_EXTRACT_MODEL,
+            model=resolved.model,
             max_tokens=8192,
             system=_SYSTEM_PROMPT,
             tools=[_TOOL_POSITIONS, _TOOL_TRANSACTIONS],
@@ -157,3 +164,65 @@ def extract_portfolio_from_screenshot(image_bytes: bytes, mime_type: str = "imag
     except Exception as e:
         log.exception("screenshot_extract failed: %s", e)
         return {"ok": False, "error": str(e)}
+
+
+def _extract_with_openai(image_bytes: bytes, mime_type: str, model: str) -> dict:
+    from ..core.config import settings
+
+    if not settings.OPENAI_API_KEY:
+        return {"ok": False, "error": "OPENAI_API_KEY not set"}
+    from openai import OpenAI
+
+    b64_data = base64.b64encode(image_bytes).decode("utf-8")
+    data_url = f"data:{mime_type};base64,{b64_data}"
+    schema_hint = {
+        "format": "positions or transactions",
+        "rows": "array of extracted rows. For positions include symbol, qty, avg_cost when visible. For transactions include symbol, action, qty, price, trade_date.",
+        "row_count": "integer number of rows extracted",
+    }
+    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    response = client.responses.create(
+        model=model,
+        input=[
+            {"role": "system", "content": _SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": (
+                            "Extract portfolio data from this screenshot. "
+                            "Return ONLY valid JSON matching this hint:\n"
+                            f"{json.dumps(schema_hint, indent=2)}"
+                        ),
+                    },
+                    {"type": "input_image", "image_url": data_url},
+                ],
+            },
+        ],
+    )
+    content = getattr(response, "output_text", None) or ""
+    if not content:
+        parts: list[str] = []
+        for item in getattr(response, "output", []) or []:
+            for block in getattr(item, "content", []) or []:
+                txt = getattr(block, "text", None)
+                if txt:
+                    parts.append(str(txt))
+        content = "\n".join(parts)
+    try:
+        data = json.loads(content)
+    except Exception:
+        start = content.find("{")
+        end = content.rfind("}")
+        if start == -1 or end <= start:
+            return {"ok": False, "error": "Could not extract structured JSON from this image."}
+        data = json.loads(content[start : end + 1])
+    rows = data.get("rows") if isinstance(data, dict) else []
+    if not isinstance(rows, list):
+        rows = []
+    fmt = str((data or {}).get("format") or "positions").strip().lower()
+    if fmt not in {"positions", "transactions"}:
+        fmt = "positions"
+    log.info("screenshot_extract: provider=openai format=%s rows=%d", fmt, len(rows))
+    return {"ok": True, "format": fmt, "rows": rows, "row_count": len(rows)}

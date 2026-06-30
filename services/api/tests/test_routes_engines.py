@@ -55,6 +55,30 @@ def test_runs_empty(client):
     assert isinstance(data, (dict, list))
 
 
+def test_ops_llm_config_get_and_patch(client, monkeypatch):
+    from app.db import get_engine
+
+    eng = get_engine()
+    monkeypatch.setattr("app.llm.registry.get_engine", lambda: eng)
+
+    resp = client.get("/engines/ops/llm-config")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert {"anthropic", "openai"} <= set(data["providers"])
+    assert any(i["use_case"] == "lead_analyst" for i in data["items"])
+
+    patch = client.patch(
+        "/engines/ops/llm-config/lead_analyst",
+        json={"provider": "openai", "tier": "deep", "model_override": None},
+    )
+    assert patch.status_code == 200
+    item = patch.json()["item"]
+    assert item["use_case"] == "lead_analyst"
+    assert item["provider"] == "openai"
+    assert item["model"] == "gpt-5.5"
+
+
 # ---------------------------------------------------------------------------
 # /analyst/research endpoint — on-demand trigger + plan gating
 # ---------------------------------------------------------------------------

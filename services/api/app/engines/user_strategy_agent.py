@@ -174,6 +174,7 @@ def _llm_policy(
             system=system_prompt,
             user=f"Convert this user profile into policy JSON: {dumps_json(user_blob)}",
             schema_hint=schema_hint,
+            use_case="generic_json",
         )
     except (LLMError, Exception):
         return None

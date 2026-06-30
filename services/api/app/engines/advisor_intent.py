@@ -144,7 +144,7 @@ def _llm_intent(question: str | None) -> dict[str, Any] | None:
         "Return JSON only, no prose. Prefer high precision over recall."
     )
     try:
-        out = call_openai_json(system, str(question or ""), schema)
+        out = call_openai_json(system, str(question or ""), schema, use_case="research_planner")
     except LLMError:
         return None
     except Exception:

@@ -710,8 +710,9 @@ def generate_analyst_note(user_id: str) -> dict:
         context, meta = assembled
 
         try:
-            from ..integrations.openai_llm import _call_claude
-            raw = _call_claude(
+            from ..integrations.openai_llm import complete_json
+            raw = complete_json(
+                "brief_synthesis",
                 system=ANALYST_VOICE_PROMPT,
                 user=context,
                 schema_hint=NOTE_SCHEMA,
@@ -876,8 +877,9 @@ def generate_market_only_note(region: str = "us") -> dict:
         return {"ok": True, "narrative": cached, "cached": True}
     try:
         context = _assemble_market_only_context(region)
-        from ..integrations.openai_llm import _call_claude
-        raw = _call_claude(
+        from ..integrations.openai_llm import complete_json
+        raw = complete_json(
+            "brief_synthesis",
             system=ANALYST_VOICE_PROMPT + "\n\n" + MARKET_ONLY_PREAMBLE,
             user=context,
             schema_hint=NOTE_SCHEMA,
@@ -1226,8 +1228,9 @@ def generate_weekly_review(user_id: str) -> dict:
             return {"ok": False, "reason": "no_positions"}
         context, meta = assembled
         try:
-            from ..integrations.openai_llm import _call_claude
-            raw = _call_claude(
+            from ..integrations.openai_llm import complete_json
+            raw = complete_json(
+                "brief_synthesis",
                 system=ANALYST_VOICE_PROMPT + "\n\n" + WEEKLY_REVIEW_PREAMBLE,
                 user=context,
                 schema_hint=NOTE_SCHEMA,

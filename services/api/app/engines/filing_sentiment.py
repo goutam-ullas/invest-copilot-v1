@@ -18,7 +18,6 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
-from ..core.config import settings
 
 log = logging.getLogger(__name__)
 
@@ -148,48 +147,22 @@ def _analyze_filing_text(symbol: str, text_content: str, doc_type: str) -> dict[
         system_prompt += _DEPTH_PROMPT_ADDENDUM
     tool_schema = _get_tool_schema()
 
-    # Try Claude first
-    if (settings.ANTHROPIC_API_KEY or "").strip():
-        try:
-            import anthropic
-            client = anthropic.Anthropic(
-                api_key=settings.ANTHROPIC_API_KEY,
-                timeout=FILING_SENTIMENT_TIMEOUT,
-            )
-            resp = client.messages.create(
-                model=FILING_SENTIMENT_MODEL,
-                max_tokens=1024,
-                system=system_prompt,
-                tools=[tool_schema],
-                tool_choice={"type": "tool", "name": "filing_sentiment"},
-                messages=[{"role": "user", "content": user_msg}],
-            )
-            for block in resp.content:
-                if block.type == "tool_use":
-                    return dict(block.input)
-        except Exception as e:
-            log.warning("filing_sentiment Claude call failed for %s: %s", symbol, e)
-
-    # Fallback to OpenAI
-    if (settings.OPENAI_API_KEY or "").strip():
-        try:
-            from openai import OpenAI
-            client = OpenAI(api_key=settings.OPENAI_API_KEY)
-            resp = client.chat.completions.create(
-                model=settings.OPENAI_FALLBACK_MODEL,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_msg},
-                ],
-                max_completion_tokens=1024,
-                response_format={"type": "json_object"},
-            )
-            txt = resp.choices[0].message.content
-            return json.loads(txt) if txt else None
-        except Exception as e:
-            log.warning("filing_sentiment OpenAI fallback failed for %s: %s", symbol, e)
-
-    return None
+    schema_hint = {
+        name: json.dumps(spec, default=str)
+        for name, spec in (tool_schema.get("input_schema", {}).get("properties", {}) or {}).items()
+    }
+    try:
+        from ..integrations.openai_llm import complete_json
+        return complete_json(
+            "filing_sentiment",
+            system_prompt,
+            user_msg,
+            schema_hint,
+            model=FILING_SENTIMENT_MODEL,
+        )
+    except Exception as e:
+        log.warning("filing_sentiment LLM call failed for %s: %s", symbol, e)
+        return None
 
 
 # ---------------------------------------------------------------------------

@@ -97,7 +97,7 @@ def _classify_guidance(guidance_text: str | None) -> str:
             "was raised, maintained, lowered, or withdrawn. Reply with JSON only."
         )
         user = f"Guidance text: {guidance_text[:1000]}"
-        result = call_openai_json(system, user, _GUIDANCE_SCHEMA)
+        result = call_openai_json(system, user, _GUIDANCE_SCHEMA, use_case="generic_json")
         classification = str(result.get("classification") or "").lower().strip()
         if classification in ("raised", "maintained", "lowered", "withdrawn"):
             return classification

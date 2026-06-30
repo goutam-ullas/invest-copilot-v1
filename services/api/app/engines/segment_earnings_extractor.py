@@ -221,8 +221,9 @@ def _extract_segment_names_first_pass(symbol: str, content: str, source_section:
         f"END SECTION."
     )
     try:
-        from ..integrations.openai_llm import _call_claude
-        raw = _call_claude(
+        from ..integrations.openai_llm import complete_json
+        raw = complete_json(
+            "segment_earnings",
             system=_PASS1_SYSTEM_PROMPT,
             user=prompt,
             schema_hint=_PASS1_SCHEMA_HINT,
@@ -505,8 +506,9 @@ def extract_segment_earnings(symbol: str, region: str = "us") -> dict:
         )
 
     try:
-        from ..integrations.openai_llm import _call_claude
-        raw = _call_claude(
+        from ..integrations.openai_llm import complete_json
+        raw = complete_json(
+            "segment_earnings",
             system=_SYSTEM_PROMPT,
             user=prompt,
             schema_hint=_SCHEMA_HINT,

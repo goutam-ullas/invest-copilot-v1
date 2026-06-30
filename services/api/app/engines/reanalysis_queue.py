@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
+from ..llm.registry import DEFAULT_MODELS, resolve_llm
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +41,29 @@ def _resolve_model(label: str | None) -> tuple[str, str]:
     if lbl == "sonnet":
         return "sonnet", _MODEL_SONNET
     return "opus", _MODEL_OPUS
+
+
+def _resolve_provider_choice(
+    *,
+    model: str | None,
+    provider: str | None,
+    tier: str | None,
+    model_override: str | None,
+) -> tuple[str, str, str, str]:
+    legacy = (model or "").strip().lower()
+    if legacy in ("opus", "sonnet") and not provider and not tier and not model_override:
+        label, model_string = _resolve_model(legacy)
+        return label, model_string, "anthropic", "deep" if label == "opus" else "balanced"
+
+    base = resolve_llm("lead_analyst")
+    p = (provider or base.provider or "anthropic").strip().lower()
+    if p not in DEFAULT_MODELS:
+        p = base.provider
+    t = (tier or base.tier or "deep").strip().lower()
+    if t not in DEFAULT_MODELS[p]:
+        t = base.tier
+    model_string = (model_override or "").strip() or DEFAULT_MODELS[p][t]
+    return f"{p}:{t}", model_string, p, t
 
 
 def _now_iso() -> str:
@@ -261,7 +285,14 @@ def _mark(queue_id: int, status: str, result: dict | None = None, run_id: str | 
         log.warning("reanalysis_queue._mark(%s, %s) failed: %s", queue_id, status, e)
 
 
-def approve(queue_id: int, model: str | None = "opus", operator: str | None = None) -> dict:
+def approve(
+    queue_id: int,
+    model: str | None = None,
+    operator: str | None = None,
+    provider: str | None = None,
+    tier: str | None = None,
+    model_override: str | None = None,
+) -> dict:
     """Approve a queued candidate → enqueue a durable Lead Analyst job on the
     operator-chosen model. Returns immediately with the run handle; the row
     transitions pending → running → done/failed as the job executes."""
@@ -276,7 +307,12 @@ def approve(queue_id: int, model: str | None = "opus", operator: str | None = No
         if row[2] != "pending":
             return {"ok": False, "error": f"not_pending (status={row[2]})"}
         symbol, region = row[0], row[1]
-        model_label, model_string = _resolve_model(model)
+        model_label, model_string, model_provider, model_tier = _resolve_provider_choice(
+            model=model,
+            provider=provider,
+            tier=tier,
+            model_override=model_override,
+        )
 
         # Mark approved immediately so the row leaves the pending list even if
         # the worker pickup is slightly delayed.
@@ -319,7 +355,14 @@ def approve(queue_id: int, model: str | None = "opus", operator: str | None = No
         state = _queue.submit(
             job_name="reanalysis.approved",
             fn=_run,
-            payload={"symbol": symbol, "region": region, "model": model_label, "queue_id": int(queue_id)},
+            payload={
+                "symbol": symbol,
+                "region": region,
+                "model": model_label,
+                "provider": model_provider,
+                "tier": model_tier,
+                "queue_id": int(queue_id),
+            },
             max_attempts=1,
             idempotency_key=f"reanalysis-{queue_id}",
         )
@@ -328,7 +371,8 @@ def approve(queue_id: int, model: str | None = "opus", operator: str | None = No
             _mark(queue_id, "running", run_id=run_id)
         return {
             "ok": True, "id": int(queue_id), "symbol": symbol,
-            "model": model_label, "model_string": model_string, "run_id": run_id,
+            "model": model_label, "provider": model_provider, "tier": model_tier,
+            "model_string": model_string, "run_id": run_id,
         }
     except Exception as e:
         log.exception("reanalysis_queue.approve failed: %s", e)

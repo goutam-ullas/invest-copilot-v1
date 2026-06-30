@@ -1092,8 +1092,9 @@ def generate_macro_view(region: str = "us") -> dict:
     try:
         context = _render_substrate_context(sub)
         try:
-            from ..integrations.openai_llm import _call_claude
-            raw = _call_claude(
+            from ..integrations.openai_llm import complete_json
+            raw = complete_json(
+                "macro_view",
                 system=MACRO_VOICE_PROMPT,
                 user=context,
                 schema_hint=VIEW_SCHEMA,

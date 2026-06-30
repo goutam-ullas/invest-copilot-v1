@@ -6,6 +6,7 @@ import requests
 from typing import Any
 
 from ..core.config import settings
+from ..llm.registry import ResolvedLLM, resolve_llm
 
 
 class LLMError(RuntimeError):
@@ -126,20 +127,61 @@ def _call_claude(system: str, user: str, schema_hint: dict[str, Any], model: str
 # ---------------------------------------------------------------------------
 
 def _call_openai(system: str, user: str, schema_hint: dict[str, Any], model: str) -> dict[str, Any]:
-    """Call OpenAI Chat Completions and parse JSON from response."""
+    """Call OpenAI Responses API when available and parse JSON.
+
+    Falls back to Chat Completions for SDK/API compatibility. The wrapper is
+    intentionally small because provider/model selection lives in
+    app.llm.registry, not at individual call sites.
+    """
     if not settings.OPENAI_API_KEY:
         raise LLMError("OPENAI_API_KEY not set")
-    url = "https://api.openai.com/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
-        "Content-Type": "application/json",
-    }
     prompt = (
         "Return ONLY valid JSON.\n"
         "JSON schema hint:\n"
         f"{json.dumps(schema_hint, indent=2)}\n\n"
         f"{user}"
     )
+    try:
+        from openai import OpenAI
+        client = OpenAI(api_key=settings.OPENAI_API_KEY)
+        resp = client.responses.create(
+            model=model,
+            input=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+        )
+        content = getattr(resp, "output_text", None) or ""
+        if not content:
+            # Conservative extraction for SDKs that expose response items but
+            # not the convenience output_text field.
+            parts: list[str] = []
+            for item in getattr(resp, "output", []) or []:
+                for block in getattr(item, "content", []) or []:
+                    txt = getattr(block, "text", None)
+                    if txt:
+                        parts.append(txt)
+            content = "\n".join(parts)
+        if content:
+            try:
+                return json.loads(content)
+            except Exception:
+                start = content.find("{")
+                end = content.rfind("}")
+                if start != -1 and end > start:
+                    return json.loads(content[start : end + 1])
+                raise
+    except Exception:
+        # Keep the historical Chat Completions path as a compatibility
+        # fallback. The caller will surface a normal LLMError if this also
+        # fails.
+        pass
+
+    url = "https://api.openai.com/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
+        "Content-Type": "application/json",
+    }
     payload = {
         "model": model,
         "messages": [
@@ -160,6 +202,54 @@ def _call_openai(system: str, user: str, schema_hint: dict[str, Any], model: str
         if start != -1 and end > start:
             return json.loads(content[start : end + 1])
         raise
+
+
+def _call_claude_text(system: str, user: str, model: str, *, max_tokens: int = 2048) -> str:
+    if not settings.ANTHROPIC_API_KEY:
+        raise LLMError("ANTHROPIC_API_KEY not set")
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+    response = client.messages.create(
+        model=model,
+        max_tokens=max_tokens,
+        system=system,
+        messages=[{"role": "user", "content": user}],
+    )
+    parts: list[str] = []
+    for block in getattr(response, "content", []) or []:
+        txt = getattr(block, "text", None)
+        if txt:
+            parts.append(str(txt))
+    return "\n".join(parts).strip()
+
+
+def _call_openai_text(system: str, user: str, model: str, *, max_tokens: int = 2048) -> str:
+    if not settings.OPENAI_API_KEY:
+        raise LLMError("OPENAI_API_KEY not set")
+    from openai import OpenAI
+
+    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    try:
+        resp = client.responses.create(
+            model=model,
+            input=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            max_output_tokens=max_tokens,
+        )
+        return _extract_openai_text(resp).strip()
+    except Exception:
+        resp = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            max_completion_tokens=max_tokens,
+        )
+        return (resp.choices[0].message.content or "").strip()
 
 
 # ---------------------------------------------------------------------------
@@ -548,7 +638,7 @@ _PRICE_PER_MTOK: dict[str, dict[str, float]] = {
     # Opus 4.8 = current default reasoning tier. Pricing mirrors the stable
     # Opus tier; verify against https://www.anthropic.com/pricing for billing.
     "claude-opus-4-8": {
-        "input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75,
+        "input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_creation": 6.25,
     },
     # Retained for historical cost attribution of pre-4.8 analyst_research rows.
     "claude-opus-4-7": {
@@ -1067,26 +1157,278 @@ def _fallback_verdict_from_tools(tool_results: dict[str, Any]) -> dict[str, Any]
 
 
 # ---------------------------------------------------------------------------
-# Public API — routes to Claude or OpenAI based on ADVISOR_MODEL
+# Public API — routes to Anthropic or OpenAI via the LLM registry
 # ---------------------------------------------------------------------------
 
-def call_openai_json(system: str, user: str, schema_hint: dict[str, Any]) -> dict[str, Any]:
+def _record_openai_usage_placeholder(resolved: ResolvedLLM, *, feature: str | None = None, fallback_used: bool = False) -> None:
+    """OpenAI Responses/Chat responses expose token usage through several SDK
+    shapes; this compatibility shim intentionally does not guess. The call
+    paths that have usage objects pass them directly to llm_usage.record_usage.
     """
-    Route to Claude (tool_use) or OpenAI based on ADVISOR_MODEL.
+    return None
 
-    Primary:  ADVISOR_MODEL starts with 'claude-' and ANTHROPIC_API_KEY is set → Claude path.
-    Fallback: OPENAI_API_KEY is set → OpenAI path using OPENAI_FALLBACK_MODEL (not the Claude
-              model name, which would be rejected by the OpenAI API).
-    Callers do not need to change.
+
+def call_openai_json(
+    system: str,
+    user: str,
+    schema_hint: dict[str, Any],
+    *,
+    use_case: str = "generic_json",
+    model: str | None = None,
+) -> dict[str, Any]:
     """
-    model = settings.ADVISOR_MODEL
-    if _is_claude(model) and settings.ANTHROPIC_API_KEY:
-        return _call_claude(system, user, schema_hint, model)
-    if settings.OPENAI_API_KEY:
-        # When ADVISOR_MODEL is a Claude name but no Anthropic key is available, use the
-        # dedicated OpenAI fallback model instead of passing the Claude name to OpenAI.
-        openai_model = settings.OPENAI_FALLBACK_MODEL if _is_claude(model) else model
-        return _call_openai(system, user, schema_hint, openai_model)
+    Route to Anthropic or OpenAI based on the provider-aware LLM registry.
+
+    The old name is kept for compatibility with existing callers. New callers
+    should pass a concrete use_case so ETF/extraction/judge/etc. do not inherit
+    the advisor model.
+    """
+    resolved = resolve_llm(use_case, legacy_model=model)
+    selected_error: Exception | None = None
+    if resolved.provider == "anthropic":
+        try:
+            return _call_claude(
+                system=system,
+                user=user,
+                schema_hint=schema_hint,
+                model=resolved.model,
+            )
+        except Exception as exc:
+            selected_error = exc
+    if resolved.provider == "openai":
+        try:
+            _record_openai_usage_placeholder(resolved)
+            return _call_openai(
+                system=system,
+                user=user,
+                schema_hint=schema_hint,
+                model=resolved.model,
+            )
+        except Exception as exc:
+            selected_error = exc
+
+    if resolved.fallback_provider == "anthropic" and resolved.fallback_model:
+        return _call_claude(
+            system=system,
+            user=user,
+            schema_hint=schema_hint,
+            model=resolved.fallback_model,
+        )
+    if resolved.fallback_provider == "openai" and resolved.fallback_model:
+        return _call_openai(
+            system=system,
+            user=user,
+            schema_hint=schema_hint,
+            model=resolved.fallback_model,
+        )
+    if selected_error is not None:
+        raise LLMError(
+            f"LLM call failed for use_case={use_case} provider={resolved.provider}: {selected_error}"
+        ) from selected_error
     raise LLMError(
-        "No API key configured: set ANTHROPIC_API_KEY (for Claude) or OPENAI_API_KEY (for OpenAI)"
+        f"No API key configured for use_case={use_case}: selected provider={resolved.provider}"
+    )
+
+
+def complete_json(
+    use_case: str,
+    system: str,
+    user: str,
+    schema_hint: dict[str, Any],
+    *,
+    model: str | None = None,
+) -> dict[str, Any]:
+    return call_openai_json(system, user, schema_hint, use_case=use_case, model=model)
+
+
+def complete_text(
+    use_case: str,
+    system: str,
+    user: str,
+    *,
+    model: str | None = None,
+    max_tokens: int = 2048,
+) -> str:
+    resolved = resolve_llm(use_case, legacy_model=model)
+    selected_error: Exception | None = None
+    if resolved.provider == "anthropic":
+        try:
+            return _call_claude_text(system, user, resolved.model, max_tokens=max_tokens)
+        except Exception as exc:
+            selected_error = exc
+    if resolved.provider == "openai":
+        try:
+            return _call_openai_text(system, user, resolved.model, max_tokens=max_tokens)
+        except Exception as exc:
+            selected_error = exc
+    if resolved.fallback_provider == "anthropic" and resolved.fallback_model:
+        return _call_claude_text(system, user, resolved.fallback_model, max_tokens=max_tokens)
+    if resolved.fallback_provider == "openai" and resolved.fallback_model:
+        return _call_openai_text(system, user, resolved.fallback_model, max_tokens=max_tokens)
+    if selected_error is not None:
+        raise LLMError(
+            f"LLM text call failed for use_case={use_case} provider={resolved.provider}: {selected_error}"
+        ) from selected_error
+    raise LLMError(
+        f"No API key configured for use_case={use_case}: selected provider={resolved.provider}"
+    )
+
+
+def _anthropic_tool_to_openai(tool: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "name": tool.get("name"),
+        "description": tool.get("description") or "",
+        "parameters": tool.get("input_schema") or {"type": "object", "properties": {}},
+    }
+
+
+def _extract_openai_text(response: Any) -> str:
+    text = getattr(response, "output_text", None)
+    if text:
+        return str(text)
+    parts: list[str] = []
+    for item in getattr(response, "output", []) or []:
+        for block in getattr(item, "content", []) or []:
+            txt = getattr(block, "text", None)
+            if txt:
+                parts.append(str(txt))
+    return "\n".join(parts)
+
+
+def _openai_function_calls(response: Any) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+    for item in getattr(response, "output", []) or []:
+        typ = getattr(item, "type", None) or (item.get("type") if isinstance(item, dict) else None)
+        if typ != "function_call":
+            continue
+        name = getattr(item, "name", None) or (item.get("name") if isinstance(item, dict) else None)
+        args = getattr(item, "arguments", None) or (item.get("arguments") if isinstance(item, dict) else "{}")
+        call_id = getattr(item, "call_id", None) or (item.get("call_id") if isinstance(item, dict) else None)
+        try:
+            parsed = json.loads(args or "{}") if isinstance(args, str) else dict(args or {})
+        except Exception:
+            parsed = {}
+        if name:
+            calls.append({"name": name, "input": parsed, "call_id": call_id})
+    return calls
+
+
+def _run_openai_agentic(
+    *,
+    resolved: ResolvedLLM,
+    system: str,
+    initial_message: str,
+    tools: list[dict[str, Any]],
+    tool_executor: Any,
+    max_iterations: int,
+    terminal_tool: str,
+) -> dict[str, Any]:
+    if not settings.OPENAI_API_KEY:
+        raise LLMError("OPENAI_API_KEY not set")
+    from openai import OpenAI
+
+    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    openai_tools = [_anthropic_tool_to_openai(t) for t in (tools or []) if t.get("name")]
+    input_items: list[dict[str, Any]] = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": initial_message},
+    ]
+    previous_response_id = None
+    all_tool_results: dict[str, Any] = {}
+    last_text = ""
+
+    for _ in range(max_iterations):
+        kwargs: dict[str, Any] = {
+            "model": resolved.model,
+            "input": input_items if previous_response_id is None else input_items,
+            "tools": openai_tools,
+        }
+        if previous_response_id:
+            kwargs["previous_response_id"] = previous_response_id
+        response = client.responses.create(**kwargs)
+        previous_response_id = getattr(response, "id", previous_response_id)
+        text_out = _extract_openai_text(response)
+        if text_out:
+            last_text = text_out
+        calls = _openai_function_calls(response)
+        if not calls:
+            break
+
+        input_items = []
+        for call in calls:
+            name = call["name"]
+            payload = dict(call.get("input") or {})
+            if name == terminal_tool:
+                term_result = tool_executor(name, payload)
+                if term_result.get("reconciliation_ok", True):
+                    verdict = dict(term_result.get("verdict") or payload)
+                    verdict["_tool_derived"] = _summarize_tool_results(all_tool_results)
+                    verdict["_llm_usage"] = {
+                        "model": resolved.model,
+                        "provider": "openai",
+                        "use_case": resolved.use_case,
+                        "tier": resolved.tier,
+                    }
+                    return verdict
+                input_items.append({
+                    "type": "function_call_output",
+                    "call_id": call.get("call_id"),
+                    "output": json.dumps(term_result, default=str),
+                })
+                continue
+            try:
+                result = tool_executor(name, payload)
+            except Exception as exc:
+                result = {"error": str(exc)}
+            all_tool_results[name] = result
+            input_items.append({
+                "type": "function_call_output",
+                "call_id": call.get("call_id"),
+                "output": json.dumps(result, default=str),
+            })
+
+    fallback = _fallback_verdict_from_tools(all_tool_results)
+    if last_text and not all_tool_results:
+        fallback["thesis"] = last_text[:2000]
+        fallback["explanation_short"] = last_text[:300]
+    fallback["_llm_usage"] = {
+        "model": resolved.model,
+        "provider": "openai",
+        "use_case": resolved.use_case,
+        "tier": resolved.tier,
+    }
+    return fallback
+
+
+def run_llm_agentic(
+    *,
+    use_case: str,
+    system: str,
+    initial_message: str,
+    tools: list[dict[str, Any]],
+    tool_executor: Any,
+    max_iterations: int = 7,
+    terminal_tool: str = "finalize_report",
+    model: str | None = None,
+) -> dict[str, Any]:
+    resolved = resolve_llm(use_case, legacy_model=model)
+    if resolved.provider == "anthropic":
+        return call_claude_agentic(
+            system=system,
+            initial_message=initial_message,
+            tools=tools,
+            tool_executor=tool_executor,
+            max_iterations=max_iterations,
+            terminal_tool=terminal_tool,
+            model=resolved.model,
+        )
+    return _run_openai_agentic(
+        resolved=resolved,
+        system=system,
+        initial_message=initial_message,
+        tools=tools,
+        tool_executor=tool_executor,
+        max_iterations=max_iterations,
+        terminal_tool=terminal_tool,
     )

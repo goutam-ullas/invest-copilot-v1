@@ -185,7 +185,7 @@ def extract_catalysts_from_filing(symbol: str, filing_text: str) -> list[dict]:
     )
 
     try:
-        result = call_openai_json(system_prompt, user_prompt, schema_hint)
+        result = call_openai_json(system_prompt, user_prompt, schema_hint, use_case="generic_json")
     except LLMError as e:
         log.warning("extract_catalysts_from_filing(%s): LLM error: %s", symbol, e)
         return []
