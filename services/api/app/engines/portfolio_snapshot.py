@@ -34,6 +34,14 @@ PORTFOLIO_SNAPSHOT_ENABLED = os.getenv(
 SNAPSHOT_MAX_AGE_HOURS = int(os.getenv("PORTFOLIO_SNAPSHOT_MAX_AGE_HOURS", "6"))
 
 
+# Schema version of the assembled diagnostic blob. BUMP THIS whenever the
+# _diagnose_portfolio payload shape/assembly changes — fetch only returns rows
+# matching the current version, so a deploy auto-invalidates stale snapshots
+# (otherwise old buggy blobs serve for up to the TTL after a fix ships).
+# v2: stress-scenarios dict→list normalization + factor `available` flag.
+SNAPSHOT_SCHEMA_VERSION = "portfolio_diagnostic:v2"
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -60,9 +68,10 @@ def fetch_portfolio_snapshot(
             row = conn.execute(
                 text(
                     "SELECT snapshot_json, computed_at FROM portfolio_analytics_snapshot "
-                    "WHERE user_id = :u AND account_id = :a AND region = :r LIMIT 1"
+                    "WHERE user_id = :u AND account_id = :a AND region = :r "
+                    "AND model_version = :ver LIMIT 1"
                 ),
-                {"u": u, "a": a, "r": r},
+                {"u": u, "a": a, "r": r, "ver": SNAPSHOT_SCHEMA_VERSION},
             ).fetchone()
         if not row or not row[0]:
             return None
@@ -116,12 +125,13 @@ def persist_portfolio_snapshot(
             conn.execute(
                 text(
                     "INSERT INTO portfolio_analytics_snapshot "
-                    "(user_id, account_id, region, snapshot_json, computed_at, created_at) "
-                    "VALUES (:u, :a, :r, :blob, :now, :now) "
+                    "(user_id, account_id, region, snapshot_json, computed_at, model_version, created_at) "
+                    "VALUES (:u, :a, :r, :blob, :now, :ver, :now) "
                     + conflict
-                    + "snapshot_json = excluded.snapshot_json, computed_at = excluded.computed_at"
+                    + "snapshot_json = excluded.snapshot_json, computed_at = excluded.computed_at, "
+                    + "model_version = excluded.model_version"
                 ),
-                {"u": u, "a": a, "r": r, "blob": blob, "now": now_iso},
+                {"u": u, "a": a, "r": r, "blob": blob, "now": now_iso, "ver": SNAPSHOT_SCHEMA_VERSION},
             )
             conn.commit()
         return True

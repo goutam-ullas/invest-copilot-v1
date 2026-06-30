@@ -60,6 +60,21 @@ def test_disabled_is_noop(db_engine, monkeypatch):
     assert ps.fetch_portfolio_snapshot("u1") is None
 
 
+def test_schema_version_mismatch_is_a_miss(db_engine):
+    # A snapshot persisted under an OLD schema version must NOT be served after a
+    # version bump (so an assembly fix auto-invalidates stale blobs).
+    ps.persist_portfolio_snapshot("u1", PAYLOAD, account_id="MAIN")
+    assert ps.fetch_portfolio_snapshot("u1", "MAIN", "us") is not None  # current version hits
+    # simulate a deploy that bumped the schema version
+    import app.engines.portfolio_snapshot as mod
+    old = mod.SNAPSHOT_SCHEMA_VERSION
+    try:
+        mod.SNAPSHOT_SCHEMA_VERSION = old + "-next"
+        assert ps.fetch_portfolio_snapshot("u1", "MAIN", "us") is None  # stale → miss
+    finally:
+        mod.SNAPSHOT_SCHEMA_VERSION = old
+
+
 def test_scope_isolation(db_engine):
     ps.persist_portfolio_snapshot("u1", {"v": "a"}, account_id="MAIN", region="us")
     ps.persist_portfolio_snapshot("u1", {"v": "b"}, account_id="IRA", region="us")
