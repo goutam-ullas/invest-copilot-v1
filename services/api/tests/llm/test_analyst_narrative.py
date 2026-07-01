@@ -43,7 +43,7 @@ def _generate_brief(signals: dict, symbol: str, api_key: str) -> str:
 Write 2-3 paragraphs covering: (1) fundamental quality assessment, (2) valuation perspective, (3) technical/momentum outlook. Conclude with a one-word overall view: POSITIVE, NEGATIVE, or NEUTRAL."""
 
     msg = client.messages.create(
-        model="claude-sonnet-4-20250514",
+        model="claude-sonnet-4-6",
         max_tokens=800,
         messages=[{"role": "user", "content": prompt}],
     )

@@ -49,7 +49,7 @@ def _call_sentiment(text: str, api_key: str) -> dict:
     from app.engines.filing_sentiment import _SYSTEM_PROMPT, _BASE_PROPERTIES
 
     msg = client.messages.create(
-        model="claude-sonnet-4-20250514",
+        model="claude-sonnet-4-6",
         max_tokens=500,
         system=_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": f"Analyze this filing excerpt:\n\n{text}"}],

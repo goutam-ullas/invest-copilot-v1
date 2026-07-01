@@ -93,7 +93,7 @@ def test_llm_references_calibration_when_provided(anthropic_api_key):
 
     client = anthropic.Anthropic(api_key=anthropic_api_key)
     msg = client.messages.create(
-        model="claude-sonnet-4-20250514",
+        model="claude-sonnet-4-6",
         max_tokens=400,
         system=(
             "You are a senior equity analyst. You have access to historical accuracy "
