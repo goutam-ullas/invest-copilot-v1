@@ -728,10 +728,23 @@ def eval_external_validation() -> dict:
             "universe_size": len(records),
         }
 
-        # Aggregate pass/fail
+        # Aggregate pass/fail.
+        #
+        # DIRECTIONAL (not gated): agreement with sell-side consensus is NOT a
+        # correctness bar for Dawo — variant perception (a deliberately
+        # non-consensus read) is the product. So "consensus_agreement" and
+        # "price_target_alignment" are computed + reported but never drive the
+        # pass/fail; low agreement is expected, not a defect. What still gates:
+        # internal reasonableness (implied multiples aren't outliers, Dawo's own
+        # outputs are self-consistent, conviction tracks upside) plus the
+        # revision-lead signal (which rewards leading the street, not agreeing).
+        _DIRECTIONAL = {"Consensus agreement", "Price target alignment"}
+
         failures: list[str] = []
         all_results = [m1, m2, m3, m4, m5, m6]
-        non_skipped = [m for m in all_results if not m.get("skipped", False)]
+        # Gating population excludes the directional metrics (and skips).
+        gating = [m3, m4, m5, m6]
+        non_skipped_gating = [m for m in gating if not m.get("skipped", False)]
 
         for name, result in [
             ("Consensus agreement", m1),
@@ -741,15 +754,18 @@ def eval_external_validation() -> dict:
             ("Conviction-spread calibration", m5),
             ("Revision lead signal", m6),
         ]:
+            if name in _DIRECTIONAL:
+                continue  # informational only — divergence is by design
             if not result.get("skipped") and not result.get("passed"):
                 failures.append(f"{name}: below threshold")
 
-        passed = len(failures) == 0 if non_skipped else None
+        metrics["directional_only"] = sorted(_DIRECTIONAL)  # transparency for readers
+        passed = len(failures) == 0 if non_skipped_gating else None
 
         return {
             "ok": True,
             "passed": passed,
-            "skipped": len(non_skipped) == 0,
+            "skipped": len(non_skipped_gating) == 0,
             "metrics": metrics,
             "failures": failures,
         }

@@ -237,14 +237,15 @@ def test_run_all_evals_quick_returns_report(monkeypatch):
     assert isinstance(report.gates, dict)
     assert isinstance(report.blockers, list)
     assert isinstance(report.dimensions, list)
-    # Phase 7.12a added scenario_rigor as a 6th dimension.
-    assert len(report.dimensions) == 6
+    # Phase 7.12a added scenario_rigor (6th); Phase 2 added
+    # authored_conviction_loop (7th).
+    assert len(report.dimensions) == 7
     assert isinstance(report.top_improvements, list)
 
 
 def test_run_all_evals_full_returns_report(monkeypatch):
-    """Full mode returns a valid HolisticReport with all 6 dimensions
-    (Phase 7.12a added scenario_rigor)."""
+    """Full mode returns a valid HolisticReport with all 7 dimensions
+    (Phase 7.12a added scenario_rigor; Phase 2 added authored_conviction_loop)."""
     skipped = {"ok": True, "passed": True, "skipped": True, "metrics": {}, "failures": []}
 
     monkeypatch.setattr("app.evals.eval_runner._run_eval", lambda name: skipped)
@@ -252,7 +253,7 @@ def test_run_all_evals_full_returns_report(monkeypatch):
     from app.evals.eval_runner import run_all_evals
     report = run_all_evals(quick=False)
     assert report.mode == "full"
-    assert len(report.dimensions) == 6
+    assert len(report.dimensions) == 7
     # All skipped → overall score should be 75 (neutral)
     assert report.overall_score == 75.0
 

@@ -97,7 +97,10 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
     },
     "output_quality": {
         "display": "Output Quality",
-        "weight": 0.10,
+        # Phase 2: weight 0.10 -> 0.05; falsifier_quality moved to the new
+        # authored_conviction_loop dimension (it grades the raw material for
+        # revisit conditions, not prose quality).
+        "weight": 0.05,
         "evals": [
             "eval_narrative_grounding",
             # Phase CC Week 2 — complementary to grounding. Grounding checks
@@ -106,12 +109,24 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             # (target_base, upside_pct, multiples, scenario blended prices).
             # Tier-1 fix for the 62% G4 grounding gap.
             "eval_numeric_consistency",
-            # Phase DD1 Tier 4 — heuristic 0-3 score per caveat; sample
-            # median >=2 required to pass. Catches vague hand-waves.
-            "eval_falsifier_quality",
             "eval_thesis_consistency",
             "eval_debate_quality",
             "eval_thesis_update_responsiveness",
+        ],
+    },
+    # Phase 2 — Authored-Conviction Coverage (ACC) north star. Grades the
+    # Capture->Revisit->Compound loop artifacts (examined_conviction / acc_daily),
+    # not the Answer. Small weight (0.05) because 4/5 evals are warming pre-launch
+    # — they skip (neutral) below a sample floor rather than distorting the score.
+    "authored_conviction_loop": {
+        "display": "Conviction Loop",
+        "weight": 0.05,
+        "evals": [
+            "eval_falsifier_quality",           # Dawo's caveats = raw material for revisit conditions
+            "eval_revisit_falsifiability",      # the user's revisit conditions (warming)
+            "eval_capture_grounding",           # brake B — anti-hollow (warming)
+            "eval_price_trigger_discipline",    # brake A — anti-reactivity (warming)
+            "eval_acc_snapshot_health",         # is the nightly ACC rollup alive
         ],
     },
     # Phase 7.12a — new dimension grading the Phase 7.5+ Lead Analyst
@@ -190,6 +205,11 @@ _QUICK_EVALS = {
     "eval_narrative_grounding",      # G4 — moves into quick so G4 gate runs by default
     "eval_numeric_consistency",      # Phase CC W2 — small curated sample, fast
     "eval_falsifier_quality",        # Phase DD1 T4 — regex-only scorer, fast
+    # Phase 2 — conviction-loop evals; single-pass SQL over examined_conviction / acc_daily
+    "eval_revisit_falsifiability",
+    "eval_capture_grounding",
+    "eval_price_trigger_discipline",
+    "eval_acc_snapshot_health",
     "eval_valuation_accuracy",       # G3 — moves into quick so G3 gate runs by default
     # Phase 7.12a — all scenario-rigor scorers are shape/DB lookups (no
     # forward-return math), so they belong in quick mode for the holistic
@@ -1429,6 +1449,21 @@ def _run_eval(name: str) -> dict:
         if name == "eval_optionality_evidence_quality":
             from .scenario_rigor_eval import eval_optionality_evidence_quality
             return eval_optionality_evidence_quality()
+
+        # Phase 2 — Authored-conviction loop (ACC north star). Capture-dependent
+        # evals warming-skip below a sample floor (neutral, not a blocker).
+        if name == "eval_revisit_falsifiability":
+            from .conviction_loop_eval import eval_revisit_falsifiability
+            return eval_revisit_falsifiability()
+        if name == "eval_capture_grounding":
+            from .conviction_loop_eval import eval_capture_grounding
+            return eval_capture_grounding()
+        if name == "eval_price_trigger_discipline":
+            from .conviction_loop_eval import eval_price_trigger_discipline
+            return eval_price_trigger_discipline()
+        if name == "eval_acc_snapshot_health":
+            from .conviction_loop_eval import eval_acc_snapshot_health
+            return eval_acc_snapshot_health()
 
         log.warning("eval_runner: unknown eval name: %s", name)
         return {"ok": False, "passed": False, "metrics": {"reason": "unknown_eval"},

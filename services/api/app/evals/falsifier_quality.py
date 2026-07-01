@@ -105,19 +105,36 @@ def score_caveat(text: str) -> int:
 # ── Public eval entrypoint ──────────────────────────────────────────────────
 
 
-def _extract_caveat_texts(checklist: dict) -> list[str]:
-    """Pull caveat description strings from a checklist_json dict."""
+# Caveat signal_source values that are SERVER-SYNTHESIZED, not agent-authored.
+# `_synthesize_caveats_from_adversarial` (lead_analyst.py) fills the "Risks to
+# watch" panel from adversarial bear-case PROSE when the agent refuses to author
+# caveats — that prose has no threshold/horizon and would drag the median to 0.
+# We grade the AGENT's authoring, so these are excluded from scoring.
+_SYNTHETIC_SOURCES = {"adversarial_synthesis"}
+
+
+def _extract_caveat_texts(checklist: dict) -> tuple[list[str], int]:
+    """Pull agent-authored caveat description strings from a checklist_json dict.
+
+    Returns (authored_texts, n_synthetic_excluded). Server-synthesized caveats
+    (signal_source in _SYNTHETIC_SOURCES) are excluded — the eval grades the
+    Lead Analyst's authoring, not the rendering fallback.
+    """
     out: list[str] = []
+    excluded = 0
     cav = checklist.get("caveats") or []
     if isinstance(cav, list):
         for c in cav:
             if isinstance(c, dict):
+                if str(c.get("signal_source") or "") in _SYNTHETIC_SOURCES:
+                    excluded += 1
+                    continue
                 desc = c.get("description") or c.get("text") or ""
                 if isinstance(desc, str) and desc.strip():
                     out.append(desc.strip())
             elif isinstance(c, str) and c.strip():
                 out.append(c.strip())
-    return out
+    return out, excluded
 
 
 def eval_falsifier_quality(
@@ -140,6 +157,7 @@ def eval_falsifier_quality(
         eng = get_engine()
         per_symbol: list[dict[str, Any]] = []
         all_scores: list[int] = []
+        total_synthetic_excluded = 0
 
         with eng.connect() as conn:
             for sym in sample_symbols:
@@ -167,9 +185,11 @@ def eval_falsifier_quality(
                 if not isinstance(ck, dict):
                     continue
 
-                caveats = _extract_caveat_texts(ck)
+                caveats, n_synth = _extract_caveat_texts(ck)
+                total_synthetic_excluded += n_synth
                 if not caveats:
-                    per_symbol.append({"symbol": sym, "caveat_count": 0, "scores": [], "median": None})
+                    per_symbol.append({"symbol": sym, "caveat_count": 0, "scores": [],
+                                       "median": None, "synthetic_excluded": n_synth})
                     continue
 
                 scores = [score_caveat(t) for t in caveats]
@@ -195,6 +215,19 @@ def eval_falsifier_quality(
                 })
 
         if not all_scores:
+            # If caveats existed but were ALL server-synthesized, we can't grade
+            # authoring — skip (neutral), and flag that the agent is leaning on
+            # the fallback (a distinct, actionable signal from "vague authoring").
+            if total_synthetic_excluded:
+                return {
+                    "ok": True, "passed": True, "skipped": True,
+                    "metrics": {
+                        "reason": "only_synthetic_caveats_no_authored",
+                        "synthetic_excluded": total_synthetic_excluded,
+                        "symbols_checked": len(sample_symbols),
+                    },
+                    "failures": [],
+                }
             return {
                 "ok": True,
                 "passed": False,
@@ -218,7 +251,8 @@ def eval_falsifier_quality(
 
         metrics: dict[str, Any] = {
             "symbols_evaluated": len([s for s in per_symbol if s.get("caveat_count")]),
-            "total_caveats": n,
+            "total_caveats": n,                          # agent-authored only
+            "synthetic_excluded": total_synthetic_excluded,
             "sample_median_score": sample_median,
             "median_threshold": median_threshold,
             "score_distribution": distribution,

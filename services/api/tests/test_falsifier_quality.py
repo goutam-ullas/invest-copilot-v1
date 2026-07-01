@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.evals.falsifier_quality import score_caveat
+from app.evals.falsifier_quality import score_caveat, _extract_caveat_texts
 
 
 # ── Score levels ──────────────────────────────────────────────────────────
@@ -59,3 +59,38 @@ def test_capped_at_three():
         "P/E above 35x by Q3 2026"
     )
     assert s == 3
+
+
+# ── Synthetic-caveat exclusion (grade authoring, not the fallback) ─────────
+
+
+def test_extract_excludes_synthetic_caveats():
+    """Server-synthesized caveats (adversarial_synthesis) are excluded and counted."""
+    checklist = {
+        "caveats": [
+            {"description": "Rev growth below 5% for 2 quarters", "signal_source": "agent"},
+            {"description": "Competition intensifies in data-center GPUs over time",
+             "signal_source": "adversarial_synthesis"},
+            {"description": "FCF margin drops below 22% by Q3 2026"},  # no source = authored
+        ]
+    }
+    texts, excluded = _extract_caveat_texts(checklist)
+    assert excluded == 1
+    assert len(texts) == 2
+    assert all("Competition intensifies" not in t for t in texts)
+
+
+def test_extract_handles_all_synthetic():
+    checklist = {"caveats": [
+        {"description": "vague bear prose", "signal_source": "adversarial_synthesis"},
+        {"description": "more vague prose", "signal_source": "adversarial_synthesis"},
+    ]}
+    texts, excluded = _extract_caveat_texts(checklist)
+    assert texts == []
+    assert excluded == 2
+
+
+def test_extract_plain_string_caveats_kept():
+    texts, excluded = _extract_caveat_texts({"caveats": ["P/E above 35x by Q3 2026"]})
+    assert texts == ["P/E above 35x by Q3 2026"]
+    assert excluded == 0

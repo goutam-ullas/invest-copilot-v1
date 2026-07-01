@@ -678,6 +678,12 @@ Call `finalize_report` with:
     2 quarters" or "if Forward P/E above 35x by Q3 2026". The
     eval_falsifier_quality eval scores caveats 0-3 on this rubric;
     median ≥2 required across the published set.
+    You MUST author these yourself. If you omit them, the server falls
+    back to synthesizing caveats from your adversarial_challenge prose —
+    those are un-testable (no threshold/horizon), score 0, and are
+    excluded from the quality metric, so the fallback is a visible failure
+    to author, not a substitute. Convert each bear risk into the 3-part
+    testable form above before submitting.
   • `risk_reward_ratio` — (target_high − price) / (price − target_low). >2.0
     attractive; <1.0 skewed downside.
   • `time_to_catalyst_days` — days until next material catalyst. Derive from

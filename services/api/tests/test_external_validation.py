@@ -532,3 +532,33 @@ class TestImpliedMultipleFallback:
         assert not m["skipped"]
         assert m["outlier_rate"] == 0.0
         assert m["passed"] is True
+
+
+# ── De-gate: consensus divergence is directional, not a failure ────────────────
+
+class TestConsensusDivergenceDirectional:
+    """Phase 1/follow-up: variant perception is the product, so low agreement
+    with the sell-side must NOT count as a defect. consensus_agreement +
+    price_target_alignment are computed + reported but excluded from failures."""
+
+    def test_divergence_not_counted_as_failure(self, db_engine, monkeypatch):
+        monkeypatch.setattr("app.evals.eval_external_validation.get_engine", lambda: db_engine)
+        with db_engine.connect() as conn:
+            # Dawo POSITIVE while the street says SELL — maximal disagreement,
+            # but internally consistent (POSITIVE view + high composite).
+            for i in range(12):
+                _insert_ranking(conn, f"DIV{i}", "POSITIVE", 70, 0.15,
+                                checklist={"scores": {"composite": 72.0},
+                                           "sell_side_consensus": {"rating": "SELL"}})
+            conn.commit()
+
+        from app.evals.eval_external_validation import eval_external_validation
+        result = eval_external_validation()
+
+        # consensus_agreement sub-metric itself fails (Dawo disagrees)...
+        ca = result["metrics"]["consensus_agreement"]
+        assert ca["passed"] is False
+        # ...but it's flagged directional and never enters the failures list.
+        assert "Consensus agreement" in result["metrics"]["directional_only"]
+        assert not any("Consensus agreement" in f for f in result["failures"])
+        assert not any("Price target alignment" in f for f in result["failures"])
