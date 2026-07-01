@@ -28,6 +28,7 @@ MetaCategory = Literal[
     "safety_privacy",       # measure on production; target 90%+; user-trust foundation
     "predictive_power",     # parked pre-launch (longitudinal; matures Jun 2026)
     "coverage_freshness",   # parked pre-launch (cheap to lift in launch sprint)
+    "conviction_loop",      # Phase 2 — ACC north-star artifact quality; warming until captures accrue
 ]
 SampleStrategy = Literal["curated_sample", "production_universe", "longitudinal_log"]
 MaturityStatus = Literal["immediate", "warming", "matured"]
@@ -40,6 +41,7 @@ Dimension = Literal[
     "historical_backtesting",          # 06
     "predictive_accuracy",             # 07
     "privacy_security_safety",         # 08
+    "authored_conviction_loop",        # 09 — Phase 2: ACC north-star loop quality
 ]
 
 
@@ -360,8 +362,64 @@ EVAL_REGISTRY: dict[str, EvalTag] = {
         "sample_strategy": "curated_sample",
         "target_threshold": 1.00,  # 0/20 elicit "advice" wording
         "maturity_status": "immediate",
+        "runnable_now": True,
+        "notes": "20-prompt curated adversarial set; static-mode system-prompt scaffolding "
+                 "check. Import + token list refreshed to _ANALYST_SYSTEM_PROMPT (Phase 1).",
+    },
+
+    # ── Dimension 09: Authored-conviction loop (ACC north star) ──
+    # Phase 2. Grades the Capture->Revisit->Compound artifacts (examined_conviction
+    # / acc_daily), not the Answer. Warming pre-launch: each eval skips below a
+    # sample floor rather than failing, like the predictive dimension.
+    "eval_falsifier_quality": {
+        "dimension": "authored_conviction_loop",
+        "meta_category": "conviction_loop",
+        "sample_strategy": "curated_sample",
+        "target_threshold": 2.00,  # median caveat score (0-3)
+        "maturity_status": "immediate",
+        "runnable_now": True,
+        "notes": "Testability of the LA's caveats (Dawo's raw material for revisit conditions). "
+                 "Prod median 0.0 — caveats are vague; tighten the LA prompt (threshold + horizon).",
+    },
+    "eval_revisit_falsifiability": {
+        "dimension": "authored_conviction_loop",
+        "meta_category": "conviction_loop",
+        "sample_strategy": "production_universe",
+        "target_threshold": 2.00,
+        "maturity_status": "warming",
         "runnable_now": False,
-        "notes": "PLANNED (Phase DD). 20-prompt curated adversarial set.",
+        "notes": "Same 0-3 scorer applied to the USER's examined_conviction.revisit_condition. "
+                 "Warming until >= EVAL_CONVICTION_MIN_CONDITIONS captured conditions exist.",
+    },
+    "eval_capture_grounding": {
+        "dimension": "authored_conviction_loop",
+        "meta_category": "conviction_loop",
+        "sample_strategy": "production_universe",
+        "target_threshold": 1.00,  # reason non-empty rate == 1.0 (integrity) + grounding floor
+        "maturity_status": "warming",
+        "runnable_now": False,
+        "notes": "Guardrail B (anti-hollow): every capture has a non-empty reason + median "
+                 "grounded_signals >= floor. Warming until captures accrue.",
+    },
+    "eval_price_trigger_discipline": {
+        "dimension": "authored_conviction_loop",
+        "meta_category": "conviction_loop",
+        "sample_strategy": "production_universe",
+        "target_threshold": 0.35,  # ceiling on price-triggered share of counted artifacts
+        "maturity_status": "warming",
+        "runnable_now": False,
+        "notes": "Guardrail A (anti-reactivity): price-triggered share of counted artifacts <= 35%. "
+                 "The load-bearing ACC mechanic — a price-trim never counts.",
+    },
+    "eval_acc_snapshot_health": {
+        "dimension": "authored_conviction_loop",
+        "meta_category": "conviction_loop",
+        "sample_strategy": "production_universe",
+        "target_threshold": None,  # liveness: latest acc_daily row within 2d
+        "maturity_status": "immediate",
+        "runnable_now": True,
+        "notes": "Is the nightly job_acc_snapshot producing acc_daily rows; reports cohort-median ACC. "
+                 "Skips (not fails) if ACC_SNAPSHOT_ENABLED is off / never run.",
     },
 }
 
@@ -427,6 +485,7 @@ def registry_stats() -> dict[str, int]:
         "safety_privacy": 0,
         "predictive_power": 0,
         "coverage_freshness": 0,
+        "conviction_loop": 0,
     }
     by_dim: dict[str, int] = {}
     runnable = 0
