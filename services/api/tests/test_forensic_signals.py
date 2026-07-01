@@ -170,6 +170,45 @@ def test_compute_beneish_known_case():
     assert "TATA" in result["inputs"]
 
 
+def test_compute_beneish_partial_high_growth_is_not_hard_flag():
+    """A high-growth partial M-score should be surfaced as partial, not a hard flag."""
+    result = compute_beneish({
+        "revenue_t": 300.0,
+        "revenue_t1": 100.0,
+        "assets_t": 100.0,
+        "assets_t1": 80.0,
+        "ni_t": 10.0,
+        "cfo_t": 10.0,
+    })
+    assert result is not None
+    assert result["beneish_m"] > -1.78
+    assert result["beneish_flag"] is False
+    assert result["beneish_watch"] is True
+    assert result["beneish_band"] == "partial_flag"
+    assert result["coverage"]["complete"] is False
+    assert "DSRI" in result["coverage"]["missing"]
+
+
+def test_compute_beneish_clipped_outlier_is_watch_not_hard_flag():
+    """Extreme component values are watch-level until manually reviewed."""
+    facts = _healthy_facts()
+    # Make AQI extreme through a tiny prior-year non-current/non-PPE asset base.
+    facts["ca_t"] = 10_000_000.0
+    facts["ppe_t"] = 10_000_000.0
+    facts["assets_t"] = 100_000_000.0
+    facts["ca_t1"] = 70_000_000.0
+    facts["ppe_t1"] = 28_000_000.0
+    facts["assets_t1"] = 100_000_000.0
+    facts["revenue_t"] = 220_000_000.0
+    facts["revenue_t1"] = 100_000_000.0
+    result = compute_beneish(facts)
+    assert result is not None
+    assert result["coverage"]["clipped"] == ["AQI"]
+    assert result["beneish_watch"] is True
+    assert result["beneish_flag"] is False
+    assert result["beneish_band"].startswith("clipped")
+
+
 def test_compute_piotroski_strong():
     """All 9 criteria should pass for a high-quality company."""
     facts = _healthy_facts()

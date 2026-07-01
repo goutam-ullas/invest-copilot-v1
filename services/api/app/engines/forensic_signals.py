@@ -45,7 +45,7 @@ DILUTED_SHARES_CONCEPTS = [
     "WeightedAverageNumberOfSharesOutstandingDiluted",
 ]
 CASH_CONCEPTS = ["CashAndCashEquivalentsAtCarryingValue"]
-SHORT_DEBT_CONCEPTS = ["ShortTermBorrowings"]
+SHORT_DEBT_CONCEPTS = ["ShortTermBorrowings", "LongTermDebtCurrent", "CommercialPaper"]
 GOODWILL_CONCEPTS = ["Goodwill"]
 INVENTORY_CONCEPTS = ["InventoryNet"]
 DEFERRED_REVENUE_CONCEPTS = ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"]
@@ -80,27 +80,116 @@ TOTAL_LIABILITIES_CONCEPTS = [
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+FORENSIC_FORMULA_VERSION = "forensic:v2"
+_FACT_TABLES_CACHE: dict[int, list[str]] = {}
+
+
+def _table_exists(conn, table: str) -> bool:
+    try:
+        if conn.engine.dialect.name == "sqlite":
+            row = conn.execute(text(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=:table LIMIT 1"
+            ), {"table": table}).fetchone()
+        else:
+            row = conn.execute(text(
+                "SELECT 1 FROM information_schema.tables "
+                "WHERE table_schema = current_schema() AND table_name = :table LIMIT 1"
+            ), {"table": table}).fetchone()
+        return row is not None
+    except Exception:
+        return False
+
+
+def _fact_tables(conn) -> list[str]:
+    cache_key = id(conn.engine)
+    cached = _FACT_TABLES_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    tables: list[str] = []
+    if _table_exists(conn, "company_facts_canonical"):
+        tables.append("company_facts_canonical")
+    tables.append("company_facts")
+    _FACT_TABLES_CACHE[cache_key] = tables
+    return tables
+
+
+def _dedupe_annual_rows(rows) -> list[dict]:
+    """Keep one freshest row per fiscal period, newest period first."""
+    out: list[dict] = []
+    seen: set[tuple[str, str | None]] = set()
+    for r in rows:
+        m = dict(r._mapping)
+        period_key = str(m.get("period_end") or "")
+        fy_key = str(m.get("fy")) if m.get("fy") is not None else None
+        key = (period_key, fy_key)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(m)
+    return out
+
+
+def _fetch_annual_series(
+    conn,
+    symbol: str,
+    concepts: list[str],
+    *,
+    limit: int = 3,
+) -> tuple[list[dict], str | None]:
+    """
+    Return up to `limit` deduped annual FY rows for the first concept with
+    enough observations. Prefer company_facts_canonical when present.
+    """
+    for table in _fact_tables(conn):
+        for concept in concepts:
+            if table == "company_facts_canonical":
+                sql = """
+                    SELECT value, period_end, fy, fp, form, filed, accn, frame,
+                           concept, :table AS source_table
+                    FROM company_facts_canonical
+                    WHERE symbol = :sym
+                      AND concept = :concept
+                      AND fp = 'FY'
+                      AND value IS NOT NULL
+                    ORDER BY period_end DESC, filed DESC NULLS LAST
+                    LIMIT 8
+                """
+            else:
+                # Tests create a minimal raw company_facts table without filed/accn/frame.
+                sql = """
+                    SELECT value, period_end, fy, fp, form,
+                           NULL AS filed, NULL AS accn, NULL AS frame,
+                           concept, :table AS source_table
+                    FROM company_facts
+                    WHERE symbol = :sym
+                      AND concept = :concept
+                      AND fp = 'FY'
+                      AND value IS NOT NULL
+                    ORDER BY period_end DESC
+                    LIMIT 8
+                """
+            try:
+                rows = conn.execute(text(sql), {
+                    "sym": symbol,
+                    "concept": concept,
+                    "table": table,
+                }).fetchall()
+            except Exception:
+                continue
+            deduped = _dedupe_annual_rows(rows)
+            if len(deduped) >= min(limit, 2):
+                return deduped[:limit], concept
+    return [], None
+
+
 def _fetch_annual_values(conn, symbol: str, concepts: list[str]) -> tuple[float | None, float | None]:
     """
     For a given concept list, return (most_recent_FY_value, prior_FY_value).
     Tries each concept in order until two annual values are found.
     """
-    for concept in concepts:
-        rows = conn.execute(text("""
-            SELECT value, period_end
-            FROM company_facts
-            WHERE symbol = :sym
-              AND concept = :concept
-              AND fp = 'FY'
-              AND value IS NOT NULL
-            ORDER BY period_end DESC
-            LIMIT 2
-        """), {"sym": symbol, "concept": concept}).fetchall()
-        if len(rows) >= 2:
-            return float(rows[0][0]), float(rows[1][0])
-        if len(rows) == 1:
-            # Only one year — store for potential partial use; keep looking
-            continue
+    rows, _concept = _fetch_annual_series(conn, symbol, concepts, limit=2)
+    if len(rows) >= 2:
+        return float(rows[0]["value"]), float(rows[1]["value"])
     return None, None
 
 
@@ -110,12 +199,37 @@ def _extract_facts(conn, symbol: str) -> dict:
     Returns a flat dict of {key_t, key_t1} pairs.
     Returns {} if critical concepts are missing.
     """
-    facts: dict = {}
+    facts: dict = {"_provenance": {}}
 
     def _load(key: str, concepts: list[str]) -> None:
-        t, t1 = _fetch_annual_values(conn, symbol, concepts)
-        facts[f"{key}_t"] = t
-        facts[f"{key}_t1"] = t1
+        rows, concept = _fetch_annual_series(conn, symbol, concepts, limit=3)
+        values: list[float | None] = []
+        for row in rows[:3]:
+            try:
+                values.append(float(row["value"]))
+            except Exception:
+                values.append(None)
+        while len(values) < 3:
+            values.append(None)
+        facts[f"{key}_t"] = values[0]
+        facts[f"{key}_t1"] = values[1]
+        facts[f"{key}_t2"] = values[2]
+        facts["_provenance"][key] = {
+            "concept": concept,
+            "source_table": rows[0].get("source_table") if rows else None,
+            "rows": [
+                {
+                    "value": float(r["value"]) if r.get("value") is not None else None,
+                    "period_end": str(r.get("period_end"))[:10] if r.get("period_end") is not None else None,
+                    "fy": r.get("fy"),
+                    "fp": r.get("fp"),
+                    "form": r.get("form"),
+                    "filed": str(r.get("filed"))[:10] if r.get("filed") is not None else None,
+                    "accn": r.get("accn"),
+                }
+                for r in rows[:3]
+            ],
+        }
 
     _load("revenue", REVENUE_CONCEPTS)
     _load("receivables", RECEIVABLES_CONCEPTS)
@@ -151,6 +265,17 @@ def _extract_facts(conn, symbol: str) -> dict:
     _load("retained_earnings", RETAINED_EARNINGS_CONCEPTS)
     _load("total_liabilities", TOTAL_LIABILITIES_CONCEPTS)
 
+    # Gross profit is not always tagged directly. When revenue and COGS are
+    # present, derive it so Piotroski F8 does not drop a computable signal.
+    for suffix in ("t", "t1", "t2"):
+        gp_key = f"gross_profit_{suffix}"
+        if facts.get(gp_key) is None:
+            rev = facts.get(f"revenue_{suffix}")
+            cogs = facts.get(f"cogs_{suffix}")
+            if rev is not None and cogs is not None:
+                facts[gp_key] = float(rev) - float(cogs)
+                facts["_provenance"].setdefault("gross_profit", {}).setdefault("derived", []).append(suffix)
+
     # Require at minimum: revenue, assets, ni for two years
     if (
         facts.get("revenue_t") is None
@@ -167,6 +292,56 @@ def _extract_facts(conn, symbol: str) -> dict:
 # ---------------------------------------------------------------------------
 # Beneish M-score
 # ---------------------------------------------------------------------------
+
+BENEISH_INPUTS = ("DSRI", "GMI", "AQI", "SGI", "DEPI", "SGAI", "LVGI", "TATA")
+BENEISH_WINSOR_BOUNDS: dict[str, tuple[float, float]] = {
+    # Broad sanity bounds. Beneish winsorized variables at the 1st/99th
+    # percentiles; we do not have a stable cross-section at compute time, so
+    # use conservative hard caps and record any clipping in coverage metadata.
+    "DSRI": (0.0, 5.0),
+    "GMI": (0.0, 5.0),
+    "AQI": (0.0, 5.0),
+    "SGI": (0.0, 5.0),
+    "DEPI": (0.0, 5.0),
+    "SGAI": (0.0, 5.0),
+    "LVGI": (0.0, 5.0),
+    "TATA": (-1.0, 1.0),
+}
+
+
+def _clip_input(name: str, value: float | None) -> tuple[float | None, bool]:
+    if value is None:
+        return None, False
+    lo, hi = BENEISH_WINSOR_BOUNDS[name]
+    clipped = min(max(float(value), lo), hi)
+    return clipped, clipped != float(value)
+
+
+def _impute_beneish(name: str, value: float | None) -> float:
+    if value is not None:
+        return float(value)
+    return 0.0 if name == "TATA" else 1.0
+
+
+def _beneish_band(m: float, complete: bool, clipped: bool = False) -> str:
+    if not complete:
+        if m > -1.78:
+            return "partial_flag"
+        if m > -2.22:
+            return "partial_watch"
+        return "partial_clean"
+    if clipped:
+        if m > -1.78:
+            return "clipped_flag"
+        if m > -2.22:
+            return "clipped_watch"
+        return "clipped_clean"
+    if m > -1.78:
+        return "flag"
+    if m > -2.22:
+        return "watch"
+    return "clean"
+
 
 def compute_beneish(facts: dict) -> dict | None:
     """
@@ -201,6 +376,7 @@ def compute_beneish(facts: dict) -> dict | None:
         if not rev_t or not rev_t1 or not assets_t:
             return None
 
+        raw_inputs: dict = {}
         inputs: dict = {}
 
         # DSRI — Days Sales Receivable Index
@@ -208,7 +384,7 @@ def compute_beneish(facts: dict) -> dict | None:
             dsri = (rec_t / rev_t) / (rec_t1 / rev_t1) if rec_t1 / rev_t1 != 0 else None
         else:
             dsri = None
-        inputs["DSRI"] = dsri
+        raw_inputs["DSRI"] = dsri
 
         # GMI — Gross Margin Index
         if cogs_t is not None and cogs_t1 is not None and rev_t1:
@@ -217,67 +393,94 @@ def compute_beneish(facts: dict) -> dict | None:
             gmi = gm_t1 / gm_t if gm_t != 0 else None
         else:
             gmi = None
-        inputs["GMI"] = gmi
+        raw_inputs["GMI"] = gmi
 
         # AQI — Asset Quality Index
         if ca_t is not None and ca_t1 is not None and ppe_t is not None and ppe_t1 is not None and assets_t1:
             nca_t = 1 - (ca_t + ppe_t) / assets_t
             nca_t1 = 1 - (ca_t1 + ppe_t1) / assets_t1
-            aqi = nca_t / nca_t1 if nca_t1 != 0 else None
+            aqi = nca_t / nca_t1 if nca_t1 != 0 else 1.0
         else:
             aqi = None
-        inputs["AQI"] = aqi
+        raw_inputs["AQI"] = aqi
 
         # SGI — Sales Growth Index
         sgi = rev_t / rev_t1
-        inputs["SGI"] = sgi
+        raw_inputs["SGI"] = sgi
 
         # DEPI — Depreciation Index
         if dep_t is not None and dep_t1 is not None and ppe_t is not None and ppe_t1 is not None:
             dep_rate_t1 = dep_t1 / (ppe_t1 + dep_t1) if (ppe_t1 + dep_t1) != 0 else None
             dep_rate_t = dep_t / (ppe_t + dep_t) if (ppe_t + dep_t) != 0 else None
-            depi = dep_rate_t1 / dep_rate_t if dep_rate_t and dep_rate_t != 0 else None
+            depi = dep_rate_t1 / dep_rate_t if dep_rate_t and dep_rate_t != 0 else 1.0
         else:
             depi = None
-        inputs["DEPI"] = depi
+        raw_inputs["DEPI"] = depi
 
         # SGAI — SG&A Index
         if sga_t is not None and sga_t1 is not None and rev_t1:
             sgai = (sga_t / rev_t) / (sga_t1 / rev_t1) if (sga_t1 / rev_t1) != 0 else None
         else:
             sgai = None
-        inputs["SGAI"] = sgai
+        raw_inputs["SGAI"] = sgai
 
         # LVGI — Leverage Index
         lev_t = (ltd_t + cl_t) / assets_t if assets_t else None
         lev_t1 = (ltd_t1 + cl_t1) / assets_t1 if assets_t1 else None
         lvgi = lev_t / lev_t1 if (lev_t is not None and lev_t1 and lev_t1 != 0) else None
-        inputs["LVGI"] = lvgi
+        raw_inputs["LVGI"] = lvgi
 
         # TATA — Total Accruals to Total Assets
         if cfo_t is not None and assets_t:
             tata = (ni_t - cfo_t) / assets_t
         else:
             tata = None
-        inputs["TATA"] = tata
+        raw_inputs["TATA"] = tata
 
-        # M-score (use 0 for missing optional variables)
+        clipped: list[str] = []
+        for name in BENEISH_INPUTS:
+            clipped_value, was_clipped = _clip_input(name, raw_inputs.get(name))
+            inputs[name] = clipped_value
+            if was_clipped:
+                clipped.append(name)
+
+        missing = [name for name in BENEISH_INPUTS if inputs.get(name) is None]
+        computable = len(BENEISH_INPUTS) - len(missing)
+        complete = computable == len(BENEISH_INPUTS)
+
+        # M-score uses neutral imputation only to preserve a comparable partial
+        # diagnostic. Hard flags require complete component coverage.
         m = (
             -4.84
-            + 0.920 * (dsri or 1.0)
-            + 0.528 * (gmi or 1.0)
-            + 0.404 * (aqi or 1.0)
-            + 0.892 * sgi
-            + 0.115 * (depi or 1.0)
-            - 0.172 * (sgai or 1.0)
-            + 4.679 * (tata or 0.0)
-            - 0.327 * (lvgi or 1.0)
+            + 0.920 * _impute_beneish("DSRI", inputs.get("DSRI"))
+            + 0.528 * _impute_beneish("GMI", inputs.get("GMI"))
+            + 0.404 * _impute_beneish("AQI", inputs.get("AQI"))
+            + 0.892 * _impute_beneish("SGI", inputs.get("SGI"))
+            + 0.115 * _impute_beneish("DEPI", inputs.get("DEPI"))
+            - 0.172 * _impute_beneish("SGAI", inputs.get("SGAI"))
+            + 4.679 * _impute_beneish("TATA", inputs.get("TATA"))
+            - 0.327 * _impute_beneish("LVGI", inputs.get("LVGI"))
         )
+        has_clipped = bool(clipped)
+        band = _beneish_band(m, complete, has_clipped)
+        hard_flag = bool(complete and not has_clipped and m > -1.78)
 
         return {
             "beneish_m": round(m, 4),
-            "beneish_flag": bool(m > -1.78),
+            "beneish_flag": hard_flag,
+            "beneish_watch": bool(m > -2.22),
+            "beneish_band": band,
             "inputs": inputs,
+            "coverage": {
+                "version": FORENSIC_FORMULA_VERSION,
+                "computable": computable,
+                "total": len(BENEISH_INPUTS),
+                "complete": complete,
+                "missing": missing,
+                "clipped": clipped,
+                "raw_inputs": raw_inputs,
+                "imputed_for_partial_score": missing,
+            },
         }
 
     except Exception as e:
@@ -300,8 +503,9 @@ def compute_piotroski(facts: dict) -> dict | None:
         cfo_t = facts.get("cfo_t")
         assets_t = facts.get("assets_t")
         assets_t1 = facts.get("assets_t1")
-        ltd_t = facts.get("ltd_t") or 0.0
-        ltd_t1 = facts.get("ltd_t1") or 0.0
+        assets_t2 = facts.get("assets_t2")
+        ltd_t = facts.get("ltd_t")
+        ltd_t1 = facts.get("ltd_t1")
         ca_t = facts.get("ca_t")
         ca_t1 = facts.get("ca_t1")
         cl_t = facts.get("cl_t")
@@ -314,9 +518,15 @@ def compute_piotroski(facts: dict) -> dict | None:
         gross_profit_t1 = facts.get("gross_profit_t1")
 
         signals: dict = {}
+        basis: dict = {}
         score = 0
 
         avg_assets = ((assets_t or 0.0) + (assets_t1 or 0.0)) / 2 if assets_t and assets_t1 else None
+        avg_assets_t1 = (
+            ((assets_t1 or 0.0) + (assets_t2 or 0.0)) / 2
+            if assets_t1 and assets_t2
+            else (assets_t1 if assets_t1 else None)
+        )
 
         # F1: ROA > 0
         if ni_t is not None and avg_assets and avg_assets != 0:
@@ -336,12 +546,12 @@ def compute_piotroski(facts: dict) -> dict | None:
             signals["F2_cfo_positive"] = None
 
         # F3: ROA improving (roa_t > roa_t1)
-        if ni_t is not None and ni_t1 is not None and avg_assets and avg_assets != 0 and assets_t1:
-            avg_assets_t1 = assets_t1  # approximate with prior-year assets
+        if ni_t is not None and ni_t1 is not None and avg_assets and avg_assets != 0 and avg_assets_t1:
             roa_t = ni_t / avg_assets
             roa_t1 = ni_t1 / avg_assets_t1
             f3 = int(roa_t > roa_t1)
             signals["F3_roa_improving"] = f3
+            basis["F3_roa_improving"] = "avg_assets" if assets_t2 else "prior_ending_assets_fallback"
             score += f3
         else:
             signals["F3_roa_improving"] = None
@@ -355,11 +565,12 @@ def compute_piotroski(facts: dict) -> dict | None:
             signals["F4_cfo_gt_ni"] = None
 
         # F5: Leverage decreasing
-        if assets_t and assets_t1:
-            lev_t = ltd_t / assets_t
-            lev_t1 = ltd_t1 / assets_t1
+        if ltd_t is not None and ltd_t1 is not None and avg_assets and avg_assets_t1:
+            lev_t = ltd_t / avg_assets
+            lev_t1 = ltd_t1 / avg_assets_t1
             f5 = int(lev_t < lev_t1)
             signals["F5_leverage_decreasing"] = f5
+            basis["F5_leverage_decreasing"] = "long_term_debt_over_average_assets"
             score += f5
         else:
             signals["F5_leverage_decreasing"] = None
@@ -393,11 +604,12 @@ def compute_piotroski(facts: dict) -> dict | None:
             signals["F8_gross_margin_improving"] = None
 
         # F9: Asset turnover improving
-        if rev_t is not None and rev_t1 is not None and assets_t and assets_t1:
-            at_t = rev_t / assets_t
-            at_t1 = rev_t1 / assets_t1
+        if rev_t is not None and rev_t1 is not None and assets_t1 and (assets_t2 or assets_t):
+            at_t = rev_t / assets_t1
+            at_t1 = rev_t1 / (assets_t2 if assets_t2 else assets_t)
             f9 = int(at_t > at_t1)
             signals["F9_asset_turnover_improving"] = f9
+            basis["F9_asset_turnover_improving"] = "beginning_assets" if assets_t2 else "ending_assets_fallback"
             score += f9
         else:
             signals["F9_asset_turnover_improving"] = None
@@ -407,7 +619,18 @@ def compute_piotroski(facts: dict) -> dict | None:
         if computable < 6:
             return None
 
-        return {"piotroski_f": score, "signals": signals}
+        return {
+            "piotroski_f": score,
+            "signals": signals,
+            "coverage": {
+                "version": FORENSIC_FORMULA_VERSION,
+                "computable": computable,
+                "total": 9,
+                "complete": computable == 9,
+                "missing": [k for k, v in signals.items() if v is None],
+                "basis": basis,
+            },
+        }
 
     except Exception as e:
         log.warning("compute_piotroski failed: %s", e)
@@ -429,9 +652,13 @@ def compute_accruals(facts: dict) -> dict | None:
         assets_t = facts.get("assets_t")
         assets_t1 = facts.get("assets_t1")
         ca_t = facts.get("ca_t")
+        ca_t1 = facts.get("ca_t1")
         cl_t = facts.get("cl_t")
+        cl_t1 = facts.get("cl_t1")
         cash_t = facts.get("cash_t") or 0.0
+        cash_t1 = facts.get("cash_t1") or 0.0
         std_t = facts.get("std_t") or 0.0
+        std_t1 = facts.get("std_t1") or 0.0
         dep_t = facts.get("dep_t") or 0.0
 
         if ni_t is None or cfo_t is None or not assets_t or not assets_t1:
@@ -441,14 +668,24 @@ def compute_accruals(facts: dict) -> dict | None:
 
         accruals_ratio = (ni_t - cfo_t) / avg_assets
 
-        # Sloan ratio (operating accruals / avg_assets)
-        if ca_t is not None and cl_t is not None:
-            operating_accruals = (ca_t - cash_t) - (cl_t - std_t) - dep_t
+        # Sloan operating accruals / avg_assets:
+        # (ΔCA - ΔCash) - (ΔCL - ΔSTD) - D&A
+        if ca_t is not None and ca_t1 is not None and cl_t is not None and cl_t1 is not None:
+            operating_accruals = (
+                (ca_t - ca_t1)
+                - (cash_t - cash_t1)
+                - (cl_t - cl_t1)
+                + (std_t - std_t1)
+                - dep_t
+            )
             sloan_ratio = operating_accruals / avg_assets
         else:
             sloan_ratio = None
 
-        result: dict = {"accruals_ratio": round(accruals_ratio, 6)}
+        result: dict = {
+            "accruals_ratio": round(accruals_ratio, 6),
+            "cash_accruals_ratio": round(accruals_ratio, 6),
+        }
         if sloan_ratio is not None:
             result["sloan_ratio"] = round(sloan_ratio, 6)
         else:
@@ -491,13 +728,13 @@ def compute_earnings_quality_extended(facts: dict) -> dict | None:
         result: dict = {}
 
         # Cash conversion ratio: CFO / Net Income (>1.0 = high quality earnings)
-        if ni_t and cfo_t and abs(ni_t) > 0:
+        if ni_t is not None and cfo_t is not None and abs(ni_t) > 0:
             result["cash_conversion_ratio"] = round(cfo_t / ni_t, 3)
         else:
             result["cash_conversion_ratio"] = None
 
         # Receivables growth vs revenue growth (positive = revenue recognition concern)
-        if receivables_t and receivables_t1 and revenue_t and revenue_t1:
+        if receivables_t is not None and receivables_t1 is not None and revenue_t and revenue_t1:
             if receivables_t1 > 0 and revenue_t1 > 0:
                 ar_growth = (receivables_t / receivables_t1) - 1.0
                 rev_growth = (revenue_t / revenue_t1) - 1.0
@@ -952,6 +1189,80 @@ def compute_altman_z(facts: dict, market_cap: float | None = None) -> float | No
         return None
 
 
+def compute_altman_z_details(facts: dict, market_cap: float | None = None) -> dict:
+    """Compute Altman Z plus applicability metadata for display/ranking."""
+    details: dict = {
+        "version": FORENSIC_FORMULA_VERSION,
+        "model": "classic_public_manufacturer",
+        "status": "unavailable",
+        "reason": None,
+        "raw_z": None,
+        "display_z": None,
+        "components": {},
+    }
+    try:
+        assets = facts.get("assets_t")
+        ca = facts.get("ca_t")
+        cl = facts.get("cl_t")
+        retained = facts.get("retained_earnings_t")
+        ebit = facts.get("operating_income_t")
+        revenue = facts.get("revenue_t")
+        total_liab_raw = facts.get("total_liabilities_t")
+        equity_t = facts.get("equity_t")
+
+        total_liab = None
+        if total_liab_raw is not None and assets is not None:
+            if abs(total_liab_raw - assets) / max(assets, 1) < 0.005:
+                total_liab = float(total_liab_raw) - float(equity_t) if equity_t is not None else None
+            else:
+                total_liab = float(total_liab_raw)
+
+        required = {
+            "assets": assets,
+            "current_assets": ca,
+            "current_liabilities": cl,
+            "retained_earnings": retained,
+            "ebit": ebit,
+            "revenue": revenue,
+            "total_liabilities": total_liab,
+            "market_cap": market_cap,
+        }
+        missing = [k for k, v in required.items() if v is None or (k in {"assets", "total_liabilities", "market_cap"} and v <= 0)]
+        if missing:
+            details["reason"] = "missing_inputs"
+            details["missing"] = missing
+            return details
+
+        z = compute_altman_z(facts, market_cap=market_cap)
+        if z is None:
+            details["reason"] = "not_applicable"
+            return details
+
+        assets_f = float(assets)
+        wc = float(ca) - float(cl)
+        components = {
+            "working_capital_to_assets": 1.2 * (wc / assets_f),
+            "retained_earnings_to_assets": 1.4 * (float(retained) / assets_f),
+            "ebit_to_assets": 3.3 * (float(ebit) / assets_f),
+            "market_equity_to_liabilities": 0.6 * (float(market_cap) / float(total_liab)),
+            "sales_to_assets": 1.0 * (float(revenue) / assets_f),
+        }
+        details["raw_z"] = round(z, 2)
+        details["components"] = {k: round(v, 4) for k, v in components.items()}
+        if z > 20 or components["market_equity_to_liabilities"] > 15:
+            details["status"] = "market_cap_dominated"
+            details["reason"] = "market_cap_term_too_large_for_classic_z"
+            details["display_z"] = None
+        else:
+            details["status"] = "ok"
+            details["display_z"] = round(z, 2)
+        return details
+    except Exception as e:
+        details["reason"] = f"error:{type(e).__name__}"
+        log.warning("compute_altman_z_details failed: %s", e)
+        return details
+
+
 # ---------------------------------------------------------------------------
 # Public batch entry point
 # ---------------------------------------------------------------------------
@@ -1013,7 +1324,8 @@ def run_forensic_signals(symbols: list[str], region: str = "us") -> dict:
                             market_cap = float(mc_row[0])
                 except Exception:
                     market_cap = None
-                altman_z = compute_altman_z(facts, market_cap=market_cap)
+                altman_details = compute_altman_z_details(facts, market_cap=market_cap)
+                altman_z = altman_details.get("display_z")
 
                 data_quality = _assess_data_quality(beneish, piotroski, accruals)
 
@@ -1023,7 +1335,9 @@ def run_forensic_signals(symbols: list[str], region: str = "us") -> dict:
                                 accruals=accruals, data_quality=data_quality,
                                 extended=extended, cap_alloc=cap_alloc,
                                 wc_cycle=wc_cycle, earnings_sustainability=earn_sust,
-                                rd_intensity_trend=rd_trend, altman_z=altman_z)
+                                rd_intensity_trend=rd_trend, altman_z=altman_z,
+                                altman_applicability=altman_details,
+                                fact_provenance=facts.get("_provenance"))
                     conn.commit()
                 count += 1
                 # Track freshness
@@ -1045,9 +1359,11 @@ def run_forensic_signals(symbols: list[str], region: str = "us") -> dict:
 
 
 def _assess_data_quality(beneish, piotroski, accruals) -> str:
-    if beneish is not None and piotroski is not None and accruals is not None:
+    beneish_full = bool((beneish or {}).get("coverage", {}).get("complete"))
+    piotroski_full = bool((piotroski or {}).get("coverage", {}).get("complete"))
+    if beneish is not None and piotroski is not None and accruals is not None and beneish_full and piotroski_full:
         return "full"
-    if beneish is not None or piotroski is not None:
+    if beneish is not None or piotroski is not None or accruals is not None:
         return "partial"
     return "insufficient"
 
@@ -1068,10 +1384,15 @@ def _upsert_row(
     earnings_sustainability: float | None = None,
     rd_intensity_trend: float | None = None,
     altman_z: float | None = None,
+    altman_applicability: dict | None = None,
+    fact_provenance: dict | None = None,
 ) -> None:
     beneish_flag = beneish.get("beneish_flag") if beneish else None
+    beneish_watch = beneish.get("beneish_watch") if beneish else None
+    beneish_band = beneish.get("beneish_band") if beneish else None
     piotroski_f_val = piotroski.get("piotroski_f") if piotroski else None
     accruals_ratio = accruals.get("accruals_ratio") if accruals else None
+    cash_accruals_ratio = accruals.get("cash_accruals_ratio") if accruals else None
     sloan_ratio = accruals.get("sloan_ratio") if accruals else None
 
     interpretation = _interpret(
@@ -1081,7 +1402,11 @@ def _upsert_row(
     )
 
     beneish_inputs_json = json.dumps(beneish.get("inputs") or {}) if beneish else None
+    beneish_coverage_json = json.dumps(beneish.get("coverage") or {}) if beneish else None
     piotroski_signals_json = json.dumps(piotroski.get("signals") or {}) if piotroski else None
+    piotroski_coverage_json = json.dumps(piotroski.get("coverage") or {}) if piotroski else None
+    altman_applicability_json = json.dumps(altman_applicability or {}) if altman_applicability else None
+    fact_provenance_json = json.dumps(fact_provenance or {}) if fact_provenance else None
 
     ext = extended or {}
     cap = cap_alloc or {}
@@ -1100,7 +1425,10 @@ def _upsert_row(
              fcf_conversion, rd_intensity,
              dso, dio, dpo, cash_conversion_cycle,
              earnings_sustainability, rd_intensity_trend,
-             altman_z)
+             altman_z,
+             forensic_formula_version, beneish_coverage, beneish_band,
+             beneish_watch, piotroski_coverage, cash_accruals_ratio,
+             altman_applicability, fact_provenance)
         VALUES
             (:symbol, :region, :run_ts, :beneish_m, :beneish_flag, :beneish_inputs,
              :piotroski_f, :piotroski_signals, :accruals_ratio, :sloan_ratio,
@@ -1113,7 +1441,10 @@ def _upsert_row(
              :fcf_conversion, :rd_intensity,
              :dso, :dio, :dpo, :cash_conversion_cycle,
              :earnings_sustainability, :rd_intensity_trend,
-             :altman_z)
+             :altman_z,
+             :forensic_formula_version, :beneish_coverage, :beneish_band,
+             :beneish_watch, :piotroski_coverage, :cash_accruals_ratio,
+             :altman_applicability, :fact_provenance)
     """), {
         "symbol": symbol,
         "region": region,
@@ -1121,9 +1452,14 @@ def _upsert_row(
         "beneish_m": beneish.get("beneish_m") if beneish else None,
         "beneish_flag": bool(beneish_flag) if beneish_flag is not None else None,
         "beneish_inputs": beneish_inputs_json,
+        "beneish_coverage": beneish_coverage_json,
+        "beneish_band": beneish_band,
+        "beneish_watch": bool(beneish_watch) if beneish_watch is not None else None,
         "piotroski_f": piotroski_f_val,
         "piotroski_signals": piotroski_signals_json,
+        "piotroski_coverage": piotroski_coverage_json,
         "accruals_ratio": accruals_ratio,
+        "cash_accruals_ratio": cash_accruals_ratio,
         "sloan_ratio": sloan_ratio,
         "interpretation": interpretation,
         "data_quality": data_quality,
@@ -1151,6 +1487,9 @@ def _upsert_row(
         "earnings_sustainability": earnings_sustainability,
         "rd_intensity_trend": rd_intensity_trend,
         "altman_z": altman_z,
+        "altman_applicability": altman_applicability_json,
+        "fact_provenance": fact_provenance_json,
+        "forensic_formula_version": FORENSIC_FORMULA_VERSION,
     })
 
 
@@ -1188,7 +1527,11 @@ def fetch_forensic_signals(symbol: str) -> dict | None:
                        capex_intensity, capex_trend,
                        roic, effective_tax_rate, reinvestment_rate,
                        shareholder_yield, fcf_conversion,
-                       rd_intensity, altman_z
+                       rd_intensity, altman_z,
+                       forensic_formula_version, beneish_coverage,
+                       beneish_band, beneish_watch, piotroski_coverage,
+                       cash_accruals_ratio, altman_applicability,
+                       fact_provenance
                 FROM forensic_signals
                 WHERE symbol = :sym
                 ORDER BY run_ts DESC
@@ -1198,7 +1541,14 @@ def fetch_forensic_signals(symbol: str) -> dict | None:
             return None
         d = dict(row._mapping)
         # Deserialize JSON fields
-        for field in ("beneish_inputs", "piotroski_signals"):
+        for field in (
+            "beneish_inputs",
+            "beneish_coverage",
+            "piotroski_signals",
+            "piotroski_coverage",
+            "altman_applicability",
+            "fact_provenance",
+        ):
             if isinstance(d.get(field), str):
                 try:
                     d[field] = json.loads(d[field])
@@ -1207,6 +1557,8 @@ def fetch_forensic_signals(symbol: str) -> dict | None:
         # Normalize beneish_flag to bool
         if d.get("beneish_flag") is not None:
             d["beneish_flag"] = bool(d["beneish_flag"])
+        if d.get("beneish_watch") is not None:
+            d["beneish_watch"] = bool(d["beneish_watch"])
         return d
     except Exception as e:
         log.warning("fetch_forensic_signals(%s) failed: %s", symbol, e)

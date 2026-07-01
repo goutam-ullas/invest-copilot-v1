@@ -965,9 +965,15 @@ export type MonitoringItem = {
 // Forensic Signals (Phase 1B + Phase N3 extension)
 export type ForensicSignalsResponse = {
   symbol: string; beneish_m?: number|null; beneish_flag?: boolean|null;
-  beneish_inputs?: Record<string,number|null>|null; piotroski_f?: number|null;
-  piotroski_signals?: Record<string,unknown>|null; accruals_ratio?: number|null;
+  beneish_watch?: boolean|null; beneish_band?: string|null;
+  beneish_inputs?: Record<string,number|null>|null;
+  beneish_coverage?: Record<string,unknown>|null;
+  piotroski_f?: number|null;
+  piotroski_signals?: Record<string,unknown>|null;
+  piotroski_coverage?: Record<string,unknown>|null;
+  accruals_ratio?: number|null; cash_accruals_ratio?: number|null;
   sloan_ratio?: number|null; interpretation?: string|null; run_ts?: string|null;
+  forensic_formula_version?: string|null; fact_provenance?: Record<string,unknown>|null;
   // Phase N3 — extended fields (already populated in forensic_signals
   // table, surfaced via fetch_forensic_signals SELECT extension)
   cash_conversion_ratio?: number|null;
@@ -997,6 +1003,7 @@ export type ForensicSignalsResponse = {
   fcf_quality?: number|null;
   fcf_to_ni?: number|null;
   altman_z?: number|null;
+  altman_applicability?: Record<string,unknown>|null;
   altman?: number|null;
 };
 // Insider Signals (Phase 1C)

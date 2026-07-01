@@ -125,8 +125,8 @@
       "ni_t": 10000,
       "cfo_t": 18000,
       "assets_t": 200000, "assets_t1": 190000,
-      "ca_t": 50000, "cl_t": 30000,
-      "cash_t": 15000, "std_t": 5000, "dep_t": 8000
+      "ca_t": 50000, "ca_t1": 36000, "cl_t": 30000, "cl_t1": 28000,
+      "cash_t": 15000, "cash_t1": 13000, "std_t": 5000, "std_t1": 5000, "dep_t": 8000
     },
     "expected": {
       "accruals_ratio_sign": "negative",
@@ -140,8 +140,8 @@
       "ni_t": 20000,
       "cfo_t": 5000,
       "assets_t": 150000, "assets_t1": 140000,
-      "ca_t": 80000, "cl_t": 40000,
-      "cash_t": 10000, "std_t": 5000, "dep_t": 3000
+      "ca_t": 80000, "ca_t1": 65000, "cl_t": 40000, "cl_t1": 36000,
+      "cash_t": 10000, "cash_t1": 9000, "std_t": 5000, "std_t1": 5000, "dep_t": 3000
     },
     "expected": {
       "accruals_ratio_sign": "positive",

@@ -462,8 +462,13 @@ def finalize_symbol_decision(
         _extra_ctx = checklist.get("extra_context") or {}
         _forensic_ctx = (_extra_ctx.get("forensic") or {}) if isinstance(_extra_ctx, dict) else {}
         _beneish_m = _forensic_ctx.get("beneish_m") if isinstance(_forensic_ctx, dict) else None
+        _beneish_hard_flag = (
+            bool(_forensic_ctx.get("beneish_flag"))
+            if isinstance(_forensic_ctx, dict) and _forensic_ctx.get("beneish_flag") is not None
+            else (_beneish_m is not None and float(_beneish_m) > -1.78)
+        )
         _piotroski_f_val = checklist.get("piotroski_f")
-        if _beneish_m is not None and float(_beneish_m) > -2.22:
+        if _beneish_hard_flag:
             conviction = min(conviction, 50)
             conviction_caps.append("forensic_flag_beneish")
         if _piotroski_f_val is not None and int(_piotroski_f_val) < 4:

@@ -268,7 +268,7 @@ export const GLOSSARY = {
     short: "Beneish M",
     definition:
       "Statistical score from finance professor Messod Beneish (1999) that flags the probability of earnings manipulation. Combines 8 ratios — receivables growth, gross margin trends, accruals quality, leverage shifts, etc. — into a single 'M' number. Famously caught Enron a year before it collapsed.",
-    why_it_matters: "Above −1.78 = elevated risk of accounting restatement. Below −2.22 = clean.",
+    why_it_matters: "Above −1.78 = hard flag when all inputs are present; −2.22 to −1.78 = watch zone; below −2.22 = cleaner read.",
     domain: "forensic",
   },
   piotroski_f: {

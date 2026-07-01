@@ -169,9 +169,26 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
     typeof forensic.beneish_m === "number" ? forensic.beneish_m : null;
   const bf: boolean | null =
     typeof forensic.beneish_flag === "boolean" ? forensic.beneish_flag : null;
+  const bBand = typeof forensic.beneish_band === "string" ? forensic.beneish_band : null;
+  const bCoverage =
+    forensic.beneish_coverage && typeof forensic.beneish_coverage === "object"
+      ? forensic.beneish_coverage
+      : null;
+  const bComplete =
+    bCoverage && "complete" in bCoverage
+      ? Boolean((bCoverage as Record<string, unknown>).complete)
+      : true;
   const beneish =
     bm == null
       ? { value: "—", status: "no data", tone: "muted" as CardTone }
+      : bBand === "watch" || (bBand && bBand.startsWith("clipped"))
+      ? { value: bm.toFixed(2), status: "Watch", tone: "warn" as CardTone }
+      : !bComplete || (bBand && bBand.startsWith("partial"))
+      ? {
+          value: bm.toFixed(2),
+          status: bBand === "partial_clean" ? "Partial" : "Partial watch",
+          tone: "warn" as CardTone,
+        }
       : bf
       ? { value: bm.toFixed(2), status: "Flag", tone: "bad" as CardTone }
       : { value: bm.toFixed(2), status: "Clean", tone: "good" as CardTone };

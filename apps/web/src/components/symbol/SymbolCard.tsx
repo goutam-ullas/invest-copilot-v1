@@ -884,24 +884,55 @@ export function SymbolCard({
           <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
             {forensicData && (forensicData.beneish_m != null || forensicData.piotroski_f != null) ? (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                {(() => {
+                  const bBand = typeof forensicData.beneish_band === "string" ? forensicData.beneish_band : null;
+                  const bCov = forensicData.beneish_coverage as Record<string, unknown> | undefined;
+                  const bComplete = bCov && "complete" in bCov ? Boolean(bCov.complete) : true;
+                  const bStatus = forensicData.beneish_m == null
+                    ? "—"
+                    : forensicData.beneish_flag
+                    ? "Flag"
+                    : bBand === "watch" || (bBand && bBand.startsWith("clipped"))
+                    ? "Watch"
+                    : !bComplete || (bBand && bBand.startsWith("partial"))
+                    ? "Partial"
+                    : "Clean";
+                  const bTone = forensicData.beneish_flag
+                    ? "var(--tone-bad)"
+                    : bStatus === "Watch" || bStatus === "Partial"
+                    ? "var(--tone-warn)"
+                    : "var(--tone-good)";
+                  const bBg = forensicData.beneish_flag
+                    ? "var(--tone-bad-bg)"
+                    : bStatus === "Watch" || bStatus === "Partial"
+                    ? "var(--tone-warn-bg)"
+                    : "var(--tone-good-bg)";
+                  const bBorder = forensicData.beneish_flag
+                    ? "var(--tone-bad-border)"
+                    : bStatus === "Watch" || bStatus === "Partial"
+                    ? "var(--tone-warn-border)"
+                    : "var(--tone-good-border)";
+                  return (
                 <div style={{
                   padding: "14px 16px",
-                  background: forensicData.beneish_flag ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.06)",
-                  border: `1px solid ${forensicData.beneish_flag ? "rgba(248,113,113,0.2)" : "rgba(74,222,128,0.2)"}`,
+                  background: bBg,
+                  border: `1px solid ${bBorder}`,
                   borderRadius: 8,
                 }}>
                   <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>
                     Beneish M-Score <Jargon term="beneish_m" iconOnly />
                   </div>
                   <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8 }}>
-                    <div style={{ fontSize: "1.8rem", fontWeight: 700, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
+                    <div style={{ fontSize: "1.8rem", fontWeight: 700, color: bTone }}>
                       {forensicData.beneish_m?.toFixed(2) ?? "\u2014"}
                     </div>
-                    <div style={{ fontSize: "0.88rem", fontWeight: 600, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
-                      {forensicData.beneish_flag ? "Flag" : "Clean"}
+                    <div style={{ fontSize: "0.88rem", fontWeight: 600, color: bTone }}>
+                      {bStatus}
                     </div>
                   </div>
                 </div>
+                  );
+                })()}
                 {(() => {
                   const pf = forensicData.piotroski_f ?? 0;
                   const pColor = pf >= 7 ? "var(--tone-good)" : pf >= 4 ? "var(--tone-warn)" : "var(--tone-bad)";
