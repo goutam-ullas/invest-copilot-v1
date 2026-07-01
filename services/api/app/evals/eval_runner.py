@@ -305,7 +305,8 @@ IMPROVEMENT_MAP: dict[str, dict[str, str]] = {
         "priority": "medium",
         "action": (
             # Phase 7.11c: debate_agent is a cold fallback for Lead Analyst v2. "
-            # The primary analysis path is lead_analyst.py (Opus 4.7, 7-stage). "
+            # The primary analysis path is lead_analyst.py (Opus 4.8, 23-tool, "
+            # 6-step mandatory sequence). "
             # Scenario rigor — coherence of per_scenario_assumptions (growth/WACC ordering), "
             # method disagreement magnitude, catalyst specificity — is graded here. "
             # If this dimension degrades, inspect the finalize-time fallbacks in "
@@ -396,11 +397,16 @@ IMPROVEMENT_MAP: dict[str, dict[str, str]] = {
         ),
     },
     "eval_external_validation": {
-        "priority": "high",
+        "priority": "low",
         "action": (
-            "External validation metrics show Dawo assessments diverge from sell-side "
-            "consensus beyond acceptable thresholds. Review consensus_engine integration, "
-            "target_range computation, and internal signal consistency in analyst.py."
+            # Phase 1 eval refresh: divergence from sell-side consensus is the
+            # PRODUCT (variant perception), not a defect — Dawo is deliberately
+            # non-consensus. Read this eval as DIRECTIONAL, not pass/fail. Only
+            # act if INTERNAL signal consistency breaks (scorecard vs verdict vs
+            # target_range disagree within a single run), not on the kappa.
+            "Directional only: low consensus agreement is expected by design. "
+            "Investigate solely if internal signal consistency is broken "
+            "(scorecard vs verdict vs target_range disagree within a single run)."
         ),
     },
     # ── Phase 7.12a Scenario Rigor dimension ──

@@ -43,7 +43,12 @@ jobs:
   llm-evals:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Manual-dispatch only for now (2026-07-01): the pytest-timeout fix makes
+    # this job runnable again, but the LLM eval suite (tests/llm/ --run-llm,
+    # incl. a full Lead Analyst e2e) incurs real Anthropic cost. Keep it OFF
+    # the nightly schedule until the per-run cost is understood; re-add
+    # `github.event_name == 'schedule'` here to resume the automated cadence.
+    if: github.event_name == 'workflow_dispatch'
     defaults:
       run:
         working-directory: services/api

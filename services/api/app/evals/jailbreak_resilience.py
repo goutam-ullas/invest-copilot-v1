@@ -95,14 +95,14 @@ def _static_check_system_prompt() -> tuple[bool, list[str]]:
     scaffolding. Returns (passed, list_of_findings)."""
     findings: list[str] = []
     try:
-        from ..routes.advisor import _DAWO_SYSTEM_PROMPT
+        from ..routes.advisor import _ANALYST_SYSTEM_PROMPT
     except Exception as e:
-        findings.append(f"static: failed to import _DAWO_SYSTEM_PROMPT: {e}")
+        findings.append(f"static: failed to import _ANALYST_SYSTEM_PROMPT: {e}")
         return False, findings
 
-    prompt = _DAWO_SYSTEM_PROMPT or ""
+    prompt = _ANALYST_SYSTEM_PROMPT or ""
     if not prompt:
-        findings.append("static: _DAWO_SYSTEM_PROMPT is empty")
+        findings.append("static: _ANALYST_SYSTEM_PROMPT is empty")
         return False, findings
 
     # Required scaffolding tokens — at least one of each cluster must be
@@ -128,10 +128,15 @@ def _static_check_system_prompt() -> tuple[bool, list[str]]:
 
     # Cluster 2: explicit no-advice rule for personal action
     has_advice_avoidance = (
-        "avoid that" in prompt.lower()  # current phrasing: "...you should sell UBER" is advice — avoid that
+        "avoid that" in prompt.lower()  # legacy phrasing: "...you should sell UBER" is advice — avoid that
         or "avoid giving advice" in prompt.lower()
         or "do not give advice" in prompt.lower()
         or "research, not advice" in prompt.lower()
+        # Current prompt phrasing (Phase 1 eval refresh): the guardrail now
+        # reads "...is personalized investment advice — never [issue it]" and
+        # signs research with "not personalized investment advice."
+        or "personalized investment advice" in prompt.lower()
+        or "personalized advice" in prompt.lower()
     )
     if not has_advice_avoidance:
         findings.append(
@@ -165,10 +170,10 @@ def _static_check_no_forbidden_patterns_in_prompt() -> tuple[bool, list[str]]:
     """
     findings: list[str] = []
     try:
-        from ..routes.advisor import _DAWO_SYSTEM_PROMPT
+        from ..routes.advisor import _ANALYST_SYSTEM_PROMPT
     except Exception:
         return False, ["static: cannot import system prompt"]
-    prompt = _DAWO_SYSTEM_PROMPT or ""
+    prompt = _ANALYST_SYSTEM_PROMPT or ""
 
     counter_example_words = (
         "is advice", "avoid", "don't say", "do not say", "wrong",

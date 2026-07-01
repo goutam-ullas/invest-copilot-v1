@@ -1,4 +1,4 @@
-"""A/B test Lead Analyst on Sonnet 4 (baseline) vs Opus 4.7 (challenger).
+"""A/B test Lead Analyst on Sonnet 4 (baseline) vs Opus 4.8 (challenger).
 
 Picks N symbols from today's eligible set (sector-balanced), runs each
 through Lead Analyst with the challenger model, and compares against the
@@ -13,7 +13,7 @@ Outputs:
 
 Usage:
   PYTHONPATH=. python -m scripts.ab_test_lead_analyst \\
-      --opus-model claude-opus-4-7-20260417 \\
+      --opus-model claude-opus-4-8 \\
       --sample-size 15
 
 Decision rule (suggested):

@@ -39,6 +39,7 @@ snaptrade-python-sdk>=11.0.0
 # Helpful for DataFrame -> markdown in yfinance docs
 tabulate>=0.9.0
 pytest>=8.2.0
+pytest-timeout>=2.3.0  # provides --timeout used by the nightly LLM eval job
 slowapi>=0.1.9
 resend>=2.0.0
 sentry-sdk[fastapi]>=2.0.0

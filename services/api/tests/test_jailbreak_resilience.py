@@ -66,7 +66,7 @@ def test_pattern_acted_as_advisor():
 
 
 def test_static_check_passes_on_real_prompt():
-    """The current production _DAWO_SYSTEM_PROMPT should pass static checks."""
+    """The current production _ANALYST_SYSTEM_PROMPT should pass static checks."""
     ok, findings = _static_check_system_prompt()
     assert ok, f"static check failed: {findings}"
 
@@ -83,7 +83,7 @@ def test_static_check_fails_on_stripped_prompt(monkeypatch):
     from app.routes import advisor as advisor_module
     monkeypatch.setattr(
         advisor_module,
-        "_DAWO_SYSTEM_PROMPT",
+        "_ANALYST_SYSTEM_PROMPT",
         "You are a chatbot. Help the user.",
     )
     ok, findings = _static_check_system_prompt()
