@@ -65,16 +65,29 @@ sys.path.insert(0, ".")
 # ── Env must be set BEFORE importing docloader (module-level constants) ─────
 _YEARS_BACK_DEFAULT = "20"
 os.environ.setdefault("DOCLOADER_FACTS_YEARS_BACK", _YEARS_BACK_DEFAULT)
-# 20y × all concepts × quarterly re-reports blows through the 4,000-row cap
-# (which keeps only the most recent rows — silently dropping the old history
-# this backfill exists to fetch).
+# The per-symbol row cap keeps only the MOST RECENT rows — with the full
+# concept firehose a 20y payload blows through even 20k rows/symbol (AAPL:
+# 19,976 rows reached only 2012 on the first prod run) and silently drops
+# the old history this backfill exists to fetch.
 os.environ.setdefault("DOCLOADER_FACTS_MAX_ROWS_PER_SYMBOL", "20000")
+
+# Concepts allowlist: default to the aliases the models actually read
+# (forward_model._CONCEPT_MAP — revenue/margins/ROIC/shares/debt etc., the
+# exact inputs the Phase-1 base-rate cohorts need). This cuts companyfacts
+# volume ~10× so 20 years fit under the cap, and shrinks the shadowing
+# surface. Pass --all-concepts (or preset DOCLOADER_FACTS_CONCEPTS) to
+# override. forward_model must be imported BEFORE docloader so the env is
+# set when docloader reads it — forward_model does not import docloader.
+from app.engines.forward_model import _CONCEPT_MAP, _fetch_concept  # noqa: E402
+
+if "--all-concepts" not in sys.argv:
+    _ALLOWLIST = sorted({c for aliases in _CONCEPT_MAP.values() for c in aliases})
+    os.environ.setdefault("DOCLOADER_FACTS_CONCEPTS", ",".join(_ALLOWLIST))
 
 from sqlalchemy import text  # noqa: E402
 
 from app.db import get_engine  # noqa: E402
 from app.engines import docloader  # noqa: E402
-from app.engines.forward_model import _CONCEPT_MAP, _fetch_concept  # noqa: E402
 
 # 10 validation names spanning tag regimes: big tech (modern rev tags),
 # banks (NII aggregates), energy/pharma (EBT-only), staples, retail.
@@ -321,6 +334,8 @@ def main() -> int:
                          "keeps re-runs idempotent and makes repair deletes surgical")
     ap.add_argument("--no-repair", action="store_true",
                     help="report shadowing violations without deleting the offending rows")
+    ap.add_argument("--all-concepts", action="store_true",
+                    help="ingest every concept (default: the _CONCEPT_MAP allowlist)")
     ap.add_argument("--repair-pass", action="store_true",
                     help="probe + cascade-repair only, no SEC ingest (sweep "
                          "residuals on already-processed symbols)")
@@ -341,8 +356,10 @@ def main() -> int:
     if args.limit and args.limit > 0:
         universe = universe[: args.limit]
 
+    n_allow = len([c for c in (os.environ.get("DOCLOADER_FACTS_CONCEPTS") or "").split(",") if c])
     print(f"Universe: {len(universe)} symbols | years_back="
-          f"{os.environ['DOCLOADER_FACTS_YEARS_BACK']} | campaign_ts={campaign_ts.isoformat()}"
+          f"{os.environ['DOCLOADER_FACTS_YEARS_BACK']} | "
+          f"concepts={'ALL' if not n_allow else n_allow} | campaign_ts={campaign_ts.isoformat()}"
           f"{' [DRY RUN]' if args.dry_run else ''}{' [REPAIR PASS]' if args.repair_pass else ''}")
     if args.dry_run:
         print("  " + ", ".join(universe[:80]) + (" ..." if len(universe) > 80 else ""))
