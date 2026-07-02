@@ -2410,6 +2410,109 @@ def ops_llm_spend(hours: int = 24):
     return summarize_spend(hours=hours)
 
 
+@router.get("/ops/user-activity", dependencies=[Depends(require_api_key)])
+def ops_user_activity(
+    email: str | None = None,
+    user_id: str | None = None,
+    hours: int = 48,
+    limit: int = 200,
+):
+    """Cookie-independent beta usage audit for authenticated users.
+
+    Reads the minimal `app_user_activity` ledger written by ActivityMiddleware.
+    It intentionally returns route templates and coarse geo headers only, never
+    request bodies, response bodies, query strings, raw IPs, or emails from the
+    activity rows themselves.
+    """
+    hours = max(1, min(int(hours or 48), 24 * 90))
+    limit = max(1, min(int(limit or 200), 500))
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    resolved_user_id = normalize_user_id(user_id) if user_id else None
+    resolved_email: str | None = None
+
+    try:
+        with get_engine().connect() as conn:
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            cutoff_param = cutoff.strftime("%Y-%m-%d %H:%M:%S") if is_sqlite else cutoff
+            if email:
+                row = conn.execute(
+                    text(
+                        """
+                        SELECT id, email
+                        FROM app_users
+                        WHERE lower(email) = lower(:email)
+                        LIMIT 1
+                        """
+                    ),
+                    {"email": email.strip()},
+                ).fetchone()
+                if not row:
+                    return {
+                        "ok": True,
+                        "email": email.strip(),
+                        "user_id": None,
+                        "hours": hours,
+                        "count": 0,
+                        "items": [],
+                    }
+                resolved_user_id = str(row[0])
+                resolved_email = str(row[1]) if row[1] else None
+
+            where = ["a.ts >= :cutoff"]
+            params: dict[str, Any] = {"cutoff": cutoff_param, "limit": limit}
+            if resolved_user_id:
+                where.append("CAST(a.user_id AS TEXT) = CAST(:user_id AS TEXT)")
+                params["user_id"] = resolved_user_id
+
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT
+                      a.ts, a.user_id, u.email, a.feature, a.route_template,
+                      a.method, a.status_code, a.geo_country, a.geo_region,
+                      a.geo_city, a.runtime_region, a.is_demo
+                    FROM app_user_activity a
+                    LEFT JOIN app_users u
+                      ON CAST(a.user_id AS TEXT) = CAST(u.id AS TEXT)
+                    WHERE {' AND '.join(where)}
+                    ORDER BY a.ts DESC
+                    LIMIT :limit
+                    """
+                ),
+                params,
+            ).fetchall()
+
+        items = [
+            {
+                "ts": str(r[0]) if r[0] is not None else None,
+                "user_id": str(r[1]) if r[1] is not None else None,
+                "email": str(r[2]) if r[2] is not None else resolved_email,
+                "feature": r[3],
+                "route_template": r[4],
+                "method": r[5],
+                "status_code": r[6],
+                "geo_country": r[7],
+                "geo_region": r[8],
+                "geo_city": r[9],
+                "runtime_region": r[10],
+                "is_demo": bool(r[11]),
+            }
+            for r in rows
+        ]
+        return {
+            "ok": True,
+            "email": resolved_email or (email.strip() if email else None),
+            "user_id": resolved_user_id,
+            "hours": hours,
+            "count": len(items),
+            "last_seen_at": items[0]["ts"] if items else None,
+            "items": items,
+        }
+    except Exception as e:
+        log.warning("ops_user_activity failed: %s", e)
+        return {"ok": False, "error": str(e), "items": []}
+
+
 @router.post("/ops/reanalysis-queue/{queue_id}/approve", dependencies=[Depends(require_api_key)])
 def ops_reanalysis_approve(
     queue_id: int,

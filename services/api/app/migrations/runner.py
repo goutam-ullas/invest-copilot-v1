@@ -1153,6 +1153,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260630_0206",
         module="app.migrations.versions.v20260701_0207_forensic_v2_metadata",
     ),
+    Migration(
+        revision="20260702_0208",
+        down_revision="20260701_0207",
+        module="app.migrations.versions.v20260702_0208_app_user_activity",
+    ),
 ]
 
 

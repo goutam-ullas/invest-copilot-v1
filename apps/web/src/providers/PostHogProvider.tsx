@@ -5,6 +5,14 @@ import posthog from "posthog-js";
 import { hasAnalyticsConsent } from "@/providers/ConsentProvider";
 
 let _initialized = false;
+let _pendingIdentity: { userId: string; email?: string } | null = null;
+
+function flushPendingIdentity() {
+  if (!_initialized || !_pendingIdentity) return;
+  const { userId, email } = _pendingIdentity;
+  posthog.identify(userId, email ? { email } : undefined);
+  _pendingIdentity = null;
+}
 
 function initPostHog() {
   if (_initialized) return;
@@ -43,6 +51,7 @@ function initPostHog() {
     },
   });
   _initialized = true;
+  flushPendingIdentity();
 }
 
 export function PostHogProvider({ children }: { children: React.ReactNode }) {
@@ -59,8 +68,10 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
 
 /** Identify the current user after login. */
 export function identifyUser(userId: string, email?: string) {
+  _pendingIdentity = { userId, email };
   if (!_initialized) return;
   posthog.identify(userId, email ? { email } : undefined);
+  _pendingIdentity = null;
 }
 
 /** Track a custom event. */
@@ -71,6 +82,7 @@ export function trackEvent(event: string, properties?: Record<string, unknown>) 
 
 /** Reset identity on logout. */
 export function resetPostHog() {
+  _pendingIdentity = null;
   if (!_initialized) return;
   posthog.reset();
 }

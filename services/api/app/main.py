@@ -128,6 +128,13 @@ app.add_middleware(
 from .middleware.idempotency import IdempotencyMiddleware
 app.add_middleware(IdempotencyMiddleware)
 
+# Cookie-independent beta diagnostics: records minimal authenticated API
+# activity so a denied PostHog consent banner does not erase "last seen /
+# feature used" visibility. See app/middleware/activity.py for the privacy
+# boundary (no bodies, query strings, raw IPs, or emails).
+from .middleware.activity import ActivityMiddleware
+app.add_middleware(ActivityMiddleware)
+
 setup_logging()
 
 # Routers already define their own prefixes

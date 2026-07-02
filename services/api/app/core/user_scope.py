@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from fastapi import Header, HTTPException, Depends
+from fastapi import Header, HTTPException, Depends, Request
 
 from .config import settings
 from ..security.supabase_auth import user_id_from_authorization
@@ -19,6 +19,7 @@ def normalize_user_id(user_id: str | None) -> str:
 
 
 def get_request_user_id(
+    request: Request,
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     authorization: str | None = Header(default=None, alias="Authorization"),
@@ -37,9 +38,11 @@ def get_request_user_id(
     auth_user_id = user_id_from_authorization(
         authorization,
         required=False,
+        request=request,
     )
     if auth_user_id:
         normalized_auth = normalize_user_id(auth_user_id)
+        request.state.user_id = normalized_auth
         if x_user_id:
             normalized_header = normalize_user_id(x_user_id)
             if normalized_header != normalized_auth:
@@ -130,6 +133,7 @@ def require_plan(min_tier: str):
 
 
 def get_authenticated_user_id(
+    request: Request,
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
     authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> str:
@@ -140,8 +144,10 @@ def get_authenticated_user_id(
     auth_user_id = user_id_from_authorization(
         authorization,
         required=True,
+        request=request,
     )
     normalized_auth = normalize_user_id(auth_user_id)
+    request.state.user_id = normalized_auth
     if x_user_id:
         normalized_header = normalize_user_id(x_user_id)
         if normalized_header != normalized_auth:

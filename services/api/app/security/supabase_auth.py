@@ -4,7 +4,7 @@ import logging
 
 import jwt
 from jwt import PyJWKClient
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 from sqlalchemy import text
 
 from ..core.config import settings
@@ -97,7 +97,12 @@ def decode_access_token(token: str) -> dict:
         raise HTTPException(status_code=401, detail=f"Invalid token: {e}")
 
 
-def user_id_from_authorization(authorization: str | None, *, required: bool) -> str | None:
+def user_id_from_authorization(
+    authorization: str | None,
+    *,
+    required: bool,
+    request: Request | None = None,
+) -> str | None:
     try:
         token = _extract_bearer_token(authorization)
     except HTTPException as exc:
@@ -127,16 +132,25 @@ def user_id_from_authorization(authorization: str | None, *, required: bool) -> 
     if not user_id:
         _log_auth_event("invalid_token", None, "Token missing sub")
         raise HTTPException(status_code=401, detail="Token missing sub")
+    if request is not None:
+        try:
+            request.state.user_id = str(user_id)
+            request.state.is_demo = bool(payload.get("is_demo"))
+        except Exception:
+            pass
     _log_auth_event("success", str(user_id), None)
     return str(user_id)
 
 
-def get_current_user_id(authorization: str = Header(default="")) -> str:
+def get_current_user_id(
+    request: Request,
+    authorization: str = Header(default=""),
+) -> str:
     """
     Expects: Authorization: Bearer <supabase_access_token>
     Returns: user_id (sub)
     """
-    user_id = user_id_from_authorization(authorization, required=True)
+    user_id = user_id_from_authorization(authorization, required=True, request=request)
     if not user_id:
         raise HTTPException(status_code=401, detail="Missing Bearer token")
     return user_id
