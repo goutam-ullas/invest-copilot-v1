@@ -156,6 +156,60 @@ class TestShadowingEndToEnd:
         assert after["revenue"]["latest_period_end"] == "2025-09-30"
         assert n_other == 1
 
+    def test_cascading_shadowing_repaired_iteratively(self, eng):
+        """The AMD failure mode: after deleting the first offending alias,
+        the NEXT deprecated alias (also backfilled) takes over. Repair must
+        loop until the before-state is restored."""
+        from datetime import datetime
+        campaign_iso = "2026-07-02T00:00:00+00:00"
+        campaign = datetime.fromisoformat(campaign_iso)
+        with eng.begin() as conn:
+            # Modern filer tags only "Depreciation" (LAST in the d_and_a list)
+            for year in (2023, 2024, 2025):
+                _seed_fact(conn, "AMD", "Depreciation", f"{year}-12-31", 1e9)
+        with eng.connect() as conn:
+            before = bf.probe_symbol(conn, "AMD")
+        assert before["d_and_a"]["concept"] == "Depreciation"
+
+        # Backfill adds old rows for TWO earlier aliases in the priority list
+        with eng.begin() as conn:
+            for year in (2010, 2011):
+                _seed_fact(conn, "AMD", "DepreciationDepletionAndAmortization",
+                           f"{year}-12-31", 8e8, target_run_ts=campaign_iso)
+                _seed_fact(conn, "AMD", "DepreciationAndAmortization",
+                           f"{year}-12-31", 8e8, target_run_ts=campaign_iso)
+
+        repairs, residual = bf.repair_cascading(eng, "AMD", before, campaign)
+        assert residual == []
+        assert {r["concept"] for r in repairs} == {
+            "DepreciationDepletionAndAmortization", "DepreciationAndAmortization"}
+        with eng.connect() as conn:
+            after = bf.probe_symbol(conn, "AMD")
+        assert after["d_and_a"]["concept"] == "Depreciation"
+        assert after["d_and_a"]["latest_period_end"] == "2025-12-31"
+
+    def test_repair_pass_without_snapshot(self, eng):
+        """Snapshot-free repair-pass: detects the shadowing signature
+        (first-match alias staler than a later alias + has campaign rows)."""
+        from datetime import datetime
+        campaign_iso = "2026-07-02T00:00:00+00:00"
+        campaign = datetime.fromisoformat(campaign_iso)
+        with eng.begin() as conn:
+            for year in (2023, 2024, 2025):
+                _seed_fact(conn, "NVDA",
+                           "RevenueFromContractWithCustomerExcludingAssessedTax",
+                           f"{year}-01-28", 5e10)
+            for year in (2010, 2011):
+                _seed_fact(conn, "NVDA", "Revenues", f"{year}-01-28", 3e9,
+                           target_run_ts=campaign_iso)
+        repairs = bf.repair_pass_symbol(eng, "NVDA", campaign)
+        assert any(r["concept"] == "Revenues" for r in repairs)
+        with eng.connect() as conn:
+            after = bf.probe_symbol(conn, "NVDA")
+        assert after["revenue"]["concept"] == "RevenueFromContractWithCustomerExcludingAssessedTax"
+        # legitimate pre-campaign states are untouched: re-run is a no-op
+        assert bf.repair_pass_symbol(eng, "NVDA", campaign) == []
+
     def test_deepening_same_concept_never_flags(self, eng):
         """The intended effect — old rows for the SAME resolved concept —
         must pass the guard untouched."""

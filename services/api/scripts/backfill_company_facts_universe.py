@@ -39,7 +39,17 @@ period_end via the real _fetch_concept) BEFORE and AFTER its ingest. Any
 metric whose latest period_end regressed is a shadowing violation; the
 repair deletes ONLY this campaign's rows for the offending (symbol,
 concept) — identified by target_run_ts == --campaign-ts — and re-verifies.
-Violations + repairs land in the JSON report either way.
+Repair LOOPS because shadowing CASCADES (observed on AMD in the first prod
+run): after deleting the first offending alias's rows, the NEXT deprecated
+alias in the priority list (also backfilled) can take over — iterate until
+the before-state is restored or nothing deletable remains. Violations +
+repairs land in the JSON report either way.
+
+--repair-pass mode: probe + repair WITHOUT ingesting (no SEC calls) — for
+sweeping cascade residuals left on symbols processed before the cascade fix.
+Without a before-snapshot it uses the shadowing signature directly: the
+resolved (first-match) alias's latest period_end is older than another
+alias's latest AND the resolved alias has campaign rows.
 """
 from __future__ import annotations
 
@@ -169,6 +179,96 @@ def repair_shadowing(conn, symbol: str, concept: str, campaign_ts: datetime) -> 
     return int(getattr(res, "rowcount", 0) or 0)
 
 
+def repair_cascading(eng, symbol: str, before: dict, campaign_ts: datetime,
+                     max_iters: int = 8) -> tuple[list[dict], list[dict]]:
+    """Iteratively repair shadowing until the before-state is restored.
+
+    Shadowing cascades: deleting the first offending alias's campaign rows
+    can hand the first-match race to the NEXT deprecated alias that also
+    gained campaign rows. Loop: probe → detect → delete offenders → repeat,
+    until clean, nothing left to delete, or max_iters.
+
+    Returns (repairs, residual_regressions). Empty residual == fully fixed.
+    """
+    repairs: list[dict] = []
+    for _ in range(max_iters):
+        with eng.connect() as conn:
+            after = probe_symbol(conn, symbol)
+        regressions = detect_regressions(before, after)
+        if not regressions:
+            return repairs, []
+        progressed = False
+        for reg in regressions:
+            bad_concept = reg.get("after_concept")
+            if not bad_concept:
+                continue
+            with eng.connect() as conn:
+                deleted = repair_shadowing(conn, symbol, bad_concept, campaign_ts)
+            repairs.append({"symbol": symbol, "metric": reg["metric"],
+                            "concept": bad_concept, "rows_deleted": deleted})
+            if deleted:
+                progressed = True
+        if not progressed:
+            break  # nothing deletable left — genuine loss or non-campaign cause
+    with eng.connect() as conn:
+        residual = detect_regressions(before, probe_symbol(conn, symbol))
+    for r in residual:
+        r["symbol"] = symbol
+    return repairs, residual
+
+
+def _alias_latest(conn, symbol: str, concept: str) -> str | None:
+    rows = _fetch_concept(symbol, conn, [concept], limit=1)
+    return str(rows[0][0])[:10] if rows else None
+
+
+def _has_campaign_rows(conn, symbol: str, concept: str, campaign_ts: datetime) -> bool:
+    ts = campaign_ts.isoformat() if hasattr(campaign_ts, "isoformat") else str(campaign_ts)
+    row = conn.execute(text(
+        "SELECT 1 FROM company_facts "
+        "WHERE symbol = :s AND concept = :c AND target_run_ts = :ts LIMIT 1"
+    ), {"s": symbol, "c": concept, "ts": ts}).fetchone()
+    return bool(row)
+
+
+def repair_pass_symbol(eng, symbol: str, campaign_ts: datetime,
+                       max_iters: int = 8) -> list[dict]:
+    """Snapshot-free cascade repair (for symbols processed before the
+    cascade fix). Shadowing signature: the resolved first-match alias's
+    latest period_end is older than another alias's latest AND the resolved
+    alias holds campaign rows — deleting those can only restore pre-campaign
+    behavior."""
+    repairs: list[dict] = []
+    for _ in range(max_iters):
+        offenders: list[tuple[str, str]] = []
+        with eng.connect() as conn:
+            for metric, concepts in _CONCEPT_MAP.items():
+                resolved = None
+                resolved_latest = None
+                best_latest = None
+                for c in concepts:
+                    latest = _alias_latest(conn, symbol, c)
+                    if latest is None:
+                        continue
+                    if resolved is None:
+                        resolved, resolved_latest = c, latest
+                    if best_latest is None or latest > best_latest:
+                        best_latest = latest
+                if (resolved and best_latest and resolved_latest < best_latest
+                        and _has_campaign_rows(conn, symbol, resolved, campaign_ts)):
+                    offenders.append((metric, resolved))
+        if not offenders:
+            return repairs
+        for metric, concept in offenders:
+            with eng.connect() as conn:
+                deleted = repair_shadowing(conn, symbol, concept, campaign_ts)
+            repairs.append({"symbol": symbol, "metric": metric,
+                            "concept": concept, "rows_deleted": deleted})
+            if not deleted:
+                return repairs  # can't make progress
+    return repairs
+
+
 # ---------------------------------------------------------------------------
 # Universe
 # ---------------------------------------------------------------------------
@@ -221,6 +321,9 @@ def main() -> int:
                          "keeps re-runs idempotent and makes repair deletes surgical")
     ap.add_argument("--no-repair", action="store_true",
                     help="report shadowing violations without deleting the offending rows")
+    ap.add_argument("--repair-pass", action="store_true",
+                    help="probe + cascade-repair only, no SEC ingest (sweep "
+                         "residuals on already-processed symbols)")
     ap.add_argument("--report", default="backfill_company_facts_report.json")
     ap.add_argument("--dry-run", action="store_true", help="list the symbols, fetch nothing")
     args = ap.parse_args()
@@ -240,9 +343,28 @@ def main() -> int:
 
     print(f"Universe: {len(universe)} symbols | years_back="
           f"{os.environ['DOCLOADER_FACTS_YEARS_BACK']} | campaign_ts={campaign_ts.isoformat()}"
-          f"{' [DRY RUN]' if args.dry_run else ''}")
+          f"{' [DRY RUN]' if args.dry_run else ''}{' [REPAIR PASS]' if args.repair_pass else ''}")
     if args.dry_run:
         print("  " + ", ".join(universe[:80]) + (" ..." if len(universe) > 80 else ""))
+        return 0
+
+    if args.repair_pass:
+        eng = get_engine()
+        all_repairs: list[dict] = []
+        for i, sym in enumerate(universe, 1):
+            reps = repair_pass_symbol(eng, sym, campaign_ts)
+            if reps:
+                for r in reps:
+                    print(f"  repaired {r['symbol']} {r['metric']}: {r['concept']} "
+                          f"(-{r['rows_deleted']} rows)")
+                all_repairs.extend(reps)
+            if i % 50 == 0 or i == len(universe):
+                print(f"  [{i}/{len(universe)}] repairs={len(all_repairs)}")
+        with open(args.report, "w") as fh:
+            json.dump({"mode": "repair_pass", "repairs": all_repairs,
+                       "finished_at": datetime.now(timezone.utc).isoformat()},
+                      fh, indent=2, default=str)
+        print(f"Repair pass done: {len(all_repairs)} deletions. Report: {args.report}")
         return 0
 
     # Global before-probe on the validation names (context for the report).
@@ -272,7 +394,7 @@ def main() -> int:
             if result["fetched"] == 0:
                 report["symbols_no_data"] += 1
 
-            # ── CRITICAL GUARD: per-symbol shadowing check ──────────────────
+            # ── CRITICAL GUARD: per-symbol cascading shadowing check ────────
             if result["inserted"] > 0:
                 with eng.connect() as conn:
                     after = probe_symbol(conn, sym)
@@ -283,17 +405,15 @@ def main() -> int:
                     print(f"  !! SHADOWING {sym} {reg['metric']}: "
                           f"{reg.get('before_concept')}@{reg.get('before_latest')} → "
                           f"{reg.get('after_concept')}@{reg.get('after_latest')}")
-                    bad_concept = reg.get("after_concept")
-                    if bad_concept and not args.no_repair:
-                        with eng.connect() as conn:
-                            deleted = repair_shadowing(conn, sym, bad_concept, campaign_ts)
-                            fixed = not detect_regressions(before, probe_symbol(conn, sym))
-                        report["repairs"].append({
-                            "symbol": sym, "concept": bad_concept,
-                            "rows_deleted": deleted, "verified_fixed": fixed,
-                        })
-                        print(f"     repaired: deleted {deleted} campaign rows "
-                              f"for {bad_concept} (fixed={fixed})")
+                if regressions and not args.no_repair:
+                    repairs, residual = repair_cascading(eng, sym, before, campaign_ts)
+                    report["repairs"].extend(repairs)
+                    fixed = not residual
+                    if residual:
+                        report["violations"].extend(residual)
+                    print(f"     repaired: {len(repairs)} deletions across "
+                          f"{len({r['concept'] for r in repairs})} concepts "
+                          f"(fixed={fixed})")
 
             report["symbols_done"] += 1
         except docloader.SecBlockedError as e:
