@@ -19,9 +19,19 @@ RUNS IN PROD (needs the Polygon key + Neon DB on Fly):
       "sh -c 'cd /app/services/api && python scripts/backfill_price_history_deep.py --limit 25 --dry-run'"
 
 Note: one Polygon aggs request covers the whole range (limit=50000 ≫ ~4,000
-trading days), so cost is one request/symbol. Non-polygon fallback sources
-(stooq/FMP) carry shallower history — the per-symbol source is reported so
-shallow fills are visible.
+trading days), so cost is one request/symbol.
+
+YFINANCE DEEP PASS (found on the first prod run, 2026-07-02): the current
+Polygon subscription serves only ~5 years of daily aggregates, so the
+Polygon leg alone cannot reach pre-2021 (127/208 symbols "deepened" but
+only 1 crossed 2021). Stooq is dead for programmatic access (JS
+proof-of-work wall). yfinance carries full free history and is the
+established deep-history path (scripts/backfill_yfinance.py — where
+SPY/XLK's 2011+ rows came from), so after the Polygon sync each symbol
+still shallower than the target gets a yfinance fetch — inserting ONLY
+rows STRICTLY OLDER than the earliest stored date (_upsert_history_rows
+overwrites `close` on conflict; never let yfinance clobber Polygon-quality
+rows). The pre-IPO ticker-collision guard applies (upsert chokepoint).
 """
 from __future__ import annotations
 
@@ -33,8 +43,13 @@ from sqlalchemy import text
 
 sys.path.insert(0, ".")
 
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
 from app.db import get_engine  # noqa: E402
-from app.data.market_data import sync_daily_history  # noqa: E402
+from app.data.market_data import (  # noqa: E402
+    _upsert_history_rows,
+    sync_daily_history,
+)
 from app.engines.fund_flow_engine import SECTOR_ETFS  # noqa: E402
 
 # ~16 years — comfortably past 2010, per the Phase-0 plan (5800d ≈ pre-2011).
@@ -49,6 +64,71 @@ def _coverage(conn, region: str) -> dict[str, str]:
         "WHERE region = :r GROUP BY symbol"
     ), {"r": region}).fetchall()
     return {str(r[0]): str(r[1])[:10] for r in rows if r[0]}
+
+
+def _earliest_stored(conn, symbol: str, region: str) -> str | None:
+    row = conn.execute(text(
+        "SELECT MIN(ts) FROM market_price_daily WHERE symbol = :s AND region = :r"
+    ), {"s": symbol, "r": region}).fetchone()
+    return str(row[0])[:10] if row and row[0] is not None else None
+
+
+def yfinance_deep_fill(symbol: str, region: str, lookback_days: int) -> int:
+    """Fetch yfinance's free full history and insert ONLY rows strictly
+    older than the earliest stored date. Returns rows inserted (0 = nothing
+    to do or yfinance had no deeper data). Never raises."""
+    try:
+        with get_engine().connect() as conn:
+            earliest = _earliest_stored(conn, symbol, region)
+        if earliest is None:
+            return 0
+        now = datetime.now(timezone.utc)
+        target = (now - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+        if earliest <= target:
+            return 0  # already deep enough
+
+        import yfinance as yf
+        df = yf.download(
+            symbol,
+            start=(now - timedelta(days=lookback_days)).strftime("%Y-%m-%d"),
+            end=earliest,  # only the missing older window
+            progress=False,
+            auto_adjust=False,
+            actions=False,
+        )
+        if df is None or df.empty:
+            return 0
+        if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
+            df.columns = df.columns.get_level_values(0)
+        close_col = "Adj Close" if "Adj Close" in df.columns else "Close"
+        if close_col not in df.columns:
+            return 0
+        older: list[dict] = []
+        for idx, row in df.iterrows():
+            ts = idx.strftime("%Y-%m-%d") if hasattr(idx, "strftime") else str(idx)[:10]
+            if ts >= earliest:
+                continue  # never touch existing (Polygon-quality) rows
+            try:
+                close = float(row[close_col])
+            except (TypeError, ValueError):
+                continue
+            if close != close or close <= 0:  # NaN / junk
+                continue
+            rec: dict = {"ts": ts, "close": close}
+            try:
+                v = row.get("Volume")
+                if v is not None and v == v:
+                    rec["volume"] = float(v)
+            except Exception:
+                pass
+            older.append(rec)
+        if not older:
+            return 0
+        _upsert_history_rows(symbol, region, "yfinance", older)
+        return len(older)
+    except Exception as e:
+        print(f"  {symbol}: yfinance deep-fill error {str(e)[:80]}")
+        return 0
 
 
 def _covered_universe(region: str) -> list[str]:
@@ -121,7 +201,7 @@ def main() -> int:
         print("  " + ", ".join(symbols[:60]) + (" ..." if len(symbols) > 60 else ""))
         return 0
 
-    ok = err = shallow = 0
+    ok = err = shallow = yf_filled = 0
     for i, sym in enumerate(symbols, 1):
         try:
             res = sync_daily_history(
@@ -136,11 +216,16 @@ def main() -> int:
             else:
                 err += 1
                 print(f"  {sym}: fetch failed ({res.get('reason')})")
+            # Polygon plan caps history (~5y) — yfinance carries the older leg.
+            n_old = yfinance_deep_fill(sym, region, args.lookback_days)
+            if n_old:
+                yf_filled += 1
         except Exception as e:
             err += 1
             print(f"  {sym}: ERROR {str(e)[:100]}")
         if i % 25 == 0 or i == len(symbols):
-            print(f"  [{i}/{len(symbols)}] ok={ok} non_polygon={shallow} errors={err}")
+            print(f"  [{i}/{len(symbols)}] ok={ok} non_polygon={shallow} "
+                  f"yf_deep_filled={yf_filled} errors={err}")
         if args.sleep > 0:
             time.sleep(args.sleep)
 
