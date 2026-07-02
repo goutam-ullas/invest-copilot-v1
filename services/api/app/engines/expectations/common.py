@@ -1,0 +1,281 @@
+# app/engines/expectations/common.py
+"""Shared DB helpers for the forecast ledger engines.
+
+All timestamp bindings use ISO strings (T-separated) and day-boundary
+padding so string comparison is correct across Postgres TIMESTAMPTZ and
+SQLite TEXT storage regardless of how the stored ts was formatted
+('YYYY-MM-DD', 'YYYY-MM-DD HH:MM:SS+00:00' or ISO-T). See the same
+normalization note in forward_pe_backtest._fetch_realized_multiple.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ...db import get_engine  # noqa: F401 — re-exported for monkeypatching in tests
+
+log = logging.getLogger(__name__)
+
+
+def _to_dt(ts: Any) -> datetime | None:
+    if ts is None:
+        return None
+    if isinstance(ts, datetime):
+        return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00").replace(" ", "T"))
+    except Exception:
+        return None
+
+
+def _day_end(ts: Any) -> str:
+    """Upper-bound key that sorts >= every representation of the same day."""
+    dt = _to_dt(ts)
+    day = dt.strftime("%Y-%m-%d") if dt else str(ts)[:10]
+    return day + "T23:59:59+00:00"
+
+
+def _day_start(ts: Any) -> str:
+    """Lower-bound key that sorts <= every representation of the same day."""
+    dt = _to_dt(ts)
+    return dt.strftime("%Y-%m-%d") if dt else str(ts)[:10]
+
+
+def px_on_or_before(conn, symbol: str, region: str, ts: Any,
+                    max_stale_days: int | None = None) -> float | None:
+    """Latest close on or before `ts` (end-of-day inclusive).
+
+    With `max_stale_days`, returns None when the latest available price is
+    older than the allowance — the delisted/dropped-coverage guard so a
+    frozen price series can't masquerade as a realized outcome.
+    """
+    try:
+        row = conn.execute(text(
+            "SELECT ts, close FROM market_price_daily "
+            "WHERE symbol = :s AND region = :r AND ts <= :t "
+            "ORDER BY ts DESC LIMIT 1"
+        ), {"s": symbol.upper(), "r": region, "t": _day_end(ts)}).fetchone()
+        if not row or row[1] is None:
+            return None
+        px = float(row[1])
+        if px <= 0:
+            return None
+        if max_stale_days is not None:
+            px_dt = _to_dt(row[0])
+            want_dt = _to_dt(ts)
+            if px_dt and want_dt and (want_dt - px_dt).days > max_stale_days:
+                return None
+        return px
+    except Exception as e:
+        log.debug("px_on_or_before(%s) failed: %s", symbol, e)
+        return None
+
+
+def window_return(conn, symbol: str, region: str, t0: Any, t1: Any,
+                  max_stale_days: int | None = None) -> float | None:
+    p0 = px_on_or_before(conn, symbol, region, t0)
+    p1 = px_on_or_before(conn, symbol, region, t1, max_stale_days=max_stale_days)
+    if p0 and p1 and p0 > 0:
+        return p1 / p0 - 1.0
+    return None
+
+
+def daily_closes(conn, symbol: str, region: str, start: Any, end: Any) -> list[tuple[str, float]]:
+    """[(date_str, close)] ascending, one per day (last close wins)."""
+    try:
+        rows = conn.execute(text(
+            "SELECT ts, close FROM market_price_daily "
+            "WHERE symbol = :s AND region = :r AND ts >= :t0 AND ts <= :t1 "
+            "ORDER BY ts ASC"
+        ), {"s": symbol.upper(), "r": region,
+            "t0": _day_start(start), "t1": _day_end(end)}).fetchall()
+    except Exception as e:
+        log.debug("daily_closes(%s) failed: %s", symbol, e)
+        return []
+    by_day: dict[str, float] = {}
+    for ts, close in rows:
+        try:
+            c = float(close)
+        except (TypeError, ValueError):
+            continue
+        if c > 0:
+            by_day[str(ts)[:10]] = c
+    return sorted(by_day.items())
+
+
+def idio_vol_daily(conn, symbol: str, region: str, as_of: Any,
+                   lookback_days: int = 365, benchmark: str = "SPY",
+                   min_obs: int = 60) -> float | None:
+    """Daily idiosyncratic vol: stdev of (symbol return − benchmark return)
+    over the trailing window ending at `as_of`. Falls back to raw vol when
+    the benchmark series is missing. None below `min_obs` observations."""
+    end = _to_dt(as_of) or datetime.now(timezone.utc)
+    start = end - timedelta(days=lookback_days)
+    sym_px = dict(daily_closes(conn, symbol, region, start, end))
+    if len(sym_px) < min_obs + 1:
+        return None
+    bench_px = dict(daily_closes(conn, benchmark, region, start, end))
+
+    days = sorted(sym_px.keys())
+    rets: list[float] = []
+    for prev, cur in zip(days, days[1:]):
+        p0, p1 = sym_px[prev], sym_px[cur]
+        if p0 <= 0:
+            continue
+        r = p1 / p0 - 1.0
+        b0, b1 = bench_px.get(prev), bench_px.get(cur)
+        if b0 and b1 and b0 > 0:
+            r -= (b1 / b0 - 1.0)
+        rets.append(r)
+    if len(rets) < min_obs:
+        return None
+    mean = sum(rets) / len(rets)
+    var = sum((r - mean) ** 2 for r in rets) / max(len(rets) - 1, 1)
+    return var ** 0.5
+
+
+def consensus_snapshot(conn, symbol: str, region: str, as_of: Any) -> dict[str, Any]:
+    """PIT-safe consensus snapshot at `as_of`: latest sell-side PT row and the
+    nearest forward EPS estimate fetched at/before the timestamp. Returns {}
+    when nothing is available — never raises."""
+    snap: dict[str, Any] = {}
+    cutoff = _day_end(as_of)
+    try:
+        row = conn.execute(text(
+            "SELECT target_mean, target_low, target_high, consensus_rating, "
+            "       buy_count, hold_count, sell_count, run_ts "
+            "FROM sell_side_ratings "
+            "WHERE symbol = :s AND region = :r "
+            "  AND COALESCE(run_ts, fetched_at) <= :t "
+            "ORDER BY COALESCE(run_ts, fetched_at) DESC LIMIT 1"
+        ), {"s": symbol.upper(), "r": region, "t": cutoff}).fetchone()
+        if row:
+            snap.update({
+                "target_mean": float(row[0]) if row[0] is not None else None,
+                "target_low": float(row[1]) if row[1] is not None else None,
+                "target_high": float(row[2]) if row[2] is not None else None,
+                "consensus_rating": float(row[3]) if row[3] is not None else None,
+                "buy_count": row[4], "hold_count": row[5], "sell_count": row[6],
+                "ratings_as_of": str(row[7]) if row[7] is not None else None,
+            })
+    except Exception as e:
+        log.debug("consensus_snapshot ratings(%s) failed: %s", symbol, e)
+    try:
+        row = conn.execute(text(
+            "SELECT period_end, eps_est_mean, rev_est_mean, num_analysts, fetched_at "
+            "FROM consensus_estimates "
+            "WHERE symbol = :s AND region = :r "
+            "  AND fetched_at <= :t AND period_end > :d "
+            "  AND eps_est_mean IS NOT NULL "
+            "ORDER BY period_end ASC, fetched_at DESC LIMIT 1"
+        ), {"s": symbol.upper(), "r": region, "t": cutoff,
+            "d": _day_start(as_of)}).fetchone()
+        if row:
+            snap.update({
+                "eps_period_end": str(row[0]) if row[0] is not None else None,
+                "eps_est_mean": float(row[1]) if row[1] is not None else None,
+                "rev_est_mean": float(row[2]) if row[2] is not None else None,
+                "num_analysts": row[3],
+                "estimates_as_of": str(row[4]) if row[4] is not None else None,
+            })
+    except Exception as e:
+        log.debug("consensus_snapshot estimates(%s) failed: %s", symbol, e)
+    return snap
+
+
+def revision_momentum_90d(conn, symbol: str, region: str, as_of: Any) -> float | None:
+    """Relative change in the nearest-forward EPS estimate over the trailing
+    90 days ending at `as_of`. None when history is too thin to compare."""
+    end = _to_dt(as_of) or datetime.now(timezone.utc)
+    start = end - timedelta(days=90)
+    try:
+        rows = conn.execute(text(
+            "SELECT period_end, eps_est_mean, fetched_at FROM consensus_estimates "
+            "WHERE symbol = :s AND region = :r "
+            "  AND fetched_at >= :t0 AND fetched_at <= :t1 "
+            "  AND period_end > :d AND eps_est_mean IS NOT NULL "
+            "ORDER BY fetched_at ASC"
+        ), {"s": symbol.upper(), "r": region, "t0": _day_start(start),
+            "t1": _day_end(end), "d": _day_start(as_of)}).fetchall()
+    except Exception as e:
+        log.debug("revision_momentum_90d(%s) failed: %s", symbol, e)
+        return None
+    # Track the same fiscal period across fetches: use the most common period_end
+    by_period: dict[str, list[float]] = {}
+    for period_end, eps, _fetched in rows:
+        try:
+            by_period.setdefault(str(period_end), []).append(float(eps))
+        except (TypeError, ValueError):
+            continue
+    best = None
+    for _period, series in by_period.items():
+        if len(series) >= 2 and (best is None or len(series) > len(best)):
+            best = series
+    if not best:
+        return None
+    first, last = best[0], best[-1]
+    if abs(first) < 1e-9:
+        return None
+    return (last - first) / abs(first)
+
+
+def ledger_row_exists(conn, *, symbol: str, region: str, model_version: str,
+                      object_type: str, horizon_days: int,
+                      since: Any = None) -> bool:
+    """True when a ledger row with this logical key already exists (optionally
+    restricted to run_ts >= since, for once-per-day idempotency)."""
+    clause = " AND run_ts >= :since" if since is not None else ""
+    params: dict[str, Any] = {
+        "s": symbol.upper(), "r": region, "mv": model_version,
+        "ot": object_type, "hz": int(horizon_days),
+    }
+    if since is not None:
+        params["since"] = _day_start(since)
+    try:
+        row = conn.execute(text(
+            "SELECT 1 FROM forecast_ledger "
+            "WHERE symbol = :s AND region = :r AND model_version = :mv "
+            f"  AND object_type = :ot AND horizon_days = :hz{clause} "
+            "LIMIT 1"
+        ), params).fetchone()
+        return bool(row)
+    except Exception as e:
+        log.debug("ledger_row_exists(%s) failed: %s", symbol, e)
+        return False
+
+
+def insert_ledger_row(conn, *, symbol: str, region: str, run_ts: Any,
+                      model_version: str, object_type: str, payload: dict,
+                      horizon_days: int, resolve_at: Any,
+                      consensus_snapshot_json: dict | None = None,
+                      spot_at_publish: float | None = None,
+                      idio_vol_at_publish: float | None = None) -> bool:
+    """Insert one immutable forecast row. ON CONFLICT (the unique logical
+    key) DO NOTHING — safe to re-run. Returns True when a row was written."""
+    run_dt = _to_dt(run_ts) or datetime.now(timezone.utc)
+    resolve_dt = _to_dt(resolve_at) or (run_dt + timedelta(days=int(horizon_days)))
+    try:
+        res = conn.execute(text("""
+            INSERT INTO forecast_ledger
+              (symbol, region, run_ts, model_version, object_type, payload_json,
+               horizon_days, resolve_at, consensus_snapshot_json,
+               spot_at_publish, idio_vol_at_publish)
+            VALUES
+              (:sym, :reg, :rts, :mv, :ot, :pj, :hz, :ra, :cs, :spot, :iv)
+            ON CONFLICT DO NOTHING
+        """), {
+            "sym": symbol.upper(), "reg": region, "rts": run_dt.isoformat(),
+            "mv": model_version, "ot": object_type,
+            "pj": json.dumps(payload, default=str),
+            "hz": int(horizon_days), "ra": resolve_dt.isoformat(),
+            "cs": json.dumps(consensus_snapshot_json, default=str) if consensus_snapshot_json else None,
+            "spot": spot_at_publish, "iv": idio_vol_at_publish,
+        })
+        return int(getattr(res, "rowcount", 0) or 0) > 0
+    except Exception as e:
+        log.warning("insert_ledger_row(%s, %s) failed: %s", symbol, model_version, e)
+        return False

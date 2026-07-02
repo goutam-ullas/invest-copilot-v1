@@ -58,6 +58,14 @@ class Settings:
     # existing tables; safe-on. See app/engines/symbol_events.py.
     SYMBOL_EVENTS_ENABLED: bool = os.getenv("SYMBOL_EVENTS_ENABLED", "1").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_ENABLED: bool = os.getenv("MACRO_OUTLOOK_ENABLED", "false").lower() in {"1", "true", "yes"}
+    # Expectations Engine Phase 0 — forward-only forecast ledger (ship-dark).
+    # XE_BASELINES_ENABLED: nightly frozen-baseline forecast publication.
+    # XE_FORECAST_RESOLUTION_ENABLED: nightly proper-scoring resolution.
+    # XE_INCUMBENT_LEDGER_ENABLED: sweep lead_analyst:v1 verdicts into the ledger.
+    # All default OFF; the engines read the same env vars at call time.
+    XE_BASELINES_ENABLED: bool = os.getenv("XE_BASELINES_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_FORECAST_RESOLUTION_ENABLED: bool = os.getenv("XE_FORECAST_RESOLUTION_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_INCUMBENT_LEDGER_ENABLED: bool = os.getenv("XE_INCUMBENT_LEDGER_ENABLED", "0").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}

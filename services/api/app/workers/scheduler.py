@@ -3075,6 +3075,21 @@ def job_verdict_outcomes_backfill():
         log.exception("scheduler: verdict_outcomes_backfill failed: %s", e)
 
 
+def job_forecast_resolution():
+    """Nightly — Expectations Engine Phase 0 ledger cycle: publish frozen
+    baseline forecasts for the coverage universe, sweep new Lead Analyst
+    verdicts into forecast_ledger, then score matured rows (pinball / CRPS /
+    RPS / Brier / coverage) into forecast_scores + source_scoreboard.
+    Every stage is flag-gated (XE_*, default off) — no-op until enabled."""
+    log.info("scheduler: forecast_resolution starting")
+    try:
+        from app.engines.expectations.forecast_resolver import run_nightly_ledger_cycle
+        result = run_nightly_ledger_cycle(region="us")
+        log.info("scheduler: forecast_resolution done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: forecast_resolution failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -3848,6 +3863,18 @@ def start_scheduler():
         job_verdict_outcomes_backfill,
         CronTrigger(day_of_week="sun", hour=5, minute=10),
         id="verdict_outcomes_backfill",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Expectations Engine Phase 0 — nightly forecast-ledger cycle (baseline
+    # publication + incumbent sweep + proper-scoring resolution). Read-only
+    # over existing tables, zero LLM cost, flag-gated off (XE_*) by default.
+    # 05:40 UTC: after the previous market day's prices have settled.
+    sched.add_job(
+        job_forecast_resolution,
+        CronTrigger(hour=5, minute=40),
+        id="forecast_resolution",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
