@@ -58,12 +58,6 @@ def db_engine(tmp_path, monkeypatch):
         conn.commit()
     monkeypatch.setattr("app.db.get_engine", lambda: eng)
     monkeypatch.setattr("app.engines.forward_pe_backtest.get_engine", lambda: eng)
-    # Keep Haiku judge disabled by default in tests — we exercise it
-    # via the explicit `skip_judge=False` path in dedicated cases.
-    monkeypatch.setattr(
-        "app.engines.forward_pe_backtest._call_haiku_judge",
-        lambda *a, **kw: (None, None),
-    )
     return eng
 
 

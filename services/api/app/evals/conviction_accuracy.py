@@ -3,6 +3,14 @@
 
 This is the North Star metric for research quality.
 
+PR-0.4 (Expectations Engine eval hygiene): consolidated onto
+verdict_outcomes — the single realized-return backbone (weekly-backfilled,
+benchmark-adjusted, maturity-gated, model_version-filtered at write time) —
+instead of re-deriving returns from analyst_rankings + market_price_daily
+with its own filters. The requested `days` window snaps to the nearest
+ledger horizon (90 → 63); `effective_horizon_days` reports what was
+measured. Output shape unchanged for the G1 launch gate + ops route.
+
 Usage:
     result = compute_conviction_accuracy(region="us", days=90)
     freshness = compute_ops_data_freshness()
@@ -14,19 +22,17 @@ Used by:
 from __future__ import annotations
 
 import logging
-from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import text
 
 from ..db import get_engine
-from ..data.market_data import fetch_daily_history  # noqa: E402 — module-level for testability
+from ._verdict_reads import fetch_matured_outcomes, nearest_horizon
 
 log = logging.getLogger(__name__)
 
-_BENCHMARK = "SPY"
 _MIN_CALLS = 5  # minimum BUY calls needed to report a hit_rate
 
 # Conviction buckets for breakdown
@@ -54,24 +60,6 @@ def _parse_dt(raw: Any) -> datetime | None:
         return None
 
 
-def _price_on_or_before(price_list: list[tuple[str, float]], date_str: str) -> float | None:
-    """Return the latest close price on or before date_str from a sorted list of (date, close)."""
-    if not price_list:
-        return None
-    dates = [p[0] for p in price_list]
-    idx = bisect_right(dates, date_str) - 1
-    return price_list[idx][1] if idx >= 0 else None
-
-
-def _price_on_or_after(price_list: list[tuple[str, float]], date_str: str) -> float | None:
-    """Return the earliest close price on or after date_str from a sorted list of (date, close)."""
-    if not price_list:
-        return None
-    dates = [p[0] for p in price_list]
-    idx = bisect_left(dates, date_str)
-    return price_list[idx][1] if idx < len(price_list) else None
-
-
 # ---------------------------------------------------------------------------
 # Main: conviction accuracy vs SPY
 # ---------------------------------------------------------------------------
@@ -82,12 +70,14 @@ def compute_conviction_accuracy(
 ) -> dict[str, Any]:
     """Compute the % of POSITIVE (BUY) analyst calls that beat SPY over `days`.
 
-    Only evaluates calls where the full holding period has elapsed:
-        run_ts + days <= now
+    Thin read of verdict_outcomes (matured rows only — maturity is stamped at
+    backfill time, so no look-ahead). `days` snaps to the nearest ledger
+    horizon; `period_days` echoes the request for interface compatibility.
 
     Returns:
     {
         "period_days": 90,
+        "effective_horizon_days": 63,
         "total_calls": 45,
         "evaluated": 30,
         "buy_beat_sp500": 18,
@@ -101,159 +91,57 @@ def compute_conviction_accuracy(
         "skipped": False,         # True when insufficient data
     }
     """
+    horizon = nearest_horizon(days)
+
+    def _result(**overrides) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "period_days": days, "effective_horizon_days": horizon,
+            "total_calls": 0, "evaluated": 0, "buy_beat_sp500": 0,
+            "hit_rate": None, "avg_alpha": None, "spy_available": False,
+            "by_conviction_bucket": {}, "skipped": True,
+        }
+        base.update(overrides)
+        return base
+
     try:
         eng = get_engine()
-        now = datetime.now(timezone.utc)
-
-        # Only evaluate calls where the full period has elapsed
-        mature_cutoff = (now - timedelta(days=days)).isoformat()
-
-        reg_filter = "AND region = :region" if region else ""
-        params: dict[str, Any] = {"cutoff": mature_cutoff}
-        if region:
-            params["region"] = region
-
-        # 1. Fetch all matured BUY calls
-        with eng.connect() as conn:
-            try:
-                rows = conn.execute(text(f"""
-                    SELECT symbol, conviction, run_ts
-                    FROM analyst_rankings
-                    WHERE analyst_view = 'POSITIVE'
-                      AND run_ts <= :cutoff
-                      AND conviction IS NOT NULL
-                      {reg_filter}
-                    ORDER BY run_ts DESC
-                    LIMIT 2000
-                """), params).mappings().all()
-            except Exception as exc:
-                log.warning("compute_conviction_accuracy: analyst_rankings query failed: %s", exc)
-                return {
-                    "period_days": days, "total_calls": 0, "evaluated": 0,
-                    "buy_beat_sp500": 0, "hit_rate": None, "avg_alpha": None,
-                    "spy_available": False, "by_conviction_bucket": {},
-                    "skipped": True, "reason": str(exc),
-                }
-
-        total_calls = len(rows)
-        if total_calls < _MIN_CALLS:
-            return {
-                "period_days": days, "total_calls": total_calls, "evaluated": 0,
-                "buy_beat_sp500": 0, "hit_rate": None, "avg_alpha": None,
-                "spy_available": False, "by_conviction_bucket": {},
-                "skipped": True, "reason": "insufficient_data",
-            }
-
-        # 2. Batch-fetch prices for all relevant symbols + SPY
-        # Date range: from earliest run_ts to latest exit_ts (run_ts + days)
-        run_dts: list[tuple[str, int, datetime]] = []
-        for row in rows:
-            run_dt = _parse_dt(row["run_ts"])
-            if run_dt is None:
-                continue
-            run_dts.append((str(row["symbol"]), int(row["conviction"]), run_dt))
-
-        if not run_dts:
-            return {
-                "period_days": days, "total_calls": total_calls, "evaluated": 0,
-                "buy_beat_sp500": 0, "hit_rate": None, "avg_alpha": None,
-                "spy_available": False, "by_conviction_bucket": {},
-                "skipped": True, "reason": "no_valid_run_ts",
-            }
-
-        all_syms = list({sym for sym, _, _ in run_dts} | {_BENCHMARK})
-        min_date = min(dt.strftime("%Y-%m-%d") for _, _, dt in run_dts)
-        max_exit = max(
-            (dt + timedelta(days=days)).strftime("%Y-%m-%d") for _, _, dt in run_dts
+        records = fetch_matured_outcomes(
+            eng, horizon_days=horizon, region=region or None,
+            views=("POSITIVE",), limit=2000,
         )
+        total_calls = len(records)
+        if total_calls < _MIN_CALLS:
+            return _result(total_calls=total_calls, reason="insufficient_data")
 
-        # Ensure SPY is in market_price_daily by fetching via market_data if missing
-        prices: dict[str, list[tuple[str, float]]] = defaultdict(list)
-        with eng.connect() as conn:
-            try:
-                sym_binds = ", ".join(f":s{i}" for i in range(len(all_syms)))
-                price_rows = conn.execute(
-                    text(f"""
-                        SELECT symbol, ts, close
-                        FROM market_price_daily
-                        WHERE symbol IN ({sym_binds})
-                          AND ts >= :min_d AND ts <= :max_d
-                        ORDER BY symbol, ts ASC
-                    """),
-                    {**{f"s{i}": s for i, s in enumerate(all_syms)},
-                     "min_d": min_date, "max_d": max_exit},
-                ).fetchall()
-                for pr in price_rows:
-                    sym = str(pr[0])
-                    date_str = str(pr[1])[:10]
-                    close = float(pr[2]) if pr[2] is not None else None
-                    if close is not None and close > 0:
-                        prices[sym].append((date_str, close))
-            except Exception as exc:
-                log.warning("compute_conviction_accuracy: price batch fetch failed: %s", exc)
-
-        # If SPY has no data, attempt a live fetch to populate market_price_daily
-        if not prices.get(_BENCHMARK):
-            try:
-                spy_rows = fetch_daily_history(_BENCHMARK, lookback_days=max(days + 30, 400))
-                for sr in spy_rows:
-                    date_str = str(sr.get("ts", ""))[:10]
-                    close_val = sr.get("close")
-                    if date_str and close_val and float(close_val) > 0:
-                        prices[_BENCHMARK].append((date_str, float(close_val)))
-                prices[_BENCHMARK].sort(key=lambda x: x[0])
-                if prices[_BENCHMARK]:
-                    log.info("compute_conviction_accuracy: fetched %d SPY rows via market_data",
-                             len(prices[_BENCHMARK]))
-            except Exception as exc:
-                log.warning("compute_conviction_accuracy: SPY live fetch failed: %s", exc)
-
-        spy_available = len(prices.get(_BENCHMARK, [])) > 0
-
-        # 3. Compute returns in Python
         beaten = 0
         evaluated = 0
         alphas: list[float] = []
-        bucket_results: dict[str, list[bool]] = defaultdict(list)  # label -> list of beat bools
+        bucket_results: dict[str, list[bool]] = defaultdict(list)
+        spy_available = any(r.get("benchmark_return") is not None for r in records)
 
-        for sym, conviction, run_dt in run_dts:
-            entry_date = run_dt.strftime("%Y-%m-%d")
-            exit_date = (run_dt + timedelta(days=days)).strftime("%Y-%m-%d")
-
-            p_entry = _price_on_or_before(prices.get(sym, []), entry_date)
-            p_exit = _price_on_or_after(prices.get(sym, []), exit_date)
-            if p_entry is None or p_exit is None or p_entry <= 0:
-                continue
-            stock_ret = (p_exit - p_entry) / p_entry
-
-            spy_ret: float | None = None
-            if spy_available:
-                sp_entry = _price_on_or_before(prices.get(_BENCHMARK, []), entry_date)
-                sp_exit = _price_on_or_after(prices.get(_BENCHMARK, []), exit_date)
-                if sp_entry and sp_exit and sp_entry > 0:
-                    spy_ret = (sp_exit - sp_entry) / sp_entry
-
-            # "Beat SPY": stock_ret > spy_ret if spy is available, else stock_ret > 0
-            beat = stock_ret > spy_ret if spy_ret is not None else stock_ret > 0
+        for r in records:
+            stock_ret = r["realized_return"]
+            alpha = r.get("alpha")
+            # "Beat SPY": alpha > 0 when the benchmark leg exists, else return > 0
+            beat = alpha > 0 if alpha is not None else stock_ret > 0
             evaluated += 1
             if beat:
                 beaten += 1
-            if spy_ret is not None:
-                alphas.append(stock_ret - spy_ret)
+            if alpha is not None:
+                alphas.append(alpha)
 
-            # Bucket assignment
+            conviction = r.get("conviction")
+            if conviction is None:
+                continue
             for lo, hi, label in _BUCKETS:
-                if lo <= conviction < hi:
+                if lo <= int(conviction) < hi:
                     bucket_results[label].append(beat)
                     break
 
         if evaluated < _MIN_CALLS:
-            return {
-                "period_days": days, "total_calls": total_calls, "evaluated": evaluated,
-                "buy_beat_sp500": beaten, "hit_rate": None, "avg_alpha": None,
-                "spy_available": spy_available, "by_conviction_bucket": {},
-                "skipped": True, "reason": "insufficient_price_data",
-            }
+            return _result(total_calls=total_calls, evaluated=evaluated,
+                           buy_beat_sp500=beaten, spy_available=spy_available,
+                           reason="insufficient_price_data")
 
         hit_rate = round(beaten / evaluated, 4)
         avg_alpha = round(sum(alphas) / len(alphas), 4) if alphas else None
@@ -267,26 +155,16 @@ def compute_conviction_accuracy(
                     "hit_rate": round(sum(beats) / len(beats), 4),
                 }
 
-        return {
-            "period_days": days,
-            "total_calls": total_calls,
-            "evaluated": evaluated,
-            "buy_beat_sp500": beaten,
-            "hit_rate": hit_rate,
-            "avg_alpha": avg_alpha,
-            "spy_available": spy_available,
-            "by_conviction_bucket": by_bucket,
-            "skipped": False,
-        }
+        return _result(
+            total_calls=total_calls, evaluated=evaluated,
+            buy_beat_sp500=beaten, hit_rate=hit_rate, avg_alpha=avg_alpha,
+            spy_available=spy_available, by_conviction_bucket=by_bucket,
+            skipped=False,
+        )
 
     except Exception as exc:
         log.exception("compute_conviction_accuracy failed: %s", exc)
-        return {
-            "period_days": days, "total_calls": 0, "evaluated": 0,
-            "buy_beat_sp500": 0, "hit_rate": None, "avg_alpha": None,
-            "spy_available": False, "by_conviction_bucket": {},
-            "skipped": True, "reason": str(exc),
-        }
+        return _result(reason=str(exc))
 
 
 # ---------------------------------------------------------------------------

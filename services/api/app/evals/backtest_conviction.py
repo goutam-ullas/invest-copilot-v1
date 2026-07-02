@@ -1,13 +1,19 @@
 # app/evals/backtest_conviction.py
 """Conviction calibration harness.
 
-Queries analyst_rankings for historical runs, fetches fixed-horizon prices
-for the symbols, and computes calibration metrics showing how well conviction
-predicts actual 3-month returns.
+Reads matured verdict_outcomes rows (the single realized-return backbone —
+weekly-backfilled, benchmark-adjusted, maturity-gated, model_version-filtered
+at write time) and computes calibration metrics showing how well conviction
+predicts realized returns.
+
+PR-0.4 (Expectations Engine eval hygiene): previously re-derived 90d forward
+returns from analyst_rankings + market_price_daily with its own filters —
+one of five mutually inconsistent scorers. The requested `lookback_days`
+window now snaps to the nearest ledger horizon (90 → 63);
+`effective_horizon_days` in the result reports what was measured.
 
 Usage (via API endpoint GET /engines/conviction/calibration):
-  - Pulls ideas older than `lookback_days` (default 90)
-  - Fetches price at run_ts + 90 days (fixed horizon) to compute return
+  - Reads matured verdicts at the nearest ledger horizon
   - Bins ideas by conviction bracket (0-30, 30-50, 50-70, 70-100)
   - Returns hit_rate, median_return, accuracy_pct per bracket
 
@@ -20,12 +26,12 @@ Phase 9 additions:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import text
 
 from ..db import get_engine
+from ._verdict_reads import _has_analyst_research, nearest_horizon
 
 log = logging.getLogger(__name__)
 
@@ -86,36 +92,47 @@ def run_conviction_calibration(
     engine = get_engine()
     notes: list[str] = []
 
-    # Pull historical analyst_rankings rows.
-    # lookback_days = minimum age of a run (allows return to partially mature).
-    # Use 0 to include all runs (useful when DB history < 90 days).
-    reg_filter = "AND region = :region" if region else ""
-    age_filter = f"AND ar.run_ts <= NOW() - INTERVAL '{lookback_days} days'" if lookback_days > 0 else ""
-    query = text(f"""
-        SELECT
-            ar.symbol,
-            ar.region,
-            ar.analyst_view AS view,
-            ar.conviction,
-            ar.upside_pct,
-            ar.run_ts,
-            ar.checklist_json,
-            ar.price_snapshot
-        FROM analyst_rankings ar
-        WHERE 1=1
-          {age_filter}
-          {reg_filter}
-          AND ar.analyst_view IN ('POSITIVE', 'NEGATIVE', 'NEUTRAL')
-          AND ar.conviction IS NOT NULL
-        ORDER BY ar.run_ts DESC
-        LIMIT 2000
-    """)
-    params: dict[str, Any] = {}
+    # PR-0.4: thin read of matured verdict_outcomes rows at the ledger
+    # horizon nearest the requested window (maturity stamped at backfill
+    # time — no look-ahead; realized returns already computed there).
+    horizon = nearest_horizon(lookback_days if lookback_days > 0 else 63)
+    reg_filter = "AND vo.region = :region" if region else ""
+    params: dict[str, Any] = {"hz": horizon}
     if region:
         params["region"] = region
 
     try:
         with engine.connect() as conn:
+            # checklist_json (Phase 9 score components) rides along from
+            # analyst_research when that table exists; degrade gracefully.
+            if _has_analyst_research(conn):
+                join_cols = "ar.checklist_json AS checklist_json"
+                join_sql = ("LEFT JOIN analyst_research ar "
+                            "ON ar.symbol = vo.symbol AND ar.run_ts = vo.verdict_run_ts")
+            else:
+                join_cols = "NULL AS checklist_json"
+                join_sql = ""
+            query = text(f"""
+                SELECT
+                    vo.symbol,
+                    vo.region,
+                    vo.view AS view,
+                    vo.conviction,
+                    vo.verdict_run_ts,
+                    vo.realized_return,
+                    vo.alpha,
+                    {join_cols}
+                FROM verdict_outcomes vo
+                {join_sql}
+                WHERE vo.horizon_days = :hz
+                  AND vo.matured = TRUE
+                  AND vo.realized_return IS NOT NULL
+                  {reg_filter}
+                  AND vo.view IN ('POSITIVE', 'NEGATIVE', 'NEUTRAL')
+                  AND vo.conviction IS NOT NULL
+                ORDER BY vo.verdict_run_ts DESC
+                LIMIT 2000
+            """)
             rows = conn.execute(query, params).mappings().all()
     except Exception as exc:
         log.warning("conviction_calibration: DB query failed: %s", exc)
@@ -126,86 +143,23 @@ def run_conviction_calibration(
 
     import json as _json
 
-    _HORIZON_DAYS = 90  # fixed evaluation horizon
-
-    # Filter to matured ideas only (run_ts + 90d <= now) to avoid look-ahead bias
-    now_dt = datetime.now(timezone.utc)
-    matured_rows = []
-    for row in rows:
-        run_ts_raw = row.get("run_ts")
-        if run_ts_raw is None:
-            continue
-        try:
-            if isinstance(run_ts_raw, datetime):
-                run_dt = run_ts_raw if run_ts_raw.tzinfo else run_ts_raw.replace(tzinfo=timezone.utc)
-            else:
-                run_dt = datetime.fromisoformat(str(run_ts_raw).replace("Z", "+00:00"))
-        except Exception:
-            continue
-        if run_dt + timedelta(days=_HORIZON_DAYS) > now_dt:
-            continue  # not matured yet — skip
-        matured_rows.append((row, run_dt))
-
-    if not matured_rows:
-        return {"bins": {}, "ideas_evaluated": 0,
-                "notes": ["No matured ideas found (need run_ts + 90d <= now)"]}
-
-    # Batch-fetch all prices for the date range we need
-    symbols_needed = list({str(r["symbol"]) for r, _ in matured_rows})
-    min_date = min(dt.strftime("%Y-%m-%d") for _, dt in matured_rows)
-    max_date = (max(dt for _, dt in matured_rows) + timedelta(days=_HORIZON_DAYS + 5)).strftime("%Y-%m-%d")
-
-    sym_binds = ", ".join(f":s{i}" for i in range(len(symbols_needed)))
-    # price_series[symbol] = [(date_str, close), ...] sorted by date
-    price_series: dict[str, list[tuple[str, float]]] = {}
-    try:
-        with engine.connect() as conn:
-            price_rows = conn.execute(
-                text(f"""
-                    SELECT symbol, ts, close
-                    FROM market_price_daily
-                    WHERE symbol IN ({sym_binds})
-                      AND ts >= :min_d AND ts <= :max_d
-                    ORDER BY symbol, ts ASC
-                """),
-                {**{f"s{i}": s for i, s in enumerate(symbols_needed)},
-                 "min_d": min_date, "max_d": max_date},
-            ).mappings().all()
-        for pr in price_rows:
-            sym = str(pr["symbol"])
-            close = pr.get("close")
-            if close is not None:
-                try:
-                    close_f = float(close)
-                except (TypeError, ValueError):
-                    continue
-                if close_f > 0:
-                    if sym not in price_series:
-                        price_series[sym] = []
-                    price_series[sym].append((str(pr["ts"])[:10], close_f))
-    except Exception as exc:
-        log.warning("conviction_calibration: price batch fetch failed: %s", exc)
-
-    def _price_on_or_after(series: list[tuple[str, float]], date_str: str) -> float | None:
-        """Find the first price on or after the given date."""
-        from bisect import bisect_left
-        if not series:
-            return None
-        dates = [p[0] for p in series]
-        idx = bisect_left(dates, date_str)
-        # Allow up to 5 business days after target date
-        if idx < len(series) and series[idx][0] <= (
-            datetime.strptime(date_str, "%Y-%m-%d") + timedelta(days=7)
-        ).strftime("%Y-%m-%d"):
-            return series[idx][1]
-        return None
-
     ideas_with_return: list[dict[str, Any]] = []
+    _seen_days: set[tuple[str, str]] = set()
 
-    for row, run_dt in matured_rows:
+    for row in rows:
         sym = str(row["symbol"])
         view = str(row["view"])
-        conviction = int(row["conviction"])
+        try:
+            conviction = int(row["conviction"])
+            ret = float(row["realized_return"])
+        except (TypeError, ValueError):
+            continue
+
+        # Day-dedup (ported from pit_harvest): latest verdict per symbol-day.
+        day_key = (sym, str(row.get("verdict_run_ts"))[:10])
+        if day_key in _seen_days:
+            continue
+        _seen_days.add(day_key)
 
         # Parse checklist_json
         checklist = row.get("checklist_json") or {}
@@ -214,37 +168,9 @@ def run_conviction_calibration(
                 checklist = _json.loads(checklist)
             except Exception:
                 checklist = {}
+        if not isinstance(checklist, dict):
+            checklist = {}
 
-        # Baseline price: try checklist_json.price_snapshot, then the dedicated column.
-        price_at_analysis = None
-        price_snap = checklist.get("price_snapshot") or {}
-        if isinstance(price_snap, dict):
-            price_at_analysis = price_snap.get("price")
-        if price_at_analysis is None:
-            col_snap = row.get("price_snapshot") or {}
-            if isinstance(col_snap, str):
-                try:
-                    col_snap = _json.loads(col_snap)
-                except Exception:
-                    col_snap = {}
-            if isinstance(col_snap, dict):
-                price_at_analysis = col_snap.get("price")
-        if price_at_analysis is None:
-            continue
-        try:
-            price_at_analysis = float(price_at_analysis)
-        except (TypeError, ValueError):
-            continue
-        if price_at_analysis <= 0:
-            continue
-
-        # Fixed-horizon price: price at run_ts + 90 days
-        exit_date = (run_dt + timedelta(days=_HORIZON_DAYS)).strftime("%Y-%m-%d")
-        exit_price = _price_on_or_after(price_series.get(sym, []), exit_date)
-        if exit_price is None:
-            continue
-
-        ret = (exit_price / price_at_analysis) - 1.0
         accurate = (view == "POSITIVE" and ret > 0) or (view == "NEGATIVE" and ret < 0)
 
         # ── Phase 9: extract score components and new signal data ──────────────
@@ -500,5 +426,6 @@ def run_conviction_calibration(
         "calibration_issues": health_issues,
         "notes": notes,
         "lookback_days": lookback_days,
+        "effective_horizon_days": horizon,
         "ideas_evaluated": n_all,
     }

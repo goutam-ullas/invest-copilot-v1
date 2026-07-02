@@ -18,11 +18,13 @@ For each LA row with `per_scenario_assumptions.<scen>.forward_pe.multiple`:
   realized_multiple = market_price_daily.close@(T+N) / consensus_estimates.eps_est_mean
   relative_error    = |agent − realized| / max(realized, 1)
 
-A Haiku judge then narrates a 1-5 score interpreting whether the
-agent's rationale + citations defensibly justify the chosen multiple
-given the realized outcome. The narrative score is cheap (~$0.001/run)
-and gives ops a one-glance "did the agent make a defensible call?"
-indicator alongside the raw numeric error.
+PR-0.4 (Expectations Engine eval hygiene): the Haiku "rationale
+defensibility" judge was REMOVED — it saw the realized outcome, so its
+1-5 reasoning-quality score was hindsight-contaminated by construction
+(our own leakage measurements: LLM hindsight is real and heterogeneous).
+The quantitative relative_error survives unchanged. Historical
+judge_score/judge_rationale values remain readable in old rows; new rows
+persist NULL for both (schema untouched).
 
 Checkpoints: 30d, 90d, 180d. The daily cron picks up LA rows that
 hit one of those today (idempotent via the unique constraint).
@@ -46,12 +48,6 @@ FORWARD_PE_BACKTEST_ENABLED = os.getenv(
     "FORWARD_PE_BACKTEST_ENABLED", "1",
 ).lower() in {"1", "true", "yes"}
 
-# Haiku model used for the narrative score. Same family as
-# risk_factors_engine + opportunities_engine for cost consistency.
-FORWARD_PE_BACKTEST_MODEL = os.getenv(
-    "FORWARD_PE_BACKTEST_MODEL", "claude-haiku-4-5",
-)
-
 # Scoring checkpoints (days post-LA-run when we evaluate accuracy).
 #
 # Q8d-followup (2026-05-13): added 7d as an early-indicator checkpoint
@@ -68,34 +64,6 @@ MISS_THRESHOLD = 0.30
 # Hard cap on rows scored per daily job. Prevents runaway cost on
 # universe re-sweeps; backfill script uses its own larger cap.
 DAILY_JOB_CAP = int(os.getenv("FORWARD_PE_BACKTEST_DAILY_CAP", "200"))
-
-
-_JUDGE_SYSTEM_PROMPT = """You evaluate the rationale + peer citations supporting a Lead Analyst's choice of forward P/E multiple.
-
-You will see:
-- The symbol + sector
-- The scenario (bear / base / bull)
-- The agent's chosen multiple, rationale, peer citations
-- The market consensus forward PE at the time of analysis
-- The realized market forward PE N days later (ground truth)
-
-Score the agent's choice on a 1-5 scale considering BOTH:
-  1. Quantitative accuracy: how close is `agent_multiple` to `realized_multiple`?
-  2. Reasoning quality: does the rationale + citations defensibly justify a multiple far from peers (if it IS far from peers)?
-
-Scoring guide:
-  5 = Excellent — multiple within 10% of realized AND rationale cites verifiable peers / structural diff
-  4 = Good — multiple within 20% of realized OR rationale defensible despite wider miss
-  3 = Acceptable — multiple within 30% OR rationale partially defensible
-  2 = Weak — multiple >30% off AND rationale vague / boilerplate
-  1 = Poor — multiple >50% off OR rationale references unsupportable peers
-
-Output JSON only."""
-
-_JUDGE_SCHEMA = {
-    "score": "integer 1-5",
-    "rationale": "1-3 sentences explaining the score",
-}
 
 
 def _has_table(table_name: str, conn) -> bool:
@@ -183,65 +151,6 @@ def _fetch_realized_multiple(
     return (realized_multiple, close_at_target, eps_fwd)
 
 
-def _call_haiku_judge(
-    symbol: str,
-    sector: str | None,
-    scenario: str,
-    agent_multiple: float,
-    rationale: str,
-    citations: list[Any],
-    market_at_la: Optional[float],
-    realized_multiple: float,
-    window_days: int,
-) -> tuple[Optional[int], Optional[str]]:
-    """Return (score, rationale) from the Haiku judge. Returns
-    (None, None) on any failure — quantitative error still persists."""
-    try:
-        from ..integrations.openai_llm import complete_json
-    except Exception as e:
-        log.debug("forward_pe_backtest: openai_llm unavailable: %s", e)
-        return (None, None)
-
-    relative_error = abs(agent_multiple - realized_multiple) / max(realized_multiple, 1)
-
-    user_prompt = (
-        f"Symbol: {symbol}\n"
-        f"Sector: {sector or 'Unknown'}\n"
-        f"Scenario: {scenario}\n"
-        f"Agent's chosen multiple: {agent_multiple:.1f}x\n"
-        f"Rationale: {rationale or '(none)'}\n"
-        f"Peer citations: {json.dumps(citations) if citations else '(none)'}\n"
-        f"Market consensus PE at LA-run time: "
-        f"{market_at_la:.1f}x" if market_at_la else "(not recorded)\n"
-        f"Realized market PE {window_days}d later: {realized_multiple:.1f}x\n"
-        f"Quantitative relative error: {relative_error:.1%}\n\n"
-        "Score this choice 1-5 per the guide. Output JSON only."
-    )
-
-    try:
-        raw = complete_json(
-            "forward_pe_backtest",
-            system=_JUDGE_SYSTEM_PROMPT,
-            user=user_prompt,
-            schema_hint=_JUDGE_SCHEMA,
-            model=FORWARD_PE_BACKTEST_MODEL,
-        )
-        if not isinstance(raw, dict):
-            return (None, None)
-        score = raw.get("score")
-        rationale_out = raw.get("rationale")
-        try:
-            score = int(score) if score is not None else None
-            if score is not None:
-                score = max(1, min(5, score))  # clamp
-        except (TypeError, ValueError):
-            score = None
-        return (score, str(rationale_out) if rationale_out else None)
-    except Exception as e:
-        log.debug("forward_pe_backtest: judge call failed for %s: %s", symbol, e)
-        return (None, None)
-
-
 def score_la_row(
     symbol: str,
     la_run_ts: datetime,
@@ -256,6 +165,9 @@ def score_la_row(
     Returns a structured result with one entry per (scenario, window)
     actually scored. Skips windows that haven't elapsed yet OR that
     already have a row in forward_pe_backtest_runs.
+
+    `skip_judge` is retained for interface compatibility but is a no-op:
+    the Haiku judge was removed in PR-0.4 (hindsight-contaminated).
     """
     if not FORWARD_PE_BACKTEST_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
@@ -306,18 +218,6 @@ def score_la_row(
                     eps_at_la_run = None
             except (TypeError, ValueError):
                 eps_at_la_run = None
-
-        # Sector (for the Haiku judge prompt) — look up from
-        # screen_results or symbol_lifecycle. Cheap if not found.
-        sector = None
-        try:
-            sr = conn.execute(text(
-                "SELECT sector FROM screen_results WHERE symbol = :s "
-                "ORDER BY run_ts DESC NULLS LAST LIMIT 1"
-            ), {"s": sym}).fetchone()
-            sector = sr[0] if sr else None
-        except Exception:
-            pass
 
         for scenario in ("bear", "base", "bull"):
             scen = psa.get(scenario)
@@ -373,14 +273,10 @@ def score_la_row(
                     abs(agent_mult - realized) / max(realized, 1), 4,
                 )
 
-                # Haiku judge — optional
+                # PR-0.4: judge removed (hindsight-contaminated) — new rows
+                # persist NULL; the columns stay for historical rows.
                 judge_score = None
                 judge_rationale = None
-                if not skip_judge:
-                    judge_score, judge_rationale = _call_haiku_judge(
-                        sym, sector, scenario, agent_mult, rationale,
-                        citations, market_at_la, realized, window,
-                    )
 
                 metadata = {
                     "close_at_target": close_at_target,
@@ -503,9 +399,8 @@ def run_backfill(
     skip_judge: bool = False,
 ) -> dict:
     """One-shot backfill: score every LA row in the last `days_back`
-    days at any elapsed checkpoint. Use with `skip_judge=True` for a
-    cheap quantitative-only backfill before paying for the Haiku
-    judge call on every row.
+    days at any elapsed checkpoint. Purely quantitative since PR-0.4
+    (`skip_judge` is retained for interface compatibility, no-op).
 
     Idempotent — re-running will skip rows already scored at the
     same (scenario, window) tuple.

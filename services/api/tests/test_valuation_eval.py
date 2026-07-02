@@ -18,7 +18,7 @@ def db_engine(tmp_path):
             CREATE TABLE IF NOT EXISTS analyst_research (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 symbol TEXT NOT NULL, region TEXT DEFAULT 'us',
-                run_ts TEXT, view TEXT, conviction INTEGER,
+                run_ts TEXT, view TEXT, conviction INTEGER, checklist_json TEXT,
                 upside_pct REAL, target_range TEXT,
                 thesis TEXT, model_version TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -59,16 +59,22 @@ def _seed_research(conn, symbol, upside, run_ts, target_base, methods,
     })
 
 
-def _seed_price(conn, symbol, ts, close):
-    """Insert a price row."""
+def _seed_outcome(conn, symbol, run_ts, realized_return, horizon=21,
+                  matured=True):
+    """PR-0.4: the eval reads matured verdict_outcomes rows (joined back to
+    analyst_research for upside_pct + target_range)."""
     conn.execute(text(
-        "INSERT INTO market_price_daily (symbol, region, ts, close, volume) "
-        "VALUES (:sym, 'us', :ts, :close, 100000)"
-    ), {"sym": symbol, "ts": ts.strftime("%Y-%m-%d"), "close": close})
+        "INSERT INTO verdict_outcomes "
+        "(symbol, region, verdict_run_ts, model_version, view, conviction, "
+        " horizon_days, entry_px, realized_return, matured) "
+        "VALUES (:sym, 'us', :ts, 'lead_analyst:v1', 'POSITIVE', 50, :hz, "
+        "        100.0, :ret, :mat)"
+    ), {"sym": symbol, "ts": run_ts.isoformat(), "hz": horizon,
+        "ret": realized_return, "mat": matured})
 
 
 def test_eval_valuation_skipped_insufficient_samples(db_engine, monkeypatch):
-    """Returns skipped when fewer than MIN_SAMPLES rankings."""
+    """Returns skipped when fewer than MIN_SAMPLES matured outcomes."""
     monkeypatch.setattr("app.evals.eval_valuation_accuracy.get_engine", lambda: db_engine)
     from app.evals.eval_valuation_accuracy import eval_valuation_accuracy
     result = eval_valuation_accuracy(min_age_days=1)
@@ -86,33 +92,36 @@ def test_eval_valuation_directional_accuracy(db_engine, monkeypatch):
 
     with db_engine.connect() as conn:
         # 3 correct LA-v2 predictions (price moved in predicted direction)
-        for i, (sym, upside, pred_price, later_price) in enumerate([
-            ("AAPL", 0.15, 180.0, 200.0),   # predicted up, went up ✓
-            ("MSFT", 0.10, 350.0, 380.0),   # predicted up, went up ✓
-            ("KO", -0.05, 60.0, 57.0),       # predicted down, went down ✓
+        for i, (sym, upside, pred_price, realized) in enumerate([
+            ("AAPL", 0.15, 180.0, 0.11),    # predicted up, went up ✓
+            ("MSFT", 0.10, 350.0, 0.086),   # predicted up, went up ✓
+            ("KO", -0.05, 60.0, -0.05),     # predicted down, went down ✓
         ]):
             _seed_research(conn, sym, upside, pred_ts, pred_price * (1 + upside),
                            ["forward_pe", "dcf"])
-            _seed_price(conn, sym, pred_ts, pred_price)
-            _seed_price(conn, sym, pred_ts + timedelta(days=30), later_price)
+            _seed_outcome(conn, sym, pred_ts, realized)
 
         conn.commit()
 
     from app.evals.eval_valuation_accuracy import eval_valuation_accuracy
     result = eval_valuation_accuracy(min_age_days=30)
     assert result["ok"] is True
-    if not result.get("skipped"):
-        assert result["metrics"]["directional_accuracy"] >= 0.9
-        assert result["passed"] is True
+    assert result.get("skipped") is not True
+    assert result["metrics"]["directional_accuracy"] >= 0.9
+    assert result["metrics"]["effective_horizon_days"] == 21
+    assert result["passed"] is True
+    # Method breakdown carried through from target_range.methods
+    assert "method_accuracy" in result["metrics"]
 
 
 def test_eval_valuation_filters_to_lead_analyst_v1(db_engine, monkeypatch):
     """F7: legacy analyst.py rows must be excluded; only lead_analyst:v1 counts.
 
-    Seed 12 rows: 9 legacy (model_version='analyst:v5') and 3 LA-v2. With the
-    filter, only 3 rows qualify — below the MIN_SAMPLES guard → eval skips.
-    Without the filter, 12 rows would qualify and the eval would run on
-    legacy data, which is exactly what F7 fixes.
+    PR-0.4: the filter is now structural — verdict_outcomes is only written
+    for lead_analyst:v1 rows, so legacy analyst_research rows never enter the
+    sample. Seed 9 legacy research rows (no outcome rows, as the outcomes
+    backfill would skip them) + 3 LA rows with outcomes → 3 < MIN_SAMPLES
+    guard → eval skips instead of running on legacy data.
     """
     monkeypatch.setattr("app.evals.eval_valuation_accuracy.get_engine", lambda: db_engine)
     # Keep MIN_SAMPLES at default (10): 3 LA-v2 < 10 → must skip.
@@ -126,15 +135,12 @@ def test_eval_valuation_filters_to_lead_analyst_v1(db_engine, monkeypatch):
             _seed_research(conn, f"LEG{i}", 0.10, pred_ts, 110.0,
                            ["sector_pe", "self_relative_pe"],
                            model_version="analyst:v5")
-            _seed_price(conn, f"LEG{i}", pred_ts, 100.0)
-            _seed_price(conn, f"LEG{i}", pred_ts + timedelta(days=30), 110.0)
         # 3 LA-v2 rows — below threshold
         for i in range(3):
             _seed_research(conn, f"LA{i}", 0.10, pred_ts, 110.0,
                            ["forward_pe", "dcf"],
                            model_version="lead_analyst:v1")
-            _seed_price(conn, f"LA{i}", pred_ts, 100.0)
-            _seed_price(conn, f"LA{i}", pred_ts + timedelta(days=30), 110.0)
+            _seed_outcome(conn, f"LA{i}", pred_ts, 0.10)
         conn.commit()
 
     from app.evals.eval_valuation_accuracy import eval_valuation_accuracy

@@ -20,15 +20,18 @@ from app.migrations.runner import run_migrations
 # ---------------------------------------------------------------------------
 
 def _create_tables(conn) -> None:
+    # PR-0.4: _fetch_eval_universe reads analyst_research (model_version-
+    # filtered), no longer analyst_rankings.
     conn.execute(text("""
-        CREATE TABLE IF NOT EXISTS analyst_rankings (
+        CREATE TABLE IF NOT EXISTS analyst_research (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             symbol TEXT NOT NULL,
             region TEXT DEFAULT 'us',
-            analyst_view TEXT,
+            view TEXT,
             conviction INTEGER,
             upside_pct REAL,
             run_ts TEXT,
+            model_version TEXT,
             price_snapshot TEXT,
             target_range TEXT,
             checklist_json TEXT,
@@ -68,14 +71,17 @@ def _date_ago(days: float) -> str:
 
 
 def _seed_ranking(conn, symbol: str, conviction: int, upside_pct: float,
-                  days_ago: float, view: str = "POSITIVE", entry_price: float = 100.0):
+                  days_ago: float, view: str = "POSITIVE", entry_price: float = 100.0,
+                  model_version: str = "lead_analyst:v1"):
     snap = json.dumps({"price": entry_price})
     conn.execute(text("""
-        INSERT INTO analyst_rankings
-            (symbol, region, analyst_view, conviction, upside_pct, run_ts, price_snapshot)
-        VALUES (:sym, 'us', :view, :conv, :upside, :run_ts, :snap)
+        INSERT INTO analyst_research
+            (symbol, region, view, conviction, upside_pct, run_ts,
+             model_version, price_snapshot)
+        VALUES (:sym, 'us', :view, :conv, :upside, :run_ts, :mv, :snap)
     """), {"sym": symbol, "view": view, "conv": conviction,
-           "upside": upside_pct, "run_ts": _ts_ago(days_ago), "snap": snap})
+           "upside": upside_pct, "run_ts": _ts_ago(days_ago), "snap": snap,
+           "mv": model_version})
 
 
 def _seed_price(conn, symbol: str, date_str: str, close: float):
@@ -426,6 +432,8 @@ def test_full_orchestrator(db_engine, monkeypatch):
                          entry_price=entry_price)
             _seed_price(conn, sym, _date_ago(days_ago), entry_price)
             _seed_price(conn, sym, _date_ago(days_ago - 90), exit_price)  # 90d later
+            # PR-0.4 liveness filter: symbol must be priced within 30d
+            _seed_price(conn, sym, _date_ago(1), exit_price)
 
         # Seed SPY for benchmark
         _seed_price(conn, "SPY", _date_ago(150), 400.0)

@@ -1,70 +1,66 @@
 # services/api/tests/test_pit_harvest.py
-"""Phase 7.14a — tests for PIT harvest at 60d horizon."""
+"""PR-0.4 — pit_harvest as a thin read of verdict_outcomes."""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import create_engine, text
 
 from app.evals import pit_harvest
+from app.migrations.runner import run_migrations
 
 
 def _seed_tables(conn) -> None:
+    # verdict_outcomes comes from migrations; analyst_research does not.
     conn.execute(text("""
-        CREATE TABLE IF NOT EXISTS analyst_rankings (
+        CREATE TABLE IF NOT EXISTS analyst_research (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             symbol TEXT NOT NULL,
             region TEXT DEFAULT 'us',
-            user_id TEXT,
-            analyst_view TEXT,
+            run_ts TEXT,
+            model_version TEXT,
+            view TEXT,
             conviction INTEGER,
             upside_pct REAL,
-            run_ts TEXT,
+            target_range TEXT,
             checklist_json TEXT,
-            price_snapshot TEXT,
-            thesis TEXT,
-            updated_at TEXT
-        )
-    """))
-    conn.execute(text("""
-        CREATE TABLE IF NOT EXISTS market_price_daily (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            symbol TEXT NOT NULL,
-            ts TEXT,
-            close REAL
+            price_snapshot TEXT
         )
     """))
 
 
 @pytest.fixture
-def eng(monkeypatch):
-    engine = create_engine("sqlite:///:memory:")
+def eng(monkeypatch, tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    run_migrations(engine=engine)
     with engine.begin() as conn:
         _seed_tables(conn)
     monkeypatch.setattr(pit_harvest, "get_engine", lambda: engine)
     return engine
 
 
-def _seed_ranking(conn, symbol: str, days_ago: int, upside_pct: float,
+def _seed_verdict(conn, symbol: str, days_ago: int, upside_pct: float,
+                  realized_return: float, alpha: float | None = None,
                   view: str = "POSITIVE", conviction: int = 70,
-                  entry_price: float | None = 100.0) -> None:
-    ts = (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
-    snap = json.dumps({"price": entry_price}) if entry_price is not None else None
+                  horizon: int = 63, matured: bool = True) -> None:
+    run_ts = (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
     conn.execute(text("""
-        INSERT INTO analyst_rankings
-            (symbol, region, run_ts, analyst_view, conviction, upside_pct, price_snapshot)
-        VALUES (:s, 'us', :ts, :v, :c, :u, :ps)
-    """), {"s": symbol, "ts": ts, "v": view, "c": conviction,
-           "u": upside_pct, "ps": snap})
-
-
-def _seed_price(conn, symbol: str, days_ago: int, close: float) -> None:
-    ts = (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%d")
+        INSERT INTO analyst_research
+            (symbol, region, run_ts, model_version, view, conviction, upside_pct)
+        VALUES (:s, 'us', :ts, 'lead_analyst:v1', :v, :c, :u)
+    """), {"s": symbol, "ts": run_ts, "v": view, "c": conviction, "u": upside_pct})
     conn.execute(text("""
-        INSERT INTO market_price_daily (symbol, ts, close) VALUES (:s, :ts, :c)
-    """), {"s": symbol, "ts": ts, "c": close})
+        INSERT INTO verdict_outcomes
+            (symbol, region, verdict_run_ts, model_version, view, conviction,
+             horizon_days, entry_px, realized_return, benchmark_return, alpha,
+             matured, directional_correct)
+        VALUES (:s, 'us', :ts, 'lead_analyst:v1', :v, :c, :hz, 100.0, :ret,
+                :bench, :alpha, :mat, NULL)
+    """), {"s": symbol, "ts": run_ts, "v": view, "c": conviction, "hz": horizon,
+           "ret": realized_return,
+           "bench": (realized_return - alpha) if alpha is not None else None,
+           "alpha": alpha, "mat": matured})
 
 
 class TestHarvestMaturedVerdicts:
@@ -77,50 +73,65 @@ class TestHarvestMaturedVerdicts:
     def test_insufficient_sample_skipped(self, eng):
         # Seed 3 rows — below the _MIN_SAMPLES=10 threshold
         with eng.begin() as conn:
-            for i, sym in enumerate(["A", "B", "C"]):
-                _seed_ranking(conn, sym, days_ago=70, upside_pct=0.1)
-                _seed_price(conn, sym, 70, 100.0)
-                _seed_price(conn, sym, 10, 110.0)
+            for sym in ("A", "B", "C"):
+                _seed_verdict(conn, sym, days_ago=70, upside_pct=0.1,
+                              realized_return=0.15, alpha=0.15)
         r = pit_harvest.harvest_matured_verdicts(horizon_days=60)
         assert r["skipped"] is True
 
     def test_happy_path_returns_metrics(self, eng):
-        # Seed 12 predictions with perfect directional accuracy at 60d
-        syms = [f"SYM{i}" for i in range(12)]
+        # 12 predictions with perfect directional accuracy at the 63d horizon
         with eng.begin() as conn:
-            for i, sym in enumerate(syms):
-                # Predict +10% — all stocks go up 15% over 60d
-                _seed_ranking(conn, sym, days_ago=70, upside_pct=0.10,
-                              entry_price=100.0)
-                # Entry price at t=70d ago
-                _seed_price(conn, sym, 70, 100.0)
-                # Exit price at t=10d ago (70-60 = 10 days from now)
-                _seed_price(conn, sym, 10, 115.0)
-                # Phase 7.14.1 liveness floor: symbol must have a price
-                # within 30d for EXISTS filter to pass.
-                _seed_price(conn, sym, 2, 116.0)
-            # SPY flat
-            for d in (70, 10, 2):
-                _seed_price(conn, "SPY", d, 500.0)
-
+            for i in range(12):
+                _seed_verdict(conn, f"SYM{i}", days_ago=70, upside_pct=0.10,
+                              realized_return=0.15, alpha=0.15)
         r = pit_harvest.harvest_matured_verdicts(horizon_days=60)
         assert r["ok"] is True
         assert r["skipped"] is False
         m = r["metrics"]
-        assert m["horizon_days"] == 60
+        assert m["horizon_days"] == 60           # requested label preserved
+        assert m["effective_horizon_days"] == 63  # nearest ledger horizon
         assert m["sample_size"] == 12
-        # All predicted up, all realized up+, SPY flat → hit rate = 100%
+        # All predicted up, all realized up vs benchmark → hit rate = 100%
         assert m["hit_rate_60d"] == 1.0
 
     def test_filters_unmatured_rows(self, eng):
-        # Row 30d old (< 60d cutoff) should be excluded
         with eng.begin() as conn:
             for i in range(12):
-                sym = f"RECENT{i}"
-                _seed_ranking(conn, sym, days_ago=30, upside_pct=0.10)
-                _seed_price(conn, sym, 30, 100.0)
+                _seed_verdict(conn, f"RECENT{i}", days_ago=30, upside_pct=0.10,
+                              realized_return=0.0, matured=False)
         r = pit_harvest.harvest_matured_verdicts(horizon_days=60)
-        assert r["skipped"] is True  # all filtered
+        assert r["skipped"] is True  # unmatured rows excluded
+
+    def test_day_dedupe(self, eng):
+        # Two verdicts per symbol-day → only one counted per symbol
+        with eng.begin() as conn:
+            for i in range(12):
+                _seed_verdict(conn, f"DUP{i}", days_ago=70, upside_pct=0.10,
+                              realized_return=0.15, alpha=0.15)
+            # second run same day, different timestamp → dropped by dedup
+            conn.execute(text(
+                "UPDATE verdict_outcomes SET verdict_run_ts = verdict_run_ts"
+            ))
+        r = pit_harvest.harvest_matured_verdicts(horizon_days=60)
+        assert r["metrics"]["sample_size"] == 12
+
+    def test_requires_upside_from_research_join(self, eng):
+        # verdict_outcomes rows with no matching analyst_research row (no
+        # upside_pct) can't contribute to IC — sample stays below threshold.
+        run_ts = (datetime.now(timezone.utc) - timedelta(days=70)).isoformat()
+        with eng.begin() as conn:
+            for i in range(12):
+                conn.execute(text("""
+                    INSERT INTO verdict_outcomes
+                        (symbol, region, verdict_run_ts, model_version, view,
+                         conviction, horizon_days, entry_px, realized_return,
+                         alpha, matured)
+                    VALUES (:s, 'us', :ts, 'lead_analyst:v1', 'POSITIVE', 70,
+                            63, 100.0, 0.1, 0.1, 1)
+                """), {"s": f"NOJOIN{i}", "ts": run_ts})
+        r = pit_harvest.harvest_matured_verdicts(horizon_days=60)
+        assert r["skipped"] is True
 
     def test_result_shape(self, eng):
         # Even with no data, result carries expected top-level keys

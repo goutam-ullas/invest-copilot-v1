@@ -271,9 +271,46 @@ def _get_price_at_offset(
     return None
 
 
+# NEUTRAL/HOLD counts as a hit when the realized move stayed inside this band
+# (aligned with verdict_outcomes' NEUTRAL definition).
+_HOLD_HIT_BAND = 0.05
+
+
+def _entry_price_at(conn, symbol: str, run_ts: Any, region: str) -> float | None:
+    """Close on or before the prediction's run_ts — the entry price the
+    directional call is judged against."""
+    try:
+        ts = str(run_ts)
+        # Normalize to end-of-day so any same-day row qualifies regardless of
+        # stored timestamp format (see the G8 lexicographic-comparison bug).
+        ts_iso = ts[:10] + "T23:59:59+00:00"
+        row = conn.execute(text("""
+            SELECT close FROM market_price_daily
+            WHERE symbol = :sym AND region = :reg AND ts <= :ts
+            ORDER BY ts DESC LIMIT 1
+        """), {"sym": symbol, "reg": region, "ts": ts_iso}).fetchone()
+        if row and row[0] is not None:
+            px = float(row[0])
+            return px if px > 0 else None
+    except Exception:
+        return None
+    return None
+
+
 def _compute_methodology_accuracy(conn) -> int:
-    """Aggregate prediction results into methodology_accuracy table."""
+    """Aggregate prediction results into methodology_accuracy table.
+
+    PR-0.4 hit-definition fix: direction used to be judged as actual vs
+    `predicted_target * 0.97` — "did the price approach the target" — which
+    conflated target accuracy with directional skill and disagreed with
+    every other scorer. A hit is now PREDICTED DIRECTION vs the ENTRY price:
+    BUY → price above entry at the horizon, SELL → below, HOLD → within
+    ±5% of entry. Predictions with no resolvable entry price drop out of
+    the hit-rate denominator (MAPE is unaffected — it stays target-based).
+    """
     records_written = 0
+
+    entry_cache: dict[tuple[str, str], float | None] = {}
 
     for horizon_label, trading_days in _HORIZON_DAYS.items():
         col_actual = f"actual_price_{horizon_label}"
@@ -282,7 +319,7 @@ def _compute_methodology_accuracy(conn) -> int:
         # Get all predictions with filled actuals for this horizon
         rows = conn.execute(text(f"""
             SELECT methodology_used, sector, predicted_view, predicted_target,
-                   {col_actual}, {col_error}
+                   {col_actual}, {col_error}, symbol, run_ts, region
             FROM analyst_predictions
             WHERE {col_actual} IS NOT NULL AND {col_error} IS NOT NULL
         """)).fetchall()
@@ -297,6 +334,7 @@ def _compute_methodology_accuracy(conn) -> int:
         for row in rows:
             methods_json, sector = row[0], row[1] or "Unknown"
             view, target, actual, error = row[2], row[3], row[4], row[5]
+            symbol, run_ts, region = row[6], row[7], row[8] or "us"
 
             try:
                 methods = json.loads(methods_json) if isinstance(methods_json, str) else methods_json
@@ -313,6 +351,9 @@ def _compute_methodology_accuracy(conn) -> int:
                     "target": target,
                     "actual": actual,
                     "error": error,
+                    "symbol": symbol,
+                    "run_ts": run_ts,
+                    "region": region,
                 })
 
         # Compute accuracy per group
@@ -321,24 +362,37 @@ def _compute_methodology_accuracy(conn) -> int:
             if len(preds) < _MIN_SAMPLE_SIZE:
                 continue
 
-            # Hit rate: predicted direction matched actual direction
+            # Hit rate: predicted direction vs entry price at run_ts
             hits = 0
+            dir_evaluable = 0
             abs_errors = []
             for p in preds:
                 if p["error"] is not None:
                     abs_errors.append(abs(p["error"]))
 
                 pred_dir = _DIRECTION_MAP.get(p["view"], 0)
-                if p["target"] and p["actual"]:
-                    actual_dir = 1 if p["actual"] > p["target"] * 0.97 else (-1 if p["actual"] < p["target"] * 0.97 else 0)
-                    if pred_dir == 0:  # HOLD
-                        # HOLD is a hit if price stayed within ±3% of target
-                        if abs(p["error"] or 0) < 0.03:
-                            hits += 1
-                    elif pred_dir * actual_dir > 0:
+                if not p["actual"] or not p["symbol"]:
+                    continue
+                cache_key = (str(p["symbol"]), str(p["run_ts"]))
+                if cache_key not in entry_cache:
+                    entry_cache[cache_key] = _entry_price_at(
+                        conn, str(p["symbol"]), p["run_ts"], str(p["region"]))
+                entry = entry_cache[cache_key]
+                if not entry:
+                    continue  # no entry price — direction not judgeable
+                dir_evaluable += 1
+                realized_move = (float(p["actual"]) / entry) - 1.0
+                if pred_dir == 0:  # HOLD
+                    if abs(realized_move) < _HOLD_HIT_BAND:
                         hits += 1
+                elif pred_dir > 0 and realized_move > 0:
+                    hits += 1
+                elif pred_dir < 0 and realized_move < 0:
+                    hits += 1
 
-            hit_rate = hits / len(preds) if preds else 0
+            if dir_evaluable == 0:
+                continue
+            hit_rate = hits / dir_evaluable
             mape = sum(abs_errors) / len(abs_errors) if abs_errors else None
 
             # Upsert into methodology_accuracy

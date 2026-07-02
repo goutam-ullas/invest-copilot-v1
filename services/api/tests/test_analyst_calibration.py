@@ -286,11 +286,15 @@ def test_compute_methodology_accuracy_sufficient_sample(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.analyst_calibration._MIN_SAMPLE_SIZE", 3)
     from app.engines.analyst_calibration import _compute_methodology_accuracy
 
-    # Insert 5 predictions with filled actuals (above min sample of 3)
+    # Insert 5 predictions with filled actuals (above min sample of 3).
+    # PR-0.4 hit definition: predicted direction vs ENTRY price — seed an
+    # entry price row per symbol so the direction is judgeable.
     with db_engine.connect() as conn:
+        run_ts = datetime.now(timezone.utc)
         for i in range(5):
             target = 200.0
-            actual = 210.0 if i < 3 else 190.0  # 3 hits, 2 misses
+            entry = 195.0
+            actual = 210.0 if i < 3 else 190.0  # 3 up-moves, 2 down-moves
             error = (actual - target) / target
             conn.execute(text(
                 "INSERT INTO analyst_predictions "
@@ -299,12 +303,18 @@ def test_compute_methodology_accuracy_sufficient_sample(db_engine, monkeypatch):
                 "VALUES (:sym, 'us', :ts, :target, 'POSITIVE', :methods, 75, 'Technology', :actual, :error)"
             ), {
                 "sym": f"SYM{i}",
-                "ts": datetime.now(timezone.utc).isoformat(),
+                "ts": run_ts.isoformat(),
                 "methods": json.dumps(["revenue_dcf"]),
                 "target": target,
                 "actual": actual,
                 "error": error,
             })
+            conn.execute(text(
+                "INSERT INTO market_price_daily (symbol, region, ts, close) "
+                "VALUES (:sym, 'us', :ts, :close)"
+            ), {"sym": f"SYM{i}",
+                "ts": (run_ts - timedelta(days=1)).isoformat(),
+                "close": entry})
         conn.commit()
         records = _compute_methodology_accuracy(conn)
         conn.commit()

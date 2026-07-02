@@ -144,30 +144,64 @@ def _fetch_eval_universe(
     eng,
     primary_horizon: int = 90,
 ) -> list[dict[str, Any]]:
-    """Load evaluable analyst_rankings records with forward returns.
+    """Load evaluable Lead Analyst records with forward returns.
 
-    Only includes records where run_ts + primary_horizon <= now (anti-look-ahead).
-    Returns list of dicts with: symbol, run_ts, analyst_view, conviction,
-    upside_pct, entry_price, and forward returns at each horizon.
+    PR-0.4 (Expectations Engine eval hygiene): source switched
+    analyst_rankings → analyst_research WITH the model_version filter.
+    analyst_rankings is written by multiple pipelines (legacy debate agent,
+    automated labelers) and has no model_version column — the flagship
+    IC/calibration numbers were pooling legacy rows with LA v2 rows (the
+    same F7 bug eval_valuation_accuracy fixed for itself). Also ports
+    pit_harvest's liveness filter (symbol must still be priced) and
+    day-dedup (latest run per symbol-day) so dropped-coverage tickers and
+    prod seed dupes stop polluting the sample.
+
+    Only includes records where run_ts + primary_horizon <= now
+    (anti-look-ahead). Returns list of dicts with: symbol, run_ts,
+    analyst_view, conviction, upside_pct, entry_price, and forward returns
+    at each horizon.
     """
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=primary_horizon)).isoformat()
+    # Liveness floor (ported from pit_harvest): require a price row within
+    # the last 30 days so dead/delisted symbols stay out of the sample.
+    min_exit_ts = (now - timedelta(days=30)).strftime("%Y-%m-%d")
 
     with eng.connect() as conn:
         rows = conn.execute(text("""
-            SELECT symbol, run_ts, analyst_view, conviction, upside_pct,
-                   price_snapshot, target_range, checklist_json
-            FROM analyst_rankings
-            WHERE run_ts <= :cutoff
-              AND upside_pct IS NOT NULL
-              AND conviction IS NOT NULL
-              AND analyst_view IN ('POSITIVE', 'NEGATIVE', 'NEUTRAL')
-            ORDER BY run_ts DESC
+            SELECT ar.symbol, ar.run_ts, ar.view AS analyst_view, ar.conviction,
+                   ar.upside_pct, ar.price_snapshot, ar.target_range,
+                   ar.checklist_json
+            FROM analyst_research ar
+            WHERE ar.run_ts <= :cutoff
+              AND ar.model_version = 'lead_analyst:v1'
+              AND ar.upside_pct IS NOT NULL
+              AND ar.conviction IS NOT NULL
+              AND ar.view IN ('POSITIVE', 'NEGATIVE', 'NEUTRAL')
+              AND EXISTS (
+                  SELECT 1 FROM market_price_daily mpd
+                  WHERE mpd.symbol = ar.symbol
+                    AND mpd.ts >= :min_exit_ts
+              )
+            ORDER BY ar.run_ts DESC
             LIMIT :lim
-        """), {"cutoff": cutoff, "lim": _LIMIT}).fetchall()
+        """), {"cutoff": cutoff, "min_exit_ts": min_exit_ts,
+               "lim": _LIMIT}).fetchall()
 
     if not rows:
         return []
+
+    # Day-dedup (ported from pit_harvest): keep only the latest row per
+    # (symbol, calendar day) — prod seeds can produce 300+ dupes/symbol/day.
+    _seen: set[tuple[str, str]] = set()
+    _deduped = []
+    for row in rows:
+        key = (str(row[0]), str(row[1])[:10])
+        if key in _seen:
+            continue
+        _seen.add(key)
+        _deduped.append(row)
+    rows = _deduped
 
     # Parse rows into records with entry prices
     records: list[dict[str, Any]] = []

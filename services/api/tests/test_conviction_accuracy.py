@@ -72,20 +72,23 @@ def _date_ago(days: float) -> str:
     return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
 
 
-def _seed_ranking(conn, symbol: str, conviction: int, days_ago: float,
-                  view: str = "POSITIVE", region: str = "us"):
+def _seed_outcome(conn, symbol: str, conviction: int, days_ago: float,
+                  realized_return: float, alpha: float | None = None,
+                  view: str = "POSITIVE", region: str = "us",
+                  horizon: int = 63, matured: bool = True):
+    """PR-0.4: compute_conviction_accuracy reads matured verdict_outcomes."""
     conn.execute(text("""
-        INSERT INTO analyst_rankings (symbol, region, analyst_view, conviction, run_ts)
-        VALUES (:sym, :region, :view, :conviction, :run_ts)
+        INSERT INTO verdict_outcomes
+            (symbol, region, verdict_run_ts, model_version, view, conviction,
+             horizon_days, entry_px, realized_return, benchmark_return, alpha,
+             matured)
+        VALUES (:sym, :region, :run_ts, 'lead_analyst:v1', :view, :conviction,
+                :hz, 100.0, :ret, :bench, :alpha, :mat)
     """), {"sym": symbol, "region": region, "view": view,
-           "conviction": conviction, "run_ts": _ts_ago(days=days_ago)})
-
-
-def _seed_price(conn, symbol: str, date_str: str, close: float):
-    conn.execute(text("""
-        INSERT OR IGNORE INTO market_price_daily (symbol, region, ts, close, volume)
-        VALUES (:sym, 'us', :ts, :close, 1000)
-    """), {"sym": symbol, "ts": date_str, "close": close})
+           "conviction": conviction, "run_ts": _ts_ago(days=days_ago),
+           "hz": horizon, "ret": realized_return,
+           "bench": (realized_return - alpha) if alpha is not None else None,
+           "alpha": alpha, "mat": matured})
 
 
 # ---------------------------------------------------------------------------
@@ -93,6 +96,7 @@ def _seed_price(conn, symbol: str, date_str: str, close: float):
 # ---------------------------------------------------------------------------
 
 def test_empty_table_returns_skipped(db_engine, monkeypatch):
+    monkeypatch.setattr("app.evals._verdict_reads.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.evals.conviction_accuracy.get_engine", lambda: db_engine)
     from app.evals.conviction_accuracy import compute_conviction_accuracy
     result = compute_conviction_accuracy(region="us", days=90)
@@ -102,10 +106,11 @@ def test_empty_table_returns_skipped(db_engine, monkeypatch):
 
 
 def test_no_mature_calls_returns_skipped(db_engine, monkeypatch):
-    """Calls from 30 days ago don't mature under a 90-day period."""
+    """Unmatured outcome rows must not count."""
     monkeypatch.setattr("app.evals.conviction_accuracy.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
-        _seed_ranking(conn, "AAPL", 75, days_ago=30)  # too recent
+        _seed_outcome(conn, "AAPL", 75, days_ago=30, realized_return=0.1,
+                      matured=False)  # horizon not elapsed yet
         conn.commit()
     from app.evals.conviction_accuracy import compute_conviction_accuracy
     result = compute_conviction_accuracy(region="us", days=90)
@@ -113,36 +118,27 @@ def test_no_mature_calls_returns_skipped(db_engine, monkeypatch):
 
 
 def test_basic_hit_rate_no_spy(db_engine, monkeypatch):
-    """3 wins + 2 losses, no SPY → hit_rate=0.60 (return>0 fallback)."""
+    """3 wins + 2 losses, no benchmark leg → hit_rate=0.60 (return>0 fallback)."""
     monkeypatch.setattr("app.evals.conviction_accuracy.get_engine", lambda: db_engine)
-    import app.evals.conviction_accuracy as _mod
-    # Use a fake benchmark symbol that has no price data
-    monkeypatch.setattr(_mod, "_BENCHMARK", "FAKEBENCH")
-    # Also suppress live fetch attempts
-    monkeypatch.setattr(_mod, "fetch_daily_history", lambda *a, **kw: [], raising=False)
-
-    days = 90
-    entry_d = _date_ago(100)
-    exit_d = _date_ago(10)  # 100 - 90 = day 10 (period elapsed)
 
     calls = [
-        ("AAPL", 80, 100.0, 120.0),  # +20% → beat
-        ("MSFT", 75, 100.0, 110.0),  # +10% → beat
-        ("GOOG", 70, 100.0, 105.0),  # +5%  → beat
-        ("AMZN", 65, 100.0, 90.0),   # -10% → miss
-        ("META", 60, 100.0, 85.0),   # -15% → miss
+        ("AAPL", 80, 0.20),   # +20% → beat
+        ("MSFT", 75, 0.10),   # +10% → beat
+        ("GOOG", 70, 0.05),   # +5%  → beat
+        ("AMZN", 65, -0.10),  # -10% → miss
+        ("META", 60, -0.15),  # -15% → miss
     ]
     with db_engine.connect() as conn:
-        for sym, conv, entry_p, exit_p in calls:
-            _seed_ranking(conn, sym, conv, days_ago=100)
-            _seed_price(conn, sym, entry_d, entry_p)
-            _seed_price(conn, sym, exit_d, exit_p)
+        for sym, conv, ret in calls:
+            _seed_outcome(conn, sym, conv, days_ago=100, realized_return=ret,
+                          alpha=None)
         conn.commit()
 
     from app.evals.conviction_accuracy import compute_conviction_accuracy
-    result = compute_conviction_accuracy(region="us", days=days)
+    result = compute_conviction_accuracy(region="us", days=90)
 
     assert result["skipped"] is False
+    assert result["effective_horizon_days"] == 63
     assert result["evaluated"] == 5
     assert result["buy_beat_sp500"] == 3
     assert abs(result["hit_rate"] - 0.60) < 0.001
@@ -151,36 +147,25 @@ def test_basic_hit_rate_no_spy(db_engine, monkeypatch):
 
 
 def test_hit_rate_with_spy_beats(db_engine, monkeypatch):
-    """SPY returns 10%; calls returning >10% beat, <10% miss."""
+    """SPY returns 10%; calls with alpha > 0 beat, alpha < 0 miss."""
     monkeypatch.setattr("app.evals.conviction_accuracy.get_engine", lambda: db_engine)
-    import app.evals.conviction_accuracy as _mod
-    monkeypatch.setattr(_mod, "_BENCHMARK", "SPY")
-    monkeypatch.setattr(_mod, "fetch_daily_history", lambda *a, **kw: [], raising=False)
-
-    days = 90
-    entry_d = _date_ago(100)
-    exit_d = _date_ago(10)
 
     calls = [
-        ("AAPL", 80, 100.0, 125.0),  # +25% vs SPY+10% → beat
-        ("MSFT", 75, 100.0, 115.0),  # +15% vs SPY+10% → beat
-        ("GOOG", 70, 100.0, 112.0),  # +12% vs SPY+10% → beat
-        ("AMZN", 65, 100.0, 108.0),  # +8%  vs SPY+10% → miss
-        ("META", 60, 100.0, 90.0),   # -10% vs SPY+10% → miss
-        ("NVDA", 72, 100.0, 120.0),  # +20% vs SPY+10% → beat
+        ("AAPL", 80, 0.25, 0.15),   # +25% vs SPY+10% → beat
+        ("MSFT", 75, 0.15, 0.05),   # +15% vs SPY+10% → beat
+        ("GOOG", 70, 0.12, 0.02),   # +12% vs SPY+10% → beat
+        ("AMZN", 65, 0.08, -0.02),  # +8%  vs SPY+10% → miss
+        ("META", 60, -0.10, -0.20), # -10% vs SPY+10% → miss
+        ("NVDA", 72, 0.20, 0.10),   # +20% vs SPY+10% → beat
     ]
     with db_engine.connect() as conn:
-        # SPY: 400 → 440 (+10%)
-        _seed_price(conn, "SPY", entry_d, 400.0)
-        _seed_price(conn, "SPY", exit_d, 440.0)
-        for sym, conv, ep, xp in calls:
-            _seed_ranking(conn, sym, conv, days_ago=100)
-            _seed_price(conn, sym, entry_d, ep)
-            _seed_price(conn, sym, exit_d, xp)
+        for sym, conv, ret, alpha in calls:
+            _seed_outcome(conn, sym, conv, days_ago=100, realized_return=ret,
+                          alpha=alpha)
         conn.commit()
 
     from app.evals.conviction_accuracy import compute_conviction_accuracy
-    result = compute_conviction_accuracy(region="us", days=days)
+    result = compute_conviction_accuracy(region="us", days=90)
 
     assert result["evaluated"] == 6
     assert result["buy_beat_sp500"] == 4  # AAPL, MSFT, GOOG, NVDA
@@ -192,21 +177,13 @@ def test_hit_rate_with_spy_beats(db_engine, monkeypatch):
 def test_conviction_buckets_populated(db_engine, monkeypatch):
     """Calls spread across 60-70 and 70-80 buckets show in by_conviction_bucket."""
     monkeypatch.setattr("app.evals.conviction_accuracy.get_engine", lambda: db_engine)
-    import app.evals.conviction_accuracy as _mod
-    monkeypatch.setattr(_mod, "_BENCHMARK", "FAKEBENCH2")
-    monkeypatch.setattr(_mod, "fetch_daily_history", lambda *a, **kw: [], raising=False)
-
-    entry_d = _date_ago(100)
-    exit_d = _date_ago(10)
 
     calls_60_70 = [("A1", 62), ("A2", 64), ("A3", 66), ("A4", 68)]
     calls_70_80 = [("B1", 72), ("B2", 74), ("B3", 76)]
 
     with db_engine.connect() as conn:
         for sym, conv in calls_60_70 + calls_70_80:
-            _seed_ranking(conn, sym, conv, days_ago=100)
-            _seed_price(conn, sym, entry_d, 100.0)
-            _seed_price(conn, sym, exit_d, 110.0)  # all +10%
+            _seed_outcome(conn, sym, conv, days_ago=100, realized_return=0.10)
         conn.commit()
 
     from app.evals.conviction_accuracy import compute_conviction_accuracy
@@ -223,20 +200,14 @@ def test_conviction_buckets_populated(db_engine, monkeypatch):
 def test_non_buy_calls_excluded(db_engine, monkeypatch):
     """NEUTRAL and NEGATIVE calls must not be counted."""
     monkeypatch.setattr("app.evals.conviction_accuracy.get_engine", lambda: db_engine)
-    import app.evals.conviction_accuracy as _mod
-    monkeypatch.setattr(_mod, "_BENCHMARK", "FAKEBENCH3")
-    monkeypatch.setattr(_mod, "fetch_daily_history", lambda *a, **kw: [], raising=False)
-
-    entry_d = _date_ago(100)
-    exit_d = _date_ago(10)
 
     with db_engine.connect() as conn:
-        _seed_ranking(conn, "AAPL", 80, days_ago=100, view="POSITIVE")
-        _seed_ranking(conn, "MSFT", 75, days_ago=100, view="NEUTRAL")
-        _seed_ranking(conn, "GOOG", 70, days_ago=100, view="NEGATIVE")
-        for sym in ("AAPL", "MSFT", "GOOG"):
-            _seed_price(conn, sym, entry_d, 100.0)
-            _seed_price(conn, sym, exit_d, 110.0)
+        _seed_outcome(conn, "AAPL", 80, days_ago=100, realized_return=0.10,
+                      view="POSITIVE")
+        _seed_outcome(conn, "MSFT", 75, days_ago=100, realized_return=0.10,
+                      view="NEUTRAL")
+        _seed_outcome(conn, "GOOG", 70, days_ago=100, realized_return=0.10,
+                      view="NEGATIVE")
         conn.commit()
 
     from app.evals.conviction_accuracy import compute_conviction_accuracy
