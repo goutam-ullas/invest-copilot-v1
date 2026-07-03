@@ -83,6 +83,21 @@ class Settings:
     #   not draw count; larger = smoother quantiles at higher cost).
     XE_PRIOR_SPINE_ENABLED: bool = os.getenv("XE_PRIOR_SPINE_ENABLED", "0").lower() in {"1", "true", "yes"}
     XE_PRIOR_SPINE_N_DRAWS: int = int(os.getenv("XE_PRIOR_SPINE_N_DRAWS", "2000"))
+    # Expectations Engine Phase 3 (PR-3.1 / PR-3.2) — LLM grader SUBSTRATE.
+    # XE_BLIND_PACKS_ENABLED: gates the blind-evidence-pack BATCH persistence
+    #   path (writes evidence_packs rows). build_pack() itself is pure + safe-on;
+    #   the anti-leakage linter always runs regardless of the flag.
+    # XE_EVIDENCE_RETRIEVAL_ENABLED: gates the Haiku query-gen + dated-snippet
+    #   distillation inside a blind pack. Off → the pack carries no LLM-retrieved
+    #   snippets (deterministic filing/news snippets only). One single-shot Haiku
+    #   completion per pack; degrades to empty on any failure.
+    # XE_EVIDENCE_RETRIEVAL_MODEL: Haiku model id for the retrieval query-gen.
+    # XE_CLAIM_TYPER_ENABLED: gates the claim_typer BATCH persistence path
+    #   (writes evidence_claims rows). type_claims() itself is pure + safe-on.
+    XE_BLIND_PACKS_ENABLED: bool = os.getenv("XE_BLIND_PACKS_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_EVIDENCE_RETRIEVAL_ENABLED: bool = os.getenv("XE_EVIDENCE_RETRIEVAL_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_EVIDENCE_RETRIEVAL_MODEL: str = os.getenv("XE_EVIDENCE_RETRIEVAL_MODEL", "claude-haiku-4-5")
+    XE_CLAIM_TYPER_ENABLED: bool = os.getenv("XE_CLAIM_TYPER_ENABLED", "0").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}

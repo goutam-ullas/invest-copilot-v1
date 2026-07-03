@@ -1,0 +1,365 @@
+"""Tests for the Expectations Engine Phase 3 (PR-3.1) blind evidence packs.
+
+The load-bearing property under test is the ANTI-LEAKAGE FIREWALL: a blind
+pack must never carry a price-like token a grader could anchor on. These tests
+throw adversarial leak strings at the linter (which MUST catch them) and at
+build_pack in blind mode (which MUST return a leak-free pack), and verify the
+content-hash determinism + immutability + PIT anchor filter.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.migrations.runner import run_migrations
+import app.engines.quant_briefing as qb
+import app.engines.expectations.evidence_retrieval as er
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def db_engine(tmp_path):
+    db_path = tmp_path / "test.db"
+    eng = create_engine(f"sqlite:///{db_path}")
+    run_migrations(engine=eng)
+    # company_docs is created at runtime by docloader on prod (not by a
+    # migration); create a minimal shape here so retrieval has a surface.
+    with eng.begin() as c:
+        c.execute(text(
+            "CREATE TABLE IF NOT EXISTS company_docs ("
+            "symbol TEXT, section TEXT, title TEXT, source TEXT, "
+            "published_at TEXT, content TEXT, doc_hash TEXT)"
+        ))
+    return eng
+
+
+@pytest.fixture
+def patched(db_engine, monkeypatch):
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+    monkeypatch.setattr(er, "get_engine", lambda: db_engine)
+    # Ensure the Haiku query-gen path stays OFF (deterministic fallback queries)
+    monkeypatch.setenv("XE_EVIDENCE_RETRIEVAL_ENABLED", "0")
+    return db_engine
+
+
+# Adversarial leak strings — EACH must be caught by the linter. If any one of
+# these slips through, a grader could reverse-engineer the price.
+ADVERSARIAL_LEAKS = [
+    "The stock trades at $250 per share today.",
+    "Morgan Stanley set a price target of $300.",
+    "Our fair value estimate is well above the current level.",
+    "Analysts rate the shares Overweight.",
+    "Consensus rating: Buy.",
+    "Goldman upgraded to Buy this morning.",
+    "The name was downgraded to Sell.",
+    "We see 40% upside to our target.",
+    "Downside is limited from here.",
+    "It trades at 25x earnings.",
+    "The stock jumped 12% after the print.",
+    "Shares surged on the guidance.",
+    "Market cap now exceeds $2 trillion.",
+    "Per-share value of $47 implied.",
+    "PT: $180 (raised).",
+    "Prior verdict was POSITIVE with high conviction.",
+    "Current price is $99.50.",
+    "US$3 billion buyback announced.",  # dollar amount
+]
+
+
+# ---------------------------------------------------------------------------
+# Linter — adversarial leak detection
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("leak", ADVERSARIAL_LEAKS)
+def test_linter_catches_each_adversarial_leak(leak):
+    """Every adversarial leak string, embedded in a snippet, must be flagged."""
+    pack = {"snippets": [{"text": leak}]}
+    result = qb._blind_pack_lint(pack)
+    assert result["ok"] is False, f"LINTER MISSED A LEAK: {leak!r}"
+    assert result["findings"], f"no findings for leak: {leak!r}"
+
+
+def test_linter_catches_forbidden_keys():
+    """A forbidden price-anchoring KEY anywhere in the payload must fail."""
+    for bad_key in ("current_price", "target_range", "sell_side",
+                    "conviction", "upside_pct", "view", "quant_baseline"):
+        pack = {"evidence": {bad_key: 123}}
+        result = qb._blind_pack_lint(pack)
+        assert result["ok"] is False, f"forbidden key not caught: {bad_key}"
+        assert any(f["kind"] == "key" for f in result["findings"])
+
+
+def test_linter_passes_clean_blind_safe_pack():
+    """A genuinely price-blind pack (ratios, fractions, growth narrative) passes."""
+    clean = {
+        "fundamentals": {"piotroski_f": 7, "beneish_m": -2.1,
+                         "cash_conversion_ratio": 1.05},
+        "growth_margin_history": {"revenue_cagr": 0.22, "ebitda_margin_avg": 0.41},
+        "segments": [{"name": "Data Center", "fraction_of_revenue": 0.78,
+                      "operating_margin": 0.55}],
+        "consensus_growth": {"revision_momentum_90d": "positive",
+                             "beat_rate_8q": 0.88, "num_analysts": 45},
+        "snippets": [{"text": "Management expects double-digit revenue growth "
+                              "driven by AI compute demand and hyperscaler capex."}],
+    }
+    result = qb._blind_pack_lint(clean)
+    assert result["ok"] is True, f"clean pack flagged: {result['findings']}"
+
+
+def test_linter_numeric_fundamentals_are_safe():
+    """Bare numbers (ratios/counts/fractions) are blind-safe and NOT flagged —
+    only STRING price tokens and forbidden keys leak."""
+    pack = {"fundamentals": {"pe_ratio": 25.0, "roe": 0.31, "count": 9}}
+    assert qb._blind_pack_lint(pack)["ok"] is True
+
+
+def test_linter_fails_closed_on_internal_error(monkeypatch):
+    """If the scan itself errors, the linter must FAIL CLOSED (ok=False) rather
+    than pass an unscanned pack."""
+    # Force _scan to blow up by feeding a self-referential structure.
+    bad = {}
+    bad["self"] = bad  # recursion → RecursionError inside _scan
+    result = qb._blind_pack_lint(bad)
+    assert result["ok"] is False
+
+
+# ---------------------------------------------------------------------------
+# Scrubber
+# ---------------------------------------------------------------------------
+
+def test_scrubber_removes_all_leaks_and_relints_clean():
+    """After scrubbing, a formerly-leaky pack must lint clean."""
+    leaky = {"snippets": [{"text": leak} for leak in ADVERSARIAL_LEAKS]}
+    assert qb._blind_pack_lint(leaky)["ok"] is False
+    scrubbed = qb._scrub_leaky_strings(leaky)
+    assert qb._blind_pack_lint(scrubbed)["ok"] is True
+
+
+def test_scrubber_preserves_clean_content():
+    """Scrubbing keeps the blind-safe sentences intact."""
+    mixed = {"snippets": [{"text": "AI demand is strong. The stock trades at $250. "
+                                   "Margins are expanding on operating leverage."}]}
+    scrubbed = qb._scrub_leaky_strings(mixed)
+    txt = scrubbed["snippets"][0]["text"]
+    assert "AI demand is strong" in txt
+    assert "Margins are expanding" in txt
+    assert "$250" not in txt and "trades at" not in txt
+
+
+def test_scrubber_drops_forbidden_keys():
+    scrubbed = qb._scrub_leaky_strings({"current_price": 99.5, "keep": "ok"})
+    assert "current_price" not in scrubbed
+    assert scrubbed.get("keep") == "ok"
+
+
+# ---------------------------------------------------------------------------
+# Content hash — determinism + immutability
+# ---------------------------------------------------------------------------
+
+def test_content_hash_stable_across_key_order_and_run_ts():
+    a = qb._canonical_hash({"a": 1, "b": {"x": 2, "y": 3}, "run_ts": "T1"})
+    b = qb._canonical_hash({"b": {"y": 3, "x": 2}, "a": 1, "run_ts": "T2"})
+    assert a == b  # key order + run_ts do not change the hash
+
+
+def test_content_hash_changes_with_content():
+    a = qb._canonical_hash({"a": 1})
+    b = qb._canonical_hash({"a": 2})
+    assert a != b
+
+
+# ---------------------------------------------------------------------------
+# build_pack — blind mode end-to-end
+# ---------------------------------------------------------------------------
+
+def _seed_docs(eng, *, clean_text, leaky_text, published="2026-01-15"):
+    with eng.begin() as c:
+        c.execute(text(
+            "INSERT INTO company_profiles (symbol, sector, name) "
+            "VALUES ('NVDA', 'Technology', 'NVIDIA Corp')"
+        ))
+        c.execute(text(
+            "INSERT INTO company_docs (symbol, section, content, published_at, "
+            "title, source, doc_hash) VALUES "
+            "('NVDA','ITEM_1A_RISK_FACTORS',:c,:p,'10-K','edgar','h1')"
+        ), {"c": clean_text, "p": published})
+        c.execute(text(
+            "INSERT INTO company_docs (symbol, section, content, published_at, "
+            "title, source, doc_hash) VALUES "
+            "('NVDA','ITEM_7_MDA',:c,:p,'MDA','edgar','h2')"
+        ), {"c": leaky_text, "p": published})
+
+
+def test_build_pack_blind_has_no_price_tokens(patched):
+    eng = patched
+    clean = ("Demand for our data center products depends on AI compute "
+             "adoption and hyperscaler capex cycles. ") * 8
+    leaky = ("Revenue grew strongly. The stock trades at $250 and analysts "
+             "set a price target of $300 with an Overweight rating. ") * 6
+    _seed_docs(eng, clean_text=clean, leaky_text=leaky)
+
+    with eng.connect() as conn:
+        pack = qb.build_pack("NVDA", "us", blind=True, conn=conn)
+
+    assert pack["ok"] is True
+    assert pack["blind"] is True
+    assert pack["content_hash"]
+    # No price-like token anywhere in the blind evidence.
+    blob = json.dumps(pack["evidence"]).lower()
+    for token in ("$250", "$300", "price target", "overweight", "trades at"):
+        assert token not in blob, f"LEAK IN BLIND PACK: {token}"
+    # And the linter agrees the (scrubbed) evidence is clean.
+    assert qb._blind_pack_lint(pack["evidence"])["ok"] is True
+
+
+def test_build_pack_pack_level_linter_backstop(monkeypatch, patched):
+    """The pack-level linter is the BACKSTOP behind retrieval's own scrubber:
+    if a leak reaches build_pack's evidence (simulating a field the retrieval
+    scrubber never touches), build_pack must flag linter_ok=False AND scrub the
+    returned pack clean."""
+    eng = patched
+    clean = ("AI compute demand supports data center growth strongly. ") * 8
+    _seed_docs(eng, clean_text=clean, leaky_text=clean)
+    # Make retrieval hand back an UN-scrubbed leaky snippet (bypass its scrubber)
+    # so we exercise the pack-level backstop specifically.
+    def _leaky_retrieve(*a, **k):
+        return {"ok": True, "symbol": "NVDA", "as_of": None, "queries": [],
+                "snippets": [{"id": "x", "source": "news", "section": "news",
+                              "published_at": "2026-01-10", "title": "",
+                              "text": "The stock trades at $250 with an Overweight rating.",
+                              "score": 1.0}], "n": 1}
+    monkeypatch.setattr(er, "retrieve_evidence", _leaky_retrieve)
+    with eng.connect() as conn:
+        pack = qb.build_pack("NVDA", "us", blind=True, conn=conn)
+    # A leak was DETECTED + reported (source-quality signal)...
+    assert pack["leaked"] is True
+    assert pack["linter_findings"]
+    # ...the pack was SCRUBBED clean, so the returned pack is safe (linter_ok
+    # = "returned pack is clean", True after a successful scrub)...
+    assert pack["linter_ok"] is True
+    # ...and no leaky token survives in the returned evidence.
+    blob = json.dumps(pack["evidence"]).lower()
+    assert "$250" not in blob and "overweight" not in blob
+
+
+def test_build_pack_non_blind_is_additive(patched):
+    """Non-blind build assembles the same structure without scrubbing; it does
+    not touch existing quant_briefing behavior."""
+    eng = patched
+    clean = ("AI compute demand supports data center growth. ") * 8
+    _seed_docs(eng, clean_text=clean, leaky_text=clean)
+    with eng.connect() as conn:
+        pack = qb.build_pack("NVDA", "us", blind=False, conn=conn)
+    assert pack["ok"] is True
+    assert pack["blind"] is False
+    assert pack["evidence"]["name"] == "NVIDIA Corp"
+    assert pack["evidence"]["sector"] == "Technology"
+
+
+def test_build_pack_deterministic_hash(patched):
+    eng = patched
+    clean = ("AI compute demand supports data center growth. ") * 8
+    _seed_docs(eng, clean_text=clean, leaky_text=clean)
+    with eng.connect() as conn:
+        p1 = qb.build_pack("NVDA", "us", blind=True, conn=conn)
+        p2 = qb.build_pack("NVDA", "us", blind=True, conn=conn)
+    assert p1["content_hash"] == p2["content_hash"]
+
+
+def test_build_pack_pit_anchor_excludes_future_evidence(patched):
+    """as_of BEFORE the docs' publish date must exclude those snippets — the
+    PIT-leak guard Phase 5.2 relies on."""
+    eng = patched
+    clean = ("AI compute demand supports data center growth strongly. ") * 8
+    _seed_docs(eng, clean_text=clean, leaky_text=clean, published="2026-01-15")
+    with eng.connect() as conn:
+        pit = qb.build_pack("NVDA", "us", blind=True, as_of="2026-01-01", conn=conn)
+        now = qb.build_pack("NVDA", "us", blind=True, as_of="2026-06-01", conn=conn)
+    assert pit["n_snippets"] == 0
+    assert now["n_snippets"] >= 1
+
+
+def test_build_pack_empty_symbol():
+    pack = qb.build_pack("", "us", blind=True)
+    assert pack["ok"] is False
+
+
+# ---------------------------------------------------------------------------
+# persist_pack — immutability + flag gate + boolean binds
+# ---------------------------------------------------------------------------
+
+def test_persist_pack_flag_off_no_write(patched, monkeypatch):
+    monkeypatch.setenv("XE_BLIND_PACKS_ENABLED", "0")
+    eng = patched
+    clean = ("AI compute demand supports data center growth. ") * 8
+    _seed_docs(eng, clean_text=clean, leaky_text=clean)
+    with eng.connect() as conn:
+        pack = qb.build_pack("NVDA", "us", blind=True, conn=conn)
+    assert qb.persist_pack(pack) is False
+    with eng.connect() as conn:
+        n = conn.execute(text("SELECT COUNT(*) FROM evidence_packs")).scalar()
+    assert n == 0
+
+
+def test_persist_pack_writes_and_dedups(patched, monkeypatch):
+    monkeypatch.setenv("XE_BLIND_PACKS_ENABLED", "1")
+    eng = patched
+    clean = ("AI compute demand supports data center growth. ") * 8
+    _seed_docs(eng, clean_text=clean, leaky_text=clean)
+    with eng.connect() as conn:
+        pack = qb.build_pack("NVDA", "us", blind=True, conn=conn)
+    assert qb.persist_pack(pack) is True      # fresh
+    assert qb.persist_pack(pack) is False     # same content_hash → dedup
+    with eng.connect() as conn:
+        n = conn.execute(text("SELECT COUNT(*) FROM evidence_packs")).scalar()
+        row = conn.execute(text(
+            "SELECT blind, linter_ok, n_snippets FROM evidence_packs LIMIT 1"
+        )).fetchone()
+    assert n == 1
+    # Booleans stored as 1/0 on SQLite (bound as Python bool — never int literal)
+    assert row[0] in (1, True)
+    assert row[1] in (1, True)
+
+
+# ---------------------------------------------------------------------------
+# evidence_retrieval — anchor filter + graceful degradation
+# ---------------------------------------------------------------------------
+
+def test_retrieve_evidence_degrades_when_no_docs(patched):
+    """No company_docs rows → empty snippets, still ok=True (never raises)."""
+    ev = er.retrieve_evidence("ZZZZ", "us")
+    assert ev["ok"] is True
+    assert ev["snippets"] == []
+
+
+def test_retrieve_evidence_carries_published_at(patched):
+    eng = patched
+    clean = ("AI compute demand supports data center growth strongly. ") * 8
+    _seed_docs(eng, clean_text=clean, leaky_text=clean, published="2026-01-15")
+    ev = er.retrieve_evidence("NVDA", "us")
+    assert ev["n"] >= 1
+    for s in ev["snippets"]:
+        assert s["published_at"] == "2026-01-15"
+        assert s["text"]
+
+
+def test_retrieve_evidence_scrubs_price_lines(patched):
+    """Retrieval's own defence-in-depth scrubber drops price lines from a raw
+    snippet before it ever reaches the pack."""
+    eng = patched
+    leaky = ("The stock trades at $250 per share. " * 10)
+    with eng.begin() as c:
+        c.execute(text(
+            "INSERT INTO company_docs (symbol, section, content, published_at, "
+            "title, source, doc_hash) VALUES "
+            "('AAPL','ITEM_7_MDA',:c,'2026-01-10','MDA','edgar','hx')"
+        ), {"c": leaky})
+    ev = er.retrieve_evidence("AAPL", "us")
+    for s in ev["snippets"]:
+        assert "$250" not in s["text"]
+        assert "trades at" not in s["text"].lower()

@@ -2049,3 +2049,478 @@ def get_guidance_track_record(
         "guidance_credibility_band": band,
         "data_source": data_source,
     }
+
+
+# ===========================================================================
+# Expectations Engine Phase 3 (PR-3.1) — BLIND EVIDENCE PACKS
+# ===========================================================================
+# A blind evidence pack is a structured, content-hashable snapshot of the
+# PRICE-BLIND evidence about a symbol — fundamentals, growth/margin history,
+# segment mix, dated filing/news snippets, sector/cohort context — with EVERY
+# price-anchoring block stripped (spot, price targets, sell-side ratings, prior
+# analyst verdict/conviction, upside %, any dollar-valued target). It is the
+# ONLY surface the later LLM grader seats may consume, and PRICE LEAKAGE into
+# it is the #1 integrity risk in the whole grader layer.
+#
+# Two guarantees:
+#   1. Structural — build_pack(blind=True) NEVER assembles a price-anchoring
+#      field into the pack (the assembler only reads the blind-safe surfaces).
+#   2. Deterministic linter — _blind_pack_lint() is a conservative regex
+#      firewall over the SERIALIZED pack that HARD-FAILS on any price-like
+#      token that slipped through (a snippet, a stray field). It is
+#      false-positive-safe: better to flag/strip a borderline line than leak.
+#
+# Both must pass. A pack whose linter fails is returned with linter_ok=False +
+# the findings, and (in blind mode) its leaky strings are scrubbed out so the
+# returned pack is safe even when a source leaked.
+import hashlib as _hashlib
+import json as _json
+import re as _re
+from datetime import datetime as _dt2, timezone as _tz2
+
+from sqlalchemy import text  # module-scope import for the Phase-3 DB helpers
+                             # below (quant_briefing imports `text` locally
+                             # elsewhere; the pack builders need it at scope).
+
+BLIND_PACK_VERSION = "evidence_pack:v1"
+
+
+def _blind_packs_enabled() -> bool:
+    return os.getenv("XE_BLIND_PACKS_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+# ── The anti-leakage firewall — leak-token regex set ────────────────────────
+# Each pattern targets a distinct way a PRICE could reach a grader. Kept
+# deliberately broad/conservative (false-positive-safe): a matched line is
+# treated as a leak and stripped in blind mode. Tuple = (name, compiled_regex)
+# so findings are legible in the linter report.
+_LEAK_PATTERNS: list[tuple[str, "_re.Pattern[str]"]] = [
+    # Any dollar amount: "$12", "$ 12", "$1,234.56", "US$3".
+    ("dollar_amount", _re.compile(r"(?:US)?\$\s?\d[\d,]*(?:\.\d+)?")),
+    # Explicit price-target language.
+    ("price_target", _re.compile(r"\bprice\s+targets?\b", _re.I)),
+    ("target_price", _re.compile(r"\btarget\s+price\b", _re.I)),
+    ("pt_abbrev", _re.compile(r"\bPT\b\s*[:=]?\s*\$?\d")),
+    ("fair_value", _re.compile(r"\bfair\s+value\b", _re.I)),
+    ("intrinsic_value", _re.compile(r"\bintrinsic\s+value\b", _re.I)),
+    # Sell-side rating vocabulary.
+    ("rating_word", _re.compile(r"\b(?:overweight|underweight|equal[\s-]?weight|market[\s-]?perform|outperform|underperform)\b", _re.I)),
+    ("buy_sell_hold_rating", _re.compile(r"\b(?:strong\s+)?(?:buy|sell|hold)\b\s*(?:rating|recommendation)?", _re.I)),
+    ("rating_colon", _re.compile(r"\brating(?:s)?\s*[:=]", _re.I)),
+    ("consensus_rating", _re.compile(r"\bconsensus\s+rating\b", _re.I)),
+    ("upgrade_downgrade", _re.compile(r"\b(?:up|down)grade[ds]?\b", _re.I)),
+    # Analyst verdict / conviction leakage.
+    ("verdict_word", _re.compile(r"\b(?:POSITIVE|NEGATIVE|NEUTRAL)\b")),
+    ("conviction_word", _re.compile(r"\bconviction\b", _re.I)),
+    # Upside / downside percentages (reveal the gap to a target).
+    ("upside_downside", _re.compile(r"\b(?:up|down)side\b", _re.I)),
+    # Valuation-multiple-implied price phrasing.
+    ("trades_at", _re.compile(r"\btrades?\s+at\b", _re.I)),
+    ("multiple_of", _re.compile(r"\b\d+(?:\.\d+)?\s*x\s*(?:earnings|ebitda|sales|revenue|fcf|book)\b", _re.I)),
+    ("per_share_price", _re.compile(r"\bper[\s-]?share\b.*\$", _re.I)),
+    ("share_price", _re.compile(r"\bshare\s+price\b", _re.I)),
+    ("spot_price", _re.compile(r"\bspot\s+price\b", _re.I)),
+    ("last_close", _re.compile(r"\b(?:last|closing|current)\s+(?:price|close)\b", _re.I)),
+    ("market_cap", _re.compile(r"\bmarket\s+cap(?:italization)?\b", _re.I)),
+    ("stock_moved", _re.compile(r"\b(?:stock|shares?)\s+(?:rose|fell|jumped|dropped|gained|slid|surged|plunged|climbed|sank|rallied|tumbled|soared|dipped)\b", _re.I)),
+]
+
+# Field KEYS that must never appear anywhere in a blind pack payload (belt-and-
+# suspenders against a future assembler bug adding a leaky key). Matched
+# case-insensitively as whole keys during the recursive scan.
+_FORBIDDEN_KEYS = {
+    "current_price", "price", "spot", "spot_at_publish", "target_range",
+    "target_low", "target_base", "target_high", "target_mean", "valuation_methods",
+    "dispersion", "upside_to_base", "upside_pct", "sell_side", "sell_side_consensus",
+    "price_targets", "pt", "consensus_rating", "conviction", "conviction_score",
+    "view", "verdict", "analyst_view", "intrinsic_value_json", "regression_implied_value",
+    "relative_value_pct", "risk_reward_ratio", "quant_baseline",
+}
+
+
+def _blind_pack_lint(pack: dict) -> dict:
+    """Deterministic anti-leakage firewall over a (candidate blind) pack.
+
+    Recursively scans every string VALUE and every dict KEY of `pack` for a
+    price-like token or a forbidden key. Returns:
+        {"ok": bool, "findings": [ {"kind": "value"|"key", "pattern": str,
+                                    "path": str, "sample": str}, ... ]}
+    `ok=False` means a leak was detected. Conservative by design — never
+    raises; on an internal error it FAILS CLOSED (ok=False) rather than
+    passing a pack it couldn't fully scan.
+    """
+    findings: list[dict] = []
+    try:
+        def _scan(node: object, path: str) -> None:
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    ks = str(k)
+                    if ks.lower() in _FORBIDDEN_KEYS:
+                        findings.append({
+                            "kind": "key", "pattern": ks,
+                            "path": f"{path}.{ks}", "sample": ks,
+                        })
+                    _scan(v, f"{path}.{ks}")
+            elif isinstance(node, (list, tuple)):
+                for i, v in enumerate(node):
+                    _scan(v, f"{path}[{i}]")
+            elif isinstance(node, str):
+                for name, pat in _LEAK_PATTERNS:
+                    m = pat.search(node)
+                    if m:
+                        findings.append({
+                            "kind": "value", "pattern": name,
+                            "path": path,
+                            "sample": node[max(m.start() - 20, 0):m.end() + 20][:120],
+                        })
+            # ints/floats/bools/None are not scanned as text — numeric
+            # fundamentals (ratios, fractions, counts) are blind-safe. Absolute
+            # dollar values must be excluded at the ASSEMBLER, not represented
+            # as bare numbers (the assembler only writes ratios/fractions).
+        _scan(pack, "$")
+        return {"ok": len(findings) == 0, "findings": findings[:50]}
+    except Exception as e:  # fail closed
+        log.warning("_blind_pack_lint internal error (failing closed): %s", e)
+        return {"ok": False, "findings": [{"kind": "error", "pattern": str(e),
+                                           "path": "$", "sample": ""}]}
+
+
+def _scrub_leaky_strings(node: object) -> object:
+    """Recursively rewrite any leaky STRING value to a scrubbed form (drop the
+    leaky line/clause), so a pack stays safe even when a source leaked. Used in
+    blind mode after the linter flags leaks. Pure — returns a new structure."""
+    if isinstance(node, dict):
+        return {k: _scrub_leaky_strings(v) for k, v in node.items()
+                if str(k).lower() not in _FORBIDDEN_KEYS}
+    if isinstance(node, list):
+        return [_scrub_leaky_strings(v) for v in node]
+    if isinstance(node, str):
+        # Drop any sentence/line that trips a leak pattern.
+        chunks = _re.split(r"(?<=[.!?])\s+|\n+", node)
+        kept = []
+        for c in chunks:
+            cs = c.strip()
+            if not cs:
+                continue
+            if any(pat.search(cs) for _n, pat in _LEAK_PATTERNS):
+                continue
+            kept.append(cs)
+        return " ".join(kept).strip()
+    return node
+
+
+def _canonical_hash(payload: dict) -> str:
+    """Stable content hash over the canonical (sort-keyed) JSON of `payload`,
+    EXCLUDING volatile fields (run_ts) so identical evidence dedups to one row
+    regardless of when it was assembled."""
+    volatile = {"run_ts", "assembled_at", "content_hash"}
+    stable = {k: v for k, v in payload.items() if k not in volatile}
+    blob = _json.dumps(stable, sort_keys=True, separators=(",", ":"), default=str)
+    return _hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+# ── Blind-safe evidence assemblers (each returns price-blind structures) ─────
+
+def _pack_fundamentals(symbol: str, conn) -> dict:
+    """Ratio/growth fundamentals — blind-safe (no absolute dollar prices).
+    Pulls forensic quality scores + revenue/margin trend labels + valuation
+    RATIOS (PE/PS/EV-EBITDA are multiples, not prices) + growth."""
+    out: dict[str, Any] = {}
+    # Forensic quality (scores, ratios — no prices).
+    try:
+        from .forensic_signals import fetch_forensic_signals
+        f = fetch_forensic_signals(symbol) or {}
+        for k in ("piotroski_f", "beneish_m", "beneish_flag", "accruals_ratio",
+                  "cash_conversion_ratio", "receivables_vs_revenue_growth",
+                  "inventory_trend", "cash_conversion_cycle",
+                  "earnings_sustainability"):
+            if f.get(k) is not None:
+                out[k] = f[k]
+    except Exception as e:
+        log.debug("_pack_fundamentals forensic(%s): %s", symbol, e)
+    return out
+
+
+def _pack_growth_margin_history(symbol: str, conn) -> dict:
+    """Revenue / margin / FCF trend labels + multi-year CAGR from the forward
+    model's historical extractor — all growth-rate / margin-level based, no
+    absolute price. Never raises."""
+    out: dict[str, Any] = {}
+    try:
+        from .forward_model import _extract_historical
+        hist = _extract_historical(symbol, conn) if conn is not None else None
+        if isinstance(hist, dict):
+            # BLIND-SAFE keys ONLY — growth RATES + margin RATIOS + trend
+            # labels. Deliberately EXCLUDES every absolute-dollar key the
+            # extractor also returns (current_price, implied_price, fcf,
+            # pv_fcf, year5_fcf, intrinsic_equity, ...) — copying the whole
+            # dict would leak. This whitelist is the assembler-level firewall.
+            for k in ("revenue_cagr", "rev_cagr_5y", "rev_std_dev",
+                      "ebitda_margin_avg", "ebitda_margin_latest",
+                      "ebitda_margin_trend", "ebitda_margin_y1", "ebitda_margin_y5",
+                      "hist_roic", "share_growth_annual"):
+                if hist.get(k) is not None:
+                    out[k] = hist[k]
+    except Exception as e:
+        log.debug("_pack_growth_margin_history(%s): %s", symbol, e)
+    return out
+
+
+def _pack_segments(symbol: str, conn) -> list[dict]:
+    """Segment MIX as revenue FRACTIONS (blind-safe — a fraction reveals no
+    price). Drops absolute revenue dollar values, keeps names + fractions +
+    per-segment margin ratios."""
+    try:
+        from .segment_engine import get_segment_historicals
+        segs = get_segment_historicals(symbol, conn=conn, axis="product") or []
+    except Exception as e:
+        log.debug("_pack_segments(%s): %s", symbol, e)
+        return []
+    out: list[dict] = []
+    for s in segs:
+        entry = {
+            "name": str(s.get("name", ""))[:80],
+            "fraction_of_revenue": s.get("fraction_of_revenue"),
+        }
+        # per-segment margins are ratios → blind-safe
+        if s.get("operating_margin") is not None:
+            entry["operating_margin"] = s["operating_margin"]
+        if s.get("ebitda_margin") is not None:
+            entry["ebitda_margin"] = s["ebitda_margin"]
+        out.append(entry)
+    return out
+
+
+def _pack_consensus_growth(symbol: str, conn) -> dict:
+    """Consensus GROWTH/REVISION signals — blind-safe. Keeps revision
+    momentum, beat rate, dispersion SIGNAL labels, coverage depth, forward EPS
+    GROWTH; deliberately DROPS absolute EPS dollar estimates + all PT fields."""
+    out: dict[str, Any] = {}
+    try:
+        from .consensus_engine import fetch_consensus_signals
+        c = fetch_consensus_signals(symbol) or {}
+        for k in ("revision_momentum_90d", "beat_streak", "beat_rate_8q",
+                  "num_analysts", "eps_dispersion", "dispersion_signal",
+                  "fwd_eps_growth", "ntm_rev_growth"):
+            if c.get(k) is not None:
+                out[k] = c[k]
+    except Exception as e:
+        log.debug("_pack_consensus_growth(%s): %s", symbol, e)
+    return out
+
+
+def _pack_guidance_track_record(symbol: str, conn) -> dict:
+    """Management beat/met/miss credibility band — blind-safe (no prices).
+    Reused by claim_typer for Tier-B weighting."""
+    try:
+        return get_guidance_track_record(symbol, conn)
+    except Exception as e:
+        log.debug("_pack_guidance_track_record(%s): %s", symbol, e)
+        return {}
+
+
+def build_pack(
+    symbol: str,
+    region: str = "us",
+    *,
+    blind: bool = False,
+    as_of: Any = None,
+    top_n_snippets: int = 10,
+    conn: Any = None,
+) -> dict:
+    """Build a structured, content-hashable EVIDENCE PACK for `symbol`.
+
+    `blind=False` (default): a full pack (fundamentals + growth/margin +
+    segments + consensus-growth + guidance track record + dated snippets). This
+    is additive — no existing caller of quant_briefing is affected.
+
+    `blind=True`: the SAME assembly PLUS a hard anti-leakage guarantee. Every
+    field the assembler reads is already price-blind (it never touches spot,
+    price targets, ratings, prior verdict, upside, or dollar targets). The
+    resulting pack is then run through the deterministic linter
+    (`_blind_pack_lint`); if any leak slipped through a snippet, the leaky
+    strings are SCRUBBED and the linter re-run, and the pack records
+    `linter_ok` + `linter_findings`. The returned pack is ALWAYS safe to hand a
+    grader (leaky content is scrubbed), and `linter_ok=False` flags that a
+    source leaked and was cleaned.
+
+    Anchor-aware: `as_of` (a date/datetime) filters snippets to
+    `published_at <= as_of` (PIT-safe). `as_of=None` = "now".
+
+    Returns:
+        {
+          "ok": bool, "symbol": str, "region": str, "blind": bool,
+          "pack_version": str, "run_ts": iso, "as_of": iso|None,
+          "content_hash": str,
+          "linter_ok": bool, "linter_findings": [...],
+          "n_snippets": int,
+          "evidence": { fundamentals, growth_margin_history, segments,
+                        consensus_growth, guidance_track_record,
+                        snippets: [...], sector, name },
+        }
+    Never raises. On a fatal failure returns {"ok": False, ...} with an empty
+    evidence block.
+    """
+    sym = (symbol or "").strip().upper()
+    run_ts = _dt2.now(_tz2.utc).isoformat()
+    as_of_dt = None
+    if as_of is not None:
+        try:
+            from .expectations.common import _to_dt as _pit_to_dt
+            as_of_dt = _pit_to_dt(as_of)
+        except Exception:
+            as_of_dt = None
+    as_of_iso = as_of_dt.isoformat() if as_of_dt is not None else None
+
+    base = {
+        "ok": True, "symbol": sym, "region": region, "blind": bool(blind),
+        "pack_version": BLIND_PACK_VERSION, "run_ts": run_ts, "as_of": as_of_iso,
+        "content_hash": None, "linter_ok": True, "linter_findings": [],
+        "n_snippets": 0, "evidence": {},
+    }
+    if not sym:
+        return {**base, "ok": False}
+
+    owns_conn = conn is None
+    try:
+        if owns_conn:
+            from ..db import get_engine as _ge
+            conn = _ge().connect()
+    except Exception as e:
+        log.debug("build_pack(%s) connect failed: %s", sym, e)
+        return {**base, "ok": False}
+
+    try:
+        # Sector / name — blind-safe metadata. The `company_profiles` name
+        # column differs across schemas (prod = `company_name`, migration =
+        # `name`); try both so the lookup works on either. Each attempt is
+        # savepoint-isolated on Postgres so a missing-column error can't poison
+        # the pack transaction (SQLite/PG both safe).
+        sector = None
+        name = None
+        for name_col in ("company_name", "name"):
+            try:
+                with conn.begin_nested():
+                    row = conn.execute(
+                        text(f"SELECT sector, {name_col} FROM company_profiles "
+                             f"WHERE symbol = :s LIMIT 1"),
+                        {"s": sym},
+                    ).fetchone()
+                if row:
+                    sector, name = row[0], row[1]
+                    break
+            except Exception:
+                continue
+
+        # Dated evidence snippets (anchor-aware, price-scrubbed by retrieval).
+        snippets: list[dict] = []
+        try:
+            from .expectations.evidence_retrieval import retrieve_evidence
+            ev = retrieve_evidence(sym, region, as_of=as_of, top_n=top_n_snippets,
+                                   conn=conn)
+            snippets = ev.get("snippets") or []
+        except Exception as e:
+            log.debug("build_pack(%s) retrieval failed: %s", sym, e)
+
+        evidence = {
+            "name": (str(name)[:120] if name else None),
+            "sector": (str(sector) if sector else None),
+            "fundamentals": _pack_fundamentals(sym, conn),
+            "growth_margin_history": _pack_growth_margin_history(sym, conn),
+            "segments": _pack_segments(sym, conn),
+            "consensus_growth": _pack_consensus_growth(sym, conn),
+            "guidance_track_record": _pack_guidance_track_record(sym, conn),
+            "snippets": snippets,
+        }
+
+        pack = {**base, "evidence": evidence, "n_snippets": len(snippets)}
+
+        # ── Anti-leakage firewall (blind mode) ──────────────────────────────
+        # Semantics:
+        #   linter_ok  = is the RETURNED pack clean (safe to hand a grader)?
+        #                True after a successful scrub; False only if a leak
+        #                SURVIVED scrubbing (residual) — a hard integrity fail.
+        #   leaked     = did ANY source leak (before scrub)? A source-quality
+        #                signal even when the pack was cleaned.
+        #   linter_findings = what leaked (original) + any residual leaks.
+        if blind:
+            lint = _blind_pack_lint(pack["evidence"])
+            if not lint["ok"]:
+                # A source leaked → scrub the leaky strings, drop forbidden
+                # keys, re-lint. The returned pack is safe once scrub succeeds.
+                pack["leaked"] = True
+                pack["evidence"] = _scrub_leaky_strings(pack["evidence"])
+                relint = _blind_pack_lint(pack["evidence"])
+                pack["linter_ok"] = relint["ok"]
+                pack["linter_findings"] = (lint["findings"] +
+                                           [{**f, "residual": True} for f in relint["findings"]])[:50]
+            else:
+                pack["leaked"] = False
+                pack["linter_ok"] = True
+                pack["linter_findings"] = []
+
+        pack["content_hash"] = _canonical_hash(pack)
+        return pack
+    except Exception as e:
+        log.warning("build_pack(%s) failed: %s", sym, e)
+        return {**base, "ok": False}
+    finally:
+        if owns_conn and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def persist_pack(pack: dict, *, conn: Any = None) -> bool:
+    """Persist an evidence pack as an IMMUTABLE, content-hashed row. INSERT ...
+    ON CONFLICT (content_hash) DO NOTHING — same content dedups, never
+    rewrites. Gated by XE_BLIND_PACKS_ENABLED (batch persistence). Returns True
+    on a fresh write, False on dedup / disabled / failure. Never raises."""
+    if not _blind_packs_enabled():
+        return False
+    if not isinstance(pack, dict) or not pack.get("ok") or not pack.get("content_hash"):
+        return False
+    owns_conn = conn is None
+    try:
+        if owns_conn:
+            from ..db import get_engine as _ge
+            eng = _ge()
+            conn = eng.connect()
+    except Exception as e:
+        log.debug("persist_pack connect failed: %s", e)
+        return False
+    try:
+        with conn.begin_nested() if not owns_conn else conn.begin():
+            res = conn.execute(text("""
+                INSERT INTO evidence_packs
+                  (content_hash, symbol, region, run_ts, as_of, blind,
+                   pack_version, linter_ok, linter_findings, n_snippets, pack_json)
+                VALUES
+                  (:ch, :sym, :reg, :rts, :aof, :blind,
+                   :pv, :lok, :lf, :ns, :pj)
+                ON CONFLICT (content_hash) DO NOTHING
+            """), {
+                "ch": pack["content_hash"],
+                "sym": pack["symbol"],
+                "reg": pack.get("region", "us"),
+                "rts": pack.get("run_ts"),
+                "aof": pack.get("as_of"),
+                # bind Python bool → PG boolean / SQLite 0-1 (never int literal)
+                "blind": bool(pack.get("blind")),
+                "pv": pack.get("pack_version", BLIND_PACK_VERSION),
+                "lok": bool(pack.get("linter_ok", True)),
+                "lf": _json.dumps(pack.get("linter_findings") or [], default=str),
+                "ns": int(pack.get("n_snippets") or 0),
+                "pj": _json.dumps(pack, default=str),
+            })
+        return int(getattr(res, "rowcount", 0) or 0) > 0
+    except Exception as e:
+        log.warning("persist_pack(%s) failed: %s", pack.get("symbol"), e)
+        return False
+    finally:
+        if owns_conn and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
