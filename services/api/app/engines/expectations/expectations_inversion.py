@@ -653,7 +653,9 @@ def _persist(conn, result: dict) -> bool:
         "sym": result["symbol"], "reg": result.get("region", "us"),
         "rts": result["run_ts"], "spot": result.get("spot"),
         "wacc": result.get("wacc"),
-        "inv": 1 if result.get("invertible") else 0,
+        # bool, not int — invertible is BOOLEAN on Postgres (int would fail the
+        # insert; only reached under XE_IMPLIED_BRIEF persist path)
+        "inv": bool(result.get("invertible")),
         "reason": result.get("reason"),
         "g0": imp.get("g0"), "lam": imp.get("fade_lambda"),
         "mstar": imp.get("terminal_margin"), "T": imp.get("fade_horizon"),

@@ -452,12 +452,16 @@ def _annual_fy(conn, symbol: str, concepts: list[str]) -> dict[int, float]:
     sym = symbol.upper()
     for concept in concepts:
         try:
-            rows = conn.execute(text("""
-                SELECT period_end, value FROM company_facts
-                WHERE symbol = :sym AND concept = :c AND fp = 'FY'
-                  AND unit IN ('USD','shares','pure') AND value IS NOT NULL
-                ORDER BY period_end DESC
-            """), {"sym": sym, "c": concept}).fetchall()
+            # savepoint so a query error (bad data, missing relation) is rolled
+            # back locally and can never poison the shared harvest transaction —
+            # on Postgres one uncontained error aborts every later statement.
+            with conn.begin_nested():
+                rows = conn.execute(text("""
+                    SELECT period_end, value FROM company_facts
+                    WHERE symbol = :sym AND concept = :c AND fp = 'FY'
+                      AND unit IN ('USD','shares','pure') AND value IS NOT NULL
+                    ORDER BY period_end DESC
+                """), {"sym": sym, "c": concept}).fetchall()
         except Exception:
             rows = []
         if rows:
@@ -478,11 +482,12 @@ def _annual_fy(conn, symbol: str, concepts: list[str]) -> dict[int, float]:
 def _price_on_year_end(conn, symbol: str, region: str, year: int) -> float | None:
     """Latest close on/before Dec-31 of `year` (best-effort, for EV / returns)."""
     try:
-        row = conn.execute(text(
-            "SELECT close FROM market_price_daily "
-            "WHERE symbol = :s AND region = :r AND ts <= :t "
-            "ORDER BY ts DESC LIMIT 1"
-        ), {"s": symbol.upper(), "r": region, "t": f"{year}-12-31T23:59:59+00:00"}).fetchone()
+        with conn.begin_nested():  # contain any query error to a savepoint
+            row = conn.execute(text(
+                "SELECT close FROM market_price_daily "
+                "WHERE symbol = :s AND region = :r AND ts <= :t "
+                "ORDER BY ts DESC LIMIT 1"
+            ), {"s": symbol.upper(), "r": region, "t": f"{year}-12-31T23:59:59+00:00"}).fetchone()
         if row and row[0] and float(row[0]) > 0:
             return float(row[0])
     except Exception:
@@ -666,10 +671,13 @@ def _symbol_sector(conn, symbol: str) -> str | None:
     for tbl, col in (("screen_results", "sector"), ("company_profiles", "sector"),
                      ("symbol_enrichment", "sector")):
         try:
-            row = conn.execute(text(
-                f"SELECT {col} FROM {tbl} WHERE symbol = :s AND {col} IS NOT NULL "
-                f"ORDER BY 1 LIMIT 1"
-            ), {"s": symbol.upper()}).fetchone()
+            # savepoint: a missing relation (e.g. symbol_enrichment absent on
+            # prod) or bad row must NOT abort the shared harvest transaction.
+            with conn.begin_nested():
+                row = conn.execute(text(
+                    f"SELECT {col} FROM {tbl} WHERE symbol = :s AND {col} IS NOT NULL "
+                    f"ORDER BY 1 LIMIT 1"
+                ), {"s": symbol.upper()}).fetchone()
             if row and row[0]:
                 return str(row[0])
         except Exception:
@@ -906,22 +914,27 @@ def _upsert_cell(conn, row: dict, source: str, now: str) -> bool:
         "h": int(row["horizon_yrs"]), "n": row.get("n"),
         "mean": row.get("mean"), "median": row.get("median"), "sd": row.get("sd"),
         "r": row.get("r_direct"), "qj": qj,
-        "lc": int(row.get("low_confidence") or 0), "src": source, "ca": now,
+        # bool, not int — the column is BOOLEAN on Postgres (int 0/1 → insert
+        # error → swallowed → zero rows written; SQLite is lenient so tests pass)
+        "lc": bool(row.get("low_confidence")), "src": source, "ca": now,
     }
     try:
-        # delete-then-insert = portable upsert on the unique key (SQLite + PG)
-        conn.execute(text(
-            "DELETE FROM base_rate_cohorts WHERE cohort_key = :k AND metric = :m "
-            "AND horizon_yrs = :h AND source = :src"
-        ), {"k": params["k"], "m": params["m"], "h": params["h"], "src": source})
-        conn.execute(text("""
-            INSERT INTO base_rate_cohorts
-              (cohort_key, sector, cohort_level, metric, horizon_yrs, n, mean,
-               median, sd, r_direct, quantiles_json, low_confidence, source, computed_at)
-            VALUES
-              (:k, :sector, :lvl, :m, :h, :n, :mean, :median, :sd, :r, :qj,
-               :lc, :src, :ca)
-        """), params)
+        # savepoint per row so one bad cell (e.g. a NaN/out-of-range value) rolls
+        # back locally instead of aborting the whole write batch on Postgres.
+        with conn.begin_nested():
+            # delete-then-insert = portable upsert on the unique key (SQLite + PG)
+            conn.execute(text(
+                "DELETE FROM base_rate_cohorts WHERE cohort_key = :k AND metric = :m "
+                "AND horizon_yrs = :h AND source = :src"
+            ), {"k": params["k"], "m": params["m"], "h": params["h"], "src": source})
+            conn.execute(text("""
+                INSERT INTO base_rate_cohorts
+                  (cohort_key, sector, cohort_level, metric, horizon_yrs, n, mean,
+                   median, sd, r_direct, quantiles_json, low_confidence, source, computed_at)
+                VALUES
+                  (:k, :sector, :lvl, :m, :h, :n, :mean, :median, :sd, :r, :qj,
+                   :lc, :src, :ca)
+            """), params)
         return True
     except Exception as e:
         log.debug("_upsert_cell(%s,%s) failed: %s", row.get("cohort_key"), row.get("metric"), e)
