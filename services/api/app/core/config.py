@@ -125,6 +125,24 @@ class Settings:
     XE_SEAT_HAIKU_MODEL: str = os.getenv("XE_SEAT_HAIKU_MODEL", "claude-haiku-4-5-20251001")
     XE_SEAT_CROSS_MODEL: str = os.getenv("XE_SEAT_CROSS_MODEL", "gpt-5.2")
     XE_PACK_LEAK_CHECK_MODEL: str = os.getenv("XE_PACK_LEAK_CHECK_MODEL", "claude-haiku-4-5-20251001")
+    # XE_ENGINE_ENABLED (PR-3.5): gates the full Expectations-Engine pipeline
+    #   orchestrator (expectations_pipeline.run_symbol) BATCH persistence path —
+    #   pack → leak-check → inversion → priors → seats → aggregate → calibrate →
+    #   distribution → forecast_ledger + forecast_distributions + the
+    #   analyst_rankings/analyst_research COMPAT rows (model_version=
+    #   'expectations_engine:v1'). Default OFF: the pipeline writes the compat
+    #   rows but NO read path is flipped to expectations_engine:v1 — cutover is a
+    #   separate, later step (Gate 3). The per-symbol run is pure + safe-on; only
+    #   the batch persistence is flag-gated.
+    XE_ENGINE_ENABLED: bool = os.getenv("XE_ENGINE_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # XE_ENGINE_WRITE_RANKINGS (PR-3.5): gates ONLY the analyst_rankings compat
+    #   write, default OFF even when the engine runs. analyst_research is
+    #   model_version-isolated (dark-safe); analyst_rankings has NO model_version
+    #   column and live MAX(run_ts) readers would pick up an engine row → leaking
+    #   ship-dark output into live surfaces. So the rankings write stays OFF
+    #   during the nightly burn-in and is flipped ON only AT CUTOVER (the same
+    #   deliberate step that points read paths at the new engine).
+    XE_ENGINE_WRITE_RANKINGS: bool = os.getenv("XE_ENGINE_WRITE_RANKINGS", "0").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}

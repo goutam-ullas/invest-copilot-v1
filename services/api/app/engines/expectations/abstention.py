@@ -163,9 +163,15 @@ def evaluate(*, symbol: str, region: str, prior: dict, aggregate_result: dict,
         return _decision(sym, region, abstain, reasons, triggers, prior)
     except Exception as e:
         log.warning("abstention.evaluate(%s) failed: %s", sym, e)
-        # fail-open-to-publish would be wrong for a safety gate; fail to ABSTAIN
-        return _decision(sym, region, True, ["evaluate_error"],
-                         {"error": str(e)}, prior)
+        # fail-open-to-publish would be wrong for a safety gate; fail to ABSTAIN.
+        # But an evaluate_error is a CODE BUG, not a calibrated "we don't know" —
+        # flag it distinctly (gate_error=True) so a systematic gate malfunction
+        # can't hide as a legitimate abstention on dashboards/alerts.
+        d = _decision(sym, region, True, ["evaluate_error"],
+                      {"error": str(e)}, prior)
+        d["gate_error"] = True
+        log.error("abstention.evaluate(%s) gate_error: %s", sym, e)
+        return d
 
 
 def _decision(symbol: str, region: str, abstain: bool, reasons: list[str],
@@ -177,6 +183,7 @@ def _decision(symbol: str, region: str, abstain: bool, reasons: list[str],
         "abstain": bool(abstain),
         "reasons": reasons,
         "triggers": triggers,
+        "gate_error": False,
         # the regret key ties this abstention to a scoreable cell — a later job
         # can ask "did names we abstained on in this cell move in a way we'd have
         # scored well on?" (abstention regret).

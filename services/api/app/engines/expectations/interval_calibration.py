@@ -66,6 +66,17 @@ def _cold_start_widen_mult() -> float:
         return 1.4
 
 
+def _mature_widen_mult() -> float:
+    """The widening multiplier written for a MATURE map — relaxed from the
+    cold-start 1.4× toward ~1.1× as a starting point once the isotonic bins carry
+    the calibration. The coverage autopilot (Phase 5.3) tunes it from here toward
+    the 75-85% P10-P90 coverage target. Never below 1.0 (never narrows)."""
+    try:
+        return max(1.0, float(os.getenv("XE_CAL_MATURE_WIDEN_MULT", "1.1")))
+    except Exception:
+        return 1.1
+
+
 def _clamp(x: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
 
@@ -245,12 +256,16 @@ def widen_quantiles(quantiles: dict, *, widen_mult: float | None = None,
         widened = p50 * (ratio ** mult)
         out[k] = round(max(0.01, widened), 4)
     out["p50"] = p50
-    # enforce monotonicity defensively
-    order = ["p10", "p25", "p50", "p75", "p90"]
-    present = [(k, out[k]) for k in order if out.get(k) is not None]
-    for i in range(1, len(present)):
-        if present[i][1] < present[i - 1][1]:
-            out[present[i][0]] = present[i - 1][1]
+    # enforce monotonicity defensively — read the LIVE `out` value of the
+    # predecessor (not a pre-mutation snapshot), so a cascading inversion (two
+    # adjacent quantiles both out of order after the max(0.01, …) floor) is
+    # corrected transitively rather than restoring a value below its already-
+    # fixed predecessor.
+    order = [k for k in ("p10", "p25", "p50", "p75", "p90") if out.get(k) is not None]
+    for i in range(1, len(order)):
+        prev_v = out[order[i - 1]]
+        if out[order[i]] < prev_v:
+            out[order[i]] = prev_v
     return out
 
 
@@ -307,11 +322,24 @@ def seed_from_eval_calibration(rows: list[dict], *, sector: str = "ALL",
     try:
         is_sqlite = conn.engine.dialect.name == "sqlite"
         iso_ph = ":iso" if is_sqlite else "CAST(:iso AS jsonb)"
+        # A MATURE map should NOT keep binding the cold-start 1.4× widening / 0.65
+        # logit-shrink forever (Angle-A bug: the band would over-widen
+        # indefinitely). Once mature, the isotonic bins carry the probability
+        # calibration (logit-shrink is bypassed in calibrate_probability), and the
+        # widening relaxes toward 1.0 — the coverage autopilot (Phase 5.3) then
+        # tunes widen_mult to the 75-85% coverage target from here. Until mature,
+        # the cold-start values apply.
+        if is_cold:
+            widen_mult = _cold_start_widen_mult()
+            logit_shrink = _cold_start_logit_shrink()
+        else:
+            widen_mult = _mature_widen_mult()
+            logit_shrink = 1.0  # trust the isotonic map (shrink bypassed anyway)
         params = {
             "ot": object_type, "sec": sector, "hz": int(horizon_days),
             "iso": json.dumps(iso_bins, default=str),
-            "wm": _cold_start_widen_mult(),
-            "ls": _cold_start_logit_shrink(),
+            "wm": widen_mult,
+            "ls": logit_shrink,
             "n": n_samples,
             "cold": bool(is_cold),
         }

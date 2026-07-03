@@ -84,7 +84,7 @@ def upgrade(conn) -> None:
           horizon_days  INTEGER NOT NULL DEFAULT 365,
           -- n resolved outcomes backing the map (0 → cold-start defaults apply).
           n_resolved    INTEGER NOT NULL DEFAULT 0,
-          -- the isotonic probability map (list of {lo,hi,calibrated}) lifted
+          -- the isotonic probability map (list of {{lo,hi,calibrated}}) lifted
           -- from eval_calibration's shrunk bins.
           isotonic_json {json_type},
           -- the interval-widening multiplier (>=1.0 widens; cold-start 1.4).

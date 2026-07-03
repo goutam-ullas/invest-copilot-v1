@@ -1,0 +1,380 @@
+# tests/test_expectations_pipeline.py
+"""PR-3.5 — the pipeline orchestrator + the COMPATIBILITY ADAPTER
+(expectations_pipeline).
+
+Asserts:
+  - run_symbol wires prior → seats → aggregate → calibrate → abstention →
+    compat on a MOCKED pipeline (no real LLM / no real extraction);
+  - the compat adapter emits a VALID analyst_research + analyst_rankings row
+    under model_version='expectations_engine:v1' with the correct
+    view/conviction/target_range/upside_pct mapping;
+  - an abstention publishes NEUTRAL + a low conviction + the reasons;
+  - the ledger + forecast_distributions rows are written for a non-abstain;
+  - the batch runner is flag-gated (XE_ENGINE_ENABLED).
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.migrations.runner import run_migrations
+from app.engines.expectations import expectations_pipeline as P
+
+
+# ── build the two legacy compat tables (not created by migrations) ──────────
+# Match the prod column shape the readers use (see analyst_modules/persistence).
+
+_ANALYST_RESEARCH_DDL = """
+CREATE TABLE IF NOT EXISTS analyst_research (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_ts TEXT, screener_run_ts TEXT, symbol TEXT NOT NULL, region TEXT,
+  user_id TEXT, sources_used TEXT, thesis TEXT, risks TEXT, view TEXT,
+  conviction INTEGER, notes TEXT, thesis_json TEXT, evidence_ids TEXT,
+  confidence REAL, confidence_reason TEXT, model_version TEXT, insight TEXT,
+  checklist_json TEXT, price_snapshot TEXT, target_range TEXT, upside_pct REAL,
+  why_now TEXT,
+  UNIQUE(run_ts, symbol)
+)
+"""
+
+_ANALYST_RANKINGS_DDL = """
+CREATE TABLE IF NOT EXISTS analyst_rankings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_ts TEXT, screener_run_ts TEXT, symbol TEXT NOT NULL, region TEXT,
+  user_id TEXT, rank INTEGER, analyst_view TEXT, conviction INTEGER,
+  analyst_score REAL, explanation_short TEXT, evidence_ids TEXT,
+  sources_used TEXT, config_snapshot TEXT, checklist_json TEXT,
+  price_snapshot TEXT, target_range TEXT, upside_pct REAL, why_now TEXT,
+  probability_bull REAL, primary_risk TEXT, key_disagreements TEXT,
+  UNIQUE(run_ts, symbol)
+)
+"""
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path/'pipe.db'}")
+    run_migrations(engine=eng)
+    with eng.begin() as c:
+        c.execute(text(_ANALYST_RESEARCH_DDL))
+        c.execute(text(_ANALYST_RANKINGS_DDL))
+    return eng
+
+
+def _prior():
+    return {
+        "ok": True, "invertible": True, "symbol": "NVDA", "sector": "Technology",
+        "cohort_key": "Technology|d9|q5", "spot": 100.0, "wacc": 0.09,
+        "ctx": {"rev0": 1000, "margin_start": 0.30, "capex": 0.04, "nwc": 0.02,
+                "tax": 0.21, "net_debt": 0.0, "shares": 100, "wacc": 0.09,
+                "g_term": 0.025, "midyear": True, "spot": 100.0},
+        "params": {
+            "growth_y1": {"mean": 0.20, "sd": 0.05},
+            "growth_2_5": {"mean": 0.15, "sd": 0.06, "r_direct": 0.05},
+            "margin": {"mstar_mean": 0.35, "mstar_sd": 0.04,
+                       "op_leverage_beta": 0.2, "ramp_years": 5.0},
+            "terminal": {"g_mean": 0.03, "g_sd": 0.004, "cap": 0.042,
+                         "exit_multiple": 18.0, "exit_multiple_sd": 0.18,
+                         "is_high_growth": True},
+            "wacc": {"base": 0.09, "erp": 0.055, "beta": 1.3, "rf": 0.042,
+                     "size_premium": 0.0},
+        },
+        "glide": {"target": 0.03},
+        "rerating": {"current_multiple": 12.0, "own_through_cycle_multiple": 14.0,
+                     "n_years": 6},
+        "carry": {"shareholder_yield": 0.01},
+        "_detail": {"growth_2_5": {"cohort_level": "sector_size", "n": 120},
+                    "margin": {"persistence_r": 0.8}},
+        "no_cohort": False,
+    }
+
+
+def _seats():
+    return {
+        "ok": True, "symbol": "NVDA", "region": "us", "run_ts": "2026-07-03T00:00:00+00:00",
+        "pack_content_hash": "abc", "leak_check": None,
+        "seats": [
+            {"seat_id": "seat_sonnet_persistence", "seat_kind": "llm",
+             "abstained": False,
+             "notches": [{"driver": "growth_2_5", "delta_sigma": 2,
+                          "direction": "up", "cited_claim_ids": ["c1"]}],
+             "p_exceed": {"growth_2_5": 0.65},
+             "fundamental_path": [{"q": 1, "p10": 0.10, "p50": 0.18, "p90": 0.25}]},
+            {"seat_id": "seat_consensus_implied", "seat_kind": "deterministic",
+             "abstained": False,
+             "notches": [{"driver": "growth_y1", "delta_sigma": 1,
+                          "direction": "up", "cited_claim_ids": []}],
+             "p_exceed": {"growth_y1": 0.60}},
+            {"seat_id": "seat_scenario_prior", "seat_kind": "deterministic",
+             "abstained": False, "notches": [],
+             "p_exceed": {"growth_y1": 0.55}},
+            {"seat_id": "seat_naive", "seat_kind": "deterministic",
+             "abstained": False, "notches": [],
+             "p_exceed": {"growth_y1": 0.50, "growth_2_5": 0.50}},
+        ],
+        "n_seats": 4, "n_abstained": 0,
+    }
+
+
+def _mock_build_distribution(symbol, region="us", conn=None, n=None, seed=12345,
+                             anchor_date=None):
+    prior = _prior()
+    # a plausible prior-only fair-value (p50 ABOVE spot → variant = undervalued)
+    return {"ok": True, "invertible": True, "symbol": symbol, "region": region,
+            "run_ts": "2026-07-03T00:00:00+00:00", "sector": "Technology",
+            "spot": 100.0, "prior": prior,
+            "fair_value": {"quantiles": {"p10": 90, "p25": 105, "p50": 120,
+                                         "p75": 140, "p90": 165}, "mean": 122},
+            "expected_return": {"carry": 0.01, "fundamental": 0.08,
+                                "rerating": 0.02, "expected_return": 0.11,
+                                "fv_gap_annualized": 0.037}}
+
+
+def _install_mocks(monkeypatch):
+    from app.engines.expectations import prior_assembler, forecast_seats
+    monkeypatch.setattr(prior_assembler, "build_distribution", _mock_build_distribution)
+    monkeypatch.setattr(forecast_seats, "run_seats_for_symbol",
+                        lambda *a, **k: _seats())
+    # skip the real pack build / leak-check (they need company_docs etc.)
+    from app.engines import quant_briefing
+    monkeypatch.setattr(quant_briefing, "build_pack",
+                        lambda *a, **k: {"ok": False})
+
+
+# ── run_symbol end-to-end (mocked) → compat payload ─────────────────────────
+
+def test_run_symbol_produces_compat(db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        res = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+    assert res["ok"] is True
+    assert res["abstain"] is False
+    compat = res["compat"]
+    assert compat is not None
+    assert compat["model_version"] == "expectations_engine:v1"
+    assert compat["view"] in ("POSITIVE", "NEUTRAL", "NEGATIVE")
+    assert 0 <= compat["conviction"] <= 100
+    # target_range shape: {low: p10, base: p50, high: p90} from the CALIBRATED
+    # (aggregated + widened) distribution — NOT the mock prior. Assert the
+    # SHAPE + mapping (low<base<high, all positive), not hardcoded values, since
+    # the aggregator re-rolls the MC from the posterior driver stats.
+    tr = compat["target_range"]
+    dist_q = res["distribution"]["fair_value"]["quantiles"]
+    assert tr["low"] == dist_q["p10"]
+    assert tr["base"] == dist_q["p50"]
+    assert tr["high"] == dist_q["p90"]
+    assert tr["low"] < tr["base"] < tr["high"]
+    # upside_pct = p50/spot − 1, consistent with the published p50 + spot=100
+    assert abs(compat["upside_pct"] - (dist_q["p50"] / 100.0 - 1.0)) < 1e-4
+    # variant perception is present
+    assert compat["variant_perception"]
+
+
+def test_run_symbol_view_band_positive(db_engine, monkeypatch):
+    """A p50 well above spot → cheap → high P(beat sector) → POSITIVE view."""
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        res = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+    # p50=120 vs spot=100 → clearly cheap; calibrated P should map POSITIVE-ish.
+    # Cold-start shrinks toward baseline, so assert conviction is above neutral.
+    assert res["compat"]["conviction"] >= 50
+
+
+# ── the compat adapter writes the rows correctly ────────────────────────────
+
+def test_compat_adapter_writes_both_rows(db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    # the rankings write is gated separately (ship-dark) — enable it to test the
+    # full compat mapping into BOTH tables.
+    monkeypatch.setenv("XE_ENGINE_WRITE_RANKINGS", "1")
+    with db_engine.connect() as conn:
+        res = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        written = P.persist_symbol(conn, res)
+        conn.commit()
+    assert written["research"] is True
+    assert written["rankings"] is True
+
+    with db_engine.connect() as conn:
+        r = conn.execute(text(
+            "SELECT view, conviction, upside_pct, target_range, model_version, "
+            "thesis_json, checklist_json FROM analyst_research WHERE symbol='NVDA'"
+        )).fetchone()
+        rk = conn.execute(text(
+            "SELECT analyst_view, conviction, upside_pct, target_range "
+            "FROM analyst_rankings WHERE symbol='NVDA'"
+        )).fetchone()
+    assert r is not None
+    assert r[4] == "expectations_engine:v1"
+    assert r[0] in ("POSITIVE", "NEUTRAL", "NEGATIVE")
+    tr = json.loads(r[3])
+    # target_range = {low: p10, base: p50, high: p90} of the calibrated dist
+    dist_q = res["distribution"]["fair_value"]["quantiles"]
+    assert tr["low"] == dist_q["p10"]
+    assert tr["base"] == dist_q["p50"]
+    assert tr["high"] == dist_q["p90"]
+    assert tr["low"] < tr["base"] < tr["high"]
+    # thesis_json carries the checklist the frontend renders
+    tj = json.loads(r[5])
+    assert "checklist" in tj
+    assert tj["checklist"]["engine"] == "expectations_engine:v1"
+    assert "stress_summary" in tj["checklist"]
+    # rankings mirrors the view/conviction
+    assert rk is not None
+    assert rk[0] == r[0]  # analyst_view == view
+    assert rk[1] == r[1]  # conviction matches
+
+
+def test_compat_row_upsert_idempotent(db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        res = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        P.persist_symbol(conn, res)
+        P.persist_symbol(conn, res)  # second write same run_ts → upsert
+        conn.commit()
+        n = conn.execute(text(
+            "SELECT count(*) FROM analyst_research WHERE symbol='NVDA'"
+        )).scalar()
+    assert n == 1  # ON CONFLICT (run_ts, symbol) → one row
+
+
+# ── ledger + forecast_distributions written on a non-abstain ────────────────
+
+def test_ledger_and_distribution_written(db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        res = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        w = P.persist_symbol(conn, res)
+        conn.commit()
+        led = conn.execute(text(
+            "SELECT count(*) FROM forecast_ledger "
+            "WHERE symbol='NVDA' AND model_version='expectations_engine:v1'"
+        )).scalar()
+        dist = conn.execute(text(
+            "SELECT count(*) FROM forecast_distributions "
+            "WHERE symbol='NVDA' AND model_version='expectations_engine:v1'"
+        )).scalar()
+    assert w["ledger"] is True and w["distribution"] is True
+    assert led == 1 and dist == 1
+
+
+# ── abstention path ─────────────────────────────────────────────────────────
+
+def test_run_symbol_abstains_on_not_invertible(db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+
+    def _not_invertible(symbol, region="us", conn=None, n=None, seed=12345,
+                        anchor_date=None):
+        return {"ok": True, "invertible": False,
+                "reason": "sector_not_fcf_invertible", "symbol": symbol,
+                "sector": "Financials", "spot": 50.0,
+                "prior": {"invertible": False,
+                          "reason": "sector_not_fcf_invertible",
+                          "sector": "Financials"}}
+
+    from app.engines.expectations import prior_assembler
+    monkeypatch.setattr(prior_assembler, "build_distribution", _not_invertible)
+    with db_engine.connect() as conn:
+        res = P.run_symbol("JPM", "us", conn=conn, run_llm=False)
+    assert res["abstain"] is True
+    assert "sector_not_fcf_invertible" in res["reason"]
+
+
+def test_abstention_publishes_neutral_compat(db_engine, monkeypatch):
+    """A wildly-disagreeing seat set → abstain → compat publishes NEUTRAL."""
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+
+    def _wild_seats(*a, **k):
+        s = _seats()
+        # add extreme disagreement on growth_2_5 to trip the IQR gate
+        s["seats"] = [
+            {"seat_id": "s1", "seat_kind": "llm", "abstained": False,
+             "notches": [{"driver": "growth_2_5", "delta_sigma": 4,
+                          "direction": "up", "cited_claim_ids": ["c"]}],
+             "p_exceed": {"growth_2_5": 0.9}},
+            {"seat_id": "s2", "seat_kind": "llm", "abstained": False,
+             "notches": [{"driver": "growth_2_5", "delta_sigma": -4,
+                          "direction": "down", "cited_claim_ids": ["c"]}],
+             "p_exceed": {"growth_2_5": 0.1}},
+            {"seat_id": "seat_naive", "seat_kind": "deterministic",
+             "abstained": False, "notches": [], "p_exceed": {"growth_2_5": 0.5}},
+        ]
+        s["n_seats"] = 3
+        return s
+
+    from app.engines.expectations import forecast_seats
+    monkeypatch.setattr(forecast_seats, "run_seats_for_symbol", _wild_seats)
+    with db_engine.connect() as conn:
+        res = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+    assert res["abstain"] is True
+    assert res["compat"]["view"] == "NEUTRAL"
+    assert res["compat"]["conviction"] == 50
+
+
+# ── falsy-zero guards (review findings) ─────────────────────────────────────
+
+def test_p_beat_sector_preserves_zero_growth_vote():
+    """A growth_y1 p_exceed of exactly 0.0 must lower the blended P(beat), not be
+    dropped by a falsy-zero `or`."""
+    q = {"p10": 90, "p50": 100, "p90": 110}
+    with_zero = P._p_beat_sector(q, 100.0, {"growth_y1": 0.0, "growth_2_5": 0.9})
+    with_high = P._p_beat_sector(q, 100.0, {"growth_y1": 0.9, "growth_2_5": 0.9})
+    # the 0.0 growth_y1 vote must pull the result DOWN vs a 0.9 vote
+    assert with_zero < with_high
+
+
+def test_p_beat_sector_falls_back_to_g25_when_gy1_absent():
+    q = {"p10": 90, "p50": 100, "p90": 110}
+    r = P._p_beat_sector(q, 100.0, {"growth_2_5": 0.8})  # no growth_y1 key
+    # uses growth_2_5 → tilts above the fv-only 0.5
+    assert r > 0.5
+
+
+def test_interp_cdf_clamps_outside_ladder():
+    pts = [(90.0, 0.10), (100.0, 0.50), (110.0, 0.90)]
+    # spot far below p10 → CDF clamped to 0.10 (P(fv>spot)=0.90), NOT >0.90
+    assert P._interp_cdf(50.0, pts) == 0.10
+    # spot far above p90 → CDF clamped to 0.90
+    assert P._interp_cdf(200.0, pts) == 0.90
+
+
+def test_compat_row_zero_p_beat_maps_negative(db_engine, monkeypatch):
+    """A calibrated P(beat sector) of 0 must publish NEGATIVE / low conviction,
+    NOT be flipped to NEUTRAL/50 by a falsy-zero `or 50.0`."""
+    dist = {"symbol": "X", "fair_value": {"quantiles": {"p10": 1, "p50": 2, "p90": 3}},
+            "p_beat_sector_pct": 0.0, "upside_pct": -0.9,
+            "variant_perception": "rich"}
+    row = P._build_compat_row("X", "us", None, 100.0, "Technology", dist,
+                              {"method": "logit_shrink"}, abstained=False,
+                              decision=None)
+    assert row["view"] == "NEGATIVE"
+    assert row["conviction"] == 0
+
+
+# ── batch runner flag-gated ─────────────────────────────────────────────────
+
+def test_batch_flag_gated_off(monkeypatch):
+    monkeypatch.delenv("XE_ENGINE_ENABLED", raising=False)
+    res = P.run_symbol_batch(["NVDA"], "us", run_llm=False)
+    assert res["ok"] is True
+    assert res.get("skipped") is True
+
+
+def test_batch_flag_on_writes(db_engine, monkeypatch):
+    monkeypatch.setenv("XE_ENGINE_ENABLED", "1")
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    res = P.run_symbol_batch(["NVDA"], "us", run_llm=False)
+    assert res["ok"] is True
+    assert res.get("skipped") is not True
+    assert res["symbols_ok"] == 1
+    # the compat rows landed (Postgres-write-failure signature would be 0)
+    assert res["compat_rows_written"] >= 1

@@ -1,0 +1,872 @@
+# app/engines/expectations/expectations_pipeline.py
+"""Expectations Engine Phase 3 (PR-3.5) — the pipeline ORCHESTRATOR + the
+COMPATIBILITY ADAPTER.
+
+`run_symbol(symbol, region)` wires the whole engine end to end:
+
+    build_pack(blind=True)            # price-blind evidence
+      → pack_leak_check.guard_pack    # Haiku backstop (redact any residual price)
+      → invert_expectations           # market-implied driver vector (leak-check
+                                       #   runs BEFORE any seat consumes the pack)
+      → prior_assembler.build_distribution   # inversion-anchored prior + its
+                                       #   prior-only fair-value distribution
+      → forecast_seats.run_seats_for_symbol  # the 9 price-blind grader seats
+      → forecast_aggregator.aggregate # skill-weighted median notch → Mauboussin
+                                       #   shrinkage → variance widening →
+                                       #   Vincentized paths → posterior MC DCF
+      → interval_calibration          # cold-start-underconfident calibration
+      → abstention.evaluate           # first-class regret-tracked abstain gate
+      → write forecast_ledger + forecast_distributions + the COMPAT rows
+
+The COMPATIBILITY ADAPTER is the load-bearing piece: it writes
+`analyst_rankings` + `analyst_research` rows under
+`model_version='expectations_engine:v1'` in the EXACT shape the existing product
+surfaces read, derived from the calibrated distribution:
+
+    view       = P(beat sector) band (≥60→POSITIVE / ≤40→NEGATIVE / else NEUTRAL)
+    conviction = calibrated P × 100
+    target_range = {low: p10, base: p50, high: p90}   (the calibrated quantiles)
+    upside_pct = p50/spot − 1
+    variant_perception = the fv-vs-spot gap = the damped base-rate reversion of
+                         the market-implied drivers (Phase 2.1 — the honest
+                         variant signal)
+    thesis_json  = {checklist: {...}} carrying the diagnostics the frontend
+                   already renders (stress_summary, decomposition, driver
+                   posteriors, calibration provenance)
+
+This is what makes every existing product surface render the new engine at
+cutover with ZERO frontend change. **We only WRITE the compat rows — no read
+path is flipped to expectations_engine:v1.** Cutover (Gate 3) is a separate,
+later step.
+
+Flag XE_ENGINE_ENABLED (default 0) gates the BATCH persistence path
+(run_symbol_batch). run_symbol itself is pure + safe-on and returns the object
+without persisting when persist=False (tests + smoke).
+
+Engine contract: entry points return {"ok": bool, ...}; never raise. Every write
+is savepoint-wrapped so one bad row can't poison a Postgres batch. Watch
+`compat_rows_written` vs `symbols_ok` — a silent 0 with symbols>0 is the
+Postgres write-failure signature.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ...db import get_engine
+from . import common
+
+log = logging.getLogger(__name__)
+
+MODEL_VERSION = "expectations_engine:v1"
+_LEDGER_HORIZON_DAYS = 365
+
+# P(beat sector) → view bands (percent).
+_VIEW_POSITIVE_AT = 60.0
+_VIEW_NEGATIVE_AT = 40.0
+
+
+def _flag_enabled() -> bool:
+    return os.getenv("XE_ENGINE_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+def _write_rankings_enabled() -> bool:
+    """SHIP-DARK SAFETY: the analyst_rankings compat write is gated SEPARATELY
+    and defaults OFF even when the engine runs.
+
+    analyst_research is model_version-isolated ('expectations_engine:v1'), so
+    writing it is dark — every live reader filters model_version='lead_analyst:v1'
+    and never sees the engine rows. analyst_rankings has NO model_version column,
+    and several live read paths pick the row by MAX(run_ts) with no model filter
+    (advisor, action_plan, morning_brief, shared_research_orchestrator...). So an
+    analyst_rankings row written during the nightly BURN-IN (run_ts=now) would
+    become the 'latest' and LEAK the ship-dark engine output into live surfaces.
+
+    Therefore the rankings write is OFF during burn-in (ledger + analyst_research
+    accrue safely) and is flipped ON only AT CUTOVER (a deliberate, separate
+    step — the same moment the read paths are pointed at the new engine). Set
+    XE_ENGINE_WRITE_RANKINGS=1 only at cutover."""
+    return os.getenv("XE_ENGINE_WRITE_RANKINGS", "0").lower() in ("1", "true", "yes")
+
+
+def _n_draws() -> int:
+    try:
+        return max(200, int(os.getenv("XE_PRIOR_SPINE_N_DRAWS", "2000")))
+    except ValueError:
+        return 2000
+
+
+# ---------------------------------------------------------------------------
+# P(beat sector) from the calibrated distribution
+# ---------------------------------------------------------------------------
+
+def _p_beat_sector(dist_quantiles: dict, spot: float | None,
+                   p_exceed: dict | None) -> float:
+    """The publishable probability the name BEATS its sector over the horizon,
+    ∈ [0,1] (pre-calibration). Combines two blind-safe reads:
+
+      - the FAIR-VALUE distribution vs spot: the fraction of the fair-value mass
+        above spot (a positive fv-gap → likely outperformance). Approximated from
+        the quantile ladder (p10<p50<p90) by locating spot in it.
+      - the seats' aggregated growth p_exceed (does the name beat its own growth
+        prior) as a mild tilt.
+
+    This is the RAW probability the calibration layer then shrinks toward the
+    baseline. Never raises."""
+    q = dist_quantiles or {}
+    p10, p50, p90 = q.get("p10"), q.get("p50"), q.get("p90")
+    # locate spot within the fair-value quantile ladder → an approximate
+    # P(fair_value > spot). If p50 is already above spot the name looks cheap.
+    p_fv_above = 0.5
+    if spot and spot > 0 and p50:
+        # piecewise-linear CDF through (p10→0.10, p50→0.50, p90→0.90)
+        pts = [(p10, 0.10), (p50, 0.50), (p90, 0.90)]
+        pts = [(float(v), c) for v, c in pts if v is not None]
+        pts.sort()
+        # CDF(spot) = the mass BELOW spot → P(fv>spot) = 1 − CDF(spot)
+        cdf = _interp_cdf(spot, pts)
+        p_fv_above = 1.0 - cdf
+    # seat growth tilt (mild): a strong growth p_exceed nudges the probability.
+    # Use `is not None` — a legitimate 0.0 growth vote (all seats say the name
+    # will NOT beat its growth prior) is the MOST bearish signal and must not be
+    # dropped by a falsy-zero `or`.
+    growth_p = None
+    if isinstance(p_exceed, dict):
+        growth_p = p_exceed.get("growth_y1")
+        if growth_p is None:
+            growth_p = p_exceed.get("growth_2_5")
+    if growth_p is not None:
+        try:
+            gp = float(growth_p)
+            # blend 75% fv-based, 25% growth tilt
+            return max(0.0, min(1.0, 0.75 * p_fv_above + 0.25 * gp))
+        except (TypeError, ValueError):
+            pass
+    return max(0.0, min(1.0, p_fv_above))
+
+
+def _interp_cdf(x: float, pts: list[tuple[float, float]]) -> float:
+    """Piecewise-linear CDF value at x through sorted (value, cum_prob) points.
+    Below the first / above the last point the CDF is CLAMPED to the endpoint's
+    cumulative probability (NOT extrapolated past it). Clamping (rather than the
+    old ±0.05 nudge) avoids a spuriously over-confident ~0.95 beat probability
+    for names whose spot sits outside [p10, p90] — the raw probability there is
+    already at its most-extreme modeled value; extrapolating further is false
+    precision the calibration layer shouldn't be handed."""
+    if not pts:
+        return 0.5
+    if x <= pts[0][0]:
+        return max(0.0, pts[0][1])   # e.g. p10 → CDF 0.10 (P(fv>spot) ≤ 0.90)
+    if x >= pts[-1][0]:
+        return min(1.0, pts[-1][1])  # e.g. p90 → CDF 0.90 (P(fv>spot) ≥ 0.10)
+    for (v0, c0), (v1, c1) in zip(pts, pts[1:]):
+        if v0 <= x <= v1 and v1 > v0:
+            frac = (x - v0) / (v1 - v0)
+            return c0 + frac * (c1 - c0)
+    return 0.5
+
+
+def _view_from_conviction(p_beat_pct: float) -> str:
+    """P(beat sector) percent → the categorical view band."""
+    if p_beat_pct >= _VIEW_POSITIVE_AT:
+        return "POSITIVE"
+    if p_beat_pct <= _VIEW_NEGATIVE_AT:
+        return "NEGATIVE"
+    return "NEUTRAL"
+
+
+# ---------------------------------------------------------------------------
+# run_symbol — the full pipeline for one symbol
+# ---------------------------------------------------------------------------
+
+def run_symbol(symbol: str, region: str = "us", *, conn=None,
+               run_llm: bool = True, seed: int = 12345,
+               n: int | None = None) -> dict:
+    """Run the whole engine for one symbol and RETURN the assembled object
+    (the pipeline does NOT persist here — the batch runner persists). Steps:
+
+      1. prior_assembler.build_distribution    (inversion-anchored prior + fv)
+      2. forecast_seats.run_seats_for_symbol   (the 9 grader seats; the price-
+         blind pack build + the leak-check backstop run INSIDE this, BEFORE any
+         LLM seat sees the pack — refinement c)
+      3. forecast_aggregator.aggregate         (posterior driver MC DCF)
+      4. interval_calibration                  (underconfident cold-start)
+      5. abstention.evaluate                   (regret-tracked gate)
+      6. build the compat-adapter payload
+
+    Returns a rich dict {ok, symbol, abstain, distribution, compat, ...}; never
+    raises. When run_llm is False only the deterministic seats run (cheap smoke)."""
+    from . import prior_assembler
+    from . import forecast_seats
+    from . import forecast_aggregator
+    from . import interval_calibration
+    from . import abstention
+
+    sym = (symbol or "").strip().upper()
+    now = datetime.now(timezone.utc)
+    result: dict[str, Any] = {
+        "ok": True, "symbol": sym, "region": region,
+        "run_ts": now.isoformat(), "model_version": MODEL_VERSION,
+        "abstain": False, "abstain_decision": None,
+        "distribution": None, "compat": None,
+    }
+    if not sym:
+        return {**result, "ok": False, "reason": "no_symbol"}
+
+    owns_conn = conn is None
+    try:
+        if owns_conn:
+            conn = get_engine().connect()
+    except Exception as e:
+        log.debug("run_symbol(%s) connect failed: %s", sym, e)
+        return {**result, "ok": False, "reason": "no_engine"}
+
+    integrity_flags: list[str] = []
+    leak_check = None
+    try:
+        # LEAK-CHECK ORDERING (refinement c): the price-blind leak-check backstop
+        # (pack_leak_check.guard_pack_for_seats) runs INSIDE
+        # run_seats_for_symbol (step 4) BEFORE any LLM seat consumes the pack —
+        # that is the load-bearing invariant, and its result is surfaced back to
+        # this pipeline via seats_res["leak_check"] (read at step 4 below) and
+        # fed to the abstention gate. We deliberately do NOT re-build the pack +
+        # re-run the Haiku leak-check here at the pipeline level: that would
+        # DOUBLE the pack assembly + the Haiku leak-check spend per symbol across
+        # the whole burn-in universe for no benefit (the seats redo both from
+        # scratch anyway). The prior-abstain path (step 3) short-circuits before
+        # seats run, where the leak-check is moot (we abstain regardless).
+
+        # 3: inversion-anchored prior + the prior-only fair-value distribution.
+        prior_dist = prior_assembler.build_distribution(
+            sym, region, conn=conn, n=n or _n_draws(), seed=seed)
+        prior = prior_dist.get("prior") if isinstance(prior_dist, dict) else None
+        result["prior_distribution"] = {
+            k: prior_dist.get(k) for k in
+            ("invertible", "reason", "sector", "spot", "fair_value",
+             "expected_return", "min_spread_frac", "spread_floored")
+        } if isinstance(prior_dist, dict) else None
+
+        if not prior_dist.get("ok") or not prior_dist.get("invertible"):
+            # prior abstained — record the abstention (a valid outcome)
+            decision = abstention.evaluate(
+                symbol=sym, region=region, prior=prior or {},
+                aggregate_result={}, leak_check=leak_check,
+                integrity_flags=integrity_flags)
+            result["abstain"] = True
+            result["abstain_decision"] = decision
+            result["reason"] = prior_dist.get("reason", "prior_not_invertible")
+            return result
+
+        spot = prior_dist.get("spot") or (prior or {}).get("spot")
+        sector = prior_dist.get("sector")
+
+        # 4: the price-blind grader seats.
+        seats_res = forecast_seats.run_seats_for_symbol(
+            sym, region, conn=conn, run_llm=run_llm)
+        seats = seats_res.get("seats") or []
+        result["seats_summary"] = {
+            "n_seats": seats_res.get("n_seats"),
+            "n_abstained": seats_res.get("n_abstained"),
+            "pack_content_hash": seats_res.get("pack_content_hash"),
+        }
+        if seats_res.get("leak_check") is not None:
+            leak_check = seats_res.get("leak_check")
+        # Surface the seats' leak-check abstain into the integrity flags: the
+        # guard's abstain_recommended is reflected as every LLM seat abstaining
+        # with reason "pack_leak_abstain" (run_seats_for_symbol's behavior). This
+        # replaces the removed pipeline-level leak-check as the abstention-gate
+        # integrity signal, without doubling the Haiku spend.
+        if any(s.get("abstain_reason") == "pack_leak_abstain"
+               for s in seats if s.get("seat_kind") == "llm"):
+            integrity_flags.append("pack_leak_abstain")
+
+        # 5: aggregate the seats → posterior driver MC DCF distribution.
+        agg = forecast_aggregator.aggregate(
+            sym, region, prior, seats, conn=conn,
+            horizon_days=_LEDGER_HORIZON_DAYS, n=n or _n_draws(), seed=seed)
+
+        if not agg.get("ok") or not agg.get("invertible"):
+            decision = abstention.evaluate(
+                symbol=sym, region=region, prior=prior, aggregate_result=agg,
+                seats=seats, leak_check=leak_check,
+                integrity_flags=integrity_flags)
+            result["abstain"] = True
+            result["abstain_decision"] = decision
+            result["reason"] = agg.get("reason", "aggregate_failed")
+            result["aggregate"] = agg
+            return result
+
+        # 6: calibration (cold-start underconfident). Widen the fair-value band +
+        # compute the calibrated P(beat sector) → conviction.
+        cal_map = interval_calibration.load_map(sector, _LEDGER_HORIZON_DAYS,
+                                                conn=conn)
+        raw_q = (agg.get("fair_value") or {}).get("quantiles") or {}
+        widened_q = interval_calibration.widen_quantiles(raw_q, cal_map=cal_map)
+
+        # baseline for the logit-shrink = the scenario_prior seat's implied
+        # P(beat) if present, else 0.50.
+        baseline_p = _baseline_p_beat(seats)
+        raw_p_beat = _p_beat_sector(widened_q, spot, agg.get("p_exceed"))
+        cal = interval_calibration.calibrate_probability(
+            raw_p_beat, baseline_p=baseline_p, cal_map=cal_map)
+        p_beat_pct = round(float(cal["calibrated"]) * 100.0, 1)
+
+        # 7: abstention gate (the calibrated distribution + widened band).
+        agg_for_gate = dict(agg)
+        agg_for_gate["fair_value"] = {"quantiles": widened_q,
+                                      "mean": (agg.get("fair_value") or {}).get("mean")}
+        cell_skill = _fetch_cell_skill_for_gate(conn, sector)
+        decision = abstention.evaluate(
+            symbol=sym, region=region, prior=prior,
+            aggregate_result=agg_for_gate, seats=seats, cal_map=cal_map,
+            cell_skill=cell_skill, leak_check=leak_check,
+            integrity_flags=integrity_flags)
+
+        # 8: assemble the distribution object + the compat payload.
+        distribution = _build_distribution_object(
+            sym, region, now, spot, sector, prior, prior_dist, agg,
+            widened_q, cal, p_beat_pct)
+        result["distribution"] = distribution
+
+        if decision.get("abstain"):
+            result["abstain"] = True
+            result["abstain_decision"] = decision
+            # still surface the (uncertain) distribution for diagnostics, but the
+            # compat adapter publishes an abstention view (NEUTRAL, low conviction).
+            result["compat"] = _build_compat_row(
+                sym, region, now, spot, sector, distribution, cal,
+                abstained=True, decision=decision)
+            return result
+
+        result["abstain_decision"] = decision
+        result["compat"] = _build_compat_row(
+            sym, region, now, spot, sector, distribution, cal,
+            abstained=False, decision=decision)
+        return result
+    except Exception as e:
+        log.warning("run_symbol(%s) failed: %s", sym, e)
+        return {**result, "ok": False, "error": str(e)}
+    finally:
+        if owns_conn and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _baseline_p_beat(seats: list[dict]) -> float:
+    """The scenario_prior seat's implied P(beat) → the calibration baseline the
+    cold-start logit-shrink pulls toward. Falls back to 0.50."""
+    for s in seats or []:
+        if s.get("seat_id") == "seat_scenario_prior" and not s.get("abstained"):
+            p = (s.get("p_exceed") or {}).get("growth_y1")
+            if p is not None:
+                try:
+                    return max(0.05, min(0.95, float(p)))
+                except (TypeError, ValueError):
+                    pass
+    return 0.50
+
+
+def _fetch_cell_skill_for_gate(conn, sector) -> dict[str, dict]:
+    """Read the engine's own cell skill (for the below-naive abstain trigger).
+    Uses the aggregator's helper. Never raises → {}."""
+    try:
+        from . import forecast_aggregator
+        return forecast_aggregator._fetch_cell_skill(conn, sector, _LEDGER_HORIZON_DAYS)
+    except Exception:
+        return {}
+
+
+# ---------------------------------------------------------------------------
+# Distribution object + variant_perception
+# ---------------------------------------------------------------------------
+
+def _build_distribution_object(symbol, region, now, spot, sector, prior,
+                               prior_dist, agg, widened_q, cal, p_beat_pct) -> dict:
+    """The calibrated distribution + decomposition + variant perception. This is
+    what the ledger + forecast_distributions + compat adapter all read."""
+    p50 = widened_q.get("p50")
+    upside = None
+    if p50 and spot and spot > 0:
+        upside = round(p50 / spot - 1.0, 4)
+    # variant_perception = the fv-vs-spot gap (the damped base-rate reversion of
+    # the market-implied drivers — Phase 2.1's honest variant signal).
+    variant = _variant_perception(symbol, spot, p50, prior, prior_dist)
+    # the prior-only expected-return decomposition travels through for the brief
+    decomp = (prior_dist.get("expected_return")
+              if isinstance(prior_dist, dict) else None)
+    return {
+        "symbol": symbol, "region": region, "run_ts": now.isoformat(),
+        "model_version": MODEL_VERSION, "sector": sector, "spot": spot,
+        "wacc": (prior or {}).get("wacc"),
+        "fair_value": {"quantiles": widened_q,
+                       "mean": (agg.get("fair_value") or {}).get("mean")},
+        "raw_quantiles": (agg.get("fair_value") or {}).get("quantiles"),
+        "upside_pct": upside,
+        "p_beat_sector_pct": p_beat_pct,
+        "calibration": cal,
+        "variant_perception": variant,
+        "expected_return": decomp,
+        "posteriors": agg.get("posteriors"),
+        "p_exceed": agg.get("p_exceed"),
+        "fundamental_path": agg.get("fundamental_path"),
+        "n_seats_used": agg.get("n_seats_used"),
+        "n_seats_abstained": agg.get("n_seats_abstained"),
+        "cohort_key": (prior or {}).get("cohort_key"),
+    }
+
+
+def _variant_perception(symbol, spot, p50, prior, prior_dist) -> str:
+    """One sentence: how far the base-rate-plausible fair value sits from the
+    market price, and which way. The fv-vs-spot gap is the damped base-rate
+    reversion of the market-implied drivers (Phase 2.1). Deterministic."""
+    if not (p50 and spot and spot > 0):
+        return ("The market-implied drivers could not be re-anchored to a "
+                "base-rate-plausible fair value for this name.")
+    gap = p50 / spot - 1.0
+    pct = abs(round(gap * 100.0))
+    cohort = (prior or {}).get("cohort_key") or "its cohort"
+    if gap > 0.05:
+        lean = (f"Base-rate-plausible drivers imply a fair value ~{pct}% ABOVE "
+                f"the current price — the market appears to under-price this "
+                f"name's forward path relative to {cohort}.")
+    elif gap < -0.05:
+        lean = (f"Base-rate-plausible drivers imply a fair value ~{pct}% BELOW "
+                f"the current price — the market appears to extrapolate a "
+                f"forward path richer than {cohort} historically sustains.")
+    else:
+        lean = ("The market price sits within ~5% of the base-rate-plausible "
+                "fair value — the implied drivers are consistent with the "
+                "cohort's history (no strong variant view).")
+    return lean
+
+
+# ---------------------------------------------------------------------------
+# THE COMPATIBILITY ADAPTER — the analyst_rankings/analyst_research payload
+# ---------------------------------------------------------------------------
+
+def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
+                      *, abstained: bool, decision: dict | None) -> dict:
+    """Build the compat payload the adapter persists into analyst_rankings +
+    analyst_research under model_version='expectations_engine:v1', in the EXACT
+    shape the existing readers query.
+
+    Mapping (from the calibrated distribution):
+      view       = P(beat sector) band (≥60 POS / ≤40 NEG / else NEU)
+      conviction = calibrated P × 100  (0-100 int)
+      target_range = {low: p10, base: p50, high: p90}
+      upside_pct = p50/spot − 1
+      variant_perception + thesis_json.checklist = renderable diagnostics
+    An ABSTENTION publishes NEUTRAL + a low conviction + the abstain reasons so
+    the surface shows an honest 'no confident call' rather than a fabricated
+    number."""
+    q = (distribution.get("fair_value") or {}).get("quantiles") or {}
+    p10, p50, p90 = q.get("p10"), q.get("p50"), q.get("p90")
+    # `is None` — a legitimate 0.0 P(beat sector) is the MOST bearish call and
+    # must map to NEGATIVE/low-conviction, not be flipped to NEUTRAL/50 by a
+    # falsy-zero `or`.
+    _pbs = distribution.get("p_beat_sector_pct")
+    p_beat_pct = 50.0 if _pbs is None else float(_pbs)
+    upside = distribution.get("upside_pct")
+
+    if abstained:
+        view = "NEUTRAL"
+        # conviction collapses toward 50 (no confident directional call)
+        conviction = 50
+        thesis = ("Expectations Engine abstained on this name — "
+                  + _abstain_summary(decision))
+    else:
+        view = _view_from_conviction(p_beat_pct)
+        conviction = int(round(p_beat_pct))
+        thesis = distribution.get("variant_perception") or ""
+
+    # the target_range shape the existing readers expect: {low, base, high}
+    target_range = {"low": p10, "base": p50, "high": p90}
+
+    checklist = {
+        # the renderable diagnostics the frontend already reads
+        "variant_perception": distribution.get("variant_perception"),
+        "expected_return": distribution.get("expected_return"),
+        "stress_summary": {
+            "fair_value_p10": p10, "fair_value_p50": p50, "fair_value_p90": p90,
+            "expected_price": p50, "spot": spot,
+        },
+        "driver_posteriors": distribution.get("posteriors"),
+        "p_exceed": distribution.get("p_exceed"),
+        "fundamental_path": distribution.get("fundamental_path"),
+        "calibration": {
+            "method": (cal or {}).get("method"),
+            "is_cold_start": (cal or {}).get("is_cold_start"),
+            "raw_p_beat": (cal or {}).get("raw"),
+            "calibrated_p_beat": (cal or {}).get("calibrated"),
+            "baseline_p": (cal or {}).get("baseline"),
+        },
+        "p_beat_sector_pct": p_beat_pct,
+        "n_seats_used": distribution.get("n_seats_used"),
+        "engine": "expectations_engine:v1",
+        "abstained": bool(abstained),
+        "abstain_reasons": (decision or {}).get("reasons") if abstained else None,
+    }
+
+    risks_list: list[str] = []
+    if abstained and decision:
+        risks_list = [f"Abstained: {r}" for r in (decision.get("reasons") or [])]
+
+    return {
+        "symbol": symbol, "region": region, "run_ts": now,
+        "model_version": MODEL_VERSION,
+        "view": view, "conviction": conviction,
+        "upside_pct": upside,
+        "target_range": target_range,
+        "variant_perception": distribution.get("variant_perception"),
+        "thesis": thesis,
+        "risks": "\n".join(f"- {r}" for r in risks_list) if risks_list else "",
+        "checklist": checklist,
+        "spot": spot, "sector": sector,
+    }
+
+
+def _abstain_summary(decision: dict | None) -> str:
+    if not decision:
+        return "reason unavailable."
+    reasons = decision.get("reasons") or []
+    return (", ".join(reasons[:4]) or "no confident call") + "."
+
+
+# ---------------------------------------------------------------------------
+# Persistence — ledger + forecast_distributions + the COMPAT rows
+# ---------------------------------------------------------------------------
+
+def _persist_ledger(conn, distribution: dict) -> bool:
+    """Write the calibrated fair-value distribution as a scoreable ledger row
+    (price_quantiles @ 365d, model_version='expectations_engine:v1'). Idempotent
+    per (symbol, source, object, horizon, day). Savepoint-wrapped. Returns True
+    on write."""
+    q = (distribution.get("fair_value") or {}).get("quantiles") or {}
+    if not (q.get("p10") and q.get("p50") and q.get("p90")):
+        return False
+    sym = distribution["symbol"]
+    region = distribution.get("region", "us")
+    run_ts = distribution.get("run_ts")
+    spot = distribution.get("spot")
+    from datetime import timedelta
+    resolve_at = common._to_dt(run_ts) + timedelta(days=_LEDGER_HORIZON_DAYS)
+    payload = {
+        "quantiles": {"p10": q["p10"], "p50": q["p50"], "p90": q["p90"]},
+        "basis": "calibrated_seat_aggregate",
+        "p_beat_sector_pct": distribution.get("p_beat_sector_pct"),
+        "variant_perception": distribution.get("variant_perception"),
+        "expected_return": distribution.get("expected_return"),
+    }
+    try:
+        with conn.begin_nested():
+            if common.ledger_row_exists(conn, symbol=sym, region=region,
+                                        model_version=MODEL_VERSION,
+                                        object_type="price_quantiles",
+                                        horizon_days=_LEDGER_HORIZON_DAYS,
+                                        since=common._day_start(run_ts)):
+                return False
+            snap = common.consensus_snapshot(conn, sym, region, run_ts)
+            return common.insert_ledger_row(
+                conn, symbol=sym, region=region, run_ts=run_ts,
+                model_version=MODEL_VERSION, object_type="price_quantiles",
+                payload=payload, horizon_days=_LEDGER_HORIZON_DAYS,
+                resolve_at=resolve_at, consensus_snapshot_json=snap or None,
+                spot_at_publish=spot)
+    except Exception as e:
+        log.warning("_persist_ledger(%s) rolled back: %s", sym, e)
+        return False
+
+
+def _persist_forecast_distribution(conn, distribution: dict) -> bool:
+    """Write a forecast_distributions row for the calibrated engine output
+    (model_version='expectations_engine:v1'). Reuses the Phase-2 table + its
+    once-per-day replace. Savepoint-wrapped; bools bound as bool. Returns True."""
+    q = (distribution.get("fair_value") or {}).get("quantiles") or {}
+    sym = distribution["symbol"]
+    region = distribution.get("region", "us")
+    run_ts = distribution.get("run_ts")
+    er = distribution.get("expected_return") or {}
+    params = {
+        "sym": sym, "reg": region, "rts": run_ts, "mv": MODEL_VERSION,
+        "spot": distribution.get("spot"), "wacc": distribution.get("wacc"),
+        "inv": True, "reason": None,
+        "sector": distribution.get("sector"), "ck": distribution.get("cohort_key"),
+        "nd": None, "seed": None,
+        "p10": q.get("p10"), "p25": q.get("p25"), "p50": q.get("p50"),
+        "p75": q.get("p75"), "p90": q.get("p90"),
+        "mean": (distribution.get("fair_value") or {}).get("mean"),
+        "er50": er.get("fv_gap_annualized"), "carry": er.get("carry"),
+        "fund": er.get("fundamental"), "rer": er.get("rerating"),
+        "iv": None, "msf": None, "floored": False,
+        "pj": json.dumps({"posteriors": distribution.get("posteriors"),
+                          "p_exceed": distribution.get("p_exceed"),
+                          "calibration": distribution.get("calibration")},
+                         default=str),
+        "dj": json.dumps({"quantiles": q,
+                          "mean": (distribution.get("fair_value") or {}).get("mean"),
+                          "raw_quantiles": distribution.get("raw_quantiles")},
+                         default=str),
+        "payload": json.dumps({k: distribution.get(k) for k in (
+            "fair_value", "expected_return", "spot", "sector", "cohort_key",
+            "p_beat_sector_pct", "variant_perception", "upside_pct",
+            "fundamental_path", "calibration")}, default=str),
+    }
+    try:
+        with conn.begin_nested():
+            conn.execute(text(
+                "DELETE FROM forecast_distributions WHERE symbol = :sym "
+                "AND region = :reg AND model_version = :mv "
+                "AND run_ts >= :d0 AND run_ts <= :d1"
+            ), {"sym": sym, "reg": region, "mv": MODEL_VERSION,
+                "d0": common._day_start(run_ts), "d1": common._day_end(run_ts)})
+            conn.execute(text("""
+                INSERT INTO forecast_distributions
+                  (symbol, region, run_ts, model_version, spot, wacc, invertible,
+                   reason, sector, cohort_key, n_draws, seed, fv_p10, fv_p25,
+                   fv_p50, fv_p75, fv_p90, fv_mean, er_p50, er_carry,
+                   er_fundamental, er_rerating, idio_vol_daily, min_spread_frac,
+                   spread_floored, prior_json, distribution_json, payload_json)
+                VALUES
+                  (:sym, :reg, :rts, :mv, :spot, :wacc, :inv, :reason, :sector,
+                   :ck, :nd, :seed, :p10, :p25, :p50, :p75, :p90, :mean, :er50,
+                   :carry, :fund, :rer, :iv, :msf, :floored, :pj, :dj, :payload)
+            """), params)
+        return True
+    except Exception as e:
+        log.warning("_persist_forecast_distribution(%s) failed: %s", sym, e)
+        return False
+
+
+def persist_compat_rows(conn, compat: dict) -> dict:
+    """THE COMPATIBILITY ADAPTER's write. Upsert one analyst_research row + one
+    analyst_rankings row under model_version='expectations_engine:v1', matching
+    the EXACT column shape (+ types) the existing readers use. Each write is
+    savepoint-wrapped so a Postgres failure in one can't poison the other or the
+    batch. Returns {research: bool, rankings: bool}. Never raises.
+
+    NOTE: analyst_rankings has NO model_version column (confirmed) — the engine's
+    rows there are distinguished only by run_ts/analyst_view; the model_version
+    isolation lives in analyst_research + forecast_distributions + the ledger.
+    We DO NOT flip any read path here — only write the rows (cutover is later)."""
+    out = {"research": False, "rankings": False}
+    if not compat:
+        return out
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    sym = compat["symbol"]
+    region = compat.get("region", "us")
+    run_ts = compat.get("run_ts")
+    view = compat.get("view", "NEUTRAL")
+    conviction = int(compat.get("conviction", 50))
+    upside = compat.get("upside_pct")
+    target_range = compat.get("target_range") or {}
+    checklist = compat.get("checklist") or {}
+    thesis = compat.get("thesis") or ""
+    risks = compat.get("risks") or ""
+
+    # jsonb dialect-branch CAST for every json column
+    def _ph(name: str) -> str:
+        return f":{name}" if is_sqlite else f"CAST(:{name} AS jsonb)"
+
+    tr_json = json.dumps(target_range, default=str)
+    checklist_json = json.dumps(checklist, default=str)
+    thesis_json = json.dumps({"checklist": checklist}, default=str)
+    eids_json = json.dumps([], default=str)
+    price_snapshot_json = json.dumps({"price": compat.get("spot")}, default=str)
+
+    # --- analyst_research (HAS model_version; ON CONFLICT (run_ts, symbol)) ---
+    research_params = {
+        "run_ts": run_ts, "srt": run_ts, "sym": sym, "region": region,
+        "user_id": None, "sources_used": "expectations_engine",
+        "thesis": thesis, "risks": risks, "view": view,
+        "conviction": conviction, "notes": None,
+        "thesis_json": thesis_json, "eids": eids_json,
+        "confidence": None, "confidence_reason": None,
+        "model_version": MODEL_VERSION, "insight": None,
+        "checklist": checklist_json, "price_snapshot": price_snapshot_json,
+        "target_range": tr_json, "upside_pct": upside, "why_now": None,
+    }
+    research_sql = f"""
+      INSERT INTO analyst_research (
+        run_ts, screener_run_ts, symbol, region, user_id, sources_used,
+        thesis, risks, view, conviction, notes, thesis_json, evidence_ids,
+        confidence, confidence_reason, model_version, insight, checklist_json,
+        price_snapshot, target_range, upside_pct, why_now
+      ) VALUES (
+        :run_ts, :srt, :sym, :region, :user_id, :sources_used,
+        :thesis, :risks, :view, :conviction, :notes, {_ph('thesis_json')},
+        {_ph('eids')}, :confidence, :confidence_reason, :model_version, :insight,
+        {_ph('checklist')}, {_ph('price_snapshot')}, {_ph('target_range')},
+        :upside_pct, :why_now
+      )
+      ON CONFLICT (run_ts, symbol) DO UPDATE SET
+        screener_run_ts = EXCLUDED.screener_run_ts,
+        region = EXCLUDED.region, user_id = EXCLUDED.user_id,
+        sources_used = EXCLUDED.sources_used, thesis = EXCLUDED.thesis,
+        risks = EXCLUDED.risks, view = EXCLUDED.view,
+        conviction = EXCLUDED.conviction, notes = EXCLUDED.notes,
+        thesis_json = EXCLUDED.thesis_json, evidence_ids = EXCLUDED.evidence_ids,
+        confidence = EXCLUDED.confidence,
+        confidence_reason = EXCLUDED.confidence_reason,
+        model_version = EXCLUDED.model_version, insight = EXCLUDED.insight,
+        checklist_json = EXCLUDED.checklist_json,
+        price_snapshot = EXCLUDED.price_snapshot,
+        target_range = EXCLUDED.target_range, upside_pct = EXCLUDED.upside_pct,
+        why_now = EXCLUDED.why_now
+    """
+    try:
+        with conn.begin_nested():
+            conn.execute(text(research_sql), research_params)
+        out["research"] = True
+    except Exception as e:
+        log.warning("persist_compat_rows(%s) analyst_research failed: %s", sym, e)
+
+    # --- analyst_rankings (NO model_version; ON CONFLICT (run_ts, symbol)) ---
+    # SHIP-DARK: analyst_rankings has no model_version, so writing it is NOT dark
+    # (live MAX(run_ts) readers would pick up the engine row). Gate it behind the
+    # separate cutover flag — OFF during burn-in, ON only at cutover.
+    if not _write_rankings_enabled():
+        out["rankings_skipped"] = True
+        return out
+    rankings_params = {
+        "run_ts": run_ts, "srt": run_ts, "sym": sym, "region": region,
+        "user_id": None, "rank": 1, "analyst_view": view,
+        "conviction": conviction,
+        # analyst_score is a float ∈ 0-100 downstream; use the conviction
+        "analyst_score": float(conviction),
+        "explanation_short": (compat.get("variant_perception") or "")[:400],
+        "eids": eids_json, "sources_used": "expectations_engine",
+        "cfg": json.dumps({"engine": MODEL_VERSION}, default=str),
+        "checklist": checklist_json, "price_snapshot": price_snapshot_json,
+        "target_range": tr_json, "upside_pct": upside, "why_now": None,
+        "probability_bull": None, "primary_risk": None, "key_disagreements": None,
+    }
+    rankings_sql = f"""
+      INSERT INTO analyst_rankings (
+        run_ts, screener_run_ts, symbol, region, user_id, rank, analyst_view,
+        conviction, analyst_score, explanation_short, evidence_ids, sources_used,
+        config_snapshot, checklist_json, price_snapshot, target_range, upside_pct,
+        why_now, probability_bull, primary_risk, key_disagreements
+      ) VALUES (
+        :run_ts, :srt, :sym, :region, :user_id, :rank, :analyst_view,
+        :conviction, :analyst_score, :explanation_short, {_ph('eids')},
+        :sources_used, {_ph('cfg')}, {_ph('checklist')}, {_ph('price_snapshot')},
+        {_ph('target_range')}, :upside_pct, :why_now, :probability_bull,
+        :primary_risk, :key_disagreements
+      )
+      ON CONFLICT (run_ts, symbol) DO UPDATE SET
+        screener_run_ts = EXCLUDED.screener_run_ts, region = EXCLUDED.region,
+        user_id = EXCLUDED.user_id, rank = EXCLUDED.rank,
+        analyst_view = EXCLUDED.analyst_view, conviction = EXCLUDED.conviction,
+        analyst_score = EXCLUDED.analyst_score,
+        explanation_short = EXCLUDED.explanation_short,
+        evidence_ids = EXCLUDED.evidence_ids, sources_used = EXCLUDED.sources_used,
+        config_snapshot = EXCLUDED.config_snapshot,
+        checklist_json = EXCLUDED.checklist_json,
+        price_snapshot = EXCLUDED.price_snapshot,
+        target_range = EXCLUDED.target_range, upside_pct = EXCLUDED.upside_pct,
+        why_now = EXCLUDED.why_now, probability_bull = EXCLUDED.probability_bull,
+        primary_risk = EXCLUDED.primary_risk,
+        key_disagreements = EXCLUDED.key_disagreements
+    """
+    try:
+        with conn.begin_nested():
+            conn.execute(text(rankings_sql), rankings_params)
+        out["rankings"] = True
+    except Exception as e:
+        log.warning("persist_compat_rows(%s) analyst_rankings failed: %s", sym, e)
+
+    return out
+
+
+def persist_symbol(conn, result: dict) -> dict:
+    """Persist ALL of one run_symbol result: the ledger seat, the
+    forecast_distributions row, and the compat rows. Each write is independently
+    savepoint-wrapped. Returns the per-write bools. Never raises."""
+    written = {"ledger": False, "distribution": False,
+               "research": False, "rankings": False}
+    dist = result.get("distribution")
+    if dist:
+        # only write the scoreable ledger + distribution when NOT abstaining
+        # (an abstention is not a scoreable price forecast)
+        if not result.get("abstain"):
+            written["ledger"] = _persist_ledger(conn, dist)
+            written["distribution"] = _persist_forecast_distribution(conn, dist)
+    compat = result.get("compat")
+    if compat:
+        cw = persist_compat_rows(conn, compat)
+        written["research"] = cw.get("research", False)
+        written["rankings"] = cw.get("rankings", False)
+    return written
+
+
+# ---------------------------------------------------------------------------
+# Batch entry point (flag-gated)
+# ---------------------------------------------------------------------------
+
+def run_symbol_batch(symbols: list[str], region: str = "us", *,
+                     run_llm: bool = True, seed: int = 12345,
+                     n: int | None = None) -> dict:
+    """Batch entry point (script / nightly job). Runs + persists the full engine
+    for each symbol. Flag-gated (XE_ENGINE_ENABLED). Returns {"ok": bool, ...};
+    never raises. Watch `compat_rows_written` vs `symbols_ok` — a silent 0 with
+    symbols>0 is the Postgres write-failure signature."""
+    if not _flag_enabled():
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+
+    symbols_ok = abstained = errored = 0
+    ledger_written = dist_written = compat_research = compat_rankings = 0
+    try:
+        eng = get_engine()
+        # Separate read + write connections: the per-symbol READS (pack, seats,
+        # inversion, options, base rates) can poison their own transaction on
+        # Postgres; keeping the WRITE transaction distinct means a poisoned read
+        # can never abort the write savepoint (the Phase-1 transaction-poison
+        # lesson).
+        with eng.connect() as read_conn, eng.connect() as write_conn:
+            for raw in symbols:
+                sym = (raw or "").strip().upper()
+                if not sym:
+                    continue
+                res = run_symbol(sym, region, conn=read_conn, run_llm=run_llm,
+                                 seed=seed, n=n)
+                # release the read connection's transaction/locks between symbols
+                try:
+                    read_conn.rollback()
+                except Exception:
+                    pass
+                if not res.get("ok"):
+                    errored += 1
+                    continue
+                if res.get("abstain"):
+                    abstained += 1
+                try:
+                    with write_conn.begin_nested():
+                        w = persist_symbol(write_conn, res)
+                    ledger_written += 1 if w["ledger"] else 0
+                    dist_written += 1 if w["distribution"] else 0
+                    compat_research += 1 if w["research"] else 0
+                    compat_rankings += 1 if w["rankings"] else 0
+                    symbols_ok += 1
+                except Exception as e:
+                    errored += 1
+                    log.warning("run_symbol_batch(%s) write rolled back: %s", sym, e)
+            write_conn.commit()
+        return {
+            "ok": True, "symbols": len(symbols), "symbols_ok": symbols_ok,
+            "abstained": abstained, "errored": errored,
+            "ledger_written": ledger_written,
+            "distributions_written": dist_written,
+            "compat_research_written": compat_research,
+            "compat_rankings_written": compat_rankings,
+            "compat_rows_written": compat_research + compat_rankings,
+        }
+    except Exception as e:
+        log.exception("run_symbol_batch failed: %s", e)
+        return {"ok": False, "error": str(e)}

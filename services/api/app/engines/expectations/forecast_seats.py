@@ -571,6 +571,8 @@ RULES:
     (in 0.25σ units). Do not exceed the cap of your best cited claim.
   - Terminal growth is high-inertia — move it rarely and only on strong,
     durable evidence.
+  - Falsifier thresholds must be FUNDAMENTAL (a revenue/margin/unit-economics
+    magnitude or a %), NEVER a stock price, price target, or per-share value.
   - Output ONLY the structured fields. Emit NO dollar amount, price, target,
     multiple-implied price, or upside percentage anywhere."""
 
@@ -679,31 +681,96 @@ def _seat_naive() -> dict:
     return out
 
 
+def _consensus_growth_ref(basis: str | None) -> tuple[float, float]:
+    """The (reference, half-band) for the consensus-seat's decisive growth notch,
+    BASIS-AWARE. A YoY revenue-growth read needs a higher reference + wider band
+    than an EPS read so typical large-cap growth casts the neutral 0.50 vote
+    rather than a permanent +1. Env-overridable.
+
+    revenue: ref 0.10, band 0.07 → decisive only if YoY rev growth >17% or <3%.
+    eps:     ref 0.10, band 0.08 (EPS is noisier → a wider dead-band)."""
+    if basis == "revenue":
+        try:
+            ref = float(os.getenv("XE_CONSENSUS_REV_REF", "0.10"))
+            band = float(os.getenv("XE_CONSENSUS_REV_BAND", "0.07"))
+        except ValueError:
+            ref, band = 0.10, 0.07
+    else:
+        try:
+            ref = float(os.getenv("XE_CONSENSUS_EPS_REF", "0.10"))
+            band = float(os.getenv("XE_CONSENSUS_EPS_BAND", "0.08"))
+        except ValueError:
+            ref, band = 0.10, 0.08
+    return ref, band
+
+
+def _fwd_growth_rate(periods: list[dict], key: str) -> float | None:
+    """A blind-safe forward growth rate (a %) from the consensus forward periods.
+
+    `periods` is period_end-ASC. FMP forward estimates are QUARTERLY, so the
+    growth of interest is YEAR-over-year: the ~4-quarters-out estimate vs the
+    front. To stay robust to a missing/None estimate mid-series (which would
+    compress the list and mis-date a positional index-4 lookup), we anchor the
+    'year ahead' by the number of REAL periods carrying this key: with >=5 such
+    periods we compare the 5th to the 1st (a ~1-year span at quarterly cadence);
+    with 2-4 we anchor first→last. The value is a growth RATE (dimensionless) —
+    never the dollar estimate itself, so it stays price-blind.
+
+    Non-contiguity note: consensus_snapshot only guarantees eps_est_mean is
+    non-null, so a revenue call can see fewer real revenue periods than eps ones.
+    We build the value list from ONLY the periods that carry THIS key, so the
+    index is always relative to real data for this metric (never a positional
+    4 into a list padded by the other metric's periods)."""
+    vals: list[float] = []
+    for p in periods:
+        v = p.get(key)
+        if v is not None:
+            try:
+                vals.append(float(v))
+            except (TypeError, ValueError):
+                continue
+    if len(vals) < 2 or vals[0] == 0:
+        return None
+    # year-ahead index: the 5th real period (idx 4) ≈ 1 year out at quarterly
+    # cadence, else the last available period. Because `vals` is built only from
+    # periods carrying THIS key, idx 4 is the 5th real observation of THIS metric.
+    idx = 4 if len(vals) >= 5 else (len(vals) - 1)
+    denom = abs(vals[0])
+    if denom == 0:
+        return None
+    return (vals[idx] - vals[0]) / denom
+
+
 def _seat_consensus_implied(conn, symbol: str, region: str) -> dict:
-    """From consensus_estimates NTM growth vs the base-rate cohort: a small
-    notch on growth_y1 in the direction consensus leans vs the cohort mean, plus
-    a p_exceed. Blind: uses GROWTH (a %), never the dollar EPS estimate."""
+    """From consensus_estimates forward growth vs a neutral reference: a small
+    notch on growth_y1 in the direction consensus leans, plus a p_exceed. Blind:
+    uses GROWTH (a %), never the dollar EPS/revenue estimate.
+
+    Prefers REVENUE growth (less noisy than EPS; unaffected by buyback-driven
+    per-share effects), falling back to EPS growth. Reads the PIT snapshot at
+    `now` — passing as_of=None silently drops every forward period (the
+    period_end > _day_start(None)='None' lexical filter excludes all real dates),
+    which was making this seat abstain for EVERY covered name."""
     out = _empty_seat_output("seat_consensus_implied", "deterministic")
+    now = datetime.now(timezone.utc)
     try:
         from . import common as xcommon
-        snap = xcommon.consensus_snapshot(conn, symbol, region, as_of=None)
+        snap = xcommon.consensus_snapshot(conn, symbol, region, as_of=now)
     except Exception as e:
         log.debug("seat_consensus_implied(%s) snapshot failed: %s", symbol, e)
         snap = {}
     periods = (snap or {}).get("eps_forward_periods") or []
-    # Derive an EPS growth rate from the two nearest forward periods (a %, blind).
-    ntm_growth = None
-    try:
-        vals = [p.get("eps_est_mean") for p in periods if p.get("eps_est_mean") is not None]
-        if len(vals) >= 2 and vals[0] not in (None, 0):
-            ntm_growth = (float(vals[1]) - float(vals[0])) / abs(float(vals[0]))
-    except Exception:
-        ntm_growth = None
-    # Revision momentum: a directional tilt on growth_y1.
+    # Prefer revenue growth (blind %), fall back to EPS growth.
+    rev_growth = _fwd_growth_rate(periods, "rev_est_mean")
+    eps_growth = _fwd_growth_rate(periods, "eps_est_mean")
+    ntm_growth = rev_growth if rev_growth is not None else eps_growth
+    growth_basis = "revenue" if rev_growth is not None else (
+        "eps" if eps_growth is not None else None)
+    # Revision momentum: a directional tilt on growth_y1 (also needs a real as_of).
     rev = None
     try:
         from . import common as xcommon
-        rev = xcommon.revision_momentum_90d(conn, symbol, region, as_of=None)
+        rev = xcommon.revision_momentum_90d(conn, symbol, region, as_of=now)
     except Exception:
         rev = None
 
@@ -713,16 +780,25 @@ def _seat_consensus_implied(conn, symbol: str, region: str) -> dict:
     # bullish signals should raise conviction, not discard the first).
     p_votes: list[float] = []
     p_exceed: dict[str, float] = {}
-    # Growth vs a neutral ~8% reference (blind, no cohort dollar): decisive only.
+    # Growth vs a BASIS-AWARE neutral reference (blind, no cohort dollar):
+    # decisive only. The growth figure is a YEAR-over-year rate; a fixed 0.08
+    # ±0.05 band (tuned for the old quarter-over-quarter delta) would trip the
+    # bull branch for nearly every covered name on YoY revenue (most large caps
+    # grow >13% YoY), collapsing the seat to a permanent +1 vote. Use a higher
+    # reference + a WIDER decisive band so only genuinely high/low growth moves a
+    # notch and typical growth casts the informative 0.50 "no edge" vote.
     if ntm_growth is not None:
-        ref = 0.08
-        if ntm_growth >= ref + 0.05:
+        ref, band = _consensus_growth_ref(growth_basis)
+        if ntm_growth >= ref + band:
             notches.append(_notch("growth_y1", 1))
             p_votes.append(0.58)
-        elif ntm_growth <= ref - 0.05:
+        elif ntm_growth <= ref - band:
             notches.append(_notch("growth_y1", -1))
             p_votes.append(0.42)
         else:
+            # covered name, growth near the neutral reference → an informative
+            # "no directional edge" vote (0.50), NOT an abstain. This keeps the
+            # seat present in the ensemble for factor-neutral mega-caps.
             p_votes.append(0.50)
     # Revision momentum reinforces direction (max ±1 more notch).
     if rev is not None and abs(rev) >= 0.03:
@@ -736,10 +812,13 @@ def _seat_consensus_implied(conn, symbol: str, region: str) -> dict:
         combined = 0.50 + sum(v - 0.50 for v in p_votes)
         p_exceed["growth_y1"] = round(max(0.02, min(0.98, combined)), 2)
     if not notches and not p_exceed:
+        # Truly no forward estimates for this name — a genuine no-data abstain.
         return {**out, "abstained": True, "abstain_reason": "no_consensus"}
     out["notches"] = notches
     out["p_exceed"] = p_exceed
-    out["_diag"] = {"ntm_eps_growth": ntm_growth, "revision_momentum_90d": rev}
+    out["_diag"] = {"fwd_growth": ntm_growth, "growth_basis": growth_basis,
+                    "rev_growth": rev_growth, "eps_growth": eps_growth,
+                    "revision_momentum_90d": rev, "n_periods": len(periods)}
     return out
 
 
@@ -805,13 +884,19 @@ def _seat_factor_momentum(conn, symbol: str) -> dict:
     +1 notch, z ≤ -1 → -1 notch. Deterministic, blind (z-scores carry no price)."""
     out = _empty_seat_output("seat_factor_momentum", "deterministic")
     scores: dict[str, float] = {}
+    have_row = False
+    # Savepoint-wrap the leaf read: screen_results is a legacy runtime-created
+    # table (no migration) so it may be absent on a fresh DB; on Postgres a bare
+    # missing-relation error would poison the shared transaction.
     try:
-        row = conn.execute(text(
-            "SELECT score_growth, score_momentum, score_quality "
-            "FROM screen_results WHERE symbol = :s "
-            "ORDER BY run_ts DESC LIMIT 1"
-        ), {"s": symbol.upper()}).fetchone()
+        with conn.begin_nested():
+            row = conn.execute(text(
+                "SELECT score_growth, score_momentum, score_quality "
+                "FROM screen_results WHERE symbol = :s "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": symbol.upper()}).fetchone()
         if row:
+            have_row = True
             for i, k in enumerate(("score_growth", "score_momentum", "score_quality")):
                 if row[i] is not None:
                     try:
@@ -821,7 +906,8 @@ def _seat_factor_momentum(conn, symbol: str) -> dict:
     except Exception as e:
         log.debug("seat_factor_momentum(%s) read failed: %s", symbol, e)
 
-    if not scores:
+    if not have_row:
+        # No screener row at all → genuine no-data abstain.
         return {**out, "abstained": True, "abstain_reason": "no_screen_scores"}
 
     notches: list[dict] = []
@@ -853,6 +939,22 @@ def _seat_factor_momentum(conn, symbol: str) -> dict:
             notches.append(_notch("margin", n))
             p_exceed["margin"] = 0.57 if n > 0 else 0.43
     if not notches and not p_exceed:
+        # We HAVE screener scores but the name is factor-neutral (near the sector
+        # mean) — an informative "no factor edge" read, NOT missing data. Emit a
+        # neutral p_exceed so the seat stays in the ensemble for mega-caps, but
+        # ONLY on a driver we actually have a factor for: growth_y1 requires a
+        # growth/momentum score; margin requires a quality score. Don't cast a
+        # growth_y1 vote off a quality-only row (a no-data vote on the wrong
+        # driver would dilute other seats' growth conviction).
+        neutral: dict[str, float] = {}
+        if g is not None or m is not None:
+            neutral["growth_y1"] = 0.50
+        if q is not None:
+            neutral["margin"] = 0.50
+        if neutral:
+            out["p_exceed"] = neutral
+            out["_diag"] = {**scores, "note": "factor_neutral_no_edge"}
+            return out
         return {**out, "abstained": True, "abstain_reason": "flat_factors"}
     out["notches"] = notches
     out["p_exceed"] = p_exceed
