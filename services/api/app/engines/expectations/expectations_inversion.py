@@ -197,15 +197,31 @@ def _solve_regularized(ctx: _Ctx, spot: float, mu: dict[str, float],
         denom = sum((sigma[k] ** 2) * (J[k] ** 2) for k in _DRIVER_ORDER)
         if denom <= 1e-12:
             break
+        # KKT target: the Mahalanobis-closest-to-μ point on the constraint
+        # linearized around x. Correct closed form — but jumping the FULL way
+        # to it each iteration re-anchors to μ and oscillates under the DCF
+        # nonlinearity (the g0-bisection collapse in the high-growth regime).
+        # Backtrack the step length α toward the target, keeping only a move
+        # that reduces |price−spot|, so the multi-driver solve actually
+        # converges instead of degrading to growth-only.
         num = r - sum(J[k] * (mu[k] - x[k]) for k in _DRIVER_ORDER)
         nu = num / denom
-        newx = {}
-        moved = 0.0
-        for k in _DRIVER_ORDER:
-            cand = _clampd(k, mu[k] + nu * (sigma[k] ** 2) * J[k])
-            moved += abs(cand - x[k])
-            newx[k] = cand
-        x = newx
+        target = {k: _clampd(k, mu[k] + nu * (sigma[k] ** 2) * J[k])
+                  for k in _DRIVER_ORDER}
+        cur_err = abs(r)
+        stepped = None
+        alpha = 1.0
+        for _bt in range(8):
+            trial = {k: _clampd(k, x[k] + alpha * (target[k] - x[k]))
+                     for k in _DRIVER_ORDER}
+            if abs(spot - implied_price(trial, ctx)) < cur_err:
+                stepped = trial
+                break
+            alpha *= 0.5
+        if stepped is None:
+            break
+        moved = sum(abs(stepped[k] - x[k]) for k in _DRIVER_ORDER)
+        x = stepped
         if moved < 1e-7:
             break
 
@@ -436,6 +452,22 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
             cohort.get("growth_quintile"))
     mu, sigma = _driver_priors(historical, cohort, conn)
 
+    # FCF-invertibility guard: the inversion assumes implied_price is
+    # monotonically INCREASING in g0. For pre-profit / structurally-negative-FCF
+    # names this fails (more growth on negative unit economics lowers PV), so the
+    # g0 fallback would clamp to an absurd boundary vector. Route these to
+    # not-invertible (same posture as banks/REITs) rather than emit a garbage
+    # implied path.
+    _g_lo, _g_hi = _BOUNDS["g0"]
+    _probe = {"g0": mu["g0"], "lam": mu["lam"], "mstar": mu["mstar"], "T": mu["T"]}
+    _p_lo = implied_price({**_probe, "g0": _g_lo}, ctx)
+    _p_hi = implied_price({**_probe, "g0": _g_hi}, ctx)
+    if margin_now <= 0 or not (_p_hi > _p_lo):
+        res = _not_invertible(sym, region, now, spot, sector,
+                              "non_fcf_invertible_fundamentals", conn, persist)
+        res["flags"] = {"pre_profit_or_negative_fcf": True}
+        return res
+
     # equity-floor guard (mirrors _project_scenario): if net debt swamps a
     # plausible EV, the FCF→equity bridge is unstable — flag but still solve.
     levered_unstable = False
@@ -444,6 +476,25 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
 
     drivers, price_check, method = _solve_regularized(ctx, spot, mu, sigma)
     residual = (price_check - spot) / spot if spot > 0 else None
+    converged = bool(residual is not None and abs(residual) <= _PRICE_TOL)
+
+    # Convergence gate: if the solve could not reproduce spot within tolerance,
+    # the driver vector does NOT price the stock — do not present it as a valid
+    # implied-expectations read. Return not-invertible with the residual for
+    # diagnostics rather than a plausible-looking but non-reproducing percentile.
+    if not converged:
+        res = _not_invertible(sym, region, now, spot, sector,
+                              "solve_did_not_converge", conn, persist)
+        res["solve_residual"] = residual
+        res["solve_method"] = method
+        return res
+
+    # Only the growth path (g0 → implied 5y CAGR) is jointly solved in BOTH
+    # methods; the margin/fade/horizon drivers are genuinely market-implied
+    # only when the multi-driver Newton-KKT solve converged. When the robust
+    # g0-bisection fallback fired, λ/m*/T are the frozen cohort prior, not an
+    # implied quantity — the renderer suppresses margin lines in that case.
+    multi_driver = method == "newton_kkt"
 
     implied_5y = _implied_5y_cagr(drivers, ctx)
 
@@ -458,9 +509,13 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         sg0 = bre.score_driver(drivers["g0"], cohort, "rev_cagr", 1, conn=conn)
         if sg0:
             per_driver["g0"] = sg0
-        sm = bre.score_driver(drivers["mstar"] - margin_now, cohort, "margin_delta", 5, conn=conn)
-        if sm:
-            per_driver["margin_delta_5y"] = sm
+        # margin_delta is only a market-implied quantity when m* was jointly
+        # solved (newton_kkt). Under the g0-bisection fallback m* is the frozen
+        # prior — surfacing its percentile would mislabel the prior as implied.
+        if multi_driver:
+            sm = bre.score_driver(drivers["mstar"] - margin_now, cohort, "margin_delta", 5, conn=conn)
+            if sm:
+                per_driver["margin_delta_5y"] = sm
 
     # dual diagnostic — implied WACC / ERP given consensus growth
     implied_wacc_dual = implied_erp_dual = None
@@ -502,7 +557,8 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
             "method": method,
             "residual": residual,
             "price_check": price_check,
-            "converged": bool(residual is not None and abs(residual) <= _PRICE_TOL),
+            "converged": converged,
+            "multi_driver": multi_driver,
         },
         "dual": {
             "consensus_growth": g_cons,

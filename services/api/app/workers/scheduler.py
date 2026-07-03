@@ -3098,9 +3098,22 @@ def job_base_rate_rebuild():
     no-op until enabled."""
     log.info("scheduler: base_rate_rebuild starting")
     try:
+        import os
         from app.engines.expectations.base_rate_engine import rebuild_base_rate_cohorts
-        result = rebuild_base_rate_cohorts(region="us")
-        log.info("scheduler: base_rate_rebuild done: %s", result)
+        # This job runs IN-PROCESS on the 512MB scheduler VM, and the harvest
+        # holds every observation in memory at once. Cap the universe so a
+        # growing company_facts table can't OOM-kill the scheduler (which would
+        # take down all other cron jobs with it). The manual populate script is
+        # uncapped and runs on the 2048MB worker. Raise XE_BASE_RATE_MAX_SYMBOLS
+        # only after confirming the scheduler VM has the headroom.
+        _cap_raw = os.getenv("XE_BASE_RATE_MAX_SYMBOLS", "800")
+        try:
+            cap = int(_cap_raw)
+        except (TypeError, ValueError):
+            cap = 800
+        cap = cap if cap > 0 else 800
+        result = rebuild_base_rate_cohorts(region="us", max_symbols=cap)
+        log.info("scheduler: base_rate_rebuild done (cap=%d): %s", cap, result)
     except Exception as e:
         log.exception("scheduler: base_rate_rebuild failed: %s", e)
 

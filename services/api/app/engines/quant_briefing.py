@@ -57,6 +57,10 @@ def _render_implied_expectations(imp: dict | None) -> str | None:
     c5 = implied.get("implied_5y_cagr")
     mstar = implied.get("terminal_margin")
     gd = imp.get("growth_durability_pct")
+    # Only the growth path is jointly solved in both solve methods; margin/fade
+    # are market-implied only when the multi-driver Newton-KKT solve converged
+    # (else they're the frozen cohort prior — don't mislabel them as implied).
+    multi = bool((imp.get("solve") or {}).get("multi_driver"))
     if c5 is not None and gd is not None:
         lines.append(
             f"  Market prices a p{int(round(gd*100))} growth-durability path "
@@ -64,7 +68,7 @@ def _render_implied_expectations(imp: dict | None) -> str | None:
         )
     elif c5 is not None:
         lines.append(f"  Implied 5y revenue CAGR {c5*100:.1f}% (year-1 {g0*100:.1f}%).")
-    if mstar is not None:
+    if mstar is not None and multi:
         lines.append(f"  Implied steady-state EBITDA margin: {mstar*100:.1f}%.")
     dual = imp.get("dual") or {}
     if dual.get("implied_erp") is not None:
@@ -74,7 +78,7 @@ def _render_implied_expectations(imp: dict | None) -> str | None:
         )
     pdp = imp.get("per_driver_percentiles") or {}
     md = pdp.get("margin_delta_5y") or {}
-    if md.get("percentile") is not None:
+    if multi and md.get("percentile") is not None:
         lines.append(
             f"  Implied 5y margin change sits at p{int(round(md['percentile']*100))} "
             f"of the cohort's realized margin moves."

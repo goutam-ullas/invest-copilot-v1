@@ -971,7 +971,11 @@ def _universe(conn, max_symbols: int | None) -> list[str]:
             "AND value IS NOT NULL ORDER BY symbol"
         )).fetchall()
         syms = [str(r[0]).upper() for r in rows if r[0]]
-        if max_symbols:
+        if max_symbols and len(syms) > max_symbols:
+            log.warning(
+                "base_rate _universe: capping %d symbols to %d — cohorts will "
+                "under-cover; raise XE_BASE_RATE_MAX_SYMBOLS or run the populate "
+                "script on the worker VM", len(syms), max_symbols)
             syms = syms[:max_symbols]
         return syms
     except Exception as e:
