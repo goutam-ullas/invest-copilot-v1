@@ -3090,6 +3090,21 @@ def job_forecast_resolution():
         log.exception("scheduler: forecast_resolution failed: %s", e)
 
 
+def job_base_rate_rebuild():
+    """Weekly — Expectations Engine Phase 1: recompute the base-rate cohort
+    library from the deep company_facts (+ market_price_daily). Heavy but pure
+    Python, zero LLM cost, read-only over existing tables + writes
+    base_rate_cohorts. Flag-gated (XE_BASE_RATES_ENABLED, default off) —
+    no-op until enabled."""
+    log.info("scheduler: base_rate_rebuild starting")
+    try:
+        from app.engines.expectations.base_rate_engine import rebuild_base_rate_cohorts
+        result = rebuild_base_rate_cohorts(region="us")
+        log.info("scheduler: base_rate_rebuild done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: base_rate_rebuild failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -3875,6 +3890,18 @@ def start_scheduler():
         job_forecast_resolution,
         CronTrigger(hour=5, minute=40),
         id="forecast_resolution",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Expectations Engine Phase 1 — weekly base-rate cohort recompute. Heavy
+    # (walks the full company_facts history) so it runs weekly, Sundays 06:20
+    # UTC, off the nightly path. Pure Python, zero LLM, flag-gated off
+    # (XE_BASE_RATES_ENABLED). max_instances=1 so a long run never overlaps.
+    sched.add_job(
+        job_base_rate_rebuild,
+        CronTrigger(day_of_week="sun", hour=6, minute=20),
+        id="base_rate_rebuild",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

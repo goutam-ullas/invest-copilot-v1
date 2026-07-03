@@ -1,0 +1,65 @@
+{
+  "meta": {
+    "source": "Mauboussin & Callahan, 'The Base Rate Book', Credit Suisse / sorfis.com (2016)",
+    "url": "https://www.sorfis.com/wp-content/uploads/2020/03/The-Base-Rate-Book.pdf",
+    "role": "SEED + guardrail only. The in-house XBRL recompute (source=xbrl) is the load-bearing prior; these constants provide a cold-start fallback and a divergence sanity-check for the recompute. Do NOT block on full 44-class digitization.",
+    "real_to_nominal_inflation": 0.025,
+    "note": "Sales-growth figures are REAL CAGRs in the book; the loader adds real_to_nominal_inflation to convert to the nominal basis of XBRL revenue. Margin / CFROI persistence r are unit-free and unadjusted."
+  },
+  "sales_growth": {
+    "note": "P(N-yr real sales CAGR exceeds threshold | starting sales bucket). The mega-cap decay is the anti-hypergrowth-extrapolation anchor.",
+    "by_size_bucket": {
+      "gt_50b": {
+        "horizon_yrs": 10,
+        "median_real_cagr": 0.04,
+        "sd_real_cagr": 0.06,
+        "p_real_cagr_gt_10pct": 0.039,
+        "p_real_cagr_gt_20pct": 0.0
+      },
+      "5b_to_50b": {
+        "horizon_yrs": 10,
+        "median_real_cagr": 0.055,
+        "sd_real_cagr": 0.08,
+        "p_real_cagr_gt_10pct": 0.11,
+        "p_real_cagr_gt_20pct": 0.01
+      },
+      "lt_5b": {
+        "horizon_yrs": 10,
+        "median_real_cagr": 0.07,
+        "sd_real_cagr": 0.11,
+        "p_real_cagr_gt_10pct": 0.22,
+        "p_real_cagr_gt_20pct": 0.04
+      }
+    }
+  },
+  "margin_persistence_r": {
+    "note": "Cross-sectional correlation of operating margin level between year t and year t+h (DIRECT, not compounded). High persistence — the asymmetric-persistence rule: margins persist, growth does not.",
+    "1": 0.91,
+    "3": 0.79,
+    "5": 0.72
+  },
+  "sector_margin_persistence_r": {
+    "note": "Sector-conditioned 1-yr margin persistence r. Staples very sticky; energy (commodity-exposed) much less so.",
+    "Consumer Defensive": 0.89,
+    "Consumer Staples": 0.89,
+    "Energy": 0.63
+  },
+  "growth_persistence_r": {
+    "note": "Autocorrelation of revenue growth (trailing vs forward). Near-zero at the stock level (Chan-Karceski-Lakonishok, J. Finance 2003) — the reason growth priors regress hard to the cohort base rate.",
+    "1": 0.15,
+    "3": 0.05,
+    "5": 0.0
+  },
+  "cfroi_fade": {
+    "note": "CFROI / ROIC mean-reverts. Top-minus-bottom quintile spread compresses from ~18pp to ~9pp over 10 years — encode as ROIC-quintile-conditioned fade with high level persistence.",
+    "horizon_yrs": 10,
+    "top_quintile_spread_start_pp": 18,
+    "top_quintile_spread_end_pp": 9,
+    "level_persistence_r": {
+      "1": 0.82,
+      "3": 0.63,
+      "5": 0.5,
+      "10": 0.35
+    }
+  }
+}

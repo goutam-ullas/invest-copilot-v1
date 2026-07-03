@@ -1,0 +1,1000 @@
+# app/engines/expectations/base_rate_engine.py
+"""Base-rate library — the outside-view prior that regularizes the
+expectations inversion and shrinks every forward driver toward what
+companies in the same reference class have *actually* done.
+
+Two responsibilities:
+
+  RECOMPUTE (heavy; script / nightly job, flag XE_BASE_RATES_ENABLED):
+    Own-universe recompute from the deep, clean company_facts (+ market_price_
+    daily). For each cohort (sector × sales-size-decile × trailing-3y growth-
+    quintile, plus margin-tercile / ROIC-quintile secondary segments) and each
+    horizon, the empirical forward-outcome distribution:
+      rev_cagr       — forward h-yr revenue CAGR
+      margin_delta   — forward h-yr change in EBITDA margin
+      roic_fade      — forward h-yr change in ROIC (the CFROI fade)
+      multiple_fade  — forward h-yr change in trailing EV/Sales
+      fwd_rel_return — forward h-yr sector-relative price return
+    Coarser fallback levels (sector×size, sector, global) are stored as their
+    own rows so a sparse full cohort falls back to a populated parent with a
+    widened SD. Survivorship-aware: delisted CIKs already in company_facts are
+    included, and a missing forward price simply drops that observation (it
+    never silently becomes a survivor).
+
+  READ API (light; used by expectations_inversion + shrinkage):
+    get_prior(cohort, metric, horizon)      -> dict | None
+    score_driver(value, cohort, metric, h)  -> {percentile, mean, sd, r_direct}
+    shrink(claim, cohort, metric, horizon)  -> Mauboussin posterior
+
+THE THREE ENCODED RULES (asserted in tests — they ARE the fix):
+  1. DIRECT multi-horizon r. `r_direct` at horizon h is the cross-sectional
+     correlation of the metric level at t vs t+h, computed DIRECTLY from
+     (t, t+h) pairs — never a compounded 1-yr fade (r_4y != r_1y**4). A 4-yr
+     fade uses r_4y.
+  2. ASYMMETRIC persistence. Margins / ROIC are level-persistent (r high);
+     growth is not (r ~ 0), so growth priors regress hard to the cohort mean.
+  3. COHORT CONDITIONING on trailing growth. A hypergrower is scored against
+     the fat-right-tailed forward distribution of *past hypergrowers* (its
+     trailing-growth quintile), not the pooled mega-cap median.
+
+Mauboussin's Base Rate Book is loaded as a SEED (cold-start fallback) + a
+guardrail (in-house cells whose r_direct / mean diverge wildly from their
+Mauboussin analog are flagged low_confidence). The in-house recompute is the
+load-bearing path.
+
+Engine contract: entry points return {"ok": bool, ...} / dict | None, never
+raise. Reads are cheap and safe-on; the recompute is flag-gated off.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+from bisect import bisect_right
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import text
+
+from ...db import get_engine  # noqa: F401 — re-exported for test monkeypatching
+
+log = logging.getLogger(__name__)
+
+# --- tunables (env, safe defaults) -----------------------------------------
+MIN_COHORT_N = int(os.getenv("XE_BASE_RATE_MIN_N", "30"))
+_DEFAULT_HORIZONS = (1, 3, 5, 10)
+_QUANTILE_LEVELS = (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
+# Divergence factor above which an in-house cell is flagged vs its Mauboussin
+# analog (relative gap in r_direct or mean).
+_CROSSCHECK_DIVERGENCE = float(os.getenv("XE_BASE_RATE_CROSSCHECK_DIV", "0.5"))
+
+METRICS = ("rev_cagr", "margin_delta", "roic_fade", "multiple_fade", "fwd_rel_return")
+# Which secondary segment each metric conditions on (beyond sector×size×growth).
+_SECONDARY_KEY: dict[str, str | None] = {
+    "rev_cagr": None,
+    "margin_delta": "mt",       # margin tercile
+    "roic_fade": "rq",          # ROIC quintile
+    "multiple_fade": None,
+    "fwd_rel_return": None,
+}
+
+_META_KEY = "__meta__"
+_BREAKPOINTS_METRIC = "breakpoints"
+SOURCE_XBRL = "xbrl"
+SOURCE_MAUBOUSSIN = "mauboussin"
+
+_SEED_PATH = Path(__file__).parent / "data" / "base_rate_book_seed.json"
+
+
+def _flag_enabled() -> bool:
+    return os.getenv("XE_BASE_RATES_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+# ===========================================================================
+# Pure statistics (no DB, no I/O)
+# ===========================================================================
+
+def _mean(xs: list[float]) -> float | None:
+    return sum(xs) / len(xs) if xs else None
+
+
+def _median(xs: list[float]) -> float | None:
+    if not xs:
+        return None
+    s = sorted(xs)
+    n = len(s)
+    m = n // 2
+    return s[m] if n % 2 else (s[m - 1] + s[m]) / 2.0
+
+
+def _sd(xs: list[float]) -> float | None:
+    if len(xs) < 2:
+        return None
+    mu = sum(xs) / len(xs)
+    return (sum((x - mu) ** 2 for x in xs) / (len(xs) - 1)) ** 0.5
+
+
+def _pearson(xs: list[float], ys: list[float]) -> float | None:
+    """Cross-sectional Pearson correlation. None when degenerate."""
+    n = min(len(xs), len(ys))
+    if n < 3:
+        return None
+    xs, ys = xs[:n], ys[:n]
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    syy = sum((y - my) ** 2 for y in ys)
+    if sxx <= 0 or syy <= 0:
+        return None
+    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    return max(-1.0, min(1.0, sxy / math.sqrt(sxx * syy)))
+
+
+def _quantiles(xs: list[float], levels=_QUANTILE_LEVELS) -> dict[str, float]:
+    """Type-7 (linear-interpolation) empirical quantiles → {"p5":..,"p95":..}."""
+    if not xs:
+        return {}
+    s = sorted(xs)
+    n = len(s)
+    out: dict[str, float] = {}
+    for q in levels:
+        if n == 1:
+            out[_plabel(q)] = s[0]
+            continue
+        pos = q * (n - 1)
+        lo = int(math.floor(pos))
+        hi = min(lo + 1, n - 1)
+        frac = pos - lo
+        out[_plabel(q)] = s[lo] * (1.0 - frac) + s[hi] * frac
+    return out
+
+
+def _plabel(q: float) -> str:
+    return "p" + str(int(round(q * 100)))
+
+
+def percentile_of(value: float, quantiles: dict | None) -> float | None:
+    """Percentile (0..1) of `value` under a distribution given by its stored
+    quantile points, via piecewise-linear inverse-CDF interpolation. Monotone
+    non-decreasing in `value` (asserted in tests). Extrapolates flat outside
+    [p_min, p_max]."""
+    if not isinstance(quantiles, dict):
+        return None
+    pts: list[tuple[float, float]] = []
+    for k, v in quantiles.items():
+        ks = str(k).strip().lower()
+        if not ks.startswith("p"):
+            continue
+        try:
+            lvl = float(ks[1:]) / 100.0
+            val = float(v)
+        except (TypeError, ValueError):
+            continue
+        if 0.0 <= lvl <= 1.0:
+            pts.append((val, lvl))
+    if not pts:
+        return None
+    pts.sort()  # by value ascending
+    try:
+        y = float(value)
+    except (TypeError, ValueError):
+        return None
+    if y <= pts[0][0]:
+        return pts[0][1]
+    if y >= pts[-1][0]:
+        return pts[-1][1]
+    for (v0, l0), (v1, l1) in zip(pts, pts[1:]):
+        if v0 <= y <= v1:
+            if v1 == v0:
+                return max(l0, l1)
+            frac = (y - v0) / (v1 - v0)
+            return l0 + frac * (l1 - l0)
+    return pts[-1][1]
+
+
+# ===========================================================================
+# Cohort keys + breakpoint assignment
+# ===========================================================================
+
+def norm_sector(sector: str | None) -> str:
+    if not sector:
+        return "UNKNOWN"
+    return str(sector).strip() or "UNKNOWN"
+
+
+def _bucket_index(value: float | None, cuts: list[float] | None) -> int | None:
+    """Ascending-breakpoint bucket index. cuts of length k → indices 0..k."""
+    if value is None or not cuts:
+        return None
+    return bisect_right(sorted(cuts), float(value))
+
+
+def build_cohort_key(sector: str, size_decile: int | None,
+                     growth_quintile: int | None,
+                     secondary_tag: str | None = None,
+                     secondary_idx: int | None = None) -> str:
+    """Full cohort key string. Progressively shorter keys are the fallback
+    parents (see cohort_levels)."""
+    parts = [norm_sector(sector)]
+    if size_decile is not None:
+        parts.append(f"sd{size_decile}")
+    if growth_quintile is not None:
+        parts.append(f"gq{growth_quintile}")
+    if secondary_tag and secondary_idx is not None:
+        parts.append(f"{secondary_tag}{secondary_idx}")
+    return "|".join(parts)
+
+
+def cohort_levels(sector: str, size_decile: int | None, growth_quintile: int | None,
+                  secondary_tag: str | None = None,
+                  secondary_idx: int | None = None) -> list[tuple[str, str]]:
+    """Ordered (cohort_key, level) fallback chain, most-specific first:
+    full → size (sector×size) → sector → global. The full level includes the
+    secondary segment when the metric has one."""
+    sec = norm_sector(sector)
+    chain: list[tuple[str, str]] = []
+    chain.append((build_cohort_key(sec, size_decile, growth_quintile,
+                                   secondary_tag, secondary_idx), "full"))
+    chain.append((build_cohort_key(sec, size_decile, None), "size"))
+    chain.append((sec, "sector"))
+    chain.append(("ALL", "global"))
+    # de-dup while preserving order (when size/growth are None, full==size etc.)
+    seen: set[str] = set()
+    out: list[tuple[str, str]] = []
+    for k, lvl in chain:
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append((k, lvl))
+    return out
+
+
+def assign_cohort(historical: dict, breakpoints: dict | None) -> dict[str, Any] | None:
+    """Map a live symbol's `historical` (from forward_model._extract_historical)
+    to its cohort dimensions using stored breakpoints. Returns
+    {sector, size_decile, growth_quintile, margin_tercile, roic_quintile} or
+    None when breakpoints are unavailable (→ inversion runs unregularized)."""
+    if not breakpoints:
+        return None
+    sales = historical.get("latest_revenue")
+    log_sales = math.log10(sales) if (sales and sales > 0) else None
+    growth = historical.get("rev_cagr_5y")
+    margin = historical.get("ebitda_margin_avg")
+    if margin is None:
+        margin = historical.get("ebitda_margin_latest")
+    roic = historical.get("hist_roic")
+    return {
+        "sector": norm_sector(historical.get("sector")),
+        "size_decile": _bucket_index(log_sales, breakpoints.get("size_decile")),
+        "growth_quintile": _bucket_index(growth, breakpoints.get("growth_quintile")),
+        "margin_tercile": _bucket_index(margin, breakpoints.get("margin_tercile")),
+        "roic_quintile": _bucket_index(roic, breakpoints.get("roic_quintile")),
+    }
+
+
+def _secondary_for(cohort: dict, metric: str) -> tuple[str | None, int | None]:
+    tag = _SECONDARY_KEY.get(metric)
+    if tag == "mt":
+        return "mt", cohort.get("margin_tercile")
+    if tag == "rq":
+        return "rq", cohort.get("roic_quintile")
+    return None, None
+
+
+# ===========================================================================
+# READ API
+# ===========================================================================
+
+def _load_breakpoints(conn) -> dict | None:
+    try:
+        row = conn.execute(text(
+            "SELECT quantiles_json FROM base_rate_cohorts "
+            "WHERE cohort_key = :k AND metric = :m LIMIT 1"
+        ), {"k": _META_KEY, "m": _BREAKPOINTS_METRIC}).fetchone()
+        if row and row[0]:
+            return json.loads(row[0]) if isinstance(row[0], str) else row[0]
+    except Exception as e:
+        log.debug("_load_breakpoints failed: %s", e)
+    return None
+
+
+def _fetch_cell(conn, cohort_key: str, metric: str, horizon: int,
+                source: str = SOURCE_XBRL) -> dict | None:
+    try:
+        row = conn.execute(text(
+            "SELECT cohort_key, cohort_level, n, mean, median, sd, r_direct, "
+            "       quantiles_json, low_confidence, source "
+            "FROM base_rate_cohorts "
+            "WHERE cohort_key = :k AND metric = :m AND horizon_yrs = :h "
+            "  AND source = :src LIMIT 1"
+        ), {"k": cohort_key, "m": metric, "h": int(horizon), "src": source}).fetchone()
+    except Exception as e:
+        log.debug("_fetch_cell(%s,%s,%s) failed: %s", cohort_key, metric, horizon, e)
+        return None
+    if not row:
+        return None
+    q = row[7]
+    if isinstance(q, str):
+        try:
+            q = json.loads(q)
+        except Exception:
+            q = None
+    return {
+        "cohort_key": row[0], "cohort_level": row[1], "n": row[2],
+        "mean": row[3], "median": row[4], "sd": row[5], "r_direct": row[6],
+        "quantiles": q, "low_confidence": bool(row[8]), "source": row[9],
+    }
+
+
+def get_prior(cohort: dict | None, metric: str, horizon: int,
+              conn=None) -> dict | None:
+    """Empirical prior for (cohort, metric, horizon) with the fallback walk.
+
+    `cohort` is an assign_cohort() dict (or None). Walks the level chain
+    full → sector×size → sector → global, returning the most specific cell
+    with n >= MIN_COHORT_N. When it had to fall back, `fell_back=True` and the
+    SD is widened (× the number of levels skipped) so downstream regularization
+    is less confident. Cold start: falls back to the Mauboussin seed cell.
+
+    Never raises; returns None when nothing (not even global / seed) exists."""
+    if metric not in METRICS:
+        return None
+    own_conn = False
+    if conn is None:
+        try:
+            conn = get_engine().connect()
+            own_conn = True
+        except Exception:
+            return None
+    try:
+        best: dict | None = None
+        skipped = 0
+        if cohort:
+            sec_tag, sec_idx = _secondary_for(cohort, metric)
+            chain = cohort_levels(
+                cohort.get("sector"), cohort.get("size_decile"),
+                cohort.get("growth_quintile"), sec_tag, sec_idx,
+            )
+        else:
+            chain = [("ALL", "global")]
+        for i, (key, level) in enumerate(chain):
+            cell = _fetch_cell(conn, key, metric, horizon, SOURCE_XBRL)
+            if cell and (cell["n"] or 0) >= MIN_COHORT_N:
+                best = cell
+                skipped = i
+                break
+        if best is None:
+            # cold-start / sparse universe → Mauboussin seed (global or sector)
+            for key in ([norm_sector(cohort.get("sector"))] if cohort else []) + ["ALL"]:
+                seed = _fetch_cell(conn, key, metric, horizon, SOURCE_MAUBOUSSIN)
+                if seed:
+                    seed["fell_back"] = True
+                    seed["source"] = SOURCE_MAUBOUSSIN
+                    return seed
+            return None
+        result = dict(best)
+        result["fell_back"] = skipped > 0
+        result["levels_skipped"] = skipped
+        if skipped > 0 and result.get("sd") is not None:
+            # widen SD for each specificity level we lost
+            result["sd"] = float(result["sd"]) * (1.0 + 0.35 * skipped)
+            result["low_confidence"] = True
+        return result
+    finally:
+        if own_conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def score_driver(value: float, cohort: dict | None, metric: str, horizon: int,
+                 conn=None) -> dict | None:
+    """Locate `value` within its cohort's forward distribution.
+
+    Returns {percentile, mean, sd, r_direct, n, cohort_level, source,
+    low_confidence}. `percentile` is monotone non-decreasing in `value`.
+    None when no prior is available."""
+    prior = get_prior(cohort, metric, horizon, conn=conn)
+    if prior is None:
+        return None
+    pct = percentile_of(value, prior.get("quantiles"))
+    return {
+        "value": value,
+        "percentile": pct,
+        "mean": prior.get("mean"),
+        "median": prior.get("median"),
+        "sd": prior.get("sd"),
+        "r_direct": prior.get("r_direct"),
+        "n": prior.get("n"),
+        "cohort_level": prior.get("cohort_level"),
+        "source": prior.get("source"),
+        "low_confidence": prior.get("low_confidence", False),
+        "fell_back": prior.get("fell_back", False),
+    }
+
+
+def shrink(claim: float, cohort: dict | None, metric: str, horizon: int,
+           conn=None) -> dict | None:
+    """Mauboussin shrinkage toward the cohort base rate, using the DIRECT
+    horizon-h persistence r (never a compounded 1-yr fade):
+
+        posterior = cohort_mean + r_direct * (claim - cohort_mean)
+
+    For growth (r ~ 0) this regresses hard to the base rate; for margins /
+    ROIC (r high) it stays near the claim. Returns the posterior + the inputs
+    used. None when no prior / no r_direct."""
+    prior = get_prior(cohort, metric, horizon, conn=conn)
+    if prior is None:
+        return None
+    r = prior.get("r_direct")
+    mean = prior.get("mean")
+    if r is None or mean is None:
+        return None
+    r = max(-1.0, min(1.0, float(r)))
+    posterior = float(mean) + r * (float(claim) - float(mean))
+    return {
+        "claim": claim, "posterior": posterior, "r_direct": r,
+        "cohort_mean": mean, "horizon": horizon, "metric": metric,
+        "cohort_level": prior.get("cohort_level"), "source": prior.get("source"),
+    }
+
+
+# ===========================================================================
+# RECOMPUTE — per-symbol annual fact extraction
+# ===========================================================================
+
+def _annual_fy(conn, symbol: str, concepts: list[str]) -> dict[int, float]:
+    """Full FY history {fiscal_year: value} for the first matching concept.
+    Mirrors forward_model._fetch_concept (first-match-wins, FY only, USD/
+    shares/pure units) but returns the whole series keyed by year."""
+    sym = symbol.upper()
+    for concept in concepts:
+        try:
+            rows = conn.execute(text("""
+                SELECT period_end, value FROM company_facts
+                WHERE symbol = :sym AND concept = :c AND fp = 'FY'
+                  AND unit IN ('USD','shares','pure') AND value IS NOT NULL
+                ORDER BY period_end DESC
+            """), {"sym": sym, "c": concept}).fetchall()
+        except Exception:
+            rows = []
+        if rows:
+            out: dict[int, float] = {}
+            for pe, v in rows:
+                try:
+                    yr = int(str(pe)[:4])
+                    val = float(v)
+                except (TypeError, ValueError):
+                    continue
+                # latest period_end per year wins (rows are DESC → first seen)
+                out.setdefault(yr, val)
+            if out:
+                return out
+    return {}
+
+
+def _price_on_year_end(conn, symbol: str, region: str, year: int) -> float | None:
+    """Latest close on/before Dec-31 of `year` (best-effort, for EV / returns)."""
+    try:
+        row = conn.execute(text(
+            "SELECT close FROM market_price_daily "
+            "WHERE symbol = :s AND region = :r AND ts <= :t "
+            "ORDER BY ts DESC LIMIT 1"
+        ), {"s": symbol.upper(), "r": region, "t": f"{year}-12-31T23:59:59+00:00"}).fetchone()
+        if row and row[0] and float(row[0]) > 0:
+            return float(row[0])
+    except Exception:
+        pass
+    return None
+
+
+# concept lists are imported lazily from forward_model to avoid duplication
+def _concept_map() -> dict:
+    from ..forward_model import _CONCEPT_MAP
+    return _CONCEPT_MAP
+
+
+def build_symbol_series(conn, symbol: str, region: str = "us") -> dict[int, dict] | None:
+    """Per-fiscal-year fundamentals for one symbol:
+      {year: {revenue, ebitda_margin, roic, ev_sales}}
+    EBITDA margin = (operating_income + D&A) / revenue (matching the inversion's
+    margin definition). ROIC = NOPAT / invested capital. ev_sales is best-effort
+    (needs a year-end price + shares). None when < 2 revenue years."""
+    cm = _concept_map()
+    rev = _annual_fy(conn, symbol, cm["revenue"])
+    if len(rev) < 2:
+        return None
+    oi = _annual_fy(conn, symbol, cm["operating_income"])
+    da = _annual_fy(conn, symbol, cm["d_and_a"])
+    debt = _annual_fy(conn, symbol, cm["total_debt"])
+    cash = _annual_fy(conn, symbol, cm["cash_and_equivalents"])
+    equity = _annual_fy(conn, symbol, cm["stockholders_equity"])
+    tax = _annual_fy(conn, symbol, cm["income_tax_expense"])
+    ebt = _annual_fy(conn, symbol, cm["income_before_tax"])
+    shares = _annual_fy(conn, symbol, cm["shares_outstanding"])
+
+    out: dict[int, dict] = {}
+    for yr, r in rev.items():
+        if r is None or r <= 0:
+            continue
+        rec: dict[str, Any] = {"revenue": r}
+        # EBITDA margin
+        o = oi.get(yr)
+        if o is not None:
+            ebitda = o + (da.get(yr) or 0.0)
+            rec["ebitda_margin"] = ebitda / r
+        # ROIC = NOPAT / invested capital
+        if o is not None:
+            ebit = o  # operating income proxy for EBIT
+            eff_tax = 0.21
+            tv, bv = tax.get(yr), ebt.get(yr)
+            if tv is not None and bv not in (None, 0) and abs(bv) > 0:
+                cr = abs(tv) / abs(bv)
+                if 0.0 < cr < 0.60:
+                    eff_tax = cr
+            nopat = ebit * (1.0 - eff_tax)
+            inv_cap = None
+            if equity.get(yr) is not None:
+                inv_cap = equity[yr] + (debt.get(yr) or 0.0) - (cash.get(yr) or 0.0)
+            if inv_cap and inv_cap > 0:
+                rec["roic"] = max(-1.0, min(2.0, nopat / inv_cap))
+        # EV / Sales (best-effort)
+        px = _price_on_year_end(conn, symbol, region, yr)
+        sh = shares.get(yr)
+        if px and sh and sh > 0:
+            ev = px * sh + (debt.get(yr) or 0.0) - (cash.get(yr) or 0.0)
+            if ev > 0:
+                rec["ev_sales"] = ev / r
+        out[yr] = rec
+    return out or None
+
+
+def _trailing_cagr(series: dict[int, dict], year: int, span: int = 3) -> float | None:
+    """Trailing `span`-yr revenue CAGR ending at `year`."""
+    r_end = series.get(year, {}).get("revenue")
+    r_start = series.get(year - span, {}).get("revenue")
+    if r_end and r_start and r_start > 0 and r_end > 0:
+        return (r_end / r_start) ** (1.0 / span) - 1.0
+    return None
+
+
+# ===========================================================================
+# RECOMPUTE — observation harvest + aggregation
+# ===========================================================================
+
+def _harvest_observations(conn, symbols: list[str], horizons: tuple[int, ...],
+                          region: str = "us") -> tuple[list[dict], list[dict]]:
+    """Walk every symbol's annual series and emit forward-outcome observations.
+
+    Returns (observations, conditioning_points):
+      observation = {metric, horizon, sector, log_sales, trailing_growth,
+                     margin, roic, value, level_t, level_tph}
+      conditioning_points feed the global breakpoint fit.
+    `level_t`/`level_tph` carry the raw metric level at t and t+h so the
+    aggregator can compute the DIRECT persistence r_direct."""
+    obs: list[dict] = []
+    cond: list[dict] = []
+    hmax = max(horizons)
+    for raw in symbols:
+        sym = (raw or "").strip().upper()
+        if not sym:
+            continue
+        series = build_symbol_series(conn, sym, region)
+        if not series:
+            continue
+        sector = norm_sector(_symbol_sector(conn, sym))
+        years = sorted(series.keys())
+        for y in years:
+            rec = series[y]
+            rev = rec.get("revenue")
+            if not rev or rev <= 0:
+                continue
+            log_sales = math.log10(rev)
+            tg = _trailing_cagr(series, y, 3)
+            margin = rec.get("ebitda_margin")
+            roic = rec.get("roic")
+            # conditioning point (for breakpoints) — one per (symbol, year)
+            cond.append({"log_sales": log_sales, "trailing_growth": tg,
+                         "margin": margin, "roic": roic})
+            for h in horizons:
+                if h > hmax:
+                    continue
+                fut = series.get(y + h)
+                if not fut:
+                    continue
+                base = {"horizon": h, "sector": sector, "log_sales": log_sales,
+                        "trailing_growth": tg, "margin": margin, "roic": roic}
+                # rev_cagr
+                r0, r1 = rev, fut.get("revenue")
+                if r1 and r1 > 0 and r0 > 0:
+                    cagr = (r1 / r0) ** (1.0 / h) - 1.0
+                    obs.append({**base, "metric": "rev_cagr", "value": cagr,
+                                "level_t": tg, "level_tph": cagr})
+                # margin_delta (level persistence r on margin level)
+                m0, m1 = margin, fut.get("ebitda_margin")
+                if m0 is not None and m1 is not None:
+                    obs.append({**base, "metric": "margin_delta", "value": m1 - m0,
+                                "level_t": m0, "level_tph": m1})
+                # roic_fade
+                q0, q1 = roic, fut.get("roic")
+                if q0 is not None and q1 is not None:
+                    obs.append({**base, "metric": "roic_fade", "value": q1 - q0,
+                                "level_t": q0, "level_tph": q1})
+                # multiple_fade (EV/Sales)
+                e0, e1 = rec.get("ev_sales"), fut.get("ev_sales")
+                if e0 is not None and e1 is not None:
+                    obs.append({**base, "metric": "multiple_fade", "value": e1 - e0,
+                                "level_t": e0, "level_tph": e1})
+                # fwd_rel_return (sector-relative price return)
+                rr = _fwd_rel_return(conn, sym, region, y, h)
+                if rr is not None:
+                    obs.append({**base, "metric": "fwd_rel_return", "value": rr,
+                                "level_t": None, "level_tph": None})
+    return obs, cond
+
+
+_SECTOR_ETF = {
+    "Technology": "XLK", "Information Technology": "XLK",
+    "Health Care": "XLV", "Healthcare": "XLV",
+    "Financials": "XLF", "Financial Services": "XLF", "Financial": "XLF",
+    "Energy": "XLE", "Consumer Discretionary": "XLY", "Consumer Cyclical": "XLY",
+    "Consumer Staples": "XLP", "Consumer Defensive": "XLP",
+    "Industrials": "XLI", "Materials": "XLB", "Basic Materials": "XLB",
+    "Utilities": "XLU", "Real Estate": "XLRE", "Communication Services": "XLC",
+}
+
+
+def _fwd_rel_return(conn, symbol: str, region: str, year: int, h: int) -> float | None:
+    p0 = _price_on_year_end(conn, symbol, region, year)
+    p1 = _price_on_year_end(conn, symbol, region, year + h)
+    if not p0 or not p1 or p0 <= 0:
+        return None
+    sym_ret = p1 / p0 - 1.0
+    sector = norm_sector(_symbol_sector(conn, symbol))
+    etf = _SECTOR_ETF.get(sector)
+    if etf:
+        b0 = _price_on_year_end(conn, etf, region, year)
+        b1 = _price_on_year_end(conn, etf, region, year + h)
+        if b0 and b1 and b0 > 0:
+            return sym_ret - (b1 / b0 - 1.0)
+    return sym_ret  # fall back to absolute when the ETF series is missing
+
+
+def _symbol_sector(conn, symbol: str) -> str | None:
+    for tbl, col in (("screen_results", "sector"), ("company_profiles", "sector"),
+                     ("symbol_enrichment", "sector")):
+        try:
+            row = conn.execute(text(
+                f"SELECT {col} FROM {tbl} WHERE symbol = :s AND {col} IS NOT NULL "
+                f"ORDER BY 1 LIMIT 1"
+            ), {"s": symbol.upper()}).fetchone()
+            if row and row[0]:
+                return str(row[0])
+        except Exception:
+            continue
+    return None
+
+
+def _fit_breakpoints(cond: list[dict]) -> dict:
+    """Global cross-sectional breakpoints from the conditioning points:
+    size decile (9 cuts on log-sales), growth quintile (4 on trailing 3y),
+    margin tercile (2 on margin), ROIC quintile (4 on ROIC)."""
+    def cuts(vals: list[float], k: int) -> list[float]:
+        xs = sorted(v for v in vals if v is not None and not math.isnan(v))
+        if len(xs) < k + 1:
+            return []
+        out = []
+        for i in range(1, k + 1):
+            pos = (i / (k + 1)) * (len(xs) - 1)
+            lo = int(math.floor(pos))
+            hi = min(lo + 1, len(xs) - 1)
+            frac = pos - lo
+            out.append(xs[lo] * (1 - frac) + xs[hi] * frac)
+        return out
+    return {
+        "size_decile": cuts([c.get("log_sales") for c in cond], 9),
+        "growth_quintile": cuts([c.get("trailing_growth") for c in cond], 4),
+        "margin_tercile": cuts([c.get("margin") for c in cond], 2),
+        "roic_quintile": cuts([c.get("roic") for c in cond], 4),
+    }
+
+
+def _cohort_dims_for_obs(o: dict, bp: dict) -> dict:
+    return {
+        "sector": o["sector"],
+        "size_decile": _bucket_index(o.get("log_sales"), bp.get("size_decile")),
+        "growth_quintile": _bucket_index(o.get("trailing_growth"), bp.get("growth_quintile")),
+        "margin_tercile": _bucket_index(o.get("margin"), bp.get("margin_tercile")),
+        "roic_quintile": _bucket_index(o.get("roic"), bp.get("roic_quintile")),
+    }
+
+
+def _level_of_key(key: str) -> str:
+    """Derive the cohort level from the key structure. Two observations that
+    reach the same key from different levels (e.g. an obs with no growth
+    quintile whose 'full' key collapses to 'SECTOR|sd5') belong to ONE cohort
+    — bucketing by key (not key+level) merges their n correctly."""
+    if key == "ALL":
+        return "global"
+    parts = key.split("|")
+    if len(parts) == 1:
+        return "sector"
+    tags = {p[:2] for p in parts[1:]}
+    return "full" if ("gq" in tags) else "size"
+
+
+def _aggregate(obs: list[dict], bp: dict) -> list[dict]:
+    """Group observations into cohort cells (bucketed by cohort_key so n merges
+    correctly across the levels an observation was reached from) and compute the
+    distribution + DIRECT persistence r_direct. Returns cell dicts ready to
+    persist."""
+    # buckets keyed by (cohort_key, metric, horizon) — the unique persist key.
+    buckets: dict[tuple, dict] = {}
+
+    def add(key: str, metric: str, h: int, o: dict):
+        k = (key, metric, h)
+        b = buckets.get(k)
+        if b is None:
+            b = {"values": [], "lt": [], "ltph": [], "sector": o["sector"]}
+            buckets[k] = b
+        b["values"].append(o["value"])
+        if o.get("level_t") is not None and o.get("level_tph") is not None:
+            b["lt"].append(o["level_t"])
+            b["ltph"].append(o["level_tph"])
+
+    for o in obs:
+        metric, h = o["metric"], o["horizon"]
+        dims = _cohort_dims_for_obs(o, bp)
+        sec_tag = _SECONDARY_KEY.get(metric)
+        sec_idx = dims.get("margin_tercile") if sec_tag == "mt" else (
+            dims.get("roic_quintile") if sec_tag == "rq" else None)
+        for key, _level in cohort_levels(dims["sector"], dims["size_decile"],
+                                         dims["growth_quintile"], sec_tag, sec_idx):
+            add(key, metric, h, o)
+
+    rows: list[dict] = []
+    for (key, metric, h), b in buckets.items():
+        vals = b["values"]
+        if len(vals) < 3:
+            continue
+        r_direct = _pearson(b["lt"], b["ltph"]) if len(b["lt"]) >= 3 else None
+        rows.append({
+            "cohort_key": key, "cohort_level": _level_of_key(key), "sector": b["sector"],
+            "metric": metric, "horizon_yrs": h, "n": len(vals),
+            "mean": _mean(vals), "median": _median(vals), "sd": _sd(vals),
+            "r_direct": r_direct, "quantiles": _quantiles(vals),
+            "low_confidence": 1 if len(vals) < MIN_COHORT_N else 0,
+        })
+    return rows
+
+
+# ===========================================================================
+# Mauboussin seed → rows + cross-check
+# ===========================================================================
+
+def load_mauboussin_seed() -> dict | None:
+    try:
+        with open(_SEED_PATH, "r") as f:
+            return json.load(f)
+    except Exception as e:
+        log.warning("load_mauboussin_seed failed: %s", e)
+        return None
+
+
+def _seed_rows() -> list[dict]:
+    """Materialize the documented Mauboussin constants as source='mauboussin'
+    cells (global + a couple of sector cells). Real sales growth is inflation-
+    adjusted to nominal at load. These are the cold-start fallback + guardrail."""
+    seed = load_mauboussin_seed()
+    if not seed:
+        return []
+    infl = float(seed.get("meta", {}).get("real_to_nominal_inflation", 0.025))
+    rows: list[dict] = []
+
+    # margin persistence r (global margin_delta cells at 1/3/5y)
+    mpr = seed.get("margin_persistence_r", {})
+    for hz in (1, 3, 5):
+        r = mpr.get(str(hz))
+        if r is not None:
+            rows.append(_seed_cell("ALL", "global", "margin_delta", hz,
+                                   r_direct=float(r), mean=0.0, sd=0.03))
+    # sector margin persistence
+    for sec, r in (seed.get("sector_margin_persistence_r", {}) or {}).items():
+        if sec == "note" or not isinstance(r, (int, float)):
+            continue
+        rows.append(_seed_cell(norm_sector(sec), "sector", "margin_delta", 1,
+                               r_direct=float(r), mean=0.0, sd=0.03))
+    # ROIC / CFROI level persistence (roic_fade cells)
+    lpr = (seed.get("cfroi_fade", {}) or {}).get("level_persistence_r", {})
+    for hz_s, r in lpr.items():
+        if not str(hz_s).isdigit():
+            continue
+        rows.append(_seed_cell("ALL", "global", "roic_fade", int(hz_s),
+                               r_direct=float(r), mean=0.0, sd=0.05))
+    # sales growth 10y by size bucket → nominal cohort mean/sd + right-tail quantiles
+    for bucket, d in (seed.get("sales_growth", {}).get("by_size_bucket", {}) or {}).items():
+        if not isinstance(d, dict):
+            continue
+        med = d.get("median_real_cagr")
+        sd = d.get("sd_real_cagr")
+        if med is None:
+            continue
+        med_nom = float(med) + infl
+        sdv = float(sd) if sd is not None else 0.06
+        # crude normal-ish quantiles around the nominal median
+        q = {
+            "p5": med_nom - 1.645 * sdv, "p10": med_nom - 1.282 * sdv,
+            "p25": med_nom - 0.674 * sdv, "p50": med_nom,
+            "p75": med_nom + 0.674 * sdv, "p90": med_nom + 1.282 * sdv,
+            "p95": med_nom + 1.645 * sdv,
+        }
+        rows.append(_seed_cell("ALL", "global", "rev_cagr", 10,
+                               r_direct=None, mean=med_nom, median=med_nom,
+                               sd=sdv, quantiles=q, bucket=bucket))
+    return rows
+
+
+def _seed_cell(cohort_key: str, level: str, metric: str, horizon: int, *,
+               r_direct=None, mean=None, median=None, sd=None,
+               quantiles=None, bucket=None) -> dict:
+    return {
+        "cohort_key": cohort_key, "cohort_level": level,
+        "sector": cohort_key if level == "sector" else "ALL",
+        "metric": metric, "horizon_yrs": horizon, "n": None,
+        "mean": mean, "median": median if median is not None else mean,
+        "sd": sd, "r_direct": r_direct, "quantiles": quantiles or {},
+        "low_confidence": 1, "_bucket": bucket,
+    }
+
+
+def crosscheck_against_seed(xbrl_rows: list[dict]) -> int:
+    """Flag in-house cells whose r_direct or mean diverges from the Mauboussin
+    analog by more than the divergence threshold. Mutates low_confidence in
+    place and returns the count flagged. Guardrail only — never blocks."""
+    seed_rows = _seed_rows()
+    seed_idx: dict[tuple, dict] = {}
+    for s in seed_rows:
+        seed_idx[(s["cohort_key"], s["metric"], s["horizon_yrs"])] = s
+    flagged = 0
+    for row in xbrl_rows:
+        # Only cross-check cells that have a DIRECT seed analog (same key) —
+        # the seed only anchors global / sector cells, so comparing a specific
+        # small-cap cohort to the mega-cap 'ALL' seed would spuriously flag.
+        analog = seed_idx.get((row["cohort_key"], row["metric"], row["horizon_yrs"]))
+        if not analog:
+            continue
+        for field in ("r_direct", "mean"):
+            a, b = row.get(field), analog.get(field)
+            if a is None or b is None:
+                continue
+            denom = max(abs(b), 0.05)
+            if abs(a - b) / denom > _CROSSCHECK_DIVERGENCE:
+                row["low_confidence"] = 1
+                row["_diverges_from_seed"] = f"{field}: xbrl={a:.3f} seed={b:.3f}"
+                flagged += 1
+                break
+    return flagged
+
+
+# ===========================================================================
+# Persistence + entry points
+# ===========================================================================
+
+def _persist_rows(conn, rows: list[dict], source: str, breakpoints: dict | None) -> int:
+    written = 0
+    now = datetime.now(timezone.utc).isoformat()
+    # store breakpoints as a __meta__ row (xbrl source)
+    if breakpoints is not None:
+        _upsert_cell(conn, {
+            "cohort_key": _META_KEY, "cohort_level": "meta", "sector": "ALL",
+            "metric": _BREAKPOINTS_METRIC, "horizon_yrs": 0, "n": None,
+            "mean": None, "median": None, "sd": None, "r_direct": None,
+            "quantiles": breakpoints, "low_confidence": 0,
+        }, source, now)
+    for row in rows:
+        if _upsert_cell(conn, row, source, now):
+            written += 1
+    return written
+
+
+def _upsert_cell(conn, row: dict, source: str, now: str) -> bool:
+    q = row.get("quantiles")
+    qj = json.dumps(q, default=str) if q is not None else None
+    params = {
+        "k": row["cohort_key"], "sector": row.get("sector", "ALL"),
+        "lvl": row.get("cohort_level", "full"), "m": row["metric"],
+        "h": int(row["horizon_yrs"]), "n": row.get("n"),
+        "mean": row.get("mean"), "median": row.get("median"), "sd": row.get("sd"),
+        "r": row.get("r_direct"), "qj": qj,
+        "lc": int(row.get("low_confidence") or 0), "src": source, "ca": now,
+    }
+    try:
+        # delete-then-insert = portable upsert on the unique key (SQLite + PG)
+        conn.execute(text(
+            "DELETE FROM base_rate_cohorts WHERE cohort_key = :k AND metric = :m "
+            "AND horizon_yrs = :h AND source = :src"
+        ), {"k": params["k"], "m": params["m"], "h": params["h"], "src": source})
+        conn.execute(text("""
+            INSERT INTO base_rate_cohorts
+              (cohort_key, sector, cohort_level, metric, horizon_yrs, n, mean,
+               median, sd, r_direct, quantiles_json, low_confidence, source, computed_at)
+            VALUES
+              (:k, :sector, :lvl, :m, :h, :n, :mean, :median, :sd, :r, :qj,
+               :lc, :src, :ca)
+        """), params)
+        return True
+    except Exception as e:
+        log.debug("_upsert_cell(%s,%s) failed: %s", row.get("cohort_key"), row.get("metric"), e)
+        return False
+
+
+def rebuild_base_rate_cohorts(symbols: list[str] | None = None,
+                              horizons: tuple[int, ...] = _DEFAULT_HORIZONS,
+                              region: str = "us",
+                              max_symbols: int | None = None) -> dict:
+    """Full recompute entry point (script / nightly job). Harvests forward-
+    outcome observations across the universe, fits breakpoints, aggregates
+    cohort cells at every fallback level, cross-checks vs the Mauboussin seed,
+    and persists (+ seed rows). Flag-gated (XE_BASE_RATES_ENABLED). Returns
+    {"ok": bool, ...}; never raises."""
+    if not _flag_enabled():
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            if symbols is None:
+                symbols = _universe(conn, max_symbols)
+            obs, cond = _harvest_observations(conn, symbols, horizons, region)
+            if not obs:
+                return {"ok": True, "symbols": len(symbols), "observations": 0,
+                        "cohorts_written": 0, "reason": "no_observations"}
+            bp = _fit_breakpoints(cond)
+            rows = _aggregate(obs, bp)
+            flagged = crosscheck_against_seed(rows)
+            written = _persist_rows(conn, rows, SOURCE_XBRL, bp)
+            seed_written = _persist_rows(conn, _seed_rows(), SOURCE_MAUBOUSSIN, None)
+            conn.commit()
+        return {"ok": True, "symbols": len(symbols), "observations": len(obs),
+                "cohorts_written": written, "seed_rows": seed_written,
+                "flagged_divergent": flagged, "horizons": list(horizons)}
+    except Exception as e:
+        log.exception("rebuild_base_rate_cohorts failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def _universe(conn, max_symbols: int | None) -> list[str]:
+    """Symbols with FY revenue facts (survivorship-aware — delisted CIKs with
+    ingested facts are included)."""
+    try:
+        rows = conn.execute(text(
+            "SELECT DISTINCT symbol FROM company_facts WHERE fp = 'FY' "
+            "AND value IS NOT NULL ORDER BY symbol"
+        )).fetchall()
+        syms = [str(r[0]).upper() for r in rows if r[0]]
+        if max_symbols:
+            syms = syms[:max_symbols]
+        return syms
+    except Exception as e:
+        log.warning("_universe failed: %s", e)
+        return []
+
+
+def load_breakpoints(conn=None) -> dict | None:
+    """Public helper for the inversion: the stored global breakpoints."""
+    own = False
+    if conn is None:
+        try:
+            conn = get_engine().connect()
+            own = True
+        except Exception:
+            return None
+    try:
+        return _load_breakpoints(conn)
+    finally:
+        if own:
+            try:
+                conn.close()
+            except Exception:
+                pass

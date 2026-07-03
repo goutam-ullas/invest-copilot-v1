@@ -66,6 +66,12 @@ class Settings:
     XE_BASELINES_ENABLED: bool = os.getenv("XE_BASELINES_ENABLED", "0").lower() in {"1", "true", "yes"}
     XE_FORECAST_RESOLUTION_ENABLED: bool = os.getenv("XE_FORECAST_RESOLUTION_ENABLED", "0").lower() in {"1", "true", "yes"}
     XE_INCUMBENT_LEDGER_ENABLED: bool = os.getenv("XE_INCUMBENT_LEDGER_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # Expectations Engine Phase 1 — base-rate library (ship-dark).
+    # XE_BASE_RATES_ENABLED: nightly cohort recompute from deep company_facts.
+    # XE_IMPLIED_BRIEF: render the implied-expectations block into the LA quant
+    #   briefing as read-only context (free product value; default off).
+    XE_BASE_RATES_ENABLED: bool = os.getenv("XE_BASE_RATES_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_IMPLIED_BRIEF: bool = os.getenv("XE_IMPLIED_BRIEF", "0").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}
