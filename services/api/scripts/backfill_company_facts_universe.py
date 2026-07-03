@@ -45,11 +45,27 @@ alias in the priority list (also backfilled) can take over — iterate until
 the before-state is restored or nothing deletable remains. Violations +
 repairs land in the JSON report either way.
 
+BOTH TABLES: docloader.insert_company_facts dual-writes every batch into
+company_facts_canonical, and forensic_signals._fetch_annual_series reads
+canonical FIRST — so the probe covers BOTH readers (raw via
+forward_model._fetch_concept + canonical via the forensic first-alias-with-
+2-FY-rows rule) and the repair deletes the campaign's rows from BOTH
+tables. A raw-only repair would leave the live forensic engine (Beneish /
+Piotroski / accruals in the LA quant briefing) permanently shadowed while
+the guard reports fixed.
+
 --repair-pass mode: probe + repair WITHOUT ingesting (no SEC calls) — for
-sweeping cascade residuals left on symbols processed before the cascade fix.
-Without a before-snapshot it uses the shadowing signature directly: the
-resolved (first-match) alias's latest period_end is older than another
-alias's latest AND the resolved alias has campaign rows.
+sweeping cascade residuals left on symbols processed before the cascade fix
+(and canonical residuals left by the raw-only repair). Without a
+before-snapshot it uses the shadowing signature directly, in each table:
+the resolved (first-match) alias's latest period_end is older than another
+alias's latest AND the resolved alias has campaign rows in that table.
+
+RESUME SAFETY: guard verification per symbol is recorded in
+xe_backfill_guard_state (created if missing). On resume, a symbol that is
+already_deep but has NO recorded verification (a prior run died between
+ingest and probe) is re-probed via the snapshot-free repair-pass before
+being skipped — a crash can't skip the guard forever.
 """
 from __future__ import annotations
 
@@ -122,6 +138,61 @@ def probe_symbol(conn, symbol: str) -> dict[str, dict]:
     return out
 
 
+def _canonical_available(conn) -> bool:
+    """Catalog check (never a failing SELECT — that would poison the PG
+    transaction the caller keeps using)."""
+    try:
+        if conn.engine.dialect.name == "sqlite":
+            row = conn.execute(text(
+                "SELECT name FROM sqlite_master "
+                "WHERE type='table' AND name='company_facts_canonical'"
+            )).fetchone()
+        else:
+            row = conn.execute(text(
+                "SELECT 1 FROM information_schema.tables "
+                "WHERE table_name='company_facts_canonical' LIMIT 1"
+            )).fetchone()
+        return bool(row)
+    except Exception:
+        return False
+
+
+def _canonical_alias_stats(conn, symbol: str, concept: str) -> tuple[str | None, int]:
+    """(latest_period_end, n_distinct_FY_periods) for one alias in
+    company_facts_canonical — the table forensic_signals reads FIRST."""
+    try:
+        rows = conn.execute(text(
+            "SELECT period_end FROM company_facts_canonical "
+            "WHERE symbol = :s AND concept = :c AND fp = 'FY' "
+            "  AND value IS NOT NULL "
+            "ORDER BY period_end DESC LIMIT 25"
+        ), {"s": symbol, "c": concept}).fetchall()
+    except Exception:
+        return None, 0
+    periods = sorted({str(r[0])[:10] for r in rows if r[0] is not None}, reverse=True)
+    if not periods:
+        return None, 0
+    return periods[0], len(periods)
+
+
+def probe_symbol_canonical(conn, symbol: str) -> dict[str, dict]:
+    """Mirror the CANONICAL reader (forensic_signals._fetch_annual_series):
+    company_facts_canonical is preferred over raw, and the FIRST alias with
+    >= 2 deduped FY rows wins the race. Returns the same shape as
+    probe_symbol; {} when the canonical table is absent."""
+    if not _canonical_available(conn):
+        return {}
+    out: dict[str, dict] = {}
+    for metric, concepts in _CONCEPT_MAP.items():
+        for c in concepts:
+            latest, n = _canonical_alias_stats(conn, symbol, c)
+            if latest is not None and n >= 2:
+                out[metric] = {"concept": c, "latest_period_end": latest,
+                               "n_rows": n}
+                break
+    return out
+
+
 def detect_regressions(before: dict[str, dict], after: dict[str, dict]) -> list[dict]:
     """Compare probe snapshots. A regression = a metric that resolved before
     whose latest period_end moved BACKWARD after ingest (the shadowing
@@ -179,27 +250,57 @@ def ingest_symbol(symbol: str, campaign_ts: datetime) -> dict:
 
 
 def repair_shadowing(conn, symbol: str, concept: str, campaign_ts: datetime) -> int:
-    """Delete ONLY this campaign's rows for the shadowing (symbol, concept).
-    target_run_ts is bound as an ISO string — SQLAlchemy's datetime binding
-    uses a space separator that never matches ISO-T stored text on SQLite;
-    Postgres TIMESTAMPTZ casts either form."""
+    """Delete ONLY this campaign's rows for the shadowing (symbol, concept)
+    — from BOTH company_facts AND company_facts_canonical (docloader
+    dual-writes every batch into canonical, and forensic_signals reads
+    canonical first; a raw-only delete leaves the live forensic engine
+    shadowed while the guard reports fixed). target_run_ts is bound as an
+    ISO string — SQLAlchemy's datetime binding uses a space separator that
+    never matches ISO-T stored text on SQLite; Postgres TIMESTAMPTZ casts
+    either form."""
     ts = campaign_ts.isoformat() if hasattr(campaign_ts, "isoformat") else str(campaign_ts)
     res = conn.execute(text(
         "DELETE FROM company_facts "
         "WHERE symbol = :s AND concept = :c AND target_run_ts = :ts"
     ), {"s": symbol, "c": concept, "ts": ts})
+    deleted = int(getattr(res, "rowcount", 0) or 0)
+    if _canonical_available(conn):
+        try:
+            res2 = conn.execute(text(
+                "DELETE FROM company_facts_canonical "
+                "WHERE symbol = :s AND concept = :c AND target_run_ts = :ts"
+            ), {"s": symbol, "c": concept, "ts": ts})
+            deleted += int(getattr(res2, "rowcount", 0) or 0)
+        except Exception as e:
+            print(f"  warn: canonical repair delete failed ({symbol}/{concept}): {e}")
     conn.commit()
-    return int(getattr(res, "rowcount", 0) or 0)
+    return deleted
+
+
+def _detect_both(before: dict, after: dict,
+                 before_canonical: dict | None,
+                 after_canonical: dict) -> list[dict]:
+    """Raw + canonical regressions in one list (canonical tagged)."""
+    regressions = detect_regressions(before, after)
+    if before_canonical:
+        for reg in detect_regressions(before_canonical, after_canonical):
+            reg["table"] = "canonical"
+            regressions.append(reg)
+    return regressions
 
 
 def repair_cascading(eng, symbol: str, before: dict, campaign_ts: datetime,
-                     max_iters: int = 8) -> tuple[list[dict], list[dict]]:
+                     max_iters: int = 8,
+                     before_canonical: dict | None = None,
+                     ) -> tuple[list[dict], list[dict]]:
     """Iteratively repair shadowing until the before-state is restored.
 
     Shadowing cascades: deleting the first offending alias's campaign rows
     can hand the first-match race to the NEXT deprecated alias that also
     gained campaign rows. Loop: probe → detect → delete offenders → repeat,
-    until clean, nothing left to delete, or max_iters.
+    until clean, nothing left to delete, or max_iters. With
+    `before_canonical`, the canonical reader's resolution is verified too
+    (repair_shadowing deletes from both tables either way).
 
     Returns (repairs, residual_regressions). Empty residual == fully fixed.
     """
@@ -207,14 +308,17 @@ def repair_cascading(eng, symbol: str, before: dict, campaign_ts: datetime,
     for _ in range(max_iters):
         with eng.connect() as conn:
             after = probe_symbol(conn, symbol)
-        regressions = detect_regressions(before, after)
+            after_c = probe_symbol_canonical(conn, symbol) if before_canonical else {}
+        regressions = _detect_both(before, after, before_canonical, after_c)
         if not regressions:
             return repairs, []
         progressed = False
+        seen_concepts: set[str] = set()
         for reg in regressions:
             bad_concept = reg.get("after_concept")
-            if not bad_concept:
+            if not bad_concept or bad_concept in seen_concepts:
                 continue
+            seen_concepts.add(bad_concept)
             with eng.connect() as conn:
                 deleted = repair_shadowing(conn, symbol, bad_concept, campaign_ts)
             repairs.append({"symbol": symbol, "metric": reg["metric"],
@@ -224,7 +328,9 @@ def repair_cascading(eng, symbol: str, before: dict, campaign_ts: datetime,
         if not progressed:
             break  # nothing deletable left — genuine loss or non-campaign cause
     with eng.connect() as conn:
-        residual = detect_regressions(before, probe_symbol(conn, symbol))
+        residual = _detect_both(
+            before, probe_symbol(conn, symbol), before_canonical,
+            probe_symbol_canonical(conn, symbol) if before_canonical else {})
     for r in residual:
         r["symbol"] = symbol
     return repairs, residual
@@ -244,18 +350,35 @@ def _has_campaign_rows(conn, symbol: str, concept: str, campaign_ts: datetime) -
     return bool(row)
 
 
+def _has_campaign_rows_canonical(conn, symbol: str, concept: str,
+                                 campaign_ts: datetime) -> bool:
+    ts = campaign_ts.isoformat() if hasattr(campaign_ts, "isoformat") else str(campaign_ts)
+    try:
+        row = conn.execute(text(
+            "SELECT 1 FROM company_facts_canonical "
+            "WHERE symbol = :s AND concept = :c AND target_run_ts = :ts LIMIT 1"
+        ), {"s": symbol, "c": concept, "ts": ts}).fetchone()
+        return bool(row)
+    except Exception:
+        return False
+
+
 def repair_pass_symbol(eng, symbol: str, campaign_ts: datetime,
                        max_iters: int = 8) -> list[dict]:
     """Snapshot-free cascade repair (for symbols processed before the
-    cascade fix). Shadowing signature: the resolved first-match alias's
-    latest period_end is older than another alias's latest AND the resolved
-    alias holds campaign rows — deleting those can only restore pre-campaign
+    cascade fix, and canonical residuals left by the raw-only repair).
+    Shadowing signature, checked in BOTH tables against each table's own
+    resolution rule: the resolved first-match alias's latest period_end is
+    older than another alias's latest AND the resolved alias holds campaign
+    rows in that table — deleting those can only restore pre-campaign
     behavior."""
     repairs: list[dict] = []
     for _ in range(max_iters):
-        offenders: list[tuple[str, str]] = []
+        offenders: dict[str, str] = {}  # concept → metric (deduped across tables)
         with eng.connect() as conn:
+            canonical_ok = _canonical_available(conn)
             for metric, concepts in _CONCEPT_MAP.items():
+                # raw table — forward_model's first-alias-with-any-rows rule
                 resolved = None
                 resolved_latest = None
                 best_latest = None
@@ -269,10 +392,28 @@ def repair_pass_symbol(eng, symbol: str, campaign_ts: datetime,
                         best_latest = latest
                 if (resolved and best_latest and resolved_latest < best_latest
                         and _has_campaign_rows(conn, symbol, resolved, campaign_ts)):
-                    offenders.append((metric, resolved))
+                    offenders.setdefault(resolved, metric)
+                # canonical table — forensic's first-alias-with-2-FY-rows rule
+                if canonical_ok:
+                    c_resolved = None
+                    c_resolved_latest = None
+                    c_best_latest = None
+                    for c in concepts:
+                        latest, n = _canonical_alias_stats(conn, symbol, c)
+                        if latest is None:
+                            continue
+                        if c_resolved is None and n >= 2:
+                            c_resolved, c_resolved_latest = c, latest
+                        if c_best_latest is None or latest > c_best_latest:
+                            c_best_latest = latest
+                    if (c_resolved and c_best_latest
+                            and c_resolved_latest < c_best_latest
+                            and _has_campaign_rows_canonical(
+                                conn, symbol, c_resolved, campaign_ts)):
+                        offenders.setdefault(c_resolved, metric)
         if not offenders:
             return repairs
-        for metric, concept in offenders:
+        for concept, metric in offenders.items():
             with eng.connect() as conn:
                 deleted = repair_shadowing(conn, symbol, concept, campaign_ts)
             repairs.append({"symbol": symbol, "metric": metric,
@@ -280,6 +421,45 @@ def repair_pass_symbol(eng, symbol: str, campaign_ts: datetime,
             if not deleted:
                 return repairs  # can't make progress
     return repairs
+
+
+# ---------------------------------------------------------------------------
+# Guard-verification state (resume safety)
+# ---------------------------------------------------------------------------
+
+def ensure_guard_state_table(conn) -> None:
+    """Tiny per-symbol ledger of completed guard probes so a crash between
+    ingest and probe can't skip the guard forever (the freshly-inserted deep
+    rows make already_deep() true on resume). SQLite/PG compatible."""
+    conn.execute(text(
+        "CREATE TABLE IF NOT EXISTS xe_backfill_guard_state ("
+        "  symbol      TEXT PRIMARY KEY,"
+        "  verified_at TEXT"
+        ")"
+    ))
+    conn.commit()
+
+
+def guard_verified(conn, symbol: str) -> bool:
+    try:
+        row = conn.execute(text(
+            "SELECT 1 FROM xe_backfill_guard_state WHERE symbol = :s LIMIT 1"
+        ), {"s": symbol}).fetchone()
+        return bool(row)
+    except Exception:
+        return False
+
+
+def mark_guard_verified(conn, symbol: str) -> None:
+    try:
+        conn.execute(text(
+            "INSERT INTO xe_backfill_guard_state (symbol, verified_at) "
+            "VALUES (:s, :ts) "
+            "ON CONFLICT (symbol) DO UPDATE SET verified_at = excluded.verified_at"
+        ), {"s": symbol, "ts": datetime.now(timezone.utc).isoformat()})
+        conn.commit()
+    except Exception as e:
+        print(f"  warn: guard-state upsert failed ({symbol}): {e}")
 
 
 # ---------------------------------------------------------------------------
@@ -387,6 +567,7 @@ def main() -> int:
     # Global before-probe on the validation names (context for the report).
     eng = get_engine()
     with eng.connect() as conn:
+        ensure_guard_state_table(conn)
         global_before = {s: probe_symbol(conn, s) for s in DEFAULT_PROBE_SYMBOLS}
 
     report: dict = {
@@ -395,16 +576,38 @@ def main() -> int:
         "years_back": int(os.environ["DOCLOADER_FACTS_YEARS_BACK"]),
         "symbols_total": len(universe),
         "symbols_done": 0, "symbols_skipped_deep": 0, "symbols_no_data": 0,
+        "symbols_reprobed_on_resume": 0,
         "rows_inserted": 0, "violations": [], "repairs": [], "errors": [],
     }
 
     for i, sym in enumerate(universe, 1):
         try:
+            needs_resume_probe = False
+            before: dict = {}
+            before_canonical: dict = {}
             with eng.connect() as conn:
                 if not args.force and already_deep(conn, sym, args.deep_years):
-                    report["symbols_skipped_deep"] += 1
-                    continue
-                before = probe_symbol(conn, sym)
+                    if guard_verified(conn, sym):
+                        report["symbols_skipped_deep"] += 1
+                        continue
+                    # Deep history but no recorded guard verification — a
+                    # prior run likely died between ingest and probe.
+                    needs_resume_probe = True
+                else:
+                    before = probe_symbol(conn, sym)
+                    before_canonical = probe_symbol_canonical(conn, sym)
+
+            if needs_resume_probe:
+                reps = repair_pass_symbol(eng, sym, campaign_ts)
+                if reps:
+                    report["repairs"].extend(reps)
+                    print(f"  resume-probe repaired {sym}: "
+                          f"{len(reps)} deletions")
+                report["symbols_reprobed_on_resume"] += 1
+                report["symbols_skipped_deep"] += 1
+                with eng.connect() as conn:
+                    mark_guard_verified(conn, sym)
+                continue
 
             result = ingest_symbol(sym, campaign_ts)
             report["rows_inserted"] += result["inserted"]
@@ -412,18 +615,24 @@ def main() -> int:
                 report["symbols_no_data"] += 1
 
             # ── CRITICAL GUARD: per-symbol cascading shadowing check ────────
+            # (both readers: raw/forward_model + canonical/forensic)
             if result["inserted"] > 0:
                 with eng.connect() as conn:
                     after = probe_symbol(conn, sym)
-                regressions = detect_regressions(before, after)
+                    after_canonical = probe_symbol_canonical(conn, sym)
+                regressions = _detect_both(before, after,
+                                           before_canonical, after_canonical)
                 for reg in regressions:
                     reg["symbol"] = sym
                     report["violations"].append(reg)
-                    print(f"  !! SHADOWING {sym} {reg['metric']}: "
+                    print(f"  !! SHADOWING {sym} {reg['metric']}"
+                          f"{' [canonical]' if reg.get('table') == 'canonical' else ''}: "
                           f"{reg.get('before_concept')}@{reg.get('before_latest')} → "
                           f"{reg.get('after_concept')}@{reg.get('after_latest')}")
                 if regressions and not args.no_repair:
-                    repairs, residual = repair_cascading(eng, sym, before, campaign_ts)
+                    repairs, residual = repair_cascading(
+                        eng, sym, before, campaign_ts,
+                        before_canonical=before_canonical)
                     report["repairs"].extend(repairs)
                     fixed = not residual
                     if residual:
@@ -432,6 +641,8 @@ def main() -> int:
                           f"{len({r['concept'] for r in repairs})} concepts "
                           f"(fixed={fixed})")
 
+            with eng.connect() as conn:
+                mark_guard_verified(conn, sym)
             report["symbols_done"] += 1
         except docloader.SecBlockedError as e:
             print(f"  {sym}: SEC cooldown — stopping for resume: {e}")
