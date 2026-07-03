@@ -297,18 +297,116 @@ _QUERY_SCHEMA = {
 }
 
 
+# ── Retrieval determinism (Stage B) ─────────────────────────────────────────
+# Haiku query-gen is non-deterministic: the SAME (symbol, as_of) yields
+# DIFFERENT queries → different snippets → a different pack content_hash on
+# every run, which breaks the immutable pack store's dedup + any replay /
+# perturbation-harness reproducibility. We make it reproducible by CACHING the
+# resolved queries keyed by a deterministic hash of (symbol, as_of, sector,
+# sorted-surfaces): the first call for a given key generates + persists them,
+# every later call reuses them. Two tiers — a process-local memo (cheap, always
+# on) in front of an optional persistent table (evidence_query_cache) for
+# cross-process reproducibility. Both degrade silently to a fresh gen on any
+# failure, and the deterministic fallback set is itself already reproducible.
+import hashlib as _hashlib
+
+# process-local memo: {input_hash: [queries]}
+_QUERY_MEMO: dict[str, list[str]] = {}
+
+
+def _query_input_hash(symbol: str, as_of_key: str, sector: str | None,
+                      surfaces: list[str]) -> str:
+    """Deterministic key over the inputs that determine the query set. Same
+    inputs → same key → same cached queries → same snippets → same
+    content_hash."""
+    blob = "|".join([
+        (symbol or "").upper(),
+        as_of_key or "now",
+        (sector or "").lower(),
+        ",".join(sorted(str(s) for s in (surfaces or []))[:20]),
+    ])
+    return _hashlib.sha256(blob.encode("utf-8")).hexdigest()[:32]
+
+
+def _cache_read_queries(conn, input_hash: str) -> list[str] | None:
+    """Read cached queries from evidence_query_cache. Savepoint-isolated so a
+    missing table can't poison a shared Postgres transaction. None on miss."""
+    if conn is None:
+        return None
+    try:
+        with conn.begin_nested():
+            row = conn.execute(
+                text("SELECT queries_json FROM evidence_query_cache "
+                     "WHERE input_hash = :h"),
+                {"h": input_hash},
+            ).fetchone()
+    except Exception as e:
+        log.debug("evidence_query_cache read(%s) miss/err: %s", input_hash, e)
+        return None
+    if not row or row[0] is None:
+        return None
+    raw = row[0]
+    try:
+        qs = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        return None
+    if isinstance(qs, list):
+        return [str(q)[:80] for q in qs if str(q).strip()]
+    return None
+
+
+def _cache_write_queries(conn, input_hash: str, symbol: str, as_of_key: str,
+                         queries: list[str]) -> None:
+    """Persist queries to evidence_query_cache (best-effort, idempotent).
+    Savepoint-isolated + dialect-branched jsonb bind. Never raises."""
+    if conn is None or not queries:
+        return
+    try:
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        qj_ph = ":qj" if is_sqlite else "CAST(:qj AS jsonb)"
+        conflict = ("ON CONFLICT(input_hash) DO NOTHING" if is_sqlite
+                    else "ON CONFLICT (input_hash) DO NOTHING")
+        with conn.begin_nested():
+            conn.execute(text(
+                f"INSERT INTO evidence_query_cache "
+                f"(input_hash, symbol, as_of_key, queries_json) "
+                f"VALUES (:h, :s, :ak, {qj_ph}) {conflict}"
+            ), {"h": input_hash, "s": symbol.upper(), "ak": as_of_key,
+                "qj": json.dumps(queries[:8], default=str)})
+    except Exception as e:
+        log.debug("evidence_query_cache write(%s) skip: %s", input_hash, e)
+
+
 def _gen_queries(symbol: str, sector: str | None,
-                 available_surfaces: list[str]) -> list[str]:
-    """Ask Haiku for retrieval queries. Single completion, no tool loop.
-    Returns the deterministic fallback set on any failure or when disabled."""
+                 available_surfaces: list[str], *,
+                 as_of_key: str = "now", conn: Any = None) -> list[str]:
+    """Return retrieval queries for `symbol` — DETERMINISTIC per (symbol,
+    as_of, sector, surfaces). Single Haiku completion (no tool loop) on a cache
+    miss, then cached (process memo + persistent table); the fallback set on any
+    failure or when disabled. Same inputs always yield the same queries."""
     if not getattr(settings, "XE_EVIDENCE_RETRIEVAL_ENABLED", False):
         return list(_FALLBACK_QUERIES)
+
+    surfaces = list(available_surfaces or [])
+    ihash = _query_input_hash(symbol, as_of_key, sector, surfaces)
+
+    # 1. process-local memo (cheap, always on).
+    memo = _QUERY_MEMO.get(ihash)
+    if memo is not None:
+        return list(memo)
+    # 2. persistent cache (cross-process reproducibility).
+    cached = _cache_read_queries(conn, ihash)
+    if cached:
+        _QUERY_MEMO[ihash] = cached
+        return list(cached)
+
+    # 3. miss → single Haiku completion, then persist.
     try:
         from ...integrations.openai_llm import complete_json
-        surfaces = ", ".join(available_surfaces[:20]) or "SEC filings, news"
+        surfaces_str = ", ".join(surfaces[:20]) or "SEC filings, news"
         user = (
             f"Company sector: {sector or 'Unknown'}.\n"
-            f"Available evidence surfaces: {surfaces}.\n"
+            f"Available evidence surfaces: {surfaces_str}.\n"
             "Generate the retrieval queries."
         )
         raw = complete_json(
@@ -331,10 +429,15 @@ def _gen_queries(symbol: str, sector: str | None,
             if s and not _is_price_leaky_line(s):
                 out.append(s[:80])
         out = out[:8]
-        return out or list(_FALLBACK_QUERIES)
+        result = out or list(_FALLBACK_QUERIES)
     except Exception as e:
         log.debug("evidence_retrieval query-gen(%s) failed: %s", symbol, e)
-        return list(_FALLBACK_QUERIES)
+        result = list(_FALLBACK_QUERIES)
+
+    # Cache the RESOLVED set (even the fallback — reproducible either way).
+    _QUERY_MEMO[ihash] = result
+    _cache_write_queries(conn, ihash, symbol, as_of_key, result)
+    return list(result)
 
 
 # ---------------------------------------------------------------------------
@@ -555,11 +658,15 @@ def retrieve_evidence(
         if not candidates:
             return {**empty, "queries": list(_FALLBACK_QUERIES)}
 
-        # Stage 1 — query generation (Haiku or fallback). Sector is looked up
-        # cheaply; a failure just yields None (fallback queries still work).
+        # Stage 1 — query generation (Haiku or fallback), DETERMINISTIC per
+        # (symbol, as_of, sector, surfaces) via the query cache. Sector is
+        # looked up cheaply; a failure just yields None (fallback queries still
+        # work). The as_of_key pins the cache to the anchor so a PIT replay and
+        # a live run don't collide.
         sector = _lookup_sector(conn, sym)
         surfaces = sorted({c["section"] for c in candidates if c.get("section")})
-        queries = _gen_queries(sym, sector, surfaces)
+        queries = _gen_queries(sym, sector, surfaces,
+                               as_of_key=(as_of_iso or "now"), conn=conn)
         query_tokens = set()
         for q in queries:
             query_tokens |= _tokenize(q)

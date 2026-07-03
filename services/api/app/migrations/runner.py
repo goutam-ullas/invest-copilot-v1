@@ -1188,6 +1188,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260703_0213",
         module="app.migrations.versions.v20260703_0214_evidence_claims",
     ),
+    Migration(
+        revision="20260703_0215",
+        down_revision="20260703_0214",
+        module="app.migrations.versions.v20260703_0215_forecast_seat_outputs",
+    ),
 ]
 
 

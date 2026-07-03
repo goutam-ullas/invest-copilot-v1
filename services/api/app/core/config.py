@@ -103,6 +103,28 @@ class Settings:
     #   band of the symbol's spot is redacted (catches bare/comma/FX prices +
     #   multiple-implied prices that resolve near spot). Over-redaction is safe.
     XE_PACK_SPOT_BAND: float = float(os.getenv("XE_PACK_SPOT_BAND", "0.30"))
+    # Expectations Engine Phase 3 (PR-3.3) — price-blind grader SEATS.
+    # XE_SEATS_ENABLED: gates the grader-seat BATCH persistence path
+    #   (writes forecast_seat_outputs rows). The per-seat run functions are pure
+    #   + safe-on (they never see a price and can never emit one); the flag only
+    #   gates the batch persistence path. Default OFF (ship-dark).
+    # XE_PACK_LEAK_CHECK_ENABLED: the Stage-B Haiku leak-check backstop — a
+    #   cheap single-shot that reads a blind pack and returns any price/target/
+    #   valuation number that survived the regex firewall. Run BEFORE any LLM
+    #   seat consumes a pack; flagged tokens are redacted (or the LLM seats
+    #   abstain for that symbol). Default ON when the seat engine runs, but the
+    #   whole seat path is dark, so it never fires in prod until a seat runs.
+    #   Degrades to "pass" only if Haiku is unavailable (logged).
+    XE_SEATS_ENABLED: bool = os.getenv("XE_SEATS_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_PACK_LEAK_CHECK_ENABLED: bool = os.getenv("XE_PACK_LEAK_CHECK_ENABLED", "1").lower() in {"1", "true", "yes"}
+    # Per-seat model ids. Two Sonnet personas share XE_SEAT_SONNET_MODEL (they
+    # differ only in persona prompt); the outside-view + leak-check seats share
+    # XE_SEAT_HAIKU_MODEL; the cross-family seat uses XE_SEAT_CROSS_MODEL
+    # (OpenAI). Resolve via env — never hardcode a retired id at a call site.
+    XE_SEAT_SONNET_MODEL: str = os.getenv("XE_SEAT_SONNET_MODEL", "claude-sonnet-4-6")
+    XE_SEAT_HAIKU_MODEL: str = os.getenv("XE_SEAT_HAIKU_MODEL", "claude-haiku-4-5-20251001")
+    XE_SEAT_CROSS_MODEL: str = os.getenv("XE_SEAT_CROSS_MODEL", "gpt-5.2")
+    XE_PACK_LEAK_CHECK_MODEL: str = os.getenv("XE_PACK_LEAK_CHECK_MODEL", "claude-haiku-4-5-20251001")
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}
