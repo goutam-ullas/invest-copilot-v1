@@ -55,6 +55,21 @@ def _min_cohort_n() -> int:
         return 30
 
 
+def _abstain_on_low_confidence() -> bool:
+    """Whether a base-rate cohort merely FLAGGED low_confidence (it fell back to a
+    coarser parent but still has n >= the floor) should trigger abstention.
+
+    OFF by default. A single fallback to e.g. sector×size with 50-70 observations
+    is a VALID — if wider — base rate: the prior already widens the sd to reflect
+    the lower confidence, so the honest response is to publish a wider interval,
+    NOT to abstain. The genuine-thinness gates (no_cohort / global / n<floor) still
+    fire regardless. Abstaining on every fallback abstained on ~100% of names
+    (every mega-cap's full sector×size×growth cell is thin → universal fallback),
+    which starves the burn-in ledger of any scoreable forecast. Kept as a tunable
+    for a future calibration posture."""
+    return os.getenv("XE_ABSTAIN_ON_LOW_CONFIDENCE", "0").lower() in ("1", "true", "yes")
+
+
 def _max_seat_iqr() -> float:
     """Max weighted IQR (in notch units) of seat notches on ANY driver before the
     seats are judged to disagree wildly. 3 notches = 0.75σ of spread."""
@@ -222,8 +237,12 @@ def _cohort_is_sparse(prior: dict) -> dict | None:
         except (TypeError, ValueError):
             pass
     # base_rate_engine flags low_confidence + fell_back when it had to widen the
-    # sd off a coarse parent cohort — that is exactly the sparse signal.
-    if g25.get("low_confidence"):
+    # sd off a coarse parent cohort. That is NOT by itself a reason to abstain: a
+    # fallback cohort that still clears the n floor (checked above) is a valid,
+    # wider base rate the prior already reflects via a widened sd. This trigger is
+    # OFF by default (see _abstain_on_low_confidence) — enabling it abstained on
+    # ~100% of names since every mega-cap falls back at least one level.
+    if g25.get("low_confidence") and _abstain_on_low_confidence():
         return {"reason": "cohort_low_confidence", "cohort_level": lvl,
                 "fell_back": bool(g25.get("fell_back"))}
     return None

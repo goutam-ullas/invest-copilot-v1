@@ -77,9 +77,26 @@ def test_cohort_n_below_floor_abstains():
     assert "sparse_cohort" in d["reasons"]
 
 
-def test_cohort_low_confidence_abstains():
-    """base_rate_engine flags low_confidence + fell_back when it widens sd off a
-    coarse parent cohort — now threaded into the prior, this must fire the gate."""
+def test_cohort_low_confidence_publishes_by_default(monkeypatch):
+    """A cohort that merely FLAGGED low_confidence (fell back one level) but still
+    clears the n floor is a valid, wider base rate — it must PUBLISH by default,
+    not abstain. Abstaining on every fallback abstained on ~100% of names (every
+    mega-cap falls back at least one level) and starved the burn-in ledger."""
+    monkeypatch.delenv("XE_ABSTAIN_ON_LOW_CONFIDENCE", raising=False)
+    prior = _good_prior()  # n=120, comfortably above the floor
+    prior["_detail"]["growth_2_5"]["low_confidence"] = True
+    prior["_detail"]["growth_2_5"]["fell_back"] = True
+    d = AB.evaluate(symbol="T", region="us", prior=prior,
+                    aggregate_result=_good_agg(), seats=[{}]*4)
+    assert d["abstain"] is False
+    assert d["reasons"] == []
+
+
+def test_cohort_low_confidence_abstains_when_flag_on(monkeypatch):
+    """The low_confidence trigger is retained as a tunable — with
+    XE_ABSTAIN_ON_LOW_CONFIDENCE=1 it fires on a fallback cohort (finding-B
+    mechanism, off by default)."""
+    monkeypatch.setenv("XE_ABSTAIN_ON_LOW_CONFIDENCE", "1")
     prior = _good_prior()
     prior["_detail"]["growth_2_5"]["low_confidence"] = True
     prior["_detail"]["growth_2_5"]["fell_back"] = True
