@@ -119,6 +119,26 @@ def _fv_sd_shrink() -> float:
         return 0.5
 
 
+def _fv_growth_sd_shrink() -> float:
+    """An ADDITIONAL growth-specific shrink on top of _fv_sd_shrink, applied only
+    to the growth drivers (year-1 + years-2-5). Growth is the one driver where the
+    cross-sectional cohort sd most overstates a single firm's FORECAST
+    uncertainty: growth persistence r≈0 makes the cohort maximally dispersed, yet
+    for a known large-cap our forecast of its multi-year CAGR is far tighter than
+    the peer spread (its own history + guidance + competitive position anchor it).
+    A single constant CAGR draw applied PERFECTLY-CORRELATED across years 2-5 then
+    compounds that overstated sd through the DCF — variance attribution showed
+    growth is 80-95% of the fair-value width (KO 8.1×→3.9× / MSFT 6.9×→2.9× when
+    zeroed). This knob tightens ONLY growth so the posterior fair-value width lands
+    in a usable band (~4-8×) without narrowing the well-grounded margin/terminal
+    dispersions. The downstream underconfident-cold-start calibration (1.4× widen)
+    still applies. Default 0.6."""
+    try:
+        return _clamp(float(os.getenv("XE_FV_GROWTH_SD_SHRINK", "0.6")), 0.05, 1.0)
+    except Exception:
+        return 0.6
+
+
 # ---------------------------------------------------------------------------
 # Idio-vol estimator vs the SECTOR ETF (PR-2.3) — the min-spread floor input.
 # ---------------------------------------------------------------------------
@@ -573,8 +593,13 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
             # compounding; year-1 is a single, low-leverage year.
             p_25["mean"] = _anch(impd.get("implied_5y_cagr"), p_25["mean"])
             p_margin["mstar_mean"] = _anch(impd.get("terminal_margin"), p_margin["mstar_mean"])
-            p_y1["sd"] = float(p_y1["sd"]) * sh
-            p_25["sd"] = float(p_25["sd"]) * sh
+            # base shrink (all drivers) toward single-firm forecast uncertainty,
+            # plus an ADDITIONAL growth-specific shrink (growth's cohort sd most
+            # overstates single-firm uncertainty + it compounds hardest — see
+            # _fv_growth_sd_shrink).
+            gsh = _fv_growth_sd_shrink()
+            p_y1["sd"] = float(p_y1["sd"]) * sh * gsh
+            p_25["sd"] = float(p_25["sd"]) * sh * gsh
             p_margin["mstar_sd"] = float(p_margin["mstar_sd"]) * sh
             anchored = True
     except Exception as e:
