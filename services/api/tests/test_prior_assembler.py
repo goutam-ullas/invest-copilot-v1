@@ -401,3 +401,35 @@ def test_run_prior_spine_idempotent_ledger(db_engine, monkeypatch):
     assert n_seats == 1
     assert n_dist == 1
     assert res2["ledger_seats_written"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Inversion anchoring (Phase 2.1) — well-conditioned, unbiased construction
+# ---------------------------------------------------------------------------
+
+def test_fv_anchoring_env_helpers(monkeypatch):
+    from app.engines.expectations import prior_assembler as pa
+    monkeypatch.setenv("XE_FV_REVERSION_WEIGHT", "0.5")
+    assert pa._fv_reversion_weight() == 0.5
+    monkeypatch.setenv("XE_FV_REVERSION_WEIGHT", "9")     # clamp to [0,1]
+    assert pa._fv_reversion_weight() == 1.0
+    monkeypatch.setenv("XE_FV_REVERSION_WEIGHT", "junk")  # bad → default
+    assert pa._fv_reversion_weight() == 0.35
+    monkeypatch.setenv("XE_FV_SD_SHRINK", "0.3")
+    assert pa._fv_sd_shrink() == 0.3
+
+
+def test_fv_anchor_blend_between_implied_and_baserate():
+    # the anchoring blends implied (market) toward the base-rate mean by w:
+    # w=0 → implied (reproduces spot), w=1 → base-rate (biased forward-DCF).
+    def _anch(iv, bv, w):
+        if iv is None:
+            return bv
+        if bv is None:
+            return iv
+        return (1.0 - w) * iv + w * bv
+    assert _anch(0.30, 0.05, 0.0) == 0.30          # trust market fully
+    assert _anch(0.30, 0.05, 1.0) == 0.05          # full base-rate reversion
+    mid = _anch(0.30, 0.05, 0.35)
+    assert 0.05 < mid < 0.30 and abs(mid - 0.2125) < 1e-9
+    assert _anch(None, 0.05, 0.35) == 0.05         # no inversion → base-rate

@@ -1867,20 +1867,23 @@ def _xe_project_price(
     *, rev0: float, margin_start: float, g_y1: float, g_path: list[float],
     mstar: float, ramp_T: float, capex: float, nwc: float, tax: float,
     net_debt: float, shares: float, wacc: float, g_term: float, rf: float,
-    midyear: bool,
+    midyear: bool, exit_multiple: float = 14.0, is_high_growth: bool = False,
 ) -> float:
     """Pure 10-year FCFF DCF → per-share fair value for ONE Monte-Carlo draw.
 
     Growth: year-1 = g_y1, years 2..N follow the supplied `g_path` (already the
     cohort direct-r fade + deterministic glide, one entry per year 2..N).
     Margin: glides linearly from `margin_start` to `mstar` over `ramp_T` years,
-    then holds. Terminal: Gordon growth capped at min(rf, wacc−1%). Mirrors the
-    inversion's `implied_price` conventions so the two spines are consistent."""
+    then holds. Terminal: a BLEND of Gordon growth (capped at min(rf, wacc−1%))
+    and a bounded EV/EBITDA exit multiple — mirroring the live LA DCF so the
+    (wacc−g) denominator can't blow the terminal value (and the whole
+    distribution) up. Mirrors the inversion's `implied_price` conventions."""
     if shares <= 0 or rev0 <= 0:
         return 0.0
     rev = rev0
     pv = 0.0
     last_fcf = 0.0
+    last_ebitda = 0.0
     ramp = max(1.0, float(ramp_T))
     for t in range(1, _XE_N_EXPLICIT + 1):
         if t == 1:
@@ -1896,12 +1899,18 @@ def _xe_project_price(
         disc_t = (t - 0.5) if midyear else t
         pv += fcf / ((1.0 + wacc) ** disc_t)
         last_fcf = fcf
-    # Terminal — Gordon capped at min(rf, wacc-1%); rf cap prevents "grows faster
-    # than the economy forever" (same guard as _project_scenario).
+        last_ebitda = ebitda
+    # Terminal — blend Gordon growth + a bounded EV/EBITDA exit multiple. The
+    # Gordon leg alone is ill-conditioned: a low-WACC draw drives (wacc−tg)
+    # toward the 1% floor and the terminal multiple toward ~100×, blowing out
+    # the fair-value spread. The bounded exit leg (6–28× EBITDA) caps that.
     tg = min(g_term, rf, wacc - 0.01)
     if wacc <= tg:
         tg = wacc - 0.01
-    tv = last_fcf * (1.0 + tg) / (wacc - tg)
+    tv_gordon = last_fcf * (1.0 + tg) / (wacc - tg)
+    tv_exit = last_ebitda * exit_multiple
+    tv = (0.3 * tv_gordon + 0.7 * tv_exit) if is_high_growth \
+        else (0.5 * tv_gordon + 0.5 * tv_exit)
     disc_N = (_XE_N_EXPLICIT - 0.5) if midyear else _XE_N_EXPLICIT
     pv += tv / ((1.0 + wacc) ** disc_N)
     equity = pv - net_debt
@@ -1993,6 +2002,11 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
         tg_sd = max(0.0, float(tp.get("g_sd", 0.005)))
         rf = float(wp.get("rf", WACC_RISK_FREE))
         tg_cap = float(tp.get("cap", rf))  # Gordon-capped at rf (never > rf)
+        # bounded EV/EBITDA exit multiple for the terminal blend (caps the Gordon
+        # (wacc-tg) blow-up); drawn per iteration around the sector base.
+        exit_mult_base = float(tp.get("exit_multiple", 14.0))
+        exit_mult_sd = max(0.0, float(tp.get("exit_multiple_sd", 0.0)))
+        is_high_growth = bool(tp.get("is_high_growth", False))
 
         # wacc_base is the kept _compute_wacc output (already includes the size
         # premium); the per-draw WACC perturbs around it, so no separate
@@ -2016,6 +2030,7 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
             z_erp = rng.gauss(0.0, 1.0)
             z_beta = rng.gauss(0.0, 1.0)
             z_tg = rng.gauss(0.0, 1.0)
+            z_exit = rng.gauss(0.0, 1.0)   # exit-multiple dispersion (independent)
 
             # correlated draws (systematic + idiosyncratic, unit variance)
             eps_g = rho_g * z_sys + math.sqrt(max(0.0, 1.0 - rho_g ** 2)) * z_g
@@ -2066,11 +2081,13 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
                     frac = (yr - 5) / max(1, (_XE_N_EXPLICIT - 5))
                     g_path.append(g25_draw * (1.0 - frac) + glide_target * frac)
 
+            exit_mult_draw = _clamp(exit_mult_base * (1.0 + exit_mult_sd * z_exit), 5.0, 30.0)
             fv = _xe_project_price(
                 rev0=rev0, margin_start=margin_start, g_y1=g_y1, g_path=g_path,
                 mstar=mstar, ramp_T=ramp_T, capex=capex, nwc=nwc, tax=tax,
                 net_debt=net_debt, shares=shares, wacc=wacc_draw,
                 g_term=g_term_draw, rf=rf, midyear=midyear,
+                exit_multiple=exit_mult_draw, is_high_growth=is_high_growth,
             )
             # floor at $0.01 — negative equity is a valid finding but not a price
             fvs.append(max(0.01, fv))

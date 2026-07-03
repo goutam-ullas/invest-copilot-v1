@@ -98,6 +98,27 @@ def _clamp(x: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
 
 
+def _fv_reversion_weight() -> float:
+    """How far the fair-value drivers revert from the market-implied (inversion-
+    anchored) center toward the base-rate cohort mean. 0 = trust the market
+    entirely (fair value ≈ spot); 1 = the pure base-rate forward-DCF view (the
+    mean-reversion-biased, ill-conditioned original). Modest default."""
+    try:
+        return _clamp(float(os.getenv("XE_FV_REVERSION_WEIGHT", "0.35")), 0.0, 1.0)
+    except Exception:
+        return 0.35
+
+
+def _fv_sd_shrink() -> float:
+    """Shrink the CROSS-SECTIONAL cohort sd toward single-firm forecast
+    uncertainty: a single constant multi-year growth draw compounded over 4-5
+    years otherwise over-disperses the fair-value distribution 10-100×."""
+    try:
+        return _clamp(float(os.getenv("XE_FV_SD_SHRINK", "0.5")), 0.05, 1.0)
+    except Exception:
+        return 0.5
+
+
 # ---------------------------------------------------------------------------
 # Idio-vol estimator vs the SECTOR ETF (PR-2.3) — the min-spread floor input.
 # ---------------------------------------------------------------------------
@@ -507,11 +528,55 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
     tax_in = historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE
     net_debt = (historical.get("total_debt") or 0) - (historical.get("cash_and_equivalents") or 0)
 
-    # --- per-parameter priors ---
+    # --- per-parameter priors (base-rate / consensus centers) ---
     p_y1 = _year1_growth_prior(conn, sym, historical, cohort, rev0)
     p_25 = _growth_2_5_prior(conn, cohort, p_y1["mean"])
     p_margin = _margin_prior(conn, cohort, margin_now, p_y1["mean"])
     p_terminal = _terminal_prior(conn, cohort, rf, p_25["mean"])
+
+    # --- inversion anchoring (the well-conditioned, unbiased construction) ---
+    # Re-center the driver priors on the Phase-1 expectations inversion — the
+    # driver vector that REPRODUCES spot — reverting toward the base-rate cohort
+    # mean only by w_rev. This centers the fair-value distribution near spot
+    # instead of the mean-reversion-biased forward-DCF-from-base-rates (which
+    # valued mega-cap quality 40-70% below spot and blew the width to 10-100×).
+    # The fair-value-vs-spot gap becomes a DAMPED base-rate reversion of the
+    # market-implied drivers — the honest variant signal. Dispersions shrink
+    # from the cross-sectional cohort sd toward single-firm forecast uncertainty.
+    anchored = False
+    try:
+        imp_res = inv.invert_expectations(sym, region, conn)
+        if imp_res.get("invertible"):
+            impd = imp_res.get("implied") or {}
+            w = _fv_reversion_weight()
+            sh = _fv_sd_shrink()
+
+            def _anch(iv, bv):
+                if iv is None:
+                    return bv
+                if bv is None:
+                    return iv
+                return (1.0 - w) * float(iv) + w * float(bv)
+
+            p_y1["mean"] = _anch(impd.get("g0"), p_y1["mean"])
+            p_25["mean"] = _anch(impd.get("implied_5y_cagr"), p_25["mean"])
+            p_margin["mstar_mean"] = _anch(impd.get("terminal_margin"), p_margin["mstar_mean"])
+            p_y1["sd"] = float(p_y1["sd"]) * sh
+            p_25["sd"] = float(p_25["sd"]) * sh
+            p_margin["mstar_sd"] = float(p_margin["mstar_sd"]) * sh
+            anchored = True
+    except Exception as e:
+        log.debug("inversion anchoring failed for %s: %s", sym, e)
+
+    # Bounded EV/EBITDA exit multiple for the terminal blend (caps the Gordon
+    # (wacc-g) blow-up), computed from the ANCHORED growth level.
+    from ..forward_model import _sector_exit_multiple
+    _is_hg = (p_25["mean"] or 0.0) > 0.10 or (p_y1["mean"] or 0.0) > 0.15
+    _roic = (historical.get("roic") or historical.get("roic_avg")
+             or historical.get("roic_latest"))
+    p_terminal["exit_multiple"] = _sector_exit_multiple(sector, _roic, _is_hg)
+    p_terminal["exit_multiple_sd"] = 0.18
+    p_terminal["is_high_growth"] = _is_hg
     p_rerating = _rerating_prior(conn, sym, region, historical, spot, shares)
     p_carry = _carry(conn, sym)
 
@@ -523,6 +588,7 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
         "run_ts": now.isoformat(),
         "sector": sector,
         "cohort_key": cohort_key,
+        "fv_anchored": anchored,
         "spot": spot,
         "wacc": wacc,
         "ctx": {
@@ -549,7 +615,10 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
                 "ramp_years": p_margin["ramp_years"],
             },
             "terminal": {"g_mean": p_terminal["g_mean"], "g_sd": p_terminal["g_sd"],
-                         "cap": p_terminal["cap"]},
+                         "cap": p_terminal["cap"],
+                         "exit_multiple": p_terminal["exit_multiple"],
+                         "exit_multiple_sd": p_terminal["exit_multiple_sd"],
+                         "is_high_growth": p_terminal["is_high_growth"]},
             "wacc": {"base": wacc, "erp": wacc_info.get("erp") or 0.055,
                      "beta": wacc_info.get("beta") or 1.0, "rf": rf,
                      "size_premium": wacc_info.get("size_premium") or 0.0},
