@@ -54,6 +54,26 @@ LEAK_CHECK_VERSION = "pack_leak_check:v1"
 # needs. Only free prose (snippet text/title, sector/name strings) is checked.
 _TEXT_FIELDS = ("text", "title")
 
+# Haiku is instructed to exclude percentages/margins/bps, but occasionally slips
+# (flags "5.8%"). A bare percentage / bps / fraction is a legitimate fundamental,
+# NOT a price — dropping it keeps the growth signal in the pack. Keep anything
+# with a currency symbol or a price-context word.
+_PCT_ONLY = re.compile(r'^\s*[-+]?\d[\d,\.]*\s*%\s*$')
+_HAS_PCT = re.compile(r'\d\s*%')
+_HAS_BPS = re.compile(r'\bbps\b|basis\s*points?', re.I)
+_PRICE_CTX = re.compile(r'price|target|per\s*share|worth|valued|fair\s*value|objective|\$|€|£|¥', re.I)
+
+
+def _is_false_positive_token(token: str) -> bool:
+    s = token.strip()
+    if _PRICE_CTX.search(s):
+        return False  # currency / explicit price context → a real price, keep
+    if _PCT_ONLY.match(s):
+        return True
+    if _HAS_PCT.search(s) or _HAS_BPS.search(s):
+        return True   # a percentage/bps expression → fundamental, not a price
+    return False
+
 
 def _flag_enabled() -> bool:
     return bool(getattr(settings, "XE_PACK_LEAK_CHECK_ENABLED", True))
@@ -172,7 +192,7 @@ def check_pack(pack: dict) -> dict:
     tokens: list[str] = []
     for t in (toks or []):
         s = str(t or "").strip()
-        if s:
+        if s and not _is_false_positive_token(s):
             tokens.append(s[:120])
     tokens = tokens[:50]
     if tokens:

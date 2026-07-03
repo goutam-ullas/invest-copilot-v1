@@ -646,3 +646,32 @@ def test_evidence_query_cache_persists_cross_connection(db_engine, monkeypatch):
     with db_engine.connect() as fresh2:
         cached = er._cache_read_queries(fresh2, ihash)
     assert cached == ["margins costs", "demand"]
+
+
+# ---------------------------------------------------------------------------
+# Real-prod-data crash fixes (period label int-coercion; leak-check %-filter)
+# ---------------------------------------------------------------------------
+
+def test_normalize_path_tolerates_period_labels():
+    from app.engines.expectations import forecast_seats as fs
+    # a source may hand back a period LABEL as `q` instead of an int quarter
+    raw = [
+        {"q": "Q1 FY2027 (May 2026)", "p10": -0.05, "p50": 0.0, "p90": 0.05},
+        {"q": "Q2 2026", "p50": 0.02},
+        {"q": 3, "p50": 0.03},
+    ]
+    out = fs._normalize_fundamental_path(raw)              # must not raise int('Q1 FY2027…')
+    assert [e["q"] for e in out] == [1, 2, 3]  # labels → position index; int kept
+    assert out[0]["p50"] == 0.0
+
+
+def test_leak_check_percentage_not_flagged_as_price():
+    from app.engines.expectations import pack_leak_check as plc
+    assert plc._is_false_positive_token("5.8%") is True
+    assert plc._is_false_positive_token("35% margin") is True
+    assert plc._is_false_positive_token("300 bps") is True
+    assert plc._is_false_positive_token("40% of revenue") is True
+    # real prices are kept
+    assert plc._is_false_positive_token("$250") is False
+    assert plc._is_false_positive_token("price target 300") is False
+    assert plc._is_false_positive_token("worth 88 per share") is False

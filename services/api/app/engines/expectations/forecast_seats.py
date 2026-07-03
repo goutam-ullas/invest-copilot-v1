@@ -288,7 +288,15 @@ def _normalize_fundamental_path(raw: Any) -> list[dict]:
     for i, e in enumerate(raw[:_PATH_MAX_Q]):
         if not isinstance(e, dict):
             continue
-        entry: dict[str, Any] = {"q": int(e.get("q") or (i + 1))}
+        # `q` is a quarter INDEX (1..8). A source (an LLM seat, or a consensus
+        # period) may hand back a period LABEL ("Q1 FY2027 (May 2026)") instead
+        # of an int — coerce safely, falling back to the position index rather
+        # than crashing the whole run on int("Q1 FY2027 …").
+        try:
+            q = int(e.get("q"))
+        except (TypeError, ValueError):
+            q = i + 1
+        entry: dict[str, Any] = {"q": q}
         got = False
         for key in ("p10", "p50", "p90"):
             v = e.get(key)
@@ -949,6 +957,8 @@ def run_seats_for_symbol(
         seats: list[dict] = []
 
         # 4a. LLM seats (single completion each; no tool loop; independent)
+        # Each seat is INDIVIDUALLY contained — one seat raising must abstain
+        # only itself, never kill the whole run (the seats are independent).
         if run_llm:
             for spec in _seat_specs():
                 if abstain_llm:
@@ -956,20 +966,33 @@ def run_seats_for_symbol(
                     seats.append({**o, "abstained": True,
                                   "abstain_reason": "pack_leak_abstain"})
                     continue
-                seats.append(_run_llm_seat(
-                    seat_id=spec["seat_id"], provider=spec["provider"],
-                    model=spec["model"], persona=spec["persona"],
-                    pack=guarded_pack, claims=claims, claims_by_id=claims_by_id))
+                try:
+                    seats.append(_run_llm_seat(
+                        seat_id=spec["seat_id"], provider=spec["provider"],
+                        model=spec["model"], persona=spec["persona"],
+                        pack=guarded_pack, claims=claims, claims_by_id=claims_by_id))
+                except Exception as e:
+                    log.warning("run_seats(%s) LLM seat %s failed: %s", sym, spec["seat_id"], e)
+                    o = _empty_seat_output(spec["seat_id"], "llm", model_id=spec["model"])
+                    seats.append({**o, "ok": False, "abstained": True,
+                                  "abstain_reason": "seat_error"})
 
-        # 4b. deterministic seats (pure; always run)
-        det = [
-            _seat_consensus_implied(conn, sym, region),
-            _seat_options_implied(sym, region),
-            _seat_scenario_prior(conn, sym),
-            _seat_factor_momentum(conn, sym),
-            _seat_naive(),
+        # 4b. deterministic seats (pure; always run) — each contained so e.g. a
+        # single bad consensus period label can't abort the batch.
+        det_specs = [
+            ("seat_consensus_implied", lambda: _seat_consensus_implied(conn, sym, region)),
+            ("options_implied", lambda: _seat_options_implied(sym, region)),
+            ("seat_scenario_prior", lambda: _seat_scenario_prior(conn, sym)),
+            ("seat_factor_momentum", lambda: _seat_factor_momentum(conn, sym)),
+            ("seat_naive", lambda: _seat_naive()),
         ]
-        for o in det:
+        for sid, fn in det_specs:
+            try:
+                o = fn()
+            except Exception as e:
+                log.warning("run_seats(%s) det seat %s failed: %s", sym, sid, e)
+                o = {**_empty_seat_output(sid, "deterministic"), "ok": False,
+                     "abstained": True, "abstain_reason": "seat_error"}
             seats.append(_finalize_seat_output(o, claims_by_id))
 
         result["seats"] = seats
