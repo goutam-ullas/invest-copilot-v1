@@ -1863,14 +1863,6 @@ def fetch_forward_model(symbol: str) -> dict | None:
 
 # Projection window for the prior-only spine (matches the inversion's _N_EXPLICIT).
 _XE_N_EXPLICIT = 10
-# Standard-normal inverse-CDF constant reuse (Acklam-free): we use a rational
-# approximation local to this module so there is no scipy dependency.
-
-# z for p10/p90 etc. — the empirical draws give the quantiles, but we keep a
-# small helper for the analytic min-spread floor comparison.
-_XE_Z_10_90 = 1.2815515655446004
-
-
 def _xe_project_price(
     *, rev0: float, margin_start: float, g_y1: float, g_path: list[float],
     mstar: float, ramp_T: float, capex: float, nwc: float, tax: float,
@@ -2002,10 +1994,12 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
         rf = float(wp.get("rf", WACC_RISK_FREE))
         tg_cap = float(tp.get("cap", rf))  # Gordon-capped at rf (never > rf)
 
+        # wacc_base is the kept _compute_wacc output (already includes the size
+        # premium); the per-draw WACC perturbs around it, so no separate
+        # size_premium term is needed here.
         wacc_base = float(wp.get("base") or ctx.get("wacc") or 0.09)
         beta = float(wp.get("beta", 1.0))
         erp = float(wp.get("erp", WACC_ERP))
-        size_premium = float(wp.get("size_premium", 0.0))
 
         rng = _random.Random(int(seed))
         # correlation of the systematic factor into year-1 growth (rho_g) and
@@ -2048,13 +2042,17 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
             mstar = _clamp(mstar, 0.01, 0.60)
 
             tg = tg_mean + tg_sd * z_tg
-            tg = min(tg, tg_cap)              # Gordon-capped at rf
-            tg = _clamp(tg, -0.02, tg_cap)
+            # Gordon-capped at rf; cap is the hard ceiling (drop the -0.02 floor
+            # below it in a negative-rf regime so the floor can't win over cap).
+            tg = _clamp(min(tg, tg_cap), min(-0.02, tg_cap), tg_cap)
 
-            # WACC perturbation: ±50 bps ERP (≈ ±0.005 at 1σ), ±0.15 beta.
+            # WACC perturbation: ±50 bps ERP (≈ ±0.005 at 1σ), ±0.15 beta —
+            # applied as a first-order CAPM DELTA on the kept _compute_wacc base,
+            # so any non-CAPM component of the base (debt blend / size premium) is
+            # preserved rather than silently discarded by a CAPM-only rebuild.
             erp_draw = erp + 0.005 * z_erp
             beta_draw = _clamp(beta + 0.15 * z_beta, 0.2, 3.0)
-            wacc_draw = rf + beta_draw * max(0.0, erp_draw) + size_premium
+            wacc_draw = wacc_base + (beta_draw - beta) * max(0.0, erp) + beta * (erp_draw - erp)
             wacc_draw = _clamp(wacc_draw, 0.05, 0.20)
             g_term_draw = min(tg, wacc_draw - 0.01)
 

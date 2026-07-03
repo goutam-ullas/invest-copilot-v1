@@ -338,8 +338,11 @@ def _terminal_prior(conn, cohort: dict | None, rf: float, y25_mean: float) -> di
         adj = _clamp(mf_mean * 0.05, -0.005, 0.005)
         tg = base_tg + adj
     cap = float(rf)
-    tg = min(tg, cap)
-    tg = _clamp(tg, -0.02, cap)
+    # cap (=rf) is the HARD Gordon ceiling; drop the -0.02 floor below it in a
+    # negative-rf regime so the floor can never win over the cap (else g_mean
+    # could print above the published cap).
+    floor = min(-0.02, cap)
+    tg = _clamp(min(tg, cap), floor, cap)
     # dispersion on terminal growth is small (it is a long-run anchor)
     tg_sd = 0.004
     return {"g_mean": round(tg, 5), "g_sd": tg_sd, "cap": round(cap, 5),
@@ -437,6 +440,15 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
     )
 
     now = datetime.now(timezone.utc)
+    # PIT/backtest scoring is NOT wired yet: _extract_historical is anchor-
+    # filtered, but spot / consensus / idio-vol / run_ts / resolve_at are all
+    # read as-of-now, which would silently leak future data into a point-in-time
+    # ledger seat — the exact leakage this engine exists to eliminate. Fail
+    # CLOSED until PR-5.2 (blind-PIT harness) threads the anchor through every
+    # as-of read and validates it end-to-end.
+    if anchor_date is not None:
+        return {"ok": True, "symbol": sym, "region": region, "invertible": False,
+                "reason": "anchor_pit_not_wired", "run_ts": now.isoformat()}
     historical = _extract_historical(sym, conn, anchor_date=anchor_date)
     if historical is None:
         return {"ok": True, "symbol": sym, "region": region, "invertible": False,
@@ -593,6 +605,18 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
         q = dict(dist.get("quantiles") or {})
         p50 = q.get("p50")
 
+        # Degenerate-equity abstain: for a distressed / over-levered name almost
+        # every draw yields negative equity and is clamped to the $0.01 floor, so
+        # even p90 sits at the floor. Widening that to the min-spread band would
+        # publish a false-precision ~$0.01 fair value — abstain instead (an FCF
+        # DCF is meaningless when the equity distribution has collapsed).
+        p90_raw = q.get("p90")
+        if p50 is None or p50 <= 0 or (p90_raw is not None and p90_raw <= 0.02):
+            return {"ok": True, "invertible": False,
+                    "reason": "degenerate_negative_equity",
+                    "symbol": symbol.upper(), "sector": prior.get("sector"),
+                    "spot": prior.get("spot"), "prior": prior}
+
         # min-spread floor: widen a degenerate distribution to at least the
         # symbol's own realized idiosyncratic dispersion (never < 15%).
         iv = idio_vol_vs_sector(conn, symbol.upper(), prior.get("sector"), region)
@@ -736,14 +760,6 @@ def _write_ledger_seat(conn, result: dict) -> bool:
     region = result.get("region", "us")
     run_ts = result.get("run_ts") or datetime.now(timezone.utc).isoformat()
     spot = result.get("spot")
-    # once-per-day idempotency across sweeps
-    if common.ledger_row_exists(conn, symbol=sym, region=region,
-                                model_version=MODEL_VERSION,
-                                object_type="price_quantiles",
-                                horizon_days=_LEDGER_HORIZON_DAYS,
-                                since=common._day_start(run_ts)):
-        return False
-    snap = common.consensus_snapshot(conn, sym, region, run_ts)
     resolve_at = common._to_dt(run_ts) + timedelta(days=_LEDGER_HORIZON_DAYS)
     payload = {
         "quantiles": {"p10": q["p10"], "p50": q["p50"], "p90": q["p90"]},
@@ -752,11 +768,22 @@ def _write_ledger_seat(conn, result: dict) -> bool:
         "expected_return": result.get("expected_return"),
         "spread_floored": result.get("spread_floored"),
     }
-    # savepoint the ledger insert so a swallowed PG error inside insert_ledger_row
-    # (which does not open its own savepoint) can't poison the caller's
-    # per-symbol savepoint and lose the already-written distribution row.
+    # Contain EVERY DB op — the two leaf reads (ledger_row_exists,
+    # consensus_snapshot, which swallow their own errors WITHOUT a savepoint) AND
+    # the insert — inside ONE savepoint. On Postgres a swallowed error in a leaf
+    # read leaves the tx aborted; without this the RELEASE of the caller's
+    # per-symbol savepoint would fail and roll back the already-written
+    # distribution row. begin_nested() recovers even from a swallowed abort.
     try:
         with conn.begin_nested():
+            # once-per-day idempotency across sweeps
+            if common.ledger_row_exists(conn, symbol=sym, region=region,
+                                        model_version=MODEL_VERSION,
+                                        object_type="price_quantiles",
+                                        horizon_days=_LEDGER_HORIZON_DAYS,
+                                        since=common._day_start(run_ts)):
+                return False
+            snap = common.consensus_snapshot(conn, sym, region, run_ts)
             return common.insert_ledger_row(
                 conn, symbol=sym, region=region, run_ts=run_ts,
                 model_version=MODEL_VERSION, object_type="price_quantiles",
