@@ -109,6 +109,34 @@ def _clamp01(x: float) -> float:
     return max(0.0, min(1.0, x))
 
 
+def _winsor_final_quantiles(q: dict, spot: float) -> dict:
+    """Clamp each published fair-value quantile to a WIDE spot-relative band
+    [XE_FV_FINAL_CLAMP_LO×spot, XE_FV_FINAL_CLAMP_HI×spot]. This is the LAST
+    width control (after the calibration widening) and bounds the degenerate
+    thin-margin×leverage / low-WACC tails the DCF over-produces. Clamping is
+    monotonic → quantile order (p10≤p50≤p90) is preserved, and the band is wide
+    enough (0.35×–3× by default) that the median + normal names are untouched —
+    only the degenerate tails are trimmed. No-op when spot is unknown."""
+    if not q or not spot or spot <= 0:
+        return q
+    try:
+        lo = _clamp01_pos(float(os.getenv("XE_FV_FINAL_CLAMP_LO", "0.35"))) * spot
+        hi = max(1.0, float(os.getenv("XE_FV_FINAL_CLAMP_HI", "3.0"))) * spot
+    except Exception:
+        lo, hi = 0.35 * spot, 3.0 * spot
+    out = {}
+    for k, v in q.items():
+        try:
+            out[k] = max(lo, min(hi, float(v)))
+        except (TypeError, ValueError):
+            out[k] = v
+    return out
+
+
+def _clamp01_pos(x: float) -> float:
+    return max(0.01, min(1.0, x))
+
+
 def _resolve_compat_industry(conn, symbol: str) -> str | None:
     """Resolve the symbol's GICS industry for the compat analyst_research row so
     the industry calibrator (assumptions_researcher._lookup_industry_growth_anchor
@@ -339,6 +367,15 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
                                                 conn=conn)
         raw_q = (agg.get("fair_value") or {}).get("quantiles") or {}
         widened_q = interval_calibration.widen_quantiles(raw_q, cal_map=cal_map)
+        # Bound the FINAL published quantiles to a spot-relative band. The
+        # cold-start underconfident widening above is applied AFTER the
+        # aggregator's draw-level winsorization, so it can re-inflate the tails
+        # past the band (a thin-margin levered name's p10 fell back toward $0).
+        # This is the authoritative published-width control: it trims the
+        # degenerate thin-margin/leverage + low-WACC tails uniformly while leaving
+        # the median + normal names untouched (band is wide — a name can still be
+        # worth 0.35×–3× its price, a −65%/+200% variant range).
+        widened_q = _winsor_final_quantiles(widened_q, spot)
 
         # baseline for the logit-shrink = the scenario_prior seat's implied
         # P(beat) if present, else 0.50.
