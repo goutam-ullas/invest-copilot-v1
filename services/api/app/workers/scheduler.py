@@ -3118,6 +3118,52 @@ def job_base_rate_rebuild():
         log.exception("scheduler: base_rate_rebuild failed: %s", e)
 
 
+def job_expectations_burnin_nightly():
+    """Nightly BURN-IN soak — Expectations Engine Phase 3. Runs the full engine
+    (price-blind seats → aggregate → distributions → forecast_ledger) over the
+    SMALL FIXED XE_ENGINE_BURNIN_TIER (default active_coverage ~20 names ≈
+    $2/night) to prove the UNATTENDED scheduled path during the ~1-week
+    repetition leg of the soak (cron fires, writes land, cost in budget, graceful
+    daily-input drift). The breadth leg — shaking out symbol/sector degeneracy —
+    is the separate MANUAL phased sweep (scripts/run_expectations_batch.py --all
+    --phase-size=N), not this cron.
+
+    DOUBLE-GATED, off by default: fires only when XE_ENGINE_BURNIN_NIGHTLY_ENABLED
+    =1, and the batch persists only when XE_ENGINE_ENABLED=1 (persist master
+    switch). Compat rows stay OFF unless XE_ENGINE_WRITE_COMPAT=1, so burn-in
+    writes only the ship-dark ledger + distributions. Turn the nightly flag OFF
+    after the burn-in week. Logs a DEGENERATE warning if any name misbehaves."""
+    from app.core.config import settings
+    if not getattr(settings, "XE_ENGINE_BURNIN_NIGHTLY_ENABLED", False):
+        return
+    log.info("scheduler: expectations_burnin_nightly starting")
+    try:
+        from sqlalchemy import text as _text
+        from app.db import get_engine as _ge
+        from app.engines.expectations.expectations_pipeline import run_symbol_batch
+        tier = getattr(settings, "XE_ENGINE_BURNIN_TIER", "active_coverage")
+        with _ge().connect() as conn:
+            rows = conn.execute(_text(
+                "SELECT DISTINCT symbol FROM coverage_universe "
+                "WHERE tier = :t AND removed_at IS NULL ORDER BY symbol"
+            ), {"t": tier}).fetchall()
+        symbols = [r[0] for r in rows if r[0]]
+        if not symbols:
+            log.warning("scheduler: expectations_burnin_nightly — no symbols for "
+                        "tier=%s", tier)
+            return
+        result = run_symbol_batch(symbols, region="us")
+        summary = {k: v for k, v in result.items() if k != "health"}
+        log.info("scheduler: expectations_burnin_nightly done (tier=%s, n=%d): %s",
+                 tier, len(symbols), summary)
+        degen = [h["symbol"] for h in (result.get("health") or [])
+                 if h.get("degenerate")]
+        if degen:
+            log.warning("scheduler: expectations_burnin_nightly DEGENERATE %s", degen)
+    except Exception as e:
+        log.exception("scheduler: expectations_burnin_nightly failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -3915,6 +3961,19 @@ def start_scheduler():
         job_base_rate_rebuild,
         CronTrigger(day_of_week="sun", hour=6, minute=20),
         id="base_rate_rebuild",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Expectations Engine Phase 3 — nightly BURN-IN soak (the ~1-week repetition
+    # leg, proving the unattended scheduled path over a small fixed tier).
+    # DOUBLE-gated off by default (XE_ENGINE_BURNIN_NIGHTLY_ENABLED fires it,
+    # XE_ENGINE_ENABLED persists). 04:10 UTC: after prices settle, before
+    # forecast_resolution (05:40). max_instances=1 so a slow night never overlaps.
+    sched.add_job(
+        job_expectations_burnin_nightly,
+        CronTrigger(hour=4, minute=10),
+        id="expectations_burnin_nightly",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

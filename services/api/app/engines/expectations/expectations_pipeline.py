@@ -909,6 +909,33 @@ def persist_symbol(conn, result: dict) -> dict:
 # Batch entry point (flag-gated)
 # ---------------------------------------------------------------------------
 
+# A PUBLISHED forecast whose fair-value width (p90/p10) exceeds this, or whose
+# left tail collapses toward zero, is flagged `degenerate` in the batch health
+# report so the phased-sweep operator catches a WMT-class pathology mid-run
+# (Phase 3.1) instead of after the whole universe. Diagnostic only — never gates.
+_BURNIN_DEGENERATE_WIDTH = float(os.getenv("XE_BURNIN_DEGENERATE_WIDTH", "12.0"))
+
+
+def _symbol_health(sym: str, res: dict) -> dict:
+    """One compact health record per symbol for the batch/sweep report — enough
+    to spot a degenerate distribution without re-reading the DB. Never raises."""
+    d = res.get("distribution") or {}
+    q = (d.get("fair_value") or {}).get("quantiles") or {}
+    spot = d.get("spot")
+    p10, p90 = q.get("p10"), q.get("p90")
+    width = round(p90 / p10, 1) if (p10 and p90 and p10 > 0) else None
+    degenerate = False
+    if res.get("ok") and not res.get("abstain"):
+        if width is not None and width > _BURNIN_DEGENERATE_WIDTH:
+            degenerate = True
+        if p10 is not None and spot and spot > 0 and p10 < 0.08 * spot:
+            degenerate = True
+    return {"symbol": sym, "ok": bool(res.get("ok")),
+            "abstain": bool(res.get("abstain")), "width": width,
+            "degenerate": degenerate,
+            "view": (res.get("compat") or {}).get("view")}
+
+
 def run_symbol_batch(symbols: list[str], region: str = "us", *,
                      run_llm: bool = True, seed: int = 12345,
                      n: int | None = None) -> dict:
@@ -919,8 +946,9 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
     if not _flag_enabled():
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
 
-    symbols_ok = abstained = errored = 0
+    symbols_ok = abstained = errored = degenerate = 0
     ledger_written = dist_written = compat_research = compat_rankings = 0
+    health: list[dict] = []
     try:
         eng = get_engine()
         # Separate read + write connections: the per-symbol READS (pack, seats,
@@ -940,6 +968,10 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
                     read_conn.rollback()
                 except Exception:
                     pass
+                h = _symbol_health(sym, res)
+                health.append(h)
+                if h["degenerate"]:
+                    degenerate += 1
                 if not res.get("ok"):
                     errored += 1
                     continue
@@ -960,11 +992,13 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
         return {
             "ok": True, "symbols": len(symbols), "symbols_ok": symbols_ok,
             "abstained": abstained, "errored": errored,
+            "degenerate": degenerate,
             "ledger_written": ledger_written,
             "distributions_written": dist_written,
             "compat_research_written": compat_research,
             "compat_rankings_written": compat_rankings,
             "compat_rows_written": compat_research + compat_rankings,
+            "health": health,
         }
     except Exception as e:
         log.exception("run_symbol_batch failed: %s", e)

@@ -154,6 +154,19 @@ class Settings:
     #   nothing. At CUTOVER: flip XE_ENGINE_WRITE_COMPAT=1 TOGETHER WITH pointing
     #   the read paths at expectations_engine:v1 — a single deliberate step.
     XE_ENGINE_WRITE_COMPAT: bool = os.getenv("XE_ENGINE_WRITE_COMPAT", "0").lower() in {"1", "true", "yes"}
+    # XE_ENGINE_BURNIN_NIGHTLY_ENABLED — fires the nightly burn-in cron
+    #   (job_expectations_burnin_nightly) over XE_ENGINE_BURNIN_TIER. Default OFF.
+    #   This gates only the CRON; the batch it runs still no-ops unless
+    #   XE_ENGINE_ENABLED=1 (the persist master switch). The burn-in soak plan is
+    #   BREADTH-FIRST: run the phased full-universe sweep manually
+    #   (scripts/run_expectations_batch.py --all --phase-size=N) to shake out
+    #   symbol/sector degeneracy, THEN turn this on for ~1 week to prove the
+    #   unattended scheduled path (cron fires, writes land, cost in budget) over a
+    #   small fixed set. Turn OFF after the burn-in week.
+    XE_ENGINE_BURNIN_NIGHTLY_ENABLED: bool = os.getenv("XE_ENGINE_BURNIN_NIGHTLY_ENABLED", "0").lower() in {"1", "true", "yes"}
+    #   Which coverage tier the nightly burn-in runs over (small + fixed = the
+    #   repetition leg; default active_coverage ~20 names ≈ $2/night).
+    XE_ENGINE_BURNIN_TIER: str = os.getenv("XE_ENGINE_BURNIN_TIER", "active_coverage")
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}
