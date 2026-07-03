@@ -2,8 +2,9 @@
 """Conviction calibration harness.
 
 Reads matured verdict_outcomes rows (the single realized-return backbone —
-weekly-backfilled, benchmark-adjusted, maturity-gated, model_version-filtered
-at write time) and computes calibration metrics showing how well conviction
+weekly-backfilled, benchmark-adjusted, maturity-gated; model_version is
+filtered at READ time here, since the writer also keeps sonnet-prescreen
+rows) and computes calibration metrics showing how well conviction
 predicts realized returns.
 
 PR-0.4 (Expectations Engine eval hygiene): previously re-derived 90d forward
@@ -127,6 +128,7 @@ def run_conviction_calibration(
                 WHERE vo.horizon_days = :hz
                   AND vo.matured = TRUE
                   AND vo.realized_return IS NOT NULL
+                  AND vo.model_version = 'lead_analyst:v1'
                   {reg_filter}
                   AND vo.view IN ('POSITIVE', 'NEGATIVE', 'NEUTRAL')
                   AND vo.conviction IS NOT NULL

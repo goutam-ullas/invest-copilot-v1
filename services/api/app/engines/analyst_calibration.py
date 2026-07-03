@@ -360,7 +360,7 @@ def _compute_methodology_accuracy(conn) -> int:
         now_ts = datetime.now(timezone.utc).isoformat()
         for (method, sector), preds in groups.items():
             if len(preds) < _MIN_SAMPLE_SIZE:
-                continue
+                continue  # cheap pre-filter (dir_evaluable <= len(preds))
 
             # Hit rate: predicted direction vs entry price at run_ts
             hits = 0
@@ -390,7 +390,11 @@ def _compute_methodology_accuracy(conn) -> int:
                 elif pred_dir < 0 and realized_move < 0:
                     hits += 1
 
-            if dir_evaluable == 0:
+            # The min-sample gate and the persisted sample_size both use the
+            # hit-rate DENOMINATOR (dir_evaluable) — predictions without a
+            # resolvable entry price don't judge direction, so counting them
+            # would surface a 2-point hit rate as "N=25" in the LA prompt.
+            if dir_evaluable < _MIN_SAMPLE_SIZE:
                 continue
             hit_rate = hits / dir_evaluable
             mape = sum(abs_errors) / len(abs_errors) if abs_errors else None
@@ -413,7 +417,7 @@ def _compute_methodology_accuracy(conn) -> int:
                 "days": trading_days,
                 "hit": round(hit_rate, 4),
                 "mape": round(mape, 4) if mape is not None else None,
-                "n": len(preds),
+                "n": dir_evaluable,
                 "ts": now_ts,
             })
             records_written += 1

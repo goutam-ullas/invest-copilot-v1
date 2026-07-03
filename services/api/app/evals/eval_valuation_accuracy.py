@@ -8,8 +8,10 @@ PR-0.4 (Expectations Engine eval hygiene): consolidated onto
 verdict_outcomes — the single realized-return backbone — instead of its own
 price-joining against market_price_daily (which carried the G8 same-day
 timestamp bug this module previously patched around). The F7
-model_version='lead_analyst:v1' filter is now enforced at verdict_outcomes
-write time. `min_age_days` snaps to the nearest ledger horizon (30 → 21).
+model_version='lead_analyst:v1' filter is enforced at READ time by
+_verdict_reads.fetch_matured_outcomes (the writer also keeps
+sonnet-prescreen rows). `min_age_days` snaps to the nearest ledger horizon
+(30 → 21).
 
 Threshold: directional accuracy >= 55% (better than coin flip).
 """

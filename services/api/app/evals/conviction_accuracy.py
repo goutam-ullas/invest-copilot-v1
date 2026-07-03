@@ -5,7 +5,8 @@ This is the North Star metric for research quality.
 
 PR-0.4 (Expectations Engine eval hygiene): consolidated onto
 verdict_outcomes — the single realized-return backbone (weekly-backfilled,
-benchmark-adjusted, maturity-gated, model_version-filtered at write time) —
+benchmark-adjusted, maturity-gated; model_version-filtered at READ time in
+_verdict_reads, since the writer also keeps sonnet-prescreen rows) —
 instead of re-deriving returns from analyst_rankings + market_price_daily
 with its own filters. The requested `days` window snaps to the nearest
 ledger horizon (90 → 63); `effective_horizon_days` reports what was
