@@ -75,23 +75,27 @@ def _flag_enabled() -> bool:
     return os.getenv("XE_ENGINE_ENABLED", "0").lower() in ("1", "true", "yes")
 
 
-def _write_rankings_enabled() -> bool:
-    """SHIP-DARK SAFETY: the analyst_rankings compat write is gated SEPARATELY
-    and defaults OFF even when the engine runs.
+def _write_compat_enabled() -> bool:
+    """SHIP-DARK SAFETY (the CUTOVER gate): BOTH compat writes — analyst_research
+    AND analyst_rankings — are gated behind this flag, default OFF even when the
+    engine runs.
 
-    analyst_research is model_version-isolated ('expectations_engine:v1'), so
-    writing it is dark — every live reader filters model_version='lead_analyst:v1'
-    and never sees the engine rows. analyst_rankings has NO model_version column,
-    and several live read paths pick the row by MAX(run_ts) with no model filter
-    (advisor, action_plan, morning_brief, shared_research_orchestrator...). So an
-    analyst_rankings row written during the nightly BURN-IN (run_ts=now) would
-    become the 'latest' and LEAK the ship-dark engine output into live surfaces.
+    NEITHER table is safely model-version-isolated at the READ path. SEVEN live
+    analyst_research readers pick the FRESHEST row (run_ts DESC / DISTINCT ON)
+    with NO model_version filter — advisor chat ground-truth, the copilot
+    stress/Monte-Carlo signals + valuation_deep_dive, enrich_holdings' fallback,
+    portfolio_rebalance, reanalysis_triggers, analysis_eligibility,
+    shared_news_event — and analyst_rankings has no model_version column at all.
+    So an UNGATED compat write (run_ts=now → freshest) would HIJACK all those
+    live surfaces the moment burn-in is enabled — the exact silent cutover the
+    ship-dark contract forbids.
 
-    Therefore the rankings write is OFF during burn-in (ledger + analyst_research
-    accrue safely) and is flipped ON only AT CUTOVER (a deliberate, separate
-    step — the same moment the read paths are pointed at the new engine). Set
-    XE_ENGINE_WRITE_RANKINGS=1 only at cutover."""
-    return os.getenv("XE_ENGINE_WRITE_RANKINGS", "0").lower() in ("1", "true", "yes")
+    Burn-in (XE_ENGINE_ENABLED=1, XE_ENGINE_WRITE_COMPAT=0) therefore writes ONLY
+    forecast_ledger + forecast_distributions (the resolver scores those). The
+    compat rows only render the engine at cutover, so withholding them during
+    burn-in loses nothing. Flip XE_ENGINE_WRITE_COMPAT=1 ONLY at cutover, together
+    with pointing the read paths at expectations_engine:v1."""
+    return os.getenv("XE_ENGINE_WRITE_COMPAT", "0").lower() in ("1", "true", "yes")
 
 
 def _n_draws() -> int:
@@ -99,6 +103,34 @@ def _n_draws() -> int:
         return max(200, int(os.getenv("XE_PRIOR_SPINE_N_DRAWS", "2000")))
     except ValueError:
         return 2000
+
+
+def _clamp01(x: float) -> float:
+    return max(0.0, min(1.0, x))
+
+
+def _resolve_compat_industry(conn, symbol: str) -> str | None:
+    """Resolve the symbol's GICS industry for the compat analyst_research row so
+    the industry calibrator (assumptions_researcher._lookup_industry_growth_anchor
+    → analyst_research.industry → industry_outlook) can resolve engine rows at
+    cutover. Reads company_profiles first (the authoritative FMP-fed source),
+    then symbol_enrichment. Each leaf read is savepoint-wrapped (both are legacy
+    runtime tables that may be absent on a fresh DB → a bare missing-relation
+    error would poison the shared PG transaction). Never raises → None on miss."""
+    for tbl in ("company_profiles", "symbol_enrichment"):
+        try:
+            with conn.begin_nested():
+                row = conn.execute(text(
+                    f"SELECT industry FROM {tbl} "
+                    "WHERE symbol = :s AND industry IS NOT NULL LIMIT 1"
+                ), {"s": symbol.upper()}).fetchone()
+            if row and row[0]:
+                cleaned = str(row[0]).strip()
+                if cleaned:
+                    return cleaned
+        except Exception as e:
+            log.debug("_resolve_compat_industry(%s) %s miss: %s", symbol, tbl, e)
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -405,6 +437,12 @@ def _build_distribution_object(symbol, region, now, spot, sector, prior,
         "symbol": symbol, "region": region, "run_ts": now.isoformat(),
         "model_version": MODEL_VERSION, "sector": sector, "spot": spot,
         "wacc": (prior or {}).get("wacc"),
+        # The HEADLINE fair value is the MEDIAN (p50), NOT the mean: the MC-DCF
+        # fair-value MEAN shifts convexly with driver dispersion (wider driver sd
+        # → higher mean via 1/(wacc−g) convexity), so it would leak "dispersion
+        # widens variance not mean" back into the headline. p50 is robust to that
+        # convexity. `mean` is retained as a DIAGNOSTIC only — view/conviction/
+        # target_range/upside all read the quantiles (p10/p50/p90), never mean.
         "fair_value": {"quantiles": widened_q,
                        "mean": (agg.get("fair_value") or {}).get("mean")},
         "raw_quantiles": (agg.get("fair_value") or {}).get("quantiles"),
@@ -645,16 +683,18 @@ def _persist_forecast_distribution(conn, distribution: dict) -> bool:
 
 
 def persist_compat_rows(conn, compat: dict) -> dict:
-    """THE COMPATIBILITY ADAPTER's write. Upsert one analyst_research row + one
-    analyst_rankings row under model_version='expectations_engine:v1', matching
-    the EXACT column shape (+ types) the existing readers use. Each write is
-    savepoint-wrapped so a Postgres failure in one can't poison the other or the
-    batch. Returns {research: bool, rankings: bool}. Never raises.
+    """THE COMPATIBILITY ADAPTER's write (CUTOVER-ONLY). Upsert one
+    analyst_research row + one analyst_rankings row under
+    model_version='expectations_engine:v1', matching the EXACT column shape (+
+    types) the existing readers use. Each write is savepoint-wrapped so a
+    Postgres failure in one can't poison the other or the batch. Returns
+    {research: bool, rankings: bool}. Never raises.
 
-    NOTE: analyst_rankings has NO model_version column (confirmed) — the engine's
-    rows there are distinguished only by run_ts/analyst_view; the model_version
-    isolation lives in analyst_research + forecast_distributions + the ledger.
-    We DO NOT flip any read path here — only write the rows (cutover is later)."""
+    SHIP-DARK: the caller (persist_symbol) gates this ENTIRE function behind
+    XE_ENGINE_WRITE_COMPAT — it is NOT called during burn-in. When it IS called
+    (cutover), BOTH rows are written. analyst_rankings has NO model_version column
+    (the engine's rows there are distinguished only by run_ts/analyst_view);
+    analyst_research carries model_version='expectations_engine:v1'."""
     out = {"research": False, "rankings": False}
     if not compat:
         return out
@@ -680,6 +720,19 @@ def persist_compat_rows(conn, compat: dict) -> dict:
     eids_json = json.dumps([], default=str)
     price_snapshot_json = json.dumps({"price": compat.get("spot")}, default=str)
 
+    # industry (so the industry calibrator can resolve the engine rows at
+    # cutover) + valuation_rank (a 0-100 percentile the frontend/readers expect).
+    # valuation_rank is derived from the calibrated P(beat sector): a name the
+    # engine judges likely to beat is a better relative valuation → higher rank.
+    industry = _resolve_compat_industry(conn, sym)
+    valuation_rank = None
+    _pb = (checklist or {}).get("p_beat_sector_pct")
+    if _pb is not None:
+        try:
+            valuation_rank = int(round(_clamp01(float(_pb) / 100.0) * 100.0))
+        except (TypeError, ValueError):
+            valuation_rank = None
+
     # --- analyst_research (HAS model_version; ON CONFLICT (run_ts, symbol)) ---
     research_params = {
         "run_ts": run_ts, "srt": run_ts, "sym": sym, "region": region,
@@ -691,21 +744,24 @@ def persist_compat_rows(conn, compat: dict) -> dict:
         "model_version": MODEL_VERSION, "insight": None,
         "checklist": checklist_json, "price_snapshot": price_snapshot_json,
         "target_range": tr_json, "upside_pct": upside, "why_now": None,
+        "industry": industry, "valuation_rank": valuation_rank,
     }
     research_sql = f"""
       INSERT INTO analyst_research (
         run_ts, screener_run_ts, symbol, region, user_id, sources_used,
         thesis, risks, view, conviction, notes, thesis_json, evidence_ids,
         confidence, confidence_reason, model_version, insight, checklist_json,
-        price_snapshot, target_range, upside_pct, why_now
+        price_snapshot, target_range, upside_pct, why_now, industry, valuation_rank
       ) VALUES (
         :run_ts, :srt, :sym, :region, :user_id, :sources_used,
         :thesis, :risks, :view, :conviction, :notes, {_ph('thesis_json')},
         {_ph('eids')}, :confidence, :confidence_reason, :model_version, :insight,
         {_ph('checklist')}, {_ph('price_snapshot')}, {_ph('target_range')},
-        :upside_pct, :why_now
+        :upside_pct, :why_now, :industry, :valuation_rank
       )
       ON CONFLICT (run_ts, symbol) DO UPDATE SET
+        industry = COALESCE(EXCLUDED.industry, analyst_research.industry),
+        valuation_rank = EXCLUDED.valuation_rank,
         screener_run_ts = EXCLUDED.screener_run_ts,
         region = EXCLUDED.region, user_id = EXCLUDED.user_id,
         sources_used = EXCLUDED.sources_used, thesis = EXCLUDED.thesis,
@@ -728,12 +784,9 @@ def persist_compat_rows(conn, compat: dict) -> dict:
         log.warning("persist_compat_rows(%s) analyst_research failed: %s", sym, e)
 
     # --- analyst_rankings (NO model_version; ON CONFLICT (run_ts, symbol)) ---
-    # SHIP-DARK: analyst_rankings has no model_version, so writing it is NOT dark
-    # (live MAX(run_ts) readers would pick up the engine row). Gate it behind the
-    # separate cutover flag — OFF during burn-in, ON only at cutover.
-    if not _write_rankings_enabled():
-        out["rankings_skipped"] = True
-        return out
+    # NOTE: the ship-dark cutover gate (XE_ENGINE_WRITE_COMPAT) is enforced by the
+    # caller (persist_symbol) BEFORE this function runs — so if we reach here,
+    # compat writes are authorized (cutover) and BOTH tables are written.
     rankings_params = {
         "run_ts": run_ts, "srt": run_ts, "sym": sym, "region": region,
         "user_id": None, "rank": 1, "analyst_view": view,
@@ -786,11 +839,16 @@ def persist_compat_rows(conn, compat: dict) -> dict:
 
 
 def persist_symbol(conn, result: dict) -> dict:
-    """Persist ALL of one run_symbol result: the ledger seat, the
-    forecast_distributions row, and the compat rows. Each write is independently
-    savepoint-wrapped. Returns the per-write bools. Never raises."""
+    """Persist ALL of one run_symbol result. During BURN-IN
+    (XE_ENGINE_WRITE_COMPAT=0) this writes ONLY the scoreable ledger seat +
+    forecast_distributions row — the compat rows (analyst_research +
+    analyst_rankings) are WITHHELD so the uncalibrated cold-start engine never
+    leaks into the live surfaces that read the freshest row without a
+    model_version filter. Both compat writes flip on together AT CUTOVER
+    (XE_ENGINE_WRITE_COMPAT=1). Each write is independently savepoint-wrapped.
+    Returns the per-write bools. Never raises."""
     written = {"ledger": False, "distribution": False,
-               "research": False, "rankings": False}
+               "research": False, "rankings": False, "compat_skipped": False}
     dist = result.get("distribution")
     if dist:
         # only write the scoreable ledger + distribution when NOT abstaining
@@ -798,6 +856,10 @@ def persist_symbol(conn, result: dict) -> dict:
         if not result.get("abstain"):
             written["ledger"] = _persist_ledger(conn, dist)
             written["distribution"] = _persist_forecast_distribution(conn, dist)
+    # SHIP-DARK: withhold BOTH compat rows unless the cutover gate is on.
+    if not _write_compat_enabled():
+        written["compat_skipped"] = True
+        return written
     compat = result.get("compat")
     if compat:
         cw = persist_compat_rows(conn, compat)

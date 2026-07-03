@@ -294,9 +294,17 @@ def _growth_2_5_prior(conn, cohort: dict | None, y1_mean: float) -> dict:
     mean = _clamp(mean, -0.20, 0.45)
     sd = _clamp(sd, 0.02, 0.30)
     r = _clamp(r, -1.0, 1.0)
+    # Thread the cohort SPARSITY provenance (n, low_confidence, fell_back) through
+    # so the abstention gate's sparse-cohort trigger can actually fire — without
+    # these the gate's n<floor / low_confidence checks were dead (the prior never
+    # carried them). `n` is None when there was no cohort cell at all (cold-start
+    # /seed fallback) → the gate treats that as no-cohort/sparse via cohort_level.
     return {"mean": round(mean, 5), "sd": round(sd, 5), "r_direct": round(r, 4),
             "cohort_level": (prior or {}).get("cohort_level"),
-            "source": (prior or {}).get("source")}
+            "source": (prior or {}).get("source"),
+            "n": (prior or {}).get("n"),
+            "low_confidence": bool((prior or {}).get("low_confidence", False)),
+            "fell_back": bool((prior or {}).get("fell_back", False))}
 
 
 def _margin_prior(conn, cohort: dict | None, margin_now: float, y1_mean: float) -> dict:

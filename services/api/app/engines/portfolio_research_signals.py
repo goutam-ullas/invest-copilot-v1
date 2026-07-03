@@ -248,6 +248,12 @@ def fetch_research_signals(symbols: Iterable[str]) -> dict[str, ResearchSignal]:
                        price_snapshot, checklist_json
                 FROM analyst_research
                 WHERE UPPER(symbol) IN ({placeholders})
+                  -- Ship-dark guard: enrich_holdings' research-signals fallback
+                  -- must read only the live LA verdict, never a ship-dark
+                  -- expectations_engine:v1 compat row (additive today — LA is the
+                  -- only current writer; closes the leak if a compat row ever
+                  -- lands before the deliberate cutover).
+                  AND model_version = 'lead_analyst:v1'
                 ORDER BY symbol, run_ts DESC
             """
             rows = conn.execute(text(sql), params).mappings().all()

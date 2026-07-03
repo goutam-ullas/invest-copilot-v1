@@ -125,24 +125,35 @@ class Settings:
     XE_SEAT_HAIKU_MODEL: str = os.getenv("XE_SEAT_HAIKU_MODEL", "claude-haiku-4-5-20251001")
     XE_SEAT_CROSS_MODEL: str = os.getenv("XE_SEAT_CROSS_MODEL", "gpt-5.2")
     XE_PACK_LEAK_CHECK_MODEL: str = os.getenv("XE_PACK_LEAK_CHECK_MODEL", "claude-haiku-4-5-20251001")
-    # XE_ENGINE_ENABLED (PR-3.5): gates the full Expectations-Engine pipeline
-    #   orchestrator (expectations_pipeline.run_symbol) BATCH persistence path —
-    #   pack → leak-check → inversion → priors → seats → aggregate → calibrate →
-    #   distribution → forecast_ledger + forecast_distributions + the
-    #   analyst_rankings/analyst_research COMPAT rows (model_version=
-    #   'expectations_engine:v1'). Default OFF: the pipeline writes the compat
-    #   rows but NO read path is flipped to expectations_engine:v1 — cutover is a
-    #   separate, later step (Gate 3). The per-symbol run is pure + safe-on; only
-    #   the batch persistence is flag-gated.
+    # XE_ENGINE_ENABLED (PR-3.5): gates the Expectations-Engine pipeline
+    #   orchestrator (expectations_pipeline.run_symbol) BATCH persistence path.
+    #   With this ON but XE_ENGINE_WRITE_COMPAT OFF (the burn-in posture), the
+    #   engine writes ONLY forecast_ledger + forecast_distributions (the scoreable
+    #   burn-in scoreboard) — NO analyst_research, NO analyst_rankings. The
+    #   per-symbol run is pure + safe-on; only the batch persistence is flag-gated.
     XE_ENGINE_ENABLED: bool = os.getenv("XE_ENGINE_ENABLED", "0").lower() in {"1", "true", "yes"}
-    # XE_ENGINE_WRITE_RANKINGS (PR-3.5): gates ONLY the analyst_rankings compat
-    #   write, default OFF even when the engine runs. analyst_research is
-    #   model_version-isolated (dark-safe); analyst_rankings has NO model_version
-    #   column and live MAX(run_ts) readers would pick up an engine row → leaking
-    #   ship-dark output into live surfaces. So the rankings write stays OFF
-    #   during the nightly burn-in and is flipped ON only AT CUTOVER (the same
-    #   deliberate step that points read paths at the new engine).
-    XE_ENGINE_WRITE_RANKINGS: bool = os.getenv("XE_ENGINE_WRITE_RANKINGS", "0").lower() in {"1", "true", "yes"}
+    # XE_ENGINE_WRITE_COMPAT (PR-3.5): the ship-dark CUTOVER gate for BOTH compat
+    #   writes (analyst_research AND analyst_rankings). Default OFF even when the
+    #   engine runs.
+    #
+    #   NEITHER table is safely model-version-isolated at the READ path: SEVEN
+    #   live analyst_research readers select the FRESHEST row (run_ts DESC /
+    #   DISTINCT ON) with NO model_version filter — advisor chat ground-truth
+    #   (advisor.py), the copilot stress/Monte-Carlo signals + valuation_deep_dive
+    #   (copilot_tools.py), enrich_holdings' fallback (portfolio_research_signals),
+    #   portfolio_rebalance, reanalysis_triggers, analysis_eligibility, and
+    #   shared_news_event_analyst — and analyst_rankings has no model_version
+    #   column at all. So an UNGATED compat write (run_ts=now → freshest) would
+    #   HIJACK all those live surfaces the moment burn-in is enabled — the exact
+    #   "silent cutover" the ship-dark contract forbids.
+    #
+    #   Burn-in (XE_ENGINE_ENABLED=1, XE_ENGINE_WRITE_COMPAT=0): ledger +
+    #   distributions only (the resolver scores those; nothing user-facing is fed
+    #   the uncalibrated cold-start verdict). The compat rows exist ONLY to render
+    #   the new engine at cutover, so withholding them during burn-in loses
+    #   nothing. At CUTOVER: flip XE_ENGINE_WRITE_COMPAT=1 TOGETHER WITH pointing
+    #   the read paths at expectations_engine:v1 — a single deliberate step.
+    XE_ENGINE_WRITE_COMPAT: bool = os.getenv("XE_ENGINE_WRITE_COMPAT", "0").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}

@@ -199,9 +199,10 @@ def _decision(symbol: str, region: str, abstain: bool, reasons: list[str],
 
 def _cohort_is_sparse(prior: dict) -> dict | None:
     """True (with detail) when the cohort backing the medium-term growth prior is
-    below the min-n floor OR flagged low_confidence. Reads the prior's captured
-    provenance (_detail.growth_2_5 carries cohort_level/source; a fell-back
-    coarse cohort → sparse). Falls back to no-cohort when the prior couldn't
+    below the min-n floor, flagged low_confidence, or fell back to a coarse
+    parent. Reads the prior's captured provenance (prior_assembler now threads
+    n / low_confidence / fell_back / cohort_level from base_rate_engine.get_prior
+    into _detail.growth_2_5). Falls back to no-cohort when the prior couldn't
     assign one."""
     if prior.get("no_cohort"):
         return {"reason": "no_cohort"}
@@ -211,9 +212,7 @@ def _cohort_is_sparse(prior: dict) -> dict | None:
     lvl = g25.get("cohort_level")
     if lvl == "global":
         return {"reason": "global_fallback_cohort", "cohort_level": lvl}
-    # base_rate_engine widens sd + flags low_confidence when n < MIN_COHORT_N; the
-    # prior's growth_2_5 sd inflation is captured indirectly. If the prior carried
-    # an explicit n, honor the floor.
+    # explicit n below the floor → sparse (now actually populated by the prior).
     n = g25.get("n")
     if n is not None:
         try:
@@ -222,6 +221,11 @@ def _cohort_is_sparse(prior: dict) -> dict | None:
                         "floor": _min_cohort_n()}
         except (TypeError, ValueError):
             pass
+    # base_rate_engine flags low_confidence + fell_back when it had to widen the
+    # sd off a coarse parent cohort — that is exactly the sparse signal.
+    if g25.get("low_confidence"):
+        return {"reason": "cohort_low_confidence", "cohort_level": lvl,
+                "fell_back": bool(g25.get("fell_back"))}
     return None
 
 

@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS analyst_research (
   conviction INTEGER, notes TEXT, thesis_json TEXT, evidence_ids TEXT,
   confidence REAL, confidence_reason TEXT, model_version TEXT, insight TEXT,
   checklist_json TEXT, price_snapshot TEXT, target_range TEXT, upside_pct REAL,
-  why_now TEXT,
+  why_now TEXT, industry TEXT, valuation_rank INTEGER,
   UNIQUE(run_ts, symbol)
 )
 """
@@ -189,9 +189,9 @@ def test_run_symbol_view_band_positive(db_engine, monkeypatch):
 def test_compat_adapter_writes_both_rows(db_engine, monkeypatch):
     monkeypatch.setattr(P, "get_engine", lambda: db_engine)
     _install_mocks(monkeypatch)
-    # the rankings write is gated separately (ship-dark) — enable it to test the
-    # full compat mapping into BOTH tables.
-    monkeypatch.setenv("XE_ENGINE_WRITE_RANKINGS", "1")
+    # BOTH compat writes are gated behind the cutover flag (ship-dark) — enable
+    # it to test the full compat mapping into BOTH tables.
+    monkeypatch.setenv("XE_ENGINE_WRITE_COMPAT", "1")
     with db_engine.connect() as conn:
         res = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
         written = P.persist_symbol(conn, res)
@@ -232,6 +232,7 @@ def test_compat_adapter_writes_both_rows(db_engine, monkeypatch):
 def test_compat_row_upsert_idempotent(db_engine, monkeypatch):
     monkeypatch.setattr(P, "get_engine", lambda: db_engine)
     _install_mocks(monkeypatch)
+    monkeypatch.setenv("XE_ENGINE_WRITE_COMPAT", "1")  # cutover: compat writes on
     with db_engine.connect() as conn:
         res = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
         P.persist_symbol(conn, res)
@@ -241,6 +242,56 @@ def test_compat_row_upsert_idempotent(db_engine, monkeypatch):
             "SELECT count(*) FROM analyst_research WHERE symbol='NVDA'"
         )).scalar()
     assert n == 1  # ON CONFLICT (run_ts, symbol) → one row
+
+
+# ── SHIP-DARK: burn-in writes ZERO compat rows (the critical safety test) ────
+
+def test_burnin_writes_no_compat_rows(db_engine, monkeypatch):
+    """XE_ENGINE_ENABLED=1 + XE_ENGINE_WRITE_COMPAT=0 (the burn-in posture) must
+    write the ledger + forecast_distributions but ZERO analyst_research + ZERO
+    analyst_rankings — so the uncalibrated cold-start engine can never hijack the
+    seven live surfaces that read the freshest analyst_research row unfiltered."""
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    monkeypatch.setenv("XE_ENGINE_ENABLED", "1")
+    monkeypatch.delenv("XE_ENGINE_WRITE_COMPAT", raising=False)  # default OFF
+    with db_engine.connect() as conn:
+        res = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        w = P.persist_symbol(conn, res)
+        conn.commit()
+        n_research = conn.execute(text(
+            "SELECT count(*) FROM analyst_research WHERE symbol='NVDA'")).scalar()
+        n_rankings = conn.execute(text(
+            "SELECT count(*) FROM analyst_rankings WHERE symbol='NVDA'")).scalar()
+        n_ledger = conn.execute(text(
+            "SELECT count(*) FROM forecast_ledger WHERE symbol='NVDA' "
+            "AND model_version='expectations_engine:v1'")).scalar()
+        n_dist = conn.execute(text(
+            "SELECT count(*) FROM forecast_distributions WHERE symbol='NVDA' "
+            "AND model_version='expectations_engine:v1'")).scalar()
+    # burn-in scoreboard written…
+    assert n_ledger == 1 and n_dist == 1
+    # …but NO compat rows (the ship-dark guarantee)
+    assert n_research == 0 and n_rankings == 0
+    assert w["compat_skipped"] is True
+    assert w["research"] is False and w["rankings"] is False
+
+
+def test_batch_burnin_writes_no_compat_rows(db_engine, monkeypatch):
+    """The same guarantee via the batch entry point."""
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    monkeypatch.setenv("XE_ENGINE_ENABLED", "1")
+    monkeypatch.delenv("XE_ENGINE_WRITE_COMPAT", raising=False)
+    res = P.run_symbol_batch(["NVDA"], "us", run_llm=False)
+    assert res["ok"] is True
+    assert res["compat_rows_written"] == 0
+    with db_engine.connect() as conn:
+        n_research = conn.execute(text(
+            "SELECT count(*) FROM analyst_research")).scalar()
+        n_rankings = conn.execute(text(
+            "SELECT count(*) FROM analyst_rankings")).scalar()
+    assert n_research == 0 and n_rankings == 0
 
 
 # ── ledger + forecast_distributions written on a non-abstain ────────────────
@@ -370,6 +421,7 @@ def test_batch_flag_gated_off(monkeypatch):
 
 def test_batch_flag_on_writes(db_engine, monkeypatch):
     monkeypatch.setenv("XE_ENGINE_ENABLED", "1")
+    monkeypatch.setenv("XE_ENGINE_WRITE_COMPAT", "1")  # cutover: compat on
     monkeypatch.setattr(P, "get_engine", lambda: db_engine)
     _install_mocks(monkeypatch)
     res = P.run_symbol_batch(["NVDA"], "us", run_llm=False)

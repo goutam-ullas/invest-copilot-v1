@@ -206,3 +206,46 @@ def test_combine_p_exceed_preserves_zero_vote():
     ]
     out = A._combine_p_exceed(seats, {}, 30)
     assert out["growth_y1"] == 0.0
+
+
+# ── weight-cap renormalization (the 0.35-of-FINAL-total invariant) ──────────
+
+def test_cap_and_renormalize_final_share_respected():
+    w = A._cap_and_renormalize([10.0, 1.0, 1.0, 1.0], 0.35)
+    total = sum(w)
+    assert max(w) <= 0.35 * total + 1e-9
+
+
+def test_cap_and_renormalize_equal_when_cap_unreachable():
+    # 2 seats, cap 0.35 → 0.70 < 1 → no seat can sit under 0.35 → converge EQUAL
+    w = A._cap_and_renormalize([9.0, 1.0], 0.35)
+    assert w[0] == w[1]
+
+
+def test_dominant_seat_capped_in_combine_driver():
+    """A high-skill mature seat can't dominate the median: its FINAL weight is
+    capped at 0.35 of the final total, so three opposing seats carry it."""
+    skill = {"dom": {"skill": 1.0, "n_resolved": 100},
+             "a": {"skill": 0.5, "n_resolved": 100},
+             "b": {"skill": 0.5, "n_resolved": 100},
+             "c": {"skill": 0.5, "n_resolved": 100}}
+    notches = [("dom", 4), ("a", -1), ("b", -1), ("c", -1)]
+    res = A._combine_driver("growth_2_5", notches,
+                            {"mean": 0.1, "sd": 0.06, "r_direct": 0.5}, skill, 30)
+    assert res["median_notch"] < 0  # capped dominant seat can't flip the median
+
+
+def test_p_exceed_uses_same_dominance_cap():
+    skill = {"dom": {"skill": 1.0, "n_resolved": 100},
+             "a": {"skill": 0.5, "n_resolved": 100},
+             "b": {"skill": 0.5, "n_resolved": 100},
+             "c": {"skill": 0.5, "n_resolved": 100}}
+    seats = [
+        {"seat_id": "dom", "abstained": False, "p_exceed": {"growth_y1": 1.0}},
+        {"seat_id": "a", "abstained": False, "p_exceed": {"growth_y1": 0.0}},
+        {"seat_id": "b", "abstained": False, "p_exceed": {"growth_y1": 0.0}},
+        {"seat_id": "c", "abstained": False, "p_exceed": {"growth_y1": 0.0}},
+    ]
+    out = A._combine_p_exceed(seats, skill, 30)
+    # capped dom weight ≤ 0.35 of total → its 1.0 vote can't run the mean up
+    assert out["growth_y1"] <= 0.42

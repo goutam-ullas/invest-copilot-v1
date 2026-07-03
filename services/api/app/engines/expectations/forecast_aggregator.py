@@ -162,6 +162,35 @@ def _seat_weight(seat_id: str, skill_by_seat: dict[str, dict], min_n: int) -> fl
     return _clamp(0.5 + 2.0 * (s - 0.5), 0.25, 2.0)
 
 
+def _cap_and_renormalize(weights: list[float], cap_frac: float) -> list[float]:
+    """Enforce the "no seat > cap_frac of the FINAL total" dominance cap.
+
+    Naively capping each weight at cap_frac × (PRE-cap total) violates the
+    invariant: after capping the dominant seat, the total SHRINKS, so the capped
+    seat can end up > cap_frac of the new total. Fix: iterate — cap at cap_frac ×
+    current_total, recompute the total, repeat until no weight exceeds its share
+    (or a fixed iteration budget). Below the point where the cap can be satisfied
+    (cap_frac × n_seats < 1, i.e. too few seats for any seat to sit under the
+    fraction) the weights converge to EQUAL, which is the correct floor."""
+    if not weights:
+        return weights
+    n = len(weights)
+    # If the cap fraction is unreachable given the seat count (cap_frac < 1/n),
+    # equal weights is the tightest feasible distribution → return equal.
+    if cap_frac * n <= 1.0 + 1e-9:
+        return [1.0] * n
+    w = list(weights)
+    for _ in range(50):
+        total = sum(w) or 1.0
+        cap = cap_frac * total
+        over = [i for i, x in enumerate(w) if x > cap + 1e-12]
+        if not over:
+            break
+        for i in over:
+            w[i] = cap
+    return w
+
+
 # ---------------------------------------------------------------------------
 # Weighted median + IQR of the per-driver notches
 # ---------------------------------------------------------------------------
@@ -304,10 +333,9 @@ def _combine_driver(driver: str, notches: list[tuple[str, int]],
     seat_ids = [sid for sid, _ in notches]
     vals = [float(d) for _, d in notches]
     weights = [_seat_weight(sid, skill_by_seat, min_n) for sid in seat_ids]
-    # cap each weight at weight_cap of the total (no seat dominates)
-    total_w = sum(weights) or 1.0
-    cap = _weight_cap() * total_w
-    weights = [min(w, cap) for w in weights]
+    # enforce the dominance cap against the FINAL total (cap → renormalize →
+    # repeat) so no seat's final weight exceeds weight_cap of the final total.
+    weights = _cap_and_renormalize(weights, _weight_cap())
 
     # 1. skill-weighted MEDIAN notch (in 0.25σ units)
     median_notch = _weighted_median(vals, weights) or 0.0
@@ -419,8 +447,11 @@ def _combine_p_exceed(seats: list[dict], skill_by_seat: dict[str, dict],
     for drv, vs in votes.items():
         if not vs:
             continue
-        tw = sum(w for _, w in vs) or 1.0
-        out[drv] = round(sum(p * w for p, w in vs) / tw, 3)
+        # apply the SAME per-driver dominance cap _combine_driver uses, so a
+        # high-skill seat can't run the p_exceed either (consistency).
+        capped = _cap_and_renormalize([w for _, w in vs], _weight_cap())
+        tw = sum(capped) or 1.0
+        out[drv] = round(sum(p * w for (p, _), w in zip(vs, capped)) / tw, 3)
     return out
 
 

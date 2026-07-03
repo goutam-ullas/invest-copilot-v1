@@ -77,6 +77,19 @@ def test_cohort_n_below_floor_abstains():
     assert "sparse_cohort" in d["reasons"]
 
 
+def test_cohort_low_confidence_abstains():
+    """base_rate_engine flags low_confidence + fell_back when it widens sd off a
+    coarse parent cohort — now threaded into the prior, this must fire the gate."""
+    prior = _good_prior()
+    prior["_detail"]["growth_2_5"]["low_confidence"] = True
+    prior["_detail"]["growth_2_5"]["fell_back"] = True
+    d = AB.evaluate(symbol="T", region="us", prior=prior,
+                    aggregate_result=_good_agg(), seats=[{}]*4)
+    assert d["abstain"] is True
+    assert "sparse_cohort" in d["reasons"]
+    assert d["triggers"]["sparse_cohort"]["reason"] == "cohort_low_confidence"
+
+
 # ── 2. seats disagree wildly ────────────────────────────────────────────────
 
 def test_seats_disagree_abstains():
