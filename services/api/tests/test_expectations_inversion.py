@@ -270,6 +270,35 @@ def test_dual_diagnostic_and_persist(db_engine):
     assert row is not None and row[0] == 1
 
 
+def test_implied_brief_render_and_flag_default_off():
+    """Quick win — the read-only briefing block renders for invertible /
+    not-invertible cases; the XE_IMPLIED_BRIEF flag defaults OFF."""
+    from app.engines.quant_briefing import (
+        _render_implied_expectations, _implied_brief_enabled,
+    )
+    assert _implied_brief_enabled() is False           # ship-dark default
+    assert _render_implied_expectations(None) is None
+    assert _render_implied_expectations({"ok": False}) is None
+
+    inv_block = _render_implied_expectations({
+        "ok": True, "invertible": True,
+        "implied": {"g0": 0.30, "implied_5y_cagr": 0.25, "terminal_margin": 0.5},
+        "growth_durability_pct": 0.92, "dual": {"implied_erp": 0.06},
+        "interpretation": "Market prices a p92 growth-durability path.",
+    })
+    assert "IMPLIED EXPECTATIONS" in inv_block
+    assert "p92 growth-durability" in inv_block
+    assert "not a target" in inv_block                  # framed as the question
+
+    bank_block = _render_implied_expectations({
+        "ok": True, "invertible": False,
+        "reason": "sector_not_fcf_invertible",
+        "sector_methods": ["P/B vs ROE", "Excess return model"],
+    })
+    assert "Not FCF-invertible" in bank_block
+    assert "P/B vs ROE" in bank_block
+
+
 def test_runs_without_base_rates(db_engine):
     """No base-rate library → still inverts (unregularized), gd_pct is None,
     the flag records no cohort. Graceful, never raises."""

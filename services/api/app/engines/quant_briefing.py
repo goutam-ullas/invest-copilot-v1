@@ -31,6 +31,61 @@ def _narrative_cashflow_enabled() -> bool:
     return os.getenv("FQ_NARRATIVE_CASHFLOW_ENABLED", "1").lower() in ("1", "true", "yes")
 
 
+def _implied_brief_enabled() -> bool:
+    # Expectations Engine Phase 1 quick win — read-only implied-expectations
+    # block in the briefing. Default off (ship-dark).
+    return os.getenv("XE_IMPLIED_BRIEF", "0").lower() in ("1", "true", "yes")
+
+
+def _render_implied_expectations(imp: dict | None) -> str | None:
+    """Render the persisted/inline implied-expectations dict as a read-only
+    briefing block. Frames the price as the QUESTION ("the market is pricing a
+    pXX growth path") rather than an anchor. Returns None when unavailable or
+    not invertible (sector routing)."""
+    if not isinstance(imp, dict) or not imp.get("ok"):
+        return None
+    lines = ["### IMPLIED EXPECTATIONS (what the current price is pricing in)"]
+    if not imp.get("invertible"):
+        reason = imp.get("reason") or "not_invertible"
+        methods = imp.get("sector_methods")
+        lines.append(f"  Not FCF-invertible for this name ({reason}).")
+        if methods:
+            lines.append(f"  Use instead: {', '.join(methods)}.")
+        return "\n".join(lines)
+    implied = imp.get("implied") or {}
+    g0 = implied.get("g0")
+    c5 = implied.get("implied_5y_cagr")
+    mstar = implied.get("terminal_margin")
+    gd = imp.get("growth_durability_pct")
+    if c5 is not None and gd is not None:
+        lines.append(
+            f"  Market prices a p{int(round(gd*100))} growth-durability path "
+            f"(implied 5y revenue CAGR {c5*100:.1f}%; year-1 {g0*100:.1f}%)."
+        )
+    elif c5 is not None:
+        lines.append(f"  Implied 5y revenue CAGR {c5*100:.1f}% (year-1 {g0*100:.1f}%).")
+    if mstar is not None:
+        lines.append(f"  Implied steady-state EBITDA margin: {mstar*100:.1f}%.")
+    dual = imp.get("dual") or {}
+    if dual.get("implied_erp") is not None:
+        lines.append(
+            f"  Dual check — if consensus growth is right, the price implies a "
+            f"{dual['implied_erp']*100:.1f}% equity risk premium."
+        )
+    pdp = imp.get("per_driver_percentiles") or {}
+    md = pdp.get("margin_delta_5y") or {}
+    if md.get("percentile") is not None:
+        lines.append(
+            f"  Implied 5y margin change sits at p{int(round(md['percentile']*100))} "
+            f"of the cohort's realized margin moves."
+        )
+    if imp.get("interpretation"):
+        lines.append(f"  → {imp['interpretation']}")
+    lines.append("  (Read-only expectations context — not a target. Ask: is each "
+                 "implied driver too high or too low vs base rates + evidence?)")
+    return "\n".join(lines)
+
+
 def _f(env: str, default: float) -> float:
     try:
         return float(os.getenv(env, str(default)))
@@ -137,6 +192,10 @@ class QuantBriefing:
 
     # ── Forward model (active_coverage only) ────────────────────────────
     forward_model: dict | None = None
+
+    # ── Implied expectations (Expectations Engine Phase 1, read-only) ────
+    #    What the market price implies vs base rates — gated XE_IMPLIED_BRIEF.
+    implied_expectations: dict | None = None
 
     # ── Comps (if available) ────────────────────────────────────────────
     comps: dict | None = None
@@ -1199,6 +1258,19 @@ class QuantBriefing:
         except Exception as _e:
             log.debug("quant_briefing short_interest failed for %s: %s", self.symbol, _e)
 
+        # ── Implied expectations (Expectations Engine Phase 1) ──────────
+        # Read-only context: what the price is pricing in vs base rates.
+        # Gated by XE_IMPLIED_BRIEF (default off) — populated in
+        # build_quant_briefing only when the flag is on.
+        try:
+            block = _render_implied_expectations(self.implied_expectations)
+            if block:
+                lines.append("")
+                lines.append(block)
+        except Exception as _e:
+            log.debug("quant_briefing implied_expectations render failed for %s: %s",
+                      self.symbol, _e)
+
         # WS0 — evidence provenance ledger. Compute over the blocks actually
         # present (static dataclass fields + the dynamic blocks tracked
         # above), stash it on the object for persistence (analyst.py reads
@@ -1501,6 +1573,22 @@ def build_quant_briefing(
         except Exception as e:
             log.debug("quant_briefing: forward_model fetch failed for %s: %s", symbol, e)
 
+    # ── Implied expectations (Expectations Engine Phase 1, read-only) ─
+    # Gated by XE_IMPLIED_BRIEF (default off). Prefer the persisted row;
+    # compute inline (pure Python, no LLM) only when none exists. Never
+    # affects any number the LA produces — it is context, not an input.
+    implied_expectations = None
+    if _implied_brief_enabled():
+        try:
+            from .expectations.expectations_inversion import (
+                fetch_latest_implied, invert_expectations,
+            )
+            implied_expectations = fetch_latest_implied(symbol)
+            if implied_expectations is None:
+                implied_expectations = invert_expectations(symbol, persist=True)
+        except Exception as e:
+            log.debug("quant_briefing: implied_expectations failed for %s: %s", symbol, e)
+
     # ── Comps ───────────────────────────────────────────────────────
     comps = None
     try:
@@ -1558,6 +1646,7 @@ def build_quant_briefing(
         insider=insider,
         sector_medians=sector_medians or {},
         forward_model=forward_model,
+        implied_expectations=implied_expectations,
         comps=comps,
         quant_baseline=quant_baseline,
     )
