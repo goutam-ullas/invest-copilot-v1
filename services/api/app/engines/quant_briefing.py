@@ -60,8 +60,21 @@ def _render_implied_expectations(imp: dict | None) -> str | None:
     # Only the growth path is jointly solved in both solve methods; margin/fade
     # are market-implied only when the multi-driver Newton-KKT solve converged
     # (else they're the frozen cohort prior — don't mislabel them as implied).
-    multi = bool((imp.get("solve") or {}).get("multi_driver"))
-    if c5 is not None and gd is not None:
+    solve = imp.get("solve") or {}
+    multi = bool(solve.get("multi_driver"))
+    bound_side = solve.get("bound_side")
+    if bound_side in ("ceiling", "floor") and c5 is not None:
+        # Spot lies beyond the reachable driver range — a one-sided bound, not a
+        # precise percentile (finding #1: never assert a precise pXX read from a
+        # non-reproducing vector).
+        rel = "at least" if bound_side == "ceiling" else "at most"
+        edge = "ceiling" if bound_side == "ceiling" else "floor"
+        lines.append(
+            f"  Market prices {rel} a top-of-model growth path (implied 5y "
+            f"revenue CAGR {'≥' if bound_side == 'ceiling' else '≤'} {c5*100:.1f}%; "
+            f"growth pinned at the model {edge})."
+        )
+    elif c5 is not None and gd is not None:
         lines.append(
             f"  Market prices a p{int(round(gd*100))} growth-durability path "
             f"(implied 5y revenue CAGR {c5*100:.1f}%; year-1 {g0*100:.1f}%)."

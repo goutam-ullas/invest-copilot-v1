@@ -194,8 +194,12 @@ def test_nvda_hypergrowth_high_implied_durability(db_engine):
         _price(conn, "NVDA", "Technology", 300.0, 300.0 * 2.5e9)
     r = inv.invert_expectations("NVDA")
     assert r["ok"] and r["invertible"]
-    assert r["solve"]["converged"] or r["solve"]["method"] == "g0_bisection"
-    assert abs(r["solve"]["residual"]) <= inv._PRICE_TOL + 1e-9
+    # Priced richly enough that (depending on the WACC) the growth path either
+    # converges within ±_PRICE_TOL or clamps at the g0 ceiling and reproduces
+    # spot within the wider cap band — both are valid, meaningful reads.
+    solve = r["solve"]
+    assert solve["converged"] or solve["capped_at_bound"]
+    assert abs(solve["residual"]) <= inv._CAP_TOL + 1e-9
     assert r["implied"]["g0"] > 0.15           # market prices fast growth
     assert r["growth_durability_pct"] is not None
     assert r["growth_durability_pct"] >= 0.6   # a demanding, right-tail path
@@ -239,6 +243,22 @@ def test_jpm_bank_not_invertible(db_engine):
     assert r["reason"] == "sector_not_fcf_invertible"
     assert r.get("sector_methods")            # framework methods offered instead
     # never a garbage number
+    assert "implied" not in r or not r.get("implied")
+
+
+def test_unreachable_price_not_invertible(db_engine):
+    # priced so far beyond the model's growth ceiling that even the clamped
+    # g0=0.60 path misses spot by more than _CAP_TOL → NOT a valid inversion.
+    # Locks in finding #1: never serve a non-reproducing driver vector as a
+    # precise implied-expectations read.
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        _facts(conn, "HYPE", rev_latest=5e9, g=0.30, margin=0.40, shares=1e9)
+        _price(conn, "HYPE", "Technology", 900.0, 900.0 * 1e9)
+    r = inv.invert_expectations("HYPE")
+    assert r["ok"] and r["invertible"] is False
+    assert r["reason"] == "solve_did_not_converge"
+    assert abs(r["solve_residual"]) > inv._CAP_TOL
     assert "implied" not in r or not r.get("implied")
 
 

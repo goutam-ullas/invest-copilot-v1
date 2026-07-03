@@ -47,6 +47,12 @@ MODEL_VERSION = "expectations_inversion:v1"
 _N_EXPLICIT = 10
 # Solve tolerance: reproduce spot within ±1%.
 _PRICE_TOL = float(os.getenv("XE_INVERSION_PRICE_TOL", "0.01"))
+# Cap tolerance: when spot lies just BEYOND the reachable driver range, the g0
+# fallback clamps at a bound and reproduces spot only to within this wider band.
+# That is still a meaningful directional read ("implied growth is at least the
+# model ceiling"), so we keep it invertible but flagged. Misses beyond this are
+# genuinely un-invertible (the driver space cannot speak to the price).
+_CAP_TOL = float(os.getenv("XE_INVERSION_CAP_TOL", "0.05"))
 _MAX_NEWTON_ITERS = 60
 
 # Driver bounds (g0, fade λ, steady-state margin m*, margin-ramp horizon T).
@@ -478,11 +484,24 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     residual = (price_check - spot) / spot if spot > 0 else None
     converged = bool(residual is not None and abs(residual) <= _PRICE_TOL)
 
-    # Convergence gate: if the solve could not reproduce spot within tolerance,
-    # the driver vector does NOT price the stock — do not present it as a valid
-    # implied-expectations read. Return not-invertible with the residual for
-    # diagnostics rather than a plausible-looking but non-reproducing percentile.
-    if not converged:
+    # A g0-bisection result that misses tolerance means spot lies OUTSIDE the
+    # reachable price range, so g0 is pinned at a bound (ceiling → the price
+    # demands more growth than the model's max; floor → less than the min). That
+    # is a meaningful directional read within a wider band, but NOT precise.
+    at_bound = method == "g0_bisection" and (
+        abs(drivers["g0"] - _BOUNDS["g0"][1]) < 1e-6
+        or abs(drivers["g0"] - _BOUNDS["g0"][0]) < 1e-6)
+    capped = (not converged and at_bound and residual is not None
+              and abs(residual) <= _CAP_TOL)
+    bound_side = None
+    if capped:
+        bound_side = "ceiling" if drivers["g0"] >= _BOUNDS["g0"][1] - 1e-6 else "floor"
+
+    # Convergence gate (finding #1): a solve that reproduces spot neither within
+    # ±_PRICE_TOL nor as a bounded cap is NOT a valid read — return
+    # not-invertible with the residual rather than serving a plausible-looking
+    # but non-reproducing percentile to the LA.
+    if not converged and not capped:
         res = _not_invertible(sym, region, now, spot, sector,
                               "solve_did_not_converge", conn, persist)
         res["solve_residual"] = residual
@@ -531,7 +550,7 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         if beta and beta > 0.05 and rf is not None:
             implied_erp_dual = (w_dual - rf - size_p) / beta
 
-    interp = _interpret(gd_pct, implied_5y, historical)
+    interp = _interpret(gd_pct, implied_5y, historical, bound_side=bound_side)
 
     result = {
         "ok": True,
@@ -559,6 +578,8 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
             "price_check": price_check,
             "converged": converged,
             "multi_driver": multi_driver,
+            "capped_at_bound": capped,
+            "bound_side": bound_side,
         },
         "dual": {
             "consensus_growth": g_cons,
@@ -576,7 +597,20 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     return result
 
 
-def _interpret(gd_pct: float | None, implied_5y: float, historical: dict) -> str:
+def _interpret(gd_pct: float | None, implied_5y: float, historical: dict,
+               bound_side: str | None = None) -> str:
+    # When the growth driver is pinned at a model bound the price demanded even
+    # more (ceiling) or even less (floor) than the model can express, so the
+    # implied read is a one-sided bound, not a point estimate.
+    if bound_side == "ceiling":
+        return (f"Market prices AT LEAST a top-of-model growth-durability path "
+                f"(implied 5y rev CAGR ≥ {implied_5y*100:.1f}%, growth pinned at "
+                f"the model ceiling) — the price demands more growth than the "
+                f"cohort has historically sustained.")
+    if bound_side == "floor":
+        return (f"Market prices AT MOST a bottom-of-model growth path "
+                f"(implied 5y rev CAGR ≤ {implied_5y*100:.1f}%, growth pinned at "
+                f"the model floor) — a deeply pessimistic embedded expectation.")
     if gd_pct is not None:
         pctile = int(round(gd_pct * 100))
         if gd_pct >= 0.90:
