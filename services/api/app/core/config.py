@@ -72,6 +72,17 @@ class Settings:
     #   briefing as read-only context (free product value; default off).
     XE_BASE_RATES_ENABLED: bool = os.getenv("XE_BASE_RATES_ENABLED", "0").lower() in {"1", "true", "yes"}
     XE_IMPLIED_BRIEF: bool = os.getenv("XE_IMPLIED_BRIEF", "0").lower() in {"1", "true", "yes"}
+    # Expectations Engine Phase 2 — deterministic (prior-only, zero-LLM)
+    # valuation spine (ship-dark).
+    # XE_PRIOR_SPINE_ENABLED: gates the prior-assembler → Monte-Carlo DCF
+    #   distribution batch runner + the ledger write of the prior-only seat
+    #   (model_version='baseline:prior:v1'). The per-symbol read functions
+    #   (assemble_prior / run_dcf_distribution) are pure + safe-on; the flag
+    #   only gates the batch persistence path.
+    # XE_PRIOR_SPINE_N_DRAWS: Monte-Carlo draw count (determinism is by seed,
+    #   not draw count; larger = smoother quantiles at higher cost).
+    XE_PRIOR_SPINE_ENABLED: bool = os.getenv("XE_PRIOR_SPINE_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_PRIOR_SPINE_N_DRAWS: int = int(os.getenv("XE_PRIOR_SPINE_N_DRAWS", "2000"))
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}
