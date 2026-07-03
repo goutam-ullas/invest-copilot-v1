@@ -248,12 +248,14 @@ def fetch_research_signals(symbols: Iterable[str]) -> dict[str, ResearchSignal]:
                        price_snapshot, checklist_json
                 FROM analyst_research
                 WHERE UPPER(symbol) IN ({placeholders})
-                  -- Ship-dark guard: enrich_holdings' research-signals fallback
-                  -- must read only the live LA verdict, never a ship-dark
-                  -- expectations_engine:v1 compat row (additive today — LA is the
-                  -- only current writer; closes the leak if a compat row ever
-                  -- lands before the deliberate cutover).
-                  AND model_version = 'lead_analyst:v1'
+                  -- Ship-dark guard: exclude ONLY the ship-dark
+                  -- expectations_engine:v1 compat rows from enrich_holdings'
+                  -- research-signals fallback (closes the leak if a compat row ever
+                  -- lands before the deliberate cutover). A DENYLIST, not an
+                  -- allowlist: keep lead_analyst:v1 + etf_verdict_* + demo/NULL/legacy
+                  -- (an allowlist would hide live ETF-verdict + demo signals this
+                  -- reader serves today).
+                  AND (model_version IS NULL OR model_version <> 'expectations_engine:v1')
                 ORDER BY symbol, run_ts DESC
             """
             rows = conn.execute(text(sql), params).mappings().all()

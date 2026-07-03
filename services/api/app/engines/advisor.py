@@ -2549,12 +2549,14 @@ def _sc_load_research_row(symbol: str) -> dict[str, Any] | None:
                            thesis, run_ts
                     FROM analyst_research
                     WHERE UPPER(symbol) = UPPER(:sym)
-                      -- Ship-dark guard: this "ground truth" advisor context must
-                      -- read only the live LA verdict, never a ship-dark
-                      -- expectations_engine:v1 compat row (additive today — LA is
-                      -- the only current writer; closes the leak if a compat row
-                      -- ever lands here before the deliberate cutover).
-                      AND model_version = 'lead_analyst:v1'
+                      -- Ship-dark guard: exclude ONLY the ship-dark
+                      -- expectations_engine:v1 compat rows from this "ground truth"
+                      -- advisor context (closes the leak if a compat row ever lands
+                      -- before the deliberate cutover). A DENYLIST, not an allowlist:
+                      -- keep lead_analyst:v1 + etf_verdict_* + demo/NULL/legacy rows
+                      -- (an allowlist would hide live ETF verdicts + demo research
+                      -- that this reader serves today).
+                      AND (model_version IS NULL OR model_version <> 'expectations_engine:v1')
                     ORDER BY run_ts DESC
                     LIMIT 1
                     """

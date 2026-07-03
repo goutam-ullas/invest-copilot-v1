@@ -214,6 +214,47 @@ def test_returns_none_when_no_research(db_engine):
 
 
 @pytest.mark.integration
+def test_shipdark_denylist_excludes_engine_but_serves_la_etf_demo(db_engine):
+    """Ship-dark guard (Phase-3 B2): the reader is a DENYLIST — it must exclude
+    ONLY expectations_engine:v1 compat rows (the ship-dark leak) while still
+    serving lead_analyst:v1, etf_verdict_* and demo/NULL rows. An allowlist
+    (= 'lead_analyst:v1') would wrongly hide live ETF verdicts + demo research."""
+    # 1. A FRESHER ship-dark engine row must NOT win over an older LA row.
+    _insert_research_row(
+        db_engine, "P1", {"variant_perception": "ENGINEROW_LEAK"},
+        model_version="expectations_engine:v1", run_ts="2026-07-03T00:00:00Z",
+        thesis="engine thesis must not surface")
+    _insert_research_row(
+        db_engine, "P1", {"variant_perception": "LAROW_OK"},
+        model_version="lead_analyst:v1", run_ts="2026-07-02T00:00:00Z",
+        thesis="la thesis should surface")
+    block = build_symbol_context_block("P1")
+    assert block is not None
+    assert "LAROW_OK" in block          # LA row served
+    assert "ENGINEROW_LEAK" not in block  # ship-dark engine row excluded
+
+    # 2. An etf_verdict_* row must still be served (not hidden by an allowlist).
+    _insert_research_row(
+        db_engine, "SPY", {"variant_perception": "ETF_VERDICT_OK"},
+        model_version="etf_verdict_v1", run_ts="2026-07-01T00:00:00Z")
+    etf_block = build_symbol_context_block("SPY")
+    assert etf_block is not None and "ETF_VERDICT_OK" in etf_block
+
+    # 3. A demo-style NULL-model_version row must still be served.
+    _insert_research_row(
+        db_engine, "DMO", {"variant_perception": "DEMO_OK"},
+        model_version=None, run_ts="2026-07-01T00:00:00Z")
+    demo_block = build_symbol_context_block("DMO")
+    assert demo_block is not None and "DEMO_OK" in demo_block
+
+    # 4. A ship-dark-engine-ONLY symbol resolves to no context (excluded).
+    _insert_research_row(
+        db_engine, "P3", {"variant_perception": "ENGINE_ONLY"},
+        model_version="expectations_engine:v1", run_ts="2026-07-03T00:00:00Z")
+    assert build_symbol_context_block("P3") is None
+
+
+@pytest.mark.integration
 def test_bullets_fallback_to_plain_bull_cases_when_champion_absent(db_engine):
     # Some legacy rows have bull_cases but not bull_champion — builder
     # should surface the plain-text bullets as a graceful fallback.
