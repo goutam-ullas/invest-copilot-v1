@@ -1843,3 +1843,347 @@ def fetch_forward_model(symbol: str) -> dict | None:
     except Exception as e:
         log.warning("fetch_forward_model(%s) failed: %s", sym, e)
         return None
+
+
+# ===========================================================================
+# Expectations Engine Phase 2 (PR-2.2) — prior-only Monte-Carlo DCF spine.
+#
+# ADDITIVE ONLY. These functions are new leaves — nothing above calls them, so
+# the live Lead Analyst DCF path is byte-identical. They consume the structured
+# prior object emitted by
+# app/engines/expectations/prior_assembler.assemble_prior() and turn it into a
+# fair-value + expected-return DISTRIBUTION (quantiles) via seeded, correlated
+# Monte-Carlo through the same 10-year projection kernel the inversion uses
+# (mid-year discounting, Gordon terminal capped at min(rf, WACC−100bps)).
+#
+# Determinism: every draw is pulled from an explicit random.Random(seed)
+# instance threaded through the call — NEVER the global RNG. Same seed →
+# identical quantiles (asserted in the golden tests).
+# ===========================================================================
+
+# Projection window for the prior-only spine (matches the inversion's _N_EXPLICIT).
+_XE_N_EXPLICIT = 10
+# Standard-normal inverse-CDF constant reuse (Acklam-free): we use a rational
+# approximation local to this module so there is no scipy dependency.
+
+# z for p10/p90 etc. — the empirical draws give the quantiles, but we keep a
+# small helper for the analytic min-spread floor comparison.
+_XE_Z_10_90 = 1.2815515655446004
+
+
+def _xe_project_price(
+    *, rev0: float, margin_start: float, g_y1: float, g_path: list[float],
+    mstar: float, ramp_T: float, capex: float, nwc: float, tax: float,
+    net_debt: float, shares: float, wacc: float, g_term: float, rf: float,
+    midyear: bool,
+) -> float:
+    """Pure 10-year FCFF DCF → per-share fair value for ONE Monte-Carlo draw.
+
+    Growth: year-1 = g_y1, years 2..N follow the supplied `g_path` (already the
+    cohort direct-r fade + deterministic glide, one entry per year 2..N).
+    Margin: glides linearly from `margin_start` to `mstar` over `ramp_T` years,
+    then holds. Terminal: Gordon growth capped at min(rf, wacc−1%). Mirrors the
+    inversion's `implied_price` conventions so the two spines are consistent."""
+    if shares <= 0 or rev0 <= 0:
+        return 0.0
+    rev = rev0
+    pv = 0.0
+    last_fcf = 0.0
+    ramp = max(1.0, float(ramp_T))
+    for t in range(1, _XE_N_EXPLICIT + 1):
+        if t == 1:
+            g_t = g_y1
+        else:
+            # g_path holds years 2..N (index t-2). Pad with the last value.
+            idx = t - 2
+            g_t = g_path[idx] if 0 <= idx < len(g_path) else (g_path[-1] if g_path else g_term)
+        rev = rev * (1.0 + g_t)
+        margin = margin_start + (mstar - margin_start) * min(1.0, t / ramp)
+        ebitda = rev * margin
+        fcf = ebitda * (1.0 - tax) - rev * capex - rev * nwc
+        disc_t = (t - 0.5) if midyear else t
+        pv += fcf / ((1.0 + wacc) ** disc_t)
+        last_fcf = fcf
+    # Terminal — Gordon capped at min(rf, wacc-1%); rf cap prevents "grows faster
+    # than the economy forever" (same guard as _project_scenario).
+    tg = min(g_term, rf, wacc - 0.01)
+    if wacc <= tg:
+        tg = wacc - 0.01
+    tv = last_fcf * (1.0 + tg) / (wacc - tg)
+    disc_N = (_XE_N_EXPLICIT - 0.5) if midyear else _XE_N_EXPLICIT
+    pv += tv / ((1.0 + wacc) ** disc_N)
+    equity = pv - net_debt
+    return equity / shares if shares > 0 else 0.0
+
+
+def _xe_quantiles(sorted_vals: list[float], levels=(0.10, 0.25, 0.50, 0.75, 0.90)) -> dict:
+    """Type-7 (linear-interpolation) empirical quantiles from a SORTED sample."""
+    out: dict[str, float] = {}
+    n = len(sorted_vals)
+    if n == 0:
+        return out
+    for q in levels:
+        if n == 1:
+            out[f"p{int(round(q * 100))}"] = sorted_vals[0]
+            continue
+        pos = q * (n - 1)
+        lo = int(math.floor(pos))
+        hi = min(lo + 1, n - 1)
+        frac = pos - lo
+        out[f"p{int(round(q * 100))}"] = sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac
+    return out
+
+
+def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> dict:
+    """Monte-Carlo the assembled prior through the DCF kernel → a fair-value
+    DISTRIBUTION (quantiles p10/p25/p50/p75/p90 + mean + the raw sample).
+
+    Draws are CORRELATED: a single systematic factor drives year-1 growth and
+    the terminal margin together (good macro/execution lifts both), so the
+    joint fair-value spread reflects the real growth×margin co-movement rather
+    than treating them as independent. WACC is perturbed independently on ERP
+    (±50 bps) and beta (±0.15) as the prior specifies. The RNG is a private
+    random.Random(seed) — same seed → identical output.
+
+    Consumes the prior object from prior_assembler.assemble_prior(). Returns a
+    dict; never raises. Abstains (invertible=False passthrough) for sectors the
+    prior marked not-invertible.
+    """
+    import random as _random
+
+    try:
+        if not isinstance(prior, dict) or not prior.get("ok"):
+            return {"ok": False, "reason": "bad_prior"}
+        if not prior.get("invertible", False):
+            # pass the abstention through unchanged so the ledger records WHY
+            return {
+                "ok": True, "invertible": False,
+                "reason": prior.get("reason", "not_invertible"),
+                "symbol": prior.get("symbol"), "sector": prior.get("sector"),
+            }
+        ctx = prior.get("ctx") or {}
+        params = prior.get("params") or {}
+        rev0 = float(ctx.get("rev0") or 0.0)
+        shares = float(ctx.get("shares") or 0.0)
+        if rev0 <= 0 or shares <= 0:
+            return {"ok": True, "invertible": False, "reason": "insufficient_ctx",
+                    "symbol": prior.get("symbol")}
+
+        margin_start = float(ctx.get("margin_start") or 0.15)
+        capex = float(ctx.get("capex") or 0.04)
+        nwc = float(ctx.get("nwc") or 0.02)
+        tax = float(ctx.get("tax") or _DEFAULT_TAX_RATE)
+        net_debt = float(ctx.get("net_debt") or 0.0)
+        midyear = bool(ctx.get("midyear", DCF_MIDYEAR_DISCOUNTING_ENABLED))
+
+        gy1 = params.get("growth_y1") or {}
+        g25 = params.get("growth_2_5") or {}
+        mp = params.get("margin") or {}
+        tp = params.get("terminal") or {}
+        wp = params.get("wacc") or {}
+
+        gy1_mean = float(gy1.get("mean", 0.05))
+        gy1_sd = max(1e-4, float(gy1.get("sd", 0.05)))
+        # years 2..5 cohort conditional mean/sd + the direct-r fade shape.
+        g25_mean = float(g25.get("mean", gy1_mean * 0.7))
+        g25_sd = max(1e-4, float(g25.get("sd", 0.06)))
+        fade_r = float(g25.get("r_direct", 0.0))  # DIRECT persistence, never compounded
+        # deterministic glide targets for years 6..N (toward terminal)
+        glide = prior.get("glide") or {}
+        glide_target = float(glide.get("target", tp.get("g_mean", 0.03)))
+
+        mstar_mean = float(mp.get("mstar_mean", margin_start))
+        mstar_sd = max(1e-4, float(mp.get("mstar_sd", 0.05)))
+        op_beta = float(mp.get("op_leverage_beta", 0.0))
+        ramp_T = float(mp.get("ramp_years", 5.0))
+
+        tg_mean = float(tp.get("g_mean", 0.025))
+        tg_sd = max(0.0, float(tp.get("g_sd", 0.005)))
+        rf = float(wp.get("rf", WACC_RISK_FREE))
+        tg_cap = float(tp.get("cap", rf))  # Gordon-capped at rf (never > rf)
+
+        wacc_base = float(wp.get("base") or ctx.get("wacc") or 0.09)
+        beta = float(wp.get("beta", 1.0))
+        erp = float(wp.get("erp", WACC_ERP))
+        size_premium = float(wp.get("size_premium", 0.0))
+
+        rng = _random.Random(int(seed))
+        # correlation of the systematic factor into year-1 growth (rho_g) and
+        # terminal margin (rho_m); the residual is idiosyncratic.
+        rho_g = 0.80
+        rho_m = 0.55
+
+        fvs: list[float] = []
+        n = max(1, int(n))
+        for _ in range(n):
+            z_sys = rng.gauss(0.0, 1.0)          # shared systematic factor
+            z_g = rng.gauss(0.0, 1.0)            # idiosyncratic growth
+            z_m = rng.gauss(0.0, 1.0)            # idiosyncratic margin
+            z_erp = rng.gauss(0.0, 1.0)
+            z_beta = rng.gauss(0.0, 1.0)
+            z_tg = rng.gauss(0.0, 1.0)
+
+            # correlated draws (systematic + idiosyncratic, unit variance)
+            eps_g = rho_g * z_sys + math.sqrt(max(0.0, 1.0 - rho_g ** 2)) * z_g
+            eps_m = rho_m * z_sys + math.sqrt(max(0.0, 1.0 - rho_m ** 2)) * z_m
+
+            g_y1 = gy1_mean + gy1_sd * eps_g
+            g_y1 = _clamp(g_y1, -0.35, 0.80)
+
+            # years 2..5: cohort conditional level. The DIRECT persistence r
+            # controls how much of the year-1 growth INNOVATION carries into
+            # years 2-5 (Mauboussin: the shift persists at r_direct); an
+            # independent innovation supplies the rest of the dispersion so the
+            # band width stays ~g25_sd regardless of r. For growth, r ≈ 0 so
+            # years 2-5 regress hard to the cohort mean — the whole point of the
+            # direct-r fade (never a compounded 1-yr r).
+            g25_indep = rng.gauss(0.0, 1.0)
+            eps_25 = fade_r * eps_g + math.sqrt(max(0.0, 1.0 - fade_r ** 2)) * g25_indep
+            g25_draw = g25_mean + g25_sd * eps_25
+            g25_draw = _clamp(g25_draw, -0.30, 0.60)
+
+            # margin: op-leverage couples terminal margin to the growth shock,
+            # plus its own dispersion.
+            mstar = mstar_mean + op_beta * (g_y1 - gy1_mean) + mstar_sd * eps_m
+            mstar = _clamp(mstar, 0.01, 0.60)
+
+            tg = tg_mean + tg_sd * z_tg
+            tg = min(tg, tg_cap)              # Gordon-capped at rf
+            tg = _clamp(tg, -0.02, tg_cap)
+
+            # WACC perturbation: ±50 bps ERP (≈ ±0.005 at 1σ), ±0.15 beta.
+            erp_draw = erp + 0.005 * z_erp
+            beta_draw = _clamp(beta + 0.15 * z_beta, 0.2, 3.0)
+            wacc_draw = rf + beta_draw * max(0.0, erp_draw) + size_premium
+            wacc_draw = _clamp(wacc_draw, 0.05, 0.20)
+            g_term_draw = min(tg, wacc_draw - 0.01)
+
+            # build the years-2..N growth path: years 2..5 at g25_draw, years
+            # 6..N glide linearly toward glide_target.
+            g_path: list[float] = []
+            for yr in range(2, _XE_N_EXPLICIT + 1):
+                if yr <= 5:
+                    g_path.append(g25_draw)
+                else:
+                    frac = (yr - 5) / max(1, (_XE_N_EXPLICIT - 5))
+                    g_path.append(g25_draw * (1.0 - frac) + glide_target * frac)
+
+            fv = _xe_project_price(
+                rev0=rev0, margin_start=margin_start, g_y1=g_y1, g_path=g_path,
+                mstar=mstar, ramp_T=ramp_T, capex=capex, nwc=nwc, tax=tax,
+                net_debt=net_debt, shares=shares, wacc=wacc_draw,
+                g_term=g_term_draw, rf=rf, midyear=midyear,
+            )
+            # floor at $0.01 — negative equity is a valid finding but not a price
+            fvs.append(max(0.01, fv))
+
+        fvs_sorted = sorted(fvs)
+        q = _xe_quantiles(fvs_sorted)
+        mean_fv = sum(fvs) / len(fvs)
+        return {
+            "ok": True,
+            "invertible": True,
+            "symbol": prior.get("symbol"),
+            "sector": prior.get("sector"),
+            "n_draws": n,
+            "seed": int(seed),
+            "quantiles": q,
+            "mean": mean_fv,
+            "samples": fvs_sorted,   # ascending; callers can subsample for storage
+        }
+    except Exception as e:  # never raise
+        log.warning("run_dcf_distribution failed for %s: %s",
+                    (prior or {}).get("symbol"), e)
+        return {"ok": False, "error": str(e), "symbol": (prior or {}).get("symbol")}
+
+
+def decompose_expected_return(prior: dict, fv_p50: float | None = None,
+                              horizon_years: float = 5.0) -> dict:
+    """Decompose the prior-only expected TOTAL return into three additive legs:
+
+      carry        — shareholder yield (dividends + net buybacks), annual, from
+                     forensic_signals; the cash return you collect while holding.
+      fundamental  — annualized growth of intrinsic value driven by the
+                     revenue-growth × margin path (earnings-power compounding).
+      rerating     — convergence of the current multiple toward the symbol's OWN
+                     through-cycle multiple, FRONT-LOADED (most of the reversion
+                     happens early), annualized over the horizon.
+
+    All three are simple annual rates that sum to the prior-only expected
+    return. Rerating is bounded and front-loaded so a rich/cheap starting
+    multiple doesn't imply an implausible perpetual tailwind. Returns a dict;
+    never raises. Multiple history is the symbol's own (mean-reversion to self,
+    not to a peer median — that keeps it a within-name signal, not a bet on the
+    sector)."""
+    try:
+        if not isinstance(prior, dict) or not prior.get("invertible", False):
+            return {"ok": True, "invertible": False,
+                    "reason": (prior or {}).get("reason", "not_invertible")}
+        params = prior.get("params") or {}
+        ctx = prior.get("ctx") or {}
+        carry = prior.get("carry") or {}
+
+        # --- carry: shareholder yield (annual) ---
+        carry_rate = float(carry.get("shareholder_yield")) if carry.get("shareholder_yield") is not None else 0.0
+        carry_rate = _clamp(carry_rate, -0.10, 0.15)
+
+        # --- fundamental: annualized intrinsic-value growth from the path ---
+        # Approximate with the blended 5y revenue CAGR the prior implies, scaled
+        # by an operating-leverage factor so margin expansion adds and margin
+        # compression subtracts (earnings grow faster/slower than revenue).
+        gy1 = float((params.get("growth_y1") or {}).get("mean", 0.05))
+        g25 = float((params.get("growth_2_5") or {}).get("mean", gy1 * 0.7))
+        # 5y blended revenue growth: year1 + 4y at the cohort conditional level
+        rev_growth_5y = ((1.0 + gy1) * ((1.0 + g25) ** 4)) ** (1.0 / 5.0) - 1.0
+        mp = params.get("margin") or {}
+        margin_start = float(ctx.get("margin_start") or 0.15)
+        mstar = float(mp.get("mstar_mean", margin_start))
+        # margin drift over the horizon adds to fundamental growth (op leverage)
+        margin_ratio = (mstar / margin_start) if margin_start > 0 else 1.0
+        margin_annual = (margin_ratio ** (1.0 / max(1.0, horizon_years))) - 1.0
+        fundamental = _clamp(rev_growth_5y + margin_annual, -0.30, 0.60)
+
+        # --- rerating: front-loaded convergence to the own through-cycle multiple ---
+        rer = prior.get("rerating") or {}
+        cur_mult = rer.get("current_multiple")
+        own_mult = rer.get("own_through_cycle_multiple")
+        rerating = 0.0
+        if cur_mult and own_mult and float(cur_mult) > 0 and float(own_mult) > 0:
+            total_rerate = float(own_mult) / float(cur_mult) - 1.0
+            # Front-load: assume ~60% of the gap closes over the horizon, and
+            # annualize THAT (not the full gap) so the tail years don't imply a
+            # perpetual re-rating. Bounded to a sane annual band.
+            closed = 0.60 * total_rerate
+            rerating = (1.0 + closed) ** (1.0 / max(1.0, horizon_years)) - 1.0
+            rerating = _clamp(rerating, -0.15, 0.15)
+
+        # Round each leg, then define the total as the SUM OF THE ROUNDED LEGS so
+        # the published decomposition always ties out exactly (carry + fundamental
+        # + rerating == expected_return) — no display drift from rounding the sum
+        # of unrounded legs separately.
+        carry_r = round(carry_rate, 4)
+        fundamental_r = round(fundamental, 4)
+        rerating_r = round(rerating, 4)
+        out = {
+            "ok": True,
+            "invertible": True,
+            "symbol": prior.get("symbol"),
+            "horizon_years": horizon_years,
+            "carry": carry_r,
+            "fundamental": fundamental_r,
+            "rerating": rerating_r,
+            "expected_return": round(carry_r + fundamental_r + rerating_r, 4),
+        }
+        # If a fair-value p50 is supplied, also express the total gap-implied
+        # return (fv/spot − 1) annualized for cross-check (not one of the legs).
+        spot = ctx.get("spot")
+        if fv_p50 and spot and float(spot) > 0:
+            gap = float(fv_p50) / float(spot) - 1.0
+            out["fv_gap_total"] = round(gap, 4)
+            out["fv_gap_annualized"] = round(
+                (1.0 + gap) ** (1.0 / max(1.0, horizon_years)) - 1.0, 4)
+        return out
+    except Exception as e:  # never raise
+        log.warning("decompose_expected_return failed for %s: %s",
+                    (prior or {}).get("symbol"), e)
+        return {"ok": False, "error": str(e), "symbol": (prior or {}).get("symbol")}
