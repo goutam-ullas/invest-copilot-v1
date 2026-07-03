@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
@@ -89,39 +90,141 @@ _FALLBACK_QUERIES = (
 # token so a raw filing/news snippet can't smuggle a number the grader could
 # anchor on. The authoritative firewall is quant_briefing._blind_pack_lint;
 # this is a local pre-filter so retrieval never emits an obviously leaky line.
+#
+# The patterns are anchored on ASCII, so text is NFKC-normalized + zero-width-
+# stripped BEFORE it reaches them (folds fullwidth ＄ → $, kills ZWSP-spliced
+# numbers). Kept broadly in sync with quant_briefing._LEAK_PATTERNS.
 _PRICE_LINE_PATTERNS = [
     re.compile(r"\$\s?\d"),                                   # $12, $ 12
+    re.compile(r"[€£¥]\s?\d"),                                # €182.50, £300, ¥1,208
+    re.compile(r"\bUSD\s?\d", re.I),                          # "USD 300"
+    re.compile(r"\d[\d,\.]*\s?USD\b", re.I),                  # "300 USD"
     re.compile(r"\bprice target\b", re.I),
     re.compile(r"\bpt\b\s*[:=]?\s*\$?\d", re.I),              # "PT $250" / "PT: 250"
     re.compile(r"\bfair value\b", re.I),
     re.compile(r"\btarget price\b", re.I),
+    re.compile(r"\btarget of\b\s*[\$€£¥]?\s*\d", re.I),
+    re.compile(r"\bobjective\b\s*(?:of|to)\s*[\$€£¥]?\s*\d", re.I),
+    re.compile(r"\bobjective\b", re.I),
+    re.compile(r"\b(?:worth|valued at)\b\s*[\$€£¥]?\s*\d", re.I),
     re.compile(r"\b(?:over|under)weight\b", re.I),
+    re.compile(r"\b(?:sector|market)[\s-]?perform\b", re.I),
     re.compile(r"\b(?:buy|sell|hold)\s+rating\b", re.I),
     re.compile(r"\brating(?:s)?\s*[:=]", re.I),
     re.compile(r"\bupgrade[ds]?\s+to\b", re.I),
     re.compile(r"\bdowngrade[ds]?\s+to\b", re.I),
-    re.compile(r"\btrades?\s+at\b.*\d", re.I),
+    re.compile(r"\breiterat(?:e|es|ed|ing)\b", re.I),
+    re.compile(r"\b(?:cut|raised|lowered|moved)\s+to\s+(?:neutral|buy|sell|hold|overweight|underweight|outperform|underperform)\b", re.I),
+    re.compile(r"\bturned\s+(?:positive|negative|bullish|bearish)\b", re.I),
+    re.compile(r"\b(?:POSITIVE|NEGATIVE|NEUTRAL)\b"),         # ALL-CAPS verdict enum
+    # A lowercase stance is only a leak in analyst-stance CONTEXT ("the desk
+    # stays neutral", "prior verdict was positive") — a bare "positive" in
+    # fundamental narrative ("growth was positive") is blind-safe, so we
+    # context-anchor rather than blanket-scrub it.
+    re.compile(
+        r"\b(?:verdict|stance|rated|desk|analysts?|remains?|stays?|stayed|"
+        r"turned|reiterat\w*|call)\b[^.?!]{0,40}?\b(?:positive|negative|neutral|bullish|bearish)\b",
+        re.I),
+    re.compile(r"\btrades?\s+at\b", re.I),
+    re.compile(r"\bpriced\s+at\b\s*[\$€£¥]?\s*\d", re.I),
+    re.compile(r"\bchanged\s+hands\b", re.I),
+    re.compile(r"\bclos(?:e|es|ed|ing)\b\s+(?:at|around|near)\b(?:\s+\w+){0,3}?\s*[\$€£¥]?\s*\d", re.I),
+    re.compile(r"\b(?:hits?|lifts?|climbs?\s+to|rises?\s+to|falls?\s+to)\b\s*[\$€£¥]?\s*\d", re.I),
+    re.compile(r"\d[\d,\.]*\s*%\s*(?:higher|lower|upside|downside|appreciation|gain|return)\b", re.I),
+    re.compile(r"\b(?:up|down)side\b", re.I),
     re.compile(r"\bshare price\b", re.I),
-    re.compile(r"\bstock (?:rose|fell|jumped|dropped|gained|slid|surged|plunged)\b", re.I),
-    re.compile(r"\d+\s*x\s+(?:earnings|ebitda|sales|revenue|fcf)\b", re.I),  # "25x earnings"
+    re.compile(r"\bstock (?:rose|fell|jumped|dropped|gained|slid|surged|plunged|climbed|sank|rallied|tumbled|soared|dipped)\b", re.I),
+    re.compile(r"\d+(?:\.\d+)?\s*x\s+(?:earnings|ebitda|sales|revenue|fcf)\b", re.I),  # "25x earnings"
+    re.compile(r"\b\d+(?:\.\d+)?\s*x\b.{0,40}\beps\b", re.I),  # "18x FY26 EPS"
+    re.compile(r"\beps\s+of\b\s*[\$€£¥]?\s*\d", re.I),
     re.compile(r"\bmarket cap\b", re.I),
 ]
+
+# Zero-width + BOM chars a leaker could splice into a number to break a regex.
+_ZERO_WIDTH_RE = re.compile("[​‌‍﻿]")
+# A number token for the spot-proximity redactor (optional currency prefix).
+_NUMBER_TOKEN_RE = re.compile(r"[\$€£¥]?\s?\d[\d,]*(?:\.\d+)?")
+
+
+def _normalize_text(s: str) -> str:
+    """NFKC-normalize + strip zero-width chars so ASCII-anchored patterns catch
+    fullwidth/ZWSP evasions. Never raises."""
+    if not s:
+        return ""
+    try:
+        return _ZERO_WIDTH_RE.sub("", unicodedata.normalize("NFKC", s))
+    except Exception:
+        return s
+
+
+def _parse_number(tok: str) -> float | None:
+    """Parse a matched number token → float (strip $ € £ ¥ USD, commas)."""
+    if not tok:
+        return None
+    cleaned = re.sub(r"[\$€£¥,\s]", "", tok)
+    cleaned = re.sub(r"(?i)usd", "", cleaned)
+    if not cleaned or cleaned in (".", "-"):
+        return None
+    try:
+        return float(cleaned)
+    except (TypeError, ValueError):
+        return None
+
+
+def _redact_near_spot(text_in: str, spot: float | None, band: float) -> str:
+    """Redact any numeric token within ±band of `spot` (catches bare decimals,
+    comma numbers, FX prices, multiple-implied prices — they all resolve to a
+    number near spot). No-op when spot is unavailable. Over-redaction is safe.
+    Never raises."""
+    if not text_in or not spot or spot <= 0:
+        return text_in or ""
+    try:
+        lo = spot * (1.0 - band)
+        hi = spot * (1.0 + band)
+
+        def _sub(m: "re.Match[str]") -> str:
+            val = _parse_number(m.group(0))
+            if val is not None and lo <= val <= hi:
+                return "[redacted]"
+            return m.group(0)
+
+        return _NUMBER_TOKEN_RE.sub(_sub, text_in)
+    except Exception:
+        return text_in
+
+
+def _pack_spot_band() -> float:
+    """Fractional ±band for the spot-proximity redactor. Default 0.30."""
+    try:
+        v = float(getattr(settings, "XE_PACK_SPOT_BAND", 0.30) or 0.30)
+        return v if v > 0 else 0.30
+    except (TypeError, ValueError):
+        return 0.30
 
 
 def _is_price_leaky_line(line: str) -> bool:
     return any(p.search(line) for p in _PRICE_LINE_PATTERNS)
 
 
-def _scrub_snippet(text_in: str) -> str:
-    """Drop price-leaky lines/sentences from a raw snippet. Conservative —
-    prefer dropping a borderline line over letting a number through."""
+def _scrub_snippet(text_in: str, spot: float | None = None,
+                   band: float | None = None) -> str:
+    """Drop price-leaky lines/sentences from a raw snippet, then redact any
+    number near `spot`. Conservative — prefer dropping a borderline line over
+    letting a number through. NFKC-normalizes first so fullwidth/ZWSP evasions
+    are folded before the ASCII patterns run."""
     if not text_in:
         return ""
+    norm = _normalize_text(text_in)
     # Split on both newlines and sentence boundaries so a leaky clause inside
     # a paragraph is dropped, not just a whole line.
-    chunks = re.split(r"(?<=[.!?])\s+|\n+", text_in)
+    chunks = re.split(r"(?<=[.!?])\s+|\n+", norm)
     kept = [c.strip() for c in chunks if c.strip() and not _is_price_leaky_line(c)]
-    return " ".join(kept).strip()
+    out = " ".join(kept).strip()
+    # Spot-proximity catch-all: redact bare numbers near spot that the pattern
+    # set never named (247.83, 1,208, a multiple-implied price).
+    if spot:
+        out = _redact_near_spot(out, spot, band if band is not None else _pack_spot_band())
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -392,6 +495,11 @@ def retrieve_evidence(
         return empty
 
     try:
+        # Spot for the proximity redactor (best-effort, savepoint-isolated so a
+        # missing price table can't poison a shared connection on Postgres).
+        spot = _fetch_spot_safe(conn, sym, region)
+        band = _pack_spot_band()
+
         # Pull candidates (each pull swallows its own errors → [] on failure).
         doc_cands = _pull_doc_candidates(conn, sym, as_of_dt)
         news_cands = _pull_news_candidates(conn, sym, as_of_dt)
@@ -434,7 +542,7 @@ def retrieve_evidence(
             if len(snippets) >= int(top_n):
                 break
             window = _best_window(c["content"], query_tokens)
-            scrubbed = _scrub_snippet(window)
+            scrubbed = _scrub_snippet(window, spot=spot, band=band)
             if len(scrubbed) < 40:
                 continue  # too little survives scrubbing → skip
             import hashlib
@@ -444,12 +552,17 @@ def retrieve_evidence(
             seen_hashes.add(dedup_key)
             pub = c.get("published_at")
             pub_str = (_to_dt(pub).strftime("%Y-%m-%d") if _to_dt(pub) else None)
+            # The TITLE goes through the SAME normalize + scrub + redact path as
+            # the body — a headline is a prime price-leak surface ("Apple hits
+            # 250", "Analyst lifts objective to 400").
+            title_clean = _scrub_snippet((c.get("title") or "")[:200],
+                                         spot=spot, band=band)
             snippets.append({
                 "id": dedup_key,
                 "source": c["source"],
                 "section": c.get("section", ""),
                 "published_at": pub_str,
-                "title": (c.get("title") or "")[:160],
+                "title": title_clean[:160],
                 "text": scrubbed[:_SNIPPET_CHARS],
                 "score": round(float(score), 4),
             })
@@ -471,6 +584,31 @@ def retrieve_evidence(
                 conn.close()
             except Exception:
                 pass
+
+
+def _fetch_spot_safe(conn, symbol: str, region: str) -> float | None:
+    """Best-effort spot for the proximity redactor. Reuses the inversion
+    engine's _fetch_spot (market_price_daily latest close → screen_results
+    price), savepoint-isolated so a query that errors on a missing table can't
+    poison a shared Postgres transaction (on PG a caught Python exception does
+    NOT un-abort the txn — only a savepoint rollback does). None on any
+    failure. Never raises."""
+    try:
+        from .expectations_inversion import _fetch_spot
+    except Exception as e:
+        log.debug("evidence_retrieval spot import(%s): %s", symbol, e)
+        return None
+    try:
+        with conn.begin_nested():
+            return _fetch_spot(conn, symbol, region)
+    except Exception as e:
+        # A savepoint failure (e.g. no active txn to nest under) — retry without
+        # nesting; _fetch_spot swallows its own read errors.
+        log.debug("evidence_retrieval spot savepoint(%s): %s", symbol, e)
+        try:
+            return _fetch_spot(conn, symbol, region)
+        except Exception:
+            return None
 
 
 def _lookup_sector(conn, symbol: str) -> str | None:

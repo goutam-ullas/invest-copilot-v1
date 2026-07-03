@@ -2076,6 +2076,7 @@ def get_guidance_track_record(
 import hashlib as _hashlib
 import json as _json
 import re as _re
+import unicodedata as _unicodedata
 from datetime import datetime as _dt2, timezone as _tz2
 
 from sqlalchemy import text  # module-scope import for the Phase-3 DB helpers
@@ -2089,6 +2090,39 @@ def _blind_packs_enabled() -> bool:
     return os.getenv("XE_BLIND_PACKS_ENABLED", "0").lower() in ("1", "true", "yes")
 
 
+def _pack_spot_band() -> float:
+    """Fractional ±band for the spot-proximity redactor. Default 0.30. A bad
+    env value degrades to the default, never crashes."""
+    try:
+        v = float(os.getenv("XE_PACK_SPOT_BAND", "0.30"))
+        return v if v > 0 else 0.30
+    except (TypeError, ValueError):
+        return 0.30
+
+
+# ── Unicode normalization (defeats fullwidth ＄, ZWSP, and other homoglyph /
+#    zero-width evasions BEFORE the ASCII-anchored linter/scrubber runs) ──────
+# Zero-width + BOM chars a leaker could splice into a number to break a regex
+# (e.g. "$​300"). Stripped so "$​300" collapses to "$300".
+_ZERO_WIDTH_CHARS = "".join(("​", "‌", "‍", "﻿"))
+_ZERO_WIDTH_RE = _re.compile("[" + _ZERO_WIDTH_CHARS + "]")
+
+
+def _normalize_text_nfkc(s: object) -> str:
+    """NFKC-normalize + strip zero-width chars. NFKC folds fullwidth digits and
+    the fullwidth dollar sign (＄ U+FF04 → $), so an evasion written in
+    fullwidth/compatibility forms is normalized to the ASCII the firewall
+    patterns anchor on. Non-strings pass through untouched (returned as-is via
+    str()). Never raises."""
+    if not isinstance(s, str):
+        return s  # type: ignore[return-value]
+    try:
+        n = _unicodedata.normalize("NFKC", s)
+        return _ZERO_WIDTH_RE.sub("", n)
+    except Exception:
+        return s
+
+
 # ── The anti-leakage firewall — leak-token regex set ────────────────────────
 # Each pattern targets a distinct way a PRICE could reach a grader. Kept
 # deliberately broad/conservative (false-positive-safe): a matched line is
@@ -2097,26 +2131,68 @@ def _blind_packs_enabled() -> bool:
 _LEAK_PATTERNS: list[tuple[str, "_re.Pattern[str]"]] = [
     # Any dollar amount: "$12", "$ 12", "$1,234.56", "US$3".
     ("dollar_amount", _re.compile(r"(?:US)?\$\s?\d[\d,]*(?:\.\d+)?")),
+    # Non-USD currency amounts: "€182.50", "£300", "¥1,208".
+    ("fx_currency_amount", _re.compile(r"[€£¥]\s?\d[\d,]*(?:\.\d+)?")),
+    # "USD 300" / "300 USD" (worded currency, no symbol).
+    ("usd_worded", _re.compile(r"\bUSD\s?\d[\d,]*(?:\.\d+)?", _re.I)),
+    ("usd_worded_suffix", _re.compile(r"\d[\d,]*(?:\.\d+)?\s?USD\b", _re.I)),
     # Explicit price-target language.
     ("price_target", _re.compile(r"\bprice\s+targets?\b", _re.I)),
     ("target_price", _re.compile(r"\btarget\s+price\b", _re.I)),
+    ("target_of", _re.compile(r"\btarget\s+of\b\s*[\$€£¥]?\s*\d", _re.I)),
+    ("objective_of_to", _re.compile(r"\bobjective\b\s*(?:of|to)\s*[\$€£¥]?\s*\d", _re.I)),
+    ("objective_word", _re.compile(r"\bobjective\b", _re.I)),
     ("pt_abbrev", _re.compile(r"\bPT\b\s*[:=]?\s*\$?\d")),
     ("fair_value", _re.compile(r"\bfair\s+value\b", _re.I)),
     ("intrinsic_value", _re.compile(r"\bintrinsic\s+value\b", _re.I)),
+    ("valued_at", _re.compile(r"\b(?:worth|valued\s+at)\b\s*[\$€£¥]?\s*\d", _re.I)),
     # Sell-side rating vocabulary.
-    ("rating_word", _re.compile(r"\b(?:overweight|underweight|equal[\s-]?weight|market[\s-]?perform|outperform|underperform)\b", _re.I)),
+    ("rating_word", _re.compile(r"\b(?:overweight|underweight|equal[\s-]?weight|market[\s-]?perform|sector[\s-]?perform|outperform|underperform)\b", _re.I)),
     ("buy_sell_hold_rating", _re.compile(r"\b(?:strong\s+)?(?:buy|sell|hold)\b\s*(?:rating|recommendation)?", _re.I)),
     ("rating_colon", _re.compile(r"\brating(?:s)?\s*[:=]", _re.I)),
     ("consensus_rating", _re.compile(r"\bconsensus\s+rating\b", _re.I)),
     ("upgrade_downgrade", _re.compile(r"\b(?:up|down)grade[ds]?\b", _re.I)),
-    # Analyst verdict / conviction leakage.
+    ("reiterate", _re.compile(r"\breiterat(?:e|es|ed|ing)\b", _re.I)),
+    ("cut_raised_to_rating", _re.compile(r"\b(?:cut|raised|lowered|moved)\s+to\s+(?:neutral|buy|sell|hold|overweight|underweight|outperform|underperform)\b", _re.I)),
+    ("turned_positive_negative", _re.compile(r"\bturned\s+(?:positive|negative|bullish|bearish)\b", _re.I)),
+    # Analyst verdict / conviction leakage. The ALL-CAPS enum token
+    # (POSITIVE/NEGATIVE/NEUTRAL) is a bare match — those uppercase forms are
+    # the analyst verdict, never a blind-safe field value. A LOWERCASE stance
+    # (positive/negative/neutral) is ambiguous — it's also a legit blind-safe
+    # momentum label (`revision_momentum_90d: "positive"`), so the lowercase
+    # form is only flagged in an analyst-STANCE CONTEXT (a stance verb / "desk"
+    # / "verdict" / "rated" nearby), which is what an actual leak looks like
+    # ("the desk stays neutral", "prior verdict was positive"). This honors the
+    # re.I intent (catch lowercase verdict leaks) without over-flagging the
+    # blind-safe momentum labels the assembler legitimately writes.
     ("verdict_word", _re.compile(r"\b(?:POSITIVE|NEGATIVE|NEUTRAL)\b")),
+    ("verdict_stance_ctx", _re.compile(
+        r"\b(?:verdict|stance|rated|desk|analysts?|remains?|stays?|stayed|"
+        r"turned|reiterat\w*|call)\b[^.?!]{0,40}?\b(?:positive|negative|neutral|bullish|bearish)\b",
+        _re.I)),
+    ("stance_verdict_ctx", _re.compile(
+        r"\b(?:positive|negative|neutral|bullish|bearish)\b[^.?!]{0,30}?\b(?:stance|verdict|rating|call|view)\b",
+        _re.I)),
     ("conviction_word", _re.compile(r"\bconviction\b", _re.I)),
     # Upside / downside percentages (reveal the gap to a target).
     ("upside_downside", _re.compile(r"\b(?:up|down)side\b", _re.I)),
+    # "42% higher / lower / upside / gain / return" — a pct move implies a price
+    # relative to spot even with no dollar sign.
+    ("pct_move", _re.compile(r"\d[\d,\.]*\s*%\s*(?:higher|lower|upside|downside|appreciation|gain|return)\b", _re.I)),
     # Valuation-multiple-implied price phrasing.
     ("trades_at", _re.compile(r"\btrades?\s+at\b", _re.I)),
+    ("priced_at", _re.compile(r"\bpriced\s+at\b\s*[\$€£¥]?\s*\d", _re.I)),
+    ("changed_hands", _re.compile(r"\bchanged\s+hands\b", _re.I)),
+    # "closes/closed at 1,208" / "closed at €182.50" / "closes at record 1,208"
+    # — a close is a price. Allows a couple of intervening words (record/around/
+    # a fresh) before the number.
+    ("closes_at", _re.compile(r"\bclos(?:e|es|ed|ing)\b\s+(?:at|around|near)\b(?:\s+\w+){0,3}?\s*[\$€£¥]?\s*\d", _re.I)),
+    # "Apple hits 250" / "lifts to 400" — a price objective verb + number.
+    ("hits_lifts_to", _re.compile(r"\b(?:hits?|lifts?|climbs?\s+to|rises?\s+to|falls?\s+to)\b\s*[\$€£¥]?\s*\d", _re.I)),
     ("multiple_of", _re.compile(r"\b\d+(?:\.\d+)?\s*x\s*(?:earnings|ebitda|sales|revenue|fcf|book)\b", _re.I)),
+    # "18x FY26 EPS of 12.40" — a multiple × an EPS figure implies a price.
+    ("multiple_x_eps", _re.compile(r"\b\d+(?:\.\d+)?\s*x\b.{0,40}\beps\b", _re.I)),
+    ("eps_of_number", _re.compile(r"\beps\s+of\b\s*[\$€£¥]?\s*\d", _re.I)),
     ("per_share_price", _re.compile(r"\bper[\s-]?share\b.*\$", _re.I)),
     ("share_price", _re.compile(r"\bshare\s+price\b", _re.I)),
     ("spot_price", _re.compile(r"\bspot\s+price\b", _re.I)),
@@ -2165,13 +2241,16 @@ def _blind_pack_lint(pack: dict) -> dict:
                 for i, v in enumerate(node):
                     _scan(v, f"{path}[{i}]")
             elif isinstance(node, str):
+                # NFKC-normalize + strip zero-width chars FIRST so a fullwidth
+                # ＄ / ZWSP-spliced number can't slip past the ASCII patterns.
+                norm = _normalize_text_nfkc(node)
                 for name, pat in _LEAK_PATTERNS:
-                    m = pat.search(node)
+                    m = pat.search(norm)
                     if m:
                         findings.append({
                             "kind": "value", "pattern": name,
                             "path": path,
-                            "sample": node[max(m.start() - 20, 0):m.end() + 20][:120],
+                            "sample": norm[max(m.start() - 20, 0):m.end() + 20][:120],
                         })
             # ints/floats/bools/None are not scanned as text — numeric
             # fundamentals (ratios, fractions, counts) are blind-safe. Absolute
@@ -2195,8 +2274,13 @@ def _scrub_leaky_strings(node: object) -> object:
     if isinstance(node, list):
         return [_scrub_leaky_strings(v) for v in node]
     if isinstance(node, str):
+        # Normalize FIRST (fold fullwidth ＄, strip zero-width) so scrubbing
+        # sees + removes the same tokens the linter flags, and the RETURNED
+        # text is the normalized (ASCII-safe) form — never the raw original
+        # that could still smuggle a homoglyph past a downstream reader.
+        norm = _normalize_text_nfkc(node)
         # Drop any sentence/line that trips a leak pattern.
-        chunks = _re.split(r"(?<=[.!?])\s+|\n+", node)
+        chunks = _re.split(r"(?<=[.!?])\s+|\n+", norm)
         kept = []
         for c in chunks:
             cs = c.strip()
@@ -2207,6 +2291,69 @@ def _scrub_leaky_strings(node: object) -> object:
             kept.append(cs)
         return " ".join(kept).strip()
     return node
+
+
+# ── Spot-proximity redaction — the robust catch-all ─────────────────────────
+# A blind pack's #1 leak risk is a bare price the pattern set never anticipated
+# ("247.83", "1,208", "€182.50", a multiple-implied number). They all resolve
+# to a NUMBER NEAR THE SPOT. So: fetch the symbol's spot once, then redact any
+# numeric token in a snippet whose parsed value lands within ±band of spot.
+# This is deliberately aggressive — over-redaction is safe (better strip a
+# legitimate figure that happens to sit near the spot than leak the price).
+# Numbers FAR from spot (a 45% margin when spot is $250, a share count, a
+# revenue in millions) are untouched.
+#
+# A number token = an optional leading currency symbol/comma-grouped/decimal
+# run. We parse it by stripping currency + grouping separators.
+_NUMBER_TOKEN_RE = _re.compile(r"[\$€£¥]?\s?\d[\d,]*(?:\.\d+)?")
+
+
+def _parse_number(tok: str) -> float | None:
+    """Parse a matched number token → float (strip $ € £ ¥ USD, commas, spaces).
+    Returns None if it doesn't parse."""
+    if not tok:
+        return None
+    cleaned = _re.sub(r"[\$€£¥,\s]", "", tok)
+    cleaned = _re.sub(r"(?i)usd", "", cleaned)
+    if not cleaned or cleaned in (".", "-"):
+        return None
+    try:
+        return float(cleaned)
+    except (TypeError, ValueError):
+        return None
+
+
+def _redact_near_spot(text_in: str, spot: float | None, band: float) -> str:
+    """Redact any numeric token within ±band of `spot`. `[redacted]` replaces
+    the number. No-op when spot is unavailable/non-positive. Never raises."""
+    if not text_in or not spot or spot <= 0:
+        return text_in or ""
+    try:
+        norm = _normalize_text_nfkc(text_in)
+        lo = spot * (1.0 - band)
+        hi = spot * (1.0 + band)
+
+        def _sub(m: "_re.Match[str]") -> str:
+            val = _parse_number(m.group(0))
+            if val is not None and lo <= val <= hi:
+                return "[redacted]"
+            return m.group(0)
+
+        return _NUMBER_TOKEN_RE.sub(_sub, norm)
+    except Exception:
+        return text_in
+
+
+def _fetch_spot_for_pack(conn, symbol: str, region: str) -> float | None:
+    """Best-effort spot for the proximity redactor. Reuses the inversion
+    engine's _fetch_spot (market_price_daily latest close → screen_results
+    price); degrades to None on any failure. Never raises."""
+    try:
+        from .expectations.expectations_inversion import _fetch_spot
+        return _fetch_spot(conn, symbol, region)
+    except Exception as e:
+        log.debug("_fetch_spot_for_pack(%s): %s", symbol, e)
+        return None
 
 
 def _canonical_hash(payload: dict) -> str:
@@ -2412,24 +2559,66 @@ def build_pack(
             except Exception:
                 continue
 
+        # Spot for the proximity redactor (blind mode) — a savepoint-isolated
+        # best-effort read so a missing price table can't poison the txn.
+        spot = None
+        band = _pack_spot_band()
+        if blind:
+            try:
+                with conn.begin_nested():
+                    spot = _fetch_spot_for_pack(conn, sym, region)
+            except Exception as e:
+                log.debug("build_pack(%s) spot fetch failed: %s", sym, e)
+                spot = None
+
+        # Each leaf read below runs on the SHARED build_pack connection. On
+        # Postgres the FIRST read that raises (e.g. company_docs absent on a
+        # fresh PG, or a missing helper relation) POISONS the transaction and
+        # every later read fails — yet the pack would still persist with an
+        # empty evidence block + ok:True + a valid content_hash. Wrapping each
+        # read in a savepoint contains one failing read so the others still run.
+        def _safe_read(fn, default):
+            try:
+                with conn.begin_nested():
+                    return fn()
+            except Exception as e:
+                log.debug("build_pack(%s) leaf read failed: %s", sym, e)
+                return default
+
         # Dated evidence snippets (anchor-aware, price-scrubbed by retrieval).
-        snippets: list[dict] = []
-        try:
+        # The import + call are savepoint-isolated together so a leaf failure
+        # (import OR the read) can't poison the shared txn on Postgres.
+        def _retrieve():
             from .expectations.evidence_retrieval import retrieve_evidence
-            ev = retrieve_evidence(sym, region, as_of=as_of, top_n=top_n_snippets,
-                                   conn=conn)
-            snippets = ev.get("snippets") or []
-        except Exception as e:
-            log.debug("build_pack(%s) retrieval failed: %s", sym, e)
+            return retrieve_evidence(sym, region, as_of=as_of,
+                                     top_n=top_n_snippets, conn=conn)
+
+        ev = _safe_read(_retrieve, {})
+        snippets = (ev or {}).get("snippets") or []
+
+        # Blind mode: spot-proximity redaction over EVERY snippet's title + text
+        # as a robust catch-all behind retrieval's own scrubber — any number
+        # near spot (bare decimal, comma number, FX price, multiple-implied
+        # price) is redacted here even if the pattern set never named it.
+        if blind and spot:
+            for s in snippets:
+                if isinstance(s, dict):
+                    if s.get("text"):
+                        s["text"] = _redact_near_spot(s["text"], spot, band)
+                    if s.get("title"):
+                        s["title"] = _redact_near_spot(s["title"], spot, band)
 
         evidence = {
             "name": (str(name)[:120] if name else None),
             "sector": (str(sector) if sector else None),
-            "fundamentals": _pack_fundamentals(sym, conn),
-            "growth_margin_history": _pack_growth_margin_history(sym, conn),
-            "segments": _pack_segments(sym, conn),
-            "consensus_growth": _pack_consensus_growth(sym, conn),
-            "guidance_track_record": _pack_guidance_track_record(sym, conn),
+            "fundamentals": _safe_read(lambda: _pack_fundamentals(sym, conn), {}),
+            "growth_margin_history": _safe_read(
+                lambda: _pack_growth_margin_history(sym, conn), {}),
+            "segments": _safe_read(lambda: _pack_segments(sym, conn), []),
+            "consensus_growth": _safe_read(
+                lambda: _pack_consensus_growth(sym, conn), {}),
+            "guidance_track_record": _safe_read(
+                lambda: _pack_guidance_track_record(sym, conn), {}),
             "snippets": snippets,
         }
 
@@ -2491,14 +2680,23 @@ def persist_pack(pack: dict, *, conn: Any = None) -> bool:
         log.debug("persist_pack connect failed: %s", e)
         return False
     try:
+        # JSONB binds (linter_findings, pack_json): a bare `:x` placeholder is
+        # a plain text bind. On Postgres a `json.dumps` string bound bare into a
+        # JSONB column relies on implicit text→jsonb coercion; match the
+        # codebase convention (claim_typer._persist_claims) and CAST explicitly.
+        # A plain `CAST(... AS jsonb)` would break SQLite (no jsonb type), so it
+        # MUST be a dialect branch, never unconditional.
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        lf_ph = ":lf" if is_sqlite else "CAST(:lf AS jsonb)"
+        pj_ph = ":pj" if is_sqlite else "CAST(:pj AS jsonb)"
         with conn.begin_nested() if not owns_conn else conn.begin():
-            res = conn.execute(text("""
+            res = conn.execute(text(f"""
                 INSERT INTO evidence_packs
                   (content_hash, symbol, region, run_ts, as_of, blind,
                    pack_version, linter_ok, linter_findings, n_snippets, pack_json)
                 VALUES
                   (:ch, :sym, :reg, :rts, :aof, :blind,
-                   :pv, :lok, :lf, :ns, :pj)
+                   :pv, :lok, {lf_ph}, :ns, {pj_ph})
                 ON CONFLICT (content_hash) DO NOTHING
             """), {
                 "ch": pack["content_hash"],

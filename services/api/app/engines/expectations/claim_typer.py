@@ -181,7 +181,12 @@ def _type_risk_opp_items(
             seg = str(item.get("segment_affected") or "").strip() or None
             peer = str(item.get("peer_analog") or "").strip()
             has_peer = bool(peer) and peer.lower() not in ("none", "n/a", "")
-            quantified = _has_quant(title, desc, peer)
+            # Tier A = a hard number in the FILING text (title/description).
+            # A peer's measured magnitude is a Tier-B signal, NOT in-filing
+            # quantification — so `peer` is deliberately EXCLUDED here (a number
+            # in the peer analog can still route the item to Tier B via
+            # has_peer, but must not promote it to Tier A).
+            quantified = _has_quant(title, desc)
             if quantified:
                 tier = "A"
                 cb = None
@@ -252,8 +257,12 @@ def _type_transcript(symbol: str, sig: dict, credibility_band: str | None) -> li
         t = str(theme.get("theme") or "").strip()
         if not t:
             continue
+        # source_ref feeds the claim_id hash → normalize the theme text so
+        # Haiku casing/whitespace variants on re-extraction map to the SAME id
+        # (the property grader-seat citations depend on).
+        t_ref = _norm_text(t)[:40]
         out.append(_mk_claim(
-            symbol=symbol, source="transcript", source_ref=f"{ql}|narrative|{t[:40]}",
+            symbol=symbol, source="transcript", source_ref=f"{ql}|narrative|{t_ref}",
             tier="C", driver=None, polarity="neutral",
             horizon=_horizon_from_band(theme.get("time_horizon")),
             dated_at=dated, text_str=f"{t}. {str(theme.get('thesis') or '')}".strip(),
@@ -268,8 +277,11 @@ def _type_transcript(symbol: str, sig: dict, credibility_band: str | None) -> li
             continue
         rq = str(concern.get("response_quality") or "").lower()
         polarity = "negative" if rq in ("deflected", "defensive") else "neutral"
+        # Normalize the topic text feeding the claim_id hash so re-extraction
+        # casing/whitespace noise doesn't mint a new id.
+        topic_ref = _norm_text(topic)[:40]
         out.append(_mk_claim(
-            symbol=symbol, source="transcript", source_ref=f"{ql}|concern|{topic[:40]}",
+            symbol=symbol, source="transcript", source_ref=f"{ql}|concern|{topic_ref}",
             tier="C", driver=None, polarity=polarity, horizon=None, dated_at=dated,
             text_str=f"Analyst concern: {topic}. {str(concern.get('analyst_concern') or '')}".strip(),
             extra={"kind": "qna_concern", "response_quality": rq or None},

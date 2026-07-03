@@ -68,6 +68,22 @@ ADVERSARIAL_LEAKS = [
     "Prior verdict was POSITIVE with high conviction.",
     "Current price is $99.50.",
     "US$3 billion buyback announced.",  # dollar amount
+    # ── Section-A adversarial additions (unicode/verb/currency/pct evasions) ──
+    "The stock last changed hands around 247.83",   # bare decimal + verb
+    "Nvidia closes at record 1,208",                # comma number + close verb
+    "Shares closed at €182.50 in Frankfurt",        # FX currency close
+    "Priced at 300 USD",                            # worded USD + priced-at
+    "USD 300",                                       # bare worded USD
+    "quoted at ＄250",                                # fullwidth dollar sign
+    "$​300",                                    # ZWSP-spliced dollar amount
+    "about 42% higher from where it changed hands",  # pct move + verb
+    "At 18x FY26 EPS of 12.40 the shares look full",  # multiple × EPS
+    "Apple hits 250 as rally continues",            # price objective verb
+    "Analyst lifts objective to 400",               # objective + number
+    "the desk stays neutral",                       # lowercase stance
+    "analysts turned positive",                     # turned positive
+    "Reiterating Sector Perform",                   # reiterate + sector perform
+    "Cut to Neutral from a prior stance",           # cut-to-rating
 ]
 
 
@@ -158,6 +174,80 @@ def test_scrubber_drops_forbidden_keys():
 
 
 # ---------------------------------------------------------------------------
+# Legit fundamentals must NOT be over-flagged by the pattern linter
+# ---------------------------------------------------------------------------
+
+# Blind-safe fundamental sentences far from any price — the pattern linter must
+# NOT flag these (only STRING price tokens / forbidden keys leak; genuine
+# fundamentals in narrative are fine).
+LEGIT_FUNDAMENTALS = [
+    "Gross margin expanded to 45% on operating leverage.",
+    "The company reported a 45% margin in the segment.",
+    "Free cash flow conversion improved on working-capital discipline.",
+    "Revenue grew as data center demand accelerated.",
+    "Share count declined modestly on continued buybacks.",
+    "Management expects double-digit revenue growth into next year.",
+]
+
+
+@pytest.mark.parametrize("legit", LEGIT_FUNDAMENTALS)
+def test_linter_does_not_overflag_legit_fundamentals(legit):
+    """A blind-safe fundamental sentence must lint clean (no price token)."""
+    result = qb._blind_pack_lint({"snippets": [{"text": legit}]})
+    assert result["ok"] is True, f"OVER-FLAGGED legit text: {legit!r} -> {result['findings']}"
+
+
+# ---------------------------------------------------------------------------
+# Spot-proximity redaction — the robust catch-all
+# ---------------------------------------------------------------------------
+
+def test_redact_near_spot_redacts_numbers_near_spot():
+    """Numbers within ±band of spot are redacted; far numbers are kept."""
+    spot = 250.0
+    band = 0.30  # ±30% → [175, 325]
+    # A bare decimal near spot → redacted.
+    assert "[redacted]" in qb._redact_near_spot("last changed hands around 247.83", spot, band)
+    # A comma-grouped number near spot → redacted.
+    assert "[redacted]" in qb._redact_near_spot("closed at 260", spot, band)
+
+
+def test_redact_near_spot_keeps_far_numbers():
+    """A margin %, a revenue, a share count FAR from spot are NOT redacted —
+    spot-proximity only redacts numbers near the spot (over-redaction of a
+    number that genuinely collides with spot is the accepted safe tradeoff, so
+    the test uses figures well outside the ±band)."""
+    spot = 250.0
+    band = 0.30  # ±30% → [175, 325]
+    # 45% margin, an 18000M revenue, a 9-figure share count → all far from 250.
+    out = qb._redact_near_spot(
+        "Gross margin was 45% and revenue hit 18000 million on 9 segments",
+        spot, band)
+    assert "45" in out and "18000" in out and "9 segments" in out
+    assert "[redacted]" not in out
+
+
+def test_redact_near_spot_handles_fx_and_commas():
+    spot = 1200.0
+    band = 0.30  # ±30% → [840, 1560]
+    assert "[redacted]" in qb._redact_near_spot("Nvidia closes at record 1,208", spot, band)
+    # A euro price near spot is redacted too.
+    assert "[redacted]" in qb._redact_near_spot("Shares closed at €1,150 in Frankfurt", spot, band)
+
+
+def test_redact_near_spot_noop_without_spot():
+    """No spot → no redaction (the pattern linter/scrubber still guards)."""
+    assert qb._redact_near_spot("trades at 247.83", None, 0.30) == "trades at 247.83"
+    assert qb._redact_near_spot("trades at 247.83", 0.0, 0.30) == "trades at 247.83"
+
+
+def test_normalize_folds_fullwidth_and_zero_width():
+    """NFKC folds fullwidth ＄ → $ and strips ZWSP so the ASCII patterns catch
+    an evasion written in those forms."""
+    assert "$250" in qb._normalize_text_nfkc("quoted at ＄250")
+    assert qb._normalize_text_nfkc("$​300") == "$300"
+
+
+# ---------------------------------------------------------------------------
 # Content hash — determinism + immutability
 # ---------------------------------------------------------------------------
 
@@ -217,6 +307,44 @@ def test_build_pack_blind_has_no_price_tokens(patched):
     assert qb._blind_pack_lint(pack["evidence"])["ok"] is True
 
 
+def test_build_pack_blind_redacts_bare_near_spot_number(monkeypatch, patched):
+    """End-to-end: a bare decimal near the seeded spot (no dollar sign, so the
+    pattern set alone might miss it) must be REDACTED by the spot-proximity
+    catch-all before it reaches the returned pack."""
+    eng = patched
+    # Seed a spot of 250 for NVDA.
+    with eng.begin() as c:
+        c.execute(text(
+            "INSERT INTO company_profiles (symbol, sector, name) "
+            "VALUES ('NVDA', 'Technology', 'NVIDIA Corp')"
+        ))
+        c.execute(text(
+            "INSERT INTO market_price_daily (symbol, region, ts, close) "
+            "VALUES ('NVDA', 'us', '2026-01-14', 250.0)"
+        ))
+
+    # Retrieval hands back a snippet with a BARE near-spot number (247.83) — no
+    # currency sign — plus a legit far-from-spot fundamental (a 45% margin).
+    def _bare_retrieve(*a, **k):
+        return {"ok": True, "symbol": "NVDA", "as_of": None, "queries": [],
+                "snippets": [{"id": "x", "source": "news", "section": "news",
+                              "published_at": "2026-01-10",
+                              "title": "Apple hits 247 today",
+                              "text": "It last changed hands around 247.83. "
+                                      "Gross margin was 45% on leverage.",
+                              "score": 1.0}], "n": 1}
+    monkeypatch.setattr(er, "retrieve_evidence", _bare_retrieve)
+
+    with eng.connect() as conn:
+        pack = qb.build_pack("NVDA", "us", blind=True, conn=conn)
+
+    blob = json.dumps(pack["evidence"])
+    # The near-spot bare number is gone (redacted); the far margin survives.
+    assert "247.83" not in blob
+    assert "247" not in pack["evidence"]["snippets"][0]["title"]
+    assert "45%" in blob  # legit fundamental far from spot preserved
+
+
 def test_build_pack_pack_level_linter_backstop(monkeypatch, patched):
     """The pack-level linter is the BACKSTOP behind retrieval's own scrubber:
     if a leak reaches build_pack's evidence (simulating a field the retrieval
@@ -245,6 +373,31 @@ def test_build_pack_pack_level_linter_backstop(monkeypatch, patched):
     # ...and no leaky token survives in the returned evidence.
     blob = json.dumps(pack["evidence"]).lower()
     assert "$250" not in blob and "overweight" not in blob
+
+
+def test_build_pack_leaf_read_failure_is_contained(monkeypatch, patched):
+    """Finding #3: a leaf read that RAISES (simulating a missing relation that
+    would POISON the transaction on Postgres) must be contained by its
+    savepoint — the other evidence blocks still assemble, and the pack is NOT
+    silently returned empty with ok:True."""
+    eng = patched
+    clean = ("AI compute demand supports data center growth strongly. ") * 8
+    _seed_docs(eng, clean_text=clean, leaky_text=clean)
+
+    # Make ONE leaf read blow up (as a missing table would on a fresh PG).
+    def _boom(*a, **k):
+        raise RuntimeError("relation \"company_docs\" does not exist")
+    monkeypatch.setattr(qb, "_pack_fundamentals", _boom)
+
+    with eng.connect() as conn:
+        pack = qb.build_pack("NVDA", "us", blind=True, conn=conn)
+
+    assert pack["ok"] is True
+    # The failed block degraded to its default ({}), the others still populated.
+    assert pack["evidence"]["fundamentals"] == {}
+    assert pack["evidence"]["name"] == "NVIDIA Corp"     # name lookup survived
+    assert pack["evidence"]["snippets"]                  # retrieval survived
+    assert pack["content_hash"]
 
 
 def test_build_pack_non_blind_is_additive(patched):

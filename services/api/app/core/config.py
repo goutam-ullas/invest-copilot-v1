@@ -98,6 +98,11 @@ class Settings:
     XE_EVIDENCE_RETRIEVAL_ENABLED: bool = os.getenv("XE_EVIDENCE_RETRIEVAL_ENABLED", "0").lower() in {"1", "true", "yes"}
     XE_EVIDENCE_RETRIEVAL_MODEL: str = os.getenv("XE_EVIDENCE_RETRIEVAL_MODEL", "claude-haiku-4-5")
     XE_CLAIM_TYPER_ENABLED: bool = os.getenv("XE_CLAIM_TYPER_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # XE_PACK_SPOT_BAND: fractional band (±band × spot) for the blind-pack
+    #   spot-proximity redactor — any numeric token in a snippet within this
+    #   band of the symbol's spot is redacted (catches bare/comma/FX prices +
+    #   multiple-implied prices that resolve near spot). Over-redaction is safe.
+    XE_PACK_SPOT_BAND: float = float(os.getenv("XE_PACK_SPOT_BAND", "0.30"))
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}

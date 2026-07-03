@@ -86,6 +86,27 @@ def test_tier_c_narrative():
     assert claims[0]["credibility_band"] is None
 
 
+def test_peer_analog_number_does_not_promote_to_tier_a():
+    """Finding #8: a peer's measured magnitude is a Tier-B signal, NOT in-filing
+    quantification. An item with NO number in title/description but a NUMBER in
+    the peer_analog must stay Tier B — the number in the peer must not promote
+    it to Tier A."""
+    payload = _risk_payload({"competitive_risk": [
+        {"title": "Share loss risk", "description": "new entrants pressure share",
+         "segment_affected": "Core",
+         "peer_analog": "AMD took 20% server share in 2019",  # number in PEER only
+         "time_horizon": "medium"}]})
+    claims = ct._type_risk_opp_items(
+        "NVDA", payload, ct._RISK_CATS, polarity="negative",
+        source="risk_factors", credibility_band="MEDIUM")
+    assert len(claims) == 1
+    assert claims[0]["tier"] == "B", "peer number must NOT promote to Tier A"
+    assert claims[0]["notch_cap"] == 2
+    assert claims[0]["credibility_band"] == "MEDIUM"
+    # The quantified flag reflects in-filing quantification only (peer excluded).
+    assert claims[0]["claim_json"]["quantified"] is False
+
+
 def test_dollar_magnitude_is_tier_a():
     payload = _risk_payload({"regulatory_risk": [
         {"title": "Fine risk", "description": "potential $2B penalty",
@@ -174,6 +195,31 @@ def test_claim_id_stable_under_whitespace_case_noise():
         tier="C", driver=None, polarity="negative", horizon="long",
         dated_at="2026-01-01", text_str="ai displacement. could cut revenue")
     assert base["claim_id"] == noisy["claim_id"]
+
+
+def test_transcript_narrative_claim_id_stable_under_theme_noise():
+    """Finding #9: the transcript narrative/concern source_ref must key off the
+    NORMALIZED theme/topic text, so Haiku casing/whitespace variants on
+    re-extraction map to the SAME claim_id (grader citations don't rot)."""
+    sig_a = {"quarter_label": "2025Q4", "call_date": "2026-01-30",
+             "forward_guidance": {},
+             "secular_narrative": [{"theme": "AI Platform  Lead", "thesis": "moat",
+                                    "time_horizon": "3-5yr"}],
+             "qna_concerns": [{"topic": "Gross Margin   Trajectory",
+                               "analyst_concern": "sustainability",
+                               "response_quality": "clear"}]}
+    sig_b = {"quarter_label": "2025Q4", "call_date": "2026-01-30",
+             "forward_guidance": {},
+             "secular_narrative": [{"theme": "ai platform lead", "thesis": "moat",
+                                    "time_horizon": "3-5yr"}],
+             "qna_concerns": [{"topic": "gross margin trajectory",
+                               "analyst_concern": "sustainability",
+                               "response_quality": "clear"}]}
+    a = ct._type_transcript("NVDA", sig_a, "HIGH")
+    b = ct._type_transcript("NVDA", sig_b, "HIGH")
+    ids_a = sorted(c["claim_id"] for c in a)
+    ids_b = sorted(c["claim_id"] for c in b)
+    assert ids_a == ids_b, "theme/topic casing noise minted new claim_ids"
 
 
 def test_claim_id_differs_across_symbols_and_sources():
