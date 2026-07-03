@@ -84,6 +84,13 @@ ADVERSARIAL_LEAKS = [
     "analysts turned positive",                     # turned positive
     "Reiterating Sector Perform",                   # reiterate + sector perform
     "Cut to Neutral from a prior stance",           # cut-to-rating
+    # ── Co-occurrence leaks (keyword + a far-from-spot number, NOT adjacent) ──
+    "PT bumped to 450",                             # PT + number, words between
+    "worth roughly 88 a share",                     # worth ... a share + number
+    "target set at 512",                            # target + verb + number
+    "analyst objective of 600",                     # objective + number
+    "shares fetch 512 apiece",                      # per-share phrasing + number
+    "we see it reaching 188 a share",               # reaching + a share + number
 ]
 
 
@@ -187,6 +194,13 @@ LEGIT_FUNDAMENTALS = [
     "Revenue grew as data center demand accelerated.",
     "Share count declined modestly on continued buybacks.",
     "Management expects double-digit revenue growth into next year.",
+    # Co-occurrence guard: a % / year / bps / headcount + an ambiguous word
+    # must stay clean (no price keyword + plain price number).
+    "operating margin was 45%",
+    "revenue reached 60 billion",
+    "raised guidance by 300 bps",
+    "employs 26,000 people",
+    "targets 20% margin by 2026",
 ]
 
 
@@ -245,6 +259,65 @@ def test_normalize_folds_fullwidth_and_zero_width():
     an evasion written in those forms."""
     assert "$250" in qb._normalize_text_nfkc("quoted at ＄250")
     assert qb._normalize_text_nfkc("$​300") == "$300"
+
+
+# ---------------------------------------------------------------------------
+# Co-occurrence leak detection — keyword + a non-adjacent price number
+# ---------------------------------------------------------------------------
+
+# Price keyword + a plain number with words between them — the adjacency
+# patterns miss these; the co-occurrence check must catch them.
+COOCCURRENCE_LEAKS = [
+    "PT bumped to 450",
+    "worth roughly 88 a share",
+    "target set at 512",
+    "analyst objective of 600",
+    "shares fetch 512 apiece",
+    "we see it reaching 188 a share",
+]
+
+
+@pytest.mark.parametrize("leak", COOCCURRENCE_LEAKS)
+def test_cooccurrence_leak_helper_catches(leak):
+    """The co-occurrence helper flags a price keyword paired with a plain
+    price-like number (not adjacent)."""
+    assert qb._price_cooccurrence_leak(leak) is not None, f"missed: {leak!r}"
+
+
+@pytest.mark.parametrize("leak", COOCCURRENCE_LEAKS)
+def test_cooccurrence_leak_caught_by_full_linter(leak):
+    """End-to-end: each co-occurrence leak is flagged by _blind_pack_lint (so it
+    can't survive far from spot where proximity redaction can't help)."""
+    r = qb._blind_pack_lint({"snippets": [{"text": leak}]})
+    assert r["ok"] is False, f"LINTER MISSED co-occurrence leak: {leak!r}"
+
+
+# A number that is ONLY a percentage / year / bps + an ambiguous word must NOT
+# trip the co-occurrence check (no plain price number, or no price keyword).
+COOCCURRENCE_CLEAN = [
+    "operating margin was 45%",
+    "revenue reached 60 billion",       # 'reaching' verb but no plain price num? has 60 → but no per-share/target kw
+    "raised guidance by 300 bps",
+    "employs 26,000 people",
+    "targets 20% margin by 2026",       # target kw but the only number is 20% / 2026
+    "we expect margins to reach 45% by 2027",
+]
+
+
+@pytest.mark.parametrize("clean", COOCCURRENCE_CLEAN)
+def test_cooccurrence_helper_does_not_overflag(clean):
+    assert qb._price_cooccurrence_leak(clean) is None, f"OVER-FLAGGED: {clean!r}"
+
+
+def test_cooccurrence_has_price_number_excludes_pct_and_year():
+    """The number gate excludes a bare % and a lone 4-digit year, but keeps a
+    plain integer/decimal/comma number."""
+    assert qb._has_price_number("worth 88 a share") is True
+    assert qb._has_price_number("1,208 target") is True
+    assert qb._has_price_number("12.40 eps") is True
+    assert qb._has_price_number("margin was 45%") is False   # only a percentage
+    assert qb._has_price_number("by 2026") is False          # only a year
+    assert qb._has_price_number("grew 20% by 2030") is False  # pct + year only
 
 
 # ---------------------------------------------------------------------------
@@ -343,6 +416,42 @@ def test_build_pack_blind_redacts_bare_near_spot_number(monkeypatch, patched):
     assert "247.83" not in blob
     assert "247" not in pack["evidence"]["snippets"][0]["title"]
     assert "45%" in blob  # legit fundamental far from spot preserved
+
+
+def test_build_pack_blind_scrubs_cooccurrence_leak_far_from_spot(monkeypatch, patched):
+    """A price-target co-occurrence leak whose number sits FAR from spot (so the
+    proximity redactor can't help) must still be scrubbed by the co-occurrence
+    firewall before it reaches the returned pack."""
+    eng = patched
+    with eng.begin() as c:
+        c.execute(text(
+            "INSERT INTO company_profiles (symbol, sector, name) "
+            "VALUES ('NVDA', 'Technology', 'NVIDIA Corp')"
+        ))
+        # Spot ~120 → 450 is far outside the ±30% band, so only co-occurrence
+        # (not spot-proximity) can catch "PT bumped to 450".
+        c.execute(text(
+            "INSERT INTO market_price_daily (symbol, region, ts, close) "
+            "VALUES ('NVDA', 'us', '2026-01-14', 120.0)"
+        ))
+
+    def _cooc_retrieve(*a, **k):
+        return {"ok": True, "symbol": "NVDA", "as_of": None, "queries": [],
+                "snippets": [{"id": "x", "source": "news", "section": "news",
+                              "published_at": "2026-01-10", "title": "",
+                              "text": "Growth stayed strong. PT bumped to 450 by the desk. "
+                                      "Data center demand remains durable.",
+                              "score": 1.0}], "n": 1}
+    monkeypatch.setattr(er, "retrieve_evidence", _cooc_retrieve)
+
+    with eng.connect() as conn:
+        pack = qb.build_pack("NVDA", "us", blind=True, conn=conn)
+
+    assert pack["leaked"] is True
+    assert pack["linter_ok"] is True     # scrubbed clean
+    blob = json.dumps(pack["evidence"])
+    assert "450" not in blob             # the far-from-spot target is gone
+    assert "Data center demand" in blob  # the clean sentence survives
 
 
 def test_build_pack_pack_level_linter_backstop(monkeypatch, patched):

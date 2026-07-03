@@ -2214,6 +2214,63 @@ _FORBIDDEN_KEYS = {
 }
 
 
+# ── Co-occurrence leak detection (keyword + a price number, NOT adjacent) ─────
+# The adjacency-anchored patterns above miss a price target when the keyword and
+# the number have words between them ("PT bumped to 450", "target set at 512",
+# "worth roughly 88 a share"). For the UNAMBIGUOUS price-specific keywords we
+# instead flag on CO-OCCURRENCE: the keyword AND a plain price-like number in
+# the SAME sentence/window. The number must NOT be a bare percentage (45%) or a
+# lone 4-digit year (2026) — so "targets 20% margin by 2026" stays clean.
+_COOCCUR_KEYWORDS: list[tuple[str, "_re.Pattern[str]"]] = [
+    ("cooc_price_target", _re.compile(r"\bprice\s+targets?\b", _re.I)),
+    ("cooc_pt", _re.compile(r"\bPT\b")),
+    ("cooc_objective", _re.compile(r"\bobjective\b", _re.I)),
+    ("cooc_fair_value", _re.compile(r"\bfair\s+value\b", _re.I)),
+    ("cooc_intrinsic_value", _re.compile(r"\bintrinsic\s+value\b", _re.I)),
+    ("cooc_worth_share", _re.compile(r"\bworth\b.{0,30}?\b(?:a|per)\s+share\b", _re.I)),
+    ("cooc_per_share", _re.compile(r"\bper\s+share\b|\ba\s+share\b|\bapiece\b", _re.I)),
+    ("cooc_changed_hands", _re.compile(r"\bchanged\s+hands\b", _re.I)),
+    ("cooc_price_verb", _re.compile(
+        r"\b(?:closes?|closed|settled|quoted|fetch(?:es)?|reaching|reaches)\b", _re.I)),
+    ("cooc_target_verb", _re.compile(
+        r"\btargets?\b.{0,20}?\b(?:at|to|of|set|raised|bumped|lifted|cut)\b"
+        r"|\b(?:set|raised|bumped|lifted|cut)\b.{0,20}?\btargets?\b", _re.I)),
+]
+
+# A candidate number: integer/decimal, optional comma grouping. We then filter
+# out bare percentages and lone 4-digit years.
+_PRICE_NUM_CANDIDATE = _re.compile(r"\d[\d,]*(?:\.\d+)?")
+_YEAR_RE = _re.compile(r"(?:19|20)\d{2}")
+
+
+def _has_price_number(s: str) -> bool:
+    """True if `s` carries a plain price-like number (int/decimal, optional
+    comma grouping) that is NOT a bare percentage and NOT a lone 4-digit year.
+    ("88", "1,208", "12.40" → True; "45%", "2026", "20%" → excluded)."""
+    for m in _PRICE_NUM_CANDIDATE.finditer(s):
+        tok = m.group(0)
+        # exclude a value immediately followed by % (a percentage)
+        if s[m.end():m.end() + 1] == "%":
+            continue
+        # exclude a lone 4-digit year with no comma/decimal grouping
+        if _YEAR_RE.fullmatch(tok):
+            continue
+        return True
+    return False
+
+
+def _price_cooccurrence_leak(s: str) -> str | None:
+    """Return the co-occurrence keyword name if `s` pairs an unambiguous
+    price-specific keyword with a price-like number; else None. Conservative:
+    fires only when BOTH are present (keyword + a non-%/non-year number)."""
+    if not _has_price_number(s):
+        return None
+    for name, pat in _COOCCUR_KEYWORDS:
+        if pat.search(s):
+            return name
+    return None
+
+
 def _blind_pack_lint(pack: dict) -> dict:
     """Deterministic anti-leakage firewall over a (candidate blind) pack.
 
@@ -2252,6 +2309,16 @@ def _blind_pack_lint(pack: dict) -> dict:
                             "path": path,
                             "sample": norm[max(m.start() - 20, 0):m.end() + 20][:120],
                         })
+                # Co-occurrence check, per sentence — catches a price keyword +
+                # a bare number with words between them ("PT bumped to 450")
+                # that the adjacency patterns above miss.
+                for sent in _re.split(r"(?<=[.!?])\s+|\n+", norm):
+                    cname = _price_cooccurrence_leak(sent)
+                    if cname:
+                        findings.append({
+                            "kind": "value", "pattern": cname,
+                            "path": path, "sample": sent.strip()[:120],
+                        })
             # ints/floats/bools/None are not scanned as text — numeric
             # fundamentals (ratios, fractions, counts) are blind-safe. Absolute
             # dollar values must be excluded at the ASSEMBLER, not represented
@@ -2287,6 +2354,9 @@ def _scrub_leaky_strings(node: object) -> object:
             if not cs:
                 continue
             if any(pat.search(cs) for _n, pat in _LEAK_PATTERNS):
+                continue
+            # Also drop a sentence that pairs a price keyword with a number.
+            if _price_cooccurrence_leak(cs):
                 continue
             kept.append(cs)
         return " ".join(kept).strip()

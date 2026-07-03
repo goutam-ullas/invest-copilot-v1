@@ -202,8 +202,56 @@ def _pack_spot_band() -> float:
         return 0.30
 
 
+# ── Co-occurrence leak detection (keyword + a price number, NOT adjacent) ────
+# The adjacency-anchored patterns above miss a price target when the keyword and
+# number have words between them ("PT bumped to 450"). For the UNAMBIGUOUS
+# price-specific keywords we flag on CO-OCCURRENCE (keyword + a plain price-like
+# number in the same sentence). Kept in sync with quant_briefing.
+_COOCCUR_KEYWORDS = [
+    ("cooc_price_target", re.compile(r"\bprice\s+targets?\b", re.I)),
+    ("cooc_pt", re.compile(r"\bPT\b")),
+    ("cooc_objective", re.compile(r"\bobjective\b", re.I)),
+    ("cooc_fair_value", re.compile(r"\bfair\s+value\b", re.I)),
+    ("cooc_intrinsic_value", re.compile(r"\bintrinsic\s+value\b", re.I)),
+    ("cooc_worth_share", re.compile(r"\bworth\b.{0,30}?\b(?:a|per)\s+share\b", re.I)),
+    ("cooc_per_share", re.compile(r"\bper\s+share\b|\ba\s+share\b|\bapiece\b", re.I)),
+    ("cooc_changed_hands", re.compile(r"\bchanged\s+hands\b", re.I)),
+    ("cooc_price_verb", re.compile(
+        r"\b(?:closes?|closed|settled|quoted|fetch(?:es)?|reaching|reaches)\b", re.I)),
+    ("cooc_target_verb", re.compile(
+        r"\btargets?\b.{0,20}?\b(?:at|to|of|set|raised|bumped|lifted|cut)\b"
+        r"|\b(?:set|raised|bumped|lifted|cut)\b.{0,20}?\btargets?\b", re.I)),
+]
+_PRICE_NUM_CANDIDATE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_YEAR_RE = re.compile(r"(?:19|20)\d{2}")
+
+
+def _has_price_number(s: str) -> bool:
+    """True if `s` has a plain price-like number that is NOT a bare percentage
+    and NOT a lone 4-digit year."""
+    for m in _PRICE_NUM_CANDIDATE.finditer(s):
+        if s[m.end():m.end() + 1] == "%":
+            continue
+        if _YEAR_RE.fullmatch(m.group(0)):
+            continue
+        return True
+    return False
+
+
+def _price_cooccurrence_leak(s: str) -> str | None:
+    """Return the co-occurrence keyword name if `s` pairs an unambiguous
+    price-specific keyword with a price-like number; else None."""
+    if not _has_price_number(s):
+        return None
+    for name, pat in _COOCCUR_KEYWORDS:
+        if pat.search(s):
+            return name
+    return None
+
+
 def _is_price_leaky_line(line: str) -> bool:
-    return any(p.search(line) for p in _PRICE_LINE_PATTERNS)
+    return (any(p.search(line) for p in _PRICE_LINE_PATTERNS)
+            or _price_cooccurrence_leak(line) is not None)
 
 
 def _scrub_snippet(text_in: str, spot: float | None = None,
