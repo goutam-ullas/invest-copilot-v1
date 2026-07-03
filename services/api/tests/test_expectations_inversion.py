@@ -1,0 +1,283 @@
+# tests/test_expectations_inversion.py
+"""PR-1.4 — expectations inversion: hand-computed projection fixture, spot
+reproduction, and the NVDA / KO / JPM golden cases."""
+from __future__ import annotations
+
+import json
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.engines.expectations import base_rate_engine as bre
+from app.engines.expectations import expectations_inversion as inv
+from app.migrations.runner import run_migrations
+
+
+# ---------------------------------------------------------------------------
+# fixtures
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def db_engine(tmp_path, monkeypatch):
+    eng = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    run_migrations(engine=eng)
+    with eng.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS company_facts "
+            "(symbol TEXT, concept TEXT, value REAL, period_end TEXT, "
+            " fp TEXT, unit TEXT, filed TEXT)"
+        ))
+        conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS screen_results "
+            "(symbol TEXT, sector TEXT, price REAL, market_cap REAL, run_ts TEXT)"
+        ))
+    monkeypatch.setattr(inv, "get_engine", lambda: eng)
+    monkeypatch.setattr(bre, "get_engine", lambda: eng)
+    # keep WACC deterministic + offline: no macro overlay DB probing
+    monkeypatch.setenv("MACRO_OVERLAY_ENABLED", "0")
+    return eng
+
+
+def _facts(conn, sym, *, rev_latest, g, margin, shares, years=range(2016, 2024),
+           debt=0.0, cash=0.0):
+    """Seed an annual FY history whose MOST-RECENT year equals `rev_latest`
+    (built backward at growth `g`), so the spot / market-cap fed to the
+    inversion sets a controlled sales multiple."""
+    yrs = list(years)
+    for k, yr in enumerate(yrs):
+        # oldest year is rev_latest / (1+g)^(n-1); newest == rev_latest
+        rev = rev_latest / ((1.0 + g) ** (len(yrs) - 1 - k))
+        oi = rev * margin
+        for concept, val in [
+            ("Revenues", rev), ("OperatingIncomeLoss", oi),
+            ("DepreciationDepletionAndAmortization", rev * 0.03),
+            ("StockholdersEquity", rev * 0.7),
+            ("LongTermDebt", debt * rev), ("CashAndCashEquivalentsAtCarryingValue", cash * rev),
+            ("IncomeTaxExpenseBenefit", oi * 0.21),
+            ("IncomeLossFromContinuingOperationsBeforeIncomeTaxes", oi),
+            ("CommonStockSharesOutstanding", shares),
+        ]:
+            conn.execute(text(
+                "INSERT INTO company_facts(symbol,concept,value,period_end,fp,unit,filed) "
+                "VALUES(:s,:c,:v,:pe,'FY','USD',:f)"
+            ), {"s": sym, "c": concept, "v": val, "pe": f"{yr}-12-31", "f": f"{yr+1}-02-15"})
+
+
+def _price(conn, sym, sector, spot, mcap):
+    conn.execute(text(
+        "INSERT INTO screen_results(symbol,sector,price,market_cap,run_ts) "
+        "VALUES(:s,:sec,:p,:mc,'2024-01-01')"
+    ), {"s": sym, "sec": sector, "p": spot, "mc": mcap})
+    conn.execute(text(
+        "INSERT INTO market_price_daily(symbol,region,ts,close) VALUES(:s,'us','2024-01-02',:p)"
+    ), {"s": sym, "p": spot})
+
+
+def _seed_min_baserates(conn):
+    """A minimal base-rate library: breakpoints (so assign_cohort resolves) + a
+    global rev_cagr / margin_delta distribution (so score_driver returns a
+    percentile via the ALL fallback)."""
+    conn.execute(text("""
+        INSERT INTO base_rate_cohorts
+          (cohort_key, sector, cohort_level, metric, horizon_yrs, n, mean, median,
+           sd, r_direct, quantiles_json, low_confidence, source, computed_at)
+        VALUES ('__meta__','ALL','meta','breakpoints',0,NULL,NULL,NULL,NULL,NULL,
+                :bp,0,'xbrl','2024-01-01')
+    """), {"bp": json.dumps({
+        "size_decile": [9.0, 9.5, 10.0, 10.3, 10.6, 10.9, 11.2, 11.5, 11.9],
+        "growth_quintile": [0.0, 0.05, 0.10, 0.18],
+        "margin_tercile": [0.15, 0.30],
+        "roic_quintile": [0.05, 0.10, 0.15, 0.22],
+    })})
+    def cell(metric, h, mean, sd, q):
+        conn.execute(text("""
+            INSERT INTO base_rate_cohorts
+              (cohort_key, sector, cohort_level, metric, horizon_yrs, n, mean,
+               median, sd, r_direct, quantiles_json, low_confidence, source, computed_at)
+            VALUES ('ALL','ALL','global',:m,:h,500,:mean,:mean,:sd,0.1,:q,0,'xbrl','2024-01-01')
+        """), {"m": metric, "h": h, "mean": mean, "sd": sd, "q": json.dumps(q)})
+    cell("rev_cagr", 5, 0.05, 0.06,
+         {"p5": -0.05, "p25": 0.01, "p50": 0.05, "p75": 0.10, "p90": 0.18, "p95": 0.25})
+    cell("rev_cagr", 1, 0.06, 0.07,
+         {"p5": -0.05, "p50": 0.06, "p95": 0.25})
+    cell("margin_delta", 5, 0.0, 0.04,
+         {"p5": -0.08, "p50": 0.0, "p95": 0.08})
+
+
+# ---------------------------------------------------------------------------
+# hand-computed projection fixture
+# ---------------------------------------------------------------------------
+
+def test_implied_price_matches_hand_computed():
+    """Constant-growth / constant-margin case (g0 == g_term, m* == margin_start)
+    verified against an independently-written growing-annuity + Gordon DCF."""
+    rev0, margin, tax, capex, nwc = 1000.0, 0.30, 0.21, 0.04, 0.02
+    net_debt, shares, wacc, g_term = 200.0, 100.0, 0.10, 0.025
+    ctx = inv._Ctx(rev0=rev0, margin_start=margin, capex=capex, nwc=nwc, tax=tax,
+                   net_debt=net_debt, shares=shares, wacc=wacc, g_term=g_term,
+                   midyear=False)
+    drivers = {"g0": g_term, "lam": 5.0, "mstar": margin, "T": 5.0}
+    got = inv.implied_price(drivers, ctx)
+
+    # independent reference DCF (no mid-year)
+    k = margin * (1 - tax) - capex - nwc           # FCF margin
+    rev = rev0
+    pv = 0.0
+    last = 0.0
+    for t in range(1, 11):
+        rev *= (1 + g_term)
+        fcf = k * rev
+        pv += fcf / (1 + wacc) ** t
+        last = fcf
+    tg = min(g_term, wacc - 0.01)
+    tv = last * (1 + tg) / (wacc - tg)
+    pv += tv / (1 + wacc) ** 10
+    ref = (pv - net_debt) / shares
+    assert got == pytest.approx(ref, rel=1e-9)
+
+
+def test_implied_price_monotone_in_growth_and_margin():
+    ctx = inv._Ctx(rev0=1000, margin_start=0.25, capex=0.04, nwc=0.02, tax=0.21,
+                   net_debt=0.0, shares=100, wacc=0.10, g_term=0.025, midyear=True)
+    base = {"g0": 0.10, "lam": 0.25, "mstar": 0.25, "T": 5.0}
+    higher_g = dict(base, g0=0.20)
+    higher_m = dict(base, mstar=0.35)
+    assert inv.implied_price(higher_g, ctx) > inv.implied_price(base, ctx)
+    assert inv.implied_price(higher_m, ctx) > inv.implied_price(base, ctx)
+
+
+# ---------------------------------------------------------------------------
+# solver behavior
+# ---------------------------------------------------------------------------
+
+def _ctx_and_priors():
+    ctx = inv._Ctx(rev0=1000, margin_start=0.25, capex=0.04, nwc=0.02, tax=0.21,
+                   net_debt=0.0, shares=100, wacc=0.10, g_term=0.025, midyear=True)
+    mu = {"g0": 0.10, "lam": 0.25, "mstar": 0.25, "T": 5.0}
+    sigma = {"g0": 0.06, "lam": 0.25, "mstar": 0.05, "T": 3.0}
+    return ctx, mu, sigma
+
+
+def test_solver_reproduces_prior_when_spot_matches():
+    ctx, mu, sigma = _ctx_and_priors()
+    spot = inv.implied_price(mu, ctx)
+    x, price, method = inv._solve_regularized(ctx, spot, mu, sigma)
+    assert method == "prior_reproduces_spot"
+    assert x == pytest.approx(mu, abs=1e-9)
+    assert price == pytest.approx(spot, rel=1e-6)
+
+
+@pytest.mark.parametrize("mult", [0.5, 0.7, 1.3, 1.8])
+def test_solver_reproduces_arbitrary_spot(mult):
+    ctx, mu, sigma = _ctx_and_priors()
+    spot = inv.implied_price(mu, ctx) * mult
+    x, price, method = inv._solve_regularized(ctx, spot, mu, sigma)
+    assert abs(price - spot) <= inv._PRICE_TOL * spot, (method, price, spot)
+    # a higher-than-prior price implies a higher-than-prior growth path
+    cagr = inv._implied_5y_cagr(x, ctx)
+    base_cagr = inv._implied_5y_cagr(mu, ctx)
+    if mult > 1.0:
+        assert cagr >= base_cagr - 1e-6
+    else:
+        assert cagr <= base_cagr + 1e-6
+
+
+# ---------------------------------------------------------------------------
+# golden cases
+# ---------------------------------------------------------------------------
+
+def test_nvda_hypergrowth_high_implied_durability(db_engine):
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        # strong fundamentals but priced very richly → high implied growth
+        _facts(conn, "NVDA", rev_latest=27e9, g=0.35, margin=0.55, shares=2.5e9)
+        _price(conn, "NVDA", "Technology", 300.0, 300.0 * 2.5e9)
+    r = inv.invert_expectations("NVDA")
+    assert r["ok"] and r["invertible"]
+    assert r["solve"]["converged"] or r["solve"]["method"] == "g0_bisection"
+    assert abs(r["solve"]["residual"]) <= inv._PRICE_TOL + 1e-9
+    assert r["implied"]["g0"] > 0.15           # market prices fast growth
+    assert r["growth_durability_pct"] is not None
+    assert r["growth_durability_pct"] >= 0.6   # a demanding, right-tail path
+    assert "growth-durability" in r["interpretation"] or "cohort" in r["interpretation"]
+
+
+def test_ko_stable_modest_implied_durability(db_engine):
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        _facts(conn, "KO", rev_latest=45e9, g=0.04, margin=0.30, shares=4.3e9)
+        _price(conn, "KO", "Consumer Defensive", 31.0, 31.0 * 4.3e9)
+    r = inv.invert_expectations("KO")
+    assert r["ok"] and r["invertible"]
+    assert abs(r["solve"]["residual"]) <= inv._PRICE_TOL + 1e-9
+    assert r["growth_durability_pct"] is not None
+    # a mature staple priced modestly implies a much lower durability percentile
+    assert r["growth_durability_pct"] < 0.6
+
+
+def test_nvda_vs_ko_ordering(db_engine):
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        _facts(conn, "NVDA", rev_latest=27e9, g=0.35, margin=0.55, shares=2.5e9)
+        _price(conn, "NVDA", "Technology", 300.0, 300.0 * 2.5e9)
+        _facts(conn, "KO", rev_latest=45e9, g=0.04, margin=0.30, shares=4.3e9)
+        _price(conn, "KO", "Consumer Defensive", 31.0, 31.0 * 4.3e9)
+    nv = inv.invert_expectations("NVDA")
+    ko = inv.invert_expectations("KO")
+    assert nv["implied"]["implied_5y_cagr"] > ko["implied"]["implied_5y_cagr"]
+    assert nv["growth_durability_pct"] > ko["growth_durability_pct"]
+
+
+def test_jpm_bank_not_invertible(db_engine):
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        _facts(conn, "JPM", rev_latest=120e9, g=0.05, margin=0.35, shares=2.9e9)
+        _price(conn, "JPM", "Financial Services", 170.0, 170.0 * 2.9e9)
+    r = inv.invert_expectations("JPM")
+    assert r["ok"]
+    assert r["invertible"] is False
+    assert r["reason"] == "sector_not_fcf_invertible"
+    assert r.get("sector_methods")            # framework methods offered instead
+    # never a garbage number
+    assert "implied" not in r or not r.get("implied")
+
+
+def test_insufficient_data_not_invertible(db_engine):
+    # no facts at all → not invertible, records why, never raises
+    r = inv.invert_expectations("NOPE")
+    assert r["ok"] and r["invertible"] is False
+    assert r["reason"] in ("insufficient_history", "insufficient_data")
+
+
+def test_dual_diagnostic_and_persist(db_engine):
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        _facts(conn, "ACME", rev_latest=20e9, g=0.10, margin=0.25, shares=1e9)
+        _price(conn, "ACME", "Technology", 90.0, 90.0e9)
+    r = inv.invert_expectations("ACME", persist=True)
+    assert r["invertible"]
+    # dual implied WACC/ERP present and sane
+    d = r["dual"]
+    assert d["implied_wacc"] is None or 0.03 < d["implied_wacc"] < 0.30
+    # round-trips through the store
+    latest = inv.fetch_latest_implied("ACME")
+    assert latest is not None and latest["symbol"] == "ACME"
+    with db_engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT invertible, growth_durability_pct, solve_method "
+            "FROM implied_expectations WHERE symbol='ACME'"
+        )).fetchone()
+    assert row is not None and row[0] == 1
+
+
+def test_runs_without_base_rates(db_engine):
+    """No base-rate library → still inverts (unregularized), gd_pct is None,
+    the flag records no cohort. Graceful, never raises."""
+    with db_engine.begin() as conn:
+        _facts(conn, "SOLO", rev_latest=10e9, g=0.08, margin=0.20, shares=5e8)
+        _price(conn, "SOLO", "Industrials", 50.0, 25e9)
+    r = inv.invert_expectations("SOLO")
+    assert r["ok"] and r["invertible"]
+    assert r["growth_durability_pct"] is None
+    assert r["flags"]["no_cohort"] is True
+    assert abs(r["solve"]["residual"]) <= inv._PRICE_TOL + 1e-9

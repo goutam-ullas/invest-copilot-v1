@@ -813,17 +813,15 @@ def _seed_rows() -> list[dict]:
             continue
         rows.append(_seed_cell("ALL", "global", "roic_fade", int(hz_s),
                                r_direct=float(r), mean=0.0, sd=0.05))
-    # sales growth 10y by size bucket → nominal cohort mean/sd + right-tail quantiles
-    for bucket, d in (seed.get("sales_growth", {}).get("by_size_bucket", {}) or {}).items():
-        if not isinstance(d, dict):
-            continue
-        med = d.get("median_real_cagr")
-        sd = d.get("sd_real_cagr")
-        if med is None:
-            continue
-        med_nom = float(med) + infl
-        sdv = float(sd) if sd is not None else 0.06
-        # crude normal-ish quantiles around the nominal median
+    # sales growth 10y → the mega-cap (>$50B) bucket is the conservative
+    # broad-market anchor stored at the GLOBAL key (all three size buckets
+    # would collide on 'ALL'; the mega-cap decay is the anti-hypergrowth
+    # anchor the blueprint calls out). Real median is inflation-adjusted to
+    # the nominal basis of XBRL revenue.
+    mega = (seed.get("sales_growth", {}).get("by_size_bucket", {}) or {}).get("gt_50b")
+    if isinstance(mega, dict) and mega.get("median_real_cagr") is not None:
+        med_nom = float(mega["median_real_cagr"]) + infl
+        sdv = float(mega.get("sd_real_cagr") or 0.06)
         q = {
             "p5": med_nom - 1.645 * sdv, "p10": med_nom - 1.282 * sdv,
             "p25": med_nom - 0.674 * sdv, "p50": med_nom,
@@ -832,7 +830,7 @@ def _seed_rows() -> list[dict]:
         }
         rows.append(_seed_cell("ALL", "global", "rev_cagr", 10,
                                r_direct=None, mean=med_nom, median=med_nom,
-                               sd=sdv, quantiles=q, bucket=bucket))
+                               sd=sdv, quantiles=q, bucket="gt_50b"))
     return rows
 
 
