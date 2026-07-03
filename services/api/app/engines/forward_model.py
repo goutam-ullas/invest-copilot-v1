@@ -1977,6 +1977,22 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
         net_debt = float(ctx.get("net_debt") or 0.0)
         midyear = bool(ctx.get("midyear", DCF_MIDYEAR_DISCOUNTING_ENABLED))
 
+        # Winsorize each fair-value draw to a WIDE spot-relative band. The DCF is
+        # nonlinearly sensitive at the tails: a thin-margin × levered name (e.g. a
+        # retailer with ~6% margin + large net debt) collapses to ~$0 equity in a
+        # low-margin draw, and a low-WACC/high-growth draw produces absurd upside.
+        # Neither degenerate tail is an honest 10-yr intrinsic value — they only
+        # inflate the p90/p10 width (WMT hit 42000×). The band is deliberately WIDE
+        # (0.2×–6× spot by default) so it does NOT anchor the central estimate to
+        # spot — a name can still be worth 0.2×–6× its price — it only trims the
+        # degenerate outliers. Disabled when spot is unknown (keep the $0.01 floor).
+        spot = float(ctx.get("spot") or 0.0)
+        try:
+            _fv_lo = max(0.0, float(os.getenv("XE_FV_CLAMP_LO", "0.2")))
+            _fv_hi = max(1.0, float(os.getenv("XE_FV_CLAMP_HI", "6.0")))
+        except Exception:
+            _fv_lo, _fv_hi = 0.2, 6.0
+
         gy1 = params.get("growth_y1") or {}
         g25 = params.get("growth_2_5") or {}
         mp = params.get("margin") or {}
@@ -2089,7 +2105,10 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
                 g_term=g_term_draw, rf=rf, midyear=midyear,
                 exit_multiple=exit_mult_draw, is_high_growth=is_high_growth,
             )
-            # floor at $0.01 — negative equity is a valid finding but not a price
+            # winsorize to the wide spot-relative band (trims degenerate tails),
+            # then floor at $0.01 — negative equity is a valid finding but not a price
+            if spot > 0.0:
+                fv = _clamp(fv, spot * _fv_lo, spot * _fv_hi)
             fvs.append(max(0.01, fv))
 
         fvs_sorted = sorted(fvs)

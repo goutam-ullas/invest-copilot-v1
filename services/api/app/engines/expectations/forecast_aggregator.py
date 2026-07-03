@@ -97,9 +97,9 @@ def _dispersion_widen_k() -> float:
     """How strongly seat disagreement widens the posterior variance. The
     additive variance term is (k × notch_iqr_sigma)² on top of the prior sd."""
     try:
-        return _clamp(float(os.getenv("XE_AGG_DISPERSION_WIDEN_K", "0.5")), 0.0, 3.0)
+        return _clamp(float(os.getenv("XE_AGG_DISPERSION_WIDEN_K", "0.4")), 0.0, 3.0)
     except Exception:
-        return 0.5
+        return 0.4
 
 
 def _clamp(x: float, lo: float, hi: float) -> float:
