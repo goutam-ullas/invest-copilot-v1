@@ -340,3 +340,51 @@ def test_mauboussin_seed_loads_and_inflation_adjusts():
     # exactly one global rev_cagr@10 (no key collision across size buckets)
     assert sum(1 for r in rows if r["cohort_key"] == "ALL"
                and r["metric"] == "rev_cagr" and r["horizon_yrs"] == 10) == 1
+
+
+# ---------------------------------------------------------------------------
+# Winsorization / outlier robustness (data-error guards)
+# ---------------------------------------------------------------------------
+
+def test_clip_winsorizes():
+    assert bre._clip(10.0, (-0.95, 3.0)) == 3.0
+    assert bre._clip(-5.0, (-0.95, 3.0)) == -0.95
+    assert bre._clip(0.5, (-0.95, 3.0)) == 0.5
+    assert bre._clip(None, (-0.95, 3.0)) is None
+
+
+def test_build_series_drops_future_years_and_clips_bad_margins(db_engine):
+    with db_engine.begin() as conn:
+        _add_fact(conn, "WZ", "Revenues", 2018, 5e8)
+        _add_fact(conn, "WZ", "Revenues", 2019, 6e8)
+        _add_fact(conn, "WZ", "OperatingIncomeLoss", 2018, 1e8)     # 20% margin
+        _add_fact(conn, "WZ", "OperatingIncomeLoss", 2019, 1.2e8)
+        # garbage margin year: OI >> revenue → margin > 100% (data error)
+        _add_fact(conn, "WZ", "Revenues", 2020, 6.5e8)
+        _add_fact(conn, "WZ", "OperatingIncomeLoss", 2020, 5e9)     # ~769% margin
+        # corrupt future-dated fiscal year (typo'd period_end)
+        _add_fact(conn, "WZ", "Revenues", 2106, 7e8)
+    with db_engine.connect() as conn:
+        ser = bre.build_symbol_series(conn, "WZ")
+    assert ser is not None
+    assert 2106 not in ser                              # future year dropped
+    assert 0.15 < ser[2018]["ebitda_margin"] < 0.25     # normal margin kept
+    assert "ebitda_margin" not in ser[2020]             # >100% margin excluded
+
+
+def test_rev_cagr_requires_min_revenue_base(db_engine):
+    with db_engine.begin() as conn:
+        # tiny base ($1M) exploding to $1B → 1000x CAGR: must be excluded
+        _add_fact(conn, "TINY", "Revenues", 2018, 1e6)
+        _add_fact(conn, "TINY", "Revenues", 2019, 1e9)
+        # a real-scale firm alongside → still produces a bounded observation
+        _add_fact(conn, "BIGC", "Revenues", 2018, 5e8)
+        _add_fact(conn, "BIGC", "Revenues", 2019, 6e8)
+    with db_engine.connect() as conn:
+        obs, _ = bre._harvest_observations(conn, ["TINY", "BIGC"], (1,), "us")
+    rc = [o for o in obs if o["metric"] == "rev_cagr"]
+    syms_note = {round(o["value"], 3) for o in rc}
+    # TINY's explosive CAGR is gone; BIGC's ~20% remains and is within bounds
+    assert all(bre._CAGR_BOUNDS[0] <= o["value"] <= bre._CAGR_BOUNDS[1] for o in rc)
+    assert any(0.15 < o["value"] < 0.25 for o in rc)   # BIGC ~20%
+    assert 1000.0 not in syms_note

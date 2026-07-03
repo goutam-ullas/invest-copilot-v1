@@ -64,7 +64,26 @@ log = logging.getLogger(__name__)
 
 # --- tunables (env, safe defaults) -----------------------------------------
 MIN_COHORT_N = int(os.getenv("XE_BASE_RATE_MIN_N", "30"))
+# Winsorization — base-rate persistence + moment estimates are destroyed by
+# data-error outliers (tiny-base 1y CAGRs, corrupt future-dated period_ends,
+# margins > 100%, absurd EV/Sales). Clip observations to economically-plausible
+# ranges before aggregation so mean/sd/r_direct reflect the real distribution,
+# not a handful of garbage rows. (Quantiles are already robust; these guards
+# fix the moments the inversion's driver priors actually consume.)
+_MIN_REV_BASE = float(os.getenv("XE_BASE_RATE_MIN_REV", "1e7"))  # $10M sales floor
+_FY_YEAR_MIN = int(os.getenv("XE_BASE_RATE_FY_MIN", "1985"))
+_CAGR_BOUNDS = (-0.95, 3.0)      # -95%..+300% 1y-equiv; beyond = M&A/data error
+_MARGIN_BOUNDS = (-1.0, 1.0)     # EBITDA margin cannot plausibly exceed |100%|
+_EV_SALES_MAX = 50.0             # EV/Sales above this is a data artifact
+_RELRET_BOUNDS = (-0.95, 5.0)    # sector-relative return clip
 _DEFAULT_HORIZONS = (1, 3, 5, 10)
+
+
+def _clip(x: float | None, bounds: tuple[float, float]) -> float | None:
+    """Winsorize x into [lo, hi]; pass None through."""
+    if x is None:
+        return None
+    return max(bounds[0], min(bounds[1], x))
 _QUANTILE_LEVELS = (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
 # Divergence factor above which an in-house cell is flagged vs its Mauboussin
 # analog (relative gap in r_direct or mean).
@@ -521,15 +540,22 @@ def build_symbol_series(conn, symbol: str, region: str = "us") -> dict[int, dict
     shares = _annual_fy(conn, symbol, cm["shares_outstanding"])
 
     out: dict[int, dict] = {}
+    _year_max = datetime.now(timezone.utc).year + 1
     for yr, r in rev.items():
+        # drop corrupt / future-dated fiscal years (e.g. a typo'd 2106 period_end)
+        if yr < _FY_YEAR_MIN or yr > _year_max:
+            continue
         if r is None or r <= 0:
             continue
         rec: dict[str, Any] = {"revenue": r}
-        # EBITDA margin
+        # EBITDA margin — clip implausible values (data errors) rather than let a
+        # 500%-margin garbage row destroy the level-persistence correlation.
         o = oi.get(yr)
         if o is not None:
             ebitda = o + (da.get(yr) or 0.0)
-            rec["ebitda_margin"] = ebitda / r
+            m = ebitda / r
+            if _MARGIN_BOUNDS[0] <= m <= _MARGIN_BOUNDS[1]:
+                rec["ebitda_margin"] = m
         # ROIC = NOPAT / invested capital
         if o is not None:
             ebit = o  # operating income proxy for EBIT
@@ -550,8 +576,9 @@ def build_symbol_series(conn, symbol: str, region: str = "us") -> dict[int, dict
         sh = shares.get(yr)
         if px and sh and sh > 0:
             ev = px * sh + (debt.get(yr) or 0.0) - (cash.get(yr) or 0.0)
-            if ev > 0:
-                rec["ev_sales"] = ev / r
+            evs = ev / r
+            if 0.0 < evs <= _EV_SALES_MAX:   # clip data-artifact multiples
+                rec["ev_sales"] = evs
         out[yr] = rec
     return out or None
 
@@ -597,7 +624,9 @@ def _harvest_observations(conn, symbols: list[str], horizons: tuple[int, ...],
             if not rev or rev <= 0:
                 continue
             log_sales = math.log10(rev)
-            tg = _trailing_cagr(series, y, 3)
+            # winsorize trailing growth at the source so both the breakpoint
+            # conditioning and the level_t persistence pair are bounded.
+            tg = _clip(_trailing_cagr(series, y, 3), _CAGR_BOUNDS)
             margin = rec.get("ebitda_margin")
             roic = rec.get("roic")
             # conditioning point (for breakpoints) — one per (symbol, year)
@@ -611,10 +640,11 @@ def _harvest_observations(conn, symbols: list[str], horizons: tuple[int, ...],
                     continue
                 base = {"horizon": h, "sector": sector, "log_sales": log_sales,
                         "trailing_growth": tg, "margin": margin, "roic": roic}
-                # rev_cagr
+                # rev_cagr — require a real revenue base (tiny bases explode the
+                # 1y CAGR) and winsorize to plausible bounds.
                 r0, r1 = rev, fut.get("revenue")
-                if r1 and r1 > 0 and r0 > 0:
-                    cagr = (r1 / r0) ** (1.0 / h) - 1.0
+                if r0 >= _MIN_REV_BASE and r1 and r1 > 0:
+                    cagr = _clip((r1 / r0) ** (1.0 / h) - 1.0, _CAGR_BOUNDS)
                     obs.append({**base, "metric": "rev_cagr", "value": cagr,
                                 "level_t": tg, "level_tph": cagr})
                 # margin_delta (level persistence r on margin level)
@@ -632,10 +662,11 @@ def _harvest_observations(conn, symbols: list[str], horizons: tuple[int, ...],
                 if e0 is not None and e1 is not None:
                     obs.append({**base, "metric": "multiple_fade", "value": e1 - e0,
                                 "level_t": e0, "level_tph": e1})
-                # fwd_rel_return (sector-relative price return)
+                # fwd_rel_return (sector-relative price return) — winsorized
                 rr = _fwd_rel_return(conn, sym, region, y, h)
                 if rr is not None:
-                    obs.append({**base, "metric": "fwd_rel_return", "value": rr,
+                    obs.append({**base, "metric": "fwd_rel_return",
+                                "value": _clip(rr, _RELRET_BOUNDS),
                                 "level_t": None, "level_tph": None})
     return obs, cond
 
