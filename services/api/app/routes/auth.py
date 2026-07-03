@@ -110,16 +110,35 @@ def backfill_app_users() -> dict:
                   AND pp.qty > 0
             """)).fetchall()
             backfilled = 0
+            skipped = 0
             for row in rows:
                 uid = str(row[0])
-                conn.execute(text("""
-                    INSERT INTO app_users (id, email, created_at, updated_at, last_seen_at)
-                    VALUES (:id, NULL, :ts, :ts, :ts)
-                    ON CONFLICT (id) DO NOTHING
-                """), {"id": uid, "ts": now_iso})
-                backfilled += 1
-        log.info("backfill_app_users: %d users backfilled", backfilled)
-        return {"ok": True, "backfilled": backfilled}
+                # NOTE: the production app_users table has neither `updated_at`
+                # nor `last_seen_at` (see _touch_user comment above — verified
+                # against prod 2026-07-03). Insert only columns that exist, or
+                # this backfill silently no-ops on every boot.
+                #
+                # `id` is a uuid column on prod, but portfolio_positions can
+                # hold non-uuid ids (e.g. `demoverify-*` ephemeral users). A
+                # bad cast raises and, inside this single transaction, would
+                # poison the whole batch — so wrap each insert in a savepoint
+                # and skip the offenders instead of losing all 269 backfills.
+                try:
+                    with conn.begin_nested():
+                        conn.execute(text("""
+                            INSERT INTO app_users (id, email, created_at)
+                            VALUES (:id, NULL, :ts)
+                            ON CONFLICT (id) DO NOTHING
+                        """), {"id": uid, "ts": now_iso})
+                    backfilled += 1
+                except Exception as e:
+                    skipped += 1
+                    log.warning("backfill_app_users: skipping %s: %s", uid, e)
+        log.info(
+            "backfill_app_users: %d users backfilled, %d skipped",
+            backfilled, skipped,
+        )
+        return {"ok": True, "backfilled": backfilled, "skipped": skipped}
     except Exception as e:
         log.warning("backfill_app_users failed: %s", e)
         return {"ok": False, "error": str(e)}
