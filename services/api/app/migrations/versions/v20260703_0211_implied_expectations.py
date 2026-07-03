@@ -38,6 +38,7 @@ def upgrade(conn) -> None:
     ts_type = "TEXT" if is_sqlite else "TIMESTAMPTZ"
     json_type = "TEXT" if is_sqlite else "JSONB"
     bool_type = "INTEGER" if is_sqlite else "BOOLEAN"
+    bool_true = "1" if is_sqlite else "true"
     now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
 
     conn.execute(text(f"""
@@ -48,7 +49,7 @@ def upgrade(conn) -> None:
           run_ts                {ts_type} NOT NULL,
           spot                  REAL,
           wacc                  REAL,
-          invertible            {bool_type} DEFAULT 1,
+          invertible            {bool_type} DEFAULT {bool_true},
           reason                TEXT,
           implied_g0            REAL,
           implied_fade_lambda   REAL,

@@ -46,6 +46,7 @@ def upgrade(conn) -> None:
     ts_type = "TEXT" if is_sqlite else "TIMESTAMPTZ"
     json_type = "TEXT" if is_sqlite else "JSONB"
     bool_type = "INTEGER" if is_sqlite else "BOOLEAN"
+    bool_false = "0" if is_sqlite else "false"
     now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
 
     conn.execute(text(f"""
@@ -62,7 +63,7 @@ def upgrade(conn) -> None:
           sd             REAL,
           r_direct       REAL,
           quantiles_json {json_type},
-          low_confidence {bool_type} DEFAULT 0,
+          low_confidence {bool_type} DEFAULT {bool_false},
           source         TEXT NOT NULL DEFAULT 'xbrl',
           computed_at    {ts_type} DEFAULT {now_expr}
         )
