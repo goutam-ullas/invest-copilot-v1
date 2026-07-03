@@ -1,0 +1,614 @@
+# app/engines/expectations/expectations_inversion.py
+"""Expectations inversion — the expectations-first spine (Phase 1, PR-1.3).
+
+Extends forward_model._reverse_dcf from a single-growth bisection to a
+multi-driver solve over (g0, fade λ, steady-state margin m*, margin-ramp
+horizon T) that reproduces spot within ±1%, REGULARIZED toward the cohort
+base-rate prior — i.e. "the most historically plausible expectations
+consistent with the price". Price enters once, as the question.
+
+Mechanism:
+  - The CAPM WACC chain (_compute_wacc) is held FIXED — we invert the growth /
+    margin expectations, not the discount rate.
+  - Drivers are pulled toward their base-rate cohort priors by minimizing the
+    Mahalanobis distance to the prior mean subject to implied_price ≈ spot.
+    Weakly-identified drivers (fade rate, ramp horizon — wide priors) absorb
+    most of the price-matching deviation; the level drivers (g0, m*) move
+    least, so the solution stays historically plausible.
+  - Sector routing: banks / REITs / insurance are NOT FCF-invertible (the JPM
+    +229% garbage-DCF failure). They return {"invertible": False} with the
+    appropriate framework, never a bogus number.
+  - The dual diagnostic holds growth at consensus and solves the WACC (hence
+    the implied ERP) that reproduces spot — "what risk premium is the market
+    demanding if consensus growth is right".
+
+Reuses forward_model._extract_historical (anchor_date-aware) + the share-count
+cross-validation / equity-floor guards. Pure Python, zero LLM, never raises.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from sqlalchemy import text
+
+from ...db import get_engine  # noqa: F401 — re-exported for test monkeypatching
+from . import base_rate_engine as bre
+
+log = logging.getLogger(__name__)
+
+MODEL_VERSION = "expectations_inversion:v1"
+
+# Explicit projection window (years) — terminal value after this.
+_N_EXPLICIT = 10
+# Solve tolerance: reproduce spot within ±1%.
+_PRICE_TOL = float(os.getenv("XE_INVERSION_PRICE_TOL", "0.01"))
+_MAX_NEWTON_ITERS = 60
+
+# Driver bounds (g0, fade λ, steady-state margin m*, margin-ramp horizon T).
+_BOUNDS = {
+    "g0": (-0.15, 0.60),
+    "lam": (0.02, 1.20),
+    "mstar": (0.02, 0.60),
+    "T": (1.0, float(_N_EXPLICIT)),
+}
+_DRIVER_ORDER = ("g0", "lam", "mstar", "T")
+
+
+def _flag_brief_enabled() -> bool:
+    return os.getenv("XE_IMPLIED_BRIEF", "0").lower() in ("1", "true", "yes")
+
+
+# ---------------------------------------------------------------------------
+# Forward projection (pure) — mirrors the _reverse_dcf / _project_scenario
+# conventions: mid-year discounting, net-debt bridge, terminal Gordon growth
+# capped at WACC-100bps.
+# ---------------------------------------------------------------------------
+
+class _Ctx:
+    """Frozen per-symbol projection context (everything except the 4 drivers)."""
+    __slots__ = ("rev0", "margin_start", "capex", "nwc", "tax", "net_debt",
+                 "shares", "wacc", "g_term", "midyear")
+
+    def __init__(self, *, rev0, margin_start, capex, nwc, tax, net_debt,
+                 shares, wacc, g_term, midyear):
+        self.rev0 = rev0
+        self.margin_start = margin_start
+        self.capex = capex
+        self.nwc = nwc
+        self.tax = tax
+        self.net_debt = net_debt
+        self.shares = shares
+        self.wacc = wacc
+        self.g_term = g_term
+        self.midyear = midyear
+
+
+def _disc_exp(t: int, midyear: bool) -> float:
+    return (t - 0.5) if midyear else t
+
+
+def implied_price(drivers: dict[str, float], ctx: _Ctx) -> float:
+    """Implied per-share price for a driver vector. Growth fades exponentially
+    from g0 toward the terminal growth at rate λ; EBITDA margin glides linearly
+    from the current margin to m* over T years then holds."""
+    g0 = drivers["g0"]
+    lam = max(1e-4, drivers["lam"])
+    mstar = drivers["mstar"]
+    T = max(1.0, drivers["T"])
+    rev = ctx.rev0
+    pv = 0.0
+    last_fcf = 0.0
+    for t in range(1, _N_EXPLICIT + 1):
+        g_t = ctx.g_term + (g0 - ctx.g_term) * math.exp(-lam * (t - 1))
+        rev = rev * (1.0 + g_t)
+        margin = ctx.margin_start + (mstar - ctx.margin_start) * min(1.0, t / T)
+        ebitda = rev * margin
+        fcf = ebitda * (1.0 - ctx.tax) - rev * ctx.capex - rev * ctx.nwc
+        pv += fcf / ((1.0 + ctx.wacc) ** _disc_exp(t, ctx.midyear))
+        last_fcf = fcf
+    tg = min(ctx.g_term, ctx.wacc - 0.01)
+    tv = last_fcf * (1.0 + tg) / (ctx.wacc - tg)
+    pv += tv / ((1.0 + ctx.wacc) ** _disc_exp(_N_EXPLICIT, ctx.midyear))
+    equity = pv - ctx.net_debt
+    return equity / ctx.shares if ctx.shares > 0 else 0.0
+
+
+def _implied_5y_cagr(drivers: dict[str, float], ctx: _Ctx) -> float:
+    """The revenue CAGR implied by the solved growth path over 5 years."""
+    g0 = drivers["g0"]
+    lam = max(1e-4, drivers["lam"])
+    rev = ctx.rev0
+    for t in range(1, 6):
+        g_t = ctx.g_term + (g0 - ctx.g_term) * math.exp(-lam * (t - 1))
+        rev *= (1.0 + g_t)
+    return (rev / ctx.rev0) ** (1.0 / 5.0) - 1.0 if ctx.rev0 > 0 else 0.0
+
+
+def _clampd(name: str, v: float) -> float:
+    lo, hi = _BOUNDS[name]
+    return max(lo, min(hi, v))
+
+
+# ---------------------------------------------------------------------------
+# Solvers
+# ---------------------------------------------------------------------------
+
+def _bisect_g0(ctx: _Ctx, spot: float, base: dict[str, float]) -> tuple[dict, float]:
+    """Robust fallback: bisect year-1 growth (holding λ, m*, T at prior) so the
+    price matches spot. Always returns SOME implied vector."""
+    lo, hi = _BOUNDS["g0"]
+    d = dict(base)
+
+    def price_at(g0: float) -> float:
+        d["g0"] = g0
+        return implied_price(d, ctx)
+
+    p_lo, p_hi = price_at(lo), price_at(hi)
+    # price is increasing in g0; clamp to the reachable range
+    if spot <= p_lo:
+        d["g0"] = lo
+        return d, price_at(lo)
+    if spot >= p_hi:
+        d["g0"] = hi
+        return d, price_at(hi)
+    for _ in range(80):
+        mid = (lo + hi) / 2.0
+        if price_at(mid) < spot:
+            lo = mid
+        else:
+            hi = mid
+        if abs(hi - lo) < 1e-5:
+            break
+    d["g0"] = (lo + hi) / 2.0
+    return d, price_at(d["g0"])
+
+
+def _solve_regularized(ctx: _Ctx, spot: float, mu: dict[str, float],
+                       sigma: dict[str, float]) -> tuple[dict, float, str]:
+    """Newton-KKT solve of  min ½Σ((x−μ)/σ)²  s.t. implied_price(x)=spot.
+
+    Closed-form KKT step per iteration (linear-constraint approximation, J by
+    finite differences): x_i = μ_i + ν·σ_i²·J_i, with
+    ν = (r − Σ J_i(μ_i − x_i)) / Σ σ_i² J_i². Distributes the price-matching
+    deviation across drivers ∝ prior variance × sensitivity — Mahalanobis-
+    closest to the prior. Falls back to g0-bisection if it doesn't converge."""
+    x = {k: _clampd(k, mu[k]) for k in _DRIVER_ORDER}
+    c0 = implied_price(x, ctx)
+    if spot > 0 and abs(c0 - spot) <= _PRICE_TOL * spot:
+        return x, c0, "prior_reproduces_spot"
+
+    for _ in range(_MAX_NEWTON_ITERS):
+        c = implied_price(x, ctx)
+        r = spot - c
+        if spot > 0 and abs(r) <= _PRICE_TOL * spot:
+            return x, c, "newton_kkt"
+        # finite-difference gradient
+        J: dict[str, float] = {}
+        for k in _DRIVER_ORDER:
+            step = max(1e-4, abs(x[k]) * 1e-3)
+            xp = dict(x)
+            xp[k] = x[k] + step
+            J[k] = (implied_price(xp, ctx) - c) / step
+        denom = sum((sigma[k] ** 2) * (J[k] ** 2) for k in _DRIVER_ORDER)
+        if denom <= 1e-12:
+            break
+        num = r - sum(J[k] * (mu[k] - x[k]) for k in _DRIVER_ORDER)
+        nu = num / denom
+        newx = {}
+        moved = 0.0
+        for k in _DRIVER_ORDER:
+            cand = _clampd(k, mu[k] + nu * (sigma[k] ** 2) * J[k])
+            moved += abs(cand - x[k])
+            newx[k] = cand
+        x = newx
+        if moved < 1e-7:
+            break
+
+    c = implied_price(x, ctx)
+    if spot > 0 and abs(c - spot) <= _PRICE_TOL * spot:
+        return x, c, "newton_kkt"
+    # didn't converge — robust 1-D fallback on g0
+    xb, cb = _bisect_g0(ctx, spot, {k: mu[k] for k in _DRIVER_ORDER})
+    return xb, cb, "g0_bisection"
+
+
+def _dual_implied_wacc(ctx: _Ctx, spot: float, base: dict[str, float],
+                       g0_consensus: float) -> float | None:
+    """Hold growth at consensus (g0_consensus) and bisect WACC to reproduce
+    spot → the market-implied discount rate."""
+    lo, hi = max(0.03, ctx.g_term + 0.005), 0.30
+    d = dict(base)
+    d["g0"] = _clampd("g0", g0_consensus)
+
+    def price_at(w: float) -> float:
+        c2 = _Ctx(rev0=ctx.rev0, margin_start=ctx.margin_start, capex=ctx.capex,
+                  nwc=ctx.nwc, tax=ctx.tax, net_debt=ctx.net_debt,
+                  shares=ctx.shares, wacc=w, g_term=min(ctx.g_term, w - 0.01),
+                  midyear=ctx.midyear)
+        return implied_price(d, c2)
+
+    p_lo, p_hi = price_at(lo), price_at(hi)  # price decreasing in wacc
+    if spot >= p_lo or spot <= p_hi:
+        return None
+    for _ in range(60):
+        mid = (lo + hi) / 2.0
+        if price_at(mid) > spot:
+            lo = mid
+        else:
+            hi = mid
+        if abs(hi - lo) < 1e-5:
+            break
+    return (lo + hi) / 2.0
+
+
+# ---------------------------------------------------------------------------
+# Priors from the base-rate cohort
+# ---------------------------------------------------------------------------
+
+def _driver_priors(historical: dict, cohort: dict | None, conn) -> tuple[dict, dict]:
+    """Prior mean μ and SD σ for each driver from the base-rate cohort, with
+    conservative historical / default fallbacks. Weakly-identified shape
+    drivers (λ, T) get wide priors so the regularizer moves them first."""
+    hist_g = historical.get("rev_cagr_5y")
+    margin_now = historical.get("ebitda_margin_avg")
+    if margin_now is None:
+        margin_now = historical.get("ebitda_margin_latest") or 0.15
+
+    # g0 prior: 1y forward-CAGR cohort mean, else trailing growth.
+    g_prior = bre.get_prior(cohort, "rev_cagr", 1, conn=conn)
+    if g_prior and g_prior.get("mean") is not None:
+        g0_mu = float(g_prior["mean"])
+        g0_sd = float(g_prior.get("sd") or 0.06)
+    else:
+        g0_mu = float(hist_g) if hist_g is not None else 0.05
+        g0_sd = 0.08
+    g0_mu = _clampd("g0", g0_mu)
+
+    # m* prior: current margin + expected 5y margin delta.
+    md_prior = bre.get_prior(cohort, "margin_delta", 5, conn=conn)
+    if md_prior and md_prior.get("mean") is not None:
+        mstar_mu = float(margin_now) + float(md_prior["mean"])
+        mstar_sd = float(md_prior.get("sd") or 0.05)
+    else:
+        mstar_mu = float(margin_now)
+        mstar_sd = 0.06
+    mstar_mu = _clampd("mstar", mstar_mu)
+
+    mu = {"g0": g0_mu, "lam": 0.25, "mstar": mstar_mu, "T": 5.0}
+    sigma = {"g0": max(0.02, g0_sd), "lam": 0.25, "mstar": max(0.02, mstar_sd), "T": 3.0}
+    return mu, sigma
+
+
+# ---------------------------------------------------------------------------
+# Spot + sector helpers
+# ---------------------------------------------------------------------------
+
+def _fetch_spot(conn, symbol: str, region: str) -> float | None:
+    sym = symbol.upper()
+    try:
+        row = conn.execute(text(
+            "SELECT close FROM market_price_daily WHERE symbol = :s AND region = :r "
+            "ORDER BY ts DESC LIMIT 1"
+        ), {"s": sym, "r": region}).fetchone()
+        if row and row[0] and float(row[0]) > 0:
+            return float(row[0])
+    except Exception:
+        pass
+    try:
+        row = conn.execute(text(
+            "SELECT price FROM screen_results WHERE symbol = :s AND price IS NOT NULL "
+            "ORDER BY run_ts DESC LIMIT 1"
+        ), {"s": sym}).fetchone()
+        if row and row[0] and float(row[0]) > 0:
+            return float(row[0])
+    except Exception:
+        pass
+    return None
+
+
+def _sector_not_invertible(sector: str | None) -> tuple[bool, list[str]]:
+    """True + recommended methods when the sector's FCF DCF is invalid
+    (banks / REITs / insurance) — reuses the LA's sector routing."""
+    try:
+        from ..analyst_tools import _SECTOR_DCF_SKIP, _get_sector_methods
+        if sector and sector in _SECTOR_DCF_SKIP:
+            return True, _get_sector_methods(sector)
+        # also catch fuzzy sector strings
+        s = (sector or "").lower()
+        if any(k in s for k in ("bank", "financial", "insurance", "reit", "real estate", "mortgage")):
+            return True, _get_sector_methods(sector or "")
+    except Exception:
+        pass
+    return False, []
+
+
+def _consensus_ntm_growth(historical: dict) -> float | None:
+    try:
+        from ..consensus_engine import fetch_consensus_signals
+        sig = fetch_consensus_signals((historical.get("_symbol") or "").upper()) or {}
+        ntm = sig.get("ntm_rev_est")
+        rev0 = historical.get("latest_revenue")
+        if ntm and rev0 and rev0 > 0:
+            return max(-0.10, min(0.60, ntm / rev0 - 1.0))
+    except Exception:
+        pass
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
+
+def invert_expectations(symbol: str, region: str = "us", conn=None,
+                        anchor_date: str | None = None,
+                        persist: bool = False) -> dict:
+    """Invert the market price into an implied forward-driver vector, scored
+    against base-rate cohorts. Returns a rich dict (see below); never raises.
+
+    Not-invertible outcomes carry `invertible=False` + `reason` (sector routing
+    or sparse data) instead of a garbage number.
+    """
+    own_conn = False
+    if conn is None:
+        try:
+            conn = get_engine().connect()
+            own_conn = True
+        except Exception as e:
+            return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
+    try:
+        return _invert(symbol.upper(), region, conn, anchor_date, persist)
+    except Exception as e:
+        log.exception("invert_expectations(%s) failed: %s", symbol, e)
+        return {"ok": False, "error": str(e), "symbol": symbol.upper()}
+    finally:
+        if own_conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _invert(sym: str, region: str, conn, anchor_date: str | None,
+            persist: bool) -> dict:
+    from ..forward_model import (
+        _extract_historical, _compute_wacc, WACC_TERMINAL_GROWTH_BASE,
+        _DEFAULT_TAX_RATE, DCF_MIDYEAR_DISCOUNTING_ENABLED,
+    )
+
+    now = datetime.now(timezone.utc)
+    historical = _extract_historical(sym, conn, anchor_date=anchor_date)
+    if historical is None:
+        return _not_invertible(sym, region, now, None, None, "insufficient_history",
+                               conn, persist)
+    historical["_symbol"] = sym
+    sector = historical.get("sector")
+
+    # sector routing — banks / REITs / insurance are not FCF-invertible
+    skip, methods = _sector_not_invertible(sector)
+    if skip:
+        res = _not_invertible(sym, region, now, None, sector,
+                              "sector_not_fcf_invertible", conn, persist)
+        res["sector_methods"] = methods
+        return res
+
+    spot = _fetch_spot(conn, sym, region)
+    shares = historical.get("shares_outstanding")
+    rev0 = historical.get("latest_revenue")
+    if not spot or not shares or shares <= 0 or not rev0 or rev0 <= 0:
+        return _not_invertible(sym, region, now, spot, sector,
+                               "insufficient_data", conn, persist)
+
+    # WACC held fixed (kept CAPM chain)
+    market_cap = spot * shares
+    wacc_info = _compute_wacc(sym, conn, market_cap, historical=historical)
+    wacc = wacc_info["wacc"]
+
+    margin_now = historical.get("ebitda_margin_avg")
+    if margin_now is None:
+        margin_now = historical.get("ebitda_margin_latest") or 0.15
+    g_term = min(WACC_TERMINAL_GROWTH_BASE, wacc - 0.01)
+
+    ctx = _Ctx(
+        rev0=rev0,
+        margin_start=margin_now,
+        capex=historical.get("capex_pct_rev_avg") or 0.04,
+        nwc=historical.get("nwc_delta_approx") or 0.02,
+        tax=historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE,
+        net_debt=(historical.get("total_debt") or 0) - (historical.get("cash_and_equivalents") or 0),
+        shares=shares,
+        wacc=wacc,
+        g_term=g_term,
+        midyear=DCF_MIDYEAR_DISCOUNTING_ENABLED,
+    )
+
+    # cohort + priors
+    breakpoints = bre.load_breakpoints(conn)
+    cohort = bre.assign_cohort(historical, breakpoints)
+    cohort_key = None
+    if cohort:
+        cohort_key = bre.build_cohort_key(
+            cohort.get("sector"), cohort.get("size_decile"),
+            cohort.get("growth_quintile"))
+    mu, sigma = _driver_priors(historical, cohort, conn)
+
+    # equity-floor guard (mirrors _project_scenario): if net debt swamps a
+    # plausible EV, the FCF→equity bridge is unstable — flag but still solve.
+    levered_unstable = False
+    if ctx.net_debt > 0 and market_cap > 0 and ctx.net_debt > 3.0 * market_cap:
+        levered_unstable = True
+
+    drivers, price_check, method = _solve_regularized(ctx, spot, mu, sigma)
+    residual = (price_check - spot) / spot if spot > 0 else None
+
+    implied_5y = _implied_5y_cagr(drivers, ctx)
+
+    # per-driver cohort percentiles
+    per_driver: dict[str, Any] = {}
+    gd_pct = None
+    if cohort is not None:
+        sd5 = bre.score_driver(implied_5y, cohort, "rev_cagr", 5, conn=conn)
+        if sd5:
+            gd_pct = sd5.get("percentile")
+            per_driver["growth_5y"] = sd5
+        sg0 = bre.score_driver(drivers["g0"], cohort, "rev_cagr", 1, conn=conn)
+        if sg0:
+            per_driver["g0"] = sg0
+        sm = bre.score_driver(drivers["mstar"] - margin_now, cohort, "margin_delta", 5, conn=conn)
+        if sm:
+            per_driver["margin_delta_5y"] = sm
+
+    # dual diagnostic — implied WACC / ERP given consensus growth
+    implied_wacc_dual = implied_erp_dual = None
+    g_cons = _consensus_ntm_growth(historical)
+    if g_cons is None:
+        g_cons = mu["g0"]
+    w_dual = _dual_implied_wacc(ctx, spot, {k: drivers[k] for k in _DRIVER_ORDER}, g_cons)
+    if w_dual is not None:
+        implied_wacc_dual = w_dual
+        beta = wacc_info.get("beta")
+        rf = wacc_info.get("risk_free")
+        size_p = wacc_info.get("size_premium") or 0.0
+        if beta and beta > 0.05 and rf is not None:
+            implied_erp_dual = (w_dual - rf - size_p) / beta
+
+    interp = _interpret(gd_pct, implied_5y, historical)
+
+    result = {
+        "ok": True,
+        "symbol": sym,
+        "region": region,
+        "invertible": True,
+        "run_ts": now.isoformat(),
+        "spot": spot,
+        "wacc": wacc,
+        "sector": sector,
+        "cohort_key": cohort_key,
+        "implied": {
+            "g0": drivers["g0"],
+            "fade_lambda": drivers["lam"],
+            "terminal_margin": drivers["mstar"],
+            "fade_horizon": drivers["T"],
+            "implied_5y_cagr": implied_5y,
+            "margin_start": margin_now,
+        },
+        "growth_durability_pct": gd_pct,
+        "per_driver_percentiles": per_driver,
+        "solve": {
+            "method": method,
+            "residual": residual,
+            "price_check": price_check,
+            "converged": bool(residual is not None and abs(residual) <= _PRICE_TOL),
+        },
+        "dual": {
+            "consensus_growth": g_cons,
+            "implied_wacc": implied_wacc_dual,
+            "implied_erp": implied_erp_dual,
+        },
+        "flags": {
+            "levered_equity_unstable": levered_unstable,
+            "no_cohort": cohort is None,
+        },
+        "interpretation": interp,
+    }
+    if persist:
+        _persist(conn, result)
+    return result
+
+
+def _interpret(gd_pct: float | None, implied_5y: float, historical: dict) -> str:
+    if gd_pct is not None:
+        pctile = int(round(gd_pct * 100))
+        if gd_pct >= 0.90:
+            return (f"Market prices a p{pctile} growth-durability path "
+                    f"(implied 5y rev CAGR {implied_5y*100:.1f}%) — a demanding, "
+                    f"rarely-achieved expectation vs the cohort.")
+        if gd_pct >= 0.65:
+            return (f"Market prices an above-cohort growth path (p{pctile}, "
+                    f"implied 5y CAGR {implied_5y*100:.1f}%).")
+        if gd_pct <= 0.10:
+            return (f"Market prices a p{pctile} path (implied 5y CAGR "
+                    f"{implied_5y*100:.1f}%) — pessimistic vs the cohort; a "
+                    f"bearish embedded expectation.")
+        return (f"Market prices a roughly cohort-median growth path (p{pctile}, "
+                f"implied 5y CAGR {implied_5y*100:.1f}%).")
+    hist_g = historical.get("rev_cagr_5y")
+    if hist_g is not None and implied_5y > hist_g * 1.3:
+        return (f"Implied 5y rev CAGR {implied_5y*100:.1f}% exceeds trailing "
+                f"{hist_g*100:.1f}% — market expects acceleration (no cohort prior).")
+    return f"Implied 5y rev CAGR {implied_5y*100:.1f}% (no cohort base rate available)."
+
+
+def _not_invertible(sym: str, region: str, now, spot, sector, reason: str,
+                    conn, persist: bool) -> dict:
+    res = {
+        "ok": True, "symbol": sym, "region": region, "invertible": False,
+        "reason": reason, "run_ts": now.isoformat(), "spot": spot,
+        "sector": sector,
+    }
+    if persist:
+        _persist(conn, res)
+    return res
+
+
+def _persist(conn, result: dict) -> bool:
+    imp = result.get("implied") or {}
+    solve = result.get("solve") or {}
+    dual = result.get("dual") or {}
+    params = {
+        "sym": result["symbol"], "reg": result.get("region", "us"),
+        "rts": result["run_ts"], "spot": result.get("spot"),
+        "wacc": result.get("wacc"),
+        "inv": 1 if result.get("invertible") else 0,
+        "reason": result.get("reason"),
+        "g0": imp.get("g0"), "lam": imp.get("fade_lambda"),
+        "mstar": imp.get("terminal_margin"), "T": imp.get("fade_horizon"),
+        "c5": imp.get("implied_5y_cagr"),
+        "gd": result.get("growth_durability_pct"),
+        "resid": solve.get("residual"), "method": solve.get("method"),
+        "ck": result.get("cohort_key"),
+        "wd": dual.get("implied_wacc"), "ed": dual.get("implied_erp"),
+        "pj": json.dumps(result, default=str),
+    }
+    try:
+        conn.execute(text(
+            "DELETE FROM implied_expectations WHERE symbol = :sym AND region = :reg "
+            "AND run_ts = :rts"
+        ), {"sym": params["sym"], "reg": params["reg"], "rts": params["rts"]})
+        conn.execute(text("""
+            INSERT INTO implied_expectations
+              (symbol, region, run_ts, spot, wacc, invertible, reason,
+               implied_g0, implied_fade_lambda, implied_terminal_margin,
+               implied_fade_horizon, implied_5y_cagr, growth_durability_pct,
+               solve_residual, solve_method, cohort_key, implied_wacc_dual,
+               implied_erp_dual, payload_json)
+            VALUES
+              (:sym, :reg, :rts, :spot, :wacc, :inv, :reason, :g0, :lam, :mstar,
+               :T, :c5, :gd, :resid, :method, :ck, :wd, :ed, :pj)
+        """), params)
+        conn.commit()
+        return True
+    except Exception as e:
+        log.warning("_persist implied_expectations(%s) failed: %s", result.get("symbol"), e)
+        return False
+
+
+def fetch_latest_implied(symbol: str, region: str = "us") -> dict | None:
+    """Read the most recent persisted inversion (for the quant briefing block).
+    Returns the full payload dict or None. Never raises."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT payload_json FROM implied_expectations "
+                "WHERE symbol = :s AND region = :r ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": symbol.upper(), "r": region}).fetchone()
+            if row and row[0]:
+                return json.loads(row[0]) if isinstance(row[0], str) else row[0]
+    except Exception as e:
+        log.debug("fetch_latest_implied(%s) failed: %s", symbol, e)
+    return None

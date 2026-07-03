@@ -1168,6 +1168,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260702_0209",
         module="app.migrations.versions.v20260703_0210_base_rate_cohorts",
     ),
+    Migration(
+        revision="20260703_0211",
+        down_revision="20260703_0210",
+        module="app.migrations.versions.v20260703_0211_implied_expectations",
+    ),
 ]
 
 
