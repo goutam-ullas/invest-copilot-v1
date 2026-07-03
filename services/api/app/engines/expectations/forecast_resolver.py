@@ -39,6 +39,17 @@ def _flag_enabled() -> bool:
     return os.getenv("XE_FORECAST_RESOLUTION_ENABLED", "0").lower() in ("1", "true", "yes")
 
 
+def _abandon_days() -> int:
+    """Rows still unscorable this long after resolve_at are abandoned —
+    marked resolved with no scores — so permanently-dead rows (delisted /
+    dropped-coverage symbols) drain from the ORDER BY resolve_at ASC scan
+    window instead of starving all newer forecasts out of the LIMIT."""
+    try:
+        return max(1, int(os.getenv("XE_RESOLVER_ABANDON_DAYS", "30")))
+    except (TypeError, ValueError):
+        return 30
+
+
 def _loads(raw: Any) -> dict:
     if isinstance(raw, dict):
         return raw
@@ -187,9 +198,49 @@ def _score_trigger(conn, row: dict) -> list[dict] | None:
              "baseline_uniform": scoring.brier(0.5, fired)}]
 
 
+# Max |days| between a forecasted quarter's period_end and a snapshotted
+# consensus period_end for them to count as the SAME fiscal period.
+_FUNDAMENTAL_PERIOD_TOLERANCE_DAYS = 45
+
+
+def _consensus_eps_for_period(snap: dict, period_end: str) -> float | None:
+    """The snapshotted consensus EPS for the fiscal period matching
+    `period_end` (±45d), or None. Never returns a neighboring quarter's
+    estimate — a quarter with no matching consensus period is scored vs
+    realized only."""
+    periods = snap.get("eps_forward_periods")
+    if not isinstance(periods, list):
+        # legacy single-period snapshot shape
+        if snap.get("eps_period_end") is not None:
+            periods = [{"period_end": snap.get("eps_period_end"),
+                        "eps_est_mean": snap.get("eps_est_mean")}]
+        else:
+            return None
+    try:
+        target = datetime.fromisoformat(str(period_end)[:10])
+    except ValueError:
+        return None
+    best_eps = None
+    best_gap = None
+    for p in periods:
+        if not isinstance(p, dict) or p.get("eps_est_mean") is None:
+            continue
+        try:
+            pe = datetime.fromisoformat(str(p.get("period_end"))[:10])
+        except (TypeError, ValueError):
+            continue
+        gap = abs((pe - target).days)
+        if gap <= _FUNDAMENTAL_PERIOD_TOLERANCE_DAYS and (best_gap is None or gap < best_gap):
+            best_gap = gap
+            best_eps = float(p["eps_est_mean"])
+    return best_eps
+
+
 def _score_fundamental_path(conn, row: dict, now: datetime) -> list[dict] | None:
     """Score quarters that have printed. Returns None (leave unresolved) while
-    quarters are still pending and resolve_at hasn't elapsed."""
+    quarters are still pending and resolve_at hasn't elapsed. Each quarter's
+    consensus comparison joins to ITS OWN snapshotted fiscal period (±45d);
+    unmatched quarters score vs realized only."""
     payload = _loads(row["payload_json"])
     quarters = payload.get("quarters")
     if not isinstance(quarters, list) or not quarters:
@@ -202,7 +253,6 @@ def _score_fundamental_path(conn, row: dict, now: datetime) -> list[dict] | None
     cons_losses: list[float] = []
     pending = 0
     snap = _loads(row.get("consensus_snapshot_json"))
-    cons_point = snap.get("eps_est_mean")
     for q in quarters:
         if not isinstance(q, dict):
             continue
@@ -227,6 +277,7 @@ def _score_fundamental_path(conn, row: dict, now: datetime) -> list[dict] | None
         loss = scoring.pinball_loss(actual, q, scale=scale)
         if loss is not None:
             losses.append(loss)
+        cons_point = _consensus_eps_for_period(snap, period_end)
         if cons_point is not None:
             # point forecast → pinball at the median only
             cons = scoring.pinball_loss(actual, {"p50": cons_point}, scale=scale)
@@ -284,6 +335,26 @@ def _mark_resolved(conn, ledger_id: int, now: datetime) -> None:
     ), {"now": now.isoformat(), "id": int(ledger_id)})
 
 
+def _should_abandon(row: dict, now: datetime) -> bool:
+    resolve_dt = common._to_dt(row.get("resolve_at"))
+    if resolve_dt is None:
+        return False
+    return (now - resolve_dt).days > _abandon_days()
+
+
+def _abandon_row(conn, row: dict, now: datetime, reason: str) -> None:
+    """Resolve a permanently-unscorable row with NO scores, flagging the
+    payload so the abandonment is auditable. Keeps the scan window clear."""
+    payload = _loads(row.get("payload_json"))
+    payload["abandoned"] = True
+    payload["reason"] = reason
+    conn.execute(text(
+        "UPDATE forecast_ledger SET resolved_at = :now, payload_json = :pj "
+        "WHERE id = :id"
+    ), {"now": now.isoformat(), "pj": json.dumps(payload, default=str),
+        "id": int(row["id"])})
+
+
 _LEDGER_COLS = ("id, symbol, region, run_ts, model_version, object_type, "
                 "payload_json, horizon_days, resolve_at, consensus_snapshot_json, "
                 "spot_at_publish, idio_vol_at_publish")
@@ -294,7 +365,7 @@ def run_forecast_resolution(region: str = "us", limit: int = 500) -> dict[str, A
     if not _flag_enabled():
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
     now = datetime.now(timezone.utc)
-    resolved = scores_written = deferred = 0
+    resolved = scores_written = deferred = abandoned = 0
     try:
         eng = common.get_engine()
         with eng.connect() as conn:
@@ -315,6 +386,13 @@ def run_forecast_resolution(region: str = "us", limit: int = 500) -> dict[str, A
                     continue
                 scores = handler(conn, dict(row))
                 if scores is None:
+                    if _should_abandon(dict(row), now):
+                        # Permanently unscorable (delisted / dropped coverage)
+                        # — resolve with no score so it drains from the scan.
+                        _abandon_row(conn, dict(row), now,
+                                     "unscorable_past_abandon_window")
+                        abandoned += 1
+                        continue
                     deferred += 1  # not scorable yet (price gap) — retry next run
                     continue
                 scores_written += _write_scores(conn, row["id"], scores, now)
@@ -340,8 +418,11 @@ def run_forecast_resolution(region: str = "us", limit: int = 500) -> dict[str, A
 
             _refresh_scoreboard(conn, now)
             conn.commit()
+        if abandoned:
+            log.info("forecast_resolver: abandoned %d permanently-unscorable rows "
+                     "(> %dd past resolve_at)", abandoned, _abandon_days())
         return {"ok": True, "resolved": resolved, "scores_written": scores_written,
-                "deferred": deferred}
+                "deferred": deferred, "abandoned": abandoned}
     except Exception as e:
         log.exception("run_forecast_resolution failed: %s", e)
         return {"ok": False, "error": str(e)}

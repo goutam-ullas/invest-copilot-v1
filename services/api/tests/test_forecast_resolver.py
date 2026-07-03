@@ -156,13 +156,80 @@ def test_fundamental_path_resolves_on_print(db_engine):
                            payload={"metric": "eps",
                                     "quarters": [{"period_end": period,
                                                   "p10": 0.9, "p50": 1.0, "p90": 1.2}]},
-                           consensus={"eps_est_mean": 1.05})
+                           consensus={"eps_forward_periods": [
+                               {"period_end": period, "eps_est_mean": 1.05}]})
     result = forecast_resolver.run_forecast_resolution()
     assert result["resolved"] == 1
     with db_engine.connect() as conn:
         scores = _scores(conn, lid)
     assert "pinball" in scores
     assert scores["pinball"]["consensus"] is not None
+
+
+def test_fundamental_path_matches_consensus_per_quarter(db_engine):
+    """Each printed quarter joins to ITS OWN snapshotted consensus period
+    (±45d) — never a neighboring quarter's estimate; quarters without a
+    matching period score vs realized only."""
+    q1 = (NOW - timedelta(days=120)).strftime("%Y-%m-%d")
+    q2 = (NOW - timedelta(days=30)).strftime("%Y-%m-%d")
+    with db_engine.begin() as conn:
+        for pe, eps in ((q1, 1.00), (q2, 1.30)):
+            conn.execute(text(
+                "INSERT INTO earnings_actuals (symbol, period_end, actual_eps) "
+                "VALUES ('GOOG', :pe, :eps)"), {"pe": pe, "eps": eps})
+        # snapshot carries Q1's estimate ONLY — Q2 must not be compared to it
+        lid = _seed_ledger(conn, symbol="GOOG", object_type="fundamental_path",
+                           horizon=252, days_ago=200,
+                           payload={"metric": "eps", "quarters": [
+                               {"period_end": q1, "p10": 0.9, "p50": 1.0, "p90": 1.1},
+                               {"period_end": q2, "p10": 1.2, "p50": 1.3, "p90": 1.4}]},
+                           consensus={"eps_forward_periods": [
+                               {"period_end": q1, "eps_est_mean": 1.00}]})
+    result = forecast_resolver.run_forecast_resolution()
+    assert result["resolved"] == 1
+    with db_engine.connect() as conn:
+        scores = _scores(conn, lid)
+    assert "pinball" in scores
+    # Q1's consensus is exactly right (pinball 0) and Q2 has NO consensus
+    # comparison — so the mean consensus baseline is 0.0, not inflated by
+    # comparing Q2's 1.30 print against Q1's 1.00 estimate.
+    assert scores["pinball"]["consensus"] == pytest.approx(0.0)
+
+
+def test_perma_stale_row_abandoned_fresh_defer_kept(db_engine, monkeypatch):
+    """A row unscorable long past resolve_at (delisted — no price within
+    14d of resolve_at, resolve_at 40 days old) is abandoned (resolved, no
+    scores, payload flagged) so it drains from the scan window; a freshly
+    matured deferred row is NOT abandoned."""
+    with db_engine.begin() as conn:
+        # DEADOLD: price only at publish; resolve_at 40 days ago
+        _seed_price(conn, "DEADOLD", 103, 100.0)
+        lid_old = _seed_ledger(conn, symbol="DEADOLD", horizon=63, days_ago=103,
+                               payload={"quantiles": {"p10": 90, "p50": 105, "p90": 125}})
+        # DEADNEW: price only at publish; resolve_at just 7 days ago
+        _seed_price(conn, "DEADNEW", 70, 100.0)
+        lid_new = _seed_ledger(conn, symbol="DEADNEW", horizon=63, days_ago=70,
+                               payload={"quantiles": {"p10": 90, "p50": 105, "p90": 125}})
+    result = forecast_resolver.run_forecast_resolution()
+    assert result["abandoned"] == 1
+    assert result["deferred"] == 1
+    assert result["resolved"] == 0
+    with db_engine.connect() as conn:
+        old_row = conn.execute(text(
+            "SELECT resolved_at, payload_json FROM forecast_ledger WHERE id = :i"
+        ), {"i": lid_old}).fetchone()
+        new_resolved = conn.execute(text(
+            "SELECT resolved_at FROM forecast_ledger WHERE id = :i"
+        ), {"i": lid_new}).scalar()
+        n_scores = conn.execute(text(
+            "SELECT COUNT(*) FROM forecast_scores WHERE ledger_id = :i"
+        ), {"i": lid_old}).scalar()
+    assert old_row[0] is not None           # abandoned == resolved
+    payload = json.loads(old_row[1])
+    assert payload["abandoned"] is True
+    assert payload["reason"]
+    assert n_scores == 0                    # abandoned rows get NO scores
+    assert new_resolved is None             # fresh defer keeps retrying
 
 
 def test_stale_price_defers_resolution(db_engine):

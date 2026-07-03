@@ -1,6 +1,13 @@
 # app/engines/expectations/common.py
 """Shared DB helpers for the forecast ledger engines.
 
+UNITS CONVENTION — horizon_days is CALENDAR days, everywhere in the ledger.
+`resolve_at = run_ts + timedelta(days=horizon_days)`, so a 12-month forecast
+publishes at horizon_days=365 (quarter=91, half=182). Builders that need
+trading-day vol scaling convert explicitly (× 252/365 — see
+baselines.build_naive_quantiles); drift/sigma interpolation of 12-month
+inputs uses horizon_days/365. Never treat horizon_days as trading days.
+
 All timestamp bindings use ISO strings (T-separated) and day-boundary
 padding so string comparison is correct across Postgres TIMESTAMPTZ and
 SQLite TEXT storage regardless of how the stored ts was formatted
@@ -138,10 +145,18 @@ def idio_vol_daily(conn, symbol: str, region: str, as_of: Any,
     return var ** 0.5
 
 
+_MAX_FORWARD_PERIODS = 8
+
+
 def consensus_snapshot(conn, symbol: str, region: str, as_of: Any) -> dict[str, Any]:
-    """PIT-safe consensus snapshot at `as_of`: latest sell-side PT row and the
-    nearest forward EPS estimate fetched at/before the timestamp. Returns {}
-    when nothing is available — never raises."""
+    """PIT-safe consensus snapshot at `as_of`: latest sell-side PT row plus
+    the forward EPS/revenue estimates fetched at/before the timestamp —
+    `eps_forward_periods` carries up to 8 forward fiscal periods
+    [{period_end, eps_est_mean, rev_est_mean}, ...] so multi-quarter
+    fundamental paths can each be scored against their OWN period's
+    consensus (never a neighboring quarter's). The nearest-forward period
+    also populates the flat eps_* keys. Returns {} when nothing is
+    available — never raises."""
     snap: dict[str, Any] = {}
     cutoff = _day_end(as_of)
     try:
@@ -165,22 +180,40 @@ def consensus_snapshot(conn, symbol: str, region: str, as_of: Any) -> dict[str, 
     except Exception as e:
         log.debug("consensus_snapshot ratings(%s) failed: %s", symbol, e)
     try:
-        row = conn.execute(text(
+        rows = conn.execute(text(
             "SELECT period_end, eps_est_mean, rev_est_mean, num_analysts, fetched_at "
             "FROM consensus_estimates "
             "WHERE symbol = :s AND region = :r "
             "  AND fetched_at <= :t AND period_end > :d "
             "  AND eps_est_mean IS NOT NULL "
-            "ORDER BY period_end ASC, fetched_at DESC LIMIT 1"
+            "ORDER BY period_end ASC, fetched_at DESC"
         ), {"s": symbol.upper(), "r": region, "t": cutoff,
-            "d": _day_start(as_of)}).fetchone()
-        if row:
-            snap.update({
-                "eps_period_end": str(row[0]) if row[0] is not None else None,
+            "d": _day_start(as_of)}).fetchall()
+        periods: list[dict[str, Any]] = []
+        seen_periods: set[str] = set()
+        for row in rows:
+            pe = str(row[0])[:10] if row[0] is not None else None
+            if not pe or pe in seen_periods:
+                continue  # latest fetched_at per period wins (fetched_at DESC)
+            seen_periods.add(pe)
+            periods.append({
+                "period_end": pe,
                 "eps_est_mean": float(row[1]) if row[1] is not None else None,
                 "rev_est_mean": float(row[2]) if row[2] is not None else None,
-                "num_analysts": row[3],
-                "estimates_as_of": str(row[4]) if row[4] is not None else None,
+            })
+            if len(periods) >= _MAX_FORWARD_PERIODS:
+                break
+        if periods:
+            first = rows[0]
+            snap.update({
+                "eps_forward_periods": periods,
+                # nearest-forward flat keys (legacy shape, kept for readers
+                # that only need the front period)
+                "eps_period_end": str(first[0]) if first[0] is not None else None,
+                "eps_est_mean": float(first[1]) if first[1] is not None else None,
+                "rev_est_mean": float(first[2]) if first[2] is not None else None,
+                "num_analysts": first[3],
+                "estimates_as_of": str(first[4]) if first[4] is not None else None,
             })
     except Exception as e:
         log.debug("consensus_snapshot estimates(%s) failed: %s", symbol, e)

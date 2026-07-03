@@ -46,7 +46,10 @@ REVMOM_MAX_SHIFT = 0.08
 # Revision momentum → shift scaling (tilt of ±50% eps change maxes the shift).
 REVMOM_SHIFT_GAIN = 0.16
 
+# horizon_days is CALENDAR days everywhere in the ledger (see common.py's
+# UNITS CONVENTION). 12 months = 365 calendar days ≈ 252 trading days.
 _TRADING_DAYS_12M = 252
+_CALENDAR_DAYS_12M = 365.0
 
 
 def _flag_enabled() -> bool:
@@ -54,7 +57,8 @@ def _flag_enabled() -> bool:
 
 
 def _horizons() -> list[int]:
-    raw = os.getenv("XE_BASELINE_HORIZONS", "63,126,252")
+    # Calendar-day publish horizons: quarter / half / year.
+    raw = os.getenv("XE_BASELINE_HORIZONS", "91,182,365")
     out = []
     for tok in raw.split(","):
         try:
@@ -63,7 +67,7 @@ def _horizons() -> list[int]:
             continue
         if v > 0:
             out.append(v)
-    return out or [63, 126, 252]
+    return out or [91, 182, 365]
 
 
 # ---------------------------------------------------------------------------
@@ -81,10 +85,13 @@ def build_uniform_quintiles(benchmark: str = "SPY") -> dict[str, Any]:
 
 def build_consensus_quantiles(spot: float, target_mean: float,
                               horizon_days: int) -> dict[str, Any] | None:
-    """PT mean interpolated to the horizon, dressed with the frozen error SD."""
+    """PT mean interpolated to the horizon, dressed with the frozen error SD.
+
+    The sell-side PT is a 12-month forecast; horizon_days is CALENDAR days,
+    so both the drift and the error SD scale by horizon_days/365."""
     if not spot or spot <= 0 or not target_mean or target_mean <= 0:
         return None
-    frac = float(horizon_days) / _TRADING_DAYS_12M
+    frac = float(horizon_days) / _CALENDAR_DAYS_12M
     mu_ret = (target_mean / spot - 1.0) * frac
     sigma_ret = CONSENSUS_PT_SIGMA_12M * (frac ** 0.5)
     q = scoring.normal_quantiles(spot * (1.0 + mu_ret), spot * sigma_ret)
@@ -99,8 +106,9 @@ def build_naive_quantiles(spot: float, idio_vol_daily: float | None,
     if not spot or spot <= 0:
         return None
     iv = idio_vol_daily if (idio_vol_daily and idio_vol_daily > 0) else 0.25 / (_TRADING_DAYS_12M ** 0.5)
-    # calendar horizon → trading days (≈252/365)
-    trading_days = max(1.0, float(horizon_days) * _TRADING_DAYS_12M / 365.0)
+    # calendar horizon → trading days (×252/365): daily vol compounds over
+    # trading days, while horizon_days is calendar days per the convention.
+    trading_days = max(1.0, float(horizon_days) * _TRADING_DAYS_12M / _CALENDAR_DAYS_12M)
     sigma_ret = iv * (trading_days ** 0.5)
     q = scoring.normal_quantiles(spot, spot * sigma_ret)
     return {"quantiles": q, "basis": "random_walk_idio_vol",

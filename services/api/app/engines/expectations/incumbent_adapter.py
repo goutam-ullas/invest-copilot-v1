@@ -9,7 +9,9 @@ decision: direct migration, no shadow quarter (see
 
 Per lead_analyst:v1 row in analyst_research, two ledger objects:
 
-  price_quantiles  target_range low/base/high → p10/p50/p90 at 252d.
+  price_quantiles  target_range low/base/high → p10/p50/p90 at 365d (the
+                   LA's targets are 12-month, sell-side convention;
+                   horizon_days is CALENDAR days — see common.py).
                    These are the LA's scenario targets, not calibrated
                    quantiles — scoring them AS a quantile triple is the
                    point: it measures the incumbent's implicit intervals.
@@ -17,7 +19,7 @@ Per lead_analyst:v1 row in analyst_research, two ledger objects:
                    (checklist top-level → stress_summary fallback — the
                    headline number lives under stress_summary for most rows).
   event_prob       scenario_probabilities {bull,base,bear} → three typed
-                   events on the LA's own ±10% verdict band at 252d.
+                   events on the LA's own ±10% verdict band at 365d.
 
 Consensus snapshot / spot / idio vol are frozen PIT at each row's run_ts
 (all source lookups filter to <= run_ts — no lookahead).
@@ -39,7 +41,9 @@ from . import common
 log = logging.getLogger(__name__)
 
 INCUMBENT_MODEL_VERSIONS = ("lead_analyst:v1", "lead_analyst:sonnet:v1")
-TARGET_HORIZON_DAYS = 252
+# The LA's target_range is a 12-month forecast (sell-side convention) and
+# horizon_days is CALENDAR days → 365, not 252 (trading days).
+TARGET_HORIZON_DAYS = 365
 # The LA's verdict band: expected price ±10% of spot → POSITIVE/NEGATIVE.
 VERDICT_BAND = 0.10
 
@@ -128,11 +132,38 @@ def build_scenario_events(checklist: dict) -> dict | None:
     return {"events": events, "basis": "scenario_probabilities_vs_verdict_band"}
 
 
+def _ledger_symbol_day_exists(conn, symbol: str, region: str,
+                              object_type: str, run_ts: Any) -> bool:
+    """True when ANY incumbent ledger row already exists for this
+    (symbol, calendar-day-of-run_ts, object_type). The ledger unique key
+    includes run_ts, so an event-driven re-analysis later the same day
+    would otherwise insert a second symbol-day row on the next sweep.
+    Bounded to the single day (not open-ended) so a newest-first historical
+    backfill never suppresses older days."""
+    try:
+        mv_binds = ", ".join(f":mv{i}" for i in range(len(INCUMBENT_MODEL_VERSIONS)))
+        row = conn.execute(text(
+            "SELECT 1 FROM forecast_ledger "
+            "WHERE symbol = :s AND region = :r AND object_type = :ot "
+            f"  AND model_version IN ({mv_binds}) "
+            "  AND run_ts >= :d0 AND run_ts <= :d1 LIMIT 1"
+        ), {
+            "s": symbol.upper(), "r": region, "ot": object_type,
+            **{f"mv{i}": mv for i, mv in enumerate(INCUMBENT_MODEL_VERSIONS)},
+            "d0": common._day_start(run_ts), "d1": common._day_end(run_ts),
+        }).fetchone()
+        return bool(row)
+    except Exception as e:
+        log.debug("_ledger_symbol_day_exists(%s) failed: %s", symbol, e)
+        return False
+
+
 def run_incumbent_backfill(region: str = "us", limit: int | None = None,
                            since: datetime | None = None) -> dict[str, Any]:
     """Sweep persisted LA verdicts into the ledger. Idempotent (the ledger's
     unique key skips rows already written); day-deduped (latest run per
-    symbol-day, mirroring pit_harvest's rule). Never raises."""
+    symbol-day, mirroring pit_harvest's rule — enforced both in-memory
+    within a sweep and against the ledger across sweeps). Never raises."""
     if not _flag_enabled():
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
     written = rows_seen = skipped_no_data = 0
@@ -197,6 +228,9 @@ def run_incumbent_backfill(region: str = "us", limit: int | None = None,
                 ):
                     if payload is None:
                         continue
+                    if _ledger_symbol_day_exists(conn, sym, region,
+                                                 object_type, run_ts):
+                        continue  # an earlier sweep already wrote this day
                     if common.insert_ledger_row(
                         conn, symbol=sym, region=region, run_ts=run_ts,
                         model_version=mv, object_type=object_type,

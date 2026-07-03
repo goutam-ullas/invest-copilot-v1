@@ -68,7 +68,7 @@ def test_publishes_all_four_baselines(db_engine):
         _seed_ratings(conn, "AAPL")
         _seed_estimates(conn, "AAPL", eps_old=5.0, eps_new=5.5)
 
-    result = baselines.publish_baselines(["AAPL"], horizons=[63, 252])
+    result = baselines.publish_baselines(["AAPL"], horizons=[91, 365])
     assert result["ok"] is True
     assert result["rows_written"] > 0
 
@@ -127,17 +127,24 @@ def test_no_price_skips_symbol(db_engine):
 
 
 def test_consensus_quantiles_math():
-    payload = baselines.build_consensus_quantiles(100.0, 130.0, 252)
+    # horizon_days is CALENDAR days: 12m = 365 (not 252 trading days)
+    payload = baselines.build_consensus_quantiles(100.0, 130.0, 365)
     q = payload["quantiles"]
     # 12m horizon: mu = +30%, sigma = 0.35
     assert q["p50"] == pytest.approx(130.0)
     assert q["p90"] == pytest.approx(130.0 + 1.2816 * 35.0, rel=0.001)
+    # quarter horizon interpolates by 91/365 of the 12m drift
+    quarter = baselines.build_consensus_quantiles(100.0, 130.0, 91)["quantiles"]
+    assert quarter["p50"] == pytest.approx(100.0 * (1 + 0.30 * 91 / 365), rel=1e-6)
     # missing PT → None
-    assert baselines.build_consensus_quantiles(100.0, None, 252) is None
+    assert baselines.build_consensus_quantiles(100.0, None, 365) is None
 
 
 def test_naive_quantiles_scale_with_horizon():
-    short = baselines.build_naive_quantiles(100.0, 0.02, 63)["quantiles"]
-    long = baselines.build_naive_quantiles(100.0, 0.02, 252)["quantiles"]
+    short = baselines.build_naive_quantiles(100.0, 0.02, 91)["quantiles"]
+    long = baselines.build_naive_quantiles(100.0, 0.02, 365)["quantiles"]
     assert short["p50"] == long["p50"] == 100.0
     assert (long["p90"] - long["p10"]) > (short["p90"] - short["p10"])
+    # calendar → trading-day conversion: 365 calendar days ≈ 252 trading
+    # days, so the 12m band is iv × √252 (NOT iv × √365)
+    assert long["p90"] - 100.0 == pytest.approx(1.2816 * 100.0 * 0.02 * (252 ** 0.5), rel=0.001)

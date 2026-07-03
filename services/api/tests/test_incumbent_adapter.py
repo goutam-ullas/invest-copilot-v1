@@ -42,8 +42,10 @@ def db_engine(tmp_path, monkeypatch):
 def _seed_verdict(conn, symbol="AAPL", days_ago=10, view="POSITIVE",
                   conviction=72, model_version="lead_analyst:v1",
                   target_range=None, checklist=None, price=100.0,
-                  hours_offset=0):
-    run_ts = NOW - timedelta(days=days_ago, hours=hours_offset)
+                  hours_offset=0, at=None):
+    # `at` pins an absolute run_ts so same-calendar-day dedup tests can't
+    # straddle midnight (hours_offset math is wall-clock dependent).
+    run_ts = at if at is not None else NOW - timedelta(days=days_ago, hours=hours_offset)
     tr = target_range if target_range is not None else {
         "available": True, "target_low": 80.0, "target_base": 115.0,
         "target_high": 140.0,
@@ -94,7 +96,8 @@ def test_backfill_writes_both_objects(db_engine):
     assert pq["quantiles"] == {"p10": 80.0, "p50": 115.0, "p90": 140.0}
     # expected price resolved from stress_summary (the gotcha path)
     assert pq["expected_price"] == 112.5
-    assert by_type["price_quantiles"][3] == 252
+    # 12-month target → 365 CALENDAR days (the ledger's horizon unit)
+    assert by_type["price_quantiles"][3] == 365
     assert by_type["price_quantiles"][5] == 100.0  # spot from price_snapshot
 
     ep = json.loads(by_type["event_prob"][4])
@@ -130,15 +133,41 @@ def test_idempotent_rerun(db_engine):
 
 
 def test_day_dedupe_keeps_latest(db_engine):
+    # A fixed calendar day (midnight-safe) so the two intraday runs cannot
+    # straddle a date boundary regardless of the current wall-clock.
+    day = (NOW - timedelta(days=5)).replace(hour=0, minute=0, second=0, microsecond=0)
     with db_engine.begin() as conn:
         # two runs on the same day → only the latest maps
-        _seed_verdict(conn, symbol="NVDA", days_ago=5, hours_offset=6, price=95.0)
-        _seed_verdict(conn, symbol="NVDA", days_ago=5, hours_offset=1, price=100.0)
+        _seed_verdict(conn, symbol="NVDA", at=day + timedelta(hours=6), price=95.0)
+        _seed_verdict(conn, symbol="NVDA", at=day + timedelta(hours=20), price=100.0)
     result = incumbent_adapter.run_incumbent_backfill()
     assert result["rows_written"] == 2  # one verdict × two object types
     with db_engine.connect() as conn:
         rows = _ledger_rows(conn, "NVDA")
     assert all(r[5] == 100.0 for r in rows)  # latest run's spot won
+
+
+def test_second_sweep_same_day_not_duplicated(db_engine):
+    """Cross-sweep symbol-day dedup: a symbol swept once and then
+    RE-ANALYZED later the same day (event-driven reanalysis — new run_ts,
+    so the ledger unique key would not fire) must NOT gain a second ledger
+    row for that day on the next sweep."""
+    day = (NOW - timedelta(days=5)).replace(hour=0, minute=0, second=0, microsecond=0)
+    with db_engine.begin() as conn:
+        _seed_verdict(conn, symbol="NVDA", at=day + timedelta(hours=8), price=95.0)
+    r1 = incumbent_adapter.run_incumbent_backfill()
+    assert r1["rows_written"] == 2
+    # event-driven re-analysis later the same calendar day (new run_ts, so the
+    # ledger unique key would not fire — cross-sweep symbol-day dedup must)
+    with db_engine.begin() as conn:
+        _seed_verdict(conn, symbol="NVDA", at=day + timedelta(hours=18), price=100.0)
+    r2 = incumbent_adapter.run_incumbent_backfill()
+    assert r2["rows_written"] == 0
+    with db_engine.connect() as conn:
+        rows = _ledger_rows(conn, "NVDA")
+    # one row per (symbol-day, object_type) — the first sweep's rows kept
+    assert len(rows) == 2
+    assert all(r[5] == 95.0 for r in rows)
 
 
 def test_unavailable_target_range_skipped(db_engine):
@@ -186,15 +215,15 @@ def test_resolver_scores_adapted_rows(db_engine, monkeypatch):
     from app.engines.expectations import forecast_resolver
     monkeypatch.setenv("XE_FORECAST_RESOLUTION_ENABLED", "1")
     with db_engine.begin() as conn:
-        run_ts = _seed_verdict(conn, symbol="AAPL", days_ago=260)
-        # entry + exit prices around the 252d horizon
+        run_ts = _seed_verdict(conn, symbol="AAPL", days_ago=372)
+        # entry + exit prices around the 365d (calendar) horizon
         conn.execute(text(
             "INSERT INTO market_price_daily (symbol, region, ts, close) "
             "VALUES ('AAPL', 'us', :t, 100.0)"), {"t": run_ts.isoformat()})
         conn.execute(text(
             "INSERT INTO market_price_daily (symbol, region, ts, close) "
             "VALUES ('AAPL', 'us', :t, 130.0)"),
-            {"t": (run_ts + timedelta(days=250)).isoformat()})
+            {"t": (run_ts + timedelta(days=362)).isoformat()})
     incumbent_adapter.run_incumbent_backfill()
     result = forecast_resolver.run_forecast_resolution()
     assert result["resolved"] == 2
