@@ -50,19 +50,36 @@ _PC_BEARISH = 1.25   # above this = put-heavy
 _P_TILT = 0.58
 # Implied-move damping: a large expected move pulls p_exceed toward 0.50.
 _IMPLIED_MOVE_REF = 0.08   # ~8% near-term implied move = a "normal" reference
+# ATM-moneyness window (fraction of spot) when spot is known.
+_ATM_MONEYNESS = 0.15
+# When spot is UNKNOWN we can't compute moneyness, so we fall back to the N
+# most-liquid contracts. get_options_snapshot returns contracts already sorted
+# by descending day volume, so the head of the list IS the most-liquid set —
+# which for a listed name is dominated by near-the-money strikes. This bounds
+# the deep-OTM skew that would inflate the ATM-IV proxy if we averaged ALL
+# contracts.
+_MAX_NO_SPOT_CONTRACTS = 12
 
 
 def _annualized_atm_iv(contracts: list[dict], spot: float | None) -> float | None:
     """Best-effort near-the-money implied vol from the raw snapshot. Polygon's
     v3 options snapshot exposes a top-level `implied_volatility` per contract.
-    Average the IV of the contracts closest to the money (within ±10% of spot
-    when spot is known; else the most-liquid contracts). None when unavailable."""
+
+    - When `spot` is KNOWN: average the IV of contracts within ±15% moneyness of
+      spot (a true near-ATM set).
+    - When `spot` is UNKNOWN: we can't compute moneyness, so we average the IV of
+      the N most-liquid contracts. The input is already sorted by descending day
+      volume (get_options_snapshot), and the most-liquid strikes for a listed
+      name cluster near the money — this bounds the deep-OTM skew that averaging
+      ALL contracts would introduce.
+
+    None when unavailable."""
     if not contracts:
         return None
-    ivs: list[float] = []
-    for c in contracts:
+
+    def _iv_of(c: dict) -> float | None:
         if not isinstance(c, dict):
-            continue
+            return None
         iv = c.get("implied_volatility")
         if iv is None:
             greeks = c.get("greeks") or {}
@@ -70,19 +87,34 @@ def _annualized_atm_iv(contracts: list[dict], spot: float | None) -> float | Non
         try:
             ivf = float(iv)
         except (TypeError, ValueError):
-            continue
-        if not (0.0 < ivf < 5.0):  # sane IV band
-            continue
-        details = c.get("details") or {}
-        strike = details.get("strike_price")
-        if spot and strike:
+            return None
+        return ivf if 0.0 < ivf < 5.0 else None  # sane IV band
+
+    ivs: list[float] = []
+    if spot and spot > 0:
+        # Near-ATM by moneyness.
+        for c in contracts:
+            ivf = _iv_of(c)
+            if ivf is None:
+                continue
+            strike = (c.get("details") or {}).get("strike_price")
+            if strike is None:
+                continue
             try:
-                if abs(float(strike) - spot) / spot <= 0.10:
+                if abs(float(strike) - spot) / spot <= _ATM_MONEYNESS:
                     ivs.append(ivf)
             except (TypeError, ValueError):
                 continue
-        else:
+    else:
+        # No spot → the N most-liquid contracts (already volume-sorted desc).
+        for c in contracts:
+            ivf = _iv_of(c)
+            if ivf is None:
+                continue
             ivs.append(ivf)
+            if len(ivs) >= _MAX_NO_SPOT_CONTRACTS:
+                break
+
     if not ivs:
         return None
     return sum(ivs) / len(ivs)

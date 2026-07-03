@@ -157,6 +157,47 @@ def _reject_price_fields(raw: dict) -> tuple[dict, list[str]]:
     return clean, stripped
 
 
+# VALUE-level price scan for FREE-TEXT fields a seat emits (abstain_reason,
+# rationale). The key-name firewall (_reject_price_fields) can't catch a price
+# hiding inside a permitted free-text VALUE — e.g. abstain_reason="fair value is
+# 250/share, abstaining". This scanner runs on the string content itself before
+# it is persisted to the audit column. Mirrors the pack-leak-check / firewall
+# vocabulary: dollar/FX amounts, price-target/objective/fair-value/intrinsic
+# keywords paired with a number, and "N per share".
+_TEXT_PRICE_PATTERNS = [
+    re.compile(r"[\$€£¥]\s?\d"),                                   # $250, €182
+    re.compile(r"\bUSD\s?\d", re.I), re.compile(r"\d[\d,\.]*\s?USD\b", re.I),
+    re.compile(r"\b(?:price\s+target|target\s+price|fair\s+value|"
+               r"intrinsic\s+value|objective)\b[^.?!]{0,40}?\d", re.I),
+    re.compile(r"\d[^.?!]{0,20}?\b(?:price\s+target|fair\s+value|objective)\b", re.I),
+    re.compile(r"\bworth\b[^.?!]{0,20}?\d", re.I),
+    re.compile(r"\d[\d,\.]*\s*(?:/|per|a)\s*share\b", re.I),       # 250/share, 250 per share
+    re.compile(r"\bvalued\s+at\b[^.?!]{0,20}?\d", re.I),
+]
+
+
+def _text_has_price(s: Any) -> bool:
+    """True if a free-text string carries a price/target/valuation NUMBER."""
+    if not s:
+        return False
+    txt = str(s)
+    return any(p.search(txt) for p in _TEXT_PRICE_PATTERNS)
+
+
+def _sanitize_free_text(s: Any, *, field: str = "text") -> Any:
+    """Return the free-text value if it is price-clean, else a safe generic
+    placeholder. Closes the no-emit-price invariant for persisted free-text
+    (audit) columns like abstain_reason. Never raises."""
+    try:
+        if _text_has_price(s):
+            log.warning("seat free-text field %r contained a price — redacted: %r",
+                        field, str(s)[:120])
+            return "[reason redacted: contained a price]"
+    except Exception:
+        return "[reason redacted: contained a price]"
+    return s
+
+
 # ---------------------------------------------------------------------------
 # Normalizers — coerce a raw seat/LLM payload into the strict schema
 # ---------------------------------------------------------------------------
@@ -603,7 +644,11 @@ def _run_llm_seat(*, seat_id: str, provider: str, model: str, persona: str,
     out["falsifiers"] = _normalize_falsifiers(clean.get("falsifiers"))
     if clean.get("abstained"):
         out["abstained"] = True
-        out["abstain_reason"] = str(clean.get("abstain_reason") or "seat_abstained")[:120]
+        # Sanitize the model-authored reason at the emit point (value-level price
+        # scan) so the in-memory output — not just the persisted row — is clean.
+        out["abstain_reason"] = _sanitize_free_text(
+            str(clean.get("abstain_reason") or "seat_abstained")[:120],
+            field="abstain_reason")
     return _finalize_seat_output(out, claims_by_id)
 
 
@@ -655,23 +700,33 @@ def _seat_consensus_implied(conn, symbol: str, region: str) -> dict:
         rev = None
 
     notches: list[dict] = []
+    # Collect each signal's p_exceed vote for growth_y1, then COMBINE them
+    # (don't let the later signal overwrite the earlier one — two corroborating
+    # bullish signals should raise conviction, not discard the first).
+    p_votes: list[float] = []
     p_exceed: dict[str, float] = {}
     # Growth vs a neutral ~8% reference (blind, no cohort dollar): decisive only.
     if ntm_growth is not None:
         ref = 0.08
         if ntm_growth >= ref + 0.05:
             notches.append(_notch("growth_y1", 1))
-            p_exceed["growth_y1"] = 0.58
+            p_votes.append(0.58)
         elif ntm_growth <= ref - 0.05:
             notches.append(_notch("growth_y1", -1))
-            p_exceed["growth_y1"] = 0.42
+            p_votes.append(0.42)
         else:
-            p_exceed["growth_y1"] = 0.50
+            p_votes.append(0.50)
     # Revision momentum reinforces direction (max ±1 more notch).
     if rev is not None and abs(rev) >= 0.03:
         add = 1 if rev > 0 else -1
         notches.append(_notch("growth_y1", add))
-        p_exceed["growth_y1"] = 0.60 if add > 0 else 0.40
+        p_votes.append(0.60 if add > 0 else 0.40)
+    # Deterministic combine of the votes: additive around 0.50 so two
+    # corroborating signals push p_exceed MORE extreme than either alone
+    # (e.g. 0.58 + 0.60 → 0.5 + 0.08 + 0.10 = 0.68), then clamp to (0.02, 0.98).
+    if p_votes:
+        combined = 0.50 + sum(v - 0.50 for v in p_votes)
+        p_exceed["growth_y1"] = round(max(0.02, min(0.98, combined)), 2)
     if not notches and not p_exceed:
         return {**out, "abstained": True, "abstain_reason": "no_consensus"}
     out["notches"] = notches
@@ -960,7 +1015,12 @@ def _persist_seats(conn, symbol: str, region: str, run_ts: str,
             # bind Python bool → PG boolean / SQLite 0-1 (never an int literal)
             "ok": bool(s.get("ok", True)),
             "ab": bool(s.get("abstained", False)),
-            "ar": (str(s.get("abstain_reason"))[:120] if s.get("abstain_reason") else None),
+            # VALUE-level price scan on the free-text audit column: an LLM seat
+            # that abstains with a price in its reason ("fair value 250/share")
+            # would otherwise persist a price verbatim — sanitize it here.
+            "ar": (_sanitize_free_text(str(s.get("abstain_reason"))[:120],
+                                       field="abstain_reason")
+                   if s.get("abstain_reason") else None),
             "sv": SEAT_VERSION,
         }
         nj_ph = ":nj" if is_sqlite else "CAST(:nj AS jsonb)"

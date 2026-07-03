@@ -357,22 +357,36 @@ def _cache_read_queries(conn, input_hash: str) -> list[str] | None:
 
 def _cache_write_queries(conn, input_hash: str, symbol: str, as_of_key: str,
                          queries: list[str]) -> None:
-    """Persist queries to evidence_query_cache (best-effort, idempotent).
-    Savepoint-isolated + dialect-branched jsonb bind. Never raises."""
-    if conn is None or not queries:
+    """Persist queries to evidence_query_cache (best-effort, idempotent), and
+    ACTUALLY COMMIT so the row survives for cross-process reproducibility.
+
+    The caller's `conn` is typically a READ connection (retrieve_evidence /
+    build_pack open it read-only and close it WITHOUT committing), so a write on
+    it — even inside a savepoint — is rolled back when that connection closes,
+    leaving the cache permanently empty (the whole point of the determinism fix
+    is defeated). So we ALWAYS write on our OWN short-lived connection with an
+    explicit commit, independent of the caller's transaction. Dialect-branched
+    jsonb bind. Never raises."""
+    if not queries:
         return
     try:
-        is_sqlite = conn.engine.dialect.name == "sqlite"
-        qj_ph = ":qj" if is_sqlite else "CAST(:qj AS jsonb)"
-        conflict = ("ON CONFLICT(input_hash) DO NOTHING" if is_sqlite
-                    else "ON CONFLICT (input_hash) DO NOTHING")
-        with conn.begin_nested():
-            conn.execute(text(
-                f"INSERT INTO evidence_query_cache "
-                f"(input_hash, symbol, as_of_key, queries_json) "
-                f"VALUES (:h, :s, :ak, {qj_ph}) {conflict}"
-            ), {"h": input_hash, "s": symbol.upper(), "ak": as_of_key,
-                "qj": json.dumps(queries[:8], default=str)})
+        eng = get_engine()
+    except Exception as e:
+        log.debug("evidence_query_cache write(%s) no engine: %s", input_hash, e)
+        return
+    try:
+        with eng.connect() as wconn:
+            is_sqlite = wconn.engine.dialect.name == "sqlite"
+            qj_ph = ":qj" if is_sqlite else "CAST(:qj AS jsonb)"
+            conflict = ("ON CONFLICT(input_hash) DO NOTHING" if is_sqlite
+                        else "ON CONFLICT (input_hash) DO NOTHING")
+            with wconn.begin():  # explicit transaction → committed on exit
+                wconn.execute(text(
+                    f"INSERT INTO evidence_query_cache "
+                    f"(input_hash, symbol, as_of_key, queries_json) "
+                    f"VALUES (:h, :s, :ak, {qj_ph}) {conflict}"
+                ), {"h": input_hash, "s": symbol.upper(), "ak": as_of_key,
+                    "qj": json.dumps(queries[:8], default=str)})
     except Exception as e:
         log.debug("evidence_query_cache write(%s) skip: %s", input_hash, e)
 

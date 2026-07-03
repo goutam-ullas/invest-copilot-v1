@@ -429,14 +429,19 @@ def test_gen_queries_persistent_cache_cross_process(db_engine, monkeypatch):
 
     monkeypatch.setattr("app.integrations.openai_llm.complete_json", flaky_complete_json)
     _enable_retrieval(monkeypatch)
+    # the write opens its OWN connection via er.get_engine() + commits, so point
+    # that at the test DB.
+    monkeypatch.setattr(er, "get_engine", lambda: db_engine)
 
-    with db_engine.connect() as conn:
+    # first call: miss → Haiku + committed cache write (on its own connection)
+    with db_engine.connect() as conn1:
         q1 = er._gen_queries("KO", "Consumer", ["ITEM_7_MDA"],
-                             as_of_key="2026-02-01", conn=conn)
-        conn.commit()
-        er._QUERY_MEMO.clear()  # simulate a NEW process (memo gone)
+                             as_of_key="2026-02-01", conn=conn1)
+    er._QUERY_MEMO.clear()  # simulate a NEW process (memo gone)
+    # second call on a FRESH connection: the committed cache row serves it
+    with db_engine.connect() as conn2:
         q2 = er._gen_queries("KO", "Consumer", ["ITEM_7_MDA"],
-                             as_of_key="2026-02-01", conn=conn)
+                             as_of_key="2026-02-01", conn=conn2)
     assert q1 == q2
     assert calls["n"] == 1  # the persistent cache served the second call
 
@@ -523,3 +528,121 @@ def test_llm_seat_no_claims_yields_no_notches(monkeypatch, db_engine):
     assert out["dropped_count"] == 1
     # p_exceed is a probability view, kept even without a cited notch
     assert out["p_exceed"].get("growth_y1") == 0.6
+
+
+# ===========================================================================
+# ADVERSARIAL-REVIEW FIXES (Stage B1)
+# ===========================================================================
+
+def test_abstain_reason_price_is_sanitized_before_persist(patched, db_engine, monkeypatch):
+    """FINDING 1: an LLM seat abstaining with a dollar figure in the reason must
+    NOT persist a price — the value-level scan replaces it with a safe generic.
+    """
+    # the value-level scanner catches it directly
+    assert fs._text_has_price("fair value is 250/share, abstaining") is True
+    assert fs._sanitize_free_text("fair value is 250/share") == \
+        "[reason redacted: contained a price]"
+    assert fs._sanitize_free_text("no_options_chain") == "no_options_chain"
+
+    # end-to-end: a seat abstaining with a price reason → persisted reason clean
+    monkeypatch.setattr(fs, "_flag_enabled", lambda: True)
+    run_ts = "2026-07-03T00:00:00Z"
+    seats = [{"seat_id": "seat_x", "seat_kind": "llm", "model_id": "m",
+              "notches": [], "p_exceed": {}, "fundamental_path": [],
+              "falsifiers": [], "clipped_count": 0, "dropped_count": 0,
+              "ok": True, "abstained": True,
+              "abstain_reason": "our fair value is $250, abstaining"}]
+    with db_engine.connect() as conn:
+        n = fs._persist_seats(conn, "ABC", "us", run_ts, "hash", seats)
+        conn.commit()
+    assert n == 1
+    got = fs.fetch_seats("ABC", "us", run_ts=run_ts)
+    assert len(got) == 1
+    reason = got[0]["abstain_reason"]
+    assert "$250" not in reason and "250" not in reason
+    assert reason == "[reason redacted: contained a price]"
+
+
+def test_consensus_seat_combines_signals_not_overwrite(patched, db_engine, monkeypatch):
+    """FINDING 2: two corroborating bullish consensus signals (high NTM growth +
+    positive revision momentum) yield a HIGHER p_exceed than either alone,
+    instead of the revision block overwriting the growth block."""
+    from app.engines.expectations import common as xcommon
+
+    def snap(conn, symbol, region, as_of=None):
+        # NTM EPS growth ≈ +20% (>> the 8% ref + 5%) → bullish growth vote 0.58
+        return {"eps_forward_periods": [
+            {"eps_est_mean": 10.0}, {"eps_est_mean": 12.0}]}
+
+    monkeypatch.setattr(xcommon, "consensus_snapshot", snap)
+
+    # both signals fire → combined
+    monkeypatch.setattr(xcommon, "revision_momentum_90d",
+                        lambda c, s, r, as_of=None: 0.10)  # +10% → bullish 0.60
+    with db_engine.connect() as conn:
+        both = fs._seat_consensus_implied(conn, "ABC", "us")
+    p_both = both["p_exceed"]["growth_y1"]
+
+    # only growth fires (no revision momentum)
+    monkeypatch.setattr(xcommon, "revision_momentum_90d",
+                        lambda c, s, r, as_of=None: None)
+    with db_engine.connect() as conn:
+        growth_only = fs._seat_consensus_implied(conn, "ABC", "us")
+    p_growth = growth_only["p_exceed"]["growth_y1"]
+
+    # combined (0.5 + 0.08 + 0.10 = 0.68) > growth-only (0.58) — the first signal
+    # is NOT discarded by the second.
+    assert p_both > p_growth
+    assert p_both == pytest.approx(0.68, abs=0.001)
+    assert p_growth == pytest.approx(0.58, abs=0.001)
+    assert both["p_exceed"]["growth_y1"] <= 0.98  # clamped
+
+
+def test_options_implied_no_spot_uses_liquid_head_not_all(monkeypatch):
+    """FINDING 3: with spot unknown, the ATM-IV proxy averages only the N most-
+    liquid (head) contracts, not ALL contracts — deep-OTM skew at the tail must
+    not inflate the average."""
+    # 12 liquid near-money contracts at IV 0.30, then a long tail of deep-OTM
+    # contracts at absurd IV 2.0 — averaging ALL would inflate ~0.30 → much higher.
+    head = [{"details": {"strike_price": 100.0}, "implied_volatility": 0.30}
+            for _ in range(oi._MAX_NO_SPOT_CONTRACTS)]
+    tail = [{"details": {"strike_price": 500.0}, "implied_volatility": 2.0}
+            for _ in range(40)]
+    iv = oi._annualized_atm_iv(head + tail, spot=None)
+    assert iv == pytest.approx(0.30, abs=1e-9)  # only the liquid head counted
+
+
+def test_options_implied_spot_known_restricts_to_atm(monkeypatch):
+    """With spot known, only contracts within ±15% moneyness are averaged."""
+    contracts = [
+        {"details": {"strike_price": 100.0}, "implied_volatility": 0.30},  # ATM
+        {"details": {"strike_price": 105.0}, "implied_volatility": 0.32},  # near
+        {"details": {"strike_price": 300.0}, "implied_volatility": 1.50},  # deep OTM — excluded
+    ]
+    iv = oi._annualized_atm_iv(contracts, spot=100.0)
+    assert iv == pytest.approx((0.30 + 0.32) / 2, abs=1e-9)
+
+
+def test_evidence_query_cache_persists_cross_connection(db_engine, monkeypatch):
+    """FINDING 4: _cache_write_queries must COMMIT so the row is readable from a
+    SEPARATE (fresh) connection — simulating cross-process reproducibility. The
+    verifier found the table empty after a write; this asserts it is now durable.
+    """
+    # point the module's engine at our test DB (write opens its OWN connection)
+    monkeypatch.setattr(er, "get_engine", lambda: db_engine)
+    ihash = "hash_persist_test"
+    er._cache_write_queries(None, ihash, "KO", "2026-01-01", ["margins costs", "demand"])
+
+    # read back on a BRAND-NEW connection (the writer's connection is closed)
+    with db_engine.connect() as fresh:
+        row = fresh.execute(
+            text("SELECT queries_json FROM evidence_query_cache WHERE input_hash = :h"),
+            {"h": ihash}).fetchone()
+    assert row is not None, "cache row must survive the write (committed)"
+    got = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+    assert got == ["margins costs", "demand"]
+
+    # and _cache_read_queries returns it on a fresh connection too
+    with db_engine.connect() as fresh2:
+        cached = er._cache_read_queries(fresh2, ihash)
+    assert cached == ["margins costs", "demand"]
