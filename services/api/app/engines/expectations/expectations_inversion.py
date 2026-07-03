@@ -435,11 +435,20 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         margin_now = historical.get("ebitda_margin_latest") or 0.15
     g_term = min(WACC_TERMINAL_GROWTH_BASE, wacc - 0.01)
 
+    # Clamp the FCF-drag inputs to base-rate-plausible steady-state ranges.
+    # _extract_historical can return noise (e.g. KO's nwc_delta_approx=0.10, a
+    # 10%-of-revenue perpetual working-capital drag that halves FCF and forces
+    # an absurd implied growth). We do NOT touch the shared forward_model
+    # extractor (it feeds the live LA DCF); we guard the inversion's own inputs.
+    capex_in = historical.get("capex_pct_rev_avg")
+    capex_in = 0.04 if capex_in is None else max(0.0, min(0.18, capex_in))
+    nwc_in = historical.get("nwc_delta_approx")
+    nwc_in = 0.02 if nwc_in is None else max(-0.04, min(0.05, nwc_in))
     ctx = _Ctx(
         rev0=rev0,
         margin_start=margin_now,
-        capex=historical.get("capex_pct_rev_avg") or 0.04,
-        nwc=historical.get("nwc_delta_approx") or 0.02,
+        capex=capex_in,
+        nwc=nwc_in,
         tax=historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE,
         net_debt=(historical.get("total_debt") or 0) - (historical.get("cash_and_equivalents") or 0),
         shares=shares,
