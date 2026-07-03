@@ -558,7 +558,11 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
                     return iv
                 return (1.0 - w) * float(iv) + w * float(bv)
 
-            p_y1["mean"] = _anch(impd.get("g0"), p_y1["mean"])
+            # Year-1 growth stays pure CONSENSUS (analysts' explicit near-term
+            # estimate is the best year-1 signal; the inverted g0 is a model
+            # artifact) — only the medium/long-term drivers (years 2-5, terminal
+            # margin) are inversion-anchored. Those drive the width + bias via
+            # compounding; year-1 is a single, low-leverage year.
             p_25["mean"] = _anch(impd.get("implied_5y_cagr"), p_25["mean"])
             p_margin["mstar_mean"] = _anch(impd.get("terminal_margin"), p_margin["mstar_mean"])
             p_y1["sd"] = float(p_y1["sd"]) * sh
