@@ -10421,6 +10421,39 @@ async def valuation_blend(
         return {"ok": False, "error": str(e)}
 
 
+class XeRepriceRequest(BaseModel):
+    """Expectations-Engine driver-override re-price ("form your own view").
+    `driver_overrides`: {driver: target_mean} OR {driver: {mean, sd}}, keyed by
+    growth_y1 | growth_2_5 | margin | terminal | wacc. `units`: 'absolute' (a
+    target level) or 'sigma' (a z-delta off the prior)."""
+    symbol: str
+    driver_overrides: dict = {}
+    units: str = "absolute"
+
+
+@router.post("/valuation/xe-reprice", dependencies=[Depends(rate_limit("30/minute"))])
+async def valuation_xe_reprice(
+    req: XeRepriceRequest,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Re-price the Expectations Engine's DETERMINISTIC MC-DCF with the user's
+    driver overrides → the user's fair-value distribution + Dawo's published
+    posterior (the "You vs Dawo vs Street" overlay). Zero LLM, read-only, reuses
+    the same aggregator mutation + calibration+winsor tail the published pipeline
+    uses. Ship-dark: returns {invertible:False, reason:'ship_dark'} until
+    XE_REPRICE_ENABLED (Phase-6 cutover)."""
+    import logging
+    from app.engines.expectations.driver_reprice import reprice_with_driver_adjustments
+
+    log = logging.getLogger(__name__)
+    try:
+        return reprice_with_driver_adjustments(
+            req.symbol, req.driver_overrides or {}, units=req.units or "absolute")
+    except Exception as e:
+        log.exception("valuation_xe_reprice failed for %s: %s", req.symbol, e)
+        return {"ok": False, "error": str(e)}
+
+
 class MonteCarloRequest(BaseModel):
     """Same edit body as BlendRequest — the user's full editsRef. The route
     reprices the per-scenario anchors via `compute_blend` (authoritative — the

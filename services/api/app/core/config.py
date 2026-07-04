@@ -167,6 +167,12 @@ class Settings:
     #   Which coverage tier the nightly burn-in runs over (small + fixed = the
     #   repetition leg; default active_coverage ~20 names ≈ $2/night).
     XE_ENGINE_BURNIN_TIER: str = os.getenv("XE_ENGINE_BURNIN_TIER", "active_coverage")
+    # XE_REPRICE_ENABLED — the "form your own view" driver-override re-price bridge
+    #   (driver_reprice.reprice_with_driver_adjustments + POST /engines/valuation/
+    #   xe-reprice). Deterministic + LLM-free + read-only; ship-dark (default off →
+    #   ship_dark passthrough) until the Phase-6 cutover, flipped together with the
+    #   read-path repoint + NEXT_PUBLIC_XE_BRIEF.
+    XE_REPRICE_ENABLED: bool = os.getenv("XE_REPRICE_ENABLED", "0").lower() in {"1", "true", "yes"}
     # ── Phase 5 — integrity guards as CI (ship-dark, default OFF) ────────────
     # XE_MONITORS_ENABLED: gates the nightly integrity-monitor cron
     #   (job_expectations_monitors: anchor alarm + entropy floor + coverage
