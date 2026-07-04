@@ -310,8 +310,23 @@ def _driver_priors(historical: dict, cohort: dict | None, conn) -> tuple[dict, d
 # Spot + sector helpers
 # ---------------------------------------------------------------------------
 
-def _fetch_spot(conn, symbol: str, region: str) -> float | None:
+def _fetch_spot(conn, symbol: str, region: str,
+                anchor_date: str | None = None) -> float | None:
+    """Latest close for `symbol`. When `anchor_date` is given (the PR-5.2 PIT
+    path), returns the close ON OR BEFORE the anchor — so a point-in-time
+    inversion inverts against the price the market showed AT the anchor, not
+    today's (the load-bearing anti-leakage property of the anchored blind-PIT).
+    Live callers pass anchor_date=None → current spot, byte-identical to before.
+    The screener fallback is DISABLED in the anchor path (it has no PIT filter,
+    so it would leak a post-anchor price)."""
     sym = symbol.upper()
+    if anchor_date is not None:
+        # PIT: price on/before the anchor only. No screener fallback (not PIT-safe).
+        try:
+            from .common import px_on_or_before
+            return px_on_or_before(conn, sym, region, anchor_date)
+        except Exception:
+            return None
     try:
         row = conn.execute(text(
             "SELECT close FROM market_price_daily WHERE symbol = :s AND region = :r "
@@ -349,13 +364,29 @@ def _sector_not_invertible(sector: str | None) -> tuple[bool, list[str]]:
     return False, []
 
 
-def _consensus_ntm_growth(historical: dict) -> float | None:
+def _consensus_ntm_growth(historical: dict, conn=None, region: str = "us",
+                          as_of: str | None = None) -> float | None:
+    """De-biased consensus NTM revenue growth for the dual WACC diagnostic. When
+    `as_of` (the PR-5.2 PIT anchor) is given, reads the PIT-safe consensus
+    snapshot (estimates fetched ≤ anchor) so the anchored inversion path takes NO
+    current-date consensus — keeping the leakage_report's "inversion=anchored"
+    claim honest. Live path (as_of=None) is unchanged."""
+    sym = (historical.get("_symbol") or "").upper()
+    rev0 = historical.get("latest_revenue")
+    if not rev0 or rev0 <= 0:
+        return None
     try:
+        if as_of is not None and conn is not None:
+            from .common import consensus_snapshot
+            snap = consensus_snapshot(conn, sym, region, as_of=as_of) or {}
+            ntm = snap.get("rev_est_mean")
+            if ntm:
+                return max(-0.10, min(0.60, float(ntm) / rev0 - 1.0))
+            return None
         from ..consensus_engine import fetch_consensus_signals
-        sig = fetch_consensus_signals((historical.get("_symbol") or "").upper()) or {}
+        sig = fetch_consensus_signals(sym) or {}
         ntm = sig.get("ntm_rev_est")
-        rev0 = historical.get("latest_revenue")
-        if ntm and rev0 and rev0 > 0:
+        if ntm:
             return max(-0.10, min(0.60, ntm / rev0 - 1.0))
     except Exception:
         pass
@@ -418,7 +449,7 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         res["sector_methods"] = methods
         return res
 
-    spot = _fetch_spot(conn, sym, region)
+    spot = _fetch_spot(conn, sym, region, anchor_date=anchor_date)
     shares = historical.get("shares_outstanding")
     rev0 = historical.get("latest_revenue")
     if not spot or not shares or shares <= 0 or not rev0 or rev0 <= 0:
@@ -545,9 +576,12 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
             if sm:
                 per_driver["margin_delta_5y"] = sm
 
-    # dual diagnostic — implied WACC / ERP given consensus growth
+    # dual diagnostic — implied WACC / ERP given consensus growth. In the PIT
+    # path the consensus read is anchor-filtered (as_of) so no current-date data
+    # enters the anchored inversion.
     implied_wacc_dual = implied_erp_dual = None
-    g_cons = _consensus_ntm_growth(historical)
+    g_cons = _consensus_ntm_growth(historical, conn=conn, region=region,
+                                   as_of=anchor_date)
     if g_cons is None:
         g_cons = mu["g0"]
     w_dual = _dual_implied_wacc(ctx, spot, {k: drivers[k] for k in _DRIVER_ORDER}, g_cons)

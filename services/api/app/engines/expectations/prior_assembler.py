@@ -210,11 +210,15 @@ def min_spread_frac(idio_vol_daily_val: float | None, horizon_days: int = _LEDGE
 # Per-parameter prior builders
 # ---------------------------------------------------------------------------
 
-def _consensus_ntm_growth(conn, symbol: str, rev0: float) -> float | None:
+def _consensus_ntm_growth(conn, symbol: str, rev0: float,
+                          as_of: Any = None) -> float | None:
     """De-biased consensus NTM revenue growth (kept clamp). Reads the PIT-safe
-    consensus snapshot's nearest-forward rev estimate."""
+    consensus snapshot's nearest-forward rev estimate. `as_of` (the PR-5.2 PIT
+    anchor) filters the snapshot to estimates fetched ON OR BEFORE the anchor;
+    None = now (live, unchanged)."""
     try:
-        snap = common.consensus_snapshot(conn, symbol, "us", datetime.now(timezone.utc))
+        snap = common.consensus_snapshot(
+            conn, symbol, "us", as_of or datetime.now(timezone.utc))
         ntm = snap.get("rev_est_mean")
         if ntm and rev0 and rev0 > 0:
             return _clamp(float(ntm) / float(rev0) - 1.0, *_NTM_GROWTH_CLAMP)
@@ -239,15 +243,17 @@ def _guidance_credibility(conn, symbol: str) -> tuple[str, float]:
 
 
 def _year1_growth_prior(conn, symbol: str, historical: dict, cohort: dict | None,
-                        rev0: float) -> dict:
+                        rev0: float, as_of: Any = None) -> dict:
     """Year-1 growth prior: de-biased consensus NTM blended 70/(30×credibility)
     with a guidance proxy, SD from the cohort 1y forward-CAGR dispersion.
 
     Guidance is proxied by the trailing revenue growth adjusted by the
     beat/miss reliability (a management with a HIGH credibility band that has
     been beating gets its trailing trajectory weighted; a LOW/INSUFFICIENT band
-    contributes ~nothing and the prior leans fully on consensus)."""
-    consensus_g = _consensus_ntm_growth(conn, symbol, rev0)
+    contributes ~nothing and the prior leans fully on consensus).
+
+    `as_of` (the PR-5.2 PIT anchor) filters the consensus read; None = now."""
+    consensus_g = _consensus_ntm_growth(conn, symbol, rev0, as_of=as_of)
     trailing_g = historical.get("rev_cagr_5y")
     band, reliability = _guidance_credibility(conn, symbol)
     guide_mult = _CREDIBILITY_MULT.get(band, 0.0)
@@ -456,12 +462,17 @@ def _carry(conn, symbol: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def assemble_prior(symbol: str, region: str = "us", conn=None,
-                   anchor_date: str | None = None) -> dict:
+                   anchor_date: str | None = None,
+                   anchor_pit: bool = False) -> dict:
     """Assemble the full per-parameter prior object for `symbol`. Zero LLM.
 
     Returns a dict ready for forward_model.run_dcf_distribution /
     decompose_expected_return. Banks / REITs / insurance and sparse-data names
-    return {"ok": True, "invertible": False, "reason": ...}. Never raises."""
+    return {"ok": True, "invertible": False, "reason": ...}. Never raises.
+
+    `anchor_pit=True` (PR-5.2) opts into the point-in-time path — the anchor is
+    threaded through the PIT-safe reads + a leakage_report is attached. The live
+    path (anchor_date=None) is unchanged."""
     own_conn = False
     if conn is None:
         try:
@@ -470,7 +481,8 @@ def assemble_prior(symbol: str, region: str = "us", conn=None,
         except Exception as e:
             return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
     try:
-        return _assemble(symbol.upper(), region, conn, anchor_date)
+        return _assemble(symbol.upper(), region, conn, anchor_date,
+                         anchor_pit=anchor_pit)
     except Exception as e:
         log.exception("assemble_prior(%s) failed: %s", symbol, e)
         return {"ok": False, "error": str(e), "symbol": symbol.upper()}
@@ -482,22 +494,42 @@ def assemble_prior(symbol: str, region: str = "us", conn=None,
                 pass
 
 
-def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
+def _assemble(sym: str, region: str, conn, anchor_date: str | None,
+              anchor_pit: bool = False) -> dict:
     from ..forward_model import (
         _extract_historical, _compute_wacc, WACC_TERMINAL_GROWTH_BASE,
         _DEFAULT_TAX_RATE, DCF_MIDYEAR_DISCOUNTING_ENABLED, WACC_RISK_FREE,
     )
 
     now = datetime.now(timezone.utc)
-    # PIT/backtest scoring is NOT wired yet: _extract_historical is anchor-
-    # filtered, but spot / consensus / idio-vol / run_ts / resolve_at are all
-    # read as-of-now, which would silently leak future data into a point-in-time
-    # ledger seat — the exact leakage this engine exists to eliminate. Fail
-    # CLOSED until PR-5.2 (blind-PIT harness) threads the anchor through every
-    # as-of read and validates it end-to-end.
-    if anchor_date is not None:
+    # PIT anchoring (PR-5.2): the LIVE path passes anchor_date=None and is
+    # byte-identical. A PIT call MUST opt in with anchor_pit=True; without it we
+    # still FAIL CLOSED (a stray anchor_date can never silently produce a leaky
+    # ledger seat). The anchor_pit path threads the anchor through the reads that
+    # CAN be point-in-time filtered (historical facts, spot, consensus, the
+    # inversion) and records an EXPLICIT leakage_report for the reads that cannot
+    # (guidance track record, the base-rate cohort snapshot, WACC beta/rates, the
+    # rerating multiple history, idio-vol) — the harness never claims a clean PIT
+    # when a read leaked; it records exactly how contaminated the replay is.
+    if anchor_date is not None and not anchor_pit:
         return {"ok": True, "symbol": sym, "region": region, "invertible": False,
                 "reason": "anchor_pit_not_wired", "run_ts": now.isoformat()}
+    as_of = anchor_date if anchor_pit else None
+    leak_anchored: list[str] = []
+    leak_leaked: list[str] = []
+    if anchor_pit:
+        leak_anchored += ["historical_facts", "spot", "consensus", "inversion"]
+        # Reads that CANNOT be point-in-time filtered on this path — each is a
+        # genuine post-anchor contaminant, recorded so the leakage_score never
+        # under-reports (the PIT-honesty contract). forensic_carry: _carry reads
+        # the latest forensic_signals row with no as_of (a post-anchor
+        # shareholder-yield/buyback signal feeding the carry leg of the return
+        # decomposition). interval_calibration_map / cell_skill_weights are added
+        # by run_engine_pit only when the maps have MATURED (cold-start maps carry
+        # no post-anchor information, so labeling them leaked would be false too).
+        leak_leaked += ["guidance_track_record", "base_rate_cohorts",
+                        "wacc_beta_rates", "rerating_multiple_history",
+                        "idio_vol", "forensic_carry"]
     historical = _extract_historical(sym, conn, anchor_date=anchor_date)
     if historical is None:
         return {"ok": True, "symbol": sym, "region": region, "invertible": False,
@@ -512,7 +544,7 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
                 "reason": "sector_not_fcf_invertible", "sector": sector,
                 "sector_methods": methods, "run_ts": now.isoformat()}
 
-    spot = inv._fetch_spot(conn, sym, region)
+    spot = inv._fetch_spot(conn, sym, region, anchor_date=as_of)
     shares = historical.get("shares_outstanding")
     rev0 = historical.get("latest_revenue")
     if not spot or not shares or shares <= 0 or not rev0 or rev0 <= 0:
@@ -557,7 +589,7 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
     net_debt = (historical.get("total_debt") or 0) - (historical.get("cash_and_equivalents") or 0)
 
     # --- per-parameter priors (base-rate / consensus centers) ---
-    p_y1 = _year1_growth_prior(conn, sym, historical, cohort, rev0)
+    p_y1 = _year1_growth_prior(conn, sym, historical, cohort, rev0, as_of=as_of)
     p_25 = _growth_2_5_prior(conn, cohort, p_y1["mean"])
     p_margin = _margin_prior(conn, cohort, margin_now, p_y1["mean"])
     p_terminal = _terminal_prior(conn, cohort, rf, p_25["mean"])
@@ -573,7 +605,7 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
     # from the cross-sectional cohort sd toward single-firm forecast uncertainty.
     anchored = False
     try:
-        imp_res = inv.invert_expectations(sym, region, conn)
+        imp_res = inv.invert_expectations(sym, region, conn, anchor_date=as_of)
         if imp_res.get("invertible"):
             impd = imp_res.get("implied") or {}
             w = _fv_reversion_weight()
@@ -668,6 +700,15 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
                     "terminal": p_terminal},
         "no_cohort": cohort is None,
     }
+    if anchor_pit:
+        # PR-5.2: attach the explicit PIT leakage accounting to the prior so the
+        # harness can score exactly how contaminated the replay is (0 = clean).
+        prior["anchor_date"] = anchor_date
+        prior["anchor_pit"] = True
+        prior["leakage_report"] = {
+            "anchored": leak_anchored, "leaked": leak_leaked,
+            "consensus_available": p_y1.get("consensus_ntm") is not None,
+        }
     return prior
 
 
@@ -677,13 +718,17 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None) -> dict:
 
 def build_distribution(symbol: str, region: str = "us", conn=None,
                        n: int | None = None, seed: int = 12345,
-                       anchor_date: str | None = None) -> dict:
+                       anchor_date: str | None = None,
+                       anchor_pit: bool = False) -> dict:
     """The full prior-only spine for one symbol: assemble the prior, Monte-Carlo
     the fair-value distribution (seeded), enforce the idio-vol min-spread floor,
     and decompose the expected return. Returns a rich dict; never raises.
 
     Deterministic under a fixed `seed`. This is the object written to the ledger
-    (as a scoreable baseline seat) and the read used by the renderer."""
+    (as a scoreable baseline seat) and the read used by the renderer.
+
+    `anchor_pit=True` (PR-5.2) opts into the point-in-time path (anchor threaded
+    through PIT-safe reads; leakage_report surfaced). Live path unchanged."""
     from ..forward_model import run_dcf_distribution, decompose_expected_return
 
     own_conn = False
@@ -695,7 +740,8 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
             return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
     try:
         n = n or _n_draws()
-        prior = _assemble(symbol.upper(), region, conn, anchor_date)
+        prior = _assemble(symbol.upper(), region, conn, anchor_date,
+                          anchor_pit=anchor_pit)
         if not prior.get("invertible", False):
             return {"ok": True, "invertible": False,
                     "reason": prior.get("reason", "not_invertible"),

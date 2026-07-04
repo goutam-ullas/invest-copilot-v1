@@ -436,3 +436,326 @@ def run_anchor(
             pass
 
     return stats
+
+
+# ===========================================================================
+# ENGINE mode — anchored blind-PIT replay of the Expectations Engine (PR-5.2)
+# ===========================================================================
+#
+# run_engine_pit replays the FULL expectations engine (prior_assembler →
+# grader seats → aggregator → calibration) as-of a historical anchor with
+# PIT-safe inputs, and records an EXPLICIT LEAKAGE ACCOUNTING alongside the
+# distribution. It is the honest substrate the regression suite scores: it never
+# claims a clean point-in-time when a read leaked — it records exactly how
+# contaminated the replay is (leakage_score ∈ [0,1]).
+#
+# The CLEAN default is run_llm=False (deterministic grader seats only → zero LLM
+# contamination). The LLM path is allowed but records llm_cutoff_ok (whether the
+# seat model's declared training cutoff predates the anchor); when it doesn't, the
+# leakage_score is dominated by the LLM contamination, honestly.
+
+_PIT_ENGINE_MODEL_VERSION = "expectations_engine:v1"
+_PIT_ENGINE_HORIZON = 365
+
+# Seats reading current-only sources — counted as leaked in a PIT replay when
+# they actually contributed a non-abstaining vote (they have no as_of filter).
+_PIT_CURRENT_ONLY_SEATS = ("options_implied", "seat_scenario_prior")
+
+
+def _pit_engine_enabled() -> bool:
+    try:
+        from ..core.config import settings
+        return bool(getattr(settings, "XE_PIT_ENGINE_ENABLED", False))
+    except Exception:
+        import os
+        return os.getenv("XE_PIT_ENGINE_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+def _pit_llm_cutoff_ok(anchor_date: str) -> bool:
+    """Whether a configured LLM-seat training cutoff predates the anchor (so the
+    LLM could not have memorized post-anchor facts). XE_PIT_LLM_CUTOFF is a
+    YYYY-MM-DD; unset → False (unknown = assume contaminated, honestly)."""
+    import os
+    cutoff = os.getenv("XE_PIT_LLM_CUTOFF", "").strip()
+    if not cutoff:
+        return False
+    try:
+        return anchor_date <= cutoff  # lexical YYYY-MM-DD compare is correct
+    except Exception:
+        return False
+
+
+def _matured_ret(conn, symbol: str, region: str, anchor_dt: datetime,
+                 entry_price: float, days: int) -> float | None:
+    """Realized return from the anchor price to the close on/after anchor+days.
+    Returns None while the window is unmatured (anti-look-ahead) or price is
+    missing."""
+    from datetime import timedelta
+    target_dt = anchor_dt + timedelta(days=days)
+    now_utc = datetime.now(timezone.utc)
+    if target_dt > now_utc - timedelta(days=1):
+        return None
+    p = _price_at_or_after(conn, symbol, target_dt.strftime("%Y-%m-%d"))
+    if p is None or p <= 0 or entry_price <= 0:
+        return None
+    return (p - entry_price) / entry_price
+
+
+def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
+                   conn=None, run_llm: bool = False, seed: int = 12345,
+                   persist: bool | None = None) -> dict:
+    """Anchored blind-PIT replay of the Expectations Engine for one symbol.
+
+    Returns {ok, symbol, anchor_date, invertible, abstained, reason,
+             spot_at_anchor, fair_value{p10,p50,p90}, upside_pct,
+             p_beat_sector_pct, leakage_score, llm_cutoff_ok, leakage_report,
+             realized_90d/180d/365d, ...}. Never raises.
+
+    run_llm=False (default) = the PIT-CLEAN deterministic-seat replay. The prior
+    is inversion-anchored to the ANCHOR price (not today's) and the two dated
+    deterministic seats read only data ≤ anchor; the reads that cannot be
+    anchor-filtered (guidance track record, base-rate cohort snapshot, WACC
+    beta/rates, idio-vol) are recorded in leakage_report, never hidden."""
+    from datetime import timezone as _tz
+    from ..engines.expectations import prior_assembler, forecast_seats
+    from ..engines.expectations import forecast_aggregator, interval_calibration as ic
+    from ..engines.expectations import expectations_pipeline as xp
+
+    sym = (symbol or "").strip().upper()
+    result: dict[str, Any] = {
+        "ok": True, "symbol": sym, "anchor_date": anchor_date, "region": region,
+        "run_llm": bool(run_llm), "seed": seed, "model_version": _PIT_ENGINE_MODEL_VERSION,
+        "invertible": False, "abstained": False, "reason": None,
+        "spot_at_anchor": None, "fair_value": None, "upside_pct": None,
+        "p_beat_sector_pct": None, "leakage_score": None,
+        "llm_cutoff_ok": (True if not run_llm else _pit_llm_cutoff_ok(anchor_date)),
+        "leakage_report": None,
+        "realized_90d_return": None, "realized_180d_return": None,
+        "realized_365d_return": None,
+    }
+    if not sym:
+        return {**result, "ok": False, "reason": "no_symbol"}
+    try:
+        anchor_dt = datetime.fromisoformat(anchor_date).replace(tzinfo=_tz.utc)
+    except ValueError:
+        return {**result, "ok": False, "reason": "bad_anchor_date"}
+
+    owns = conn is None
+    if owns:
+        conn = get_engine().connect()
+    try:
+        pd = prior_assembler.build_distribution(
+            sym, region, conn=conn, seed=seed, anchor_date=anchor_date,
+            anchor_pit=True)
+        prior = (pd or {}).get("prior") or {}
+        leak = prior.get("leakage_report") or {"anchored": [], "leaked": []}
+        result["leakage_report"] = leak
+        spot = (pd or {}).get("spot") or prior.get("spot")
+        result["spot_at_anchor"] = spot
+        sector = (pd or {}).get("sector") or prior.get("sector")
+
+        if not pd or not pd.get("invertible") or not prior.get("invertible"):
+            # a valid PIT outcome (bank routing → abstain, sparse data)
+            result["abstained"] = True
+            result["reason"] = (pd or {}).get("reason", "prior_not_invertible")
+            result["leakage_score"] = _pit_leakage_score(leak, [], run_llm,
+                                                          result["llm_cutoff_ok"])
+            _pit_realized(conn, sym, region, anchor_dt, spot, result)
+            _maybe_persist_pit(conn, result, persist)
+            return result
+
+        seats_res = forecast_seats.run_seats_for_symbol(
+            sym, region, conn=conn, as_of=anchor_date, run_llm=run_llm)
+        seats = seats_res.get("seats") or []
+
+        agg = forecast_aggregator.aggregate(
+            sym, region, prior, seats, conn=conn,
+            horizon_days=_PIT_ENGINE_HORIZON, n=None, seed=seed)
+        if not agg.get("ok") or not agg.get("invertible"):
+            result["abstained"] = True
+            result["reason"] = agg.get("reason", "aggregate_failed")
+            result["leakage_score"] = _pit_leakage_score(leak, seats, run_llm,
+                                                          result["llm_cutoff_ok"])
+            _pit_realized(conn, sym, region, anchor_dt, spot, result)
+            _maybe_persist_pit(conn, result, persist)
+            return result
+
+        # calibration + width control — identical to the live pipeline so the
+        # PIT output shape matches production exactly.
+        cal_map = ic.load_map(sector, _PIT_ENGINE_HORIZON, conn=conn)
+
+        # PIT-honesty (review finding #2): the interval calibration map + the
+        # aggregator's per-cell skill weights are learned from resolutions
+        # accumulated up to TODAY (and the map is mutated by the coverage
+        # autopilot from post-anchor coverage), so a MATURE map / non-empty skill
+        # table contaminates the anchored replay. Record them as leaked ONLY when
+        # mature — a cold-start map (fixed widen_mult, no isotonic bins, bypassed
+        # logit-shrink) + empty cell-skill (equal weights) carry NO post-anchor
+        # information, so labeling them leaked would itself be dishonest.
+        extra_leaked = []
+        if cal_map and not cal_map.get("is_cold_start", True):
+            extra_leaked.append("interval_calibration_map")
+        if agg.get("used_skill_weights"):
+            extra_leaked.append("cell_skill_weights")
+        if extra_leaked:
+            leak = {"anchored": list((leak or {}).get("anchored") or []),
+                    "leaked": list((leak or {}).get("leaked") or []) + extra_leaked,
+                    "consensus_available": (leak or {}).get("consensus_available")}
+            result["leakage_report"] = leak
+
+        raw_q = (agg.get("fair_value") or {}).get("quantiles") or {}
+        widened_q = ic.widen_quantiles(raw_q, cal_map=cal_map)
+        widened_q = xp._winsor_final_quantiles(widened_q, spot)
+        baseline_p = xp._baseline_p_beat(seats)
+        raw_p_beat = xp._p_beat_sector(widened_q, spot, agg.get("p_exceed"))
+        cal = ic.calibrate_probability(raw_p_beat, baseline_p=baseline_p,
+                                       cal_map=cal_map)
+        p_beat_pct = round(float(cal["calibrated"]) * 100.0, 1)
+        p50 = widened_q.get("p50")
+        upside = round(p50 / spot - 1.0, 4) if (p50 and spot and spot > 0) else None
+
+        result["invertible"] = True
+        result["fair_value"] = {"p10": widened_q.get("p10"), "p50": p50,
+                                "p90": widened_q.get("p90")}
+        result["upside_pct"] = upside
+        result["p_beat_sector_pct"] = p_beat_pct
+        result["n_seats_used"] = agg.get("n_seats_used")
+        result["leakage_score"] = _pit_leakage_score(leak, seats, run_llm,
+                                                      result["llm_cutoff_ok"])
+        _pit_realized(conn, sym, region, anchor_dt, spot, result)
+        _maybe_persist_pit(conn, result, persist)
+        return result
+    except Exception as e:
+        log.warning("run_engine_pit(%s @ %s) failed: %s", sym, anchor_date, e)
+        return {**result, "ok": False, "reason": f"error:{e}"}
+    finally:
+        if owns and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _pit_realized(conn, sym, region, anchor_dt, spot, result: dict) -> None:
+    if not spot or spot <= 0:
+        return
+    result["realized_90d_return"] = _matured_ret(conn, sym, region, anchor_dt, spot, 90)
+    result["realized_180d_return"] = _matured_ret(conn, sym, region, anchor_dt, spot, 180)
+    result["realized_365d_return"] = _matured_ret(conn, sym, region, anchor_dt, spot, 365)
+
+
+def _pit_leakage_score(leak: dict, seats: list, run_llm: bool,
+                       llm_cutoff_ok: bool) -> float:
+    """Fraction of the engine's inputs that could NOT be anchor-filtered
+    (0 = fully clean PIT, 1 = fully contaminated). Deterministic reads: the
+    ratio of leaked vs anchored sources + any non-abstaining current-only seat.
+    LLM path: if the seat model's cutoff does not predate the anchor, the LLM
+    contamination dominates → floored at 0.75."""
+    anchored = list((leak or {}).get("anchored") or [])
+    leaked = list((leak or {}).get("leaked") or [])
+    for s in (seats or []):
+        if s.get("seat_id") in _PIT_CURRENT_ONLY_SEATS and not s.get("abstained"):
+            leaked.append(f"seat:{s.get('seat_id')}")
+    total = len(anchored) + len(leaked)
+    base = (len(leaked) / total) if total else 1.0
+    if run_llm and not llm_cutoff_ok:
+        return round(min(1.0, max(base, 0.75)), 3)
+    return round(base, 3)
+
+
+def _maybe_persist_pit(conn, result: dict, persist: bool | None) -> None:
+    """Upsert one pit_engine_runs row. Gated by XE_PIT_ENGINE_ENABLED unless
+    persist is explicitly True/False. Savepoint-wrapped; bool-safe binds. Never
+    raises."""
+    do = _pit_engine_enabled() if persist is None else bool(persist)
+    if not do:
+        return
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    lr_ph = ":lr" if is_sqlite else "CAST(:lr AS jsonb)"
+    fv = result.get("fair_value") or {}
+    reasons = result.get("reason")
+    params = {
+        "ad": result["anchor_date"], "sym": result["symbol"],
+        "reg": result.get("region", "us"), "mv": _PIT_ENGINE_MODEL_VERSION,
+        "seed": result.get("seed"),
+        "rl": bool(result.get("run_llm")),
+        "inv": bool(result.get("invertible")),
+        "ab": bool(result.get("abstained")),
+        "ar": (str(reasons)[:200] if reasons else None),
+        "spot": result.get("spot_at_anchor"),
+        "p10": fv.get("p10"), "p50": fv.get("p50"), "p90": fv.get("p90"),
+        "up": result.get("upside_pct"), "pb": result.get("p_beat_sector_pct"),
+        "ls": result.get("leakage_score"),
+        "co": bool(result.get("llm_cutoff_ok")),
+        "lr": json.dumps(result.get("leakage_report") or {}, default=str),
+        "r90": result.get("realized_90d_return"),
+        "r180": result.get("realized_180d_return"),
+        "r365": result.get("realized_365d_return"),
+        "ca": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        with conn.begin_nested():
+            if is_sqlite:
+                conn.execute(text(f"""
+                    INSERT INTO pit_engine_runs
+                      (anchor_date, symbol, region, model_version, seed, run_llm,
+                       invertible, abstained, abstain_reasons, spot_at_anchor,
+                       fv_p10, fv_p50, fv_p90, upside_pct, p_beat_sector_pct,
+                       leakage_score, llm_cutoff_ok, leakage_report_json,
+                       realized_90d_return, realized_180d_return,
+                       realized_365d_return, computed_at)
+                    VALUES (:ad, :sym, :reg, :mv, :seed, :rl, :inv, :ab, :ar,
+                            :spot, :p10, :p50, :p90, :up, :pb, :ls, :co, {lr_ph},
+                            :r90, :r180, :r365, :ca)
+                    ON CONFLICT(anchor_date, symbol, region, model_version, run_llm)
+                    DO UPDATE SET
+                      seed=excluded.seed, invertible=excluded.invertible,
+                      abstained=excluded.abstained,
+                      abstain_reasons=excluded.abstain_reasons,
+                      spot_at_anchor=excluded.spot_at_anchor,
+                      fv_p10=excluded.fv_p10, fv_p50=excluded.fv_p50,
+                      fv_p90=excluded.fv_p90, upside_pct=excluded.upside_pct,
+                      p_beat_sector_pct=excluded.p_beat_sector_pct,
+                      leakage_score=excluded.leakage_score,
+                      llm_cutoff_ok=excluded.llm_cutoff_ok,
+                      leakage_report_json=excluded.leakage_report_json,
+                      realized_90d_return=excluded.realized_90d_return,
+                      realized_180d_return=excluded.realized_180d_return,
+                      realized_365d_return=excluded.realized_365d_return,
+                      computed_at=excluded.computed_at
+                """), params)
+            else:
+                conn.execute(text(f"""
+                    INSERT INTO pit_engine_runs
+                      (anchor_date, symbol, region, model_version, seed, run_llm,
+                       invertible, abstained, abstain_reasons, spot_at_anchor,
+                       fv_p10, fv_p50, fv_p90, upside_pct, p_beat_sector_pct,
+                       leakage_score, llm_cutoff_ok, leakage_report_json,
+                       realized_90d_return, realized_180d_return,
+                       realized_365d_return, computed_at)
+                    VALUES (:ad, :sym, :reg, :mv, :seed, :rl, :inv, :ab, :ar,
+                            :spot, :p10, :p50, :p90, :up, :pb, :ls, :co, {lr_ph},
+                            :r90, :r180, :r365, :ca)
+                    ON CONFLICT (anchor_date, symbol, region, model_version, run_llm)
+                    DO UPDATE SET
+                      seed=EXCLUDED.seed, invertible=EXCLUDED.invertible,
+                      abstained=EXCLUDED.abstained,
+                      abstain_reasons=EXCLUDED.abstain_reasons,
+                      spot_at_anchor=EXCLUDED.spot_at_anchor,
+                      fv_p10=EXCLUDED.fv_p10, fv_p50=EXCLUDED.fv_p50,
+                      fv_p90=EXCLUDED.fv_p90, upside_pct=EXCLUDED.upside_pct,
+                      p_beat_sector_pct=EXCLUDED.p_beat_sector_pct,
+                      leakage_score=EXCLUDED.leakage_score,
+                      llm_cutoff_ok=EXCLUDED.llm_cutoff_ok,
+                      leakage_report_json=EXCLUDED.leakage_report_json,
+                      realized_90d_return=EXCLUDED.realized_90d_return,
+                      realized_180d_return=EXCLUDED.realized_180d_return,
+                      realized_365d_return=EXCLUDED.realized_365d_return,
+                      computed_at=EXCLUDED.computed_at
+                """), params)
+        try:
+            conn.commit()
+        except Exception:
+            pass
+    except Exception as e:
+        log.warning("_maybe_persist_pit(%s) failed: %s", result.get("symbol"), e)

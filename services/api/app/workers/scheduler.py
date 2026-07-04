@@ -3164,6 +3164,34 @@ def job_expectations_burnin_nightly():
         log.exception("scheduler: expectations_burnin_nightly failed: %s", e)
 
 
+def job_expectations_monitors():
+    """Nightly INTEGRITY MONITORS — Expectations Engine Phase 5 (PR-5.3). Runs
+    the three guards over the ship-dark engine ledger (anchor alarm, entropy
+    floor, coverage-autopilot READ pass) and persists a snapshot per monitor,
+    LOGGING a WARNING for any alert so a mean-reversion drift / distribution
+    collapse / coverage drift surfaces automatically instead of by eyeballing.
+
+    Gated by XE_MONITORS_ENABLED (the snapshot writes + the coverage-autopilot
+    WRITE, which is separately gated by XE_COVERAGE_AUTOPILOT_ENABLED). Read-only
+    over the ledger otherwise. 05:10 UTC: after the burn-in (04:10) has written
+    the night's distributions, before forecast_resolution (05:40)."""
+    from app.core.config import settings
+    if not getattr(settings, "XE_MONITORS_ENABLED", False):
+        return
+    log.info("scheduler: expectations_monitors starting")
+    try:
+        from app.engines.expectations.expectations_monitors import run_all_monitors
+        result = run_all_monitors(region="us")
+        summary = {"snapshots": result.get("snapshots_written"),
+                   "n_alerts": result.get("n_alerts")}
+        log.info("scheduler: expectations_monitors done: %s", summary)
+        for a in (result.get("alerts") or []):
+            log.warning("scheduler: expectations_monitors ALERT [%s]: %s",
+                        a.get("monitor"), a.get("reasons"))
+    except Exception as e:
+        log.exception("scheduler: expectations_monitors failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -3974,6 +4002,18 @@ def start_scheduler():
         job_expectations_burnin_nightly,
         CronTrigger(hour=4, minute=10),
         id="expectations_burnin_nightly",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    # Expectations Engine Phase 5 — nightly INTEGRITY MONITORS (anchor alarm +
+    # entropy floor + coverage-autopilot read pass). Read-only over the ledger;
+    # flag-gated off (XE_MONITORS_ENABLED). 05:10 UTC: after the burn-in (04:10)
+    # writes the night's distributions, before forecast_resolution (05:40).
+    sched.add_job(
+        job_expectations_monitors,
+        CronTrigger(hour=5, minute=10),
+        id="expectations_monitors",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

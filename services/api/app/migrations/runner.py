@@ -1198,6 +1198,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260703_0215",
         module="app.migrations.versions.v20260703_0216_expectations_calibration_state",
     ),
+    Migration(
+        revision="20260704_0217",
+        down_revision="20260703_0216",
+        module="app.migrations.versions.v20260704_0217_pit_engine_runs",
+    ),
+    Migration(
+        revision="20260704_0218",
+        down_revision="20260704_0217",
+        module="app.migrations.versions.v20260704_0218_expectations_monitor_runs",
+    ),
 ]
 
 

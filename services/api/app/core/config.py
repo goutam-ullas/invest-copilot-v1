@@ -167,6 +167,25 @@ class Settings:
     #   Which coverage tier the nightly burn-in runs over (small + fixed = the
     #   repetition leg; default active_coverage ~20 names ≈ $2/night).
     XE_ENGINE_BURNIN_TIER: str = os.getenv("XE_ENGINE_BURNIN_TIER", "active_coverage")
+    # ── Phase 5 — integrity guards as CI (ship-dark, default OFF) ────────────
+    # XE_MONITORS_ENABLED: gates the nightly integrity-monitor cron
+    #   (job_expectations_monitors: anchor alarm + entropy floor + coverage
+    #   autopilot READ pass) AND the monitor-snapshot persistence. Read-only over
+    #   the ledger/distributions — no engine output changes. The monitors are also
+    #   runnable manually on the worker (scripts/run_expectations_monitors.py)
+    #   regardless of this flag; it only gates the CRON + the snapshot writes.
+    XE_MONITORS_ENABLED: bool = os.getenv("XE_MONITORS_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # XE_COVERAGE_AUTOPILOT_ENABLED: the coverage autopilot's WRITE path — it
+    #   mutates interval_calibration_maps.widen_mult toward the 75-85% realized
+    #   P10-P90 coverage target. This CHANGES published interval widths, so it is
+    #   a real engine effect gated SEPARATELY from the read-only monitors and
+    #   default OFF. Needs resolved forecast_scores (nothing resolves at the 365d
+    #   horizon during a 2-week burn-in) so it is a no-op until outcomes accrue.
+    XE_COVERAGE_AUTOPILOT_ENABLED: bool = os.getenv("XE_COVERAGE_AUTOPILOT_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # XE_PIT_ENGINE_ENABLED: gates the anchored blind-PIT ENGINE-mode persistence
+    #   (pit_engine_runs). The harness itself runs read-only without the flag; the
+    #   flag only gates writing the pit_engine_runs rows.
+    XE_PIT_ENGINE_ENABLED: bool = os.getenv("XE_PIT_ENGINE_ENABLED", "0").lower() in {"1", "true", "yes"}
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}

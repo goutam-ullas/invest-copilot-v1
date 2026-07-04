@@ -666,6 +666,21 @@ def _run_llm_seat(*, seat_id: str, provider: str, model: str, persona: str,
 # Deterministic seats
 # ---------------------------------------------------------------------------
 
+def _seat_as_of(as_of: Any) -> datetime:
+    """Resolve a deterministic seat's read timestamp. `as_of` is the PR-5.2 PIT
+    anchor (a date/ISO string) or None → now. Always returns a real datetime so
+    consensus_snapshot's `period_end > _day_start(as_of)` filter has a valid
+    bound (a None sentinel would lexically drop every forward period)."""
+    if as_of is None:
+        return datetime.now(timezone.utc)
+    try:
+        from . import common as xcommon
+        dt = xcommon._to_dt(as_of)
+        return dt if dt is not None else datetime.now(timezone.utc)
+    except Exception:
+        return datetime.now(timezone.utc)
+
+
 def _notch(driver: str, delta: int, *, cited: list[str] | None = None) -> dict:
     d = int(delta)
     direction = "up" if d >= 0 else "down"
@@ -741,21 +756,22 @@ def _fwd_growth_rate(periods: list[dict], key: str) -> float | None:
     return (vals[idx] - vals[0]) / denom
 
 
-def _seat_consensus_implied(conn, symbol: str, region: str) -> dict:
+def _seat_consensus_implied(conn, symbol: str, region: str,
+                            as_of: Any = None) -> dict:
     """From consensus_estimates forward growth vs a neutral reference: a small
     notch on growth_y1 in the direction consensus leans, plus a p_exceed. Blind:
     uses GROWTH (a %), never the dollar EPS/revenue estimate.
 
     Prefers REVENUE growth (less noisy than EPS; unaffected by buyback-driven
     per-share effects), falling back to EPS growth. Reads the PIT snapshot at
-    `now` — passing as_of=None silently drops every forward period (the
-    period_end > _day_start(None)='None' lexical filter excludes all real dates),
-    which was making this seat abstain for EVERY covered name."""
+    `as_of` (the PR-5.2 anchor) or now — passing an explicit real timestamp is
+    required (a None sentinel would lexically drop every forward period), so the
+    anchor path passes anchor_date, the live path passes now."""
     out = _empty_seat_output("seat_consensus_implied", "deterministic")
-    now = datetime.now(timezone.utc)
+    at = _seat_as_of(as_of)
     try:
         from . import common as xcommon
-        snap = xcommon.consensus_snapshot(conn, symbol, region, as_of=now)
+        snap = xcommon.consensus_snapshot(conn, symbol, region, as_of=at)
     except Exception as e:
         log.debug("seat_consensus_implied(%s) snapshot failed: %s", symbol, e)
         snap = {}
@@ -770,7 +786,7 @@ def _seat_consensus_implied(conn, symbol: str, region: str) -> dict:
     rev = None
     try:
         from . import common as xcommon
-        rev = xcommon.revision_momentum_90d(conn, symbol, region, as_of=now)
+        rev = xcommon.revision_momentum_90d(conn, symbol, region, as_of=at)
     except Exception:
         rev = None
 
@@ -878,23 +894,32 @@ def _seat_scenario_prior(conn, symbol: str) -> dict:
     return out
 
 
-def _seat_factor_momentum(conn, symbol: str) -> dict:
+def _seat_factor_momentum(conn, symbol: str, as_of: Any = None) -> dict:
     """From the screener z-scores (score_growth, score_momentum, score_quality —
     sector-neutral z-scores, NOT 0-1): a growth_y1 + margin tilt. A z ≥ +1 →
-    +1 notch, z ≤ -1 → -1 notch. Deterministic, blind (z-scores carry no price)."""
+    +1 notch, z ≤ -1 → -1 notch. Deterministic, blind (z-scores carry no price).
+
+    `as_of` (the PR-5.2 PIT anchor) filters to the latest screener row ON OR
+    BEFORE the anchor; None = latest (live, unchanged)."""
     out = _empty_seat_output("seat_factor_momentum", "deterministic")
     scores: dict[str, float] = {}
     have_row = False
     # Savepoint-wrap the leaf read: screen_results is a legacy runtime-created
     # table (no migration) so it may be absent on a fresh DB; on Postgres a bare
     # missing-relation error would poison the shared transaction.
+    pit_clause = ""
+    params: dict[str, Any] = {"s": symbol.upper()}
+    if as_of is not None:
+        from . import common as xcommon
+        pit_clause = " AND run_ts <= :aof"
+        params["aof"] = xcommon._day_end(as_of)
     try:
         with conn.begin_nested():
             row = conn.execute(text(
                 "SELECT score_growth, score_momentum, score_quality "
-                "FROM screen_results WHERE symbol = :s "
+                "FROM screen_results WHERE symbol = :s" + pit_clause + " "
                 "ORDER BY run_ts DESC LIMIT 1"
-            ), {"s": symbol.upper()}).fetchone()
+            ), params).fetchone()
         if row:
             have_row = True
             for i, k in enumerate(("score_growth", "score_momentum", "score_quality")):
@@ -1081,11 +1106,16 @@ def run_seats_for_symbol(
 
         # 4b. deterministic seats (pure; always run) — each contained so e.g. a
         # single bad consensus period label can't abort the batch.
+        # `as_of` (the PR-5.2 PIT anchor) threads into the two seats that read a
+        # dated table (consensus estimates, screener z-scores) so a point-in-time
+        # run sees only data ≤ anchor. options_implied / scenario_prior read
+        # current-only sources and are omitted from the PIT-clean read set (the
+        # harness records them under the leakage report). None = now (live).
         det_specs = [
-            ("seat_consensus_implied", lambda: _seat_consensus_implied(conn, sym, region)),
+            ("seat_consensus_implied", lambda: _seat_consensus_implied(conn, sym, region, as_of=as_of)),
             ("options_implied", lambda: _seat_options_implied(sym, region)),
             ("seat_scenario_prior", lambda: _seat_scenario_prior(conn, sym)),
-            ("seat_factor_momentum", lambda: _seat_factor_momentum(conn, sym)),
+            ("seat_factor_momentum", lambda: _seat_factor_momentum(conn, sym, as_of=as_of)),
             ("seat_naive", lambda: _seat_naive()),
         ]
         for sid, fn in det_specs:
