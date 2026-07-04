@@ -657,6 +657,7 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
     number."""
     q = (distribution.get("fair_value") or {}).get("quantiles") or {}
     p10, p50, p90 = q.get("p10"), q.get("p50"), q.get("p90")
+    p25, p75 = q.get("p25"), q.get("p75")   # the fuller grid → MC probability curve
     # `is None` — a legitimate 0.0 P(beat sector) is the MOST bearish call and
     # must map to NEGATIVE/low-conviction, not be flipped to NEUTRAL/50 by a
     # falsy-zero `or`.
@@ -692,8 +693,17 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
         "variant_perception": distribution.get("variant_perception"),
         "expected_return": distribution.get("expected_return"),
         "stress_summary": {
-            "fair_value_p10": p10, "fair_value_p50": p50, "fair_value_p90": p90,
+            "fair_value_p10": p10, "fair_value_p25": p25, "fair_value_p50": p50,
+            "fair_value_p75": p75, "fair_value_p90": p90,
             "expected_price": p50, "spot": spot,
+        },
+        # The "frame" — the engine's valuation archetype (analogous to the LA's
+        # select_framework): the base-rate cohort it scored against + the method.
+        "frame": {
+            "cohort": _cohort_label({"cohort_key": distribution.get("cohort_key")}),
+            "sector": sector,
+            "method": ("Base-rate-anchored reverse-DCF"
+                       if not abstained else "Abstained — no confident method"),
         },
         "driver_posteriors": distribution.get("posteriors"),
         "p_exceed": distribution.get("p_exceed"),

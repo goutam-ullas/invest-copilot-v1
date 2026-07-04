@@ -24,7 +24,7 @@
 import React from "react";
 import { isXeBriefOn } from "@/lib/useXeBrief";
 import { isEngineChecklist, reasonLabel, type XeChecklist } from "./xeTypes";
-import { FairValueBand } from "./FairValueBand";
+import { FairValueCurve } from "./FairValueCurve";
 import { ExpectedReturnBar } from "./ExpectedReturnBar";
 import { TriggerChips } from "./TriggerChips";
 import { XeDriverSliders, type XeUserDistribution } from "./XeDriverSliders";
@@ -82,8 +82,11 @@ export function XeBriefPanel({
 
   const stress = ck.stress_summary || {};
   const p10 = stress.fair_value_p10 ?? null;
+  const p25 = stress.fair_value_p25 ?? null;
   const p50 = stress.fair_value_p50 ?? null;
+  const p75 = stress.fair_value_p75 ?? null;
   const p90 = stress.fair_value_p90 ?? null;
+  const frame = ck.frame || null;
   const nowPrice =
     typeof spot === "number" && Number.isFinite(spot) ? spot : stress.spot ?? null;
 
@@ -160,6 +163,14 @@ export function XeBriefPanel({
         )}
       </div>
 
+      {/* The frame — the engine's valuation archetype (cohort + method). */}
+      {frame && (frame.method || frame.cohort) && (
+        <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: -8 }}>
+          <span style={{ fontWeight: 600, color: "var(--text-2)" }}>Framed as</span>{" "}
+          {[frame.method, frame.cohort].filter(Boolean).join(" · ")}
+        </div>
+      )}
+
       {/* CONTESTED / ABSTAINED state banner — never a blank card. The band still
           renders below; this contextualizes it as low-conviction (contested) or
           not-a-call (abstain). */}
@@ -223,7 +234,15 @@ export function XeBriefPanel({
       )}
 
       {hasBand && (
-        <FairValueBand p10={p10} p50={p50} p90={p90} spot={nowPrice} />
+        <FairValueCurve
+          p10={p10}
+          p25={p25}
+          p50={p50}
+          p75={p75}
+          p90={p90}
+          spot={nowPrice}
+          scenarios={ck.scenarios ?? null}
+        />
       )}
 
       {hasER && (

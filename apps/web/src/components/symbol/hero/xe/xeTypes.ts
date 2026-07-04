@@ -46,11 +46,16 @@ export type XeChecklist = {
   expected_return?: XeExpectedReturn | null;
   stress_summary?: {
     fair_value_p10?: number | null;
+    fair_value_p25?: number | null;
     fair_value_p50?: number | null;
+    fair_value_p75?: number | null;
     fair_value_p90?: number | null;
     expected_price?: number | null;
     spot?: number | null;
   } | null;
+  /** The engine's valuation "frame" — base-rate cohort + method (the analogue of
+   *  the LA's select_framework). */
+  frame?: { cohort?: string | null; sector?: string | null; method?: string | null } | null;
   scenarios?: XeScenario[] | null;
   narrative?: XeNarrative | null;
   p_beat_sector_pct?: number | null;
