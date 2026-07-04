@@ -804,18 +804,22 @@ export function SymbolHero({
   // stays null and is unaffected). Re-applying the same overrides is idempotent.
   const { lastApplyWhatif } = usePanelCommand();
   const [xeApplied, setXeApplied] = useState<{ overrides: Record<string, number>; label?: string | null } | null>(null);
+  // Single effect (clear-THEN-apply in one pass) so a chat what-if that already
+  // targets the incoming symbol at navigation isn't nulled by a separate clear
+  // effect running after it.
   useEffect(() => {
     const w = lastApplyWhatif;
-    if (!w || !w.symbol || w.symbol.toUpperCase() !== symbol.toUpperCase()) return;
-    const ov = w.overrides as any;
+    const ov = (w && w.symbol && w.symbol.toUpperCase() === symbol.toUpperCase())
+      ? (w.overrides as any) : null;
     if (ov && ov.engine && ov.driverOverrides && typeof ov.driverOverrides === "object") {
       setXeApplied({ overrides: ov.driverOverrides, label: ov.label ?? null });
     } else if (ov && ov.engine && ov.driver_overrides && typeof ov.driver_overrides === "object") {
       // tolerate the raw backend shape (snake_case) if it flows through un-normalized
       setXeApplied({ overrides: ov.driver_overrides, label: ov.label ?? null });
+    } else {
+      setXeApplied(null);
     }
   }, [lastApplyWhatif, symbol]);
-  useEffect(() => { setXeApplied(null); }, [symbol]);
 
   // FIX 4 (MVP M2) — clear the onboarding question-cue session flag when the
   // user enters the read and backs out WITHOUT capturing. `dawo_onboarding_

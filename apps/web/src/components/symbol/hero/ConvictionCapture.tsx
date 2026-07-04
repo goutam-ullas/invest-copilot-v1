@@ -27,6 +27,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { recordExaminedConviction, getSuggestedRevisit, type SuggestedRevisit } from "@/lib/client";
+import { isXeBriefOn } from "@/lib/useXeBrief";
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { ExaminedConviction } from "@/lib/types";
 
@@ -107,6 +108,10 @@ export function ConvictionCapture({
     let alive = true;
     setSuggestedRevisit(null);
     setAdoptedTrigger(null);
+    // Ship-dark: the engine's bear-trigger pre-fill only appears on the XE Brief.
+    // Without this gate, backfilling scenario_triggers (XE_SCENARIO_TRIGGERS_ENABLED)
+    // ahead of the frontend flip would leak the new capture UI onto the legacy Brief.
+    if (!isXeBriefOn()) return () => { alive = false; };
     getSuggestedRevisit(symbol, region)
       .then((r) => { if (alive) setSuggestedRevisit(r?.suggestion?.metric ? r.suggestion : null); })
       .catch(() => { if (alive) setSuggestedRevisit(null); });

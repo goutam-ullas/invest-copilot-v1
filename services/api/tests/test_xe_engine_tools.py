@@ -81,7 +81,28 @@ def db_engine(tmp_path, monkeypatch):
              "v": "POSITIVE", "c": 63, "u": 0.09, "ck": json.dumps(_ENGINE_CK)},
         )
     monkeypatch.setattr("app.db.get_engine", lambda: eng)
+    # The explain_* tools are ship-dark: run_tool no-ops them (and they are hidden
+    # from the chat agent) unless the XE flag is on. Enable it so these tests can
+    # exercise the tool behaviour; the OFF-behaviour tests delenv it explicitly.
+    monkeypatch.setenv("XE_BRIEF_TOOLS", "1")
     return eng
+
+
+def test_explain_tools_inert_when_flags_off(db_engine, monkeypatch):
+    """Ship-dark: with XE_BRIEF_TOOLS/XE_REPRICE_ENABLED off, the 5 explain_*
+    tools are NOT advertised to the chat agent and run_tool refuses them — the
+    chat surface is byte-identical to before."""
+    monkeypatch.delenv("XE_BRIEF_TOOLS", raising=False)
+    monkeypatch.delenv("XE_REPRICE_ENABLED", raising=False)
+    xe = {"explain_priced_in", "explain_fair_value_distribution",
+          "explain_driver_posterior", "explain_return_decomposition",
+          "explain_scenario_drivers"}
+    advertised = {t["name"] for t in copilot_tools.get_anthropic_tool_definitions()}
+    assert not (xe & advertised)  # none advertised
+    r = copilot_tools.run_tool("explain_priced_in", {"symbol": "NVDA"}, user_id=None)
+    assert r["ok"] is False and "unknown" in r["error"].lower()
+    # a non-XE tool is still advertised (only the XE set is hidden)
+    assert "get_la_verdict" in advertised or len(advertised) > 20
 
 
 # ── explain_priced_in ──────────────────────────────────────────────────────

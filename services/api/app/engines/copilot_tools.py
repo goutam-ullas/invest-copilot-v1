@@ -246,25 +246,46 @@ def _register(name: str, description: str, parameters: dict, handler):
     })
 
 
+# The Expectations-Engine interrogation tools are SHIP-DARK: they must NOT be
+# advertised or described to the chat agent unless the XE flags are on, otherwise
+# the chat surface changes with the flags off (the agent could select an
+# explain_* tool on a legacy symbol and answer "no engine read" instead of the
+# LA-grounded answer). _xe_tools_enabled() is defined later in this module and
+# resolved at call time — these accessors run per-request, not at import.
+_XE_GATED_TOOL_NAMES = frozenset({
+    "explain_priced_in", "explain_fair_value_distribution",
+    "explain_driver_posterior", "explain_return_decomposition",
+    "explain_scenario_drivers",
+})
+
+
 def get_tool_descriptions() -> list[dict[str, str]]:
     """Return tool descriptions for the LLM system prompt."""
-    return [{"name": t["name"], "description": t["description"]} for t in TOOLS]
+    hide = frozenset() if _xe_tools_enabled() else _XE_GATED_TOOL_NAMES
+    return [{"name": t["name"], "description": t["description"]}
+            for t in TOOLS if t["name"] not in hide]
 
 
 def get_anthropic_tool_definitions() -> list[dict]:
     """Return tools in Anthropic API format for native tool_use."""
+    hide = frozenset() if _xe_tools_enabled() else _XE_GATED_TOOL_NAMES
     return [
         {
             "name": t["name"],
             "description": t["description"],
             "input_schema": t["parameters"],
         }
-        for t in TOOLS
+        for t in TOOLS if t["name"] not in hide
     ]
 
 
 def run_tool(name: str, params: dict, user_id: str | None = None) -> dict:
     """Execute a tool by name with given parameters."""
+    # Ship-dark defense: the XE interrogation tools are inert when the flags are
+    # off, even on a direct /tools/execute call (they're already hidden from the
+    # chat agent by get_anthropic_tool_definitions).
+    if name in _XE_GATED_TOOL_NAMES and not _xe_tools_enabled():
+        return {"ok": False, "tool": name, "error": "unknown tool"}
     for t in TOOLS:
         if t["name"] == name:
             try:
