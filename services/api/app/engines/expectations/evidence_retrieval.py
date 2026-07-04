@@ -50,8 +50,14 @@ log = logging.getLogger(__name__)
 # How many candidate rows to pull from each source before ranking.
 _MAX_DOC_CANDIDATES = 60
 _MAX_NEWS_CANDIDATES = 80
-# Final distilled snippet count.
+# Final distilled snippet count (module default). The effective count is
+# resolved via _resolve_top_n() so a deploy can MODESTLY widen the pack breadth
+# through XE_EVIDENCE_RETRIEVAL_TOP_N without a code change; the default is 10
+# so ship-dark width is unchanged.
 _DEFAULT_TOP_N = 10
+# Hard ceiling on the resolved top-N so a mis-set env can't blow the pack size
+# (and thus the LLM-seat token cost) unbounded. Widening is meant to be MODEST.
+_MAX_TOP_N = 20
 # Per-snippet character budget (bounded so the pack stays compact + hashable).
 _SNIPPET_CHARS = 600
 # Minimum filing-section length to be a retrieval candidate — filters junk /
@@ -200,6 +206,35 @@ def _pack_spot_band() -> float:
         return v if v > 0 else 0.30
     except (TypeError, ValueError):
         return 0.30
+
+
+def _resolve_top_n(requested: int) -> int:
+    """Resolve the effective distilled-snippet count.
+
+    When the caller passes the module default (`_DEFAULT_TOP_N`), honour the
+    env-configurable `XE_EVIDENCE_RETRIEVAL_TOP_N` (Track-B1 breadth knob) so a
+    deploy can MODESTLY widen the pack without a code change. An explicit
+    non-default `requested` (e.g. a test or a caller that already threaded a
+    specific value) wins over the env. Clamped to [1, _MAX_TOP_N] so a mis-set
+    env can neither zero out the pack nor blow LLM-seat token cost unbounded.
+
+    SAFETY: this only changes HOW MANY snippets are distilled — every snippet
+    still flows through _scrub_snippet (+ spot-proximity redaction) here and
+    quant_briefing._blind_pack_lint in build_pack before any seat sees it. A
+    wider pack cannot bypass the price-blindness firewall.
+    """
+    try:
+        req = int(requested)
+    except (TypeError, ValueError):
+        req = _DEFAULT_TOP_N
+    if req != _DEFAULT_TOP_N:
+        eff = req
+    else:
+        try:
+            eff = int(getattr(settings, "XE_EVIDENCE_RETRIEVAL_TOP_N", _DEFAULT_TOP_N))
+        except (TypeError, ValueError):
+            eff = _DEFAULT_TOP_N
+    return max(1, min(eff, _MAX_TOP_N))
 
 
 # ── Co-occurrence leak detection (keyword + a price number, NOT adjacent) ────
@@ -644,6 +679,9 @@ def retrieve_evidence(
     sym = (symbol or "").strip().upper()
     as_of_dt = _aware(_to_dt(as_of)) or datetime.now(timezone.utc)
     as_of_iso = as_of_dt.isoformat() if as_of is not None else None
+    # Resolve the effective snippet count: the env breadth knob applies only when
+    # the caller left top_n at the module default (ship-dark = 10). Clamped.
+    top_n = _resolve_top_n(top_n)
 
     empty = {"ok": True, "symbol": sym, "as_of": as_of_iso,
              "queries": [], "snippets": [], "n": 0}

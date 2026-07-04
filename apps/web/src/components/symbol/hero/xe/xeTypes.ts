@@ -38,6 +38,10 @@ export type XeNarrative = {
   variant_perception?: string | null;
   pre_mortem?: string | null;
   numbers_only_reason?: string | null;
+  whats_priced_in?: string | null;
+  bull_case?: string | null;
+  bear_case?: string | null;
+  key_risks?: string | null;
 };
 
 export type XeChecklist = {

@@ -45,6 +45,31 @@ function SectionEyebrow({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** A compact labelled prose block for the richer narrator sections
+ *  (What's priced in / Bull case / Bear case / Key risks). Renders nothing
+ *  when the body is missing or blank — graceful degradation, never a blank box. */
+function NarrativeBlock({ label, body }: { label: string; body?: string | null }) {
+  if (typeof body !== "string" || body.trim() === "") return null;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+      <div
+        style={{
+          fontSize: "0.62rem",
+          fontWeight: 700,
+          letterSpacing: "0.05em",
+          textTransform: "uppercase",
+          color: "var(--muted)",
+        }}
+      >
+        {label}
+      </div>
+      <p style={{ margin: 0, fontSize: "0.82rem", lineHeight: 1.5, color: "var(--text-2)" }}>
+        {body}
+      </p>
+    </div>
+  );
+}
+
 /** Small derived POS/NEU/NEG label from p_beat_sector — DEMOTED from the hero
  *  verdict (the distribution band is the headline now, Phase C1 re-center). */
 function derivedCall(pBeat?: number | null): { label: string; color: string } | null {
@@ -225,6 +250,20 @@ export function XeBriefPanel({
               {narrative.pre_mortem}
             </p>
           )}
+          {/* Richer narrator sections — each renders only when its field is a
+              non-empty string (missing → nothing, never a blank box). */}
+          {narrativeAvailable &&
+            (narrative?.whats_priced_in ||
+              narrative?.bull_case ||
+              narrative?.bear_case ||
+              narrative?.key_risks) && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 2 }}>
+                <NarrativeBlock label="What's priced in" body={narrative?.whats_priced_in} />
+                <NarrativeBlock label="Bull case" body={narrative?.bull_case} />
+                <NarrativeBlock label="Bear case" body={narrative?.bear_case} />
+                <NarrativeBlock label="Key risks" body={narrative?.key_risks} />
+              </div>
+            )}
           {!narrativeAvailable && (
             <span style={{ fontSize: "0.68rem", color: "var(--muted)", fontStyle: "italic" }}>
               Numbers-only read — narrative unavailable.

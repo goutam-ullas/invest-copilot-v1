@@ -12,6 +12,19 @@ ONE Sonnet call over the LOCKED distribution object (the return of
                         adverse move breaks the base case), as a falsifiable
                         watch item
 
+RICH MODE (XE_NARRATOR_RICH, default 0 — ship-dark). When ON, narrate() adds
+four further sections, each an EXPLANATION of a computed object (never an author
+of one), gated by the SAME number-validator as the base fields:
+
+  whats_priced_in     — the inversion / implied-expectations read (what the
+                        current price assumes about the forward drivers)
+  bull_case           — grounded in the computed BULL scenario (its fair value,
+                        dominant driver, trigger)
+  bear_case           — grounded in the computed BEAR scenario
+  key_risks           — the dominant bear driver(s) + contested/abstain state
+
+When OFF, narrate() returns the EXACT legacy 3-field output (byte-compatible).
+
 THE LOAD-BEARING INVARIANT — numbers NEVER regenerate from the LLM.
 
 The engine's numbers (fair-value quantiles, upside, P(beat sector), the
@@ -78,6 +91,13 @@ def _model() -> str:
 
 def _enabled() -> bool:
     return os.getenv("XE_NARRATOR_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+def _rich() -> bool:
+    """Ship-dark gate for the four richer prose sections (whats_priced_in /
+    bull_case / bear_case / key_risks). Default OFF → narrate() is byte-compatible
+    with the legacy 3-field output. Read via env only (no config.py touch)."""
+    return os.getenv("XE_NARRATOR_RICH", "0").lower() in ("1", "true", "yes")
 
 
 # ---------------------------------------------------------------------------
@@ -331,9 +351,22 @@ def build_context(distribution: dict) -> str:
         lines.append(f"Deterministic variant read: {vp}")
     for sc in (d.get("scenarios") or []):
         trig = sc.get("trigger") or {}
+        thr = trig.get("threshold")
+        unit = (trig.get("unit") or "").lower()
+        if isinstance(thr, (int, float)):
+            if unit in ("pct", "percent", "%"):
+                thr_str = f", trigger threshold {thr:g}%"
+            elif unit in ("usd", "price", "$"):
+                thr_str = f", trigger threshold {_fmt_usd(thr)}"
+            else:
+                thr_str = f", trigger threshold {thr:g}"
+        else:
+            thr_str = ""
+        prob = sc.get("probability")
+        prob_str = f", probability {_fmt_pct(prob)}" if isinstance(prob, (int, float)) else ""
         lines.append(
-            f"Scenario {sc.get('kind')}: fair value {_fmt_usd(sc.get('fair_value'))}, "
-            f"dominant driver = {sc.get('dominant_driver')}; "
+            f"Scenario {sc.get('kind')}: fair value {_fmt_usd(sc.get('fair_value'))}"
+            f"{prob_str}, dominant driver = {sc.get('dominant_driver')}{thr_str}; "
             f"watch: {trig.get('rationale') or 'n/a'}")
     return "\n".join(lines)
 
@@ -354,6 +387,28 @@ _SYSTEM = (
     "specific driver behind each claim."
 )
 
+# Appended to the system prompt ONLY in rich mode. Reinforces that each of the
+# four extra sections EXPLAINS a computed object and cites only its figures — it
+# never authors a scenario or a quantity.
+_SYSTEM_RICH = (
+    "\n\nSECTION GROUNDING (rich mode): You will also write four extra sections. "
+    "Each one EXPLAINS a computed object and may cite ONLY the figures tied to "
+    "that object:\n"
+    "  - whats_priced_in → the inversion / implied-expectations read (what the "
+    "current price assumes). Cite only the implied-expectations / expected-return "
+    "figures.\n"
+    "  - bull_case → the BULL scenario object ONLY (its fair value, dominant "
+    "driver, trigger). Do not use the bear or base figures here.\n"
+    "  - bear_case → the BEAR scenario object ONLY (its fair value, dominant "
+    "driver, trigger). Do not use the bull or base figures here.\n"
+    "  - key_risks → the dominant bear driver(s) + the contested/abstain state if "
+    "present. Cite only the provided driver / probability figures.\n"
+    "You are EXPLAINING the computed scenarios, never authoring them. Invent NO "
+    "new quantity in any section — every number must be copied verbatim from the "
+    "figures provided."
+)
+
+# Base schema — the legacy 3-field brief. Present in EVERY output.
 _SCHEMA: dict[str, Any] = {
     "thesis": "string — 2 to 4 sentences: the core expectations read. State "
               "whether the market appears to be over- or under-pricing this "
@@ -369,7 +424,52 @@ _SCHEMA: dict[str, Any] = {
               "provided figures.",
 }
 
-_PROSE_FIELDS = ("thesis", "variant_perception", "pre_mortem")
+# Rich extension — four extra sections, added ONLY when XE_NARRATOR_RICH is on.
+# Each section EXPLAINS a computed object (the inversion read, the bull/bear
+# scenario, the dominant bear driver) — it never authors a new quantity.
+_SCHEMA_RICH: dict[str, Any] = {
+    "whats_priced_in": "string — 1 to 3 sentences: read the market's implied "
+              "expectations off the INVERSION (implied-expectations) figures — "
+              "i.e. what the current price assumes about the forward drivers "
+              "(growth/margin/rerating) relative to base rates. Explain the "
+              "implied read; cite ONLY the implied-expectations / expected-return "
+              "figures provided. Invent no number.",
+    "bull_case": "string — 1 to 3 sentences GROUNDED IN the BULL scenario object "
+              "provided (its fair value, dominant driver, and trigger). Explain "
+              "what has to go right for that computed bull fair value to obtain. "
+              "Cite ONLY the bull scenario's figures; do not author a new target.",
+    "bear_case": "string — 1 to 3 sentences GROUNDED IN the BEAR scenario object "
+              "provided (its fair value, dominant driver, and trigger). Explain "
+              "what breaks the base case toward that computed bear fair value. "
+              "Cite ONLY the bear scenario's figures; do not author a new target.",
+    "key_risks": "string — 1 to 3 sentences on the dominant BEAR driver(s) — the "
+              "posterior driver(s) most likely to disappoint — and, if the read "
+              "is contested or abstained, say so plainly. Name the driver(s); "
+              "cite ONLY the provided driver / probability figures.",
+}
+
+# Base prose fields. The number-validator gates each of these identically.
+_PROSE_FIELDS_BASE = ("thesis", "variant_perception", "pre_mortem")
+# The four rich fields — gated by the SAME number-validator (the load-bearing
+# safety property: any sentence whose number isn't in the locked object is
+# dropped, exactly like the base fields).
+_PROSE_FIELDS_RICH = ("whats_priced_in", "bull_case", "bear_case", "key_risks")
+# Full set when rich mode is on. `_PROSE_FIELDS` kept as the legacy 3-field name
+# for back-compat with any external reader.
+_PROSE_FIELDS = _PROSE_FIELDS_BASE + _PROSE_FIELDS_RICH
+
+
+def _schema() -> dict[str, Any]:
+    """The LLM output schema for the current mode — base 3 fields always, plus
+    the four rich sections when XE_NARRATOR_RICH is on."""
+    if _rich():
+        return {**_SCHEMA, **_SCHEMA_RICH}
+    return dict(_SCHEMA)
+
+
+def _prose_fields() -> tuple[str, ...]:
+    """The prose fields to validate + emit for the current mode."""
+    return _PROSE_FIELDS if _rich() else _PROSE_FIELDS_BASE
 
 
 # ---------------------------------------------------------------------------
@@ -383,17 +483,30 @@ def narrate(distribution: dict, *, run_llm: bool = True,
       {ok, available, symbol, model, thesis, variant_perception, pre_mortem,
        dropped, numbers_only_reason}
 
+    When XE_NARRATOR_RICH is on, the output ALSO carries the four rich sections
+    (whats_priced_in, bull_case, bear_case, key_risks); each is gated by the same
+    number-validator and is None when its numbers fail validation (never a
+    fabricated value). When off, the output is byte-compatible with the legacy
+    3-field shape.
+
     `available` is True only when at least one prose field survived the
     validator. On any failure (disabled, no LLM, LLM error, all-dropped) it
     returns available=False with a `numbers_only_reason` — the caller renders a
     numbers-only brief. Never raises."""
     d = distribution or {}
     sym = d.get("symbol")
+    rich = _rich()
+    prose_fields = _prose_fields()
     out: dict[str, Any] = {
         "ok": True, "available": False, "symbol": sym,
         "thesis": None, "variant_perception": None, "pre_mortem": None,
         "dropped": [], "model": None, "numbers_only_reason": None,
     }
+    # Rich sections are ADDED to the schema only when enabled → the default
+    # (off) output stays byte-compatible with the legacy 3-field contract.
+    if rich:
+        for f in _PROSE_FIELDS_RICH:
+            out[f] = None
     # a narrative only makes sense on a published (non-abstained) fair value
     fv = (d.get("fair_value") or {}).get("quantiles") or {}
     if not (fv.get("p50") and d.get("spot")):
@@ -410,10 +523,10 @@ def narrate(distribution: dict, *, run_llm: bool = True,
         from ...integrations.openai_llm import complete_json
         raw = complete_json(
             "expectations_narrator",
-            system=_SYSTEM,
+            system=(_SYSTEM + _SYSTEM_RICH) if rich else _SYSTEM,
             user=context + "\n\nWrite the brief. Copy every number verbatim from "
                            "the figures above; describe anything else in words.",
-            schema_hint=_SCHEMA,
+            schema_hint=_schema(),
             model=mdl,
         )
     except Exception as e:
@@ -428,7 +541,7 @@ def narrate(distribution: dict, *, run_llm: bool = True,
     out["model"] = mdl
     dropped_all: list[str] = []
     any_kept = False
-    for f in _PROSE_FIELDS:
+    for f in prose_fields:
         kept, dropped = validate_prose(raw.get(f), allowed)
         out[f] = kept
         if kept:

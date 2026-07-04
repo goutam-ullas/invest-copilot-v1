@@ -91,12 +91,29 @@ class Settings:
     #   distillation inside a blind pack. Off → the pack carries no LLM-retrieved
     #   snippets (deterministic filing/news snippets only). One single-shot Haiku
     #   completion per pack; degrades to empty on any failure.
-    # XE_EVIDENCE_RETRIEVAL_MODEL: Haiku model id for the retrieval query-gen.
+    # XE_EVIDENCE_RETRIEVAL_MODEL: model id for the retrieval query-gen. Default
+    #   is Haiku (cheap, ship-dark). Set a HIGHER-TIER model (e.g. Sonnet) via the
+    #   env at deploy for the Track-B1 evidence-quality lever — a better query-gen
+    #   model yields a richer/more on-target snippet substrate that every
+    #   price-blind seat conditions on. The default is deliberately NOT bumped so
+    #   the higher tier is an opt-in deploy decision, not baked in.
+    #   NOTE: there is NO XE_CLAIM_TYPER_MODEL knob — claim_typer.py is PURE
+    #   normalization (zero LLM: it reads already-extracted rows and emits typed
+    #   claims deterministically), so it has no model to configure. If the typer
+    #   ever gains an LLM-assisted typing path, add the knob at that point.
+    # XE_EVIDENCE_RETRIEVAL_TOP_N: how many distilled snippets the retriever
+    #   returns into a pack (build_pack's top_n_snippets default). Default 10 —
+    #   UNCHANGED, so ship-dark pack width is identical. Raising this at deploy is
+    #   a MODEST breadth widening: every extra snippet still flows through the
+    #   full firewall (retrieval._scrub_snippet + spot-proximity redaction, then
+    #   build_pack's _blind_pack_lint over the whole evidence block) before any
+    #   seat consumes it — a wider pack cannot bypass the leak-check.
     # XE_CLAIM_TYPER_ENABLED: gates the claim_typer BATCH persistence path
     #   (writes evidence_claims rows). type_claims() itself is pure + safe-on.
     XE_BLIND_PACKS_ENABLED: bool = os.getenv("XE_BLIND_PACKS_ENABLED", "0").lower() in {"1", "true", "yes"}
     XE_EVIDENCE_RETRIEVAL_ENABLED: bool = os.getenv("XE_EVIDENCE_RETRIEVAL_ENABLED", "0").lower() in {"1", "true", "yes"}
     XE_EVIDENCE_RETRIEVAL_MODEL: str = os.getenv("XE_EVIDENCE_RETRIEVAL_MODEL", "claude-haiku-4-5")
+    XE_EVIDENCE_RETRIEVAL_TOP_N: int = int(os.getenv("XE_EVIDENCE_RETRIEVAL_TOP_N", "10"))
     XE_CLAIM_TYPER_ENABLED: bool = os.getenv("XE_CLAIM_TYPER_ENABLED", "0").lower() in {"1", "true", "yes"}
     # XE_PACK_SPOT_BAND: fractional band (±band × spot) for the blind-pack
     #   spot-proximity redactor — any numeric token in a snippet within this

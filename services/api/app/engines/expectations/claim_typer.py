@@ -335,6 +335,32 @@ def _type_segments(symbol: str, segments: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# Track-B1 A/B METRIC PLAN — evidence-quality lever (retrieval model + breadth)
+# ---------------------------------------------------------------------------
+# The lever under test is the EVIDENCE SUBSTRATE the price-blind seats condition
+# on: (a) a higher-tier XE_EVIDENCE_RETRIEVAL_MODEL for query-gen, and (b) a
+# modestly wider pack via XE_EVIDENCE_RETRIEVAL_TOP_N. Both default OFF/unchanged
+# (ship-dark). To justify flipping either at deploy, run A (current: Haiku,
+# top_n=10) vs B (higher-tier model and/or wider top_n) over the coverage set and
+# compare, per symbol and pooled:
+#   1. CLAIM COUNT — total typed claims (this module's `counts.total`) and unique
+#      claim_ids per symbol. B should retrieve a richer substrate → more distinct,
+#      citable claims WITHOUT id churn (deterministic ids must stay stable).
+#   2. A/B/C TIER MIX — the `counts.{A,B,C}` distribution. The value is a shift
+#      toward higher-tier (A quantified-in-filing, B guidance) claims, not just
+#      more Tier-C narrative. Track the A+B share; a B that only inflates C is not
+#      worth the model cost.
+#   3. LEAK-CHECK PASS RATE — the fraction of built packs with linter_ok=True on
+#      the FIRST lint pass (before any scrub) AND after scrub. A wider/richer pack
+#      MUST NOT lower the post-scrub pass rate below A's — the firewall
+#      (retrieval._scrub_snippet + spot-proximity redaction → build_pack's
+#      _blind_pack_lint) is the hard gate; any B that raises leak findings the
+#      scrub can't fully clean is a REJECT regardless of claim/tier gains.
+# Gate: promote B only if it lifts claim count AND A+B tier share with no
+# regression in post-scrub leak-check pass rate, at a defensible cost/symbol.
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
