@@ -27,6 +27,7 @@ import { isEngineChecklist, type XeChecklist } from "./xeTypes";
 import { FairValueBand } from "./FairValueBand";
 import { ExpectedReturnBar } from "./ExpectedReturnBar";
 import { TriggerChips } from "./TriggerChips";
+import { XeDriverSliders, type XeUserDistribution } from "./XeDriverSliders";
 
 function SectionEyebrow({ children }: { children: React.ReactNode }) {
   return (
@@ -44,15 +45,37 @@ function SectionEyebrow({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Small derived POS/NEU/NEG label from p_beat_sector — DEMOTED from the hero
+ *  verdict (the distribution band is the headline now, Phase C1 re-center). */
+function derivedCall(pBeat?: number | null): { label: string; color: string } | null {
+  if (typeof pBeat !== "number") return null;
+  if (pBeat >= 60) return { label: "Positive", color: "var(--tone-good)" };
+  if (pBeat <= 40) return { label: "Negative", color: "var(--tone-bad)" };
+  return { label: "Neutral", color: "var(--text-2)" };
+}
+
 export function XeBriefPanel({
   checklist,
   spot,
+  symbol,
   onTriggerClick,
+  onUserDistribution,
+  appliedDriverOverrides,
+  appliedLabel,
 }: {
   checklist: any;
   /** Live price — preferred over the stored snapshot for the "Now" marker. */
   spot?: number | null;
+  /** Symbol — required for the Phase-C2 driver reprice. When absent the sliders
+   *  don't mount (read-only distribution panel). */
+  symbol?: string;
   onTriggerClick?: () => void;
+  /** Phase C2 — bubbles the user's repriced distribution up so the Brief's
+   *  ThreeWayCompare can light its "You" curve. Absent → sliders don't mount. */
+  onUserDistribution?: (d: XeUserDistribution | null) => void;
+  /** Phase B — engine driver overrides pre-applied from a chat what-if. */
+  appliedDriverOverrides?: Record<string, number> | null;
+  appliedLabel?: string | null;
 }) {
   if (!isXeBriefOn() || !isEngineChecklist(checklist)) return null;
   const ck = checklist as XeChecklist;
@@ -77,6 +100,11 @@ export function XeBriefPanel({
     typeof er.fundamental === "number" ||
     typeof er.rerating === "number";
   const hasScenarios = Array.isArray(ck.scenarios) && ck.scenarios.length > 0;
+  const call = derivedCall(pBeat);
+  // Phase C2 — the "form your own view" sliders mount only when we have a symbol
+  // + a distribution to reprice from (an invertible engine row) and a consumer
+  // wired to receive the You distribution.
+  const showSliders = !!symbol && !!onUserDistribution && hasBand;
 
   // nothing engine-specific to show → render null (don't leave an empty box)
   if (!hasBand && !hasER && !hasScenarios && !variant) return null;
@@ -93,7 +121,7 @@ export function XeBriefPanel({
         borderRadius: 12,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <SectionEyebrow>What&apos;s priced in</SectionEyebrow>
         {typeof pBeat === "number" && (
           <span
@@ -109,6 +137,16 @@ export function XeBriefPanel({
             title="Calibrated probability this name beats its sector over the horizon."
           >
             {Math.round(pBeat)}% to beat sector
+          </span>
+        )}
+        {/* Phase C1 re-center — the POS/NEU/NEG call is DEMOTED to a small
+            derived label; the distribution band below is the headline. */}
+        {call && (
+          <span
+            style={{ fontSize: "0.66rem", fontWeight: 600, color: call.color }}
+            title="A directional label derived from the probability of beating the sector — the distribution is the real read."
+          >
+            · {call.label}
           </span>
         )}
       </div>
@@ -154,6 +192,20 @@ export function XeBriefPanel({
 
       {hasScenarios && (
         <TriggerChips scenarios={ck.scenarios} onTriggerClick={onTriggerClick} />
+      )}
+
+      {/* Phase C2 — "form your own view": ABSOLUTE engine driver sliders that
+          reprice the MC-DCF live and light the ThreeWayCompare "You" curve. */}
+      {showSliders && (
+        <div style={{ borderTop: "1px solid var(--border-soft, var(--border))", paddingTop: 12 }}>
+          <XeDriverSliders
+            symbol={symbol!}
+            posteriors={ck.driver_posteriors ?? null}
+            appliedDriverOverrides={appliedDriverOverrides ?? null}
+            appliedLabel={appliedLabel ?? null}
+            onUserDistribution={onUserDistribution}
+          />
+        </div>
       )}
     </div>
   );

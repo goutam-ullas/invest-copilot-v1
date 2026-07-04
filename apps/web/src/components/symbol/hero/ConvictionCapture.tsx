@@ -26,7 +26,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
-import { recordExaminedConviction } from "@/lib/client";
+import { recordExaminedConviction, getSuggestedRevisit, type SuggestedRevisit } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { ExaminedConviction } from "@/lib/types";
 
@@ -41,11 +41,27 @@ const ACTIONS: { id: StanceAction; label: string }[] = [
 
 const REVISIT_TEMPLATE = "hold unless FCF margin <22% at the next print";
 
+/** Turn the engine's bear trigger into a human-readable revisit line for the
+ *  free-text field (the structured fields still ride along for machine resolve). */
+function suggestionProse(s: SuggestedRevisit): string {
+  if (s.prose) return s.prose;
+  const metric = (s.metric || "the trigger").replace(/_/g, " ");
+  const comp = s.comparator === "above" ? "rises above" : "falls below";
+  const thr =
+    typeof s.threshold === "number"
+      ? (s.unit || "").toLowerCase() === "usd"
+        ? `$${s.threshold.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+        : `${s.threshold}${(s.unit || "").toLowerCase() === "pct" ? "%" : ""}`
+      : "";
+  return `revisit if ${metric} ${comp} ${thr}`.trim();
+}
+
 export function ConvictionCapture({
   symbol,
   triggerProvenance = "pull",
   groundedSignals = 0,
   region = "us",
+  sourceArtifact = "stance",
   onSaved,
 }: {
   symbol: string;
@@ -59,6 +75,10 @@ export function ConvictionCapture({
   /** Best-effort count of Dawo evidence tiles / tool-results seen this session. */
   groundedSignals?: number;
   region?: string;
+  /** What produced this capture — "stance" (default) or "valuation_edit" when it
+   *  follows a driver edit (XE UX Phase C3). Rides through to record_examined_
+   *  conviction. */
+  sourceArtifact?: string;
   /**
    * Fired after a conviction is persisted (ACC M1). The parent
    * (YourConvictions) uses it to re-fetch so the new call leads the visible
@@ -76,6 +96,30 @@ export function ConvictionCapture({
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // XE UX Phase C3 — the engine's bear trigger, offered as a ready-to-adopt
+  // (machine-resolvable) revisit condition. When the user adopts it, the
+  // structured fields ride along so a matching scenario trigger firing resolves
+  // this conviction (condition_fired). Null when the engine hasn't published one
+  // (legacy row / burn-in) — the capture form is byte-identical in that case.
+  const [suggestedRevisit, setSuggestedRevisit] = useState<SuggestedRevisit | null>(null);
+  const [adoptedTrigger, setAdoptedTrigger] = useState<SuggestedRevisit | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setSuggestedRevisit(null);
+    setAdoptedTrigger(null);
+    getSuggestedRevisit(symbol, region)
+      .then((r) => { if (alive) setSuggestedRevisit(r?.suggestion?.metric ? r.suggestion : null); })
+      .catch(() => { if (alive) setSuggestedRevisit(null); });
+    return () => { alive = false; };
+  }, [symbol, region]);
+
+  const adoptSuggested = () => {
+    if (!suggestedRevisit) return;
+    setShowRevisit(true);
+    setRevisitCondition(suggestionProse(suggestedRevisit));
+    if (suggestedRevisit.deadline) setRevisitBy(String(suggestedRevisit.deadline).slice(0, 10));
+    setAdoptedTrigger(suggestedRevisit);
+  };
 
   // Fire `examination_opened` once per symbol when the form first renders —
   // the numerator of the examination-completion-rate (leading input #2).
@@ -119,11 +163,23 @@ export function ConvictionCapture({
         trigger_provenance: triggerProvenance,
         grounded_signals: groundedSignals,
         region,
+        source_artifact: sourceArtifact,
       };
       const rc = revisitCondition.trim();
       const rb = revisitBy.trim();
       if (rc) body.revisit_condition = rc;
       if (rb) body.revisit_by = rb;
+      // XE UX Phase C3 — when the user ADOPTED the engine's bear trigger, ride the
+      // structured (machine-resolvable) fields along so the falsifier watcher can
+      // resolve this conviction when the trigger fires. Only when the current
+      // revisit text still matches the adopted trigger (the user didn't rewrite it).
+      if (adoptedTrigger && rc && rc === suggestionProse(adoptedTrigger)) {
+        body.revisit_metric = adoptedTrigger.metric;
+        body.revisit_comparator = adoptedTrigger.comparator;
+        body.revisit_threshold = adoptedTrigger.threshold;
+        body.revisit_unit = adoptedTrigger.unit;
+        body.revisit_source_run_ts = adoptedTrigger.source_run_ts ?? null;
+      }
       const res = await recordExaminedConviction(body);
       if (res?.ok) {
         setSaved(true);
@@ -345,6 +401,16 @@ export function ConvictionCapture({
                     boxSizing: "border-box",
                   }}
                 />
+                {suggestedRevisit && (
+                  <button
+                    type="button"
+                    className="dawoChip"
+                    onClick={adoptSuggested}
+                    title={suggestedRevisit.prose || undefined}
+                  >
+                    Use Dawo&apos;s bear trigger
+                  </button>
+                )}
                 {!revisitCondition.trim() && (
                   <button
                     type="button"
@@ -355,6 +421,38 @@ export function ConvictionCapture({
                   </button>
                 )}
               </div>
+              {adoptedTrigger && revisitCondition.trim() === suggestionProse(adoptedTrigger) && (
+                <span style={{ fontSize: "0.66rem", color: "var(--muted)" }}>
+                  Dawo will watch this automatically — it resolves your call when the trigger fires.
+                </span>
+              )}
+            </div>
+          ) : suggestedRevisit ? (
+            // XE UX Phase C3 — lead with Dawo's falsifier as the one-click adopt.
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                onClick={adoptSuggested}
+                title={suggestedRevisit.prose || undefined}
+                style={{
+                  alignSelf: "flex-start", background: "none", border: "none", padding: "2px 0",
+                  fontSize: "0.76rem", fontWeight: 500, color: "var(--accent-text, var(--accent))",
+                  cursor: "pointer", fontFamily: "inherit",
+                }}
+              >
+                + Watch Dawo&apos;s bear trigger →
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRevisit(true)}
+                style={{
+                  background: "none", border: "none", padding: "2px 0",
+                  fontSize: "0.74rem", fontWeight: 500, color: "var(--text-2, var(--muted))",
+                  cursor: "pointer", fontFamily: "inherit",
+                }}
+              >
+                or write your own
+              </button>
             </div>
           ) : (
             <button

@@ -129,6 +129,12 @@ const TOOL_LABELS: Record<string, string> = {
   reverse_dcf: "Reading what the price implies",
   whatif_valuation: "Running your what-if",
   assumption_sweep: "Sweeping the assumptions",
+  // XE UX Phase B — Expectations-Engine interrogation.
+  explain_priced_in: "Reading what's priced in",
+  explain_fair_value_distribution: "Reading the fair-value range",
+  explain_driver_posterior: "Reading the driver estimate",
+  explain_return_decomposition: "Breaking down the return",
+  explain_scenario_drivers: "Reading the scenarios",
   estimate_momentum: "Checking earnings expectations",
   earnings_prediction: "Predicting earnings surprise",
   options_deep_dive: "Reading options market",
@@ -232,6 +238,13 @@ const PROMOTE_WHITELIST_RD = new Set<string>([
   "compare_my_assumptions",
   "batch_whatif",
   "sector_whatif",
+  // XE UX Phase B — Expectations-Engine interrogation cards (ship-dark; the
+  // tools only fire when the engine is on). Rich renderers in RiskToolResultCard.
+  "explain_priced_in",
+  "explain_fair_value_distribution",
+  "explain_driver_posterior",
+  "explain_return_decomposition",
+  "explain_scenario_drivers",
 ]);
 
 function isRedesignOn(): boolean {

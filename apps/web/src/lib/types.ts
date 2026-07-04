@@ -2210,6 +2210,18 @@ export type ExaminedConviction = {
   /** Best-effort count of Dawo evidence tiles seen while authoring. */
   grounded_signals?: number;
   region?: string;
+  /** What produced this artifact — e.g. "stance" (default), "valuation_edit"
+   *  (a driver edit is an examined conviction). */
+  source_artifact?: string;
+  /** XE UX Phase C3 — structured (machine-resolvable) revisit fields. When set
+   *  (pre-filled from the engine's bear trigger via getSuggestedRevisit), the
+   *  conviction ADOPTS the falsifier so a matching scenario trigger firing
+   *  resolves it (condition_fired). All optional. */
+  revisit_metric?: string | null;
+  revisit_comparator?: string | null;
+  revisit_threshold?: number | null;
+  revisit_unit?: string | null;
+  revisit_source_run_ts?: string | null;
 };
 
 // GET /engines/thesis/acc — the user's current Authored-Conviction Coverage.

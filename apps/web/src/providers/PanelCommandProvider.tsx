@@ -42,6 +42,13 @@ export type WhatIfOverrides = {
   probabilities?: Record<string, number> | null;
   /** Provenance label, e.g. "your what-if: datacenter growth stalls". */
   label?: string;
+  /** XE UX Phase B — engine what-if. When `engine` is true, `driverOverrides`
+   *  carry ABSOLUTE engine driver targets (growth_y1|growth_2_5|margin|terminal|
+   *  wacc) that the Brief's XE driver sliders pre-apply via apply_whatif. `deltas`
+   *  is empty for the engine path (the engine has no LA scenario/method space).
+   *  Absent/false → the classic LA scenario path is unchanged. */
+  engine?: boolean;
+  driverOverrides?: Record<string, number> | null;
 };
 
 export type CanvasPanel = {

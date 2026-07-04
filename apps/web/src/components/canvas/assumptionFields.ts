@@ -140,3 +140,69 @@ export function seedFromScenarioAssumptions(a: Record<string, any> | null | unde
     multiple: num(x.exit_multiple) ?? num(x.forward_pe?.multiple) ?? num(x.forward_pe_multiple) ?? 18,
   };
 }
+
+// ── XE UX Phase C2 — Expectations-Engine driver sliders (SEPARATE from the LA
+// SLIDERS above; the engine models a different driver space and reprices via
+// /engines/valuation/xe-reprice, not blendValuation). ABSOLUTE sliders. The
+// backend bridge clamps every value to base-rate rails + Gordon caps and returns
+// `clamped` reasons + `sigma_distance`; the caution here is a light client-side
+// hint only (the bridge is authoritative). `paramKey` matches the engine driver
+// keys the bridge expects. Ship-dark: only mounted under isXeBriefOn() + engine.
+export const XE_SLIDERS: SliderDef[] = [
+  {
+    key: "growth_y1", label: "Growth (Y1)", min: -0.20, max: 0.60, step: 0.005,
+    format: (v) => `${(v * 100).toFixed(1)}%`, paramKey: "growth_y1",
+    caution: (v) =>
+      v > 0.40 ? { level: "warn", msg: "Above ~40% near-term growth is rare and base rates fade it fast." }
+      : v < -0.10 ? { level: "warn", msg: "You're modeling a sharp near-term contraction." }
+      : null,
+  },
+  {
+    key: "growth_2_5", label: "Growth (Y2–5)", min: -0.15, max: 0.45, step: 0.005,
+    format: (v) => `${(v * 100).toFixed(1)}%`, paramKey: "growth_2_5",
+    caution: (v) =>
+      v > 0.25 ? { level: "warn", msg: "Few companies sustain >25% growth through years 2–5." }
+      : null,
+  },
+  {
+    key: "margin", label: "Operating margin", min: 0.02, max: 0.55, step: 0.005,
+    format: (v) => `${(v * 100).toFixed(1)}%`, paramKey: "margin", term: "ebitda_margin",
+    caution: (v) =>
+      v > 0.50 ? { level: "warn", msg: "Steady-state margins above 50% are rare outside asset-light software." } : null,
+  },
+  {
+    key: "terminal", label: "Terminal growth", min: -0.02, max: 0.045, step: 0.0025,
+    format: (v) => `${(v * 100).toFixed(1)}%`, paramKey: "terminal", term: "terminal_growth",
+    caution: (v) =>
+      v > 0.03 ? { level: "warn", msg: "Above ~3% implies out-growing the whole economy forever — the engine caps this at the risk-free rate." }
+      : null,
+  },
+  {
+    key: "wacc", label: "Discount rate", min: 0.05, max: 0.20, step: 0.0025,
+    format: (v) => `${(v * 100).toFixed(1)}%`, paramKey: "wacc", term: "wacc",
+    caution: (v) =>
+      v < 0.06 ? { level: "warn", msg: "A discount rate below 6% is unusually low — it inflates fair value." }
+      : v > 0.16 ? { level: "warn", msg: "Above 16% is very high — it heavily depresses fair value." }
+      : null,
+  },
+];
+
+/** Seed the XE driver sliders from the engine checklist's published posteriors
+ *  (checklist.driver_posteriors). Missing drivers fall back to sane defaults; the
+ *  engine caps terminal at the risk-free rate regardless of this seed. */
+export function seedXeFromPosteriors(posteriors: Record<string, any> | null | undefined): Record<string, number> {
+  const p = posteriors || {};
+  const m = (k: string, d: number) => {
+    const v = (p[k] && typeof p[k] === "object") ? num(p[k].mean) : null;
+    return v ?? d;
+  };
+  return {
+    growth_y1: m("growth_y1", 0.10),
+    growth_2_5: m("growth_2_5", 0.08),
+    margin: m("margin", 0.20),
+    terminal: m("terminal", 0.025),
+    // WACC isn't a posterior driver (it's a discount input) — default ~9%; only
+    // sent when the user moves it.
+    wacc: 0.09,
+  };
+}

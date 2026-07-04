@@ -4174,6 +4174,55 @@ export async function blendValuation(
   });
 }
 
+// ── XE UX Phase C2 — Expectations-Engine driver reprice ("form your own view")
+// Re-price the engine's DETERMINISTIC MC-DCF with the user's ABSOLUTE driver
+// overrides (growth_y1 | growth_2_5 | margin | terminal | wacc) → the user's
+// fair-value distribution + Dawo's PUBLISHED posterior + per-driver clamp/sigma
+// info. Mirrors blendValuation; Pro-gated; ship-dark (returns invertible:false,
+// reason:'ship_dark' until XE_REPRICE_ENABLED). A 403 surfaces by letting
+// fetchJson throw (caller catches); a soft backend failure returns ok:false.
+export type XeRepriceResult = {
+  ok: boolean;
+  invertible?: boolean;
+  symbol?: string;
+  spot?: number | null;
+  reason?: string;
+  dawo?: {
+    quantiles?: { p10?: number | null; p50?: number | null; p90?: number | null };
+    expected_return?: Record<string, number | null> | null;
+  } | null;
+  user?: {
+    quantiles?: { p10?: number | null; p50?: number | null; p90?: number | null };
+    mean?: number | null;
+    expected_return?: Record<string, number | null> | null;
+  } | null;
+  applied_overrides?: Record<string, number>;
+  clamped?: Record<string, string>;
+  sigma_distance?: Record<string, number>;
+  deltas?: { p50_pct?: number; upside_pct?: number };
+  error?: string;
+};
+
+export async function xeReprice(
+  symbol: string,
+  opts: {
+    /** ABSOLUTE driver target means keyed by engine driver
+     *  (growth_y1 | growth_2_5 | margin | terminal | wacc). */
+    driverOverrides?: Record<string, number>;
+    /** 'absolute' (target level, default) or 'sigma' (z-delta off the prior). */
+    units?: "absolute" | "sigma";
+  } = {},
+): Promise<XeRepriceResult> {
+  return fetchJson<XeRepriceResult>("/engines/valuation/xe-reprice", {
+    method: "POST",
+    body: JSON.stringify({
+      symbol,
+      driver_overrides: opts.driverOverrides ?? {},
+      units: opts.units ?? "absolute",
+    }),
+  });
+}
+
 // ── Run simulation (on-demand server Monte Carlo) ───────────────
 // Idea Lab — fire a REAL server Monte Carlo over the user's EDITED assumptions
 // (the live pin shows a client-side estimate while dragging; this swaps it for
@@ -4307,6 +4356,33 @@ export async function recordExaminedConviction(
   return fetchJson(
     "/engines/thesis/examined-conviction",
     { method: "POST", body: JSON.stringify(body) },
+    { directBackend: true, timeoutMs: 10_000 },
+  );
+}
+
+// ── XE UX Phase C3 — the engine's bear trigger as a ready-to-adopt revisit
+// condition, so the capture UI can pre-fill "watch for X" (a machine-resolvable
+// falsifier). Authed, NOT Pro-gated. Returns {ok, suggestion|null}; absence
+// (legacy row / burn-in) is a valid state (suggestion: null), never a 404.
+export type SuggestedRevisit = {
+  metric: string | null;
+  comparator: string | null;
+  threshold: number | null;
+  unit: string | null;
+  deadline: string | null;
+  prose: string | null;
+  source_run_ts?: string | null;
+  kind?: string;
+};
+
+export async function getSuggestedRevisit(
+  symbol: string,
+  region = "us",
+): Promise<{ ok: boolean; symbol?: string; suggestion?: SuggestedRevisit | null }> {
+  const sym = symbol.trim().toUpperCase();
+  return fetchJson(
+    `/engines/thesis/suggested-revisit/${encodeURIComponent(sym)}?region=${encodeURIComponent(region)}`,
+    undefined,
     { directBackend: true, timeoutMs: 10_000 },
   );
 }

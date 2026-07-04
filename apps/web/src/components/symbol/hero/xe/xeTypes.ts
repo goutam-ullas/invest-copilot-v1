@@ -54,6 +54,9 @@ export type XeChecklist = {
   scenarios?: XeScenario[] | null;
   narrative?: XeNarrative | null;
   p_beat_sector_pct?: number | null;
+  /** Per-driver posteriors {mean, sd} keyed growth_y1|growth_2_5|margin|terminal.
+   *  Seeds the Phase-C2 "form your own view" driver sliders. */
+  driver_posteriors?: Record<string, { mean?: number | null; sd?: number | null }> | null;
 };
 
 /** Is this checklist authored by the Expectations Engine? */

@@ -29,6 +29,11 @@ import {
   SymbolIntelCard, OpportunitiesCard, EtfAnalysisCard, SectorLensCard,
   SupplyChainCard, SuperinvestorCard, IpoVerdictCard, StressRankingCard, MarketPulseCard,
 } from "./ToolCardsExtra";
+// XE UX Phase B — Expectations-Engine interrogation cards (reuse the xe/* hero
+// components inside chat). Ship-dark: these tools only fire when the engine is
+// on; the card returns null on a no-engine result so the friendly-message pill
+// above handles it.
+import { XeExplainCard, XE_EXPLAIN_TOOLS } from "./XeExplainCard";
 
 /**
  * Phase 7.55-E3 — chat tool-result router.
@@ -194,6 +199,9 @@ export function RiskToolResultCard({ tool, result, onOpenResearch, onAskDawo }: 
       }
       return null;
     default:
+      if (XE_EXPLAIN_TOOLS.has(tool)) {
+        return <XeExplainCard tool={tool} result={r} />;
+      }
       return null;
   }
 }
@@ -228,6 +236,9 @@ export function hasRichRenderer(tool: string): boolean {
     tool === "superinvestor_holdings" ||
     tool === "ipo_verdict" ||
     tool === "portfolio_stress_ranking" ||
-    tool === "market_pulse"
+    tool === "market_pulse" ||
+    // XE UX Phase B — engine interrogation tools (no-engine result → the
+    // friendly-message pill renders instead; both are handled inline).
+    XE_EXPLAIN_TOOLS.has(tool)
   );
 }

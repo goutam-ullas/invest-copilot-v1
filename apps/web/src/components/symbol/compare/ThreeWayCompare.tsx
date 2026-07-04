@@ -87,6 +87,15 @@ export type ThreeWayCompareProps = {
   /** The user's reworked counter-thesis. "You" curve + diff render only when
    *  hasEdits. Dormant until the Idea Lab (L3) is shipped. */
   yourView?: YourViewSummary | null;
+  /** XE UX Phase C2 — the engine's REPRICED user distribution (from
+   *  /engines/valuation/xe-reprice, driven by the Brief's XE driver sliders).
+   *  When present + hasEdits, this ACTIVATES the dormant "You" curve using the
+   *  engine's real quantiles (p50 center + p10..p90 spread) rather than the
+   *  borrowed-spread YourViewSummary approximation. Absent → unchanged. */
+  youDistributionOverride?: {
+    quantiles?: { p10?: number | null; p50?: number | null; p90?: number | null };
+    hasEdits?: boolean;
+  } | null;
   /** Initial view. Default "distribution" (the hero L2 surface). The Street
    *  area (M3) passes "ladder" so the consolidated Street view leads with the
    *  point-estimate target ladder (the deep Dawo-vs-Street divergence read);
@@ -173,6 +182,7 @@ export function ThreeWayCompare({
   streetDispersion,
   variantPerception,
   yourView,
+  youDistributionOverride,
   defaultView = "distribution",
   compact = false,
 }: ThreeWayCompareProps) {
@@ -181,7 +191,23 @@ export function ThreeWayCompare({
   const [view, setView] = useState<"distribution" | "ladder">(defaultView);
   const [whyOpen, setWhyOpen] = useState(false);
 
-  const hasYou = Boolean(yourView?.hasEdits && yourView?.expected != null);
+  // XE UX Phase C2 — the engine reprice, when present, is the authoritative "You"
+  // view: its p50 is the center and its p10..p90 is the real spread. Otherwise
+  // fall back to the YourViewSummary point-estimate approximation.
+  const xeYou = youDistributionOverride;
+  const xeYouP50 = xeYou?.hasEdits ? (xeYou?.quantiles?.p50 ?? null) : null;
+  const xeYouSpread = (() => {
+    const q = xeYou?.quantiles;
+    if (!xeYou?.hasEdits || !q) return null;
+    if (typeof q.p10 === "number" && typeof q.p90 === "number" && q.p90 > q.p10) {
+      return Math.max(1, (q.p90 - q.p10) / 2.56); // p10..p90 ≈ ±1.28σ
+    }
+    return null;
+  })();
+  const youExpected = xeYouP50 ?? yourView?.expected ?? null;
+  const hasYou = Boolean(
+    (xeYouP50 != null) || (yourView?.hasEdits && yourView?.expected != null),
+  );
   const dawoBase: number | null = expectedPrice ?? targetBase;
 
   // ─── Street band shape ──────────────────────────────────────────────────
@@ -216,15 +242,17 @@ export function ThreeWayCompare({
     const ky = dist?.kde?.y ?? [];
     const haveDawo = kx.length > 1 && kx.length === ky.length;
 
-    // Spread for the "You" curve: borrow Dawo's p10..p90 width (or fall back
-    // to ~18% of the centre when Dawo has no distribution).
+    // Spread for the "You" curve: the engine reprice's own p10..p90 when present
+    // (Phase C2); else borrow Dawo's p10..p90 width; else ~18% of the centre.
     const youSpread =
-      haveDawo && dist
+      xeYouSpread != null
+        ? xeYouSpread
+        : haveDawo && dist
         ? Math.max(1, (dist.p90 - dist.p10) / 2.56) // p10..p90 ≈ ±1.28σ
-        : yourView?.expected != null
-          ? Math.abs(yourView.expected) * 0.18
+        : youExpected != null
+          ? Math.abs(youExpected) * 0.18
           : 0;
-    const youFn = hasYou ? youDistribution(yourView?.expected ?? null, youSpread) : null;
+    const youFn = hasYou ? youDistribution(youExpected, youSpread) : null;
     const streetFn =
       streetMean != null && streetSigma != null
         ? (x: number) => gauss(x, streetMean, streetSigma)
@@ -236,8 +264,8 @@ export function ThreeWayCompare({
     if (streetMean != null && streetSigma != null) {
       candidates.push(streetMean - 3 * streetSigma, streetMean + 3 * streetSigma);
     }
-    if (youFn && yourView?.expected != null) {
-      candidates.push(yourView.expected - 3 * youSpread, yourView.expected + 3 * youSpread);
+    if (youFn && youExpected != null) {
+      candidates.push(youExpected - 3 * youSpread, youExpected + 3 * youSpread);
     }
     if (typeof currentPrice === "number") candidates.push(currentPrice);
     if (candidates.length === 0) return null;
@@ -309,7 +337,7 @@ export function ThreeWayCompare({
       // neutral Dawo area off the `dawo` key instead.
       dawoSplit: haveDawo && cp != null,
     };
-  }, [distribution, streetMean, streetSigma, hasYou, yourView?.expected, currentPrice]);
+  }, [distribution, streetMean, streetSigma, hasYou, youExpected, xeYouSpread, currentPrice]);
 
   // ─── Target ladder rows (reuse FootballFieldChart) ──────────────────────
   const ladderRows: FootballFieldMethod[] = useMemo(() => {
@@ -322,13 +350,16 @@ export function ThreeWayCompare({
     if (targetLow != null && targetHigh != null && targetHigh > targetLow) {
       out.push({ name: "Dawo (bear → bull)", low: targetLow, high: targetHigh, confidence: "high" });
     }
-    if (hasYou && yourView?.expected != null) {
-      // Single-point "You" rendered as a hairline span so it shows on the field.
-      const yv = yourView.expected;
-      out.push({ name: "Your view", low: yv * 0.99, high: yv * 1.01, confidence: "low" });
+    if (hasYou && youExpected != null) {
+      // The engine reprice's real p10..p90 span when present (Phase C2), else a
+      // hairline span around the point estimate so it shows on the field.
+      const yq = xeYou?.quantiles;
+      const lo = (xeYouP50 != null && typeof yq?.p10 === "number") ? yq.p10! : youExpected * 0.99;
+      const hi = (xeYouP50 != null && typeof yq?.p90 === "number") ? yq.p90! : youExpected * 1.01;
+      out.push({ name: "Your view", low: lo, high: hi, confidence: "low" });
     }
     return out;
-  }, [streetLow, streetHigh, streetMean, targetLow, targetHigh, hasYou, yourView?.expected]);
+  }, [streetLow, streetHigh, streetMean, targetLow, targetHigh, hasYou, youExpected, xeYouP50, xeYou]);
 
   // ─── Percentile-label geometry (ported from ScenarioDistribution) ───────
   // Anchor-flip + vertical-stagger so the Low end / Most likely / High end

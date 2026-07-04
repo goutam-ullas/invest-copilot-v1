@@ -40,6 +40,8 @@ import { MacroFitLine } from "./MacroFitLine";
 import { AnalysisProgressChecklist } from "./AnalysisProgressChecklist";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import { XeBriefPanel } from "./xe/XeBriefPanel";
+import type { XeUserDistribution } from "./xe/XeDriverSliders";
+import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { ThreeWayCompare } from "../compare/ThreeWayCompare";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { streetRatingLabel } from "@/lib/signals";
@@ -790,6 +792,31 @@ export function SymbolHero({
     }
   }, [rd, symbol]);
 
+  // XE UX Phase C2 — the user's engine-repriced distribution (bubbled up from the
+  // XeBriefPanel driver sliders) → feeds the ThreeWayCompare "You" curve. Cleared
+  // on symbol change.
+  const [xeUserDist, setXeUserDist] = useState<XeUserDistribution | null>(null);
+  useEffect(() => { setXeUserDist(null); }, [symbol]);
+
+  // XE UX Phase B — engine what-if pre-apply from chat (apply_whatif with
+  // overrides.engine). We read the shared bus WITHOUT consuming it (engine
+  // overrides carry no LA deltas/scenario, so ValuationTab's injectedApplied
+  // stays null and is unaffected). Re-applying the same overrides is idempotent.
+  const { lastApplyWhatif } = usePanelCommand();
+  const [xeApplied, setXeApplied] = useState<{ overrides: Record<string, number>; label?: string | null } | null>(null);
+  useEffect(() => {
+    const w = lastApplyWhatif;
+    if (!w || !w.symbol || w.symbol.toUpperCase() !== symbol.toUpperCase()) return;
+    const ov = w.overrides as any;
+    if (ov && ov.engine && ov.driverOverrides && typeof ov.driverOverrides === "object") {
+      setXeApplied({ overrides: ov.driverOverrides, label: ov.label ?? null });
+    } else if (ov && ov.engine && ov.driver_overrides && typeof ov.driver_overrides === "object") {
+      // tolerate the raw backend shape (snake_case) if it flows through un-normalized
+      setXeApplied({ overrides: ov.driver_overrides, label: ov.label ?? null });
+    }
+  }, [lastApplyWhatif, symbol]);
+  useEffect(() => { setXeApplied(null); }, [symbol]);
+
   // FIX 4 (MVP M2) — clear the onboarding question-cue session flag when the
   // user enters the read and backs out WITHOUT capturing. `dawo_onboarding_
   // symbol` makes the Brief lead with the question-cue; the orchestrator clears
@@ -1108,7 +1135,15 @@ export function SymbolHero({
           engine authorship (checklist.engine === 'expectations_engine:v1'), so
           it is a no-op on legacy rows / with the flag off. Numbers come from the
           locked checklist; the narrator prose is a validated layer on top. */}
-      <XeBriefPanel checklist={ck} spot={price} onTriggerClick={onCatalystClick} />
+      <XeBriefPanel
+        checklist={ck}
+        spot={price}
+        symbol={symbol}
+        onTriggerClick={onCatalystClick}
+        onUserDistribution={setXeUserDist}
+        appliedDriverOverrides={xeApplied?.overrides ?? null}
+        appliedLabel={xeApplied?.label ?? null}
+      />
 
       {/* ACC M1.A — the visible conviction RECORD + the "confident hold,
           because →" capture. Dawo gave the evidence (verdict + "what the Street
@@ -1189,6 +1224,11 @@ export function SymbolHero({
             streetDispersion={ck?.sell_side_dispersion ?? null}
             variantPerception={ck?.variant_perception ?? null}
             yourView={yourView}
+            youDistributionOverride={
+              xeUserDist?.hasEdits
+                ? { quantiles: xeUserDist.quantiles, hasEdits: true }
+                : null
+            }
           />
         )}
 
