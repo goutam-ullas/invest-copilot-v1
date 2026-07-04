@@ -1935,7 +1935,8 @@ def _xe_quantiles(sorted_vals: list[float], levels=(0.10, 0.25, 0.50, 0.75, 0.90
     return out
 
 
-def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> dict:
+def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345,
+                         return_draws: bool = False) -> dict:
     """Monte-Carlo the assembled prior through the DCF kernel → a fair-value
     DISTRIBUTION (quantiles p10/p25/p50/p75/p90 + mean + the raw sample).
 
@@ -1949,7 +1950,15 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
     Consumes the prior object from prior_assembler.assemble_prior(). Returns a
     dict; never raises. Abstains (invertible=False passthrough) for sectors the
     prior marked not-invertible.
-    """
+
+    `return_draws` (additive, default False → byte-identical to the prior
+    contract): when True, ALSO return `draw_records` — one dict per MC draw in
+    DRAW ORDER (not sorted), each `{fv, g_y1, g25, mstar, wacc, g_term}`. This is
+    the per-draw driver vector the Phase-4 scenario clusterer needs for
+    dominant-driver attribution; it is deterministic under the seed, so a
+    scenario pass re-runs this on the aggregator's posterior prior and reproduces
+    the exact same draws. Existing callers pass no flag and get no draw_records
+    (zero extra allocation)."""
     import random as _random
 
     try:
@@ -2038,6 +2047,7 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
         rho_m = 0.55
 
         fvs: list[float] = []
+        draw_records: list[dict] | None = [] if return_draws else None
         n = max(1, int(n))
         for _ in range(n):
             z_sys = rng.gauss(0.0, 1.0)          # shared systematic factor
@@ -2109,12 +2119,22 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
             # then floor at $0.01 — negative equity is a valid finding but not a price
             if spot > 0.0:
                 fv = _clamp(fv, spot * _fv_lo, spot * _fv_hi)
-            fvs.append(max(0.01, fv))
+            fv_final = max(0.01, fv)
+            fvs.append(fv_final)
+            if draw_records is not None:
+                # per-draw driver vector paired with the FINAL (winsorized+floored)
+                # fair value — so a scenario slice attributes to the same drivers
+                # that produced the published quantiles. g25 is the years-2-5
+                # growth level; g_term the (Gordon-capped) terminal growth.
+                draw_records.append({
+                    "fv": fv_final, "g_y1": g_y1, "g25": g25_draw,
+                    "mstar": mstar, "wacc": wacc_draw, "g_term": g_term_draw,
+                })
 
         fvs_sorted = sorted(fvs)
         q = _xe_quantiles(fvs_sorted)
         mean_fv = sum(fvs) / len(fvs)
-        return {
+        out = {
             "ok": True,
             "invertible": True,
             "symbol": prior.get("symbol"),
@@ -2125,6 +2145,9 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345) -> di
             "mean": mean_fv,
             "samples": fvs_sorted,   # ascending; callers can subsample for storage
         }
+        if draw_records is not None:
+            out["draw_records"] = draw_records
+        return out
     except Exception as e:  # never raise
         log.warning("run_dcf_distribution failed for %s: %s",
                     (prior or {}).get("symbol"), e)

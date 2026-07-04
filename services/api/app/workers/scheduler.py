@@ -2715,6 +2715,26 @@ def job_event_driven_reanalysis():
             return
         candidates = result.get("candidates", [])
         triggers = result.get("triggers", {})
+
+        # Expectations-Engine falsifier watcher (Phase 4, PR-4.2, ship-dark behind
+        # XE_SCENARIO_TRIGGERS_ENABLED): fire any engine-authored scenario trigger
+        # whose metric has crossed its threshold → the symbol becomes a re-analysis
+        # candidate AND any user conviction that adopted that trigger is resolved
+        # (condition_fired = the ACC revisit). Own connection + commit; additive —
+        # a no-op when the flag is off. Never breaks the job.
+        try:
+            from app.engines.expectations.scenario_watcher import run_scenario_watch
+            watch = run_scenario_watch(region="us", fire=True)
+            fired = watch.get("fired_symbols") or []
+            if fired:
+                triggers["scenario_trigger"] = fired
+                candidates = sorted(set(candidates) | set(fired))
+                log.info("scheduler: scenario watcher fired %d triggers (%d ACC "
+                         "convictions resolved): %s",
+                         watch.get("n_fired"), watch.get("n_acc_resolved"), fired)
+        except Exception as e:
+            log.warning("scheduler: scenario watcher failed (non-blocking): %s", e)
+
         log.info("scheduler: event_driven_reanalysis: %d candidates (triggers: %s)",
                  len(candidates), {k: len(v) for k, v in triggers.items() if v})
 

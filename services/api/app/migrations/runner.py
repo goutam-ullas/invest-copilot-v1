@@ -1208,6 +1208,21 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260704_0217",
         module="app.migrations.versions.v20260704_0218_expectations_monitor_runs",
     ),
+    Migration(
+        revision="20260704_0219",
+        down_revision="20260704_0218",
+        module="app.migrations.versions.v20260704_0219_scenario_triggers",
+    ),
+    Migration(
+        revision="20260704_0220",
+        down_revision="20260704_0219",
+        module="app.migrations.versions.v20260704_0220_examined_conviction_revisit_struct",
+    ),
+    Migration(
+        revision="20260704_0221",
+        down_revision="20260704_0220",
+        module="app.migrations.versions.v20260704_0221_belief_updates",
+    ),
 ]
 
 

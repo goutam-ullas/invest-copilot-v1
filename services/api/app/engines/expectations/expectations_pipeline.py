@@ -400,6 +400,14 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         distribution = _build_distribution_object(
             sym, region, now, spot, sector, prior, prior_dist, agg,
             widened_q, cal, p_beat_pct)
+        # Phase 4 (ship-dark, additive): attach bear/base/bull scenarios (+
+        # falsifier triggers) and the narrated brief for PUBLISHED names only —
+        # both are moot on an abstain and cost real compute/LLM, so we skip them
+        # there. Each is independently flag-gated inside _enrich_phase4, so
+        # burn-in (all Phase-4 flags off) is unchanged.
+        if not decision.get("abstain"):
+            _enrich_phase4(distribution, agg, conn=conn, run_llm=run_llm,
+                           seed=seed, n=n or _n_draws())
         result["distribution"] = distribution
 
         if decision.get("abstain"):
@@ -497,6 +505,48 @@ def _build_distribution_object(symbol, region, now, spot, sector, prior,
     }
 
 
+def _scenarios_enabled() -> bool:
+    return os.getenv("XE_SCENARIOS_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+def _narrator_enabled() -> bool:
+    return os.getenv("XE_NARRATOR_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+def _enrich_phase4(distribution: dict, agg: dict, *, conn, run_llm: bool,
+                   seed: int, n: int) -> None:
+    """Attach Phase-4 product layers onto the (published) distribution IN PLACE:
+
+      distribution["scenarios"] — bear/base/bull quantile slices + triggers
+                                  (deterministic; XE_SCENARIOS_ENABLED)
+      distribution["narrative"] — the narrated brief (one Sonnet call over the
+                                  LOCKED object; XE_NARRATOR_ENABLED + run_llm)
+
+    Each is independently gated + fully guarded — a failure in one never touches
+    the other or the locked numbers. Never raises."""
+    # scenarios FIRST — the narrator's context + number-validator both consume
+    # the scenario fair values/thresholds, so they must exist before narrate().
+    if _scenarios_enabled():
+        try:
+            from . import scenario_cluster
+            sc = scenario_cluster.cluster_scenarios(
+                distribution, agg.get("posterior_prior"),
+                conn=conn, seed=seed, n=n)
+            if sc.get("ok"):
+                distribution["scenarios"] = sc.get("scenarios")
+        except Exception as e:
+            log.warning("_enrich_phase4 scenarios(%s) failed: %s",
+                        distribution.get("symbol"), e)
+    if _narrator_enabled() and run_llm:
+        try:
+            from . import narrator
+            nar = narrator.narrate(distribution, run_llm=run_llm)
+            distribution["narrative"] = nar
+        except Exception as e:
+            log.warning("_enrich_phase4 narrate(%s) failed: %s",
+                        distribution.get("symbol"), e)
+
+
 def _variant_perception(symbol, spot, p50, prior, prior_dist) -> str:
     """One sentence: how far the base-rate-plausible fair value sits from the
     market price, and which way. The fv-vs-spot gap is the damped base-rate
@@ -585,6 +635,10 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
         "p_beat_sector_pct": p_beat_pct,
         "n_seats_used": distribution.get("n_seats_used"),
         "engine": "expectations_engine:v1",
+        # Phase 4 product layers (None when their flags are off → the frontend
+        # renders numbers-only / no chips, which is a valid state).
+        "scenarios": distribution.get("scenarios"),
+        "narrative": distribution.get("narrative"),
         "abstained": bool(abstained),
         "abstain_reasons": (decision or {}).get("reasons") if abstained else None,
     }
@@ -717,6 +771,65 @@ def _persist_forecast_distribution(conn, distribution: dict) -> bool:
     except Exception as e:
         log.warning("_persist_forecast_distribution(%s) failed: %s", sym, e)
         return False
+
+
+def _scenario_triggers_enabled() -> bool:
+    return os.getenv("XE_SCENARIO_TRIGGERS_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+def _persist_scenario_triggers(conn, distribution: dict) -> int:
+    """Write the engine-authored scenario triggers (one row per bear/base/bull)
+    into scenario_triggers, idempotent per (symbol, region, run_ts, kind). These
+    are the falsifier-watchers the reanalysis job scans (and the ACC revisit
+    suggestions). Gated by the CALLER behind XE_SCENARIO_TRIGGERS_ENABLED. Each
+    write is savepoint-wrapped. Returns the count written. Never raises."""
+    scenarios = distribution.get("scenarios") or []
+    if not scenarios:
+        return 0
+    sym = distribution["symbol"]
+    region = distribution.get("region", "us")
+    run_ts = distribution.get("run_ts")
+    written = 0
+    for sc in scenarios:
+        trig = sc.get("trigger") or {}
+        params = {
+            "sym": sym, "reg": region, "rts": run_ts, "mv": MODEL_VERSION,
+            "kind": sc.get("kind"),
+            "dom": sc.get("dominant_driver") or trig.get("dominant_driver"),
+            "metric": trig.get("metric"), "comp": trig.get("comparator"),
+            "thr": trig.get("threshold"), "unit": trig.get("unit"),
+            "dl": trig.get("deadline"), "fv": sc.get("fair_value"),
+            "rat": trig.get("rationale"),
+        }
+        if not params["metric"] or not params["comp"]:
+            continue
+        try:
+            with conn.begin_nested():
+                # SUPERSEDE all prior UN-FIRED triggers for this (symbol, kind) —
+                # not just same-day — so a fresh run's thresholds fully replace
+                # stale ones and the watcher can never fire a superseded
+                # fair_value against today's price. FIRED rows are KEPT (audit of
+                # what actually fired). This makes the watcher's "freshest run
+                # only" contract true at the source.
+                conn.execute(text(
+                    "DELETE FROM scenario_triggers WHERE symbol = :sym "
+                    "AND region = :reg AND scenario_kind = :kind "
+                    "AND fired_at IS NULL"
+                ), {"sym": sym, "reg": region, "kind": params["kind"]})
+                conn.execute(text("""
+                    INSERT INTO scenario_triggers
+                      (symbol, region, run_ts, model_version, scenario_kind,
+                       dominant_driver, trigger_metric, comparator, threshold,
+                       unit, deadline, fair_value, rationale)
+                    VALUES
+                      (:sym, :reg, :rts, :mv, :kind, :dom, :metric, :comp, :thr,
+                       :unit, :dl, :fv, :rat)
+                """), params)
+            written += 1
+        except Exception as e:
+            log.warning("_persist_scenario_triggers(%s/%s) rolled back: %s",
+                        sym, params.get("kind"), e)
+    return written
 
 
 def persist_compat_rows(conn, compat: dict) -> dict:
@@ -885,7 +998,8 @@ def persist_symbol(conn, result: dict) -> dict:
     (XE_ENGINE_WRITE_COMPAT=1). Each write is independently savepoint-wrapped.
     Returns the per-write bools. Never raises."""
     written = {"ledger": False, "distribution": False,
-               "research": False, "rankings": False, "compat_skipped": False}
+               "research": False, "rankings": False, "compat_skipped": False,
+               "scenario_triggers": 0}
     dist = result.get("distribution")
     if dist:
         # only write the scoreable ledger + distribution when NOT abstaining
@@ -893,6 +1007,12 @@ def persist_symbol(conn, result: dict) -> dict:
         if not result.get("abstain"):
             written["ledger"] = _persist_ledger(conn, dist)
             written["distribution"] = _persist_forecast_distribution(conn, dist)
+            # scenario triggers (ship-dark; own gate). Additive to a NEW table
+            # nothing reads until the watcher flag is on — safe to write during
+            # burn-in when XE_SCENARIOS_ENABLED produced them, but gated so the
+            # default burn-in (scenarios off) writes nothing.
+            if _scenario_triggers_enabled():
+                written["scenario_triggers"] = _persist_scenario_triggers(conn, dist)
     # SHIP-DARK: withhold BOTH compat rows unless the cutover gate is on.
     if not _write_compat_enabled():
         written["compat_skipped"] = True
@@ -948,6 +1068,7 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
 
     symbols_ok = abstained = errored = degenerate = 0
     ledger_written = dist_written = compat_research = compat_rankings = 0
+    scenario_triggers_written = 0
     health: list[dict] = []
     try:
         eng = get_engine()
@@ -984,6 +1105,7 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
                     dist_written += 1 if w["distribution"] else 0
                     compat_research += 1 if w["research"] else 0
                     compat_rankings += 1 if w["rankings"] else 0
+                    scenario_triggers_written += int(w.get("scenario_triggers") or 0)
                     symbols_ok += 1
                 except Exception as e:
                     errored += 1
@@ -998,6 +1120,7 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
             "compat_research_written": compat_research,
             "compat_rankings_written": compat_rankings,
             "compat_rows_written": compat_research + compat_rankings,
+            "scenario_triggers_written": scenario_triggers_written,
             "health": health,
         }
     except Exception as e:

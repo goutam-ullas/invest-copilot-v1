@@ -39,6 +39,7 @@ import { SuperinvestorLine } from "./SuperinvestorLine";
 import { MacroFitLine } from "./MacroFitLine";
 import { AnalysisProgressChecklist } from "./AnalysisProgressChecklist";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
+import { XeBriefPanel } from "./xe/XeBriefPanel";
 import { ThreeWayCompare } from "../compare/ThreeWayCompare";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { streetRatingLabel } from "@/lib/signals";
@@ -1100,6 +1101,14 @@ export function SymbolHero({
           cleared reconciliation + the count of independent sources behind it.
           A thin, positive trust substrate before the evidence drill-down. */}
       {trustRibbon}
+
+      {/* Phase 4 (ship-dark, NEXT_PUBLIC_XE_BRIEF) — the Expectations-Engine
+          surface: "what's priced in" + fair-value interval band + expected-
+          return decomposition + trigger chips. Gated internally on the flag AND
+          engine authorship (checklist.engine === 'expectations_engine:v1'), so
+          it is a no-op on legacy rows / with the flag off. Numbers come from the
+          locked checklist; the narrator prose is a validated layer on top. */}
+      <XeBriefPanel checklist={ck} spot={price} onTriggerClick={onCatalystClick} />
 
       {/* ACC M1.A — the visible conviction RECORD + the "confident hold,
           because →" capture. Dawo gave the evidence (verdict + "what the Street

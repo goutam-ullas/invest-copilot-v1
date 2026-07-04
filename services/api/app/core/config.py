@@ -186,6 +186,34 @@ class Settings:
     #   (pit_engine_runs). The harness itself runs read-only without the flag; the
     #   flag only gates writing the pit_engine_runs rows.
     XE_PIT_ENGINE_ENABLED: bool = os.getenv("XE_PIT_ENGINE_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # ── Phase 4 — narrator / scenarios / triggers / belief updates (all SHIP-DARK,
+    #   default OFF; additive on top of the locked engine object). Each is an
+    #   independent gate so burn-in (XE_ENGINE_ENABLED=1, the rest 0) is UNCHANGED
+    #   in cost + behavior — none of these run during burn-in.
+    # XE_NARRATOR_ENABLED (PR-4.1): ONE Sonnet call over the LOCKED distribution
+    #   object → thesis + quantified variant perception + pre-mortem. A prose-number
+    #   VALIDATOR drops any sentence whose number does not match the locked object;
+    #   numbers NEVER regenerate from the LLM. No template auto-synthesis (a missing
+    #   narrative yields a numbers-only brief, explicitly labeled). Adds ~1 LLM call
+    #   per published symbol only when ON.
+    XE_NARRATOR_ENABLED: bool = os.getenv("XE_NARRATOR_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_NARRATOR_MODEL: str = os.getenv("XE_NARRATOR_MODEL", "claude-sonnet-4-6")
+    # XE_SCENARIOS_ENABLED (PR-4.2): cluster bear/base/bull from the posterior MC
+    #   draws (quantile slices + dominant-driver attribution) and attach a
+    #   falsifier trigger {metric, comparator, threshold, deadline} to each. Pure
+    #   deterministic compute (re-runs the seeded MC on the aggregator's posterior
+    #   prior — no LLM). Off during burn-in.
+    XE_SCENARIOS_ENABLED: bool = os.getenv("XE_SCENARIOS_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # XE_SCENARIO_TRIGGERS_ENABLED (PR-4.2): gates BOTH the scenario_triggers
+    #   persistence AND the falsifier-watcher wired into job_event_driven_reanalysis
+    #   (a fired trigger → a reanalysis candidate + fires any matching user
+    #   examined_conviction revisit condition = the ACC bridge). Default OFF.
+    XE_SCENARIO_TRIGGERS_ENABLED: bool = os.getenv("XE_SCENARIO_TRIGGERS_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # XE_BELIEF_UPDATE_ENABLED (PR-4.3): scoped belief updates — a small event →
+    #   one bounded, logged delta (cheap, no full pipeline); an earnings print /
+    #   fired trigger → a full run_symbol re-run. Default OFF.
+    XE_BELIEF_UPDATE_ENABLED: bool = os.getenv("XE_BELIEF_UPDATE_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_BELIEF_UPDATE_MODEL: str = os.getenv("XE_BELIEF_UPDATE_MODEL", "claude-haiku-4-5-20251001")
     MACRO_OUTLOOK_BACKFILL_YEARS: int = int(os.getenv("MACRO_OUTLOOK_BACKFILL_YEARS", "5"))
     # Macro overlay — daily spot panel + WACC/scenario tilts + LA prompt block.
     MACRO_PANEL_REFRESH_ENABLED: bool = os.getenv("MACRO_PANEL_REFRESH_ENABLED", "true").lower() in {"1", "true", "yes"}

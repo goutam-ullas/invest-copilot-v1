@@ -58,13 +58,24 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                revisit_by=None, trigger_provenance="pull",
                                source_artifact="stance", grounded_signals=0,
                                region="us", allocation_batch_id=None,
-                               allocation_pct=None) -> dict:
+                               allocation_pct=None, revisit_metric=None,
+                               revisit_comparator=None, revisit_threshold=None,
+                               revisit_unit=None, revisit_source_run_ts=None) -> dict:
     """Append a user-authored conviction artifact. Validates non-empty reason +
     enum fields at the engine boundary. Returns {ok}. Never raises.
 
     `allocation_batch_id` / `allocation_pct` are OPTIONAL (default None) and only
     set by the Track-B batch allocation path — every existing single-symbol
-    caller is unaffected (both columns are nullable and default NULL)."""
+    caller is unaffected (both columns are nullable and default NULL).
+
+    The `revisit_*` structured fields (Phase 4, all OPTIONAL) let a conviction
+    ADOPT an engine scenario trigger as a MACHINE-RESOLVABLE revisit condition:
+    when a matching scenario trigger fires, the falsifier watcher resolves this
+    row (condition_fired). `revisit_kind` is DERIVED — 'falsifier' when a
+    `revisit_metric` is supplied, else 'free_text' (the legacy default). A
+    free-text `revisit_condition` may coexist as the human-readable prose. The
+    columns are written defensively: on a DB predating migration 0218 (no
+    structured columns) we fall back to the legacy INSERT so nothing breaks."""
     if not EXAMINED_CONVICTION_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
     try:
@@ -81,18 +92,43 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
             alloc_pct = float(allocation_pct) if allocation_pct is not None else None
         except (TypeError, ValueError):
             alloc_pct = None
+        try:
+            revisit_thr = float(revisit_threshold) if revisit_threshold is not None else None
+        except (TypeError, ValueError):
+            revisit_thr = None
+        revisit_kind = "falsifier" if revisit_metric else "free_text"
+        base_params = {"u": user_id, "s": sym, "r": region, "st": stance,
+                       "sa": stance_action, "c": conviction, "rs": reason,
+                       "rc": revisit_condition, "rb": revisit_by, "tp": prov,
+                       "src": source_artifact, "gs": int(grounded_signals or 0),
+                       "abid": allocation_batch_id, "apct": alloc_pct}
+        struct_params = {"rk": revisit_kind, "rm": revisit_metric,
+                         "rcp": revisit_comparator, "rt": revisit_thr,
+                         "ru": revisit_unit, "rsr": revisit_source_run_ts}
         eng = get_engine()
         with eng.connect() as conn:
-            conn.execute(text("""
-                INSERT INTO examined_conviction
-                  (user_id, symbol, region, stance, stance_action, conviction, reason,
-                   revisit_condition, revisit_by, trigger_provenance, source_artifact,
-                   grounded_signals, allocation_batch_id, allocation_pct)
-                VALUES (:u,:s,:r,:st,:sa,:c,:rs,:rc,:rb,:tp,:src,:gs,:abid,:apct)
-            """), {"u": user_id, "s": sym, "r": region, "st": stance, "sa": stance_action,
-                   "c": conviction, "rs": reason, "rc": revisit_condition, "rb": revisit_by,
-                   "tp": prov, "src": source_artifact, "gs": int(grounded_signals or 0),
-                   "abid": allocation_batch_id, "apct": alloc_pct})
+            try:
+                with conn.begin_nested():
+                    conn.execute(text("""
+                        INSERT INTO examined_conviction
+                          (user_id, symbol, region, stance, stance_action, conviction, reason,
+                           revisit_condition, revisit_by, trigger_provenance, source_artifact,
+                           grounded_signals, allocation_batch_id, allocation_pct,
+                           revisit_kind, revisit_metric, revisit_comparator,
+                           revisit_threshold, revisit_unit, revisit_source_run_ts)
+                        VALUES (:u,:s,:r,:st,:sa,:c,:rs,:rc,:rb,:tp,:src,:gs,:abid,:apct,
+                                :rk,:rm,:rcp,:rt,:ru,:rsr)
+                    """), {**base_params, **struct_params})
+            except Exception as e:
+                # DB predates the structured-revisit columns → legacy INSERT.
+                log.debug("record_examined_conviction structured insert fell back: %s", e)
+                conn.execute(text("""
+                    INSERT INTO examined_conviction
+                      (user_id, symbol, region, stance, stance_action, conviction, reason,
+                       revisit_condition, revisit_by, trigger_provenance, source_artifact,
+                       grounded_signals, allocation_batch_id, allocation_pct)
+                    VALUES (:u,:s,:r,:st,:sa,:c,:rs,:rc,:rb,:tp,:src,:gs,:abid,:apct)
+                """), base_params)
             conn.commit()
         return {"ok": True, "symbol": sym}
     except Exception as e:
