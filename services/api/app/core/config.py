@@ -173,6 +173,16 @@ class Settings:
     #   ship_dark passthrough) until the Phase-6 cutover, flipped together with the
     #   read-path repoint + NEXT_PUBLIC_XE_BRIEF.
     XE_REPRICE_ENABLED: bool = os.getenv("XE_REPRICE_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # XE_BRIEF_TOOLS — server-side ship-dark gate for the engine chat-EDIT branch
+    #   inside copilot_tools.whatif_valuation (the 5 explain_* interrogation tools
+    #   are always registered — they no-op cleanly on non-engine rows — but the NL
+    #   what-if REROUTE to the engine reprice bridge only fires when this is on).
+    #   Unset → follows XE_REPRICE_ENABLED (so enabling the bridge in dev routes the
+    #   chat-edit too). Flipped at the Phase-6 cutover with NEXT_PUBLIC_XE_BRIEF.
+    XE_BRIEF_TOOLS: bool = os.getenv(
+        "XE_BRIEF_TOOLS",
+        os.getenv("XE_REPRICE_ENABLED", "0"),
+    ).lower() in {"1", "true", "yes"}
     # ── Phase 5 — integrity guards as CI (ship-dark, default OFF) ────────────
     # XE_MONITORS_ENABLED: gates the nightly integrity-monitor cron
     #   (job_expectations_monitors: anchor alarm + entropy floor + coverage

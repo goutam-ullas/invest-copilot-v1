@@ -11218,10 +11218,44 @@ def record_examined_conviction_route(
         source_artifact=body.get("source_artifact", "stance"),
         grounded_signals=body.get("grounded_signals", 0),
         region=body.get("region", "us"),
+        # XE UX Phase C3 — structured (machine-resolvable) revisit fields. When
+        # supplied (the frontend pre-fills them from the engine's bear trigger via
+        # suggest_revisit_from_scenarios), the conviction ADOPTS the falsifier so a
+        # matching scenario trigger firing resolves it (condition_fired). All
+        # OPTIONAL — a bare stance capture omits them and behaves exactly as before.
+        revisit_metric=body.get("revisit_metric"),
+        revisit_comparator=body.get("revisit_comparator"),
+        revisit_threshold=body.get("revisit_threshold"),
+        revisit_unit=body.get("revisit_unit"),
+        revisit_source_run_ts=body.get("revisit_source_run_ts"),
     )
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("error", "failed"))
     return res
+
+
+@router.get("/thesis/suggested-revisit/{symbol}")
+def suggested_revisit_route(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),   # authed, NOT Pro-gated
+):
+    """XE UX Phase C3 — the engine's BEAR scenario trigger as a ready-to-adopt,
+    machine-resolvable revisit condition, so the capture UI can pre-fill 'watch
+    for X'. Returns {ok, suggestion:{metric,comparator,threshold,unit,deadline,
+    prose,kind:'falsifier',source_run_ts}} or {ok:True, suggestion:None} when the
+    engine hasn't published scenario triggers for this name (e.g. legacy row /
+    burn-in throttle). Read-only; never 404s (absence is a valid state)."""
+    import logging
+    from app.db import get_engine
+    from app.engines.expectations.examined_conviction_bridge import suggest_revisit_from_scenarios
+    try:
+        with get_engine().connect() as conn:
+            sug = suggest_revisit_from_scenarios(conn, symbol.upper(), region=region)
+        return {"ok": True, "symbol": symbol.upper(), "suggestion": sug}
+    except Exception as e:
+        logging.getLogger(__name__).warning("suggested_revisit_route(%s) failed: %s", symbol, e)
+        return {"ok": True, "symbol": symbol.upper(), "suggestion": None}
 
 
 @router.get("/thesis/examined-conviction/{symbol}")

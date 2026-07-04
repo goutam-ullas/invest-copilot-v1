@@ -4814,6 +4814,132 @@ def _whatif_answer(symbol: str, clause: str, prior: Any, new: Any, interpretatio
     return f"Repriced {symbol} for your what-if — {interpretation or clause}"
 
 
+# XE UX Phase B2 — map the (already-grounded) LA-space what-if deltas onto the
+# Expectations-Engine driver space so the same NL clause can reprice the engine's
+# MC-DCF via the Phase-A bridge. Reuses `_map_whatif_clause`'s LLM mapping (no
+# second call). LA key → engine driver key:
+#   revenue_growth_cagr → growth_2_5   margin_y5 → margin
+#   wacc_override        → wacc         terminal_growth → terminal
+_LA_TO_XE_DRIVER = {
+    "revenue_growth_cagr": "growth_2_5",
+    "margin_y5": "margin",
+    "wacc_override": "wacc",
+    "terminal_growth": "terminal",
+}
+
+
+def _map_whatif_clause_to_engine_drivers(mapped: dict) -> dict:
+    """Translate the LA-space `assumption_deltas` from `_map_whatif_clause` into
+    engine `driver_overrides` (absolute target means keyed by engine driver). The
+    Phase-A bridge clamps to base-rate rails, so we pass through as-is. Only the
+    four drivers the engine models are carried (exit_multiple has no engine
+    analog and is dropped)."""
+    deltas = mapped.get("assumption_deltas")
+    deltas = deltas if isinstance(deltas, dict) else {}
+    out: dict[str, float] = {}
+    for la_key, xe_key in _LA_TO_XE_DRIVER.items():
+        v = deltas.get(la_key)
+        if v is None:
+            continue
+        try:
+            fv = float(v)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(fv):
+            out[xe_key] = fv
+    return out
+
+
+def _engine_whatif_valuation(symbol: str, clause: str, engine_ck: dict,
+                             user_id: str | None = None) -> dict:
+    """Engine-authored what-if: map the clause → engine driver overrides (reusing
+    the LA-grounded LLM mapping) → reprice via the Phase-A bridge
+    (reprice_with_driver_adjustments). Returns the whatif_valuation contract shape
+    (answer + overrides) with an engine `driver_overrides` bag the frontend routes
+    into the XE sliders via `apply_xe_whatif`. Ship-dark: the bridge returns
+    {invertible:False, reason:'ship_dark'} when XE_REPRICE_ENABLED is off, which
+    we surface as a graceful 'engine editing not enabled yet' note. Never raises."""
+    # Ground the mapping on the ENGINE checklist's own scenarios + variant so the
+    # clause lands realistically (a downside clause → toward the bear driver_readout).
+    scenarios = engine_ck.get("scenarios") if isinstance(engine_ck.get("scenarios"), list) else []
+    psa: dict = {}
+    for sc in scenarios:
+        if isinstance(sc, dict) and sc.get("kind") in ("bear", "base", "bull"):
+            psa[sc["kind"]] = {"rationale": sc.get("driver_readout") or ""}
+    context = {
+        "narrative_sensitivity": None,
+        "per_scenario_assumptions": psa or None,
+        "scenario_probabilities": None,
+        "valuation_method_weights": None,
+    }
+    try:
+        mapped = _map_whatif_clause(clause, symbol, context) or {}
+    except Exception as e:
+        log.warning("engine whatif map failed for %s: %s", symbol, e)
+        return {
+            "type": "whatif_valuation", "ok": False, "symbol": symbol,
+            "error": "mapping_failed",
+            "answer": (
+                f"I couldn't translate that into engine driver changes for {symbol}. "
+                "Try naming a driver (growth, margins, discount rate)."
+            ),
+        }
+    driver_overrides = _map_whatif_clause_to_engine_drivers(mapped)
+    if not driver_overrides:
+        return {
+            "type": "whatif_valuation", "ok": False, "symbol": symbol, "clause": clause,
+            "error": "no_mappable_change",
+            "answer": (
+                f"That what-if didn't map to an engine driver change for {symbol}. "
+                "Try naming growth, margins, terminal growth, or the discount rate."
+            ),
+        }
+    from .expectations.driver_reprice import reprice_with_driver_adjustments
+    res = reprice_with_driver_adjustments(symbol, driver_overrides, units="absolute")
+    interpretation = str(mapped.get("interpretation") or "").strip()
+    if not res.get("ok") or not res.get("invertible"):
+        reason = res.get("reason")
+        if reason == "ship_dark":
+            note = "Engine what-if editing isn't enabled yet — I mapped your change but couldn't reprice it live."
+        elif reason in ("sector_not_fcf_invertible", "not_invertible"):
+            note = f"{symbol} is a sector the engine can't invert to a DCF, so I can't reprice drivers here."
+        else:
+            note = f"I couldn't reprice {symbol}'s engine drivers for that what-if."
+        return {
+            "type": "whatif_valuation", "ok": True, "symbol": symbol, "clause": clause,
+            "engine": True,
+            "answer": (interpretation + " — " if interpretation else "") + note,
+            "interpretation": interpretation or None,
+            # still hand the sliders the mapped overrides so the panel pre-applies them
+            "overrides": {"engine": True, "driver_overrides": driver_overrides,
+                          "label": _whatif_label(clause)},
+            "reason": reason,
+        }
+    u = res.get("user") or {}
+    uq = u.get("quantiles") or {}
+    d_p50 = ((res.get("dawo") or {}).get("quantiles") or {}).get("p50")
+    u_p50 = uq.get("p50")
+    answer = _whatif_answer(symbol, clause, d_p50, u_p50, interpretation)
+    return {
+        "type": "whatif_valuation", "ok": True, "symbol": symbol, "clause": clause,
+        "engine": True,
+        "answer": answer,
+        "interpretation": interpretation or None,
+        "rationale": (str(mapped.get("rationale") or "").strip() or None),
+        "prior_expected": d_p50, "new_expected": u_p50,
+        "overrides": {
+            "engine": True,
+            "driver_overrides": res.get("applied_overrides") or driver_overrides,
+            "clamped": res.get("clamped") or None,
+            "sigma_distance": res.get("sigma_distance") or None,
+            "label": _whatif_label(clause),
+        },
+        "user_distribution": {"quantiles": uq, "expected_return": u.get("expected_return")},
+        "dawo_distribution": {"quantiles": (res.get("dawo") or {}).get("quantiles")},
+        "deltas": res.get("deltas") or None,
+    }
+
+
 def _map_whatif_clause(clause: str, symbol: str, context: dict) -> dict:
     """LLM-map a natural-language what-if clause → structured valuation deltas,
     grounded in the analyst's own narrative drivers + per-scenario assumptions.
@@ -4905,6 +5031,17 @@ def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
     gate = _symbol_coverage_gate("whatif_valuation", symbol, user_id)
     if gate:
         return gate
+
+    # XE UX Phase B2 — engine-authored path (ship-dark). When the flag is on AND
+    # this symbol has a freshest Expectations-Engine read, route the clause to the
+    # engine driver reprice (Phase-A bridge) instead of the LA blend. The bridge
+    # itself is XE_REPRICE_ENABLED-gated (returns ship_dark when off), and this
+    # branch only triggers when NEXT_PUBLIC_XE_BRIEF's server twin XE_BRIEF_TOOLS
+    # is on — so with all flags off the classic LA path below is byte-identical.
+    if _xe_tools_enabled():
+        engine_env = _load_engine_checklist(symbol)
+        if engine_env:
+            return _engine_whatif_valuation(symbol, clause, engine_env["checklist"], user_id=user_id)
 
     from ..db import get_engine
     from sqlalchemy import text
@@ -5288,6 +5425,461 @@ _register(
         "required": ["sector", "clause"],
     },
     handler=_sector_whatif,
+)
+
+
+# ===========================================================================
+# Expectations-Engine agent interrogation (XE UX Phase B — ship-dark)
+# ===========================================================================
+# Five engine-native tools that let the chat agent EXPLAIN the Expectations
+# Engine's output in natural language — the inversion ("what's priced in"), the
+# fair-value distribution, a driver's posterior, the return decomposition, and
+# the bear/base/bull scenario drivers + falsifiers. All read the STORED engine
+# checklist (no engine re-run, zero LLM), so the numbers are byte-faithful to
+# what the Brief panel shows.
+#
+# ENGINE-ONLY by contract: each reads the freshest analyst_research row with
+# model_version='expectations_engine:v1' via `_load_engine_checklist`. On a
+# legacy row (no engine coverage) they return {ok:False, reason:'no_engine_row'}
+# — a clean no-op the agent surfaces as "no engine read on file yet"; they do
+# NOT fall through to the LA blend (the LA has its own tools). The read is
+# independent of `_sc_load_research_row`'s denylist (which excludes engine rows
+# from the GENERAL chat context — that stays dark until the Phase-6 cutover);
+# these tools are the deliberate, per-tool engine window that IS callable in dev.
+
+_XE_MODEL_VERSION = "expectations_engine:v1"
+_XE_DRIVERS = ("growth_y1", "growth_2_5", "margin", "terminal", "wacc")
+_XE_DRIVER_LABEL = {
+    "growth_y1": "near-term revenue growth (year 1)",
+    "growth_2_5": "medium-term revenue growth (years 2–5)",
+    "margin": "steady-state operating margin",
+    "terminal": "terminal growth",
+    "wacc": "discount rate (WACC)",
+}
+# Driver aliases so a natural-language driver name maps to the checklist key.
+_XE_DRIVER_ALIASES = {
+    "growth": "growth_2_5", "revenue growth": "growth_2_5",
+    "revenue_growth": "growth_2_5", "growth_2_5": "growth_2_5",
+    "medium-term growth": "growth_2_5", "near-term growth": "growth_y1",
+    "growth_y1": "growth_y1", "year 1 growth": "growth_y1",
+    "margin": "margin", "operating margin": "margin", "margins": "margin",
+    "terminal": "terminal", "terminal growth": "terminal",
+    "wacc": "wacc", "discount rate": "wacc", "cost of capital": "wacc",
+}
+
+
+def _xe_tools_enabled() -> bool:
+    """Server-side ship-dark gate for the engine chat-edit BRANCH inside
+    whatif_valuation (the 5 explain_* tools are always registered — they no-op
+    cleanly on non-engine rows — but the whatif REROUTE to the engine bridge only
+    fires when this is on). Defaults OFF; flipped at the Phase-6 cutover alongside
+    XE_REPRICE_ENABLED + NEXT_PUBLIC_XE_BRIEF. Also honors XE_REPRICE_ENABLED so a
+    dev enabling the bridge implicitly enables the routing."""
+    v = os.getenv("XE_BRIEF_TOOLS", "").lower()
+    if v in ("1", "true", "yes"):
+        return True
+    if v in ("0", "false", "no"):
+        return False
+    # unset → follow the bridge flag (so enabling the bridge in dev routes here)
+    return os.getenv("XE_REPRICE_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+def _load_engine_checklist(symbol: str) -> dict | None:
+    """Load the freshest Expectations-Engine checklist for one symbol.
+
+    Reads analyst_research WHERE model_version='expectations_engine:v1', newest
+    first, and returns the parsed checklist_json (+ a shallow envelope with
+    view/conviction/run_ts). This is DELIBERATELY separate from advisor's
+    `_sc_load_research_row` (which denylists engine rows from the general chat
+    context): these Phase-B tools are the per-tool engine window. Returns None
+    on miss / non-engine-only DB. Never raises."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    from ..db import get_engine
+    from sqlalchemy import text
+    import json as _json
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT checklist_json, view, conviction, upside_pct, run_ts "
+                "FROM analyst_research "
+                "WHERE UPPER(symbol) = UPPER(:s) AND model_version = :mv "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": sym, "mv": _XE_MODEL_VERSION}).fetchone()
+    except Exception as e:
+        log.debug("_load_engine_checklist(%s) read failed: %s", sym, e)
+        return None
+    if not row or not row[0]:
+        return None
+    ck = row[0]
+    if not isinstance(ck, dict):
+        try:
+            ck = _json.loads(ck)
+        except Exception:
+            return None
+    if not isinstance(ck, dict):
+        return None
+    return {
+        "checklist": ck,
+        "view": row[1],
+        "conviction": row[2],
+        "upside_pct": row[3],
+        "run_ts": str(row[4]) if row[4] is not None else None,
+    }
+
+
+def _xe_no_engine(tool: str, symbol: str) -> dict:
+    return {
+        "type": tool, "ok": False, "symbol": symbol,
+        "reason": "no_engine_row",
+        "answer": (
+            f"I don't have an Expectations-Engine read on file for {symbol} yet "
+            "(the engine is in burn-in and coverage is throttled). Open its page "
+            "to see whatever Dawo has published, or ask me for the classic verdict."
+        ),
+    }
+
+
+def _xe_stress(ck: dict) -> dict:
+    return (ck.get("stress_summary") or {}) if isinstance(ck, dict) else {}
+
+
+def _xe_quantiles(ck: dict) -> tuple:
+    s = _xe_stress(ck)
+    return s.get("fair_value_p10"), s.get("fair_value_p50"), s.get("fair_value_p90")
+
+
+def _xe_usd(x) -> str:
+    if not isinstance(x, (int, float)) or not math.isfinite(x):
+        return "—"
+    return f"${x:,.2f}" if x < 10 else f"${x:,.0f}"
+
+
+def _xe_pct(x, digits: int = 1) -> str:
+    if not isinstance(x, (int, float)) or not math.isfinite(x):
+        return "—"
+    return f"{'+' if x >= 0 else ''}{x * 100:.{digits}f}%"
+
+
+# --- Tool 1: explain_priced_in ---------------------------------------------
+def _xe_explain_priced_in(params: dict, user_id: str | None = None) -> dict:
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"type": "explain_priced_in", "ok": False, "error": "symbol required"}
+    env = _load_engine_checklist(symbol)
+    if not env:
+        return _xe_no_engine("explain_priced_in", symbol)
+    ck = env["checklist"]
+    stress = _xe_stress(ck)
+    p10, p50, p90 = _xe_quantiles(ck)
+    spot = stress.get("spot")
+    variant = ck.get("variant_perception")
+    narrative = ck.get("narrative") if isinstance(ck.get("narrative"), dict) else {}
+    thesis = narrative.get("thesis") if narrative.get("available") else None
+    gap = None
+    if isinstance(spot, (int, float)) and isinstance(p50, (int, float)) and spot:
+        gap = round((p50 - spot) / spot, 4)
+    answer = (thesis or variant
+              or f"The engine's fair value centers on {_xe_usd(p50)} vs a price of {_xe_usd(spot)}.")
+    return {
+        "type": "explain_priced_in", "ok": True, "symbol": symbol,
+        "answer": answer,
+        "variant_perception": variant,
+        "spot": spot, "fair_value_p50": p50,
+        "fv_vs_spot_gap": gap,
+        "p_beat_sector_pct": ck.get("p_beat_sector_pct"),
+        "guidance": ("The 'gap' is what the price is implicitly assuming vs the "
+                     "base-rate-anchored fair value: a positive gap = the price "
+                     "is cheaper than the engine's center (upside), negative = "
+                     "the price already embeds more than the base rates support."),
+    }
+
+
+# --- Tool 2: explain_fair_value_distribution -------------------------------
+def _xe_explain_fair_value_distribution(params: dict, user_id: str | None = None) -> dict:
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"type": "explain_fair_value_distribution", "ok": False, "error": "symbol required"}
+    env = _load_engine_checklist(symbol)
+    if not env:
+        return _xe_no_engine("explain_fair_value_distribution", symbol)
+    ck = env["checklist"]
+    stress = _xe_stress(ck)
+    p10, p50, p90 = _xe_quantiles(ck)
+    spot = stress.get("spot")
+    width = None
+    if isinstance(p10, (int, float)) and isinstance(p90, (int, float)) and isinstance(p50, (int, float)) and p50:
+        width = round((p90 - p10) / p50, 4)
+    downside = None
+    if isinstance(p10, (int, float)) and isinstance(spot, (int, float)) and spot:
+        downside = round((p10 - spot) / spot, 4)
+    upside = None
+    if isinstance(p90, (int, float)) and isinstance(spot, (int, float)) and spot:
+        upside = round((p90 - spot) / spot, 4)
+    pbeat = ck.get("p_beat_sector_pct")
+    answer = (
+        f"The engine's fair value for {symbol} is a distribution, not a point: "
+        f"downside {_xe_usd(p10)} · base {_xe_usd(p50)} · upside {_xe_usd(p90)}"
+        + (f", a {round(width * 100)}%-of-base spread" if width is not None else "")
+        + (f". From {_xe_usd(spot)} that's {_xe_pct(downside)} to {_xe_pct(upside)}"
+           if downside is not None and upside is not None else "")
+        + (f"; {round(pbeat)}% chance it beats its sector over the horizon."
+           if isinstance(pbeat, (int, float)) else ".")
+    )
+    return {
+        "type": "explain_fair_value_distribution", "ok": True, "symbol": symbol,
+        "answer": answer,
+        "quantiles": {"p10": p10, "p50": p50, "p90": p90},
+        "spot": spot,
+        "width_of_base": width,
+        "downside_pct": downside, "upside_pct": upside,
+        "p_beat_sector_pct": pbeat,
+    }
+
+
+# --- Tool 3: explain_driver_posterior --------------------------------------
+def _xe_resolve_driver(name: str) -> str | None:
+    if not name:
+        return None
+    n = str(name).strip().lower()
+    if n in _XE_DRIVERS:
+        return n
+    return _XE_DRIVER_ALIASES.get(n)
+
+
+def _xe_explain_driver_posterior(params: dict, user_id: str | None = None) -> dict:
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"type": "explain_driver_posterior", "ok": False, "error": "symbol required"}
+    driver = _xe_resolve_driver(params.get("driver") or params.get("name") or "")
+    if not driver:
+        return {"type": "explain_driver_posterior", "ok": False, "symbol": symbol,
+                "error": "driver required",
+                "answer": "Which driver — growth, margin, terminal, or WACC?"}
+    env = _load_engine_checklist(symbol)
+    if not env:
+        return _xe_no_engine("explain_driver_posterior", symbol)
+    ck = env["checklist"]
+    posteriors = ck.get("driver_posteriors") if isinstance(ck.get("driver_posteriors"), dict) else {}
+    p = posteriors.get(driver) if isinstance(posteriors.get(driver), dict) else None
+    mean = p.get("mean") if p else None
+    sd = p.get("sd") if p else None
+    p_exceed = ck.get("p_exceed") if isinstance(ck.get("p_exceed"), dict) else {}
+    pe = p_exceed.get(driver)
+    label = _XE_DRIVER_LABEL.get(driver, driver)
+    if mean is None:
+        return {"type": "explain_driver_posterior", "ok": True, "symbol": symbol,
+                "driver": driver,
+                "answer": f"The engine didn't publish a posterior for {label} on {symbol}."}
+    # every driver here is a rate (fractions) → render as %
+    mean_s = _xe_pct(mean)
+    sd_s = _xe_pct(sd, 2) if sd is not None else "—"
+    answer = (
+        f"The engine's posterior for {label} on {symbol} centers on {mean_s}"
+        + (f" ± {sd_s} (1σ)" if sd is not None else "")
+        + (f", with a {round(pe * 100)}% chance of exceeding the cohort base rate."
+           if isinstance(pe, (int, float)) else ".")
+    )
+    return {
+        "type": "explain_driver_posterior", "ok": True, "symbol": symbol,
+        "driver": driver, "label": label,
+        "answer": answer,
+        "posterior": {"mean": mean, "sd": sd},
+        "p_exceed": pe,
+    }
+
+
+# --- Tool 4: explain_return_decomposition ----------------------------------
+def _xe_explain_return_decomposition(params: dict, user_id: str | None = None) -> dict:
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"type": "explain_return_decomposition", "ok": False, "error": "symbol required"}
+    env = _load_engine_checklist(symbol)
+    if not env:
+        return _xe_no_engine("explain_return_decomposition", symbol)
+    ck = env["checklist"]
+    er = ck.get("expected_return") if isinstance(ck.get("expected_return"), dict) else {}
+    carry = er.get("carry")
+    fund = er.get("fundamental")
+    rer = er.get("rerating")
+    total = er.get("expected_return")
+    if total is None:
+        parts = [x for x in (carry, fund, rer) if isinstance(x, (int, float))]
+        total = sum(parts) if parts else None
+    if not any(isinstance(x, (int, float)) for x in (carry, fund, rer)):
+        return {"type": "explain_return_decomposition", "ok": True, "symbol": symbol,
+                "answer": f"The engine didn't publish a return decomposition for {symbol}."}
+    legs = []
+    if isinstance(carry, (int, float)):
+        legs.append(f"carry {_xe_pct(carry)}")
+    if isinstance(fund, (int, float)):
+        legs.append(f"fundamental {_xe_pct(fund)}")
+    if isinstance(rer, (int, float)):
+        legs.append(f"rerating {_xe_pct(rer)}")
+    answer = (
+        f"The engine's expected annual return for {symbol}"
+        + (f" of {_xe_pct(total)}" if isinstance(total, (int, float)) else "")
+        + " breaks into " + " + ".join(legs) + "."
+    )
+    return {
+        "type": "explain_return_decomposition", "ok": True, "symbol": symbol,
+        "answer": answer,
+        "expected_return": {"carry": carry, "fundamental": fund,
+                            "rerating": rer, "expected_return": total},
+        "guidance": ("Carry = shareholder yield you're paid to hold; fundamental "
+                     "= earnings-power compounding; rerating = the multiple "
+                     "converging toward fair. A return leaning on rerating is more "
+                     "sentiment-dependent than one carried by fundamentals."),
+    }
+
+
+# --- Tool 5: explain_scenario_drivers --------------------------------------
+def _xe_explain_scenario_drivers(params: dict, user_id: str | None = None) -> dict:
+    symbol = (params.get("symbol") or "").upper()
+    if not symbol:
+        return {"type": "explain_scenario_drivers", "ok": False, "error": "symbol required"}
+    env = _load_engine_checklist(symbol)
+    if not env:
+        return _xe_no_engine("explain_scenario_drivers", symbol)
+    ck = env["checklist"]
+    scenarios = ck.get("scenarios") if isinstance(ck.get("scenarios"), list) else []
+    if not scenarios:
+        return {"type": "explain_scenario_drivers", "ok": True, "symbol": symbol,
+                "answer": f"The engine didn't publish bear/base/bull scenarios for {symbol}."}
+    want = (params.get("scenario") or "").strip().lower()
+    rows = []
+    lines = []
+    for sc in scenarios:
+        if not isinstance(sc, dict):
+            continue
+        kind = sc.get("kind")
+        if want in ("bear", "base", "bull") and kind != want:
+            continue
+        trig = sc.get("trigger") if isinstance(sc.get("trigger"), dict) else {}
+        rows.append({
+            "kind": kind, "fair_value": sc.get("fair_value"),
+            "upside_pct": sc.get("upside_pct"),
+            "dominant_driver": sc.get("dominant_driver"),
+            "driver_readout": sc.get("driver_readout"),
+            "trigger": trig or None,
+        })
+        tprose = None
+        if trig.get("metric") and trig.get("comparator") and trig.get("threshold") is not None:
+            tprose = (f"watch: {trig.get('metric')} {trig.get('comparator')} "
+                      f"{trig.get('threshold')}{(' ' + str(trig.get('unit'))) if trig.get('unit') else ''}")
+        lines.append(
+            f"{str(kind).capitalize()} ({_xe_usd(sc.get('fair_value'))}"
+            + (f", {_xe_pct(sc.get('upside_pct'))}" if isinstance(sc.get('upside_pct'), (int, float)) else "")
+            + f"): driven by {sc.get('dominant_driver') or 'mixed drivers'}"
+            + (f"; {tprose}" if tprose else "") + "."
+        )
+    if not rows:
+        return {"type": "explain_scenario_drivers", "ok": True, "symbol": symbol,
+                "answer": f"No {want} scenario on file for {symbol}."}
+    answer = " ".join(lines)
+    return {
+        "type": "explain_scenario_drivers", "ok": True, "symbol": symbol,
+        "answer": answer,
+        "scenarios": rows,
+        "guidance": ("Each scenario's 'trigger' is a falsifiable condition — the "
+                     "same one you can adopt as a revisit condition when you log a "
+                     "conviction, so the record resolves itself when the fact turns."),
+    }
+
+
+_register(
+    name="explain_priced_in",
+    description=(
+        "Explain what the market price is IMPLICITLY ASSUMING for a stock, per the "
+        "Expectations Engine — the inversion / 'what's priced in' read. Use for "
+        "'what is the price assuming for NVDA?', 'is NVDA pricing in too much?', "
+        "'what does the market expect here?'. Reads the engine's stored fair-value "
+        "center + variant perception (no re-run). Engine-only — returns a clean "
+        "no-engine note on names without an engine read."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Ticker symbol"}},
+        "required": ["symbol"],
+    },
+    handler=_xe_explain_priced_in,
+)
+
+_register(
+    name="explain_fair_value_distribution",
+    description=(
+        "Explain the Expectations Engine's FAIR-VALUE DISTRIBUTION for a stock — its "
+        "width, downside, and upside (p10/p50/p90) + the probability it beats its "
+        "sector. Use for 'how wide is the fair value on NVDA?', 'what's the downside "
+        "case?', 'how much conviction is in this range?'. Reads the stored engine "
+        "distribution (no re-run). Engine-only."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Ticker symbol"}},
+        "required": ["symbol"],
+    },
+    handler=_xe_explain_fair_value_distribution,
+)
+
+_register(
+    name="explain_driver_posterior",
+    description=(
+        "Explain the Expectations Engine's POSTERIOR for one valuation driver "
+        "(growth, margin, terminal growth, or WACC) — its mean, spread (sd), and the "
+        "probability it exceeds the cohort base rate. Use for 'what growth is the "
+        "engine assuming for NVDA?', 'how confident is Dawo on margins?', 'what "
+        "discount rate?'. Reads the stored driver posteriors (no re-run). Engine-only."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Ticker symbol"},
+            "driver": {"type": "string", "description": "One of: growth, margin, terminal, wacc"},
+        },
+        "required": ["symbol", "driver"],
+    },
+    handler=_xe_explain_driver_posterior,
+)
+
+_register(
+    name="explain_return_decomposition",
+    description=(
+        "Explain the Expectations Engine's EXPECTED-RETURN DECOMPOSITION for a stock "
+        "— how much of the expected annual return is carry (yield) vs fundamental "
+        "(earnings compounding) vs rerating (multiple convergence). Use for 'where "
+        "does the return on NVDA come from?', 'is this a rerating story or "
+        "fundamentals?'. Reads the stored decomposition (no re-run). Engine-only."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Ticker symbol"}},
+        "required": ["symbol"],
+    },
+    handler=_xe_explain_return_decomposition,
+)
+
+_register(
+    name="explain_scenario_drivers",
+    description=(
+        "Explain the Expectations Engine's BEAR/BASE/BULL scenarios for a stock — "
+        "each scenario's fair value, its dominant driver, and its falsifiable "
+        "trigger (the metric/threshold that would confirm it). Use for 'what's the "
+        "bear case on NVDA?', 'what has to break for the downside?', 'what would "
+        "confirm the bull?'. Pass an optional `scenario` (bear|base|bull) to focus "
+        "one. Reads the stored scenarios (no re-run). Engine-only."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Ticker symbol"},
+            "scenario": {"type": "string", "description": "Optional: bear, base, or bull"},
+        },
+        "required": ["symbol"],
+    },
+    handler=_xe_explain_scenario_drivers,
 )
 
 
