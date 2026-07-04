@@ -554,6 +554,28 @@ def _enrich_phase4(distribution: dict, agg: dict, *, conn, run_llm: bool,
                         distribution.get("symbol"), e)
 
 
+def _cohort_label(prior: dict | None) -> str:
+    """Human-readable cohort phrase for the variant prose from the raw cohort_key
+    (e.g. 'Technology|sd9|gq1' → 'large-cap Technology names') — the key must never
+    surface verbatim to a user. Falls back to 'its cohort'."""
+    key = (prior or {}).get("cohort_key")
+    if not key or not isinstance(key, str):
+        return "its cohort"
+    parts = [p.strip() for p in key.split("|")]
+    sector = parts[0] if parts and parts[0] else None
+    size = None
+    for p in parts[1:]:
+        if p.startswith("sd"):
+            try:
+                d = int(p[2:])
+                size = "large-cap" if d >= 8 else ("mid-cap" if d >= 4 else "small-cap")
+            except ValueError:
+                pass
+    if not sector or sector.upper() in ("GLOBAL", "ALL", ""):
+        return "its cohort"
+    return f"{size} {sector} names" if size else f"comparable {sector} names"
+
+
 def _variant_perception(symbol, spot, p50, prior, prior_dist) -> str:
     """One sentence: how far the base-rate-plausible fair value sits from the
     market price, and which way. The fv-vs-spot gap is the damped base-rate
@@ -563,7 +585,7 @@ def _variant_perception(symbol, spot, p50, prior, prior_dist) -> str:
                 "base-rate-plausible fair value for this name.")
     gap = p50 / spot - 1.0
     pct = abs(round(gap * 100.0))
-    cohort = (prior or {}).get("cohort_key") or "its cohort"
+    cohort = _cohort_label(prior)
     if gap > 0.05:
         lean = (f"Base-rate-plausible drivers imply a fair value ~{pct}% ABOVE "
                 f"the current price — the market appears to under-price this "

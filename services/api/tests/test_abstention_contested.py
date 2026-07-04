@@ -93,3 +93,21 @@ def test_contested_widen_scales_with_iqr():
         return xp._apply_contested_widen(q, dec)["p90"]
     # more disagreement → wider
     assert widen(3.5) < widen(4.5) < widen(5.0)
+
+
+def test_cohort_label_readable():
+    assert xp._cohort_label({"cohort_key": "Technology|sd9|gq1"}) == "large-cap Technology names"
+    assert xp._cohort_label({"cohort_key": "Healthcare|sd4|gq3"}) == "mid-cap Healthcare names"
+    assert xp._cohort_label({"cohort_key": "Energy|sd2"}) == "small-cap Energy names"
+    assert xp._cohort_label({"cohort_key": "Consumer Electronics"}) == "comparable Consumer Electronics names"
+    assert xp._cohort_label({"cohort_key": "GLOBAL|sd5"}) == "its cohort"
+    assert xp._cohort_label({}) == "its cohort"
+    assert xp._cohort_label(None) == "its cohort"
+
+
+def test_variant_perception_never_leaks_raw_cohort_key():
+    prior = {"cohort_key": "Technology|sd9|gq1"}
+    # spot below the base-rate fair value → the "richer than {cohort}" branch
+    prose = xp._variant_perception("AAPL", spot=300.0, p50=230.0, prior=prior, prior_dist={})
+    assert "|" not in prose and "sd9" not in prose and "gq1" not in prose
+    assert "large-cap Technology names" in prose
