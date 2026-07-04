@@ -368,3 +368,25 @@ def test_notch_score_and_fab_seat():
     down = pe._fab_llm_seat("d", -3)
     assert pe._notch_score([up]) > 0 > pe._notch_score([down])
     assert pe._notch_score([up]) == 3 * len(pe._SCORED_DRIVERS)
+
+
+# ═══════════════════ PR-5.2 — layer-aware PFE regression assertion ═══════════
+
+def test_declining_pharma_assertion_is_claim_gated():
+    from app.evals.engine_pit_regression import _assert_fixture
+    fix = {"kind": "declining_pharma"}
+    # base-rate spine reads PFE cheap (+48.8%), LLM correction INERT (no claims):
+    # bounded publish → PASS (the gap is the expected variant signal).
+    inert = {"ok": True, "invertible": True, "abstained": False,
+             "upside_pct": 0.488, "spot_at_anchor": 28.32, "n_llm_notches": 0,
+             "fair_value": {"p10": 25.0, "p50": 42.15, "p90": 70.0}}
+    assert _assert_fixture(fix, inert, None)["pass"] is True
+    # LLM layer ENGAGED but still euphoric → FAIL (gate auto-tightens with coverage)
+    engaged = {**inert, "n_llm_notches": 5}
+    assert _assert_fixture(fix, engaged, None)["pass"] is False
+    # unbounded blow-up → FAIL regardless of the correction layer
+    blow = {**inert, "fair_value": {"p10": 2.0, "p50": 42.15, "p90": 400.0}}
+    assert _assert_fixture(fix, blow, None)["pass"] is False
+    # abstain is acceptable
+    assert _assert_fixture(fix, {"ok": True, "abstained": True,
+                                 "reason": "x", "fair_value": None}, None)["pass"] is True

@@ -567,6 +567,12 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
         seats_res = forecast_seats.run_seats_for_symbol(
             sym, region, conn=conn, as_of=anchor_date, run_llm=run_llm)
         seats = seats_res.get("seats") or []
+        # how many claim-cited notches the LLM evidence layer actually applied —
+        # 0 means the correction channel was inert (no claims to cite / run_llm
+        # off), which the regression suite uses to scope claim-dependent asserts.
+        result["n_llm_notches"] = sum(
+            len(s.get("notches") or []) for s in seats
+            if s.get("seat_kind") == "llm" and not s.get("abstained"))
 
         agg = forecast_aggregator.aggregate(
             sym, region, prior, seats, conn=conn,
