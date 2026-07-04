@@ -310,6 +310,23 @@ def _fmt_usd(x) -> str:
         return "n/a"
 
 
+# Internal driver codes (scenario dominant_driver uses short codes; posteriors use
+# long ones) → readable labels, so a code like 'mstar'/'g25' never surfaces in prose.
+_DRIVER_LABEL = {
+    "g1": "near-term (year-1) growth", "growth_y1": "near-term (year-1) growth",
+    "g25": "medium-term (years 2-5) growth",
+    "growth_2_5": "medium-term (years 2-5) growth",
+    "mstar": "operating margin", "margin": "operating margin",
+    "terminal": "terminal growth", "wacc": "the discount rate",
+}
+
+
+def _driver_label(code) -> str:
+    if not code:
+        return "the model driver"
+    return _DRIVER_LABEL.get(str(code).strip().lower(), str(code).replace("_", " "))
+
+
 def build_context(distribution: dict) -> str:
     d = distribution or {}
     spot = d.get("spot")
@@ -339,7 +356,7 @@ def build_context(distribution: dict) -> str:
         for drv in ("growth_y1", "growth_2_5", "margin", "terminal"):
             pd = posts.get(drv)
             if isinstance(pd, dict) and pd.get("mean") is not None:
-                drv_bits.append(f"{drv} mean {_fmt_pct(pd.get('mean'), 1)}")
+                drv_bits.append(f"{_driver_label(drv)} mean {_fmt_pct(pd.get('mean'), 1)}")
         if drv_bits:
             lines.append("Posterior driver means: " + "; ".join(drv_bits))
     if pex:
@@ -364,9 +381,15 @@ def build_context(distribution: dict) -> str:
             thr_str = ""
         prob = sc.get("probability")
         prob_str = f", probability {_fmt_pct(prob)}" if isinstance(prob, (int, float)) else ""
+        kind = (sc.get("kind") or "").lower()
+        klabel = {
+            "bull": "BULL SCENARIO (the upside path)",
+            "bear": "BEAR SCENARIO (the downside path)",
+            "base": "BASE SCENARIO (the central path)",
+        }.get(kind, f"Scenario {sc.get('kind')}")
         lines.append(
-            f"Scenario {sc.get('kind')}: fair value {_fmt_usd(sc.get('fair_value'))}"
-            f"{prob_str}, dominant driver = {sc.get('dominant_driver')}{thr_str}; "
+            f"{klabel}: fair value {_fmt_usd(sc.get('fair_value'))}"
+            f"{prob_str}, dominant driver = {_driver_label(sc.get('dominant_driver'))}{thr_str}; "
             f"watch: {trig.get('rationale') or 'n/a'}")
     return "\n".join(lines)
 
@@ -405,7 +428,13 @@ _SYSTEM_RICH = (
     "present. Cite only the provided driver / probability figures.\n"
     "You are EXPLAINING the computed scenarios, never authoring them. Invent NO "
     "new quantity in any section — every number must be copied verbatim from the "
-    "figures provided."
+    "figures provided.\n\n"
+    "WRITE ALL FOUR sections — bull_case and bear_case are REQUIRED, not optional. "
+    "They are DISTINCT from each other and from key_risks: bull_case narrates the "
+    "specific UPSIDE path to the BULL SCENARIO's fair value; bear_case narrates the "
+    "specific DOWNSIDE path to the BEAR SCENARIO's fair value; key_risks names the "
+    "single driver most worth MONITORING. Do not skip bull_case or bear_case even "
+    "if they feel adjacent to the thesis — the reader wants both paths spelled out."
 )
 
 # Base schema — the legacy 3-field brief. Present in EVERY output.
