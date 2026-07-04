@@ -23,7 +23,7 @@
  */
 import React from "react";
 import { isXeBriefOn } from "@/lib/useXeBrief";
-import { isEngineChecklist, type XeChecklist } from "./xeTypes";
+import { isEngineChecklist, reasonLabel, type XeChecklist } from "./xeTypes";
 import { FairValueBand } from "./FairValueBand";
 import { ExpectedReturnBar } from "./ExpectedReturnBar";
 import { TriggerChips } from "./TriggerChips";
@@ -93,6 +93,14 @@ export function XeBriefPanel({
   const variant = ck.variant_perception || null;
   const pBeat = ck.p_beat_sector_pct;
 
+  // State the graders reached: a HARD abstain (no call), a CONTESTED publish
+  // (low-conviction, wide), or a normal confident read. Both non-normal states
+  // still show the band below — never a blank card.
+  const abstained = ck.abstained === true;
+  const contested = ck.contested === true && !abstained;
+  const abstainReasons = (ck.abstain_reasons || []).map(reasonLabel);
+  const contestedReasons = (ck.contested_reasons || []).map(reasonLabel);
+
   const hasBand =
     typeof p10 === "number" && typeof p50 === "number" && typeof p90 === "number";
   const hasER =
@@ -123,7 +131,7 @@ export function XeBriefPanel({
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <SectionEyebrow>What&apos;s priced in</SectionEyebrow>
-        {typeof pBeat === "number" && (
+        {!abstained && typeof pBeat === "number" && (
           <span
             style={{
               fontSize: "0.66rem",
@@ -140,8 +148,9 @@ export function XeBriefPanel({
           </span>
         )}
         {/* Phase C1 re-center — the POS/NEU/NEG call is DEMOTED to a small
-            derived label; the distribution band below is the headline. */}
-        {call && (
+            derived label; the distribution band below is the headline. Hidden on
+            a hard abstain (a NEUTRAL/50 call there is meaningless). */}
+        {!abstained && call && (
           <span
             style={{ fontSize: "0.66rem", fontWeight: 600, color: call.color }}
             title="A directional label derived from the probability of beating the sector — the distribution is the real read."
@@ -150,6 +159,42 @@ export function XeBriefPanel({
           </span>
         )}
       </div>
+
+      {/* CONTESTED / ABSTAINED state banner — never a blank card. The band still
+          renders below; this contextualizes it as low-conviction (contested) or
+          not-a-call (abstain). */}
+      {(abstained || contested) && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: "9px 11px",
+            borderRadius: 8,
+            background: abstained ? "var(--tone-info-bg)" : "var(--tone-warn-bg)",
+            border: `1px solid ${abstained ? "var(--tone-info-border)" : "var(--tone-warn-border)"}`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: "0.72rem",
+              fontWeight: 700,
+              color: abstained ? "var(--tone-info)" : "var(--tone-warn)",
+            }}
+          >
+            {abstained ? "Dawo isn’t calling this one" : "Contested — low conviction"}
+          </div>
+          <div style={{ fontSize: "0.78rem", lineHeight: 1.45, color: "var(--text-2)" }}>
+            {abstained
+              ? `The graders couldn’t reach a confident read${
+                  abstainReasons.length ? ` — ${abstainReasons.slice(0, 2).join("; ")}` : ""
+                }. The range below is context, not a call.`
+              : `The blind graders genuinely disagree here${
+                  contestedReasons.length ? ` (${contestedReasons.slice(0, 1).join("; ")})` : ""
+                }, so this is a deliberately wide, low-conviction read — both sides are live.`}
+          </div>
+        </div>
+      )}
 
       {/* the implied-expectations read + narrated thesis */}
       {(variant || narrativeAvailable) && (

@@ -57,9 +57,36 @@ export type XeChecklist = {
   /** Per-driver posteriors {mean, sd} keyed growth_y1|growth_2_5|margin|terminal.
    *  Seeds the Phase-C2 "form your own view" driver sliders. */
   driver_posteriors?: Record<string, { mean?: number | null; sd?: number | null }> | null;
+  /** HARD abstention — the engine declined to take a position. The band below is
+   *  context, not a call. */
+  abstained?: boolean | null;
+  abstain_reasons?: string[] | null;
+  /** CONTESTED — published, but the blind graders genuinely disagree, so it's a
+   *  low-conviction, deliberately-wide read. */
+  contested?: boolean | null;
+  contested_reasons?: string[] | null;
+  contested_detail?: { driver?: string | null; iqr?: number | null } | null;
 };
 
 /** Is this checklist authored by the Expectations Engine? */
 export function isEngineChecklist(ck: any): boolean {
   return !!ck && ck.engine === "expectations_engine:v1";
+}
+
+/** Map an engine reason code to a plain-English clause (for the abstain/contest
+ *  banners). Falls through to a de-underscored version of the raw code. */
+export function reasonLabel(code: string): string {
+  const map: Record<string, string> = {
+    seats_contested: "the graders disagree on the drivers",
+    seats_disagree: "the graders disagree too widely to call",
+    sparse_cohort: "the base-rate history behind this name is too thin",
+    prior_not_invertible: "this sector isn't valued by the cash-flow model",
+    aggregate_not_invertible: "the drivers couldn't be re-anchored to a fair value",
+    collapsed_band: "the distribution collapsed (no usable spread)",
+    degenerate_p50: "the fair value came out degenerate",
+    too_few_seats: "too few independent graders weighed in",
+    below_naive_skill: "the engine has no measured edge on names like this",
+  };
+  const key = code.replace(/^integrity:/, "");
+  return map[key] || key.replace(/_/g, " ");
 }

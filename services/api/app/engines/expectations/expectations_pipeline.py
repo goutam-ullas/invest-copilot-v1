@@ -396,6 +396,13 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
             cell_skill=cell_skill, leak_check=leak_check,
             integrity_flags=integrity_flags)
 
+        # 7b: CONTESTED (soft-band seat disagreement) — publish, but widen the
+        # published interval to honestly reflect the split (p50 fixed). Re-winsor
+        # so the widened tails stay inside the spot-relative band.
+        if decision.get("contested") and not decision.get("abstain"):
+            widened_q = _apply_contested_widen(widened_q, decision)
+            widened_q = _winsor_final_quantiles(widened_q, spot)
+
         # 8: assemble the distribution object + the compat payload.
         distribution = _build_distribution_object(
             sym, region, now, spot, sector, prior, prior_dist, agg,
@@ -572,6 +579,41 @@ def _variant_perception(symbol, spot, p50, prior, prior_dist) -> str:
     return lean
 
 
+def _contested_widen_max() -> float:
+    """Max extra fractional widening of the p10..p90 spread for a CONTESTED name
+    (seat IQR in the soft band). Applied at the hard boundary; scaled to 0 at the
+    soft onset. 0.35 → up to 1.35× the spread."""
+    try:
+        return max(0.0, float(os.getenv("XE_CONTESTED_WIDEN_MAX", "0.35")))
+    except ValueError:
+        return 0.35
+
+
+def _apply_contested_widen(q: dict, decision: dict) -> dict:
+    """The seats are CONTESTED (soft-band disagreement) → we PUBLISH rather than
+    abstain, but the interval must honestly reflect the disagreement. Widen p10/p90
+    AWAY from p50 by a factor that scales with how far the seat IQR sits into the
+    soft band (0 at the onset, _contested_widen_max() at the hard boundary). p50 is
+    held FIXED — direction / upside / view / conviction are unchanged; only the
+    honest width grows. Never raises → returns q untouched on any problem."""
+    try:
+        p10, p50, p90 = q.get("p10"), q.get("p50"), q.get("p90")
+        if not (p10 and p50 and p90 and p50 > 0):
+            return q
+        det = ((decision or {}).get("triggers") or {}).get("seats_contested") or {}
+        iqr = float(det.get("iqr") or 0.0)
+        soft = float(det.get("soft_threshold") or 3.0)
+        hard = float(det.get("hard_threshold") or 5.0)
+        frac = 0.0 if hard <= soft else max(0.0, min(1.0, (iqr - soft) / (hard - soft)))
+        factor = 1.0 + _contested_widen_max() * frac
+        out = dict(q)
+        out["p10"] = max(0.01 * p50, p50 - (p50 - p10) * factor)
+        out["p90"] = p50 + (p90 - p50) * factor
+        return out
+    except Exception:
+        return q
+
+
 # ---------------------------------------------------------------------------
 # THE COMPATIBILITY ADAPTER — the analyst_rankings/analyst_research payload
 # ---------------------------------------------------------------------------
@@ -600,6 +642,11 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
     p_beat_pct = 50.0 if _pbs is None else float(_pbs)
     upside = distribution.get("upside_pct")
 
+    # CONTESTED (soft seat disagreement): we PUBLISH but flag it low-conviction +
+    # wide. view/conviction stay as computed (they encode P(beat sector) direction);
+    # the "low conviction" signal is the widened band + this badge, NOT a mangled
+    # conviction number (capping a confident-bearish P(beat) would misrepresent it).
+    contested = bool((decision or {}).get("contested")) and not abstained
     if abstained:
         view = "NEUTRAL"
         # conviction collapses toward 50 (no confident directional call)
@@ -610,6 +657,10 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
         view = _view_from_conviction(p_beat_pct)
         conviction = int(round(p_beat_pct))
         thesis = distribution.get("variant_perception") or ""
+        if contested:
+            thesis = (thesis + " — Contested: the blind graders genuinely disagree "
+                      "on this name, so treat this as a low-conviction, wide-range "
+                      "read (both sides are live).").strip()
 
     # the target_range shape the existing readers expect: {low, base, high}
     target_range = {"low": p10, "base": p50, "high": p90}
@@ -641,6 +692,13 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
         "narrative": distribution.get("narrative"),
         "abstained": bool(abstained),
         "abstain_reasons": (decision or {}).get("reasons") if abstained else None,
+        # CONTESTED: published (not abstained) but the graders are split — the
+        # frontend renders a low-conviction/"evidence is split" badge over the
+        # (widened) band instead of a blank card.
+        "contested": bool(contested),
+        "contested_reasons": (decision or {}).get("soft_flags") if contested else None,
+        "contested_detail": (((decision or {}).get("triggers") or {}).get("seats_contested")
+                             if contested else None),
     }
 
     risks_list: list[str] = []

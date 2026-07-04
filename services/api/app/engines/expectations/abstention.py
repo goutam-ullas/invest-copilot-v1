@@ -71,12 +71,27 @@ def _abstain_on_low_confidence() -> bool:
 
 
 def _max_seat_iqr() -> float:
-    """Max weighted IQR (in notch units) of seat notches on ANY driver before the
-    seats are judged to disagree wildly. 3 notches = 0.75σ of spread."""
+    """Onset of seat disagreement (in notch units). At or below this the seats
+    agree enough to publish a normal distribution. 3 notches = 0.75σ of spread.
+    Between this and _max_seat_iqr_hard() the name is CONTESTED (soft) — see below."""
     try:
         return max(0.5, float(os.getenv("XE_ABSTAIN_MAX_SEAT_IQR", "3.0")))
     except ValueError:
         return 3.0
+
+
+def _max_seat_iqr_hard() -> float:
+    """Above this notch IQR the seats disagree so wildly we HARD-abstain. BETWEEN
+    _max_seat_iqr() and this, the name is CONTESTED: rather than a blank abstention
+    we publish a WIDENED, explicitly low-conviction 'the evidence is genuinely
+    split' distribution (never a blank card). Only truly extreme disagreement
+    (> this) abstains outright. 5 notches ≈ 1.25σ. Floored at the soft threshold so
+    a misconfiguration can never make hard < soft."""
+    try:
+        return max(_max_seat_iqr(),
+                   float(os.getenv("XE_ABSTAIN_MAX_SEAT_IQR_HARD", "5.0")))
+    except ValueError:
+        return max(_max_seat_iqr(), 5.0)
 
 
 def _skill_below_naive_threshold() -> float:
@@ -114,6 +129,7 @@ def evaluate(*, symbol: str, region: str, prior: dict, aggregate_result: dict,
     of publishing the distribution. Multiple triggers can fire; all are recorded.
     Never raises."""
     reasons: list[str] = []
+    soft_flags: list[str] = []   # non-abstaining "contested" markers (publish, widened)
     triggers: dict[str, Any] = {}
     sym = (symbol or "").strip().upper()
 
@@ -154,12 +170,21 @@ def evaluate(*, symbol: str, region: str, prior: dict, aggregate_result: dict,
             reasons.append("sparse_cohort")
             triggers["sparse_cohort"] = sparse
 
-        # --- 2. seats disagree wildly (any driver's notch IQR over threshold) ---
+        # --- 2. seats disagree (any driver's notch IQR over the onset) ---
+        #   soft band (soft < IQR <= hard): CONTESTED — publish a widened,
+        #     explicitly low-conviction distribution (never a blank card).
+        #   hard band (IQR > hard): genuine wild disagreement — HARD abstain.
         max_iqr, iqr_driver = _max_driver_iqr(aggregate_result)
         if max_iqr is not None and max_iqr > _max_seat_iqr():
-            reasons.append("seats_disagree")
-            triggers["seats_disagree"] = {"driver": iqr_driver, "iqr": max_iqr,
-                                          "threshold": _max_seat_iqr()}
+            _detail = {"driver": iqr_driver, "iqr": max_iqr,
+                       "soft_threshold": _max_seat_iqr(),
+                       "hard_threshold": _max_seat_iqr_hard()}
+            if max_iqr > _max_seat_iqr_hard():
+                reasons.append("seats_disagree")
+                triggers["seats_disagree"] = _detail
+            else:
+                soft_flags.append("seats_contested")
+                triggers["seats_contested"] = _detail
 
         # not enough independent seats to form an ensemble
         n_used = int(aggregate_result.get("n_seats_used") or 0)
@@ -175,7 +200,8 @@ def evaluate(*, symbol: str, region: str, prior: dict, aggregate_result: dict,
             triggers["below_naive_skill"] = below
 
         abstain = len(reasons) > 0
-        return _decision(sym, region, abstain, reasons, triggers, prior)
+        return _decision(sym, region, abstain, reasons, triggers, prior,
+                         soft_flags=soft_flags)
     except Exception as e:
         log.warning("abstention.evaluate(%s) failed: %s", sym, e)
         # fail-open-to-publish would be wrong for a safety gate; fail to ABSTAIN.
@@ -190,12 +216,19 @@ def evaluate(*, symbol: str, region: str, prior: dict, aggregate_result: dict,
 
 
 def _decision(symbol: str, region: str, abstain: bool, reasons: list[str],
-              triggers: dict, prior: dict) -> dict:
+              triggers: dict, prior: dict, soft_flags: list[str] | None = None) -> dict:
     """Assemble the decision + a regret-tracking key (so a later job can join the
     abstention to the eventual realized outcome and measure whether abstaining
-    was the right call)."""
+    was the right call).
+
+    `contested` is a NON-abstaining soft flag: the pipeline still PUBLISHES the
+    name, but widens the interval + badges it low-conviction. A hard abstain always
+    wins over contested (contested is only meaningful when abstain is False)."""
+    soft_flags = soft_flags or []
     return {
         "abstain": bool(abstain),
+        "contested": bool(soft_flags) and not abstain,
+        "soft_flags": soft_flags,
         "reasons": reasons,
         "triggers": triggers,
         "gate_error": False,

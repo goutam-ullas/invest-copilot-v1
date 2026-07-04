@@ -110,10 +110,18 @@ def test_cohort_low_confidence_abstains_when_flag_on(monkeypatch):
 # ── 2. seats disagree wildly ────────────────────────────────────────────────
 
 def test_seats_disagree_abstains():
+    # Soft band (3 < IQR <= 5) is now CONTESTED — publish a widened, low-conviction
+    # read rather than a blank abstention. Only IQR > hard threshold (5) abstains.
     d = AB.evaluate(symbol="T", region="us", prior=_good_prior(),
                     aggregate_result=_good_agg(iqr=4.0), seats=[{}]*4)
-    assert d["abstain"] is True
-    assert "seats_disagree" in d["reasons"]
+    assert d["abstain"] is False
+    assert d["contested"] is True
+    assert "seats_contested" in d["soft_flags"]
+
+    d_hard = AB.evaluate(symbol="T", region="us", prior=_good_prior(),
+                         aggregate_result=_good_agg(iqr=6.0), seats=[{}]*4)
+    assert d_hard["abstain"] is True
+    assert "seats_disagree" in d_hard["reasons"]
 
 
 def test_low_iqr_does_not_trigger_disagreement():
