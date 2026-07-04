@@ -15,6 +15,7 @@ from functools import lru_cache
 from sqlalchemy import text
 
 from ..db import get_engine
+from .expectations import read_pref
 from .thesis_health import compute_thesis_health
 
 log = logging.getLogger(__name__)
@@ -249,8 +250,8 @@ def _build_calendar(conn, symbols: list[str]) -> list[dict]:
             params = {f"s{i}": s for i, s in enumerate(symbols)}
             rows = conn.execute(text(
                 f"SELECT symbol, checklist_json FROM analyst_research "
-                f"WHERE symbol IN ({placeholders}) AND model_version = 'lead_analyst:v1' "
-                f"ORDER BY run_ts DESC"
+                f"WHERE symbol IN ({placeholders}) AND {read_pref.mv_filter()} "
+                f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC"
             ), params).fetchall()
             seen = set()
             for r in rows:

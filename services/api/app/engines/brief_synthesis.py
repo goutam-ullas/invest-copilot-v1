@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import text
 
 from ..db import get_engine
+from app.engines.expectations import read_pref
 
 log = logging.getLogger(__name__)
 
@@ -990,13 +991,13 @@ def _week_verdict_changes(conn, held: list[str], cutoff_str: str) -> list[dict]:
         try:
             now_row = conn.execute(text(
                 "SELECT view, conviction FROM analyst_research "
-                "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
-                "ORDER BY run_ts DESC LIMIT 1"
+                f"WHERE symbol = :s AND {read_pref.mv_filter()} "
+                f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
             ), {"s": sym}).fetchone()
             then_row = conn.execute(text(
                 "SELECT view, conviction FROM analyst_research "
-                "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
-                "AND run_ts <= :cut ORDER BY run_ts DESC LIMIT 1"
+                f"WHERE symbol = :s AND {read_pref.mv_filter()} "
+                f"AND run_ts <= :cut ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
             ), {"s": sym, "cut": cutoff_str}).fetchone()
             if not now_row or not then_row:
                 continue

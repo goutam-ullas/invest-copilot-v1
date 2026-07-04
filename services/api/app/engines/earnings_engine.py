@@ -10,6 +10,7 @@ from sqlalchemy import text
 from ..db import get_engine
 from ..integrations import finnhub
 from ..integrations import fmp as fmp_client
+from .expectations import read_pref
 
 log = logging.getLogger(__name__)
 
@@ -698,17 +699,17 @@ def get_earnings_recap(symbol: str) -> dict | None:
                 return None
             rep = str(ea["reported_at"])
             # Dawo's view JUST BEFORE the report (the call going in).
-            pre = conn.execute(text("""
+            pre = conn.execute(text(f"""
                 SELECT view, conviction FROM analyst_research
-                WHERE UPPER(symbol) = :sym AND model_version = 'lead_analyst:v1'
+                WHERE UPPER(symbol) = :sym AND {read_pref.mv_filter()}
                   AND view IS NOT NULL AND run_ts <= :rep
-                ORDER BY run_ts DESC LIMIT 1
+                ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1
             """), {"sym": sym, "rep": rep}).mappings().fetchone()
             # Dawo's current view (did the print move it?).
-            now = conn.execute(text("""
+            now = conn.execute(text(f"""
                 SELECT view, conviction FROM analyst_research
-                WHERE UPPER(symbol) = :sym AND model_version = 'lead_analyst:v1' AND view IS NOT NULL
-                ORDER BY run_ts DESC LIMIT 1
+                WHERE UPPER(symbol) = :sym AND {read_pref.mv_filter()} AND view IS NOT NULL
+                ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1
             """), {"sym": sym}).mappings().fetchone()
             guidance: dict = {}
             try:

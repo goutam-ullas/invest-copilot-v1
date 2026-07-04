@@ -31,6 +31,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from app.engines.expectations import read_pref
+
 log = logging.getLogger(__name__)
 
 SMART_FUNNEL_ENABLED = os.getenv("SMART_FUNNEL_ENABLED", "0").lower() in ("1", "true", "yes")
@@ -269,7 +271,7 @@ def get_smart_candidates(conn, region: str = "us", *, target_n: int | None = Non
                 (r[0] or "").upper()
                 for r in conn.execute(text(
                     "SELECT DISTINCT symbol FROM analyst_research "
-                    "WHERE model_version = 'lead_analyst:v1' AND region = :r "
+                    f"WHERE {read_pref.mv_filter()} AND region = :r "
                     "AND run_ts > now() - make_interval(days => :d)"
                 ), {"r": region, "d": _DEDUP_DAYS}).fetchall()
             }

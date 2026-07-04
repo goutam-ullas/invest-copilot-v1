@@ -154,6 +154,21 @@ class Settings:
     #   nothing. At CUTOVER: flip XE_ENGINE_WRITE_COMPAT=1 TOGETHER WITH pointing
     #   the read paths at expectations_engine:v1 — a single deliberate step.
     XE_ENGINE_WRITE_COMPAT: bool = os.getenv("XE_ENGINE_WRITE_COMPAT", "0").lower() in {"1", "true", "yes"}
+    # XE_READ_PREFER_ENGINE — the single, REVERSIBLE read-path cutover switch.
+    #   Default OFF. All analyst_research/analyst_rankings readers consult
+    #   app.engines.expectations.read_pref at query-build time:
+    #     OFF (ship-dark / today): allowlist readers serve ONLY lead_analyst:v1;
+    #       the two denylist readers (advisor chat, enrich_holdings fallback) keep
+    #       EXCLUDING expectations_engine:v1 compat rows. Byte-identical to the
+    #       pre-cutover behavior — so shipping the repoint code changes nothing.
+    #     ON (cutover): readers accept BOTH lead_analyst:v1 + expectations_engine:v1
+    #       and PREFER the engine row per symbol (fall back to LA when no engine
+    #       row); denylist readers drop the exclusion; ensure_analysis_for_click
+    #       enqueues an engine run instead of an LA run. Because it reads the env
+    #       per query, flipping the Fly secret cuts over (and back) with NO redeploy.
+    #   Flip TOGETHER WITH XE_ENGINE_WRITE_COMPAT=1 (so engine rows exist to serve)
+    #   and NEXT_PUBLIC_XE_BRIEF=1 (frontend). This is the master rollback lever.
+    XE_READ_PREFER_ENGINE: bool = os.getenv("XE_READ_PREFER_ENGINE", "0").lower() in {"1", "true", "yes"}
     # XE_ENGINE_BURNIN_NIGHTLY_ENABLED — fires the nightly burn-in cron
     #   (job_expectations_burnin_nightly) over XE_ENGINE_BURNIN_TIER. Default OFF.
     #   This gates only the CRON; the batch it runs still no-ops unless

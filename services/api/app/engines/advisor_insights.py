@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import text
 
 from ..db import get_engine
+from ..engines.expectations import read_pref
 
 log = logging.getLogger(__name__)
 
@@ -1560,7 +1561,7 @@ def _view_change_insights(eng, user_id: str) -> list[dict]:
                        LAG(ar.view) OVER (PARTITION BY ar.symbol ORDER BY ar.run_ts ASC) AS prior_view
                 FROM analyst_research ar
                 JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
-                WHERE ar.model_version = 'lead_analyst:v1'
+                WHERE ar.{read_pref.mv_filter()}
                   AND {ts_filter}
                   AND COALESCE(p.qty, 0) <> 0
                 ORDER BY ar.symbol, ar.run_ts DESC
@@ -1637,7 +1638,7 @@ def _target_change_insights(eng, user_id: str) -> list[dict]:
                     SELECT ar.symbol, ar.target_range, ar.run_ts
                     FROM analyst_research ar
                     JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
-                    WHERE ar.model_version = 'lead_analyst:v1'
+                    WHERE ar.{read_pref.mv_filter()}
                       AND {ts_filter}
                       AND COALESCE(p.qty, 0) <> 0
                       AND ar.target_range IS NOT NULL
@@ -1656,7 +1657,7 @@ def _target_change_insights(eng, user_id: str) -> list[dict]:
                            ar.run_ts
                     FROM analyst_research ar
                     JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
-                    WHERE ar.model_version = 'lead_analyst:v1'
+                    WHERE ar.{read_pref.mv_filter()}
                       AND {ts_filter}
                       AND COALESCE(p.qty, 0) <> 0
                       AND ar.target_range IS NOT NULL
@@ -1945,11 +1946,11 @@ def _catalyst_window_insights(eng, user_id: str) -> list[dict]:
                 SELECT ar.symbol, ar.checklist_json, ar.run_ts
                 FROM analyst_research ar
                 JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
-                WHERE ar.model_version = 'lead_analyst:v1'
+                WHERE ar.{read_pref.mv_filter()}
                   AND {ts_filter}
                   AND COALESCE(p.qty, 0) <> 0
                   AND ar.checklist_json IS NOT NULL
-                ORDER BY ar.symbol, ar.run_ts DESC
+                ORDER BY ar.symbol, {read_pref.mv_prefer_order()}ar.run_ts DESC
                 """
             ),
             {"uid": user_id},
@@ -2026,7 +2027,7 @@ def _variant_perception_changed_insights(eng, user_id: str) -> list[dict]:
                 SELECT ar.symbol, ar.checklist_json, ar.run_ts
                 FROM analyst_research ar
                 JOIN portfolio_positions p ON p.symbol = ar.symbol AND p.user_id = :uid
-                WHERE ar.model_version = 'lead_analyst:v1'
+                WHERE ar.{read_pref.mv_filter()}
                   AND {ts_filter}
                   AND COALESCE(p.qty, 0) <> 0
                   AND ar.checklist_json IS NOT NULL

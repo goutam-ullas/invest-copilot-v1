@@ -1513,11 +1513,12 @@ def job_consensus_refresh():
         try:
             from ..db import get_engine as _get_engine
             from sqlalchemy import text as _text
+            from ..engines.expectations import read_pref
             with _get_engine().connect() as _conn:
                 # Path 1: analyst_research deep-pool symbols (Lead Analyst v1).
                 opp_rows = _conn.execute(_text(f"""
                     SELECT DISTINCT symbol FROM analyst_research
-                    WHERE model_version = 'lead_analyst:v1'
+                    WHERE {read_pref.mv_filter()}
                       AND run_ts >= now() - interval '{int(_opp_lookback)} days'
                       AND symbol IS NOT NULL
                 """)).fetchall()

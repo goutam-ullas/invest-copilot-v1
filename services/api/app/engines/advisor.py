@@ -16,6 +16,7 @@ from ..core.user_scope import normalize_user_id
 from ..data import market_data
 from ..integrations.openai_llm import call_openai_json, LLMError
 from ..db import get_engine
+from .expectations import read_pref
 from sqlalchemy import text, bindparam
 from ..workers.durable_jobs import queue
 
@@ -2543,7 +2544,7 @@ def _sc_load_research_row(symbol: str) -> dict[str, Any] | None:
             # don't have to care.
             row = conn.execute(
                 text(
-                    """
+                    f"""
                     SELECT symbol, view, conviction, upside_pct,
                            target_range, price_snapshot, checklist_json,
                            thesis, run_ts
@@ -2556,8 +2557,10 @@ def _sc_load_research_row(symbol: str) -> dict[str, Any] | None:
                       -- keep lead_analyst:v1 + etf_verdict_* + demo/NULL/legacy rows
                       -- (an allowlist would hide live ETF verdicts + demo research
                       -- that this reader serves today).
-                      AND (model_version IS NULL OR model_version <> 'expectations_engine:v1')
-                    ORDER BY run_ts DESC
+                      -- Reversible cutover: OFF → byte-identical denylist; ON →
+                      -- accept + prefer engine rows per symbol (see read_pref).
+                      AND {read_pref.denylist_filter()}
+                    ORDER BY {read_pref.mv_prefer_order()}run_ts DESC
                     LIMIT 1
                     """
                 ),

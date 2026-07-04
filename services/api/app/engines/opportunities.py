@@ -24,6 +24,7 @@ from sqlalchemy import text
 
 from ..core.user_scope import normalize_user_id
 from ..db import get_engine
+from app.engines.expectations import read_pref
 
 log = logging.getLogger(__name__)
 
@@ -496,11 +497,11 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                 sql = f"""
                     SELECT * FROM (
                         SELECT *,
-                               ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY run_ts DESC) AS _rn
+                               ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY {read_pref.mv_prefer_order()}run_ts DESC) AS _rn
                         FROM analyst_research
                         WHERE run_ts >= :cutoff
                           AND user_id IN (:uid, 'default') AND region = :region
-                          AND model_version = 'lead_analyst:v1'
+                          AND {read_pref.mv_filter()}
                           AND thesis IS NOT NULL AND thesis != ''
                           {_THESIS_EXCLUDE_CLAUSE_SQLITE}
                           AND json_extract(checklist_json, '$._narrative_source') IN ('llm_post_reconcile', 'canonical_template')
@@ -522,12 +523,12 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                         FROM analyst_research
                         WHERE run_ts >= :cutoff
                           AND user_id IN (:uid, 'default') AND region = :region
-                          AND model_version = 'lead_analyst:v1'
+                          AND {read_pref.mv_filter()}
                           AND thesis IS NOT NULL AND thesis != ''
                           {_THESIS_EXCLUDE_CLAUSE}
                           AND (checklist_json->>'_narrative_source') IN ('llm_post_reconcile', 'canonical_template')
                           AND (checklist_json->'per_scenario_assumptions') IS NOT NULL
-                        ORDER BY symbol, run_ts DESC
+                        ORDER BY symbol, {read_pref.mv_prefer_order()}run_ts DESC
                     ) latest
                     WHERE view = 'POSITIVE'
                       AND (

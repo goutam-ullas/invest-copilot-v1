@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
+from .expectations import read_pref
 
 log = logging.getLogger(__name__)
 
@@ -190,8 +191,8 @@ def _get_top_companies(conn, sector: str, limit: int = 8) -> list[dict]:
                 vrows = conn.execute(text(f"""
                     SELECT DISTINCT ON (symbol) symbol, analyst_view, conviction
                     FROM analyst_research
-                    WHERE symbol IN ({placeholders}) AND model_version = 'lead_analyst:v1'
-                    ORDER BY symbol, run_ts DESC
+                    WHERE symbol IN ({placeholders}) AND {read_pref.mv_filter()}
+                    ORDER BY symbol, {read_pref.mv_prefer_order()}run_ts DESC
                 """), params).fetchall()
                 for vr in vrows:
                     verdict_map[vr[0]] = (vr[1], vr[2])

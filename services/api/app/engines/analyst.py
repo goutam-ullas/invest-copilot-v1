@@ -26,6 +26,7 @@ from .analyst_modules import classify_symbol_eligibility, assess_data_readiness
 from .analyst_modules import persistence as analyst_persistence
 from .coverage_manager import get_coverage_tier
 from .insider_engine import fetch_insider_signals as _fetch_insider_signals
+from .expectations import read_pref
 
 log = logging.getLogger(__name__)
 _FACTS_CANONICAL_AVAILABLE: bool | None = None
@@ -5882,12 +5883,12 @@ def get_research(
                 # cutoff-mismatch bug.
                 from ..core.config import settings
                 _lookback = settings.LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS
-                sql += " AND model_version IN ('lead_analyst:v1', 'etf_verdict_v1', 'etf_verdict_rule_v1')"
+                sql += f" AND ({read_pref.mv_filter()} OR model_version IN ('etf_verdict_v1', 'etf_verdict_rule_v1'))"
                 sql += " AND run_ts >= :_la_cutoff"
                 params["_la_cutoff"] = datetime.now(timezone.utc) - timedelta(days=_lookback)
 
             if not run_ts:
-                sql += " ORDER BY run_ts DESC LIMIT 1"
+                sql += f" ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
             else:
                 sql += " LIMIT 1"
 
@@ -6020,10 +6021,10 @@ def get_research(
                 # Both are written by the unified analyst_research path; the
                 # strict gate previously rejected ETF rows even when fresh,
                 # leaving the UI permanently stuck on "Deep analysis running".
-                sql += " AND model_version IN ('lead_analyst:v1', 'etf_verdict_v1', 'etf_verdict_rule_v1')"
+                sql += f" AND ({read_pref.mv_filter()} OR model_version IN ('etf_verdict_v1', 'etf_verdict_rule_v1'))"
                 sql += " AND run_ts >= :cutoff"
                 params["cutoff"] = cutoff
-            sql += " ORDER BY run_ts DESC LIMIT 1"
+            sql += f" ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
             row = conn.execute(text(sql), params).mappings().first()
 
         # Legacy fallback for the explicit-run_ts path (which intentionally

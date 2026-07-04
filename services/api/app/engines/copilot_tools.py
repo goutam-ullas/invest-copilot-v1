@@ -18,6 +18,8 @@ import os
 import time
 from typing import Any
 
+from app.engines.expectations import read_pref
+
 log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -2718,8 +2720,8 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
                     "SELECT view, conviction, target_range, checklist_json, "
                     "thesis_json, run_ts, model_version "
                     "FROM analyst_research "
-                    "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
-                    "ORDER BY run_ts DESC LIMIT 1"
+                    f"WHERE symbol = :s AND {read_pref.mv_filter()} "
+                    f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
                 ),
                 {"s": sym},
             ).fetchone()
@@ -5074,8 +5076,8 @@ def _whatif_valuation(params: dict, user_id: str | None = None) -> dict:
         with eng.connect() as conn:
             row = conn.execute(text(
                 "SELECT checklist_json FROM analyst_research "
-                "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
-                "ORDER BY run_ts DESC LIMIT 1"
+                f"WHERE symbol = :s AND {read_pref.mv_filter()} "
+                f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
             ), {"s": symbol}).fetchone()
     except Exception as e:
         log.warning("whatif_valuation(%s) read failed: %s", symbol, e)
@@ -7322,8 +7324,8 @@ def _fetch_la_adversarial(sym: str) -> tuple[dict, str | None, Any] | None:
         with eng.connect() as conn:
             row = conn.execute(
                 text("SELECT view, conviction, checklist_json FROM analyst_research "
-                     "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
-                     "ORDER BY run_ts DESC LIMIT 1"),
+                     f"WHERE symbol = :s AND {read_pref.mv_filter()} "
+                     f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"),
                 {"s": sym},
             ).fetchone()
         if not row:

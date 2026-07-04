@@ -85,6 +85,7 @@ def compute_blend(
     )
     from ..db import get_engine
     from sqlalchemy import text
+    from .expectations import read_pref
 
     symbol = (symbol or "").upper()
     mode = (mode or "reweight").lower()
@@ -93,8 +94,8 @@ def compute_blend(
     with eng.connect() as conn:
         row = conn.execute(text(
             "SELECT checklist_json FROM analyst_research "
-            "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
-            "ORDER BY run_ts DESC LIMIT 1"
+            f"WHERE symbol = :s AND {read_pref.mv_filter()} "
+            f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
         ), {"s": symbol}).fetchone()
         if not row:
             raise BlendNotFound(symbol)

@@ -38,6 +38,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
+from .expectations import read_pref
 
 log = logging.getLogger(__name__)
 
@@ -364,7 +365,7 @@ def reconcile_progress(
             row = conn.execute(
                 text(
                     "SELECT 1 FROM analyst_research "
-                    "WHERE symbol = :sym AND model_version = 'lead_analyst:v1' "
+                    f"WHERE symbol = :sym AND {read_pref.mv_filter()} "
                     "AND created_at >= :started LIMIT 1"
                 ),
                 {"sym": str(symbol).upper(), "started": started_at},

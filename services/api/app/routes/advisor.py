@@ -961,6 +961,7 @@ def _assemble_chat_sources(symbols: list[str], user_id: str | None = None) -> di
         from sqlalchemy import text as _text
         from app.db import get_engine as _get_engine
         from app.engines.evidence_ledger import shape_ledger_for_reader as _shape
+        from app.engines.expectations import read_pref
         eng = _get_engine()
         by_symbol: dict[str, dict] = {}
         for sym in syms:
@@ -970,8 +971,8 @@ def _assemble_chat_sources(symbols: list[str], user_id: str | None = None) -> di
                 with eng.connect() as conn:
                     row = conn.execute(_text(
                         "SELECT checklist_json, run_ts FROM analyst_research "
-                        "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
-                        "ORDER BY run_ts DESC LIMIT 1"
+                        f"WHERE symbol = :s AND {read_pref.mv_filter()} "
+                        f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
                     ), {"s": sym}).fetchone()
                 if row:
                     ck = row[0]

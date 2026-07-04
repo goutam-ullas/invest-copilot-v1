@@ -21,6 +21,7 @@ from ..security.api_key_auth import require_pro_via_key_or_jwt
 from ..db import get_engine
 from ..utils.serialize import serialize_row
 from ..data import market_data
+from ..engines.expectations import read_pref
 
 from ..engines.screener import (
     discovery_task,
@@ -4428,11 +4429,11 @@ def analyst_conviction_history(
             # per day (batch + event-driven), and a timeline of intra-day
             # verdict flapping is noise, not evolution. Day-dedup in Python keeps
             # this dialect-portable (no DISTINCT ON / window fns).
-            raw = list(conn.execute(text("""
+            raw = list(conn.execute(text(f"""
                 SELECT run_ts, view, conviction, upside_pct
                 FROM analyst_research
                 WHERE UPPER(symbol) = :sym
-                  AND model_version = 'lead_analyst:v1'
+                  AND {read_pref.mv_filter()}
                   AND view IS NOT NULL
                 ORDER BY run_ts DESC
                 LIMIT 300
@@ -8653,26 +8654,34 @@ def ops_eval_latest_pipeline_cohort(
     # Postgres; a SELECT MAX subquery for SQLite (test fixtures).
     is_pg = eng.dialect.name != "sqlite"
     if is_pg:
-        sql = """
+        sql = f"""
             SELECT DISTINCT ON (symbol)
                 symbol, run_ts, view, conviction, thesis_json
             FROM analyst_research
-            WHERE model_version = 'lead_analyst:v1'
+            WHERE {read_pref.mv_filter()}
               AND run_ts >= :cutoff
-            ORDER BY symbol, run_ts DESC
+            ORDER BY symbol, {read_pref.mv_prefer_order()}run_ts DESC
         """
     else:
-        sql = """
-            SELECT ar.symbol, ar.run_ts, ar.view, ar.conviction, ar.thesis_json
-            FROM analyst_research ar
-            JOIN (
-                SELECT symbol, MAX(run_ts) AS run_ts
+        # ROW_NUMBER (SQLite >= 3.25) picks exactly one row per symbol — matching
+        # the old MAX(run_ts) pick when the flag is OFF, but (a) preferring the
+        # engine row per symbol under the cutover flag via mv_prefer_order() and
+        # (b) guaranteeing one row/symbol even on a tied run_ts (the old JOIN
+        # USING (symbol, run_ts) could return both an LA and an engine row on a tie).
+        sql = f"""
+            SELECT symbol, run_ts, view, conviction, thesis_json
+            FROM (
+                SELECT symbol, run_ts, view, conviction, thesis_json,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY symbol
+                        ORDER BY {read_pref.mv_prefer_order()}run_ts DESC
+                    ) AS rn
                 FROM analyst_research
-                WHERE model_version = 'lead_analyst:v1'
+                WHERE {read_pref.mv_filter()}
                   AND run_ts >= :cutoff
-                GROUP BY symbol
-            ) latest USING (symbol, run_ts)
-            ORDER BY ar.run_ts DESC
+            ) t
+            WHERE rn = 1
+            ORDER BY run_ts DESC
         """
 
     with eng.connect() as conn:
@@ -10523,8 +10532,8 @@ async def valuation_monte_carlo(
             row = conn.execute(
                 text(
                     "SELECT checklist_json, price_snapshot FROM analyst_research "
-                    "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
-                    "ORDER BY run_ts DESC LIMIT 1"
+                    f"WHERE symbol = :s AND {read_pref.mv_filter()} "
+                    f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
                 ),
                 {"s": sym},
             ).fetchone()
@@ -10769,8 +10778,8 @@ def driver_compare_route(
         with eng.connect() as conn:
             row = conn.execute(_text(
                 "SELECT checklist_json FROM analyst_research "
-                "WHERE symbol = :s AND model_version = 'lead_analyst:v1' "
-                "ORDER BY run_ts DESC LIMIT 1"
+                f"WHERE symbol = :s AND {read_pref.mv_filter()} "
+                f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
             ), {"s": sym}).fetchone()
     except Exception as e:
         return {"type": "driver_compare", "ok": False, "symbol": sym, "error": str(e)}

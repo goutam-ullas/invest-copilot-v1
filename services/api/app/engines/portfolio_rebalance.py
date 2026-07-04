@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..core.config import settings
+from app.engines.expectations import read_pref
 
 log = logging.getLogger(__name__)
 
@@ -408,9 +409,9 @@ def enrich_holdings(
                         ar_rows = conn2.execute(text(
                             "SELECT DISTINCT ON (symbol) symbol, view, conviction, upside_pct, target_range, price_snapshot "
                             "FROM analyst_research WHERE symbol = ANY(:syms) "
-                            "  AND model_version = 'lead_analyst:v1' "
+                            f"  AND {read_pref.mv_filter()} "
                             "  AND run_ts >= :cutoff "
-                            "ORDER BY symbol, run_ts DESC"
+                            f"ORDER BY symbol, {read_pref.mv_prefer_order()}run_ts DESC"
                         ), {"syms": syms_all, "cutoff": _cutoff}).fetchall()
                     else:
                         ph = ", ".join(f":s{i}" for i in range(len(syms_all)))
@@ -419,7 +420,7 @@ def enrich_holdings(
                         ar_rows = conn2.execute(text(
                             f"SELECT symbol, view, conviction, upside_pct, target_range, price_snapshot FROM analyst_research "
                             f"WHERE symbol IN ({ph}) "
-                            f"  AND model_version = 'lead_analyst:v1' "
+                            f"  AND {read_pref.mv_filter()} "
                             f"  AND run_ts >= :cutoff "
                             f"GROUP BY symbol HAVING run_ts = MAX(run_ts)"
                         ), rp).fetchall()

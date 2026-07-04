@@ -13,6 +13,7 @@ from datetime import datetime, timezone, timedelta
 from sqlalchemy import text
 
 from ..db import get_engine
+from .expectations import read_pref
 
 log = logging.getLogger(__name__)
 
@@ -168,8 +169,8 @@ def _compute_symbol_health(conn, symbol: str, user_id: str, thesis: dict, lookba
     conviction_delta = 0
     row = _safe_query_one(conn,
         "SELECT conviction FROM analyst_research "
-        "WHERE symbol = :sym AND model_version = 'lead_analyst:v1' "
-        "ORDER BY run_ts DESC LIMIT 1",
+        f"WHERE symbol = :sym AND {read_pref.mv_filter()} "
+        f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1",
         {"sym": symbol})
     if row and row[0] is not None:
         conviction_delta = int(row[0]) - int(conviction)
@@ -227,8 +228,8 @@ def compute_thesis_health(user_id: str, symbols: list[str]) -> list[dict]:
                     row = _safe_query_one(conn,
                         "SELECT symbol, view, conviction, thesis_json, target_range "
                         "FROM analyst_research "
-                        "WHERE symbol = :sym AND model_version = 'lead_analyst:v1' "
-                        "ORDER BY run_ts DESC LIMIT 1",
+                        f"WHERE symbol = :sym AND {read_pref.mv_filter()} "
+                        f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1",
                         {"sym": sym})
                     if row:
                         d = dict(row._mapping)

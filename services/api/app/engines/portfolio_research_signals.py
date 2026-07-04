@@ -20,6 +20,7 @@ from typing import Any, Iterable
 from sqlalchemy import text
 
 from ..db import get_engine
+from .expectations import read_pref
 
 log = logging.getLogger(__name__)
 
@@ -255,8 +256,8 @@ def fetch_research_signals(symbols: Iterable[str]) -> dict[str, ResearchSignal]:
                   -- allowlist: keep lead_analyst:v1 + etf_verdict_* + demo/NULL/legacy
                   -- (an allowlist would hide live ETF-verdict + demo signals this
                   -- reader serves today).
-                  AND (model_version IS NULL OR model_version <> 'expectations_engine:v1')
-                ORDER BY symbol, run_ts DESC
+                  AND {read_pref.denylist_filter()}
+                ORDER BY symbol, {read_pref.mv_prefer_order()}run_ts DESC
             """
             rows = conn.execute(text(sql), params).mappings().all()
     except Exception as exc:
