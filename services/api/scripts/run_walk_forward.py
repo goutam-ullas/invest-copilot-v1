@@ -133,6 +133,11 @@ def main() -> int:
     ap.add_argument("--tune-param", default="XE_FV_REVERSION_WEIGHT",
                     help="env var to sweep in --tune mode "
                          "(default XE_FV_REVERSION_WEIGHT).")
+    ap.add_argument("--tune-converge", action="store_true",
+                    help="HARNESS-SIDE convergence sweep: re-center the fair-value "
+                         "distribution toward spot by kappa (engine untouched, "
+                         "run_engine_pit called once/record). Sweeps kappa over "
+                         "--tune-values; the headline is whether it kills the bias.")
     ap.add_argument("--tune-values", default="0,0.15,0.35,0.5,0.7,0.9",
                     help="comma-separated values for --tune-param "
                          "(default 0,0.15,0.35,0.5,0.7,0.9).")
@@ -150,22 +155,44 @@ def main() -> int:
                if args.anchors else DEFAULT_ANCHORS)
 
     # ----------------------------- TUNE mode -----------------------------
-    if args.tune:
+    if args.tune or args.tune_converge:
+        converge = args.tune_converge
         values = [v.strip() for v in args.tune_values.split(",") if v.strip()]
-        param_grid = [{"label": f"{args.tune_param}={v}",
-                       "env": {args.tune_param: v}} for v in values]
+        harness_param = None
+        if converge:
+            # a sensible convergence grid when the user left the reversion default
+            if args.tune_values == "0,0.15,0.35,0.5,0.7,0.9":
+                values = ["0.1", "0.2", "0.3", "0.5", "0.7", "1.0"]
+            # always include the kappa=1.0 identity (= current engine) as a ref
+            if "1.0" not in values and "1" not in values:
+                values = values + ["1.0"]
+            param_grid = [{"label": f"kappa={v}", "kappa": float(v)}
+                          for v in values]
+            harness_param = "convergence"
+            sweep_desc = f"CONVERGENCE kappa over {values} (engine untouched)"
+        else:
+            param_grid = [{"label": f"{args.tune_param}={v}",
+                           "env": {args.tune_param: v}} for v in values]
+            sweep_desc = f"{args.tune_param} over {values}"
 
         tune_pre_reg = {
-            "hypothesis": (f"A non-default {args.tune_param} improves out-of-"
-                           "sample calibration; the validation-selected value "
-                           "confirms on the untouched test fold."),
+            "hypothesis": (
+                "Re-centering by kappa<1 kills the bullish bias + improves "
+                "calibration; validation-selected kappa confirms on test."
+                if converge else
+                f"A non-default {args.tune_param} improves out-of-sample "
+                "calibration; the validation-selected value confirms on the "
+                "untouched test fold."),
             "bar": ("The validation-selected setting's confirmed TEST objective "
+                    "beats the kappa=1.0 identity's TEST objective."
+                    if converge else
+                    "The validation-selected setting's confirmed TEST objective "
                     "beats the default setting's TEST objective."),
         }
 
         print(f"walk-forward TUNE (3-way split): {len(universe)} symbols x "
               f"{len(anchors)} anchors")
-        print(f"  sweep {args.tune_param} over {values}")
+        print(f"  sweep {sweep_desc}")
         print(f"  train<{args.train_end} | {args.train_end}<=val<{args.val_end} "
               f"| test>={args.val_end}  objective={args.objective}")
 
@@ -173,7 +200,8 @@ def main() -> int:
             universe=universe, anchors=anchors, param_grid=param_grid,
             region=args.region, horizon_days=args.horizon_days,
             train_end=args.train_end, val_end=args.val_end,
-            objective=args.objective, pre_registration=tune_pre_reg)
+            objective=args.objective, pre_registration=tune_pre_reg,
+            harness_param=harness_param)
 
         if args.json:
             print(json.dumps(report, indent=2, default=str))

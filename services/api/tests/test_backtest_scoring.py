@@ -534,3 +534,84 @@ def test_run_walk_forward_tune_selects_by_validation(monkeypatch):
 
     # env restored: swept key absent before -> absent after
     assert SWEEP not in os.environ
+
+
+# ---------------------------------------------------------------------------
+# CONVERGENCE transform + convergence tuner (the fair-value -> return re-center)
+# ---------------------------------------------------------------------------
+def test_converge_quantiles_identity_at_1():
+    from app.evals.backtest_scoring import converge_quantiles
+    q = {"p10": 140.0, "p50": 170.0, "p90": 200.0}
+    assert converge_quantiles(q, 100.0, 1.0) == q          # exact identity
+    # None-safe / degenerate inputs return the input unchanged
+    assert converge_quantiles(q, None, 0.2) == q
+    assert converge_quantiles(q, 0.0, 0.2) == q
+    assert converge_quantiles(q, 100.0, None) == q
+    assert converge_quantiles(None, 100.0, 0.2) is None
+
+
+def test_converge_quantiles_recenters_preserving_width():
+    from app.evals.backtest_scoring import converge_quantiles
+    q = {"p10": 140.0, "p50": 170.0, "p90": 200.0}   # spot 100, gap +70%
+    out = converge_quantiles(q, 100.0, 0.2)
+    # new median = spot*(1+kappa*gap) = 100*(1+0.2*0.7) = 114
+    assert out["p50"] == pytest.approx(114.0)
+    # width (p90-p10) preserved (uniform shift): was 60, still 60
+    assert (out["p90"] - out["p10"]) == pytest.approx(60.0)
+    # every quantile shifted by the same -56
+    assert out["p10"] == pytest.approx(84.0)
+    assert out["p90"] == pytest.approx(144.0)
+    # strong downshift clamps the low tail positive without breaking sort order
+    deep = converge_quantiles({"p10": 5.0, "p50": 8.0, "p90": 300.0}, 100.0, 0.0)
+    vals = [deep["p10"], deep["p50"], deep["p90"]]
+    assert vals == sorted(vals)                # monotone preserved
+    assert all(v > 0 for v in vals)            # positivity
+
+
+def test_run_walk_forward_tune_convergence_selects_by_validation(monkeypatch):
+    """Val-best kappa (0.2) differs from test-best (0.7); the tuner MUST select
+    the validation-best, and call run_engine_pit ONCE per (symbol,anchor)."""
+    from app.evals import walk_forward as wf
+
+    calls = {"n": 0}
+
+    def fake_pit(symbol, anchor_date, region="us", conn=None, run_llm=False, **kw):
+        calls["n"] += 1
+        # realized differs by fold: val ~ +15% price 115, test ~ +50% price 150
+        if anchor_date >= "2020":
+            realized = 0.50           # TEST fold -> favors kappa~0.7 (median 149)
+        else:
+            realized = 0.15           # TRAIN + VAL -> favors kappa~0.2 (median 114)
+        return {
+            "ok": True, "invertible": True, "abstained": False,
+            "spot_at_anchor": 100.0,
+            "fair_value": {"p10": 140.0, "p50": 170.0, "p90": 200.0},  # gap +70%
+            "realized_365d_return": realized,
+            "leakage_report": {"anchored": ["x"], "leaked": []},
+        }
+
+    monkeypatch.setattr(wf, "run_engine_pit", fake_pit)
+    monkeypatch.setattr(wf, "get_engine", lambda: _FakeEngine())
+    monkeypatch.setattr(wf, "_trailing_12m_return", lambda *a, **k: 0.10)
+    monkeypatch.setattr(wf, "_trailing_daily_vol", lambda *a, **k: 0.02)
+    monkeypatch.setattr(wf, "_consensus_target_asof", lambda *a, **k: None)
+    monkeypatch.setattr(wf, "_analyst_panel_asof", lambda *a, **k: None)
+    monkeypatch.setattr(wf, "_regime_label", lambda *a, **k: None)
+
+    grid = [{"label": f"kappa={k}", "kappa": k} for k in (0.2, 0.5, 0.7, 1.0)]
+    report = wf.run_walk_forward_tune(
+        universe=["AAPL"],
+        anchors=["2015-06-01", "2018-06-01", "2021-06-01"],  # train / val / test
+        param_grid=grid, train_end="2017-01-01", val_end="2020-01-01",
+        objective="crps", harness_param="convergence")
+
+    # ONE engine call per (symbol, anchor) — raw quantiles reused across kappas
+    assert calls["n"] == 3
+    assert report["mode"] == "tune-convergence"
+    # validation-best is kappa=0.2 (median 114 vs realized-price 115); the tuner
+    # must pick it EVEN THOUGH kappa=0.7 is best on the test fold.
+    assert report["selected"]["label"] == "kappa=0.2"
+    # confirmed is the SELECTED kappa on the untouched test fold
+    assert report["confirmed"] is not None and report["confirmed"]["n"] == 1
+    # sanity: per_setting shows all 4 kappas
+    assert len(report["per_setting"]) == 4

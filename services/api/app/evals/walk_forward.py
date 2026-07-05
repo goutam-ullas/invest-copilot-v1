@@ -360,7 +360,8 @@ def run_walk_forward(universe: list[str], anchors: list[str], region: str = "us"
                      horizon_days: int = _HORIZON_DAYS_DEFAULT,
                      split_date: str = _SPLIT_DATE_DEFAULT,
                      conn=None,
-                     pre_registration: dict | None = None) -> dict:
+                     pre_registration: dict | None = None,
+                     convergence_kappa: float | None = None) -> dict:
     """Run the walk-forward backtest over (universe x anchors).
 
     For each (symbol, anchor) draw the engine forecast from run_engine_pit and
@@ -370,9 +371,18 @@ def run_walk_forward(universe: list[str], anchors: list[str], region: str = "us"
     split_date, reported), bucket by regime best-effort, and score the as-of
     baselines on the same records.
 
+    `convergence_kappa` (HARNESS-SIDE, no engine change): when not None and != 1.0,
+    each record's absolute-price quantiles are RE-CENTERED toward spot via
+    `backtest_scoring.converge_quantiles(quantiles, spot, convergence_kappa)`
+    BEFORE scoring — mapping the fair-value gap to an expected return (the
+    center/bias fix), width preserved. Default None (or 1.0) is the IDENTITY: the
+    existing behavior is byte-for-byte unchanged.
+
     Never raises: per-record errors are skipped and counted in `n_skipped`.
     Returns the structured report.
     """
+    _apply_convergence = (convergence_kappa is not None
+                          and float(convergence_kappa) != 1.0)
     owns = conn is None
     if owns:
         conn = get_engine().connect()
@@ -430,6 +440,13 @@ def run_walk_forward(universe: list[str], anchors: list[str], region: str = "us"
                 if len(distinct_vals) < 2:
                     _skip("degenerate_quantiles")
                     continue
+
+                # HARNESS-SIDE convergence re-centering (no engine change): map the
+                # fair-value gap to an expected return, width preserved. Identity
+                # when convergence_kappa is None/1.0.
+                if _apply_convergence:
+                    quantiles = bs.converge_quantiles(
+                        quantiles, float(spot), float(convergence_kappa))
 
                 median = quantiles.get("p50")
 
@@ -889,6 +906,141 @@ def _confirmed_test_metrics(records: list[dict]) -> dict:
     return _fold_engine_summary(scored)
 
 
+# ---------------------------------------------------------------------------
+# CONVERGENCE sweep — HARNESS-SIDE re-centering param (NOT an engine env var)
+# ---------------------------------------------------------------------------
+# The convergence kappa is a pure POST-TRANSFORM on the fair_value quantiles that
+# run_engine_pit returns (see backtest_scoring.converge_quantiles). So unlike an
+# env-var sweep, run_engine_pit is called ONCE per (symbol, anchor) and its raw
+# fair_value is REUSED across every kappa setting — the sweep only re-centers the
+# SAME raw quantiles per kappa (N engine calls, not N*len(grid); faster + cleaner).
+HARNESS_PARAM_CONVERGENCE = "convergence"
+
+
+def _collect_raw_records(universe: list[str], anchors: list[str], region: str,
+                         horizon_days: int, conn) -> tuple[list[dict], int, dict]:
+    """Run run_engine_pit ONCE per (symbol, anchor) under the AMBIENT env (no arm
+    mutation), keep the usable ones as RAW scoring records (raw fair_value
+    quantiles + spot + realized, anchor tagged). These raw records are reused
+    across every convergence kappa. Never raises per-record."""
+    records: list[dict] = []
+    n_skipped = 0
+    skip_reasons: dict[str, int] = {}
+
+    def _skip(reason: str) -> None:
+        nonlocal n_skipped
+        n_skipped += 1
+        skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+
+    for symbol in universe:
+        sym = (symbol or "").strip().upper()
+        if not sym:
+            continue
+        for anchor in anchors:
+            try:
+                fc = run_engine_pit(sym, anchor, region=region, conn=conn,
+                                    run_llm=False)
+            except Exception as e:
+                log.debug("converge pit(%s @ %s) raised: %s", sym, anchor, e)
+                _skip("engine_raised")
+                continue
+            if not _usable_arm(fc, horizon_days):
+                _skip("unusable")
+                continue
+            rec = _rec_from_fc(sym, anchor, fc)
+            rec["anchor"] = anchor
+            records.append(rec)
+    return records, n_skipped, skip_reasons
+
+
+def _converged_record(raw: dict, kappa: float) -> dict:
+    """Return a NEW scoring record with the raw fair_value quantiles re-centered
+    toward spot via converge_quantiles(kappa). Reuses the SAME raw quantiles — the
+    engine is NOT re-run. Identity when kappa == 1.0."""
+    q = bs.converge_quantiles(raw.get("quantiles"), raw.get("spot"), kappa)
+    out = dict(raw)
+    out["quantiles"] = q
+    out["median"] = q.get("p50") if isinstance(q, dict) else raw.get("median")
+    return out
+
+
+def _run_tune_convergence(universe: list[str], anchors: list[str],
+                          param_grid: list[dict], region: str, horizon_days: int,
+                          train_end: str, val_end: str, objective: str, conn,
+                          obj_key: str) -> dict:
+    """Convergence-sweep body: collect RAW records ONCE (run_engine_pit called
+    once per (symbol,anchor)), then score EACH kappa by re-centering the SAME raw
+    quantiles. Same 3-way split + validation-selection + confirmed-on-test +
+    baselines discipline as the env-var tuner.
+
+    Each `param_grid` entry supplies a kappa: {"label": str, "kappa": float}
+    (a "convergence_kappa" key is also accepted)."""
+    raw_records, n_skipped, skip_reasons = _collect_raw_records(
+        universe, anchors, region, horizon_days, conn)
+
+    per_setting: list[dict] = []
+    setting_test_records: dict[str, list[dict]] = {}
+
+    for setting in (param_grid or []):
+        if "kappa" in setting:
+            kappa = float(setting.get("kappa"))
+        else:
+            kappa = float(setting.get("convergence_kappa"))
+        label = setting.get("label") or f"convergence_kappa={kappa}"
+
+        # re-center the SAME raw records for this kappa (no engine re-run)
+        recs = [_converged_record(r, kappa) for r in raw_records]
+
+        train = [r for r in recs if r["anchor"] < train_end]
+        val = [r for r in recs if train_end <= r["anchor"] < val_end]
+        test = [r for r in recs if r["anchor"] >= val_end]
+        setting_test_records[label] = test
+
+        train_sum = _fold_engine_summary([_score_record(r) for r in train])
+        val_sum = _fold_engine_summary([_score_record(r) for r in val])
+        test_sum = _fold_engine_summary([_score_record(r) for r in test])
+
+        per_setting.append({
+            "label": label,
+            "env": {"convergence_kappa": kappa},
+            "train_obj": train_sum.get(obj_key),
+            "val_obj": val_sum.get(obj_key),
+            "test_obj": test_sum.get(obj_key),
+            "n_train": len(train),
+            "n_val": len(val),
+            "n_test": len(test),
+        })
+
+    selectable = [s for s in per_setting if s.get("val_obj") is not None]
+    selected_row = (min(selectable, key=lambda s: s["val_obj"])
+                    if selectable else None)
+
+    confirmed = None
+    baselines = None
+    selected = None
+    if selected_row is not None:
+        selected = {
+            "label": selected_row["label"],
+            "env": selected_row["env"],
+            "val_obj": selected_row["val_obj"],
+        }
+        test_recs = setting_test_records.get(selected_row["label"], [])
+        for r in test_recs:
+            _attach_asof_baselines(conn, r, region)
+        confirmed = _confirmed_test_metrics(test_recs)
+        baselines = _fold_baseline_summary(test_recs)
+
+    return {
+        "per_setting": per_setting,
+        "selected": selected,
+        "confirmed": confirmed,
+        "baselines": baselines,
+        "n_skipped": n_skipped,
+        "skip_reasons": skip_reasons,
+        "n_engine_calls": len(raw_records) + n_skipped,
+    }
+
+
 def run_walk_forward_tune(universe: list[str], anchors: list[str],
                           param_grid: list[dict], region: str = "us",
                           horizon_days: int = _HORIZON_DAYS_DEFAULT,
@@ -896,8 +1048,15 @@ def run_walk_forward_tune(universe: list[str], anchors: list[str],
                           val_end: str = _VAL_END_DEFAULT,
                           objective: str = "crps",
                           conn=None,
-                          pre_registration: dict | None = None) -> dict:
+                          pre_registration: dict | None = None,
+                          harness_param: str | None = None) -> dict:
     """Three-way-split tuning of engine params — the founder-corrected protocol.
+
+    `harness_param="convergence"` switches to the HARNESS-SIDE convergence sweep
+    (`_run_tune_convergence`): run_engine_pit is called ONCE per (symbol,anchor)
+    and each param_grid entry's `kappa` re-centers the SAME raw quantiles via
+    `backtest_scoring.converge_quantiles` — no engine env mutation, engine
+    untouched. Default (None) is the env-var sweep below.
 
     `param_grid` = [{"label": str, "env": {ENV_VAR: "value", ...}}, ...]. Each
     entry is ONE parameter setting, applied via the A/B env machinery
@@ -929,6 +1088,64 @@ def run_walk_forward_tune(universe: list[str], anchors: list[str],
         conn = get_engine().connect()
 
     obj_key = _obj_key(objective)
+
+    # --- CONVERGENCE dispatch (harness-side re-centering; engine untouched) ---
+    if harness_param == HARNESS_PARAM_CONVERGENCE:
+        try:
+            core = _run_tune_convergence(
+                universe, anchors, param_grid, region, horizon_days,
+                train_end, val_end, objective, conn, obj_key)
+        finally:
+            if owns and conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        pre_reg = dict(pre_registration or {})
+        pre_reg.setdefault(
+            "hypothesis",
+            "Re-centering the fair-value distribution toward spot by a "
+            "convergence rate kappa<1 (mapping the valuation gap to an expected "
+            "365d return) cuts the systematic bullish bias and improves "
+            "out-of-sample calibration; the validation-selected kappa confirms "
+            "on the untouched test fold.")
+        pre_reg["train_end"] = train_end
+        pre_reg["val_end"] = val_end
+        pre_reg["objective"] = objective
+        pre_reg.setdefault(
+            "note",
+            "THREE-WAY split: tune on TRAIN, SELECT by VALIDATION, CONFIRM ONCE "
+            "on TEST. Convergence is a pure HARNESS post-transform on the SAME "
+            "raw engine quantiles (engine untouched, run_engine_pit called once "
+            "per record) — bias_pp is the headline: does convergence kill it?")
+        dof_note = (
+            "Degrees-of-freedom: n_kappa tried = %d. The three-way split keeps "
+            "the TEST estimate honest for the SELECTED kappa; prefer a coarse "
+            "grid. n_records per fold is small — read metrics with their n."
+            % len(param_grid or []))
+        return {
+            "mode": "tune-convergence",
+            "objective": objective,
+            "obj_key": obj_key,
+            "train_end": train_end,
+            "val_end": val_end,
+            "horizon_days": horizon_days,
+            "region": region,
+            "n_attempted": core.get("n_engine_calls"),
+            "n_skipped": core.get("n_skipped"),
+            "skip_reasons": core.get("skip_reasons"),
+            "per_setting": core.get("per_setting"),
+            "selected": core.get("selected"),
+            "confirmed": core.get("confirmed"),
+            "baselines": core.get("baselines"),
+            "pre_registration": pre_reg,
+            "caveat": ("Convergence re-centers the CENTER (bias), judged by "
+                       "bias/pinball/directional — trustworthy now. Absolute "
+                       "CRPS still carries the width residual leak until the "
+                       "interval-calibration layer is PIT."),
+            "dof_note": dof_note,
+        }
+
     per_setting: list[dict] = []
     n_attempted = len(universe) * len(anchors) * len(param_grid)
     total_skipped = 0
