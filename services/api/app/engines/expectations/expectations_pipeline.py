@@ -338,13 +338,15 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         # per-seat calibration monitor has data — reuses the in-hand seats, with NO
         # re-run (the standalone seat-batch would re-invoke the LLM seats). Runs on
         # every path incl. abstain (the seats still voted). Fully guarded.
-        try:
-            if forecast_seats._flag_enabled():
-                forecast_seats._persist_seats(
-                    conn, sym, region, now,
-                    seats_res.get("pack_content_hash"), seats)
-        except Exception as e:
-            log.debug("run_symbol: persist_seats(%s) skip: %s", sym, e)
+        # Thread the computed seats to persist_symbol, which writes them on the
+        # COMMITTED write_conn — run_symbol computes on the read_conn, which the
+        # batch (run_symbol_batch: read_conn + write_conn) never commits. Persisted
+        # + gated (XE_SEATS_ENABLED) downstream so the calibration monitor has data.
+        result["_seats"] = seats
+        result["_seat_meta"] = {
+            "symbol": sym, "region": region, "run_ts": now,
+            "pack_content_hash": seats_res.get("pack_content_hash"),
+        }
         if seats_res.get("leak_check") is not None:
             leak_check = seats_res.get("leak_check")
         # Surface the seats' leak-check abstain into the integrity flags: the
@@ -1100,7 +1102,20 @@ def persist_symbol(conn, result: dict) -> dict:
     Returns the per-write bools. Never raises."""
     written = {"ledger": False, "distribution": False,
                "research": False, "rankings": False, "compat_skipped": False,
-               "scenario_triggers": 0}
+               "scenario_triggers": 0, "seats": 0}
+    # Persist the grader seats (gated by XE_SEATS_ENABLED) on THIS committed
+    # write_conn so the per-seat calibration monitor has data. Independent of the
+    # compat gate + the abstain path (the seats voted either way). Fully guarded.
+    try:
+        _sm = result.get("_seat_meta") or {}
+        _seats = result.get("_seats")
+        if _seats and _sm.get("symbol") and forecast_seats._flag_enabled():
+            forecast_seats._persist_seats(
+                conn, _sm["symbol"], _sm.get("region", "us"), _sm.get("run_ts"),
+                _sm.get("pack_content_hash"), _seats)
+            written["seats"] = len(_seats)
+    except Exception as e:
+        log.debug("persist_symbol: seats skip: %s", e)
     dist = result.get("distribution")
     if dist:
         # only write the scoreable ledger + distribution when NOT abstaining
