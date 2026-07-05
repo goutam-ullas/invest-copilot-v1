@@ -21,7 +21,8 @@ import sys
 
 logging.basicConfig(level=logging.WARNING, format="%(name)s: %(message)s")
 
-from app.evals.walk_forward import run_walk_forward, run_walk_forward_ab
+from app.evals.walk_forward import (
+    run_walk_forward, run_walk_forward_ab, run_walk_forward_tune)
 
 # ~20-30 liquid large caps that live in market_price_daily deep history (2010+).
 DEFAULT_UNIVERSE = [
@@ -125,12 +126,112 @@ def main() -> int:
     ap.add_argument("--ab-erp-bps", type=int, default=None,
                     help="in --ab mode, also set XE_REGIME_ERP_BPS_MAX in arm B "
                          "(the conditioners-ON arm).")
+    ap.add_argument("--tune", action="store_true",
+                    help="THREE-WAY-split tuning: tune on TRAIN, SELECT by "
+                         "VALIDATION, CONFIRM ONCE on TEST. Sweeps --tune-param "
+                         "over --tune-values.")
+    ap.add_argument("--tune-param", default="XE_FV_REVERSION_WEIGHT",
+                    help="env var to sweep in --tune mode "
+                         "(default XE_FV_REVERSION_WEIGHT).")
+    ap.add_argument("--tune-values", default="0,0.15,0.35,0.5,0.7,0.9",
+                    help="comma-separated values for --tune-param "
+                         "(default 0,0.15,0.35,0.5,0.7,0.9).")
+    ap.add_argument("--train-end", default="2017-01-01",
+                    help="TRAIN/VALIDATION boundary for --tune (default 2017-01-01).")
+    ap.add_argument("--val-end", default="2020-01-01",
+                    help="VALIDATION/TEST boundary for --tune (default 2020-01-01).")
+    ap.add_argument("--objective", default="crps", choices=["crps", "pinball"],
+                    help="tuning objective, lower=better (default crps).")
     args = ap.parse_args()
 
     universe = ([s.strip().upper() for s in args.symbols.split(",") if s.strip()]
                 if args.symbols else DEFAULT_UNIVERSE)
     anchors = ([a.strip() for a in args.anchors.split(",") if a.strip()]
                if args.anchors else DEFAULT_ANCHORS)
+
+    # ----------------------------- TUNE mode -----------------------------
+    if args.tune:
+        values = [v.strip() for v in args.tune_values.split(",") if v.strip()]
+        param_grid = [{"label": f"{args.tune_param}={v}",
+                       "env": {args.tune_param: v}} for v in values]
+
+        tune_pre_reg = {
+            "hypothesis": (f"A non-default {args.tune_param} improves out-of-"
+                           "sample calibration; the validation-selected value "
+                           "confirms on the untouched test fold."),
+            "bar": ("The validation-selected setting's confirmed TEST objective "
+                    "beats the default setting's TEST objective."),
+        }
+
+        print(f"walk-forward TUNE (3-way split): {len(universe)} symbols x "
+              f"{len(anchors)} anchors")
+        print(f"  sweep {args.tune_param} over {values}")
+        print(f"  train<{args.train_end} | {args.train_end}<=val<{args.val_end} "
+              f"| test>={args.val_end}  objective={args.objective}")
+
+        report = run_walk_forward_tune(
+            universe=universe, anchors=anchors, param_grid=param_grid,
+            region=args.region, horizon_days=args.horizon_days,
+            train_end=args.train_end, val_end=args.val_end,
+            objective=args.objective, pre_registration=tune_pre_reg)
+
+        if args.json:
+            print(json.dumps(report, indent=2, default=str))
+            return 0
+
+        print(f"\nattempted={report['n_attempted']} skipped={report['n_skipped']}")
+        if report.get("skip_reasons"):
+            print("  skip reasons: " + ", ".join(
+                f"{k}={v}" for k, v in sorted(report["skip_reasons"].items())))
+
+        sel = report.get("selected") or {}
+        sel_label = sel.get("label")
+        okey = report.get("obj_key")
+        print(f"\n  per-setting objective ({okey}, lower=better):")
+        print(f"    {'setting':<32} {'train':>9} {'val':>9} "
+              f"{'test*':>9}   (n_tr/n_v/n_te)")
+        for row in report.get("per_setting") or []:
+            mark = " <= SELECTED (by val)" if row.get("label") == sel_label else ""
+            print(f"    {row.get('label',''):<32} "
+                  f"{_fmt(row.get('train_obj'))} {_fmt(row.get('val_obj'))} "
+                  f"{_fmt(row.get('test_obj'))}   "
+                  f"({row.get('n_train')}/{row.get('n_val')}/{row.get('n_test')})"
+                  f"{mark}")
+        print("    (* test column is DIAGNOSTIC only — NOT used for selection)")
+
+        conf = report.get("confirmed") or {}
+        print(f"\n  SELECTED: {sel_label}  (val {okey}={_fmt(sel.get('val_obj'))})")
+        print(f"  CONFIRMED on TEST fold (honest out-of-sample):")
+        print(f"    crps={_fmt(conf.get('crps_mean'))}  "
+              f"pinball={_fmt(conf.get('pinball_mean'))}  "
+              f"cover={_fmt(conf.get('coverage'), pct=True)}  "
+              f"dir={_fmt(conf.get('dir_hit'), pct=True)}  "
+              f"bias={_fmt(conf.get('bias_pp'))}pp  "
+              f"IS={_fmt(conf.get('interval_score_mean'))}  n={conf.get('n')}")
+
+        base = report.get("baselines") or {}
+        md = base.get("momentum_dist") or {}
+        mb = base.get("momentum") or {}
+        nb = base.get("naive") or {}
+        cb = base.get("consensus") or {}
+        print(f"\n  TEST-fold baselines:")
+        print(f"    momentum_dist crps={_fmt(md.get('crps_mean'))}  "
+              f"cover={_fmt(md.get('coverage'), pct=True)}  "
+              f"IS={_fmt(md.get('interval_score_mean'))}  (n={md.get('coverage_n')})")
+        print(f"    momentum(pt)  dir={_fmt(mb.get('dir_hit'), pct=True)}  "
+              f"bias={_fmt(mb.get('bias_pp'))}pp  (n={mb.get('coverage_n')})")
+        print(f"    naive         dir={_fmt(nb.get('dir_hit'), pct=True)}  "
+              f"bias={_fmt(nb.get('bias_pp'))}pp  (n={nb.get('coverage_n')})")
+        print(f"    consensus     dir={_fmt(cb.get('dir_hit'), pct=True)}  "
+              f"bias={_fmt(cb.get('bias_pp'))}pp  (n={cb.get('coverage_n')})")
+
+        pr = report.get("pre_registration") or {}
+        print(f"\n  pre-registration:")
+        print(f"    hypothesis: {pr.get('hypothesis')}")
+        print(f"    bar:        {pr.get('bar')}")
+        print(f"\n  CAVEAT: {report.get('caveat')}")
+        print(f"\n  {report.get('dof_note')}")
+        return 0
 
     # -------------------------- PAIRED A/B mode --------------------------
     if args.ab:

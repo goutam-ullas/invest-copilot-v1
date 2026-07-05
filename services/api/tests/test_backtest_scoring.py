@@ -401,3 +401,136 @@ def test_walk_forward_ab_skips_unpaired(monkeypatch):
 
     assert report["n_pairs"] == 0
     assert report["skip_reasons"].get("unpaired_spot_or_realized") == 1
+
+
+# ---------------------------------------------------------------------------
+# momentum_distribution — a scorable normal band (CRPS comparable to engine)
+# ---------------------------------------------------------------------------
+def test_momentum_distribution_has_crps():
+    # spot 100, trailing +10% -> median 110; daily vol 0.02 over 365d.
+    mdist = bs.momentum_distribution(100.0, 0.10, 0.02, horizon_days=365)
+    assert isinstance(mdist, dict)
+    assert set(mdist.keys()) == {"p10", "p50", "p90"}
+    assert mdist["p50"] == pytest.approx(110.0)
+    # symmetric band around the median
+    assert mdist["p10"] < mdist["p50"] < mdist["p90"]
+    assert (mdist["p50"] - mdist["p10"]) == pytest.approx(mdist["p90"] - mdist["p50"])
+
+    # CRPS on it is finite + nonneg (a scorable distribution, not point-only)
+    realized = 112.0
+    crps = bs.crps_numeric(mdist, realized)
+    assert crps is not None and math.isfinite(crps) and crps >= 0.0
+
+    # wider trailing vol -> wider band
+    narrow = bs.momentum_distribution(100.0, 0.10, 0.01, horizon_days=365)
+    wide = bs.momentum_distribution(100.0, 0.10, 0.04, horizon_days=365)
+    narrow_w = narrow["p90"] - narrow["p10"]
+    wide_w = wide["p90"] - wide["p10"]
+    assert wide_w > narrow_w
+
+    # degenerate / missing inputs -> None (never raises)
+    assert bs.momentum_distribution(None, 0.10, 0.02) is None
+    assert bs.momentum_distribution(100.0, None, 0.02) is None
+    assert bs.momentum_distribution(100.0, 0.10, None) is None
+    assert bs.momentum_distribution(0.0, 0.10, 0.02) is None      # spot<=0
+    assert bs.momentum_distribution(100.0, 0.10, -0.02) is None   # neg vol
+
+
+# ---------------------------------------------------------------------------
+# TUNE mode — three-way split; SELECT by validation, CONFIRM on test.
+# ---------------------------------------------------------------------------
+def test_run_walk_forward_tune_selects_by_validation(monkeypatch):
+    """The tuner must SELECT the setting that is best on the VALIDATION fold, NOT
+    the setting that looks best on TEST. We engineer a fixture where a SPECIFIC
+    swept value is best on validation but a DIFFERENT value is best on test, then
+    assert the validation-winner is selected and confirmed on the (untouched)
+    test fold."""
+    import os
+    from app.evals import walk_forward as wf
+
+    SWEEP = "XE_FV_REVERSION_WEIGHT"
+
+    # Fold boundaries: train<2017, 2017<=val<2020, test>=2020.
+    # Anchors: 2015 (train), 2018 (val), 2021 (test).
+    #
+    # The fixture makes the engine MEDIAN depend on BOTH the swept value AND the
+    # fold, so that:
+    #   * on VALIDATION (2018), value "0.2" lands the median exactly on realized
+    #     (best val CRPS),
+    #   * on TEST (2021), a DIFFERENT value "0.8" lands the median on realized
+    #     (best test CRPS).
+    # A correct tuner picks "0.2" (validation-best) and its confirmed test number
+    # is "0.2"'s test score — NOT "0.8"'s better test score.
+    #
+    # realized is +0% (realized price == spot == 100) in every fold, so the
+    # median that best fits is exactly 100.
+    def fake_pit(symbol, anchor_date, region="us", conn=None, run_llm=False, **kw):
+        w = float(os.getenv(SWEEP, "0.35"))
+        year = anchor_date[:4]
+        spot = 100.0
+        if year == "2018":  # VALIDATION — w=0.2 => median 100 (perfect)
+            median = 100.0 + (w - 0.2) * 200.0
+        elif year == "2021":  # TEST — w=0.8 => median 100 (perfect)
+            median = 100.0 + (w - 0.8) * 200.0
+        else:  # TRAIN (2015) — flat, does not drive selection
+            median = 100.0 + (w - 0.5) * 40.0
+        return {
+            "ok": True, "invertible": True, "abstained": False,
+            "spot_at_anchor": spot,
+            "fair_value": {"p10": median - 10.0, "p50": median, "p90": median + 10.0},
+            "realized_365d_return": 0.0,  # realized price == 100
+        }
+
+    monkeypatch.setattr(wf, "run_engine_pit", fake_pit)
+    monkeypatch.setattr(wf, "get_engine", lambda: _FakeEngine())
+    # neutralize the as-of baseline DB reads attached on the selected test fold
+    monkeypatch.setattr(wf, "_trailing_12m_return", lambda *a, **k: 0.05)
+    monkeypatch.setattr(wf, "_trailing_daily_vol", lambda *a, **k: 0.02)
+    monkeypatch.setattr(wf, "_consensus_target_asof", lambda *a, **k: None)
+    monkeypatch.setattr(wf, "_analyst_panel_asof", lambda *a, **k: None)
+
+    # env-restore probe: swept key absent before the call.
+    os.environ.pop(SWEEP, None)
+
+    param_grid = [{"label": f"{SWEEP}={v}", "env": {SWEEP: v}}
+                  for v in ("0.2", "0.5", "0.8")]
+
+    report = wf.run_walk_forward_tune(
+        universe=["AAPL"],
+        anchors=["2015-01-02", "2018-01-02", "2021-01-04"],
+        param_grid=param_grid,
+        train_end="2017-01-01", val_end="2020-01-01",
+        objective="crps")
+
+    # per_setting has ALL settings
+    assert len(report["per_setting"]) == 3
+    labels = {r["label"] for r in report["per_setting"]}
+    assert labels == {f"{SWEEP}=0.2", f"{SWEEP}=0.5", f"{SWEEP}=0.8"}
+
+    # 3-fold split boundaries: each setting has exactly 1 rec per fold
+    for row in report["per_setting"]:
+        assert row["n_train"] == 1  # 2015
+        assert row["n_val"] == 1    # 2018
+        assert row["n_test"] == 1   # 2021
+
+    # SELECTION is by validation: w=0.2 is validation-best (median==realized)
+    assert report["selected"]["label"] == f"{SWEEP}=0.2"
+
+    # The DIAGNOSTIC test_obj shows w=0.8 is actually best on TEST — but it must
+    # NOT have been selected. Confirm the confirmed number is 0.2's test score,
+    # which is WORSE than 0.8's test score.
+    by_label = {r["label"]: r for r in report["per_setting"]}
+    test_obj_02 = by_label[f"{SWEEP}=0.2"]["test_obj"]
+    test_obj_08 = by_label[f"{SWEEP}=0.8"]["test_obj"]
+    assert test_obj_08 < test_obj_02  # 0.8 genuinely better on test
+    # confirmed == the SELECTED (0.2) setting's test metrics, NOT 0.8's
+    assert report["confirmed"]["crps_mean"] == pytest.approx(test_obj_02)
+    assert report["confirmed"]["n"] == 1
+
+    # baselines scored on the selected setting's test fold (momentum_dist present)
+    assert report["baselines"] is not None
+    assert "momentum_dist" in report["baselines"]
+    assert report["baselines"]["momentum_dist"]["coverage_n"] == 1
+
+    # env restored: swept key absent before -> absent after
+    assert SWEEP not in os.environ

@@ -75,6 +75,40 @@ def _trailing_12m_return(conn, symbol: str, anchor_date: str,
     return p_now / p_then - 1.0
 
 
+def _trailing_daily_vol(conn, symbol: str, anchor_date: str,
+                        region: str = "us", lookback_days: int = 365) -> float | None:
+    """Trailing daily log-return volatility BEFORE the anchor (PIT clean — all
+    prices dated <= anchor). Std-dev of daily simple returns over the trailing
+    window. Used by the momentum-DISTRIBUTION baseline to size its band. Returns
+    None if fewer than ~20 usable observations. Never raises."""
+    try:
+        anchor_dt = datetime.fromisoformat(anchor_date)
+    except ValueError:
+        return None
+    start = (anchor_dt - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    try:
+        rows = conn.execute(text("""
+            SELECT close FROM market_price_daily
+            WHERE symbol = :sym AND ts <= :anchor AND ts >= :start
+            ORDER BY ts ASC
+        """), {"sym": symbol.upper(), "anchor": anchor_date, "start": start}).fetchall()
+    except Exception as e:
+        log.debug("_trailing_daily_vol(%s @ %s) failed: %s", symbol, anchor_date, e)
+        return None
+    closes = [float(r[0]) for r in rows if r and r[0] and float(r[0]) > 0]
+    if len(closes) < 21:
+        return None
+    rets = [closes[i] / closes[i - 1] - 1.0 for i in range(1, len(closes))
+            if closes[i - 1] > 0]
+    if len(rets) < 20:
+        return None
+    m = sum(rets) / len(rets)
+    var = sum((x - m) ** 2 for x in rets) / (len(rets) - 1)  # sample variance
+    if var < 0:
+        return None
+    return var ** 0.5
+
+
 def _consensus_target_asof(conn, symbol: str, anchor_date: str,
                            region: str = "us") -> float | None:
     """As-of 12m sell-side consensus target price with run_ts <= anchor. Returns
@@ -193,8 +227,11 @@ def _fold_baseline_summary(records: list[dict]) -> dict:
     skipped for that baseline and NOT counted in its coverage."""
     # naive / random-walk: implied return 0 (predicted median = spot).
     naive_dir, naive_bias = [], []
-    # momentum: trailing 12m return as implied return.
+    # momentum (point): trailing 12m return as implied return.
     mom_dir, mom_bias, mom_cov = [], [], 0
+    # momentum (DISTRIBUTION): normal band = trailing return center + trailing-vol
+    # width -> a full quantile forecast scorable with CRPS/coverage/interval.
+    momd_crps, momd_cover, momd_is, momd_cov = [], [], [], 0
     # consensus target: as-of 12m target -> implied return.
     con_dir, con_bias, con_cov = [], [], 0
     # analyst panel: engine's percentile within the as-of |signed error| set.
@@ -207,17 +244,38 @@ def _fold_baseline_summary(records: list[dict]) -> dict:
         if spot is None or rr is None or spot <= 0:
             continue
 
+        realized_price = spot * (1.0 + rr)
+
         # --- naive (predicted median == spot -> implied 0%) ---
         naive_dir.append(bs.directional_hit(spot, spot, rr))
         naive_bias.append(bs.signed_error_pct(spot, spot, rr))
 
-        # --- momentum ---
+        # --- momentum (point) ---
         trailing = rec.get("_trailing_12m")
         if trailing is not None:
             mom_median = spot * (1.0 + trailing)
             mom_dir.append(bs.directional_hit(mom_median, spot, rr))
             mom_bias.append(bs.signed_error_pct(mom_median, spot, rr))
             mom_cov += 1
+
+        # --- momentum (DISTRIBUTION) ---
+        daily_vol = rec.get("_trailing_daily_vol")
+        if trailing is not None and daily_vol is not None:
+            mdist = bs.momentum_distribution(spot, trailing, daily_vol,
+                                             horizon_days=_HORIZON_DAYS_DEFAULT)
+            if mdist is not None:
+                c = bs.crps_numeric(mdist, realized_price)
+                if c is not None:
+                    momd_crps.append(c)
+                cov = bs.coverage_hit(mdist.get("p10"), mdist.get("p90"),
+                                      realized_price)
+                if cov is not None:
+                    momd_cover.append(cov)
+                iscore = bs.interval_score(mdist.get("p10"), mdist.get("p90"),
+                                           realized_price, alpha=_INTERVAL_ALPHA)
+                if iscore is not None:
+                    momd_is.append(iscore)
+                momd_cov += 1
 
         # --- consensus target (as-of) ---
         con_target = rec.get("_consensus_target")
@@ -258,6 +316,12 @@ def _fold_baseline_summary(records: list[dict]) -> dict:
             "bias_pp": (lambda m: round(m * 100.0, 3) if m is not None else None)(
                 _mean(mom_bias)),
             "coverage_n": mom_cov,
+        },
+        "momentum_dist": {
+            "crps_mean": _mean(momd_crps),
+            "coverage": _rate(momd_cover),
+            "interval_score_mean": _mean(momd_is),
+            "coverage_n": momd_cov,
         },
         "consensus": {
             "dir_hit": _rate(con_dir),
@@ -379,6 +443,7 @@ def run_walk_forward(universe: list[str], anchors: list[str], region: str = "us"
                     "regime": _regime_label(conn, anchor, region),
                     # AS-OF baseline inputs (each None-safe / vintage-gated)
                     "_trailing_12m": _trailing_12m_return(conn, sym, anchor, region),
+                    "_trailing_daily_vol": _trailing_daily_vol(conn, sym, anchor, region),
                     "_consensus_target": _consensus_target_asof(conn, sym, anchor, region),
                     "_analyst_panel": _analyst_panel_asof(conn, sym, anchor, region),
                 }
@@ -747,3 +812,257 @@ def run_walk_forward_ab(universe: list[str], anchors: list[str],
         "pre_registration": pre_reg,
         "dof_note": dof_note,
     }
+
+
+# ===========================================================================
+# TUNE mode — the founder-corrected THREE-WAY split (train / validation / test)
+# ===========================================================================
+#
+# Founder correction (2026-07-05): tuning engine weights is NOT leakage or
+# force-fitting. The ONLY failure mode is tuning AND grading on the SAME data.
+# The fix is a proper three-way split:
+#
+#   TRAIN       (anchor <  train_end)              — where each setting is scored.
+#   VALIDATION  (train_end <= anchor < val_end)    — where the winner is SELECTED.
+#   TEST        (anchor >= val_end)                — confirmed ONCE, never selected on.
+#
+# This makes engine weights (e.g. XE_FV_REVERSION_WEIGHT) LEGITIMATELY tunable:
+# the reported TEST number is an honest out-of-sample estimate of the setting we
+# picked WITHOUT ever looking at the test fold.
+#
+# Mechanism reuse: exactly the A/B env machinery. Each `param_grid` entry carries
+# an `env` dict applied around a fresh `run_engine_pit` via _snapshot_env /
+# _restore_env in try/finally. The pipeline reads the swept param LIVE at call
+# time (verified for XE_FV_REVERSION_WEIGHT — prior_assembler._fv_reversion_weight
+# calls os.getenv on every build), so mutating os.environ before the call changes
+# the forecast; restoring after leaves the process env byte-for-byte unchanged.
+
+_TRAIN_END_DEFAULT = "2017-01-01"
+_VAL_END_DEFAULT = "2020-01-01"
+
+
+def _obj_key(objective: str) -> str:
+    """Map the objective name to the fold-summary metric key (lower = better)."""
+    return "pinball_mean" if objective == "pinball" else "crps_mean"
+
+
+def _collect_setting_records(universe: list[str], anchors: list[str],
+                             env: dict[str, str], region: str,
+                             horizon_days: int, conn) -> tuple[list[dict], int, dict]:
+    """Run run_engine_pit under `env` for every (symbol, anchor), keep the usable
+    ones as scored records (with anchor tagged for fold-splitting). Reuses the A/B
+    env snapshot/restore around EACH call so the pipeline reads the swept param
+    live and the process env is always restored. Never raises per-record."""
+    records: list[dict] = []
+    n_skipped = 0
+    skip_reasons: dict[str, int] = {}
+
+    def _skip(reason: str) -> None:
+        nonlocal n_skipped
+        n_skipped += 1
+        skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+
+    for symbol in universe:
+        sym = (symbol or "").strip().upper()
+        if not sym:
+            continue
+        for anchor in anchors:
+            try:
+                fc = _run_arm_pit(sym, anchor, region, conn, env)
+            except Exception as e:
+                log.debug("tune pit(%s @ %s) raised: %s", sym, anchor, e)
+                _skip("engine_raised")
+                continue
+            if not _usable_arm(fc, horizon_days):
+                _skip("unusable")
+                continue
+            rec = _rec_from_fc(sym, anchor, fc)
+            rec["anchor"] = anchor
+            records.append(rec)
+    return records, n_skipped, skip_reasons
+
+
+def _confirmed_test_metrics(records: list[dict]) -> dict:
+    """Full engine fold summary over the SELECTED setting's TEST-fold records —
+    the honest out-of-sample estimate."""
+    scored = [_score_record(r) for r in records]
+    return _fold_engine_summary(scored)
+
+
+def run_walk_forward_tune(universe: list[str], anchors: list[str],
+                          param_grid: list[dict], region: str = "us",
+                          horizon_days: int = _HORIZON_DAYS_DEFAULT,
+                          train_end: str = _TRAIN_END_DEFAULT,
+                          val_end: str = _VAL_END_DEFAULT,
+                          objective: str = "crps",
+                          conn=None,
+                          pre_registration: dict | None = None) -> dict:
+    """Three-way-split tuning of engine params — the founder-corrected protocol.
+
+    `param_grid` = [{"label": str, "env": {ENV_VAR: "value", ...}}, ...]. Each
+    entry is ONE parameter setting, applied via the A/B env machinery
+    (_snapshot_env/_restore_env around each fresh run_engine_pit — the pipeline
+    reads the mutated env live).
+
+    Protocol
+    --------
+    * For EACH setting: run every (symbol, anchor), score usable records with
+      `_score_record`, split by anchor date into
+        TRAIN      (anchor <  train_end),
+        VALIDATION (train_end <= anchor < val_end),
+        TEST       (anchor >= val_end),
+      and aggregate the `objective` (crps -> crps_mean, pinball -> pinball_mean)
+      per fold.
+    * SELECT the setting with the BEST (lowest) VALIDATION objective. The TEST
+      fold NEVER drives selection.
+    * CONFIRM the selected setting's full TEST-fold metrics ONCE — the honest
+      out-of-sample number.
+
+    Returns per_setting (all settings, incl. a DIAGNOSTIC-only test_obj),
+    selected, confirmed (selected setting on TEST), baselines on the TEST fold
+    (incl. the momentum-DISTRIBUTION baseline), pre_registration, a CAVEAT, and a
+    dof note. Never raises; per-record failures skipped+counted. os.environ is
+    identical before/after the whole call.
+    """
+    owns = conn is None
+    if owns:
+        conn = get_engine().connect()
+
+    obj_key = _obj_key(objective)
+    per_setting: list[dict] = []
+    n_attempted = len(universe) * len(anchors) * len(param_grid)
+    total_skipped = 0
+    skip_reasons: dict[str, int] = {}
+    # keep the SELECTED setting's test records so we can confirm + baseline them.
+    setting_test_records: dict[str, list[dict]] = {}
+
+    try:
+        for setting in (param_grid or []):
+            label = setting.get("label") or str(setting.get("env"))
+            env = dict(setting.get("env") or {})
+
+            records, n_skipped, sr = _collect_setting_records(
+                universe, anchors, env, region, horizon_days, conn)
+            total_skipped += n_skipped
+            for k, v in sr.items():
+                skip_reasons[k] = skip_reasons.get(k, 0) + v
+
+            train = [r for r in records if r["anchor"] < train_end]
+            val = [r for r in records
+                   if train_end <= r["anchor"] < val_end]
+            test = [r for r in records if r["anchor"] >= val_end]
+            setting_test_records[label] = test
+
+            train_sum = _fold_engine_summary([_score_record(r) for r in train])
+            val_sum = _fold_engine_summary([_score_record(r) for r in val])
+            test_sum = _fold_engine_summary([_score_record(r) for r in test])
+
+            per_setting.append({
+                "label": label,
+                "env": env,
+                "train_obj": train_sum.get(obj_key),
+                "val_obj": val_sum.get(obj_key),
+                # DIAGNOSTIC ONLY — generalization view; NOT used for selection.
+                "test_obj": test_sum.get(obj_key),
+                "n_train": len(train),
+                "n_val": len(val),
+                "n_test": len(test),
+            })
+
+        # --- SELECTION: lowest VALIDATION objective; test never consulted here ---
+        selectable = [s for s in per_setting if s.get("val_obj") is not None]
+        selected_row = (min(selectable, key=lambda s: s["val_obj"])
+                        if selectable else None)
+
+        confirmed = None
+        baselines = None
+        selected = None
+        if selected_row is not None:
+            selected = {
+                "label": selected_row["label"],
+                "env": selected_row["env"],
+                "val_obj": selected_row["val_obj"],
+            }
+            test_recs = setting_test_records.get(selected_row["label"], [])
+            # attach as-of baseline inputs so the momentum-dist + others can be
+            # scored on the SELECTED setting's test fold.
+            for r in test_recs:
+                _attach_asof_baselines(conn, r, region)
+            confirmed = _confirmed_test_metrics(test_recs)
+            baselines = _fold_baseline_summary(test_recs)
+    finally:
+        if owns and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    pre_reg = dict(pre_registration or {})
+    pre_reg.setdefault(
+        "hypothesis",
+        "A non-default setting of the swept engine param improves out-of-sample "
+        "calibration; the validation-selected setting confirms on the untouched "
+        "test fold.")
+    pre_reg["train_end"] = train_end
+    pre_reg["val_end"] = val_end
+    pre_reg["objective"] = objective
+    pre_reg.setdefault(
+        "note",
+        "THREE-WAY split: tune on TRAIN, SELECT by VALIDATION, CONFIRM ONCE on "
+        "TEST. Tuning is legitimate BECAUSE selection never touches the test "
+        "fold. Pre-register hypothesis + bar before reading `confirmed`.")
+
+    caveat = (
+        "Absolute-CRPS tuning of WIDTH-affecting params is PROVISIONAL until the "
+        "interval-calibration / cell-skill layer is made PIT: the residual leak "
+        "in the calibration map CANCELS in a paired A/B delta but NOT in an "
+        "absolute weight sweep, so a width param can look good for a leaky "
+        "reason. CENTER-affecting params (e.g. XE_FV_REVERSION_WEIGHT) judged by "
+        "pinball / directional / bias are more trustworthy right now than "
+        "width-driven CRPS gains.")
+
+    dof_note = (
+        "Degrees-of-freedom: n_settings tried = %d (each is a researcher choice "
+        "on the validation fold). The three-way split keeps the TEST estimate "
+        "honest for the SELECTED setting, but the more settings swept, the more "
+        "the validation-selected winner can be validation-lucky — report n_val "
+        "alongside, and prefer a coarse grid. n_records per fold is small; read "
+        "metrics with their n." % len(param_grid or []))
+
+    return {
+        "mode": "tune",
+        "objective": objective,
+        "obj_key": obj_key,
+        "train_end": train_end,
+        "val_end": val_end,
+        "horizon_days": horizon_days,
+        "region": region,
+        "n_attempted": n_attempted,
+        "n_skipped": total_skipped,
+        "skip_reasons": skip_reasons,
+        "per_setting": per_setting,
+        "selected": selected,
+        # confirmed = the SELECTED setting's honest TEST-fold metrics.
+        "confirmed": confirmed,
+        "baselines": baselines,
+        "pre_registration": pre_reg,
+        "caveat": caveat,
+        "dof_note": dof_note,
+    }
+
+
+def _attach_asof_baselines(conn, rec: dict, region: str) -> None:
+    """Attach the as-of baseline inputs (PIT, vintage-gated) to a scoring record
+    so _fold_baseline_summary can score the naive/momentum/momentum-dist/
+    consensus/analyst-panel baselines on it. Never raises."""
+    sym = rec.get("symbol")
+    anchor = rec.get("anchor")
+    if not sym or not anchor:
+        return
+    try:
+        rec["_trailing_12m"] = _trailing_12m_return(conn, sym, anchor, region)
+        rec["_trailing_daily_vol"] = _trailing_daily_vol(conn, sym, anchor, region)
+        rec["_consensus_target"] = _consensus_target_asof(conn, sym, anchor, region)
+        rec["_analyst_panel"] = _analyst_panel_asof(conn, sym, anchor, region)
+    except Exception as e:
+        log.debug("_attach_asof_baselines(%s @ %s) failed: %s", sym, anchor, e)

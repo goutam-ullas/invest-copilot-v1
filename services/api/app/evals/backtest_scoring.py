@@ -24,7 +24,15 @@ implied return for directional / bias diagnostics.
 """
 from __future__ import annotations
 
+import math
 from typing import Callable
+
+# Trading days per calendar year — used to scale a trailing DAILY vol to the
+# forecast horizon under the sqrt-of-time random-walk convention.
+_TRADING_DAYS_PER_YEAR = 252.0
+
+# z-score for the 10th/90th percentile of a standard normal (Φ⁻¹(0.90)).
+_Z_P90 = 1.2815515594463684
 
 # Map a quantile KEY to its cumulative probability. Extend here if the engine
 # ever emits finer quantiles (e.g. p05/p95).
@@ -319,3 +327,58 @@ def signed_error_pct(predicted_median: float | None, spot: float | None,
         return None
     implied = med / sp - 1.0
     return implied - rr
+
+
+def momentum_distribution(spot: float | None,
+                          trailing_12m_return: float | None,
+                          trailing_daily_vol: float | None,
+                          horizon_days: int = 365) -> dict | None:
+    """Momentum-as-a-DISTRIBUTION baseline: a normal band centered on the
+    momentum-projected price with a sqrt-of-time-scaled width.
+
+    This upgrades the old point-only momentum baseline (median-only → no CRPS /
+    coverage / interval score) into a full quantile forecast, so the engine can
+    be scored against it with the SAME proper-scoring metrics. It answers "is the
+    engine's distribution better than just extrapolating trailing return with a
+    trailing-vol band?".
+
+    Construction (absolute price levels)
+    ------------------------------------
+        median  = spot * (1 + trailing_12m_return)
+        sigma_h = trailing_daily_vol * sqrt(horizon_days * 252/365) * spot
+          (daily vol scales to the horizon by the sqrt of the number of TRADING
+           days it spans; a calendar `horizon_days` window contains
+           horizon_days * (252/365) trading days, so the sqrt-of-time random-walk
+           step count is sqrt(horizon_days * 252/365). For a 365-day horizon this
+           is sqrt(252) ≈ 15.9 daily steps, i.e. the annualization factor.)
+        p10 = median − 1.2816 * sigma_h
+        p90 = median + 1.2816 * sigma_h
+
+    Returns {"p10","p50","p90"} in absolute price space, or None on any
+    degenerate / missing input (None spot/return/vol, spot<=0, negative vol,
+    non-finite result). Never raises.
+    """
+    if spot is None or trailing_12m_return is None or trailing_daily_vol is None:
+        return None
+    try:
+        sp = float(spot)
+        r = float(trailing_12m_return)
+        dv = float(trailing_daily_vol)
+        h = float(horizon_days)
+    except (TypeError, ValueError):
+        return None
+    if sp <= 0 or dv < 0 or h <= 0:
+        return None
+    if any(x != x for x in (sp, r, dv, h)):  # NaN guard
+        return None
+
+    median = sp * (1.0 + r)
+    # daily vol -> horizon vol via sqrt-of-time (trading-day scaling), in price.
+    sigma_h = dv * math.sqrt(h * (_TRADING_DAYS_PER_YEAR / 365.0)) * sp
+    if sigma_h != sigma_h or sigma_h < 0:  # NaN / degenerate
+        return None
+    p10 = median - _Z_P90 * sigma_h
+    p90 = median + _Z_P90 * sigma_h
+    if any(v != v for v in (median, p10, p90)):
+        return None
+    return {"p10": p10, "p50": median, "p90": p90}
