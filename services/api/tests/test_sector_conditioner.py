@@ -63,7 +63,22 @@ def db_engine(tmp_path, monkeypatch):
     monkeypatch.delenv("XE_REGIME_ERP_BPS_MAX", raising=False)
     monkeypatch.delenv("XE_SECTOR_CONDITIONER_ENABLED", raising=False)
     monkeypatch.delenv("XE_SECTOR_TILT_WEIGHT", raising=False)
+    sc._XSEC_MEDIAN_CACHE.clear()  # module-global cache — avoid cross-test bleed
     return eng
+
+
+def _seed_ext_panel(conn, ext_by_canonical, end_iso="2021-11-14",
+                    base=100.0, n=1100):
+    """Seed each canonical sector's ETF flat at `base` with a last-day close of
+    base*(1+ext), so its extension-vs-3y-mean ≈ ext. The cross-sectional
+    ext_norm needs >=3 sectors to form a median, so ext tests seed a PANEL and
+    assert each sector's tilt from its position RELATIVE to the panel median."""
+    for canon, ext in ext_by_canonical.items():
+        etf = tax.sector_etf(canon)
+
+        def px(i, e=ext):
+            return base * (1.0 + e) if i == n - 1 else base
+        _etf(conn, etf, end_iso, n, px)
 
 
 def _etf(conn, symbol, end_iso, n_days, px_fn, region="us"):
@@ -75,18 +90,6 @@ def _etf(conn, symbol, end_iso, n_days, px_fn, region="us"):
             "INSERT INTO market_price_daily(symbol,region,ts,close) "
             "VALUES(:s,:r,:t,:p)"
         ), {"s": symbol, "r": region, "t": d, "p": px_fn(i)})
-
-
-def _xle_below_trend(conn, end_iso="2021-11-14"):
-    """XLE washed out: flat then a slide → last close far below its 3y mean
-    (the XOM-@2021-11 sector-cycle divergence)."""
-    _etf(conn, "XLE", end_iso, 1100,
-         lambda i: 60.0 if i < 800 else 60.0 - 25.0 * (i - 799) / 300.0)
-
-
-def _xle_extended(conn, end_iso="2021-11-14"):
-    """XLE melt-up: steady climb → last close well above its 3y mean."""
-    _etf(conn, "XLE", end_iso, 1100, lambda i: 40.0 + 40.0 * i / 1099.0)
 
 
 # ---------------------------------------------------------------------------
@@ -134,33 +137,54 @@ def test_resolve_levels_chain():
 # (b) — ext_norm sign drives the tilt sign
 # ---------------------------------------------------------------------------
 
-def test_below_trend_sector_gives_negative_tilt(db_engine, monkeypatch):
-    # no regime data → regime component skipped → tilt from extension alone
+def test_cheapest_sector_in_panel_gives_negative_tilt(db_engine):
+    # Energy is the LEAST-extended sector in the panel → below the cross-sector
+    # median → negative ext → un-damp. (The corrected XOM mechanism: energy was
+    # +15% above its OWN 3y mean at 2021-11, but the CHEAPEST sector vs peers.)
     with db_engine.begin() as conn:
-        _xle_below_trend(conn)
+        _seed_ext_panel(conn, {"Energy": 0.02, "Information Technology": 0.30,
+                               "Financials": 0.25, "Health Care": 0.20})
     with db_engine.connect() as conn:
         st = sc.sector_cycle_tilt(conn, "Energy", as_of="2021-11-15")
     assert st["ok"] is True
-    assert st["components"]["ext_norm"] < 0
+    assert st["components"]["ext_norm"] < 0     # below the cross-sector median
     assert st["components"]["regime_fwd_norm"] is None
     assert st["tilt"] < 0            # un-damp (the XOM fix)
     assert st["level_used"] == "sector"
 
 
-def test_extended_sector_gives_positive_tilt(db_engine):
+def test_most_extended_sector_in_panel_gives_positive_tilt(db_engine):
+    # Energy is the MOST-extended sector in the panel → above the median → damp.
     with db_engine.begin() as conn:
-        _xle_extended(conn)
+        _seed_ext_panel(conn, {"Energy": 0.40, "Information Technology": 0.02,
+                               "Financials": 0.05, "Health Care": 0.10})
     with db_engine.connect() as conn:
         st = sc.sector_cycle_tilt(conn, "Energy", as_of="2021-11-15")
     assert st["ok"] is True
-    assert st["components"]["ext_norm"] > 0
+    assert st["components"]["ext_norm"] > 0     # above the cross-sector median
     assert st["tilt"] > 0            # more damping
+
+
+def test_extension_is_cross_sectional_not_absolute(db_engine):
+    # THE key property: a sector ABOVE its own 3y mean can still read NEGATIVE
+    # (un-damp) when it is the cheapest vs peers — the fix for "everything is
+    # extended at a top". All four sectors are +ext vs their own history, but
+    # Energy is the least so → negative cross-sectional ext.
+    with db_engine.begin() as conn:
+        _seed_ext_panel(conn, {"Energy": 0.10, "Information Technology": 0.50,
+                               "Financials": 0.40, "Health Care": 0.35})
+    with db_engine.connect() as conn:
+        st = sc.sector_cycle_tilt(conn, "Energy", as_of="2021-11-15")
+        st_tech = sc.sector_cycle_tilt(conn, "Information Technology", as_of="2021-11-15")
+    assert st["components"]["ext_norm"] < 0      # cheapest despite +10% absolute
+    assert st_tech["components"]["ext_norm"] > 0  # richest → damp
 
 
 def test_variant_sector_string_resolves_same_etf(db_engine):
     # passing a vendor variant must resolve the SAME ETF (XLK) as the canonical
     with db_engine.begin() as conn:
-        _etf(conn, "XLK", "2021-11-14", 1100, lambda i: 40.0 + 40.0 * i / 1099.0)
+        _seed_ext_panel(conn, {"Information Technology": 0.30, "Energy": 0.05,
+                               "Financials": 0.10})
     with db_engine.connect() as conn:
         st1 = sc.sector_cycle_tilt(conn, "Technology", as_of="2021-11-15")
         st2 = sc.sector_cycle_tilt(conn, "Information Technology", as_of="2021-11-15")
@@ -174,15 +198,19 @@ def test_variant_sector_string_resolves_same_etf(db_engine):
 
 def test_pit_post_as_of_etf_rows_excluded(db_engine):
     with db_engine.begin() as conn:
-        _xle_below_trend(conn)
+        _seed_ext_panel(conn, {"Energy": 0.02, "Information Technology": 0.30,
+                               "Financials": 0.25, "Health Care": 0.20})
     with db_engine.connect() as conn:
         before = sc.sector_cycle_tilt(conn, "Energy", as_of="2021-11-15")
-    # a post-anchor XLE moonshot must not touch the anchor tilt
+    # a post-anchor XLE moonshot must not touch the anchor tilt — clear the
+    # cross-sector median cache so the read is genuinely re-exercised (proves
+    # the exclusion holds for BOTH own-ext and the cross-sector median).
     with db_engine.begin() as conn:
         conn.execute(text(
             "INSERT INTO market_price_daily(symbol,region,ts,close) "
             "VALUES('XLE','us','2021-12-10',10000.0)"
         ))
+    sc._XSEC_MEDIAN_CACHE.clear()
     with db_engine.connect() as conn:
         after = sc.sector_cycle_tilt(conn, "Energy", as_of="2021-11-15")
     assert after["ok"] and before["ok"]
@@ -192,7 +220,8 @@ def test_pit_post_as_of_etf_rows_excluded(db_engine):
 
 def test_industry_overlay_off_on_pit_path(db_engine):
     with db_engine.begin() as conn:
-        _xle_below_trend(conn)
+        _seed_ext_panel(conn, {"Energy": 0.02, "Information Technology": 0.30,
+                               "Financials": 0.25})
         # seed an industry_outlook row that WOULD move the overlay if consulted
         conn.execute(text(
             "INSERT INTO industry_outlook"
@@ -236,7 +265,8 @@ def test_industry_overlay_applies_live_only(db_engine):
 
 def test_missing_regime_component_tilt_from_extension_alone(db_engine):
     with db_engine.begin() as conn:
-        _xle_extended(conn)
+        _seed_ext_panel(conn, {"Energy": 0.40, "Information Technology": 0.05,
+                               "Financials": 0.10})
     with db_engine.connect() as conn:
         st = sc.sector_cycle_tilt(conn, "Energy", as_of="2021-11-15")
     assert st["ok"] is True

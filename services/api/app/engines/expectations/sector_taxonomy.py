@@ -98,6 +98,12 @@ def sector_etf(canonical: str | None) -> str | None:
     return bre._SECTOR_ETF.get(normalize_sector(canonical))
 
 
+def all_sectors() -> list[str]:
+    """The canonical sector universe (one label per sector-SPDR ETF) — used to
+    build the cross-sector extension panel. Stable, sorted, no duplicates."""
+    return sorted(set(_CANONICAL_FOR_ETF.values()))
+
+
 def resolve_levels(sector: str | None, industry: str | None) -> list[dict]:
     """Ordered shrinkage fallback chain for the sector-cycle tilt, most-specific
     first, mirroring base_rate_engine.cohort_levels' structure:

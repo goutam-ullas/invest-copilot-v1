@@ -8,20 +8,26 @@ fair-value ERP adjustment (a 3-layer regime stack: market [Factor #1] → sector
 
 Motivation (evidenced on the clean PIT grid, 2026-07-05): Factor #1 v3 damps a
 CYCLICAL TOP the same as a DEFENSIVE name in a hot market — it has NO sector
-read. XOM @2021-11 was OVER-DAMPED (engine implied +2%, realized +71%) because
-energy (XLE) was far BELOW its own trend while the broad market was extended;
-nothing consumed that sector-cycle divergence. This conditioner supplies it: a
-cheap/washed-out sector (ETF below trend, favored by the regime base rates)
-tilts the temperature DOWN (LESS damping — the XOM un-damp); a hot/extended
-sector tilts it UP (MORE damping).
+read. XOM @2021-11 was OVER-DAMPED (engine implied +2%, realized +71%). The
+mechanism check corrected the naive premise: at that top energy (XLE) was NOT
+below its own trend — it was +15% above its 3y mean (the mean is dragged down by
+the 2020 crash). But it was the LEAST-extended sector — XLK sat +54% above trend.
+So the sector signal must be CROSS-SECTIONAL ("energy cheap vs software
+extended"), not absolute-vs-own-history: a sector that is cheap RELATIVE TO OTHER
+SECTORS (and favored by the regime base rates) tilts the temperature DOWN (LESS
+damping); a sector extended relative to its peers tilts it UP (MORE damping).
+Cross-sectional demeaning also keeps this layer ORTHOGONAL to the market layer
+(Factor #1's SPY read) — no double-counting the market-wide level.
 
 Three components, combined with FROZEN internal weights (renormalized when a
 component drops), all PIT-valid where a vintage exists:
 
-  ext_norm          sector ETF close vs its trailing ~756-trading-day mean, as a
-                    fraction above/below, clamp(frac/0.25, -1, 1). POSITIVE =
-                    the sector is EXTENDED above its own 3y trend (→ tilt up,
-                    MORE damping). All reads bounded at as_of. PIT-clean.
+  ext_norm          CROSS-SECTIONAL sector extension: the sector ETF's own
+                    extension (close vs its trailing ~756-trading-day mean) MINUS
+                    the cross-sector MEDIAN extension, clamp(·/0.25, -1, 1).
+                    POSITIVE = extended RELATIVE TO OTHER SECTORS (→ tilt up,
+                    MORE damping); NEGATIVE = the cheap sector in the rotation.
+                    All reads bounded at as_of. PIT-clean.
   regime_fwd_norm   the CURRENT regime's (as-of) sector 12m forward-return mean
                     from macro_regime_outcomes, normalized to [-1, +1] against
                     the cross-sector spread that read returns (rank within the
@@ -247,11 +253,12 @@ def _regime_as_of(conn, as_of_dt: datetime, region: str = "us") -> str | None:
 # or None (missing).
 # ---------------------------------------------------------------------------
 
-def _ext_norm(conn, canonical_sector: str, as_of_dt: datetime,
-              region: str) -> float | None:
-    """Sector ETF close vs its trailing ~756-trading-day mean, as a fraction
-    above/below, normalized to [-1, 1]. POSITIVE = extended above the 3y trend.
-    Missing ETF / too-few-obs / stale last close → None."""
+def _ext_raw_frac(conn, canonical_sector: str, as_of_dt: datetime,
+                  region: str) -> float | None:
+    """A sector ETF's close vs its own trailing ~756-trading-day mean, as a raw
+    fraction above/below (NOT yet normalized). None on missing ETF / too-few-obs
+    / stale last close. This is the ABSOLUTE per-sector extension; the
+    cross-sectional demeaning happens in _ext_norm."""
     etf = tax.sector_etf(canonical_sector)
     if not etf:
         return None
@@ -260,7 +267,7 @@ def _ext_norm(conn, canonical_sector: str, as_of_dt: datetime,
         with conn.begin_nested():
             closes = common.daily_closes(conn, etf, region, start, as_of_dt)
     except Exception as e:
-        log.debug("sector_conditioner._ext_norm(%s) read failed: %s", etf, e)
+        log.debug("sector_conditioner._ext_raw_frac(%s) read failed: %s", etf, e)
         return None
     if len(closes) < _SECTOR_ETF_MIN_OBS:
         return None
@@ -272,8 +279,58 @@ def _ext_norm(conn, canonical_sector: str, as_of_dt: datetime,
     mean = sum(window) / len(window)
     if mean <= 0 or last_px <= 0:
         return None
-    frac = last_px / mean - 1.0
-    return round(_clamp(frac / _EXT_NORM, -1.0, 1.0), 4)
+    return last_px / mean - 1.0
+
+
+# cross-sector extension median, cached per (as_of iso-day, region) so the
+# nightly batch (all symbols share one as_of) computes the 11-ETF panel ONCE.
+# Bounded — cleared when it grows past a handful of distinct anchors.
+_XSEC_MEDIAN_CACHE: dict[tuple[str, str], float | None] = {}
+
+
+def _cross_sector_ext_median(conn, as_of_dt: datetime, region: str) -> float | None:
+    """Median raw extension across ALL sector ETFs as-of `as_of_dt` — the
+    market-wide extension level the per-sector value is measured RELATIVE to.
+    None when fewer than 3 sectors resolve. Cached by (as_of day, region)."""
+    key = (as_of_dt.strftime("%Y-%m-%d"), region)
+    if key in _XSEC_MEDIAN_CACHE:
+        return _XSEC_MEDIAN_CACHE[key]
+    if len(_XSEC_MEDIAN_CACHE) > 64:
+        _XSEC_MEDIAN_CACHE.clear()
+    fracs: list[float] = []
+    for canon in tax.all_sectors():
+        f = _ext_raw_frac(conn, canon, as_of_dt, region)
+        if f is not None:
+            fracs.append(f)
+    med: float | None = None
+    if len(fracs) >= 3:
+        fracs.sort()
+        n = len(fracs)
+        med = fracs[n // 2] if n % 2 else 0.5 * (fracs[n // 2 - 1] + fracs[n // 2])
+    _XSEC_MEDIAN_CACHE[key] = med
+    return med
+
+
+def _ext_norm(conn, canonical_sector: str, as_of_dt: datetime,
+              region: str) -> float | None:
+    """CROSS-SECTIONAL sector extension in [-1, 1]: the sector's own extension
+    (ETF vs its 3y mean) MINUS the cross-sector median extension, normalized.
+    POSITIVE = the sector is extended RELATIVE TO OTHER SECTORS (→ tilt up, MORE
+    damping); NEGATIVE = the sector is the cheap one in the rotation (→ un-damp).
+
+    Cross-sectional (not absolute-vs-own-history) for two reasons: (1) at a
+    market top EVERY sector is above its own 3y mean, so absolute extension just
+    re-adds the market-wide level Factor #1 already reads (SPY) — double-counting;
+    (2) sector rotation is inherently RELATIVE (money leaves the extended sector
+    for the cheap one). Demeaning makes this layer orthogonal to the market layer
+    by construction. Missing own-ETF or no cross-sector median → None."""
+    own = _ext_raw_frac(conn, canonical_sector, as_of_dt, region)
+    if own is None:
+        return None
+    med = _cross_sector_ext_median(conn, as_of_dt, region)
+    if med is None:
+        return None
+    return round(_clamp((own - med) / _EXT_NORM, -1.0, 1.0), 4)
 
 
 def _regime_fwd_norm(conn, canonical_sector: str, as_of_dt: datetime,
