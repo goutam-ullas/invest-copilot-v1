@@ -98,6 +98,14 @@ def _clamp(x: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
 
 
+def _as_utc(ts: Any) -> datetime | None:
+    """common._to_dt + tz normalization (a bare 'YYYY-MM-DD' parses naive)."""
+    dt = common._to_dt(ts)
+    if dt is not None and dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
 def _fv_reversion_weight() -> float:
     """How far the fair-value drivers revert from the market-implied (inversion-
     anchored) center toward the base-rate cohort mean. 0 = trust the market
@@ -144,7 +152,8 @@ def _fv_growth_sd_shrink() -> float:
 # ---------------------------------------------------------------------------
 
 def idio_vol_vs_sector(conn, symbol: str, sector: str | None, region: str = "us",
-                       lookback_days: int = 365, min_obs: int = 60) -> float | None:
+                       lookback_days: int = 365, min_obs: int = 60,
+                       as_of: Any = None) -> float | None:
     """Daily idiosyncratic vol of the symbol vs its SECTOR ETF: stdev of
     (symbol daily return − sector-ETF daily return) over the trailing window.
 
@@ -152,11 +161,15 @@ def idio_vol_vs_sector(conn, symbol: str, sector: str | None, region: str = "us"
     that co-moves tightly with its sector still has real idiosyncratic
     dispersion; a random-walk fair-value band must be at least this wide). Falls
     back to the market (SPY) idio vol from common when the sector ETF series is
-    missing, then to None. Never raises."""
+    missing, then to None. Never raises.
+
+    T2 (2026-07-05 PIT leakage fix): `as_of` ends the trailing window AT THE
+    ANCHOR (both the sector-ETF leg and the SPY fallback), so an anchored
+    backtest consumes only pre-anchor returns. None = now (live, unchanged)."""
     etf = bre._SECTOR_ETF.get(bre.norm_sector(sector)) if sector else None
+    end = _as_utc(as_of) or datetime.now(timezone.utc)
     if etf:
         try:
-            end = datetime.now(timezone.utc)
             start = end - timedelta(days=lookback_days)
             sym_px = dict(common.daily_closes(conn, symbol, region, start, end))
             if len(sym_px) >= min_obs + 1:
@@ -180,7 +193,7 @@ def idio_vol_vs_sector(conn, symbol: str, sector: str | None, region: str = "us"
             log.debug("idio_vol_vs_sector(%s) failed: %s", symbol, e)
     # fall back to the market-relative idio vol (SPY) from common
     try:
-        return common.idio_vol_daily(conn, symbol, region, datetime.now(timezone.utc),
+        return common.idio_vol_daily(conn, symbol, region, end,
                                      lookback_days=lookback_days, min_obs=min_obs)
     except Exception:
         return None
@@ -207,43 +220,297 @@ def min_spread_frac(idio_vol_daily_val: float | None, horizon_days: int = _LEDGE
 
 
 # ---------------------------------------------------------------------------
+# T2 (2026-07-05 PIT leakage fix) — anchored reads for the price/facts-
+# computable categories: WACC beta, WACC rates (rf/ERP), the rerating
+# EV/Sales history, and the forensic carry. Every helper here is PIT-path-only
+# (never called on the live path), savepoint-wrapped, and returns None/[] on
+# insufficient pre-anchor data so the caller can fall back to the current-data
+# read while HONESTLY keeping the category leak-marked.
+# ---------------------------------------------------------------------------
+
+# Beta regression window vs SPY — mirrors symbol_beta's 2y window + [0.3, 3.0]
+# clamp, computed on DAILY returns bounded at the anchor.
+_PIT_BETA_LOOKBACK_DAYS = 730
+_PIT_BETA_MIN_OBS = 60
+_PIT_BETA_CLAMP = (0.3, 3.0)
+# A rate print (implied-ERP row / DGS10 observation) older than this vs the
+# anchor is treated as missing → honest fallback, category stays leaked.
+_PIT_RATES_MAX_STALE_DAYS = 45
+# The latest FY dividend/buyback print must end within ~1.5y of the anchor for
+# the anchored carry to be meaningful.
+_PIT_CARRY_MAX_STALE_DAYS = 550
+
+
+def _anchored_beta(conn, symbol: str, region: str, anchor: Any,
+                   benchmark: str = "SPY") -> float | None:
+    """Regression beta (cov/var of daily returns vs SPY) computed ONLY from
+    market_price_daily rows with ts <= anchor. The anchored replacement for the
+    live symbol_beta/vol-proxy chain (whose rows are dated TODAY). None on thin
+    (<_PIT_BETA_MIN_OBS) pre-anchor overlap; never raises."""
+    try:
+        end = _as_utc(anchor)
+        if end is None:
+            return None
+        start = end - timedelta(days=_PIT_BETA_LOOKBACK_DAYS)
+        with conn.begin_nested():
+            sym_px = dict(common.daily_closes(conn, symbol, region, start, end))
+            b_px = dict(common.daily_closes(conn, benchmark, region, start, end))
+        days = sorted(set(sym_px) & set(b_px))
+        if len(days) < _PIT_BETA_MIN_OBS + 1:
+            return None
+        rs: list[float] = []
+        rb: list[float] = []
+        for prev, cur in zip(days, days[1:]):
+            p0, p1 = sym_px[prev], sym_px[cur]
+            b0, b1 = b_px[prev], b_px[cur]
+            if p0 > 0 and b0 > 0:
+                rs.append(p1 / p0 - 1.0)
+                rb.append(b1 / b0 - 1.0)
+        if len(rs) < _PIT_BETA_MIN_OBS:
+            return None
+        mb = sum(rb) / len(rb)
+        ms = sum(rs) / len(rs)
+        var_b = sum((x - mb) ** 2 for x in rb)
+        if var_b <= 0:
+            return None
+        cov = sum((x - ms) * (y - mb) for x, y in zip(rs, rb))
+        return _clamp(cov / var_b, *_PIT_BETA_CLAMP)
+    except Exception as e:
+        log.debug("_anchored_beta(%s @ %s) failed: %s", symbol, anchor, e)
+        return None
+
+
+def _anchored_rates(conn, anchor: Any, region: str = "us") -> tuple[float | None, float | None]:
+    """(risk_free, erp) as-of the anchor, from the two DATED rate series in the
+    repo:
+      1. equity_risk_premium (daily implied-ERP engine; computed_at <= anchor,
+         fresh within _PIT_RATES_MAX_STALE_DAYS) → BOTH rf_10y and erp.
+      2. macro_fred_series DGS10 (dated FRED observations, ~12y deep; a yield
+         print is knowable same-day) → rf only, for anchors that predate the
+         ERP engine's history.
+    Either value unresolved/stale → None for that slot; the caller keeps the
+    honest wacc_rates leak mark unless BOTH resolve. Never raises."""
+    rf: float | None = None
+    erp: float | None = None
+    anchor_dt = _as_utc(anchor)
+    if anchor_dt is None:
+        return None, None
+    cutoff = common._day_end(anchor)
+    try:
+        with conn.begin_nested():
+            row = conn.execute(text(
+                "SELECT erp, rf_10y, computed_at FROM equity_risk_premium "
+                "WHERE region = :r AND computed_at <= :t "
+                "ORDER BY computed_at DESC LIMIT 1"
+            ), {"r": region, "t": cutoff}).fetchone()
+        if row and row[0] is not None:
+            ts = _as_utc(row[2])
+            if ts is not None and (anchor_dt - ts).days <= _PIT_RATES_MAX_STALE_DAYS:
+                erp = float(row[0])
+                if row[1] is not None:
+                    rf = float(row[1])
+    except Exception as e:
+        log.debug("_anchored_rates erp(%s) failed: %s", anchor, e)
+    if rf is None:
+        try:
+            with conn.begin_nested():
+                row = conn.execute(text(
+                    "SELECT value, date FROM macro_fred_series "
+                    "WHERE region = :r AND series_id = 'DGS10' "
+                    "  AND value IS NOT NULL AND date <= :t "
+                    "ORDER BY date DESC LIMIT 1"
+                ), {"r": region, "t": cutoff}).fetchone()
+            if row and row[0] is not None:
+                ts = _as_utc(row[1])
+                v = float(row[0])
+                # stored in percent — same sanity band as the macro overlay
+                if (ts is not None
+                        and (anchor_dt - ts).days <= _PIT_RATES_MAX_STALE_DAYS
+                        and 0.1 < v < 12.0):
+                    rf = v / 100.0
+        except Exception as e:
+            log.debug("_anchored_rates dgs10(%s) failed: %s", anchor, e)
+    return rf, erp
+
+
+def _anchored_ev_sales_history(conn, symbol: str, region: str, anchor: Any) -> list[float]:
+    """Per-fiscal-year EV/Sales multiples computed ONLY from company_facts rows
+    FILED on/before the anchor, with each year-end price additionally bounded at
+    the anchor — the anchored replacement for base_rate_engine.build_symbol_series
+    inside _rerating_prior. Mirrors the live series' definitions (EV = year-end
+    px × shares + debt − cash; 0 < EV/Sales <= _EV_SALES_MAX). [] on thin data;
+    never raises."""
+    try:
+        from ..forward_model import _CONCEPT_MAP, _fetch_concept
+        anchor_day = str(anchor)[:10]
+        yr_max = int(anchor_day[:4]) + 1
+
+        def _by_year(concept_key: str) -> dict[int, float]:
+            out: dict[int, float] = {}
+            for pe, v in _fetch_concept(symbol, conn, _CONCEPT_MAP[concept_key],
+                                        limit=12, anchor_date=anchor_day):
+                try:
+                    yr = int(str(pe)[:4])
+                    val = float(v)
+                except (TypeError, ValueError):
+                    continue
+                # drop corrupt / future-dated fiscal years (same posture as
+                # build_symbol_series) and keep the LATEST period per FY
+                # (rows arrive period_end DESC).
+                if bre._FY_YEAR_MIN <= yr <= yr_max and yr not in out:
+                    out[yr] = val
+            return out
+
+        with conn.begin_nested():
+            rev = _by_year("revenue")
+            shares = _by_year("shares_outstanding")
+            debt = _by_year("total_debt")
+            cash = _by_year("cash_and_equivalents")
+            evs: list[float] = []
+            for yr, r in rev.items():
+                if r is None or r <= 0:
+                    continue
+                sh = shares.get(yr)
+                if not sh or sh <= 0:
+                    continue
+                # year-end price, bounded at the anchor for the anchor year
+                # itself (its Dec-31 may postdate the anchor)
+                px = common.px_on_or_before(
+                    conn, symbol, region, min(f"{yr}-12-31", anchor_day))
+                if not px:
+                    continue
+                ev = px * sh + (debt.get(yr) or 0.0) - (cash.get(yr) or 0.0)
+                m = ev / r
+                if 0.0 < m <= bre._EV_SALES_MAX:
+                    evs.append(m)
+        return evs
+    except Exception as e:
+        log.debug("_anchored_ev_sales_history(%s @ %s) failed: %s",
+                  symbol, anchor, e)
+        return []
+
+
+def _carry_from_facts(conn, symbol: str, anchor: Any,
+                      market_cap: float | None) -> float | None:
+    """Anchored shareholder yield from company_facts FILED on/before the anchor:
+    (|dividends paid| + |buybacks|) of the latest pre-anchor FY ÷ market cap at
+    the anchor — the PIT replacement for the forensic_signals row (whose run_ts
+    postdates historical anchors). None when the facts are missing/stale or the
+    anchored market cap is absent; never raises."""
+    if not market_cap or market_cap <= 0:
+        return None
+    try:
+        from ..forensic_signals import BUYBACK_CONCEPTS, DIVIDENDS_CONCEPTS
+        from ..forward_model import _fetch_concept
+        anchor_dt = _as_utc(anchor)
+        if anchor_dt is None:
+            return None
+        anchor_day = str(anchor)[:10]
+        total = 0.0
+        found = False
+        with conn.begin_nested():
+            for concepts in (DIVIDENDS_CONCEPTS, BUYBACK_CONCEPTS):
+                series = _fetch_concept(symbol, conn, list(concepts), limit=2,
+                                        anchor_date=anchor_day)
+                if not series:
+                    continue
+                pe, v = series[0]
+                pe_dt = _as_utc(pe)
+                if pe_dt is None or (anchor_dt - pe_dt).days > _PIT_CARRY_MAX_STALE_DAYS:
+                    continue
+                total += abs(float(v))
+                found = True
+        if not found:
+            return None
+        return round(total / float(market_cap), 4)
+    except Exception as e:
+        log.debug("_carry_from_facts(%s @ %s) failed: %s", symbol, anchor, e)
+        return None
+
+
+# ---------------------------------------------------------------------------
 # Per-parameter prior builders
 # ---------------------------------------------------------------------------
 
 def _consensus_ntm_growth(conn, symbol: str, rev0: float,
-                          as_of: Any = None) -> float | None:
+                          as_of: Any = None,
+                          pit_meta: dict | None = None) -> float | None:
     """De-biased consensus NTM revenue growth (kept clamp). Reads the PIT-safe
     consensus snapshot's nearest-forward rev estimate. `as_of` (the PR-5.2 PIT
     anchor) filters the snapshot to estimates fetched ON OR BEFORE the anchor;
-    None = now (live, unchanged)."""
+    None = now (live, unchanged).
+
+    T1 (2026-07-05 leakage fix): when the PIT path is active (as_of set) and
+    the anchor PREDATES the consensus_estimates snapshot era (the anchored
+    snapshot read yields no usable rev estimate), fall back to the
+    earnings_actuals VINTAGE reconstruction (common.consensus_vintage_ntm_growth
+    — per-quarter revenue estimates frozen at their report dates). The SAME
+    NTM clamp applies to the reconstructed value. `pit_meta` (PIT path only)
+    collects provenance: consensus_source ("snapshot_pit"|"earnings_vintage")
+    and, on the vintage path, the full consensus_vintage dict. Live path
+    (as_of=None) is byte-identical to before: snapshot read only, never the
+    vintage."""
     try:
         snap = common.consensus_snapshot(
             conn, symbol, "us", as_of or datetime.now(timezone.utc))
         ntm = snap.get("rev_est_mean")
         if ntm and rev0 and rev0 > 0:
+            if pit_meta is not None:
+                pit_meta["consensus_source"] = "snapshot_pit"
             return _clamp(float(ntm) / float(rev0) - 1.0, *_NTM_GROWTH_CLAMP)
     except Exception as e:
         log.debug("_consensus_ntm_growth(%s) failed: %s", symbol, e)
+    # PIT-only vintage reconstruction — never taken on the live path.
+    if as_of is not None:
+        try:
+            vint = common.consensus_vintage_ntm_growth(conn, symbol, as_of)
+            if vint and vint.get("ntm_growth") is not None:
+                if pit_meta is not None:
+                    pit_meta["consensus_source"] = "earnings_vintage"
+                    pit_meta["consensus_vintage"] = vint
+                # kept clamp + de-biasing, applied to the reconstructed value
+                return _clamp(float(vint["ntm_growth"]), *_NTM_GROWTH_CLAMP)
+        except Exception as e:
+            log.debug("_consensus_ntm_growth vintage(%s) failed: %s", symbol, e)
     return None
 
 
-def _guidance_credibility(conn, symbol: str) -> tuple[str, float]:
-    """Guidance credibility band + reliability score (0..1). Reads
-    earnings_actuals via quant_briefing.get_guidance_track_record. Band drives
-    the guidance-leg weight in the year-1 growth blend."""
+def _guidance_credibility(conn, symbol: str,
+                          as_of: Any = None) -> tuple[str, float, bool]:
+    """Guidance credibility band + reliability score (0..1) + whether the read
+    was PIT-anchored. Reads earnings_actuals via
+    quant_briefing.get_guidance_track_record. Band drives the guidance-leg
+    weight in the year-1 growth blend.
+
+    T2 (2026-07-05 PIT leakage fix): `as_of` restricts the beat/miss prints to
+    reported_at <= anchor (the report date IS the knowable date). When the
+    anchored read finds NO pre-anchor prints we fall back to the current-data
+    read and return anchored=False so the caller keeps the honest
+    guidance_track_record leak mark. Live path (as_of=None) unchanged."""
+    from ..quant_briefing import get_guidance_track_record
+    if as_of is not None:
+        try:
+            tr = get_guidance_track_record(symbol, conn, as_of=as_of)
+            if int(tr.get("quarters_evaluated") or 0) > 0:
+                rel = tr.get("reliability_score")
+                return (tr.get("guidance_credibility_band", "INSUFFICIENT"),
+                        float(rel) if rel is not None else 0.5, True)
+        except Exception as e:
+            log.debug("_guidance_credibility pit(%s) failed: %s", symbol, e)
+        # no pre-anchor prints → current-data fallback below, leak-marked
     try:
-        from ..quant_briefing import get_guidance_track_record
         tr = get_guidance_track_record(symbol, conn)
         band = tr.get("guidance_credibility_band", "INSUFFICIENT")
         rel = tr.get("reliability_score")
-        return band, (float(rel) if rel is not None else 0.5)
+        return band, (float(rel) if rel is not None else 0.5), False
     except Exception as e:
         log.debug("_guidance_credibility(%s) failed: %s", symbol, e)
-        return "INSUFFICIENT", 0.5
+        return "INSUFFICIENT", 0.5, False
 
 
 def _year1_growth_prior(conn, symbol: str, historical: dict, cohort: dict | None,
-                        rev0: float, as_of: Any = None) -> dict:
+                        rev0: float, as_of: Any = None,
+                        vintage: str | None = None) -> dict:
     """Year-1 growth prior: de-biased consensus NTM blended 70/(30×credibility)
     with a guidance proxy, SD from the cohort 1y forward-CAGR dispersion.
 
@@ -252,10 +519,18 @@ def _year1_growth_prior(conn, symbol: str, historical: dict, cohort: dict | None
     been beating gets its trailing trajectory weighted; a LOW/INSUFFICIENT band
     contributes ~nothing and the prior leans fully on consensus).
 
-    `as_of` (the PR-5.2 PIT anchor) filters the consensus read; None = now."""
-    consensus_g = _consensus_ntm_growth(conn, symbol, rev0, as_of=as_of)
+    `as_of` (the PR-5.2 PIT anchor) filters the consensus read; None = now.
+    `vintage` (T3) routes the cohort SD read to an as-of base-rate snapshot
+    ('xbrl@YYYY-MM-DD'); None = live (current cohorts, unchanged)."""
+    # PIT provenance is collected ONLY on the anchored path — the live path
+    # passes pit_meta=None so its output dict (persisted into prior_json via
+    # _detail) stays byte-identical.
+    pit_meta: dict | None = {} if as_of is not None else None
+    consensus_g = _consensus_ntm_growth(conn, symbol, rev0, as_of=as_of,
+                                        pit_meta=pit_meta)
     trailing_g = historical.get("rev_cagr_5y")
-    band, reliability = _guidance_credibility(conn, symbol)
+    band, reliability, guide_anchored = _guidance_credibility(conn, symbol,
+                                                              as_of=as_of)
     guide_mult = _CREDIBILITY_MULT.get(band, 0.0)
 
     # guidance proxy = trailing trajectory, nudged by reliability (a name that
@@ -285,7 +560,7 @@ def _year1_growth_prior(conn, symbol: str, historical: dict, cohort: dict | None
     mean = _clamp(mean, *_NTM_GROWTH_CLAMP)
 
     # SD from the cohort 1y forward-CAGR distribution; else a conservative prior.
-    g1_prior = bre.get_prior(cohort, "rev_cagr", 1, conn=conn)
+    g1_prior = bre.get_prior(cohort, "rev_cagr", 1, conn=conn, vintage=vintage)
     sd = None
     if g1_prior and g1_prior.get("sd") is not None:
         sd = float(g1_prior["sd"])
@@ -294,19 +569,32 @@ def _year1_growth_prior(conn, symbol: str, historical: dict, cohort: dict | None
         rsd = historical.get("rev_std_dev")
         sd = float(rsd) if (rsd and rsd > 0) else 0.06
     sd = _clamp(sd, 0.02, 0.30)
-    return {"mean": round(mean, 5), "sd": round(sd, 5), "basis": basis,
-            "consensus_ntm": consensus_g, "guidance_band": band,
-            "guidance_weight": round(_GUIDANCE_WEIGHT * guide_mult, 3)}
+    out = {"mean": round(mean, 5), "sd": round(sd, 5), "basis": basis,
+           "consensus_ntm": consensus_g, "guidance_band": band,
+           "guidance_weight": round(_GUIDANCE_WEIGHT * guide_mult, 3)}
+    if pit_meta:
+        # PIT path only — vintage/snapshot provenance for the leakage_report.
+        out["consensus_source"] = pit_meta.get("consensus_source")
+        if pit_meta.get("consensus_vintage"):
+            out["consensus_vintage"] = pit_meta["consensus_vintage"]
+    if as_of is not None:
+        # T2: whether the guidance track record was PIT-anchored (reported_at
+        # <= anchor). PIT path only — the live output dict is unchanged.
+        out["guidance_anchored"] = guide_anchored
+    return out
 
 
-def _growth_2_5_prior(conn, cohort: dict | None, y1_mean: float) -> dict:
+def _growth_2_5_prior(conn, cohort: dict | None, y1_mean: float,
+                      vintage: str | None = None) -> dict:
     """Years 2-5 growth prior: the cohort forward-CAGR conditional distribution
     at h=3 (mid-window) + the DIRECT persistence r that shapes the fade.
 
     The r_direct here is the cohort's DIRECT h-year growth persistence — for
     growth it is ≈ 0 (the asymmetry the whole engine rests on), so years 2-5
-    regress hard to the cohort mean regardless of year-1. NEVER a compounded r."""
-    prior = bre.get_prior(cohort, "rev_cagr", 3, conn=conn)
+    regress hard to the cohort mean regardless of year-1. NEVER a compounded r.
+
+    `vintage` (T3) routes the cohort read to an as-of snapshot; None = live."""
+    prior = bre.get_prior(cohort, "rev_cagr", 3, conn=conn, vintage=vintage)
     if prior and prior.get("mean") is not None:
         mean = float(prior["mean"])
         sd = float(prior.get("sd") or 0.06)
@@ -333,7 +621,8 @@ def _growth_2_5_prior(conn, cohort: dict | None, y1_mean: float) -> dict:
             "fell_back": bool((prior or {}).get("fell_back", False))}
 
 
-def _margin_prior(conn, cohort: dict | None, margin_now: float, y1_mean: float) -> dict:
+def _margin_prior(conn, cohort: dict | None, margin_now: float, y1_mean: float,
+                  vintage: str | None = None) -> dict:
     """Terminal-margin prior from the LTM margin under the sector margin-
     persistence r (get_prior('margin_delta', 5)), with an operating-leverage
     beta coupling terminal margin to the growth innovation.
@@ -341,8 +630,10 @@ def _margin_prior(conn, cohort: dict | None, margin_now: float, y1_mean: float) 
     margin persistence is HIGH (r ≈ 0.5-0.8 per the base rates), so the
     steady-state margin stays near today's level plus the cohort's expected 5y
     delta; the op-leverage beta scales how much faster-than-expected growth
-    lifts the steady-state margin (scale economies)."""
-    md_prior = bre.get_prior(cohort, "margin_delta", 5, conn=conn)
+    lifts the steady-state margin (scale economies).
+
+    `vintage` (T3) routes the cohort read to an as-of snapshot; None = live."""
+    md_prior = bre.get_prior(cohort, "margin_delta", 5, conn=conn, vintage=vintage)
     if md_prior and md_prior.get("mean") is not None:
         delta_mean = float(md_prior["mean"])
         delta_sd = float(md_prior.get("sd") or 0.05)
@@ -365,7 +656,8 @@ def _margin_prior(conn, cohort: dict | None, margin_now: float, y1_mean: float) 
             "ramp_years": 5.0, "margin_start": round(margin_now, 5)}
 
 
-def _terminal_prior(conn, cohort: dict | None, rf: float, y25_mean: float) -> dict:
+def _terminal_prior(conn, cohort: dict | None, rf: float, y25_mean: float,
+                    vintage: str | None = None) -> dict:
     """Terminal growth prior from the multiple-fade cohort draw, Gordon-capped
     at the risk-free rate. Zero LLM.
 
@@ -383,7 +675,7 @@ def _terminal_prior(conn, cohort: dict | None, rf: float, y25_mean: float) -> di
         base_tg = 0.022
     else:
         base_tg = 0.012
-    mf_prior = bre.get_prior(cohort, "multiple_fade", 5, conn=conn)
+    mf_prior = bre.get_prior(cohort, "multiple_fade", 5, conn=conn, vintage=vintage)
     mf_mean = None
     tg = base_tg
     if mf_prior and mf_prior.get("mean") is not None:
@@ -405,14 +697,21 @@ def _terminal_prior(conn, cohort: dict | None, rf: float, y25_mean: float) -> di
 
 
 def _rerating_prior(conn, symbol: str, region: str, historical: dict,
-                    spot: float, shares: float) -> dict:
+                    spot: float, shares: float, as_of: Any = None) -> dict:
     """The symbol's OWN through-cycle EV/Sales multiple vs its current multiple
     — the input to the front-loaded rerating leg of decompose_expected_return.
 
     Uses base_rate_engine.build_symbol_series (which computes per-year ev_sales
     from year-end price × shares) to get the symbol's own multiple HISTORY, then
     the median as the through-cycle anchor. Mean-reversion to SELF (a within-name
-    signal), never to a peer median."""
+    signal), never to a peer median.
+
+    T2 (2026-07-05 PIT leakage fix): on the anchored path (`as_of` set) the
+    multiple history is recomputed from company_facts FILED <= anchor + prices
+    <= anchor (_anchored_ev_sales_history) and pit_anchored=True is set. When
+    the anchored series is EMPTY we fall back to the current-data series and
+    set pit_anchored=False so the caller keeps the honest leak mark. Live path
+    (as_of=None) unchanged (no pit_anchored key)."""
     out: dict[str, Any] = {"current_multiple": None,
                            "own_through_cycle_multiple": None, "n_years": 0}
     rev0 = historical.get("latest_revenue")
@@ -420,27 +719,48 @@ def _rerating_prior(conn, symbol: str, region: str, historical: dict,
     if rev0 and rev0 > 0 and spot and shares and shares > 0:
         ev_now = spot * shares + net_debt
         out["current_multiple"] = round(ev_now / rev0, 4) if ev_now > 0 else None
-    try:
-        series = bre.build_symbol_series(conn, symbol, region)
-    except Exception:
-        series = None
-    if series:
-        evs = [rec.get("ev_sales") for rec in series.values()
-               if rec.get("ev_sales") is not None and rec["ev_sales"] > 0]
-        if evs:
-            evs_sorted = sorted(evs)
-            m = len(evs_sorted) // 2
-            median = evs_sorted[m] if len(evs_sorted) % 2 else (evs_sorted[m - 1] + evs_sorted[m]) / 2.0
-            out["own_through_cycle_multiple"] = round(median, 4)
-            out["n_years"] = len(evs_sorted)
+    evs: list[float] = []
+    if as_of is not None:
+        evs = _anchored_ev_sales_history(conn, symbol, region, as_of)
+        out["pit_anchored"] = bool(evs)
+    if not evs:
+        try:
+            series = bre.build_symbol_series(conn, symbol, region)
+        except Exception:
+            series = None
+        if series:
+            evs = [rec.get("ev_sales") for rec in series.values()
+                   if rec.get("ev_sales") is not None and rec["ev_sales"] > 0]
+    if evs:
+        evs_sorted = sorted(evs)
+        m = len(evs_sorted) // 2
+        median = evs_sorted[m] if len(evs_sorted) % 2 else (evs_sorted[m - 1] + evs_sorted[m]) / 2.0
+        out["own_through_cycle_multiple"] = round(median, 4)
+        out["n_years"] = len(evs_sorted)
     return out
 
 
-def _carry(conn, symbol: str) -> dict:
+def _carry(conn, symbol: str, as_of: Any = None,
+           market_cap: float | None = None) -> dict:
     """Shareholder yield (dividends + net buybacks) for the carry leg. Reads
     forensic_signals.shareholder_yield directly (savepoint-wrapped so a missing
-    table / bad row can't poison a shared transaction on Postgres)."""
+    table / bad row can't poison a shared transaction on Postgres).
+
+    T2 (2026-07-05 PIT leakage fix): on the anchored path (`as_of` set) the
+    yield is recomputed from company_facts filed <= anchor ÷ the anchored
+    market cap (_carry_from_facts) — forensic_signals rows all postdate
+    historical anchors. Insufficient pre-anchor facts → fall back to the live
+    read with pit_anchored=False so the caller keeps the honest forensic_carry
+    leak mark. Live path (as_of=None) unchanged (no pit_anchored key)."""
     out: dict[str, Any] = {"shareholder_yield": None}
+    if as_of is not None:
+        y = _carry_from_facts(conn, symbol, as_of, market_cap)
+        if y is not None:
+            out["shareholder_yield"] = y
+            out["pit_anchored"] = True
+            out["basis"] = "company_facts_pit"
+            return out
+        out["pit_anchored"] = False
     try:
         with conn.begin_nested():
             row = conn.execute(text(
@@ -507,29 +827,57 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
     # still FAIL CLOSED (a stray anchor_date can never silently produce a leaky
     # ledger seat). The anchor_pit path threads the anchor through the reads that
     # CAN be point-in-time filtered (historical facts, spot, consensus, the
-    # inversion) and records an EXPLICIT leakage_report for the reads that cannot
-    # (guidance track record, the base-rate cohort snapshot, WACC beta/rates, the
-    # rerating multiple history, idio-vol) — the harness never claims a clean PIT
-    # when a read leaked; it records exactly how contaminated the replay is.
+    # inversion; when an as-of vintage snapshot exists (T3) the base-rate
+    # cohorts; and (T2) the guidance track record, WACC beta, WACC rates, the
+    # rerating multiple history, the forensic carry and idio-vol) and records an
+    # EXPLICIT leakage_report — every anchor-attempted read that had to fall
+    # back to current data stays leak-marked, so the harness never claims a
+    # clean PIT when a read leaked; it records exactly how contaminated the
+    # replay is.
     if anchor_date is not None and not anchor_pit:
         return {"ok": True, "symbol": sym, "region": region, "invertible": False,
                 "reason": "anchor_pit_not_wired", "run_ts": now.isoformat()}
     as_of = anchor_date if anchor_pit else None
     leak_anchored: list[str] = []
     leak_leaked: list[str] = []
+    cohort_vintage: str | None = None
     if anchor_pit:
         leak_anchored += ["historical_facts", "spot", "consensus", "inversion"]
-        # Reads that CANNOT be point-in-time filtered on this path — each is a
-        # genuine post-anchor contaminant, recorded so the leakage_score never
-        # under-reports (the PIT-honesty contract). forensic_carry: _carry reads
-        # the latest forensic_signals row with no as_of (a post-anchor
-        # shareholder-yield/buyback signal feeding the carry leg of the return
-        # decomposition). interval_calibration_map / cell_skill_weights are added
-        # by run_engine_pit only when the maps have MATURED (cold-start maps carry
+        # T3 (2026-07-05): base_rate_cohorts is anchorable when an AS-OF vintage
+        # snapshot exists (base_rate_engine.build_cohorts_asof persists a cohort
+        # build restricted to facts filed <= anchor under source =
+        # 'xbrl@YYYY-MM-DD'). resolve_vintage_tag picks the NEAREST tag <= this
+        # anchor; every cohort read below then consumes ONLY that snapshot (or
+        # the static Mauboussin seed — a published pre-anchor book), so the
+        # regime-honesty leak (today's cohorts embedding 2023-2026 outcomes) is
+        # closed. No vintage snapshot <= anchor → the reads fall back to the
+        # CURRENT cohorts and base_rate_cohorts stays leak-marked, honestly.
+        cohort_vintage = bre.resolve_vintage_tag(conn, anchor_date)
+        if cohort_vintage:
+            leak_anchored.append("base_rate_cohorts")
+            # HONEST residual: the inversion's INTERNAL regularizer priors
+            # (_driver_priors / score_driver inside expectations_inversion)
+            # still read the CURRENT cohorts — not vintage-routed (outside
+            # T3's file scope) — and they shape the implied drivers this
+            # prior is re-centered on. Recorded leaked rather than silently
+            # absorbed into the vintage win.
+            leak_leaked.append("inversion_base_rate_regularizer")
+        else:
+            leak_leaked.append("base_rate_cohorts")
+        # T2 (2026-07-05): guidance_track_record / wacc_beta / wacc_rates /
+        # rerating_multiple_history / forensic_carry are now anchor-ATTEMPTED —
+        # each is classified AFTER its read below (anchored on success, leaked
+        # on the honest insufficient-pre-anchor-data fallback). The old single
+        # "wacc_beta_rates" category is split: beta is recomputed from
+        # pre-anchor returns (almost always anchorable), while rf/ERP need a
+        # dated rates row <= anchor (equity_risk_premium / macro_fred_series
+        # DGS10) and stay leak-marked when none exists. idio_vol starts leaked
+        # here and is flipped in build_distribution (where the read happens) so
+        # an early-return path never under-reports.
+        # interval_calibration_map / cell_skill_weights are added by
+        # run_engine_pit only when the maps have MATURED (cold-start maps carry
         # no post-anchor information, so labeling them leaked would be false too).
-        leak_leaked += ["guidance_track_record", "base_rate_cohorts",
-                        "wacc_beta_rates", "rerating_multiple_history",
-                        "idio_vol", "forensic_carry"]
+        leak_leaked += ["idio_vol"]
     historical = _extract_historical(sym, conn, anchor_date=anchor_date)
     if historical is None:
         return {"ok": True, "symbol": sym, "region": region, "invertible": False,
@@ -563,14 +911,45 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
                 "spot": spot, "run_ts": now.isoformat()}
 
     # WACC — kept CAPM chain, exposed with rf/erp/beta for MC perturbation.
+    # T2 (2026-07-05): on the PIT path, beta is recomputed from pre-anchor
+    # returns and rf/ERP are read as-of the anchor from the dated rate series;
+    # any that resolve are passed through _compute_wacc's EXISTING assumptions
+    # override mechanism (wacc_beta / wacc_risk_free, + the additive wacc_erp).
+    # Live path passes assumptions=None — the exact call as before.
     market_cap = spot * shares
-    wacc_info = _compute_wacc(sym, conn, market_cap, historical=historical)
+    pit_wacc_overrides: dict[str, Any] | None = None
+    pit_beta_anchored = False
+    pit_rates_anchored = False
+    if anchor_pit and as_of is not None:
+        _beta_pit = _anchored_beta(conn, sym, region, as_of)
+        _rf_pit, _erp_pit = _anchored_rates(conn, as_of)
+        ov: dict[str, Any] = {}
+        if _beta_pit is not None:
+            ov["wacc_beta"] = _beta_pit
+            pit_beta_anchored = True
+        if _rf_pit is not None:
+            # also suppresses the macro overlay's CURRENT macro_panel read
+            # (it only fires when wacc_risk_free is unset)
+            ov["wacc_risk_free"] = _rf_pit
+        if _erp_pit is not None:
+            ov["wacc_erp"] = _erp_pit
+        # rates count as anchored only when BOTH rf and ERP resolved as-of the
+        # anchor; a partial resolve still improves the replay but the category
+        # honestly stays leaked.
+        pit_rates_anchored = _rf_pit is not None and _erp_pit is not None
+        pit_wacc_overrides = ov or None
+    wacc_info = _compute_wacc(sym, conn, market_cap,
+                              assumptions=pit_wacc_overrides,
+                              historical=historical)
     wacc = wacc_info["wacc"]
     rf = wacc_info.get("risk_free") or WACC_RISK_FREE
     g_term_base = min(WACC_TERMINAL_GROWTH_BASE, wacc - 0.01)
 
-    # cohort + breakpoints
-    breakpoints = bre.load_breakpoints(conn)
+    # cohort + breakpoints — under a PIT vintage (T3) the breakpoints come from
+    # the SAME as-of snapshot (its own __meta__ row) so bucket assignment can't
+    # leak post-anchor cross-sectional cuts; live (cohort_vintage=None) reads
+    # the current 'xbrl' meta row exactly as before.
+    breakpoints = bre.load_breakpoints(conn, vintage=cohort_vintage)
     cohort = bre.assign_cohort(historical, breakpoints)
     cohort_key = None
     if cohort:
@@ -589,10 +968,13 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
     net_debt = (historical.get("total_debt") or 0) - (historical.get("cash_and_equivalents") or 0)
 
     # --- per-parameter priors (base-rate / consensus centers) ---
-    p_y1 = _year1_growth_prior(conn, sym, historical, cohort, rev0, as_of=as_of)
-    p_25 = _growth_2_5_prior(conn, cohort, p_y1["mean"])
-    p_margin = _margin_prior(conn, cohort, margin_now, p_y1["mean"])
-    p_terminal = _terminal_prior(conn, cohort, rf, p_25["mean"])
+    p_y1 = _year1_growth_prior(conn, sym, historical, cohort, rev0, as_of=as_of,
+                               vintage=cohort_vintage)
+    p_25 = _growth_2_5_prior(conn, cohort, p_y1["mean"], vintage=cohort_vintage)
+    p_margin = _margin_prior(conn, cohort, margin_now, p_y1["mean"],
+                             vintage=cohort_vintage)
+    p_terminal = _terminal_prior(conn, cohort, rf, p_25["mean"],
+                                 vintage=cohort_vintage)
 
     # --- inversion anchoring (the well-conditioned, unbiased construction) ---
     # Re-center the driver priors on the Phase-1 expectations inversion — the
@@ -646,8 +1028,22 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
     p_terminal["exit_multiple"] = _sector_exit_multiple(sector, _roic, _is_hg)
     p_terminal["exit_multiple_sd"] = 0.18
     p_terminal["is_high_growth"] = _is_hg
-    p_rerating = _rerating_prior(conn, sym, region, historical, spot, shares)
-    p_carry = _carry(conn, sym)
+    p_rerating = _rerating_prior(conn, sym, region, historical, spot, shares,
+                                 as_of=as_of)
+    p_carry = _carry(conn, sym, as_of=as_of, market_cap=market_cap)
+
+    if anchor_pit:
+        # T2: classify the anchor-attempted categories by their actual read
+        # outcome (anchored on success; leaked on the honest current-data
+        # fallback). Order is stable for deterministic leakage_report bytes.
+        def _mark(name: str, ok: bool) -> None:
+            (leak_anchored if ok else leak_leaked).append(name)
+
+        _mark("guidance_track_record", bool(p_y1.get("guidance_anchored")))
+        _mark("wacc_beta", pit_beta_anchored)
+        _mark("wacc_rates", pit_rates_anchored)
+        _mark("rerating_multiple_history", bool(p_rerating.get("pit_anchored")))
+        _mark("forensic_carry", bool(p_carry.get("pit_anchored")))
 
     prior = {
         "ok": True,
@@ -703,11 +1099,48 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
     if anchor_pit:
         # PR-5.2: attach the explicit PIT leakage accounting to the prior so the
         # harness can score exactly how contaminated the replay is (0 = clean).
+        #
+        # T1 (2026-07-05): the "consensus" category is now explicit. Three cases:
+        #   snapshot_pit      — the anchor falls inside the consensus_estimates
+        #                       snapshot era and the fetched_at<=anchor read
+        #                       produced an estimate: genuinely anchored.
+        #   earnings_vintage  — the anchor predates the snapshot era; NTM growth
+        #                       was reconstructed from earnings_actuals revenue
+        #                       vintages (estimates frozen at their report
+        #                       dates). Anchored, with the post-anchor revision
+        #                       drift disclosed (mean_drift_days — the forward
+        #                       quarters' estimates were frozen up to ~a quarter
+        #                       per step AFTER the anchor).
+        #   neither           — no PIT-safe consensus exists at this anchor:
+        #                       consensus moves to the LEAKED list (honest
+        #                       fallback; the prior fell back to trailing/
+        #                       guidance, and the replay must not claim an
+        #                       anchored consensus read it never had).
         prior["anchor_date"] = anchor_date
         prior["anchor_pit"] = True
+        vint = p_y1.get("consensus_vintage")
+        if vint:
+            consensus_detail: dict[str, Any] = {
+                "anchored": "earnings_vintage",
+                "mean_drift_days": vint.get("mean_drift_days"),
+                "n_vintage_points": vint.get("n_vintage_points"),
+            }
+        elif p_y1.get("consensus_ntm") is not None:
+            consensus_detail = {"anchored": "snapshot_pit",
+                                "mean_drift_days": 0.0}
+        else:
+            leak_anchored = [x for x in leak_anchored if x != "consensus"]
+            leak_leaked = leak_leaked + ["consensus"]
+            consensus_detail = {"anchored": None,
+                                "reason": "no_vintage_no_snapshot"}
         prior["leakage_report"] = {
             "anchored": leak_anchored, "leaked": leak_leaked,
             "consensus_available": p_y1.get("consensus_ntm") is not None,
+            "consensus": consensus_detail,
+            # T3: which as-of base-rate snapshot the cohort reads consumed
+            # ('xbrl@YYYY-MM-DD'); None = no vintage <= anchor existed and the
+            # cohort reads fell back to CURRENT cohorts (leak-marked above).
+            "cohort_vintage": cohort_vintage,
         }
     return prior
 
@@ -771,7 +1204,22 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
 
         # min-spread floor: widen a degenerate distribution to at least the
         # symbol's own realized idiosyncratic dispersion (never < 15%).
-        iv = idio_vol_vs_sector(conn, symbol.upper(), prior.get("sector"), region)
+        # T2 (2026-07-05 PIT leakage fix): on the anchored path the idio-vol
+        # window ends AT THE ANCHOR; success flips the idio_vol leak mark to
+        # anchored. Too little pre-anchor history → fall back to the current-
+        # data read and KEEP the leak mark (honest). Live path unchanged.
+        pit = bool(anchor_pit and anchor_date is not None)
+        iv = idio_vol_vs_sector(conn, symbol.upper(), prior.get("sector"), region,
+                                as_of=anchor_date if pit else None)
+        if pit:
+            iv_anchored = iv is not None
+            if not iv_anchored:
+                iv = idio_vol_vs_sector(conn, symbol.upper(),
+                                        prior.get("sector"), region)
+            lr = prior.get("leakage_report")
+            if iv_anchored and isinstance(lr, dict) and "idio_vol" in (lr.get("leaked") or []):
+                lr["leaked"] = [x for x in lr["leaked"] if x != "idio_vol"]
+                lr["anchored"] = list(lr.get("anchored") or []) + ["idio_vol"]
         floor_frac = min_spread_frac(iv)
         spread_floored = False
         if p50 and p50 > 0:

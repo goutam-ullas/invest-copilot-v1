@@ -220,6 +220,86 @@ def consensus_snapshot(conn, symbol: str, region: str, as_of: Any) -> dict[str, 
     return snap
 
 
+def consensus_vintage_ntm_growth(conn, symbol: str, as_of: Any) -> dict | None:
+    """NTM revenue growth reconstructed from earnings_actuals VINTAGES (T1 —
+    the 2026-07-05 leakage fix). consensus_estimates has no history before its
+    snapshot era (fetched_at all 2026-03+), so a historical anchor cannot read
+    a true forward consensus from it. earnings_actuals (mig 0222, FMP
+    /stable/earnings) carries per-quarter revenue_actual + revenue_estimated
+    where the ESTIMATED value was FROZEN AT THE REPORT DATE (reported_at) — a
+    genuine point-in-time consensus vintage ~32 quarters deep.
+
+    Reconstruction at `as_of`:
+      trailing base = sum of the last k quarters' revenue_actual whose
+                      reported_at <= as_of (knowable at the anchor);
+      NTM revenue   = sum of the next k quarters' revenue_estimated — each
+                      frozen at ITS OWN reported_at, which postdates the
+                      anchor by up to ~a quarter per step;
+      ntm_growth    = NTM / trailing - 1.
+
+    k = min(4, #trailing, #forward) so the two sums always cover a MATCHED
+    number of quarters (a 3v4 mismatch would corrupt the rate). Returns None
+    cleanly when <3 trailing or <3 forward points, or the base is <= 0.
+
+    mean_drift_days = mean(reported_at(q) - as_of) over the forward quarters
+    used — the honest measure of how far past the anchor the frozen estimates
+    reach (post-anchor revision drift the caller must disclose in its
+    leakage accounting).
+
+    Returns {ntm_growth, n_vintage_points, mean_drift_days,
+    method: "earnings_vintage"} or None. Savepoint-wrapped; never raises."""
+    def _as_utc(ts: Any) -> datetime | None:
+        dt = _to_dt(ts)
+        if dt is not None and dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+
+    try:
+        anchor_dt = _as_utc(as_of)
+        if anchor_dt is None:
+            return None
+        cutoff_dt = _as_utc(_day_end(as_of))
+        with conn.begin_nested():
+            rows = conn.execute(text(
+                "SELECT period_end, revenue_actual, revenue_estimated, reported_at "
+                "FROM earnings_actuals "
+                "WHERE symbol = :s AND reported_at IS NOT NULL "
+                "ORDER BY period_end ASC"
+            ), {"s": symbol.upper()}).fetchall()
+        trailing: list[float] = []
+        forward: list[tuple[float, datetime]] = []
+        for _period_end, rev_a, rev_e, reported_at in rows:
+            rep_dt = _as_utc(reported_at)
+            if rep_dt is None:
+                continue
+            if rep_dt <= cutoff_dt:
+                if rev_a is not None and float(rev_a) > 0:
+                    trailing.append(float(rev_a))
+            else:
+                if rev_e is not None and float(rev_e) > 0:
+                    forward.append((float(rev_e), rep_dt))
+        if len(trailing) < 3 or len(forward) < 3:
+            return None
+        k = min(4, len(trailing), len(forward))
+        trail_k = trailing[-k:]   # most recent k reported quarters
+        fwd_k = forward[:k]       # next k quarters after the anchor
+        base = sum(trail_k)
+        ntm = sum(v for v, _ in fwd_k)
+        if base <= 0:
+            return None
+        drifts = [(rep_dt - anchor_dt).total_seconds() / 86400.0
+                  for _, rep_dt in fwd_k]
+        return {
+            "ntm_growth": ntm / base - 1.0,
+            "n_vintage_points": k,
+            "mean_drift_days": round(sum(drifts) / len(drifts), 1),
+            "method": "earnings_vintage",
+        }
+    except Exception as e:
+        log.debug("consensus_vintage_ntm_growth(%s) failed: %s", symbol, e)
+        return None
+
+
 def revision_momentum_90d(conn, symbol: str, region: str, as_of: Any) -> float | None:
     """Relative change in the nearest-forward EPS estimate over the trailing
     90 days ending at `as_of`. None when history is too thin to compare."""

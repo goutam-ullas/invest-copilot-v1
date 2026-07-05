@@ -797,6 +797,18 @@ def _compute_wacc(
     except Exception:
         pass  # fall through to env-driven defaults
 
+    # T2 (2026-07-05 PIT leakage fix): explicit ERP override via
+    # `assumptions["wacc_erp"]` — set ONLY by the anchored backtest path
+    # (expectations prior_assembler reads an as-of equity_risk_premium row).
+    # Calibrated live assumption rows never carry this key, so the live path
+    # is byte-identical when absent. Applied AFTER the macro overlay so an
+    # anchored ERP always wins over any current-data source.
+    if a.get("wacc_erp") is not None:
+        try:
+            erp = float(a["wacc_erp"])
+        except (TypeError, ValueError):
+            pass
+
     # Prefer the calibrated beta when present; otherwise prefer the live
     # Damodaran-style regression β from symbol_beta table (audit fix #3),
     # then the legacy DB-derived volatility proxy, then 1.0.

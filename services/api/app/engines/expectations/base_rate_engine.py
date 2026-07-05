@@ -103,6 +103,13 @@ _META_KEY = "__meta__"
 _BREAKPOINTS_METRIC = "breakpoints"
 SOURCE_XBRL = "xbrl"
 SOURCE_MAUBOUSSIN = "mauboussin"
+# As-of cohort VINTAGE tag scheme (T3, PIT backtest): a snapshot built from
+# facts filed <= anchor is stored under source = 'xbrl@YYYY-MM-DD' in the SAME
+# base_rate_cohorts table (the unique key already includes source, so vintages
+# coexist with the live 'xbrl' + 'mauboussin' rows). The LIVE read path never
+# sees these (it reads source='xbrl' exactly, as today); the PIT path selects
+# the NEAREST tag <= its anchor via resolve_vintage_tag().
+VINTAGE_PREFIX = SOURCE_XBRL + "@"
 
 _SEED_PATH = Path(__file__).parent / "data" / "base_rate_book_seed.json"
 
@@ -305,12 +312,17 @@ def _secondary_for(cohort: dict, metric: str) -> tuple[str | None, int | None]:
 # READ API
 # ===========================================================================
 
-def _load_breakpoints(conn) -> dict | None:
+def _load_breakpoints(conn, source: str = SOURCE_XBRL) -> dict | None:
+    # NOTE: the source filter was added with the as-of vintage snapshots (T3).
+    # Before vintages existed the only __meta__ row was source='xbrl', so the
+    # default-source read returns exactly what the unfiltered LIMIT-1 read did;
+    # WITHOUT the filter a persisted vintage meta row could be returned
+    # nondeterministically on the LIVE path (LIMIT 1, no ORDER BY).
     try:
         row = conn.execute(text(
             "SELECT quantiles_json FROM base_rate_cohorts "
-            "WHERE cohort_key = :k AND metric = :m LIMIT 1"
-        ), {"k": _META_KEY, "m": _BREAKPOINTS_METRIC}).fetchone()
+            "WHERE cohort_key = :k AND metric = :m AND source = :src LIMIT 1"
+        ), {"k": _META_KEY, "m": _BREAKPOINTS_METRIC, "src": source}).fetchone()
         if row and row[0]:
             return json.loads(row[0]) if isinstance(row[0], str) else row[0]
     except Exception as e:
@@ -347,7 +359,7 @@ def _fetch_cell(conn, cohort_key: str, metric: str, horizon: int,
 
 
 def get_prior(cohort: dict | None, metric: str, horizon: int,
-              conn=None) -> dict | None:
+              conn=None, vintage: str | None = None) -> dict | None:
     """Empirical prior for (cohort, metric, horizon) with the fallback walk.
 
     `cohort` is an assign_cohort() dict (or None). Walks the level chain
@@ -355,6 +367,13 @@ def get_prior(cohort: dict | None, metric: str, horizon: int,
     with n >= MIN_COHORT_N. When it had to fall back, `fell_back=True` and the
     SD is widened (× the number of levels skipped) so downstream regularization
     is less confident. Cold start: falls back to the Mauboussin seed cell.
+
+    `vintage` (T3, PIT path only): an as-of snapshot tag ('xbrl@YYYY-MM-DD',
+    from resolve_vintage_tag). The xbrl walk then reads ONLY that snapshot —
+    never the current 'xbrl' rows (which contain post-anchor outcomes) — and
+    the Mauboussin seed (a static published book, PIT-safe by construction)
+    remains the cold-start fallback. None (the live default) reads exactly as
+    before.
 
     Never raises; returns None when nothing (not even global / seed) exists."""
     if metric not in METRICS:
@@ -377,8 +396,9 @@ def get_prior(cohort: dict | None, metric: str, horizon: int,
             )
         else:
             chain = [("ALL", "global")]
+        xbrl_source = vintage or SOURCE_XBRL
         for i, (key, level) in enumerate(chain):
-            cell = _fetch_cell(conn, key, metric, horizon, SOURCE_XBRL)
+            cell = _fetch_cell(conn, key, metric, horizon, xbrl_source)
             if cell and (cell["n"] or 0) >= MIN_COHORT_N:
                 best = cell
                 skipped = i
@@ -464,23 +484,34 @@ def shrink(claim: float, cohort: dict | None, metric: str, horizon: int,
 # RECOMPUTE — per-symbol annual fact extraction
 # ===========================================================================
 
-def _annual_fy(conn, symbol: str, concepts: list[str]) -> dict[int, float]:
+def _annual_fy(conn, symbol: str, concepts: list[str],
+               anchor_date: str | None = None) -> dict[int, float]:
     """Full FY history {fiscal_year: value} for the first matching concept.
     Mirrors forward_model._fetch_concept (first-match-wins, FY only, USD/
-    shares/pure units) but returns the whole series keyed by year."""
+    shares/pure units) but returns the whole series keyed by year.
+
+    `anchor_date` (T3, as-of cohort builds only) applies the same filed-date
+    filter as forward_model._fetch_concept: only facts with a NON-NULL
+    `filed <= anchor` are visible (a NULL filed can't be proven pre-anchor).
+    None (the live default) renders exactly today's SQL."""
     sym = symbol.upper()
+    anchor_clause = " AND filed IS NOT NULL AND filed <= :anchor" if anchor_date else ""
     for concept in concepts:
         try:
             # savepoint so a query error (bad data, missing relation) is rolled
             # back locally and can never poison the shared harvest transaction —
             # on Postgres one uncontained error aborts every later statement.
             with conn.begin_nested():
-                rows = conn.execute(text("""
+                params: dict = {"sym": sym, "c": concept}
+                if anchor_date:
+                    params["anchor"] = anchor_date
+                rows = conn.execute(text(f"""
                     SELECT period_end, value FROM company_facts
                     WHERE symbol = :sym AND concept = :c AND fp = 'FY'
                       AND unit IN ('USD','shares','pure') AND value IS NOT NULL
+                      {anchor_clause}
                     ORDER BY period_end DESC
-                """), {"sym": sym, "c": concept}).fetchall()
+                """), params).fetchall()
         except Exception:
             rows = []
         if rows:
@@ -498,8 +529,16 @@ def _annual_fy(conn, symbol: str, concepts: list[str]) -> dict[int, float]:
     return {}
 
 
-def _price_on_year_end(conn, symbol: str, region: str, year: int) -> float | None:
-    """Latest close on/before Dec-31 of `year` (best-effort, for EV / returns)."""
+def _price_on_year_end(conn, symbol: str, region: str, year: int,
+                       anchor_date: str | None = None) -> float | None:
+    """Latest close on/before Dec-31 of `year` (best-effort, for EV / returns).
+
+    `anchor_date` (T3, as-of builds only): a year-end price NOT yet knowable at
+    the anchor (Dec-31 of `year` > anchor) returns None — the observation is
+    DROPPED rather than approximated, so an as-of harvest can never consume a
+    post-anchor price. None (live default) = unchanged."""
+    if anchor_date and f"{year}-12-31" > str(anchor_date)[:10]:
+        return None
     try:
         with conn.begin_nested():  # contain any query error to a savepoint
             row = conn.execute(text(
@@ -520,27 +559,39 @@ def _concept_map() -> dict:
     return _CONCEPT_MAP
 
 
-def build_symbol_series(conn, symbol: str, region: str = "us") -> dict[int, dict] | None:
+def build_symbol_series(conn, symbol: str, region: str = "us",
+                        anchor_date: str | None = None) -> dict[int, dict] | None:
     """Per-fiscal-year fundamentals for one symbol:
       {year: {revenue, ebitda_margin, roic, ev_sales}}
     EBITDA margin = (operating_income + D&A) / revenue (matching the inversion's
     margin definition). ROIC = NOPAT / invested capital. ev_sales is best-effort
-    (needs a year-end price + shares). None when < 2 revenue years."""
+    (needs a year-end price + shares). None when < 2 revenue years.
+
+    `anchor_date` (T3, as-of cohort builds): every fact read is filed-date
+    filtered to <= anchor and year-end prices unknowable at the anchor are
+    dropped. None (live default) = unchanged."""
     cm = _concept_map()
-    rev = _annual_fy(conn, symbol, cm["revenue"])
+    rev = _annual_fy(conn, symbol, cm["revenue"], anchor_date=anchor_date)
     if len(rev) < 2:
         return None
-    oi = _annual_fy(conn, symbol, cm["operating_income"])
-    da = _annual_fy(conn, symbol, cm["d_and_a"])
-    debt = _annual_fy(conn, symbol, cm["total_debt"])
-    cash = _annual_fy(conn, symbol, cm["cash_and_equivalents"])
-    equity = _annual_fy(conn, symbol, cm["stockholders_equity"])
-    tax = _annual_fy(conn, symbol, cm["income_tax_expense"])
-    ebt = _annual_fy(conn, symbol, cm["income_before_tax"])
-    shares = _annual_fy(conn, symbol, cm["shares_outstanding"])
+    oi = _annual_fy(conn, symbol, cm["operating_income"], anchor_date=anchor_date)
+    da = _annual_fy(conn, symbol, cm["d_and_a"], anchor_date=anchor_date)
+    debt = _annual_fy(conn, symbol, cm["total_debt"], anchor_date=anchor_date)
+    cash = _annual_fy(conn, symbol, cm["cash_and_equivalents"], anchor_date=anchor_date)
+    equity = _annual_fy(conn, symbol, cm["stockholders_equity"], anchor_date=anchor_date)
+    tax = _annual_fy(conn, symbol, cm["income_tax_expense"], anchor_date=anchor_date)
+    ebt = _annual_fy(conn, symbol, cm["income_before_tax"], anchor_date=anchor_date)
+    shares = _annual_fy(conn, symbol, cm["shares_outstanding"], anchor_date=anchor_date)
 
     out: dict[int, dict] = {}
     _year_max = datetime.now(timezone.utc).year + 1
+    if anchor_date:
+        # a fiscal year label beyond the anchor year is either a corrupt
+        # period_end or an early filer of a not-yet-complete year — cap it.
+        try:
+            _year_max = min(_year_max, int(str(anchor_date)[:4]) + 1)
+        except ValueError:
+            pass
     for yr, r in rev.items():
         # drop corrupt / future-dated fiscal years (e.g. a typo'd 2106 period_end)
         if yr < _FY_YEAR_MIN or yr > _year_max:
@@ -572,7 +623,7 @@ def build_symbol_series(conn, symbol: str, region: str = "us") -> dict[int, dict
             if inv_cap and inv_cap > 0:
                 rec["roic"] = max(-1.0, min(2.0, nopat / inv_cap))
         # EV / Sales (best-effort)
-        px = _price_on_year_end(conn, symbol, region, yr)
+        px = _price_on_year_end(conn, symbol, region, yr, anchor_date=anchor_date)
         sh = shares.get(yr)
         if px and sh and sh > 0:
             ev = px * sh + (debt.get(yr) or 0.0) - (cash.get(yr) or 0.0)
@@ -597,7 +648,8 @@ def _trailing_cagr(series: dict[int, dict], year: int, span: int = 3) -> float |
 # ===========================================================================
 
 def _harvest_observations(conn, symbols: list[str], horizons: tuple[int, ...],
-                          region: str = "us") -> tuple[list[dict], list[dict]]:
+                          region: str = "us",
+                          anchor_date: str | None = None) -> tuple[list[dict], list[dict]]:
     """Walk every symbol's annual series and emit forward-outcome observations.
 
     Returns (observations, conditioning_points):
@@ -605,7 +657,11 @@ def _harvest_observations(conn, symbols: list[str], horizons: tuple[int, ...],
                      margin, roic, value, level_t, level_tph}
       conditioning_points feed the global breakpoint fit.
     `level_t`/`level_tph` carry the raw metric level at t and t+h so the
-    aggregator can compute the DIRECT persistence r_direct."""
+    aggregator can compute the DIRECT persistence r_direct.
+
+    `anchor_date` (T3, as-of cohort builds): the harvest sees only facts filed
+    <= anchor and prices <= anchor — a forward (t, t+h) outcome pair exists
+    only when BOTH ends were knowable at the anchor. None (live) = unchanged."""
     obs: list[dict] = []
     cond: list[dict] = []
     hmax = max(horizons)
@@ -613,7 +669,7 @@ def _harvest_observations(conn, symbols: list[str], horizons: tuple[int, ...],
         sym = (raw or "").strip().upper()
         if not sym:
             continue
-        series = build_symbol_series(conn, sym, region)
+        series = build_symbol_series(conn, sym, region, anchor_date=anchor_date)
         if not series:
             continue
         sector = norm_sector(_symbol_sector(conn, sym))
@@ -663,7 +719,7 @@ def _harvest_observations(conn, symbols: list[str], horizons: tuple[int, ...],
                     obs.append({**base, "metric": "multiple_fade", "value": e1 - e0,
                                 "level_t": e0, "level_tph": e1})
                 # fwd_rel_return (sector-relative price return) — winsorized
-                rr = _fwd_rel_return(conn, sym, region, y, h)
+                rr = _fwd_rel_return(conn, sym, region, y, h, anchor_date=anchor_date)
                 if rr is not None:
                     obs.append({**base, "metric": "fwd_rel_return",
                                 "value": _clip(rr, _RELRET_BOUNDS),
@@ -682,17 +738,18 @@ _SECTOR_ETF = {
 }
 
 
-def _fwd_rel_return(conn, symbol: str, region: str, year: int, h: int) -> float | None:
-    p0 = _price_on_year_end(conn, symbol, region, year)
-    p1 = _price_on_year_end(conn, symbol, region, year + h)
+def _fwd_rel_return(conn, symbol: str, region: str, year: int, h: int,
+                    anchor_date: str | None = None) -> float | None:
+    p0 = _price_on_year_end(conn, symbol, region, year, anchor_date=anchor_date)
+    p1 = _price_on_year_end(conn, symbol, region, year + h, anchor_date=anchor_date)
     if not p0 or not p1 or p0 <= 0:
         return None
     sym_ret = p1 / p0 - 1.0
     sector = norm_sector(_symbol_sector(conn, symbol))
     etf = _SECTOR_ETF.get(sector)
     if etf:
-        b0 = _price_on_year_end(conn, etf, region, year)
-        b1 = _price_on_year_end(conn, etf, region, year + h)
+        b0 = _price_on_year_end(conn, etf, region, year, anchor_date=anchor_date)
+        b1 = _price_on_year_end(conn, etf, region, year + h, anchor_date=anchor_date)
         if b0 and b1 and b0 > 0:
             return sym_ret - (b1 / b0 - 1.0)
     return sym_ret  # fall back to absolute when the ETF series is missing
@@ -1006,6 +1063,116 @@ def rebuild_base_rate_cohorts(symbols: list[str] | None = None,
         return {"ok": False, "error": str(e)}
 
 
+# ===========================================================================
+# As-of vintage snapshots (T3 — PIT backtest only; never on the live path)
+# ===========================================================================
+
+def vintage_source_tag(anchor_date: str) -> str:
+    """The source tag for an as-of cohort snapshot: 'xbrl@YYYY-MM-DD'."""
+    return VINTAGE_PREFIX + str(anchor_date)[:10]
+
+
+def resolve_vintage_tag(conn, anchor_date: str) -> str | None:
+    """The NEAREST as-of vintage tag at or before `anchor_date`, or None when
+    no vintage snapshot <= anchor exists (→ the PIT caller falls back to the
+    current cohorts and keeps base_rate_cohorts leak-marked, honestly).
+
+    Selection: lexical max over the 'xbrl@YYYY-MM-DD' dates <= anchor (ISO
+    dates compare correctly as strings). Savepoint-wrapped; never raises."""
+    try:
+        anchor = str(anchor_date)[:10]
+        with conn.begin_nested():
+            rows = conn.execute(text(
+                "SELECT DISTINCT source FROM base_rate_cohorts "
+                "WHERE source LIKE :p"
+            ), {"p": VINTAGE_PREFIX + "%"}).fetchall()
+        best: str | None = None
+        for (src,) in rows:
+            d = str(src)[len(VINTAGE_PREFIX):]
+            if len(d) == 10 and d <= anchor and (best is None or d > best):
+                best = d
+        return (VINTAGE_PREFIX + best) if best else None
+    except Exception as e:
+        log.debug("resolve_vintage_tag(%s) failed: %s", anchor_date, e)
+        return None
+
+
+def build_cohorts_asof(anchor_date: str, symbols: list[str] | None = None,
+                       region: str = "us",
+                       horizons: tuple[int, ...] = _DEFAULT_HORIZONS,
+                       conn=None, max_symbols: int | None = None) -> dict:
+    """Build + persist an AS-OF cohort snapshot: the full recompute restricted
+    to facts filed <= `anchor_date` (and prices <= anchor), stored under
+    source = 'xbrl@YYYY-MM-DD' in base_rate_cohorts (breakpoints meta row
+    included, under the same vintage source).
+
+    PIT-backtest substrate ONLY — it is never called on the live path and
+    writes only vintage-tagged rows the live reads (source='xbrl' exact) can
+    never see. Not gated behind XE_BASE_RATES_ENABLED (that flag governs the
+    live nightly rebuild; an explicit PIT tool run must not depend on it).
+
+    Idempotent: skips when the vintage tag already has rows. Universe is
+    bounded by `max_symbols` (default: XE_BASE_RATE_MAX_SYMBOLS, 800 — the
+    same cap the scheduler applies to the live rebuild).
+
+    Caller-owned `conn` → the caller commits; own connection → commits here.
+    Returns {"ok": bool, ...}; never raises."""
+    tag = vintage_source_tag(anchor_date)
+    own_conn = False
+    if conn is None:
+        try:
+            conn = get_engine().connect()
+            own_conn = True
+        except Exception as e:
+            return {"ok": False, "error": f"no_engine: {e}", "source": tag}
+    try:
+        # idempotency — a vintage snapshot is immutable once written
+        try:
+            with conn.begin_nested():
+                row = conn.execute(text(
+                    "SELECT COUNT(*) FROM base_rate_cohorts WHERE source = :s"
+                ), {"s": tag}).fetchone()
+            existing = int(row[0] or 0) if row else 0
+        except Exception:
+            existing = 0
+        if existing > 0:
+            return {"ok": True, "skipped": True, "reason": "vintage_exists",
+                    "source": tag, "rows": existing}
+
+        if max_symbols is None:
+            try:
+                max_symbols = int(os.getenv("XE_BASE_RATE_MAX_SYMBOLS", "800"))
+            except ValueError:
+                max_symbols = 800
+        if symbols is None:
+            symbols = _universe(conn, max_symbols)
+        anchor = str(anchor_date)[:10]
+        obs, cond = _harvest_observations(conn, symbols, horizons, region,
+                                          anchor_date=anchor)
+        if not obs:
+            return {"ok": True, "source": tag, "symbols": len(symbols),
+                    "observations": 0, "cohorts_written": 0,
+                    "reason": "no_observations"}
+        bp = _fit_breakpoints(cond)
+        rows = _aggregate(obs, bp)
+        flagged = crosscheck_against_seed(rows)
+        written = _persist_rows(conn, rows, tag, bp)
+        if own_conn:
+            conn.commit()
+        return {"ok": True, "source": tag, "symbols": len(symbols),
+                "observations": len(obs), "cohorts_written": written,
+                "flagged_divergent": flagged, "horizons": list(horizons)}
+    except Exception as e:
+        log.exception("build_cohorts_asof(%s) failed: %s", anchor_date, e)
+        return {"ok": False, "error": str(e), "source": tag}
+    finally:
+        if own_conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def _universe(conn, max_symbols: int | None) -> list[str]:
     """Symbols with FY revenue facts (survivorship-aware — delisted CIKs with
     ingested facts are included)."""
@@ -1027,8 +1194,12 @@ def _universe(conn, max_symbols: int | None) -> list[str]:
         return []
 
 
-def load_breakpoints(conn=None) -> dict | None:
-    """Public helper for the inversion: the stored global breakpoints."""
+def load_breakpoints(conn=None, vintage: str | None = None) -> dict | None:
+    """Public helper for the inversion: the stored global breakpoints.
+
+    `vintage` (T3, PIT path only) selects an as-of snapshot's breakpoints
+    ('xbrl@YYYY-MM-DD'). None (the live default) reads the current 'xbrl'
+    meta row exactly as before."""
     own = False
     if conn is None:
         try:
@@ -1037,7 +1208,7 @@ def load_breakpoints(conn=None) -> dict | None:
         except Exception:
             return None
     try:
-        return _load_breakpoints(conn)
+        return _load_breakpoints(conn, vintage or SOURCE_XBRL)
     finally:
         if own:
             try:

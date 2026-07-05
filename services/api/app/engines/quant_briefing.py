@@ -1885,6 +1885,7 @@ def get_guidance_track_record(
     conn: Any,
     *,
     lookback_quarters: int = 8,
+    as_of: Any = None,
 ) -> dict[str, Any]:
     """Score management's history of meeting / missing / beating guidance.
 
@@ -1893,6 +1894,13 @@ def get_guidance_track_record(
     beat / miss / in_line classification and `surprise_pct` the magnitude.
     Falls back to legacy `earnings_events.actual_json` / `thesis_impact`
     parsing for symbols not yet covered by earnings_actuals.
+
+    T2 (2026-07-05 PIT leakage fix): `as_of` restricts the beat/miss prints
+    to rows with `reported_at <= as_of` (the report date IS the knowable
+    date, so pre-anchor prints are genuinely point-in-time). The legacy
+    `earnings_events` fallback is SKIPPED on the anchored path — its
+    review_json classification can be written well after the report date,
+    so its vintage cannot be proven. Live path (as_of=None) is unchanged.
 
     Output:
         {
@@ -1914,14 +1922,31 @@ def get_guidance_track_record(
     # ---- Primary: earnings_actuals (richer, already populated by
     # consensus_engine on every refresh; ~1440 rows / 182 symbols in prod) ----
     try:
-        rows = conn.execute(text(
-            "SELECT period_end, surprise_dir, surprise_pct "
-            "FROM earnings_actuals "
-            "WHERE symbol = :s AND surprise_dir IS NOT NULL "
-            "  AND surprise_dir <> 'unknown' "
-            "ORDER BY period_end DESC "
-            "LIMIT :lim"
-        ), {"s": symbol, "lim": int(lookback_quarters)}).fetchall()
+        if as_of is not None:
+            # PIT path (T2): only prints REPORTED on/before the anchor count.
+            # Day-end padding matches the expectations common._day_end
+            # convention; savepoint-wrapped so a failed read can't poison a
+            # shared Postgres transaction.
+            with conn.begin_nested():
+                rows = conn.execute(text(
+                    "SELECT period_end, surprise_dir, surprise_pct "
+                    "FROM earnings_actuals "
+                    "WHERE symbol = :s AND surprise_dir IS NOT NULL "
+                    "  AND surprise_dir <> 'unknown' "
+                    "  AND reported_at IS NOT NULL AND reported_at <= :asof "
+                    "ORDER BY period_end DESC "
+                    "LIMIT :lim"
+                ), {"s": symbol, "lim": int(lookback_quarters),
+                    "asof": str(as_of)[:10] + "T23:59:59+00:00"}).fetchall()
+        else:
+            rows = conn.execute(text(
+                "SELECT period_end, surprise_dir, surprise_pct "
+                "FROM earnings_actuals "
+                "WHERE symbol = :s AND surprise_dir IS NOT NULL "
+                "  AND surprise_dir <> 'unknown' "
+                "ORDER BY period_end DESC "
+                "LIMIT :lim"
+            ), {"s": symbol, "lim": int(lookback_quarters)}).fetchall()
     except Exception as e:
         log.debug("get_guidance_track_record earnings_actuals(%s): %s", symbol, e)
         rows = []
@@ -1938,7 +1963,9 @@ def get_guidance_track_record(
                 n_miss += 1; classified_recent.append("miss")
 
     # ---- Fallback: legacy earnings_events.actual_json + thesis_impact ----
-    if not classified_recent:
+    # Skipped on the PIT path (as_of set): the legacy rows' classification
+    # vintage cannot be proven, so an anchored read must not consume them.
+    if not classified_recent and as_of is None:
         def _coerce(j: Any) -> dict | None:
             if j is None:
                 return None
