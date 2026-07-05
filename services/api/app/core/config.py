@@ -242,6 +242,26 @@ class Settings:
     #   (pit_engine_runs). The harness itself runs read-only without the flag; the
     #   flag only gates writing the pit_engine_runs rows.
     XE_PIT_ENGINE_ENABLED: bool = os.getenv("XE_PIT_ENGINE_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # ── Factor-conditioner #1 — macro-regime countercyclical ERP (SHIP-DARK) ──
+    # XE_REGIME_CONDITIONER_ENABLED: gates the deterministic, PIT-valid macro-
+    #   regime temperature (expectations/regime_conditioner.py) that applies a
+    #   COUNTERCYCLICAL additive ERP adjustment inside the prior assembler's
+    #   WACC chain. Motivation (clean PIT grid, 2026-07-05): the deterministic
+    #   spine is PROCYCLICALLY bullish (+54-72% implied at the 2021-11/2022-01
+    #   pre-crash tops, realized −15..−25%) because every input is peak-cycle;
+    #   a hot regime must RAISE the risk premium (damp fair value), a
+    #   washed-out one may lower it slightly (the engine was RIGHT to be
+    #   bullish at the 2023-01 bottom — do not kill that). Default OFF → ZERO
+    #   behavior change, live and PIT. The factor spec (weights/normalizers)
+    #   is FROZEN as module constants in regime_conditioner.py — deliberately
+    #   NOT env-tunable, so the PIT A/B stays reproducible. Like the other XE
+    #   gates, the runtime check reads the env at call time (this frozen
+    #   Settings field documents the flag + default for prod).
+    XE_REGIME_CONDITIONER_ENABLED: bool = os.getenv("XE_REGIME_CONDITIONER_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # XE_REGIME_ERP_BPS_MAX: the ERP adjustment (in bps) applied at
+    #   |temperature| = 1; the applied adjustment is bps_max × temperature
+    #   (signed, ADDITIVE on top of whatever ERP the WACC chain resolves).
+    XE_REGIME_ERP_BPS_MAX: int = int(os.getenv("XE_REGIME_ERP_BPS_MAX", "200"))
     # ── Phase 4 — narrator / scenarios / triggers / belief updates (all SHIP-DARK,
     #   default OFF; additive on top of the locked engine object). Each is an
     #   independent gate so burn-in (XE_ENGINE_ENABLED=1, the rest 0) is UNCHANGED

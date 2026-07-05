@@ -943,6 +943,45 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
                               historical=historical)
     wacc = wacc_info["wacc"]
     rf = wacc_info.get("risk_free") or WACC_RISK_FREE
+
+    # --- Factor-conditioner #1 (2026-07-05): macro-regime countercyclical ERP.
+    # SHIP-DARK (XE_REGIME_CONDITIONER_ENABLED, default 0 → this whole block is
+    # a no-op, live and PIT). When ON: the deterministic PIT-valid regime
+    # temperature (regime_conditioner) is computed as-of the anchor on the PIT
+    # path / as-of now on the live path, and mapped to an ADDITIVE ERP
+    # adjustment erp_adj = XE_REGIME_ERP_BPS_MAX × temperature / 10000. A hot
+    # regime (temperature > 0) RAISES the risk premium (damps fair value); a
+    # washed-out one lowers it slightly. Mechanism: _compute_wacc's
+    # assumptions["wacc_erp"] is an OVERRIDE (not additive), so we let the
+    # FIRST _compute_wacc call above resolve the base ERP through the full
+    # chain (implied-ERP table / macro overlay / any PIT-anchored wacc_erp
+    # override) and re-call it with wacc_erp = resolved_base + erp_adj, merged
+    # ON TOP of the PIT overrides so anchored beta/rf are preserved. A failed /
+    # data-missing temperature ({"ok": False}) leaves the unconditioned
+    # wacc_info standing (neutral no-op, no regime provenance).
+    regime_info: dict[str, Any] | None = None
+    try:
+        from . import regime_conditioner as rc
+        if rc.conditioner_enabled():
+            rt = rc.regime_temperature(conn, as_of=as_of, region=region)
+            if rt.get("ok") and wacc_info.get("erp") is not None:
+                erp_adj_bps = round(rc.erp_bps_max() * float(rt["temperature"]), 2)
+                regime_info = {"temperature": rt["temperature"],
+                               "components": rt["components"],
+                               "erp_adj_bps": erp_adj_bps}
+                if erp_adj_bps != 0.0:
+                    ov_regime = dict(pit_wacc_overrides or {})
+                    ov_regime["wacc_erp"] = (float(wacc_info["erp"])
+                                             + erp_adj_bps / 10000.0)
+                    wacc_info = _compute_wacc(sym, conn, market_cap,
+                                              assumptions=ov_regime,
+                                              historical=historical)
+                    wacc = wacc_info["wacc"]
+                    rf = wacc_info.get("risk_free") or WACC_RISK_FREE
+    except Exception as e:
+        log.debug("regime conditioner failed for %s: %s", sym, e)
+        regime_info = None  # neutral no-op — the unconditioned WACC stands
+
     g_term_base = min(WACC_TERMINAL_GROWTH_BASE, wacc - 0.01)
 
     # cohort + breakpoints — under a PIT vintage (T3) the breakpoints come from
@@ -1096,6 +1135,11 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
                     "terminal": p_terminal},
         "no_cohort": cohort is None,
     }
+    if regime_info is not None:
+        # Factor-conditioner #1 provenance — present ONLY when the conditioner
+        # is enabled AND produced a temperature (flag off / data-missing → no
+        # key, so the flag-off prior is byte-identical).
+        prior["regime"] = regime_info
     if anchor_pit:
         # PR-5.2: attach the explicit PIT leakage accounting to the prior so the
         # harness can score exactly how contaminated the replay is (0 = clean).
@@ -1142,6 +1186,12 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
             # cohort reads fell back to CURRENT cohorts (leak-marked above).
             "cohort_vintage": cohort_vintage,
         }
+        if regime_info is not None:
+            # Factor-conditioner #1 detail for the PIT replay: the regime
+            # temperature was computed as-of the ANCHOR (all reads bounded at
+            # it), so it is anchored by construction — surfaced here so the
+            # harness can attribute conditioned-vs-unconditioned deltas.
+            prior["leakage_report"]["regime"] = regime_info
     return prior
 
 
