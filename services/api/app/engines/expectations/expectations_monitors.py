@@ -1,7 +1,7 @@
 # app/engines/expectations/expectations_monitors.py
 """Expectations Engine Phase 5 (PR-5.3) — the nightly integrity MONITORS.
 
-Three guards that run against the ship-dark engine ledger and CERTIFY the burn-in
+Four guards that run against the ship-dark engine ledger and CERTIFY the burn-in
 (they turn "eyeball the distributions nightly" into an automated alarm):
 
   (a) ANCHOR ALARM — the distribution of |p50 − spot| across published names.
@@ -27,6 +27,22 @@ Three guards that run against the ship-dark engine ledger and CERTIFY the burn-i
       gated behind XE_COVERAGE_AUTOPILOT_ENABLED and needs a mature resolved-n,
       so it is a deliberate no-op during the burn-in (nothing resolves at the
       365-day horizon in two weeks) — wired for the live-maturation phase.
+
+  (d) SEAT CALIBRATION — per-seat (or per-model) instrumentation so a NEW seat
+      can be adjudicated on the ledger, watching CALIBRATION not just point
+      accuracy. Two layers:
+        · PROCESS (works NOW, pre-resolution) — per seat_id over the recent
+          window, from forecast_seat_outputs: abstention rate, mean |notch|, and
+          OUTLIER rate (how often the seat is the most extreme vote on a driver
+          vs the per-driver seat median). Surfaces a systematically aggressive /
+          contrarian seat BEFORE any outcome resolves — the useful part today.
+        · OUTCOME (DORMANT until 365d outcomes resolve, wired like the coverage
+          autopilot's `insufficient_resolved`) — per seat_id, reliability
+          (stated exceed probability vs realized up-move) + a Brier score,
+          joining forecast_seat_outputs to resolved forecast_ledger. Returns
+          n_resolved + a clean `insufficient_resolved` under a floor. An
+          OVERCONFIDENCE alert fires when a mature seat's realized reliability is
+          materially worse than its stated confidence.
 
 Engine contract: every entry point returns {"ok": bool, ...}; never raises. The
 monitors are READ-ONLY over the ledger; the only writes are the optional monitor
@@ -444,6 +460,275 @@ def run_coverage_autopilot(conn, *, region: str = "us",
 
 
 # ---------------------------------------------------------------------------
+# (d) SEAT CALIBRATION + PROCESS INSTRUMENTATION
+# ---------------------------------------------------------------------------
+
+def _recent_seat_outputs(conn, region: str, lookback_days: int) -> list[dict]:
+    """Read forecast_seat_outputs rows within the lookback window. Each row is one
+    grader seat's PRICE-BLIND verdict on one (symbol, run_ts) evidence pack:
+    driver `notches` (int 0.25σ counts) + per-driver `p_exceed` probs, plus the
+    `abstained` flag. Savepoint-wrapped; returns [] on any error or an empty /
+    absent table (XE_SEATS_ENABLED may be off → no rows). Never raises."""
+    since = common._day_start(datetime.now(timezone.utc) - timedelta(days=lookback_days))
+    rows: list[Any] = []
+    try:
+        with conn.begin_nested():
+            rows = conn.execute(text(
+                "SELECT symbol, region, run_ts, seat_id, notches_json, "
+                "       p_exceed_json, abstained "
+                "FROM forecast_seat_outputs "
+                "WHERE region = :reg AND run_ts >= :since "
+                "ORDER BY symbol ASC, run_ts DESC"
+            ), {"reg": region, "since": since}).fetchall()
+    except Exception as e:
+        log.debug("_recent_seat_outputs read failed: %s", e)
+        return []
+
+    def _pj(v: Any, default):
+        if isinstance(v, str):
+            try:
+                return json.loads(v)
+            except json.JSONDecodeError:
+                return default
+        if isinstance(v, (list, dict)):
+            return v
+        return default
+
+    out: list[dict] = []
+    for r in rows:
+        out.append({
+            "symbol": r[0], "region": r[1], "run_ts": r[2], "seat_id": r[3],
+            "notches": _pj(r[4], []), "p_exceed": _pj(r[5], {}),
+            "abstained": bool(r[6]) if r[6] is not None else False,
+        })
+    return out
+
+
+def _notch_magnitudes(notches: Any) -> list[float]:
+    """|delta_sigma| for each notch in a seat's notches_json (list of
+    {driver, delta_sigma, ...}). Robust to malformed rows."""
+    out: list[float] = []
+    if not isinstance(notches, list):
+        return out
+    for n in notches:
+        if not isinstance(n, dict):
+            continue
+        ds = _fnum(n.get("delta_sigma"))
+        if ds is not None:
+            out.append(abs(ds))
+    return out
+
+
+def _seat_mean_pexceed(pex: Any) -> float | None:
+    """Mean of a seat's per-driver p_exceed probabilities (the seat's aggregate
+    stated exceed confidence). None if empty/malformed."""
+    if not isinstance(pex, dict) or not pex:
+        return None
+    vals = [_fnum(v) for v in pex.values()]
+    vals = [v for v in vals if v is not None]
+    if not vals:
+        return None
+    return sum(vals) / len(vals)
+
+
+def run_seat_calibration(conn, *, region: str = "us", lookback_days: int = 14) -> dict:
+    """Per-seat process instrumentation (works pre-resolution) + outcome
+    reliability (dormant until the 365d horizon resolves). Read-only. Never
+    raises.
+
+    PROCESS (A) — from forecast_seat_outputs over the window, per seat_id:
+      abstention_rate, mean_abs_notch, outlier_rate (how often the seat casts the
+      single most-extreme |notch| on a (symbol, run_ts, driver) vs the seat
+      median for that driver-instance). Surfaces a systematically aggressive /
+      contrarian seat before any outcome resolves.
+
+    OUTCOME (B) — join usable seat rows to RESOLVED price_quantiles ledger rows on
+      (symbol, region, run_ts); realized 'up' = realized price > spot_at_publish.
+      Per seat: reliability (mean stated exceed prob vs realized up-rate) + Brier.
+      Returns n_resolved; below the floor a per-seat 'insufficient_resolved'.
+
+    ALERT (C) — a mature seat whose realized up-rate is materially worse than its
+      stated mean exceed confidence is flagged overconfident."""
+    min_outputs = _envi("XE_MON_SEAT_MIN_OUTPUTS", 5)
+    outlier_alert_frac = _envf("XE_MON_SEAT_OUTLIER_FRAC", 0.60)
+    min_resolved = _envi("XE_MON_SEAT_MIN_RESOLVED", 20)
+    overconf_gap = _envf("XE_MON_SEAT_OVERCONF_GAP", 0.20)
+
+    seats = _recent_seat_outputs(conn, region, lookback_days)
+    report: dict[str, Any] = {
+        "ok": True, "monitor": "seat_calibration", "region": region,
+        "lookback_days": lookback_days, "alert": False, "alert_reasons": [],
+        "per_seat": {}, "n": 0,
+        "thresholds": {"min_outputs": min_outputs,
+                       "outlier_frac": outlier_alert_frac,
+                       "min_resolved": min_resolved,
+                       "overconf_gap": overconf_gap},
+    }
+    if not seats:
+        report["note"] = "no_seat_outputs"  # XE_SEATS_ENABLED likely off
+        return report
+
+    # ── PROCESS (A) — accumulate per-seat process stats + per driver-instance
+    #    extremeness. A "driver-instance" = one (symbol, run_ts, driver): the set
+    #    of seats that graded the same driver on the same pack.
+    per_seat: dict[str, dict] = {}
+    # {(symbol, run_ts, driver): [(seat_id, |notch|), ...]}
+    instances: dict[tuple, list[tuple[str, float]]] = {}
+
+    for s in seats:
+        sid = s["seat_id"]
+        st = per_seat.setdefault(sid, {
+            "n_outputs": 0, "n_abstained": 0,
+            "_notch_mags": [], "_outlier_hits": 0, "_outlier_eligible": 0,
+        })
+        st["n_outputs"] += 1
+        if s["abstained"]:
+            st["n_abstained"] += 1
+            continue  # abstained seats cast no notches — skip magnitude/outlier
+        # per-driver notch magnitude → feed both the seat's mean|notch| and the
+        # driver-instance extremeness map
+        by_driver: dict[str, float] = {}
+        if isinstance(s["notches"], list):
+            for nch in s["notches"]:
+                if not isinstance(nch, dict):
+                    continue
+                drv = nch.get("driver")
+                ds = _fnum(nch.get("delta_sigma"))
+                if drv is None or ds is None:
+                    continue
+                mag = abs(ds)
+                st["_notch_mags"].append(mag)
+                # keep the max |notch| this seat placed on this driver
+                if drv not in by_driver or mag > by_driver[drv]:
+                    by_driver[drv] = mag
+        for drv, mag in by_driver.items():
+            key = (s["symbol"], s["run_ts"], drv)
+            instances.setdefault(key, []).append((sid, mag))
+
+    # outlier rate: for each driver-instance graded by ≥2 seats, the seat with the
+    # strictly-max |notch| (unique max only) is the extreme vote → outlier hit.
+    for key, votes in instances.items():
+        if len(votes) < 2:
+            continue
+        mags = [m for _, m in votes]
+        mx = max(mags)
+        extreme = [sid for sid, m in votes if m >= mx - 1e-9]
+        for sid, _ in votes:
+            per_seat[sid]["_outlier_eligible"] += 1
+        if len(extreme) == 1:  # a UNIQUE most-extreme vote
+            per_seat[extreme[0]]["_outlier_hits"] += 1
+
+    # ── OUTCOME (B) — resolved price_quantiles ledger rows in the window, keyed by
+    #    (symbol, run_ts) → realized up-move. Dormant during burn-in (0 resolved).
+    resolved_up: dict[tuple, bool] = {}
+    n_resolved_total = 0
+    try:
+        with conn.begin_nested():
+            lrows = conn.execute(text(
+                "SELECT fl.symbol, fl.run_ts, fl.spot_at_publish, fl.resolve_at, "
+                "       fl.region "
+                "FROM forecast_ledger fl "
+                "WHERE fl.model_version = :mv AND fl.object_type = :ot "
+                "  AND fl.horizon_days = :hz AND fl.region = :reg "
+                "  AND fl.resolved_at IS NOT NULL "
+                "  AND fl.spot_at_publish IS NOT NULL"
+            ), {"mv": MODEL_VERSION, "ot": _OBJECT_TYPE, "hz": _HORIZON_DAYS,
+                "reg": region}).fetchall()
+        for lr in lrows:
+            sym, rts, spot, resolve_at, reg = lr[0], lr[1], lr[2], lr[3], lr[4]
+            sp = _fnum(spot)
+            if not sp or sp <= 0:
+                continue
+            realized = common.px_on_or_before(conn, sym, reg, resolve_at)
+            rp = _fnum(realized)
+            if rp is None:
+                continue
+            resolved_up[(sym, rts)] = rp > sp
+            n_resolved_total += 1
+    except Exception as e:
+        log.debug("run_seat_calibration outcome read failed: %s", e)
+
+    # per-seat reliability: mean stated exceed prob vs realized up-rate, on the
+    # subset of the seat's usable outputs whose (symbol, run_ts) resolved.
+    seat_outcomes: dict[str, dict] = {}
+    for s in seats:
+        if s["abstained"]:
+            continue
+        key = (s["symbol"], s["run_ts"])
+        if key not in resolved_up:
+            continue
+        p = _seat_mean_pexceed(s["p_exceed"])
+        if p is None:
+            continue
+        up = 1.0 if resolved_up[key] else 0.0
+        so = seat_outcomes.setdefault(s["seat_id"],
+                                      {"n": 0, "sum_p": 0.0, "sum_up": 0.0,
+                                       "sum_brier": 0.0})
+        so["n"] += 1
+        so["sum_p"] += p
+        so["sum_up"] += up
+        so["sum_brier"] += (p - up) ** 2
+
+    # ── assemble per-seat report + alerts
+    reasons: list[str] = []
+    for sid, st in per_seat.items():
+        n_out = st["n_outputs"]
+        abst_rate = (st["n_abstained"] / n_out) if n_out else None
+        mags = st["_notch_mags"]
+        mean_abs_notch = (sum(mags) / len(mags)) if mags else 0.0
+        elig = st["_outlier_eligible"]
+        outlier_rate = (st["_outlier_hits"] / elig) if elig else None
+        entry: dict[str, Any] = {
+            "n_outputs": n_out,
+            "abstention_rate": round(abst_rate, 4) if abst_rate is not None else None,
+            "mean_abs_notch": round(mean_abs_notch, 4),
+            "outlier_rate": round(outlier_rate, 4) if outlier_rate is not None else None,
+            "outlier_eligible": elig,
+        }
+
+        # OUTCOME layer (dormant until resolved)
+        so = seat_outcomes.get(sid)
+        n_res = so["n"] if so else 0
+        if n_res < min_resolved:
+            entry["outcome"] = "insufficient_resolved"
+            entry["n_resolved"] = n_res
+        else:
+            stated = so["sum_p"] / n_res
+            realized = so["sum_up"] / n_res
+            brier = so["sum_brier"] / n_res
+            entry["n_resolved"] = n_res
+            entry["stated_confidence"] = round(stated, 4)
+            entry["realized_reliability"] = round(realized, 4)
+            entry["brier"] = round(brier, 4)
+            entry["calibration_gap"] = round(stated - realized, 4)
+            # OVERCONFIDENCE (C): stated exceed prob materially exceeds realized
+            if n_out >= min_outputs and (stated - realized) > overconf_gap:
+                reasons.append(
+                    f"seat_overconfident[{sid}]: stated exceed {stated:.0%} vs "
+                    f"realized up {realized:.0%} (gap {stated - realized:+.0%} > "
+                    f"{overconf_gap:.0%}, n={n_res})")
+
+        # PROCESS alert: a seat that is the unique-extreme vote most of the time
+        if (n_out >= min_outputs and outlier_rate is not None
+                and elig >= min_outputs and outlier_rate > outlier_alert_frac):
+            reasons.append(
+                f"seat_outlier[{sid}]: most-extreme driver vote {outlier_rate:.0%} "
+                f"of the time (> {outlier_alert_frac:.0%}, n={elig}) — "
+                "systematically aggressive/contrarian")
+
+        report["per_seat"][sid] = entry
+
+    report["n"] = sum(v["n_outputs"] for v in report["per_seat"].values())
+    report["n_seats"] = len(report["per_seat"])
+    report["n_resolved_ledger"] = n_resolved_total
+    if n_resolved_total < min_resolved:
+        report["outcome_note"] = "insufficient_resolved"
+    report["alert"] = bool(reasons)
+    report["alert_reasons"] = reasons
+    return report
+
+
+# ---------------------------------------------------------------------------
 # Persistence + orchestration
 # ---------------------------------------------------------------------------
 
@@ -477,11 +762,11 @@ def _persist_monitor_run(conn, report: dict) -> bool:
 
 def run_all_monitors(region: str = "us", *, conn=None, lookback_days: int = 14,
                      persist: bool | None = None) -> dict:
-    """Run all three monitors, optionally persist a snapshot per monitor, and
+    """Run all four monitors, optionally persist a snapshot per monitor, and
     return the combined report. `persist` defaults to XE_MONITORS_ENABLED (the
     cron path); pass persist=False for a read-only manual run. Never raises.
 
-    Watch `snapshots_written` vs 3 — a silent 0 with the flag on is the Postgres
+    Watch `snapshots_written` vs 4 — a silent 0 with the flag on is the Postgres
     write-failure signature."""
     do_persist = _monitors_enabled() if persist is None else bool(persist)
     result: dict[str, Any] = {"ok": True, "region": region, "persist": do_persist,
@@ -498,6 +783,7 @@ def run_all_monitors(region: str = "us", *, conn=None, lookback_days: int = 14,
             ("anchor_alarm", lambda: run_anchor_alarm(conn, region=region, lookback_days=lookback_days)),
             ("entropy_floor", lambda: run_entropy_floor(conn, region=region, lookback_days=lookback_days)),
             ("coverage_autopilot", lambda: run_coverage_autopilot(conn, region=region)),
+            ("seat_calibration", lambda: run_seat_calibration(conn, region=region, lookback_days=lookback_days)),
         ]
         written = 0
         for name, fn in monitors:

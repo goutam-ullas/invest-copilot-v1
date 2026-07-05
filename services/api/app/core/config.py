@@ -141,6 +141,14 @@ class Settings:
     XE_SEAT_SONNET_MODEL: str = os.getenv("XE_SEAT_SONNET_MODEL", "claude-sonnet-4-6")
     XE_SEAT_HAIKU_MODEL: str = os.getenv("XE_SEAT_HAIKU_MODEL", "claude-haiku-4-5-20251001")
     XE_SEAT_CROSS_MODEL: str = os.getenv("XE_SEAT_CROSS_MODEL", "gpt-5.2")
+    # XE_SEAT_FRONTIER_*: the frontier grader seat — a DIVERSE, SHADOWING 5th
+    #   seat (integrative senior-generalist lens) appended to the roster ONLY when
+    #   XE_SEAT_FRONTIER_ENABLED is on. It NEVER replaces an existing seat; the
+    #   roster is the 4 base seats by default and becomes 5 (additive) when the
+    #   flag is set. Still price-blind (inherits _BLIND_CONTRACT via
+    #   _run_llm_seat). Default OFF (ship-dark).
+    XE_SEAT_FRONTIER_ENABLED: bool = os.getenv("XE_SEAT_FRONTIER_ENABLED", "0").lower() in {"1", "true", "yes"}
+    XE_SEAT_FRONTIER_MODEL: str = os.getenv("XE_SEAT_FRONTIER_MODEL", "claude-opus-4-8")
     XE_PACK_LEAK_CHECK_MODEL: str = os.getenv("XE_PACK_LEAK_CHECK_MODEL", "claude-haiku-4-5-20251001")
     # XE_ENGINE_ENABLED (PR-3.5): gates the Expectations-Engine pipeline
     #   orchestrator (expectations_pipeline.run_symbol) BATCH persistence path.

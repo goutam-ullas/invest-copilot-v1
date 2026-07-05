@@ -206,9 +206,13 @@ def build_allowed_numbers(distribution: dict) -> dict[str, set[float]]:
 
 # ordered so the widest patterns win: $-prefixed, %-suffixed, then bare number.
 _TOK_RE = re.compile(
-    r"(?P<dollar>\$\s?\d[\d,]*(?:\.\d+)?)"
-    r"|(?P<pct>\d+(?:\.\d+)?\s?%)"
-    r"|(?P<bare>(?<![\w.])\d+(?:\.\d+)?(?![\w%]))"
+    # A leading minus is captured so a NEGATIVE quantity (e.g. a -3.6% rerating
+    # drag) is matched against the allowed negative value — without the sign it
+    # was checked as +3.6 and always dropped, so the narrator could never state
+    # any negative number. Safety is unchanged: an unmatched -x is still flagged.
+    r"(?P<dollar>-?\$\s?\d[\d,]*(?:\.\d+)?)"
+    r"|(?P<pct>-?\d+(?:\.\d+)?\s?%)"
+    r"|(?P<bare>(?<![\w.])-?\d+(?:\.\d+)?(?![\w%]))"
 )
 
 
@@ -313,9 +317,10 @@ def _fmt_usd(x) -> str:
 # Internal driver codes (scenario dominant_driver uses short codes; posteriors use
 # long ones) → readable labels, so a code like 'mstar'/'g25' never surfaces in prose.
 _DRIVER_LABEL = {
-    "g1": "near-term (year-1) growth", "growth_y1": "near-term (year-1) growth",
-    "g25": "medium-term (years 2-5) growth",
-    "growth_2_5": "medium-term (years 2-5) growth",
+    # Labels carry NO embedded digits — a "years 2-5" would inject a bare "5" that
+    # the prose-number validator then flags and drops the sentence over.
+    "g1": "near-term growth", "growth_y1": "near-term growth",
+    "g25": "medium-term growth", "growth_2_5": "medium-term growth",
     "mstar": "operating margin", "margin": "operating margin",
     "terminal": "terminal growth", "wacc": "the discount rate",
 }

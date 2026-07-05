@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Run the Expectations Engine integrity MONITORS (Phase 5, PR-5.3) manually.
 
-The three guards over the ship-dark engine ledger:
+The four guards over the ship-dark engine ledger:
   - anchor alarm       — |p50 − spot| distribution + systematic-bias detection
   - entropy floor      — collapsed-distribution / pinned-p_exceed detection
   - coverage autopilot — realized P10-P90 coverage vs the 75-85% target
+  - seat calibration   — per-seat process (abstention/|notch|/outlier) NOW +
+                         outcome reliability/Brier (dormant until 365d resolves)
 
 Read-only by default (does NOT persist a snapshot or adjust widen_mult) so it is
 safe to run on the worker any time to eyeball engine health. Flags:
@@ -58,11 +60,14 @@ def main() -> int:
         print(f"\n── {name} [{flag}]  (n={n})")
         for reason in (rep.get("alert_reasons") or []):
             print(f"   ⚠️  {reason}")
-        # compact metric echo
+        # compact metric echo (drop verbose per-symbol / per-seat blocks)
         metrics = {k: v for k, v in rep.items() if k not in (
             "ok", "monitor", "alert", "alert_reasons", "thresholds", "region",
-            "collapsed_symbols", "pinned_symbols", "extreme_symbols")}
+            "collapsed_symbols", "pinned_symbols", "extreme_symbols", "per_seat")}
         print("   " + json.dumps(metrics, default=str))
+        # seat_calibration: one compact line per seat
+        for sid, entry in (rep.get("per_seat") or {}).items():
+            print(f"     · {sid}: " + json.dumps(entry, default=str))
 
     print(f"\nsnapshots_written={result.get('snapshots_written')} "
           f"n_alerts={result.get('n_alerts')} persist={result.get('persist')}")

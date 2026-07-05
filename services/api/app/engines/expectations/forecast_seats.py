@@ -90,6 +90,14 @@ def _cross_model() -> str:
     return getattr(settings, "XE_SEAT_CROSS_MODEL", "gpt-5.2")
 
 
+def _frontier_model() -> str:
+    return getattr(settings, "XE_SEAT_FRONTIER_MODEL", "claude-opus-4-8")
+
+
+def _frontier_enabled() -> bool:
+    return getattr(settings, "XE_SEAT_FRONTIER_ENABLED", False)
+
+
 # ---------------------------------------------------------------------------
 # Output schema + the price-field firewall (the second invariant)
 # ---------------------------------------------------------------------------
@@ -610,6 +618,24 @@ their merits, cite them explicitly, and size each notch to the strength and tier
 of its evidence. You still obey every rule above — no prices, cite to license a
 notch, respect the tier caps."""
 
+_PERSONA_FRONTIER = """
+YOUR LENS — THE INTEGRATIVE SENIOR GENERALIST. You are the seasoned reviewer who
+weighs the FULL evidence set holistically rather than through any single frame.
+The other graders each carry one bias — durability, mean-reversion, the outside
+view, first-principles scrutiny. Your job is to hold all of those in view at
+once and RESOLVE THE TENSIONS BETWEEN THE DRIVERS: when a persistence signal and
+a fade signal both cite real evidence, decide which the weight of the record
+actually supports rather than splitting the difference reflexively; when the
+company story and the base rate disagree, judge which the documented claims make
+more credible here. Reason across drivers, not driver-by-driver in isolation —
+strong near-term growth that lacks a durability mechanism should not license a
+terminal notch, and a margin edge only survives if the cost or pricing structure
+behind it survives. Anchor extraordinary notches to Tier-A evidence and stay
+deliberately calibrated: most companies are ordinary, and your edge is judgment,
+not conviction. Do NOT anchor on any one persona's default — synthesize. You
+still obey every rule above — no prices, cite to license a notch, respect the
+tier caps, and move terminal only on strong durable evidence."""
+
 
 # ---------------------------------------------------------------------------
 # LLM seat runner — ONE schema-enforced structured completion, NO tool loop
@@ -994,7 +1020,7 @@ def _seat_factor_momentum(conn, symbol: str, as_of: Any = None) -> dict:
 def _seat_specs() -> list[dict]:
     """The LLM seat roster (persona + provider + model). Deterministic seats are
     dispatched separately (they need conn / symbol, not the pack)."""
-    return [
+    specs = [
         {"seat_id": "seat_sonnet_persistence", "provider": "anthropic",
          "model": _sonnet_model(), "persona": _PERSONA_PERSISTENCE},
         {"seat_id": "seat_sonnet_fade", "provider": "anthropic",
@@ -1004,6 +1030,15 @@ def _seat_specs() -> list[dict]:
         {"seat_id": "seat_cross_family", "provider": "openai",
          "model": _cross_model(), "persona": _PERSONA_CROSS},
     ]
+    # ADDITIVE, SHADOWING 5th seat — appended ONLY when the flag is on. The
+    # frontier seat never replaces one of the base 4; the roster is the 4 base
+    # seats by default and becomes 5 when XE_SEAT_FRONTIER_ENABLED is set.
+    if _frontier_enabled():
+        specs.append(
+            {"seat_id": "seat_frontier_integrative", "provider": "anthropic",
+             "model": _frontier_model(), "persona": _PERSONA_FRONTIER}
+        )
+    return specs
 
 
 def run_seats_for_symbol(
