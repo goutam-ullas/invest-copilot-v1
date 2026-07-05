@@ -21,7 +21,7 @@ import sys
 
 logging.basicConfig(level=logging.WARNING, format="%(name)s: %(message)s")
 
-from app.evals.walk_forward import run_walk_forward
+from app.evals.walk_forward import run_walk_forward, run_walk_forward_ab
 
 # ~20-30 liquid large caps that live in market_price_daily deep history (2010+).
 DEFAULT_UNIVERSE = [
@@ -72,6 +72,41 @@ def _print_fold(name: str, fold: dict) -> None:
           f"(n={ab.get('coverage_n')})")
 
 
+def _fmt_signed(x, pct: bool = False) -> str:
+    if x is None:
+        return "   —  "
+    if pct:
+        return f"{x * 100:+6.1f}%"
+    return f"{x:+7.4f}"
+
+
+def _print_ab_fold(name: str, fold: dict) -> None:
+    a = fold.get("arm_a") or {}
+    b = fold.get("arm_b") or {}
+    p = fold.get("paired") or {}
+    print(f"\n  [{name}]  n_pairs={fold.get('n')}")
+    print(f"    arm_A(off) crps={_fmt(a.get('crps_mean'))}  "
+          f"cover={_fmt(a.get('coverage'), pct=True)}  "
+          f"dir={_fmt(a.get('dir_hit'), pct=True)}  "
+          f"bias={_fmt(a.get('bias_pp'))}pp  "
+          f"IS={_fmt(a.get('interval_score_mean'))}")
+    print(f"    arm_B(on)  crps={_fmt(b.get('crps_mean'))}  "
+          f"cover={_fmt(b.get('coverage'), pct=True)}  "
+          f"dir={_fmt(b.get('dir_hit'), pct=True)}  "
+          f"bias={_fmt(b.get('bias_pp'))}pp  "
+          f"IS={_fmt(b.get('interval_score_mean'))}")
+    sign = p.get("sign") or {}
+    print(f"    PAIRED Δ(B−A)  crps={_fmt_signed(p.get('mean_delta_crps'))}  "
+          f"|bias|={_fmt_signed(p.get('mean_delta_abs_bias_pp'))}pp  "
+          f"cover={_fmt_signed(p.get('mean_delta_coverage'), pct=True)}  "
+          f"dir={_fmt_signed(p.get('mean_delta_dir'), pct=True)}")
+    fi = p.get("frac_improved")
+    fi_s = f"{fi * 100:.0f}%" if fi is not None else "—"
+    print(f"    n_improved={p.get('n_improved')}/{p.get('n_scored_crps')} "
+          f"({fi_s})   sign: better={sign.get('n_better')} "
+          f"worse={sign.get('n_worse')} equal={sign.get('n_equal')}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--symbols", default=None,
@@ -83,12 +118,67 @@ def main() -> int:
     ap.add_argument("--region", default="us")
     ap.add_argument("--horizon-days", type=int, default=365)
     ap.add_argument("--json", action="store_true", help="dump the raw report as JSON")
+    ap.add_argument("--ab", action="store_true",
+                    help="PAIRED factor-ON/OFF A/B mode: run each (symbol,anchor) "
+                         "with the regime+sector conditioners OFF (arm A) then ON "
+                         "(arm B), report per-record paired deltas.")
+    ap.add_argument("--ab-erp-bps", type=int, default=None,
+                    help="in --ab mode, also set XE_REGIME_ERP_BPS_MAX in arm B "
+                         "(the conditioners-ON arm).")
     args = ap.parse_args()
 
     universe = ([s.strip().upper() for s in args.symbols.split(",") if s.strip()]
                 if args.symbols else DEFAULT_UNIVERSE)
     anchors = ([a.strip() for a in args.anchors.split(",") if a.strip()]
                if args.anchors else DEFAULT_ANCHORS)
+
+    # -------------------------- PAIRED A/B mode --------------------------
+    if args.ab:
+        arm_a = {"XE_REGIME_CONDITIONER_ENABLED": "0",
+                 "XE_SECTOR_CONDITIONER_ENABLED": "0"}
+        arm_b = {"XE_REGIME_CONDITIONER_ENABLED": "1",
+                 "XE_SECTOR_CONDITIONER_ENABLED": "1"}
+        if args.ab_erp_bps is not None:
+            arm_b["XE_REGIME_ERP_BPS_MAX"] = str(args.ab_erp_bps)
+
+        ab_pre_reg = {
+            "hypothesis": ("Regime+sector conditioners (arm B) improve "
+                           "out-of-sample calibration vs off (arm A) on the SAME "
+                           "records: lower paired CRPS, less |bias|, coverage "
+                           "nearer nominal."),
+            "bar": ("TEST-fold mean ΔCRPS(B−A) < 0 AND paired sign majority "
+                    "(n_better > n_worse)."),
+        }
+
+        print(f"walk-forward A/B (PAIRED): {len(universe)} symbols x "
+              f"{len(anchors)} anchors (split={args.split_date}, "
+              f"horizon={args.horizon_days}d)")
+        print(f"  arm_A(off)={arm_a}\n  arm_B(on) ={arm_b}")
+
+        report = run_walk_forward_ab(
+            universe=universe, anchors=anchors, region=args.region,
+            horizon_days=args.horizon_days, split_date=args.split_date,
+            arm_a_env=arm_a, arm_b_env=arm_b, pre_registration=ab_pre_reg)
+
+        if args.json:
+            print(json.dumps(report, indent=2, default=str))
+            return 0
+
+        print(f"\npairs: {report['n_pairs']} kept / {report['n_attempted']} "
+              f"attempted ({report['n_skipped']} skipped)")
+        if report.get("skip_reasons"):
+            print("  skip reasons: " + ", ".join(
+                f"{k}={v}" for k, v in sorted(report["skip_reasons"].items())))
+
+        _print_ab_fold("TRAIN (inspect-only)", report["folds"]["train"])
+        _print_ab_fold("TEST  (reported)", report["folds"]["test"])
+
+        pr = report.get("pre_registration") or {}
+        print(f"\n  pre-registration:")
+        print(f"    hypothesis: {pr.get('hypothesis')}")
+        print(f"    bar:        {pr.get('bar')}")
+        print(f"\n  {report.get('dof_note')}")
+        return 0
 
     pre_reg = {
         "hypothesis": ("Engine quantile forecasts score better out-of-sample "

@@ -283,3 +283,121 @@ class _FakeEngine:
 class _FakeConn:
     def close(self):
         pass
+
+
+# ---------------------------------------------------------------------------
+# PAIRED A/B — run_engine_pit forecast DEPENDS on the conditioner env flag, so
+# the toggle must flow through to distinct per-arm scores.
+# ---------------------------------------------------------------------------
+def test_walk_forward_ab_paired(monkeypatch):
+    import os
+    from app.evals import walk_forward as wf
+
+    # Fixture engine: spot 100, realized +8% -> realized price 108. When the
+    # regime conditioner is ON, the median shifts from 105 toward the realized
+    # (108) -> a tighter, better-centered forecast -> LOWER CRPS. When OFF, the
+    # median is 105. Spot & realized are IDENTICAL across arms (a true pair).
+    def fake_pit(symbol, anchor_date, region="us", conn=None, run_llm=False, **kw):
+        on = os.getenv("XE_REGIME_CONDITIONER_ENABLED", "0") in ("1", "true", "yes")
+        median = 108.0 if on else 105.0
+        return {
+            "ok": True, "invertible": True, "abstained": False,
+            "spot_at_anchor": 100.0,
+            "fair_value": {"p10": 95.0 if on else 90.0,
+                           "p50": median,
+                           "p90": 118.0 if on else 120.0},
+            "realized_365d_return": 0.08,
+        }
+
+    monkeypatch.setattr(wf, "run_engine_pit", fake_pit)
+    monkeypatch.setattr(wf, "get_engine", lambda: _FakeEngine())
+
+    # (iv) env-restore probes: a pre-existing key must keep its value; a key set
+    # ONLY inside an arm must be gone afterward.
+    monkeypatch.setenv("XE_SECTOR_CONDITIONER_ENABLED", "preexisting_value")
+    assert "XE_REGIME_CONDITIONER_ENABLED" not in os.environ
+    os.environ.pop("XE_REGIME_CONDITIONER_ENABLED", None)
+
+    report = wf.run_walk_forward_ab(
+        universe=["AAPL"],
+        anchors=["2014-01-02", "2020-01-02"],  # one train, one test
+        split_date="2016-01-01",
+    )
+
+    # (v) train/test split still works
+    assert report["n_pairs"] == 2
+    assert report["folds"]["train"]["n"] == 1
+    assert report["folds"]["test"]["n"] == 1
+
+    test_fold = report["folds"]["test"]
+    arm_a = test_fold["arm_a"]
+    arm_b = test_fold["arm_b"]
+    paired = test_fold["paired"]
+
+    # (i) the two arms actually DIFFER (the toggle flows through)
+    assert arm_a["crps_mean"] is not None and arm_b["crps_mean"] is not None
+    assert arm_a["crps_mean"] != arm_b["crps_mean"]
+    # arm B median (108) == realized (108) -> lower CRPS than arm A (median 105)
+    assert arm_b["crps_mean"] < arm_a["crps_mean"]
+
+    # (ii) paired ΔCRPS computed and NEGATIVE (B better)
+    assert paired["mean_delta_crps"] is not None
+    assert paired["mean_delta_crps"] < 0
+
+    # (iii) n_improved / sign counts correct: 1 test pair, B strictly better
+    assert paired["n_improved"] == 1
+    assert paired["n_scored_crps"] == 1
+    assert paired["frac_improved"] == pytest.approx(1.0)
+    assert paired["sign"] == {"n_better": 1, "n_worse": 0, "n_equal": 0}
+
+    # (iv) os.environ RESTORED after the call
+    #   - the arm-only key (regime) was absent before -> absent after
+    assert "XE_REGIME_CONDITIONER_ENABLED" not in os.environ
+    #   - the pre-existing key kept its ORIGINAL value (not "0"/"1" from an arm)
+    assert os.environ["XE_SECTOR_CONDITIONER_ENABLED"] == "preexisting_value"
+
+
+def test_walk_forward_ab_env_snapshot_restore_deletes_absent_key():
+    """Directly exercise the snapshot/restore helpers: a key absent before must
+    be DELETED on restore even if an arm set it; a present key is restored."""
+    import os
+    from app.evals import walk_forward as wf
+
+    os.environ.pop("XE_AB_PROBE_ABSENT", None)
+    os.environ["XE_AB_PROBE_PRESENT"] = "orig"
+
+    snap = wf._snapshot_env(["XE_AB_PROBE_ABSENT", "XE_AB_PROBE_PRESENT"])
+    # simulate an arm mutating both
+    os.environ["XE_AB_PROBE_ABSENT"] = "1"
+    os.environ["XE_AB_PROBE_PRESENT"] = "mutated"
+
+    wf._restore_env(snap)
+    assert "XE_AB_PROBE_ABSENT" not in os.environ      # absent-before -> deleted
+    assert os.environ["XE_AB_PROBE_PRESENT"] == "orig"  # present-before -> restored
+
+    os.environ.pop("XE_AB_PROBE_PRESENT", None)
+
+
+def test_walk_forward_ab_skips_unpaired(monkeypatch):
+    """If the two arms disagree on spot/realized (not a genuine pair), the record
+    is skipped and counted — never scored as a paired delta."""
+    import os
+    from app.evals import walk_forward as wf
+
+    def fake_pit(symbol, anchor_date, region="us", conn=None, run_llm=False, **kw):
+        on = os.getenv("XE_REGIME_CONDITIONER_ENABLED", "0") in ("1", "true", "yes")
+        return {
+            "ok": True, "invertible": True, "abstained": False,
+            "spot_at_anchor": 110.0 if on else 100.0,  # DIFFERENT spot -> unpaired
+            "fair_value": {"p10": 90.0, "p50": 105.0, "p90": 120.0},
+            "realized_365d_return": 0.08,
+        }
+
+    monkeypatch.setattr(wf, "run_engine_pit", fake_pit)
+    monkeypatch.setattr(wf, "get_engine", lambda: _FakeEngine())
+
+    report = wf.run_walk_forward_ab(
+        universe=["AAPL"], anchors=["2020-01-02"], split_date="2016-01-01")
+
+    assert report["n_pairs"] == 0
+    assert report["skip_reasons"].get("unpaired_spot_or_realized") == 1
