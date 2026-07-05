@@ -204,6 +204,11 @@ def _fetch_and_store_fmp(symbol: str, conn, lookback_quarters: int = 8) -> bool:
                     "actual": actual,
                     "estimate": row.get("epsEstimated"),
                     "reported_at": _rd or None,
+                    # Revenue pair — the estimate is FROZEN AT THE REPORT DATE: a
+                    # true point-in-time consensus vintage (mig 0222). The engine's
+                    # PIT path reconstructs anchor-time NTM revenue growth from it.
+                    "revenue_actual": row.get("revenueActual"),
+                    "revenue_estimated": row.get("revenueEstimated"),
                 })
             _source_tag = "fmp"
         else:
@@ -215,6 +220,8 @@ def _fetch_and_store_fmp(symbol: str, conn, lookback_quarters: int = 8) -> bool:
                     "actual": row.get("actual"),
                     "estimate": row.get("estimate"),
                     "reported_at": None,
+                    "revenue_actual": None,
+                    "revenue_estimated": None,
                 })
             _source_tag = "finnhub"
 
@@ -233,13 +240,15 @@ def _fetch_and_store_fmp(symbol: str, conn, lookback_quarters: int = 8) -> bool:
                 conn.execute(text("""
                     INSERT OR IGNORE INTO earnings_actuals
                       (symbol, period_end, actual_eps, estimated_eps,
-                       surprise_pct, surprise_dir, reported_at, source)
-                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, :ra, :src)
+                       surprise_pct, surprise_dir, reported_at, source,
+                       revenue_actual, revenue_estimated)
+                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, :ra, :src, :rva, :rve)
                 """ if is_sqlite else """
                     INSERT INTO earnings_actuals
                       (symbol, period_end, actual_eps, estimated_eps,
-                       surprise_pct, surprise_dir, reported_at, source)
-                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, :ra, :src)
+                       surprise_pct, surprise_dir, reported_at, source,
+                       revenue_actual, revenue_estimated)
+                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, :ra, :src, :rva, :rve)
                     ON CONFLICT (symbol, period_end) DO UPDATE SET
                       actual_eps = EXCLUDED.actual_eps,
                       estimated_eps = EXCLUDED.estimated_eps,
@@ -247,13 +256,19 @@ def _fetch_and_store_fmp(symbol: str, conn, lookback_quarters: int = 8) -> bool:
                       surprise_dir = EXCLUDED.surprise_dir,
                       -- backfill reported_at when missing; never clobber an
                       -- existing (e.g. backfilled) value with a re-derived one.
-                      reported_at = COALESCE(earnings_actuals.reported_at, EXCLUDED.reported_at)
+                      reported_at = COALESCE(earnings_actuals.reported_at, EXCLUDED.reported_at),
+                      -- the revenue VINTAGE pair (mig 0222): fill when missing;
+                      -- never overwrite an existing frozen vintage with NULL.
+                      revenue_actual = COALESCE(EXCLUDED.revenue_actual, earnings_actuals.revenue_actual),
+                      revenue_estimated = COALESCE(EXCLUDED.revenue_estimated, earnings_actuals.revenue_estimated)
                 """), {
                     "sym": sym, "pe": period_end,
                     "ae": actual, "ee": estimate,
                     "sp": surprise_pct_val, "sd": s_dir,
                     "ra": row.get("reported_at"),
                     "src": _source_tag,
+                    "rva": row.get("revenue_actual"),
+                    "rve": row.get("revenue_estimated"),
                 })
             except Exception as e:
                 log.debug("earnings_actuals insert skip %s %s: %s", sym, period_end, e)
