@@ -262,6 +262,30 @@ class Settings:
     #   |temperature| = 1; the applied adjustment is bps_max × temperature
     #   (signed, ADDITIVE on top of whatever ERP the WACC chain resolves).
     XE_REGIME_ERP_BPS_MAX: int = int(os.getenv("XE_REGIME_ERP_BPS_MAX", "200"))
+    # XE_SECTOR_CONDITIONER_ENABLED (Factor #2, 2026-07-05): gates the
+    #   deterministic SECTOR-CYCLE conditioner (expectations/sector_conditioner
+    #   .py) — a 3-layer regime stack (market [Factor #1] → sector [this] → name
+    #   [the v3 name-scale]). It ADDS a sector-cyclical tilt in [-1, +1]
+    #   (sector-ETF extension vs its own 3y trend + the current-regime sector
+    #   forward-return base rate + a live industry_outlook overlay) to the macro
+    #   damping temperature before the ERP mapping. Motivation (clean PIT grid):
+    #   Factor #1 damps a cyclical top the same as a defensive name; XOM
+    #   @2021-11 was OVER-DAMPED (implied +2%, realized +71%) because a
+    #   washed-out sector (XLE far below trend) was invisible. A cheap sector
+    #   UN-DAMPS (tilt<0 → less fair-value damping); a hot sector damps MORE.
+    #   Composes on TOP of Factor #1 (a SECOND independent gate): OFF →
+    #   combined_temp == the macro temperature → ZERO behavior change vs v3,
+    #   byte-identical, live and PIT. When Factor #1 (XE_REGIME_CONDITIONER_
+    #   ENABLED) is off, this whole block is a no-op regardless. The internal
+    #   blend weights are FROZEN module constants (NOT env) so the forward-ledger
+    #   A/B stays reproducible; the runtime gate reads env at call time.
+    XE_SECTOR_CONDITIONER_ENABLED: bool = os.getenv("XE_SECTOR_CONDITIONER_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # XE_SECTOR_TILT_WEIGHT: the outer weight on the sector tilt when composed
+    #   onto the macro damping temperature — combined_temp =
+    #   clamp(macro_temp + weight × sector_tilt, -1, 1). Default 0.5; clamped to
+    #   [0, 1]. The ONLY sector knob besides the enable flag (internal
+    #   ext/regime blend weights are frozen).
+    XE_SECTOR_TILT_WEIGHT: float = float(os.getenv("XE_SECTOR_TILT_WEIGHT", "0.5"))
     # ── Phase 4 — narrator / scenarios / triggers / belief updates (all SHIP-DARK,
     #   default OFF; additive on top of the locked engine object). Each is an
     #   independent gate so burn-in (XE_ENGINE_ENABLED=1, the rest 0) is UNCHANGED

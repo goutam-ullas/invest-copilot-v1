@@ -1001,8 +1001,44 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
                     gd_pct = (imp_res.get("implied") or {}).get(
                         "growth_durability_pct",
                         imp_res.get("growth_durability_pct"))
-                _scale = rc.name_damping_scale(gd_pct) if _t_eff > 0 else 1.0
-                erp_adj_bps = round(rc.erp_bps_max() * _t_eff * _scale, 2)
+                # --- Factor-conditioner #2 (2026-07-05): the SECTOR-CYCLE
+                # CONDITIONER — a 3-layer regime stack (market [Factor #1] →
+                # sector [this] → name [the v3 scale below]). Gated by a SECOND
+                # flag so it composes cleanly on TOP of Factor #1: when
+                # XE_SECTOR_CONDITIONER_ENABLED is OFF, combined_temp == _t_eff
+                # and every downstream number is byte-identical to v3
+                # (sector_info stays None). Motivation: v3 damps a cyclical top
+                # the same as a defensive name; XOM @2021-11 was over-damped
+                # (implied +2%, realized +71%) because the engine had NO
+                # sector-cycle read — a cheap/washed-out sector must UN-DAMP
+                # (tilt < 0 → combined_temp < _t_eff → less ERP damping); a
+                # hot/extended sector must DAMP MORE (tilt > 0 → combined_temp
+                # up). The sector tilt is added to the macro damping temperature
+                # (weighted by XE_SECTOR_TILT_WEIGHT), clamped to [-1, 1], and
+                # consumed BELOW exactly where _t_eff was.
+                from . import sector_conditioner as sc
+                combined_temp = _t_eff
+                sector_info = None
+                if sc.conditioner_enabled():
+                    try:
+                        st = sc.sector_cycle_tilt(
+                            conn, historical.get("sector"), None,
+                            as_of=as_of, region=region)
+                        if st.get("ok"):
+                            combined_temp = _clamp(
+                                _t_eff + sc.w_sector() * float(st["tilt"]),
+                                -1.0, 1.0)
+                            sector_info = {
+                                "tilt": st["tilt"],
+                                "level_used": st.get("level_used"),
+                                "components": st.get("components"),
+                                "industry_applied": st.get("industry_applied")}
+                    except Exception as e:
+                        log.debug("sector conditioner failed for %s: %s", sym, e)
+                        sector_info = None  # neutral — combined_temp stays _t_eff
+                _scale = (rc.name_damping_scale(gd_pct)
+                          if combined_temp > 0 else 1.0)
+                erp_adj_bps = round(rc.erp_bps_max() * combined_temp * _scale, 2)
                 regime_info = {"temperature": rt["temperature"],
                                "damping_temperature": _t_eff,
                                "spec_version": rt.get("spec_version"),
@@ -1010,6 +1046,12 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
                                "gd_pct": gd_pct,
                                "name_scale": _scale,
                                "erp_adj_bps": erp_adj_bps}
+                # Factor #2 provenance ONLY when the sector conditioner fired —
+                # keeps the sector-off regime dict byte-identical to v3 (no
+                # null/duplicate keys for a regression diff to trip on).
+                if sector_info is not None:
+                    regime_info["combined_temp"] = combined_temp
+                    regime_info["sector"] = sector_info
                 if erp_adj_bps != 0.0:
                     ov_regime = dict(pit_wacc_overrides or {})
                     ov_regime["wacc_erp"] = (float(wacc_info["erp"])
