@@ -64,8 +64,28 @@ log = logging.getLogger(__name__)
 # `temperature` is unchanged (diagnostic); the hook consumes
 # `damping_temperature`. v2 must also be judged on the forward ledger before
 # any live enable (2 iterations on the same anchors = overfit risk, on record).
+#
+# SPEC v3 (2026-07-05): NAME-LEVEL scaling of the macro damping. Evidence on
+# the clean PIT grid: v2's extension-gated countercyclical ERP fixed the LEVEL
+# at the 2021-11/2022-01 tops (+54-72% → +21-28% implied) and protected the
+# 2023-01 bottom, but DEGRADED cross-sectional hit rates at tops (53→40%,
+# 33→27%) because UNIFORM damping also pushed down the names that RALLIED
+# (XOM +40%, defensives). v3 applies expectations investing cross-sectionally:
+# in froth, the priced-for-perfection names crack; the priced-for-decline
+# names don't. Each name's damping is scaled by its OWN market-implied
+# expectations percentile (expectations_inversion growth_durability_pct, a
+# 0..1 FRACTION) via `name_damping_scale`:
+#   scale(gd_pct) = clamp((gd_pct − 0.30) / 0.50, 0, 1.25)
+#     gd_pct <= 0.30  → 0.0   (priced for decline — no damping)
+#     gd_pct == 0.80  → 1.0   (rich — full v2 damping)
+#     gd_pct >= 0.925 → 1.25  (priced for perfection — extra damping)
+#     gd_pct None     → 1.0   (uniform v2 fallback — continuity when the
+#                             inversion is unavailable / non-invertible)
+# The scale applies ONLY to positive (froth-side) damping temperatures; the
+# negative (credit) side stays exactly v2. The temperature composite itself
+# is unchanged — v3 lives in the hook's bps mapping.
 # ---------------------------------------------------------------------------
-_SPEC_VERSION = 2
+_SPEC_VERSION = 3
 _W_POLICY_GAP = 0.45
 _W_RATE_IMPULSE = 0.25
 _W_MARKET_EXTENSION = 0.30
@@ -92,6 +112,18 @@ _SPY_MAX_STALE_DAYS = 30       # last SPY close vs as_of
 # with holes can't fake a yoy off a much older base.
 _YOY_MIN_DAYS = 350
 _YOY_MAX_DAYS = 430
+
+# SPEC v3 name-scale mapping — FROZEN constants (see the spec-history block).
+# gd_pct is the market-implied growth-durability percentile from
+# expectations_inversion.invert_expectations, emitted as a 0..1 FRACTION
+# (base_rate_engine.percentile_of → score_driver['percentile']; every other
+# consumer — _interpret's >=0.90/<=0.10 thresholds, quant_briefing's p{gd*100}
+# render — treats it as a fraction). Keep this unit; do NOT rescale at the
+# extraction site, so prior['regime']['gd_pct'] stays in the same unit as the
+# persisted implied_expectations row.
+_NAME_SCALE_GD_FLOOR = 0.30   # at/below p30 → scale 0 (priced for decline; no damping)
+_NAME_SCALE_GD_SPAN = 0.50    # fraction span from floor to scale 1.0 (p80)
+_NAME_SCALE_MAX = 1.25        # cap — reached at gd_pct >= 0.925 (p92.5)
 
 
 def _clamp(x: float, lo: float, hi: float) -> float:
@@ -121,6 +153,36 @@ def erp_bps_max() -> int:
         return int(os.getenv("XE_REGIME_ERP_BPS_MAX", "200"))
     except ValueError:
         return 200
+
+
+def name_damping_scale(gd_pct: Any) -> float:
+    """SPEC v3 — per-name scale on the FROTH-SIDE macro damping.
+
+    `gd_pct` is the name's market-implied expectations percentile
+    (expectations_inversion growth_durability_pct, a 0..1 FRACTION: how rich the
+    market-implied growth is vs base rates). Mapping (FROZEN):
+
+        scale = clamp((gd_pct − 0.30) / 0.50, 0.0, 1.25)
+
+    Rationale: in froth the priced-for-perfection names crack while the
+    priced-for-decline names don't — uniform damping (v2) wrongly pushed down
+    the latter (XOM/defensives at the 2021-11/2022-01 tops).
+      p<=30 (0.30)  → 0.0  (priced for decline — no damping)
+      p80  (0.80)   → 1.0  (full v2 damping)
+      p>=92.5(0.925)→ 1.25 (priced for perfection — extra damping)
+      None          → 1.0  (uniform v2 fallback — continuity when the inversion
+                            is unavailable / non-invertible)
+    Never raises; any non-numeric (incl. NaN) input falls back to 1.0."""
+    if gd_pct is None:
+        return 1.0
+    try:
+        g = float(gd_pct)
+    except (TypeError, ValueError):
+        return 1.0
+    if g != g:  # NaN — _clamp's min/max would leak it through as _NAME_SCALE_MAX
+        return 1.0
+    return _clamp((g - _NAME_SCALE_GD_FLOOR) / _NAME_SCALE_GD_SPAN,
+                  0.0, _NAME_SCALE_MAX)
 
 
 # ---------------------------------------------------------------------------

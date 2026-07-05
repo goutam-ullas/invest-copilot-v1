@@ -910,6 +910,21 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
                 "reason": "non_fcf_invertible_fundamentals", "sector": sector,
                 "spot": spot, "run_ts": now.isoformat()}
 
+    # --- SPEC v3 hoist (2026-07-05): the expectations inversion is computed
+    # ONCE, up front, because TWO consumers need it — the regime hook below
+    # (name-level damping scale off the market-implied expectations
+    # percentile) and the inversion-anchoring block further down (which now
+    # REUSES this result instead of re-calling). Same call, same args, same
+    # try/except containment as the original anchoring-block call site. Pure
+    # move: the inversion reads only sym/region/conn/as_of (it derives its own
+    # WACC, never the spine's), and nothing between here and the anchoring
+    # block mutates state it consumes.
+    imp_res: dict[str, Any] = {}
+    try:
+        imp_res = inv.invert_expectations(sym, region, conn, anchor_date=as_of)
+    except Exception as e:  # invert_expectations never raises; belt-and-braces
+        log.debug("inversion anchoring failed for %s: %s", sym, e)
+
     # WACC — kept CAPM chain, exposed with rf/erp/beta for MC perturbation.
     # T2 (2026-07-05): on the PIT path, beta is recomputed from pre-anchor
     # returns and rf/ERP are read as-of the anchor from the dated rate series;
@@ -970,11 +985,30 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
                 # market is extended; raw temperature stays diagnostic.
                 _t_eff = float(rt.get("damping_temperature",
                                       rt["temperature"]))
-                erp_adj_bps = round(rc.erp_bps_max() * _t_eff, 2)
+                # SPEC v3: NAME-LEVEL scaling of the froth-side damping — each
+                # name's damping is scaled by its OWN market-implied
+                # expectations percentile (growth_durability_pct from the
+                # HOISTED inversion above). In froth the priced-for-perfection
+                # names crack; the priced-for-decline names don't — uniform v2
+                # damping degraded cross-sectional hit rates at tops by
+                # pushing down the names that rallied. The scale applies ONLY
+                # when damping_temperature > 0 (crack-risk logic is froth-side
+                # only); NEGATIVE (credit) temperatures keep the exact v2
+                # uniform mapping. Non-invertible / missing gd_pct → scale 1.0
+                # (uniform v2 fallback).
+                gd_pct = None
+                if imp_res.get("invertible"):
+                    gd_pct = (imp_res.get("implied") or {}).get(
+                        "growth_durability_pct",
+                        imp_res.get("growth_durability_pct"))
+                _scale = rc.name_damping_scale(gd_pct) if _t_eff > 0 else 1.0
+                erp_adj_bps = round(rc.erp_bps_max() * _t_eff * _scale, 2)
                 regime_info = {"temperature": rt["temperature"],
                                "damping_temperature": _t_eff,
                                "spec_version": rt.get("spec_version"),
                                "components": rt["components"],
+                               "gd_pct": gd_pct,
+                               "name_scale": _scale,
                                "erp_adj_bps": erp_adj_bps}
                 if erp_adj_bps != 0.0:
                     ov_regime = dict(pit_wacc_overrides or {})
@@ -1033,7 +1067,8 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
     # from the cross-sectional cohort sd toward single-firm forecast uncertainty.
     anchored = False
     try:
-        imp_res = inv.invert_expectations(sym, region, conn, anchor_date=as_of)
+        # imp_res is the HOISTED inversion result (SPEC v3 — computed once,
+        # before the WACC block, same call/args). Anchoring logic unchanged.
         if imp_res.get("invertible"):
             impd = imp_res.get("implied") or {}
             w = _fv_reversion_weight()

@@ -286,8 +286,22 @@ def test_flag_off_default_no_regime_key_and_conditioner_never_invoked(
     assert calls == []  # flag off → the conditioner is never even consulted
 
 
+def _pin_inversion_gd(monkeypatch, gd_pct):
+    """Pin the hoisted inversion to a fixed growth-durability percentile so the
+    SPEC v3 name scale is deterministic. gd_pct is a 0..1 FRACTION (the unit the
+    real producer emits — percentile_of → score_driver['percentile']); gd 0.80
+    → scale exactly 1.0 → the v2 uniform numbers. Installed BEFORE prior_off so
+    on/off share the mock."""
+    monkeypatch.setattr(
+        pa.inv, "invert_expectations",
+        lambda sym, region="us", conn=None, anchor_date=None, persist=False: {
+            "ok": True, "invertible": True, "implied": {},
+            "growth_durability_pct": gd_pct})
+
+
 def test_flag_on_hot_regime_raises_erp_and_wacc(db_engine, monkeypatch):
     _seed_goodco(db_engine)
+    _pin_inversion_gd(monkeypatch, 0.80)  # v3 scale = 1.0 → v2 numbers
     prior_off = pa.assemble_prior("GOODCO")
     assert prior_off["invertible"]
 
@@ -348,6 +362,7 @@ def test_flag_on_missing_data_is_neutral_noop(db_engine, monkeypatch):
 def test_pit_path_passes_anchor_and_surfaces_leakage_detail(
         db_engine, monkeypatch):
     _seed_goodco(db_engine)
+    _pin_inversion_gd(monkeypatch, 0.80)  # v3 scale = 1.0 → v2 numbers
     monkeypatch.setenv("XE_REGIME_CONDITIONER_ENABLED", "1")
     seen = {}
 
@@ -380,7 +395,7 @@ def test_v2_extension_gate_blocks_damping_at_washed_out_bottom(db_engine, monkey
     monkeypatch.setattr(rc, "_market_extension", lambda c, d, r: {"raw": -0.05, "norm": -0.2})
     with db_engine.connect() as conn:
         rt = rc.regime_temperature(conn)
-    assert rt["ok"] and rt["spec_version"] == 2
+    assert rt["ok"] and rt["spec_version"] == 3  # v3 bump (name-level scale)
     assert rt["temperature"] > 0                 # raw composite still hot (diagnostic)
     assert rt["damping_temperature"] <= 0.0      # but NO damping — gate holds
 
@@ -405,3 +420,162 @@ def test_v2_negative_credit_side_passes_gate(db_engine, monkeypatch):
     with db_engine.connect() as conn:
         rt = rc.regime_temperature(conn)
     assert rt["ok"] and rt["damping_temperature"] == rt["temperature"] < 0
+
+
+# ── SPEC v3: name-level scaling of the macro damping ────────────────────────
+
+def test_v3_name_damping_scale_mapping_edges():
+    """The FROZEN v3 mapping in the PRODUCER's unit (gd is a 0..1 FRACTION):
+    clamp((gd − 0.30) / 0.50, 0, 1.25); None/NaN → 1.0."""
+    assert rc.name_damping_scale(None) == 1.0            # uniform v2 fallback
+    assert rc.name_damping_scale(0.20) == 0.0            # p20 — priced for decline
+    assert rc.name_damping_scale(0.30) == 0.0            # p30 floor edge
+    assert rc.name_damping_scale(0.55) == pytest.approx(0.5)   # p55 cohort-ish
+    assert rc.name_damping_scale(0.80) == pytest.approx(1.0)   # p80 full v2 damping
+    assert rc.name_damping_scale(0.95) == 1.25           # p95 capped (>= 0.925)
+    assert rc.name_damping_scale(1.0) == 1.25            # p100 absolute
+    assert rc.name_damping_scale("not-a-number") == 1.0  # never raises
+    assert rc.name_damping_scale(float("nan")) == 1.0    # NaN → fallback, not cap
+
+
+def _hot_rt(monkeypatch, temperature=1.0):
+    """Hot + extended regime stub: damping_temperature == temperature > 0."""
+    monkeypatch.setattr(
+        rc, "regime_temperature",
+        lambda conn, as_of=None, region="us": {
+            "ok": True, "temperature": temperature,
+            "damping_temperature": temperature, "spec_version": 3,
+            "components": {"policy_gap": {"raw": 6.7, "norm": 1.0},
+                           "rate_impulse": None,
+                           "market_extension": {"raw": 0.3, "norm": 1.0}},
+            "as_of": "2026-07-05T00:00:00+00:00"})
+
+
+def test_v3_hook_priced_for_perfection_damps_more_than_priced_for_decline(
+        db_engine, monkeypatch):
+    """Hot+extended regime: gd 95 (priced for perfection) → 1.25× damping,
+    strictly higher wacc; gd 20 (priced for decline) → scale 0 → ~undamped
+    (wacc identical to the flag-off prior)."""
+    _seed_goodco(db_engine)
+    _pin_inversion_gd(monkeypatch, 0.80)
+    prior_off = pa.assemble_prior("GOODCO")
+    assert prior_off["invertible"]
+
+    monkeypatch.setenv("XE_REGIME_CONDITIONER_ENABLED", "1")
+    _hot_rt(monkeypatch)
+
+    _pin_inversion_gd(monkeypatch, 0.95)
+    prior_rich = pa.assemble_prior("GOODCO")
+    _pin_inversion_gd(monkeypatch, 0.20)
+    prior_cheap = pa.assemble_prior("GOODCO")
+
+    # priced for perfection: 200 × 1.0 × 1.25 = 250 bps → wacc strictly up
+    assert prior_rich["regime"]["gd_pct"] == 0.95
+    assert prior_rich["regime"]["name_scale"] == 1.25
+    assert prior_rich["regime"]["erp_adj_bps"] == pytest.approx(250.0)
+    assert prior_rich["params"]["wacc"]["erp"] == pytest.approx(
+        prior_off["params"]["wacc"]["erp"] + 0.025, abs=1e-6)
+
+    # priced for decline: scale 0 → NO damping, wacc == unconditioned
+    assert prior_cheap["regime"]["gd_pct"] == 0.20
+    assert prior_cheap["regime"]["name_scale"] == 0.0
+    assert prior_cheap["regime"]["erp_adj_bps"] == 0.0
+    assert prior_cheap["wacc"] == prior_off["wacc"]
+    assert prior_cheap["params"]["wacc"] == prior_off["params"]["wacc"]
+
+    # and MORE damping for the rich name than the cheap one
+    assert prior_rich["wacc"] > prior_cheap["wacc"]
+
+
+def test_v3_credit_side_is_not_name_scaled(db_engine, monkeypatch):
+    """NEGATIVE (credit) temperatures keep the exact v2 uniform mapping —
+    a gd 0.95 name gets the same −100 bps as v2, name_scale pinned to 1.0."""
+    _seed_goodco(db_engine)
+    _pin_inversion_gd(monkeypatch, 0.95)
+    prior_off = pa.assemble_prior("GOODCO")
+
+    monkeypatch.setenv("XE_REGIME_CONDITIONER_ENABLED", "1")
+    monkeypatch.setattr(
+        rc, "regime_temperature",
+        lambda conn, as_of=None, region="us": {
+            "ok": True, "temperature": -0.5, "damping_temperature": -0.5,
+            "spec_version": 3,
+            "components": {"policy_gap": None, "rate_impulse": None,
+                           "market_extension": {"raw": -0.3, "norm": -1.0}},
+            "as_of": "2026-07-05T00:00:00+00:00"})
+    prior_on = pa.assemble_prior("GOODCO")
+    reg = prior_on["regime"]
+    assert reg["name_scale"] == 1.0                       # NOT 1.25
+    assert reg["erp_adj_bps"] == pytest.approx(-100.0)    # exact v2 credit adj
+    assert reg["gd_pct"] == 0.95                          # provenance kept
+    assert prior_on["wacc"] < prior_off["wacc"]
+
+
+def test_v3_non_invertible_inversion_falls_back_to_uniform(
+        db_engine, monkeypatch):
+    """Inversion unavailable/non-invertible → gd None → scale 1.0 (uniform v2
+    continuity), never a crash."""
+    _seed_goodco(db_engine)
+    monkeypatch.setattr(
+        pa.inv, "invert_expectations",
+        lambda sym, region="us", conn=None, anchor_date=None, persist=False: {
+            "ok": True, "invertible": False, "reason": "sparse"})
+    prior_off = pa.assemble_prior("GOODCO")
+
+    monkeypatch.setenv("XE_REGIME_CONDITIONER_ENABLED", "1")
+    _hot_rt(monkeypatch)
+    prior_on = pa.assemble_prior("GOODCO")
+    reg = prior_on["regime"]
+    assert reg["gd_pct"] is None
+    assert reg["name_scale"] == 1.0
+    assert reg["erp_adj_bps"] == pytest.approx(200.0)     # exact v2 uniform
+    assert prior_on["wacc"] > prior_off["wacc"]
+
+
+def test_v3_flag_off_prior_identical_and_scale_never_consulted(
+        db_engine, monkeypatch):
+    """Flag off (default) → no regime key AND name_damping_scale is never
+    invoked; the hoisted inversion changes nothing observable."""
+    _seed_goodco(db_engine)
+    calls = []
+    real = rc.name_damping_scale
+    monkeypatch.setattr(rc, "name_damping_scale",
+                        lambda gd: calls.append(gd) or real(gd))
+    prior = pa.assemble_prior("GOODCO")
+    assert prior["ok"] and prior["invertible"]
+    assert "regime" not in prior
+    assert calls == []
+
+
+def test_v3_real_inversion_unit_contract(db_engine, monkeypatch):
+    """NO-MOCK integration guard: run the REAL inversion through assemble_prior
+    and pin the unit contract between growth_durability_pct (a 0..1 FRACTION)
+    and the name scale. This is the test that would have caught the 0-100 vs
+    0-1 unit bug — a raw-percentile mock (gd=80) hid it because 80 happens to
+    map to a valid scale in EITHER unit, but the real producer emits ~0.55 on
+    this fixture, which maps to 0 in the wrong unit and ~0.5 in the right one."""
+    _seed_goodco(db_engine)
+    monkeypatch.setenv("XE_REGIME_CONDITIONER_ENABLED", "1")
+    _hot_rt(monkeypatch)  # stub ONLY the macro temperature, not the inversion
+
+    prior = pa.assemble_prior("GOODCO")
+    reg = prior["regime"]
+    # the real inversion emits a fraction strictly inside (0, 1) — NOT a 0-100
+    # percentile, and NOT 0 (which the buggy unit produced for every name).
+    assert reg["gd_pct"] is not None
+    assert 0.0 < reg["gd_pct"] < 1.0
+    # the scale is the frozen mapping applied to that fraction, and it is
+    # NONZERO on this fixture (the bug's tell was a uniform scale of 0).
+    expected_scale = max(0.0, min(1.25, (reg["gd_pct"] - 0.30) / 0.50))
+    assert reg["name_scale"] == pytest.approx(expected_scale)
+    assert reg["erp_adj_bps"] == pytest.approx(200.0 * reg["name_scale"], abs=0.01)
+
+
+def test_v3_hoisted_inversion_anchoring_behavior_unchanged(db_engine):
+    """The hoist is a pure move: the inversion-anchoring block still fires off
+    the (now hoisted) result — fv_anchored True with the real inversion on the
+    GOODCO fixture, exactly as before the hoist."""
+    _seed_goodco(db_engine)
+    prior = pa.assemble_prior("GOODCO")
+    assert prior["ok"] and prior["invertible"]
+    assert prior["fv_anchored"] is True
