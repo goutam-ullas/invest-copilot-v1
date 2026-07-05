@@ -1,0 +1,285 @@
+"""Unit tests for the walk-forward backtest scoring primitives + a tiny
+walk_forward integration test with run_engine_pit monkeypatched."""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from app.evals import backtest_scoring as bs
+
+
+# ---------------------------------------------------------------------------
+# pinball_loss — hand-computed both sides
+# ---------------------------------------------------------------------------
+def test_pinball_realized_above_pred():
+    # tau=0.9, pred=100, realized=110 -> (110-100)*0.9 = 9.0
+    assert bs.pinball_loss(0.9, 100.0, 110.0) == pytest.approx(9.0)
+
+
+def test_pinball_realized_below_pred():
+    # tau=0.9, pred=100, realized=90 -> (100-90)*(1-0.9) = 1.0
+    assert bs.pinball_loss(0.9, 100.0, 90.0) == pytest.approx(1.0)
+
+
+def test_pinball_low_tau_penalizes_over_prediction():
+    # tau=0.1, pred=100, realized=90 -> (100-90)*(0.9) = 9.0
+    assert bs.pinball_loss(0.1, 100.0, 90.0) == pytest.approx(9.0)
+    # tau=0.1, pred=100, realized=110 -> (110-100)*0.1 = 1.0
+    assert bs.pinball_loss(0.1, 100.0, 110.0) == pytest.approx(1.0)
+
+
+def test_pinball_median_is_half_abs_error():
+    # tau=0.5 -> loss is 0.5*|error| either side
+    assert bs.pinball_loss(0.5, 100.0, 120.0) == pytest.approx(10.0)
+    assert bs.pinball_loss(0.5, 100.0, 80.0) == pytest.approx(10.0)
+
+
+def test_pinball_none_safe():
+    assert bs.pinball_loss(None, 100.0, 110.0) is None
+    assert bs.pinball_loss(0.9, None, 110.0) is None
+    assert bs.pinball_loss(0.9, 100.0, None) is None
+
+
+def test_avg_pinball():
+    q = {"p10": 90.0, "p50": 100.0, "p90": 110.0}
+    # realized 100: p10 loss=(100-90)*.1=1.0; p50=(100-100)*.5=0; p90=(110-100)*.1=1.0
+    # mean = (1.0 + 0.0 + 1.0)/3
+    assert bs.avg_pinball(q, 100.0) == pytest.approx(2.0 / 3.0)
+
+
+def test_avg_pinball_none_safe():
+    assert bs.avg_pinball(None, 100.0) is None
+    assert bs.avg_pinball({"p50": 100.0}, None) is None
+
+
+# ---------------------------------------------------------------------------
+# piecewise_cdf — construction + flat tail rule
+# ---------------------------------------------------------------------------
+def test_cdf_at_quantile_points():
+    cdf = bs.piecewise_cdf({"p10": 90.0, "p50": 100.0, "p90": 110.0})
+    assert cdf is not None
+    assert cdf(90.0) == pytest.approx(0.10)
+    assert cdf(100.0) == pytest.approx(0.50)
+    assert cdf(110.0) == pytest.approx(0.90)
+
+
+def test_cdf_linear_between_points():
+    cdf = bs.piecewise_cdf({"p10": 90.0, "p50": 100.0, "p90": 110.0})
+    # midway between p10(90,.10) and p50(100,.50) at x=95 -> .30
+    assert cdf(95.0) == pytest.approx(0.30)
+
+
+def test_cdf_flat_tails():
+    cdf = bs.piecewise_cdf({"p10": 90.0, "p50": 100.0, "p90": 110.0})
+    # below smallest value -> prob of smallest point (0.10), flat
+    assert cdf(50.0) == pytest.approx(0.10)
+    assert cdf(-1000.0) == pytest.approx(0.10)
+    # above largest value -> prob of largest point (0.90), flat
+    assert cdf(200.0) == pytest.approx(0.90)
+    assert cdf(1e9) == pytest.approx(0.90)
+
+
+def test_cdf_degenerate_spike():
+    cdf = bs.piecewise_cdf({"p10": 100.0, "p50": 100.0, "p90": 100.0})
+    assert cdf is not None
+    assert cdf(99.0) == 0.0
+    assert cdf(100.0) == 1.0
+    assert cdf(101.0) == 1.0
+
+
+def test_cdf_none_on_empty():
+    assert bs.piecewise_cdf(None) is None
+    assert bs.piecewise_cdf({}) is None
+
+
+# ---------------------------------------------------------------------------
+# crps_numeric — simple + monotonicity
+# ---------------------------------------------------------------------------
+def test_crps_near_deterministic_small_at_median():
+    # A tight (near-spike) distribution scored AT its center -> ~0 CRPS.
+    q = {"p10": 99.99, "p50": 100.0, "p90": 100.01}
+    crps_at = bs.crps_numeric(q, 100.0)
+    assert crps_at is not None
+    assert crps_at == pytest.approx(0.0, abs=0.1)
+
+
+def test_crps_flat_tail_penalty_is_scaled_by_tail_prob():
+    # With the documented FLAT tail rule, a p10..p90 grid has F=0.90 above p90,
+    # so a realized value far above p90 accrues (0.90)^2 per unit distance in the
+    # extrapolated region plus the p50->p90 ramp — deterministically LESS than the
+    # raw |error| a true 0/1 step would give. Pin the exact numeric behavior so a
+    # change to the tail rule is caught.
+    q = {"p10": 99.99, "p50": 100.0, "p90": 100.01}
+    # realized 105 -> hand/num-verified ~4.07 with the flat-tail (0.10/0.90) CDF.
+    crps = bs.crps_numeric(q, 105.0)
+    assert crps == pytest.approx(4.07, abs=0.1)
+    assert crps < 5.0  # strictly less than a true-step |error| of 5.0
+
+
+def test_crps_symmetric_on_median_is_small():
+    q = {"p10": 90.0, "p50": 100.0, "p90": 110.0}
+    on = bs.crps_numeric(q, 100.0)
+    off = bs.crps_numeric(q, 130.0)
+    assert on is not None and off is not None
+    assert on >= 0.0
+    assert on < off  # realized at median scores better than far away
+
+
+def test_crps_monotone_in_distance_from_median():
+    q = {"p10": 90.0, "p50": 100.0, "p90": 110.0}
+    d0 = bs.crps_numeric(q, 100.0)
+    d1 = bs.crps_numeric(q, 115.0)
+    d2 = bs.crps_numeric(q, 140.0)
+    assert d0 < d1 < d2
+
+
+def test_crps_none_when_fewer_than_two_distinct_points():
+    # single point
+    assert bs.crps_numeric({"p50": 100.0}, 100.0) is None
+    # all equal -> not >= 2 distinct
+    assert bs.crps_numeric({"p10": 100.0, "p50": 100.0, "p90": 100.0}, 100.0) is None
+
+
+def test_crps_none_when_realized_missing():
+    assert bs.crps_numeric({"p10": 90.0, "p90": 110.0}, None) is None
+
+
+# ---------------------------------------------------------------------------
+# coverage_hit
+# ---------------------------------------------------------------------------
+def test_coverage_hit_inside_and_boundaries():
+    assert bs.coverage_hit(90.0, 110.0, 100.0) is True
+    assert bs.coverage_hit(90.0, 110.0, 90.0) is True   # lower boundary inclusive
+    assert bs.coverage_hit(90.0, 110.0, 110.0) is True  # upper boundary inclusive
+
+
+def test_coverage_hit_outside():
+    assert bs.coverage_hit(90.0, 110.0, 89.9) is False
+    assert bs.coverage_hit(90.0, 110.0, 110.1) is False
+
+
+def test_coverage_hit_none_safe():
+    assert bs.coverage_hit(None, 110.0, 100.0) is None
+    assert bs.coverage_hit(90.0, 110.0, None) is None
+
+
+# ---------------------------------------------------------------------------
+# interval_score — width only inside, penalty outside
+# ---------------------------------------------------------------------------
+def test_interval_score_inside_is_width():
+    # [90,110], realized 100, alpha 0.2 -> just width 20
+    assert bs.interval_score(90.0, 110.0, 100.0, alpha=0.2) == pytest.approx(20.0)
+
+
+def test_interval_score_above_adds_penalty():
+    # realized 120: 20 + (2/0.2)*max(0,120-110) = 20 + 10*10 = 120
+    assert bs.interval_score(90.0, 110.0, 120.0, alpha=0.2) == pytest.approx(120.0)
+
+
+def test_interval_score_below_adds_penalty():
+    # realized 80: 20 + (2/0.2)*max(0,90-80) = 20 + 10*10 = 120
+    assert bs.interval_score(90.0, 110.0, 80.0, alpha=0.2) == pytest.approx(120.0)
+
+
+def test_interval_score_none_safe():
+    assert bs.interval_score(None, 110.0, 100.0) is None
+    assert bs.interval_score(90.0, 110.0, None) is None
+
+
+# ---------------------------------------------------------------------------
+# directional_hit + signed_error_pct
+# ---------------------------------------------------------------------------
+def test_directional_hit_both_up():
+    # median 110 > spot 100 -> implied +; realized +0.05 -> hit
+    assert bs.directional_hit(110.0, 100.0, 0.05) is True
+
+
+def test_directional_hit_both_down():
+    assert bs.directional_hit(90.0, 100.0, -0.05) is True
+
+
+def test_directional_hit_mismatch():
+    assert bs.directional_hit(110.0, 100.0, -0.05) is False
+    assert bs.directional_hit(90.0, 100.0, 0.05) is False
+
+
+def test_directional_hit_none_safe():
+    assert bs.directional_hit(None, 100.0, 0.05) is None
+    assert bs.directional_hit(110.0, 0.0, 0.05) is None  # spot <= 0
+
+
+def test_signed_error_pct():
+    # median 110, spot 100 -> implied +0.10; realized +0.04 -> error +0.06
+    assert bs.signed_error_pct(110.0, 100.0, 0.04) == pytest.approx(0.06)
+    # implied -0.10; realized -0.02 -> error -0.08
+    assert bs.signed_error_pct(90.0, 100.0, -0.02) == pytest.approx(-0.08)
+
+
+def test_signed_error_pct_none_safe():
+    assert bs.signed_error_pct(None, 100.0, 0.05) is None
+    assert bs.signed_error_pct(110.0, 0.0, 0.05) is None
+
+
+# ---------------------------------------------------------------------------
+# walk_forward integration — run_engine_pit monkeypatched to a fixed forecast
+# ---------------------------------------------------------------------------
+def test_walk_forward_split_and_metrics(monkeypatch):
+    from app.evals import walk_forward as wf
+
+    # Two anchors straddling the split date; fixed invertible forecast.
+    def fake_pit(symbol, anchor_date, region="us", conn=None, run_llm=False, **kw):
+        return {
+            "ok": True, "invertible": True, "abstained": False,
+            "spot_at_anchor": 100.0,
+            "fair_value": {"p10": 90.0, "p50": 105.0, "p90": 120.0},
+            "realized_365d_return": 0.08,  # realized price 108
+            "leakage_report": {"anchored": ["x"], "leaked": []},
+        }
+
+    monkeypatch.setattr(wf, "run_engine_pit", fake_pit)
+    # neutralize DB-backed helpers so no real connection is needed
+    monkeypatch.setattr(wf, "get_engine", lambda: _FakeEngine())
+    monkeypatch.setattr(wf, "_trailing_12m_return", lambda *a, **k: 0.10)
+    monkeypatch.setattr(wf, "_consensus_target_asof", lambda *a, **k: None)
+    monkeypatch.setattr(wf, "_analyst_panel_asof", lambda *a, **k: None)
+    monkeypatch.setattr(wf, "_regime_label", lambda *a, **k: None)
+
+    report = wf.run_walk_forward(
+        universe=["AAPL"],
+        anchors=["2014-01-02", "2020-01-02"],  # one train, one test
+        split_date="2016-01-01",
+    )
+
+    assert report["n_records"] == 2
+    assert report["folds"]["train"]["n"] == 1  # 2014 anchor
+    assert report["folds"]["test"]["n"] == 1   # 2020 anchor
+
+    test_eng = report["folds"]["test"]["engine"]
+    # realized price = 100*(1+0.08)=108, inside [90,120] -> coverage hit
+    assert test_eng["coverage"] == pytest.approx(1.0)
+    # median 105 > spot 100 -> implied up; realized +0.08 up -> dir hit
+    assert test_eng["dir_hit"] == pytest.approx(1.0)
+    # CRPS present and finite
+    assert test_eng["crps_mean"] is not None and math.isfinite(test_eng["crps_mean"])
+    # bias: implied +5% vs realized +8% -> -3pp
+    assert test_eng["bias_pp"] == pytest.approx(-3.0, abs=0.01)
+
+    # naive baseline computed on the test fold (implied 0% vs realized +8% -> up? no,
+    # 0 sign vs + sign -> miss; but coverage_n counts the record)
+    naive = report["folds"]["test"]["baselines"]["naive"]
+    assert naive["coverage_n"] == 1
+    # momentum baseline present (trailing 0.10 stubbed)
+    mom = report["folds"]["test"]["baselines"]["momentum"]
+    assert mom["coverage_n"] == 1
+
+
+class _FakeEngine:
+    """Minimal stand-in so run_walk_forward's `conn is None` path can .connect()."""
+    def connect(self):
+        return _FakeConn()
+
+
+class _FakeConn:
+    def close(self):
+        pass
