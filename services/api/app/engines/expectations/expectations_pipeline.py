@@ -334,6 +334,17 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
             "n_abstained": seats_res.get("n_abstained"),
             "pack_content_hash": seats_res.get("pack_content_hash"),
         }
+        # Persist the seats we JUST computed (gated by XE_SEATS_ENABLED) so the
+        # per-seat calibration monitor has data — reuses the in-hand seats, with NO
+        # re-run (the standalone seat-batch would re-invoke the LLM seats). Runs on
+        # every path incl. abstain (the seats still voted). Fully guarded.
+        if forecast_seats._seats_enabled():
+            try:
+                forecast_seats._persist_seats(
+                    conn, sym, region, now,
+                    seats_res.get("pack_content_hash"), seats)
+            except Exception as e:
+                log.debug("run_symbol: persist_seats(%s) skip: %s", sym, e)
         if seats_res.get("leak_check") is not None:
             leak_check = seats_res.get("leak_check")
         # Surface the seats' leak-check abstain into the integrity flags: the
