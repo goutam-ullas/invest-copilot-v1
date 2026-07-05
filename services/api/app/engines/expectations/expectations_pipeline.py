@@ -1107,7 +1107,8 @@ def persist_symbol(conn, result: dict) -> dict:
     # write_conn so the per-seat calibration monitor has data. Independent of the
     # compat gate + the abstain path (the seats voted either way). Fully guarded.
     try:
-        _sm = result.get("_seat_meta") or {}
+        from . import forecast_seats  # local import — the module imports it inside
+        _sm = result.get("_seat_meta") or {}   # run_symbol, not at module scope
         _seats = result.get("_seats")
         if _seats and _sm.get("symbol") and forecast_seats._flag_enabled():
             forecast_seats._persist_seats(
