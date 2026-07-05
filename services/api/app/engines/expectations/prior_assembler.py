@@ -965,8 +965,15 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
         if rc.conditioner_enabled():
             rt = rc.regime_temperature(conn, as_of=as_of, region=region)
             if rt.get("ok") and wacc_info.get("erp") is not None:
-                erp_adj_bps = round(rc.erp_bps_max() * float(rt["temperature"]), 2)
+                # SPEC v2: the hook consumes damping_temperature (the
+                # extension-gated value) — positive damping only when the
+                # market is extended; raw temperature stays diagnostic.
+                _t_eff = float(rt.get("damping_temperature",
+                                      rt["temperature"]))
+                erp_adj_bps = round(rc.erp_bps_max() * _t_eff, 2)
                 regime_info = {"temperature": rt["temperature"],
+                               "damping_temperature": _t_eff,
+                               "spec_version": rt.get("spec_version"),
                                "components": rt["components"],
                                "erp_adj_bps": erp_adj_bps}
                 if erp_adj_bps != 0.0:

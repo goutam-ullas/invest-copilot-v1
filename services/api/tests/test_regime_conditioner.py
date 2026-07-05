@@ -368,3 +368,40 @@ def test_pit_path_passes_anchor_and_surfaces_leakage_detail(
     lr = prior["leakage_report"]
     assert lr["regime"]["temperature"] == 0.75
     assert lr["regime"]["erp_adj_bps"] == pytest.approx(150.0)
+
+
+# ── SPEC v2: the extension gate ──────────────────────────────────────────────
+
+def test_v2_extension_gate_blocks_damping_at_washed_out_bottom(db_engine, monkeypatch):
+    """2023-01-like: policy gap hot BUT market below trend → NO positive damping."""
+    from app.engines.expectations import regime_conditioner as rc
+    monkeypatch.setattr(rc, "_policy_gap", lambda c, d, r: {"raw": 2.1, "norm": 0.42})
+    monkeypatch.setattr(rc, "_rate_impulse", lambda c, d, r: {"raw": 0.5, "norm": 0.25})
+    monkeypatch.setattr(rc, "_market_extension", lambda c, d, r: {"raw": -0.05, "norm": -0.2})
+    with db_engine.connect() as conn:
+        rt = rc.regime_temperature(conn)
+    assert rt["ok"] and rt["spec_version"] == 2
+    assert rt["temperature"] > 0                 # raw composite still hot (diagnostic)
+    assert rt["damping_temperature"] <= 0.0      # but NO damping — gate holds
+
+
+def test_v2_extended_market_damping_passes_through(db_engine, monkeypatch):
+    """2021-11-like: hot AND extended → damping == temperature."""
+    from app.engines.expectations import regime_conditioner as rc
+    monkeypatch.setattr(rc, "_policy_gap", lambda c, d, r: {"raw": 6.7, "norm": 1.0})
+    monkeypatch.setattr(rc, "_rate_impulse", lambda c, d, r: {"raw": 0.4, "norm": 0.2})
+    monkeypatch.setattr(rc, "_market_extension", lambda c, d, r: {"raw": 0.3, "norm": 1.0})
+    with db_engine.connect() as conn:
+        rt = rc.regime_temperature(conn)
+    assert rt["ok"] and rt["damping_temperature"] == rt["temperature"] > 0.5
+
+
+def test_v2_negative_credit_side_passes_gate(db_engine, monkeypatch):
+    """Cold regime (negative temp) is NOT blocked by the gate (credit side intact)."""
+    from app.engines.expectations import regime_conditioner as rc
+    monkeypatch.setattr(rc, "_policy_gap", lambda c, d, r: {"raw": -2.0, "norm": -0.4})
+    monkeypatch.setattr(rc, "_rate_impulse", lambda c, d, r: {"raw": -1.0, "norm": -0.5})
+    monkeypatch.setattr(rc, "_market_extension", lambda c, d, r: {"raw": -0.1, "norm": -0.4})
+    with db_engine.connect() as conn:
+        rt = rc.regime_temperature(conn)
+    assert rt["ok"] and rt["damping_temperature"] == rt["temperature"] < 0

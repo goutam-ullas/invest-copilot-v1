@@ -54,7 +54,18 @@ log = logging.getLogger(__name__)
 # A/B (conditioner on vs off over the clean anchor grid) is reproducible
 # byte-for-byte. Changing any of these is a NEW factor version and must be
 # re-evidenced on the grid, not silently tuned in prod.
+#
+# SPEC v2 (2026-07-05, after v1 FAILED the pre-registered A/B bar): v1's
+# policy-gap component kept the 2023-01 BOTTOM reading hot (CPI still 6.4%)
+# and damped the one call the engine got right. v2 adds the EXTENSION GATE:
+# positive (damping) temperature applies ONLY when the market itself is
+# extended (market_extension > 0) — froth is tightening hitting an EXTENDED
+# market; tightening into a washed-out market is not froth. The raw composite
+# `temperature` is unchanged (diagnostic); the hook consumes
+# `damping_temperature`. v2 must also be judged on the forward ledger before
+# any live enable (2 iterations on the same anchors = overfit risk, on record).
 # ---------------------------------------------------------------------------
+_SPEC_VERSION = 2
 _W_POLICY_GAP = 0.45
 _W_RATE_IMPULSE = 0.25
 _W_MARKET_EXTENSION = 0.30
@@ -243,8 +254,20 @@ def regime_temperature(conn, as_of: Any = None, region: str = "us") -> dict:
                     "components": components, "as_of": as_of_dt.isoformat()}
         w_sum = sum(weights[k] for k in present)
         raw_t = sum(weights[k] * present[k]["norm"] for k in present) / w_sum
+        temperature = round(_clamp(raw_t, -1.0, 1.0), 4)
+        # SPEC v2 — the EXTENSION GATE: a positive (damping) temperature only
+        # holds when the market itself is extended. Extension missing or <= 0
+        # → no positive damping (negative/credit side passes through).
+        ext = components.get("market_extension")
+        ext_n = ext.get("norm") if isinstance(ext, dict) else None
+        if temperature > 0 and (ext_n is None or ext_n <= 0):
+            damping = min(temperature, 0.0)
+        else:
+            damping = temperature
         return {"ok": True,
-                "temperature": round(_clamp(raw_t, -1.0, 1.0), 4),
+                "temperature": temperature,
+                "damping_temperature": round(damping, 4),
+                "spec_version": _SPEC_VERSION,
                 "components": components,
                 "as_of": as_of_dt.isoformat()}
     except Exception as e:
