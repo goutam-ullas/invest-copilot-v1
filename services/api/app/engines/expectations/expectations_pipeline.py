@@ -192,6 +192,75 @@ def _apply_convergence_kappa(widened_q: dict, spot: float,
         return widened_q
 
 
+def _fv_gap_cap() -> float:
+    """Cap on the published fair-value gap g = p50/spot - 1 (roadmap D interim).
+
+    Read call-time from XE_FV_GAP_CAP, default "0" == DISABLED (byte-identical
+    published output). Parsed as a float; <=0 / blank / NaN / garbage → 0.0
+    (disabled). When >0 the cap is clamped to [0.10, 3.0] — a cap below 10% is
+    absurd (would shrink nearly every name), 300%+ is effectively a no-op.
+
+    The deterministic spine has rank-IC≈0 (it calibrates the aggregate but does
+    NOT rank names), so per-NAME fair-value EXTREMES are noise. The aggregate is
+    already unbiased, so we must NOT shrink every name (that is what κ does, and
+    it over-corrects the aggregate). This cap touches ONLY the extreme names and
+    leaves moderate names BYTE-IDENTICAL — a per-name ADAPTIVE κ: for a name with
+    implied gap g, κ_eff = cap/|g| when |g|>cap (in (0,1)) else 1.0 (identity)."""
+    raw = os.getenv("XE_FV_GAP_CAP", "0")
+    try:
+        c = float(raw)
+    except (TypeError, ValueError):
+        return 0.0
+    if c != c:  # NaN
+        return 0.0
+    if c <= 0:
+        return 0.0
+    return max(0.10, min(3.0, c))
+
+
+def _apply_gap_cap(widened_q: dict, spot: float,
+                   provenance: dict | None = None) -> dict:
+    """CAP the published fair-value gap g = p50/spot - 1 at ±_fv_gap_cap() via a
+    per-name adaptive κ, reusing the PROVEN converge_quantiles TRANSLATE (uniform
+    shift, width preserved, positivity-clamp + re-sort, None-safe).
+
+    Applied at the final-quantile site AFTER κ and BEFORE width: the cap moves the
+    CENTER like κ (so it must precede width, which scales the spread around the
+    capped median). Only extreme names (|g|>cap) are touched; moderate names and
+    the whole disabled path are BYTE-IDENTICAL (no provenance key). Never raises."""
+    cap = _fv_gap_cap()
+    p50 = widened_q.get("p50") if widened_q else None
+    if cap <= 0 or p50 is None or spot is None or spot <= 0:
+        return widened_q  # disabled / no median / no spot → unchanged
+    try:
+        g = float(p50) / float(spot) - 1.0
+    except (TypeError, ValueError):
+        return widened_q
+    if g != g:  # NaN
+        return widened_q
+    if abs(g) <= cap + 1e-9:  # tolerance: a gap sitting exactly on the cap (to
+        return widened_q      # float precision) short-circuits — moderate name →
+                              # BYTE-IDENTICAL, no cosmetic no-op provenance key
+    try:
+        kappa_eff = cap / abs(g)  # strictly in (0,1)
+        out = common.converge_quantiles(widened_q, spot, kappa_eff)
+        if out is None:
+            return widened_q
+        if provenance is not None:
+            out_p50 = out.get("p50")
+            post_gap = (float(out_p50) / float(spot) - 1.0) if out_p50 is not None else None
+            provenance["fv_gap_cap"] = {
+                "cap": cap,
+                "pre_gap": round(g, 4),
+                "post_gap": round(post_gap, 4) if post_gap is not None else None,
+                "kappa_eff": round(kappa_eff, 4),
+            }
+        return out
+    except Exception as e:
+        log.warning("_apply_gap_cap failed (spot=%s): %s", spot, e)
+        return widened_q
+
+
 def _fv_width_scale() -> float:
     """Width scale for the FINAL published fair-value interval (B).
 
@@ -541,6 +610,15 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         kappa_prov: dict = {}
         widened_q = _apply_convergence_kappa(widened_q, spot, kappa_prov)
 
+        # 7c': GAP CAP (roadmap D interim) — a per-name ADAPTIVE κ that clamps
+        # ONLY the extreme fair-value gaps (|p50/spot-1| > cap), leaving moderate
+        # names BYTE-IDENTICAL. Applied AFTER κ and BEFORE width: the cap moves the
+        # center like κ, so width (which scales the spread around the capped
+        # median) must come after. Default XE_FV_GAP_CAP unset/"0" → disabled →
+        # byte-identical. Provenance recorded only when the cap engaged.
+        gap_cap_prov: dict = {}
+        widened_q = _apply_gap_cap(widened_q, spot, gap_cap_prov)
+
         # 7d: WIDTH SCALE (B) — the LAST spread adjustment of the published fair
         # value, applied right AFTER κ (κ translates the center preserving width;
         # this scales the spread preserving the κ-recentered median). Tuned by
@@ -556,6 +634,8 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
             widened_q, cal, p_beat_pct)
         if kappa_prov.get("fv_convergence"):
             distribution["fv_convergence"] = kappa_prov["fv_convergence"]
+        if gap_cap_prov.get("fv_gap_cap"):
+            distribution["fv_gap_cap"] = gap_cap_prov["fv_gap_cap"]
         if width_prov.get("fv_width_scale"):
             distribution["fv_width_scale"] = width_prov["fv_width_scale"]
         # Phase 4 (ship-dark, additive): attach bear/base/bull scenarios (+

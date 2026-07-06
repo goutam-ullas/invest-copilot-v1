@@ -620,6 +620,14 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
         widened_q = xp._apply_convergence_kappa(widened_q, spot, _kappa_prov)
         if _kappa_prov.get("fv_convergence"):
             result["fv_convergence"] = _kappa_prov["fv_convergence"]
+        # GAP CAP (roadmap D interim) — per-name adaptive κ that clamps ONLY the
+        # extreme gaps, applied at the SAME site as the live pipeline (after κ,
+        # before width) so the backtest scores the exact published quantiles.
+        # Default XE_FV_GAP_CAP unset/"0" → disabled (byte-identical).
+        _gap_cap_prov: dict = {}
+        widened_q = xp._apply_gap_cap(widened_q, spot, _gap_cap_prov)
+        if _gap_cap_prov.get("fv_gap_cap"):
+            result["fv_gap_cap"] = _gap_cap_prov["fv_gap_cap"]
         # WIDTH SCALE (B) — the LAST spread adjustment, applied at the SAME site
         # as the live pipeline (right after κ) so the backtest scores the exact
         # published quantiles. Default scale=1.0 → identity (byte-identical).
