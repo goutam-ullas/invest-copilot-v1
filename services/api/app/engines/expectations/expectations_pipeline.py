@@ -192,6 +192,67 @@ def _apply_convergence_kappa(widened_q: dict, spot: float,
         return widened_q
 
 
+def _fv_width_scale() -> float:
+    """Width scale for the FINAL published fair-value interval (B).
+
+    Read call-time from XE_FV_WIDTH_SCALE, clamped to [0.3, 2.0]. Default "1.0"
+    == IDENTITY (byte-identical published output — prod untouched until this is
+    harness-tuned by COVERAGE and explicitly changed). NaN / blank / garbage → 1.0.
+
+    scale<1 NARROWS the interval toward the median (the published bands run wide,
+    ~93-96% P10-P90 coverage vs 80% nominal, inflating CRPS); scale>1 widens.
+    Applied AFTER κ (κ translates the center preserving width; this scales the
+    spread preserving the κ-recentered median), the LAST spread adjustment on the
+    published fair value."""
+    raw = os.getenv("XE_FV_WIDTH_SCALE", "1.0")
+    try:
+        s = float(raw)
+    except (TypeError, ValueError):
+        return 1.0
+    if s != s:  # NaN
+        return 1.0
+    return max(0.3, min(2.0, s))
+
+
+def _apply_width_scale(widened_q: dict, spot: float,
+                       provenance: dict | None = None) -> dict:
+    """Scale the SPREAD of the FINAL published quantiles around the median by the
+    width knob. Mirrors _apply_convergence_kappa: the SINGLE final-quantile
+    chokepoint for the width transform, applied at the SAME site right AFTER κ so
+    it is strictly downstream of every source-level de-bias and the κ re-center.
+
+    scale==1.0 → identity → the input dict is returned UNCHANGED (no provenance
+    key, so the default is byte-identical). When scale != 1.0 and a p50 exists,
+    the transform holds the median fixed and multiplies every spread by `scale`;
+    the optional `provenance` dict records scale + pre/post (p90-p10) width for
+    audit. Never raises."""
+    scale = _fv_width_scale()
+    if scale == 1.0 or not widened_q:
+        return widened_q
+    if widened_q.get("p50") is None:
+        return widened_q  # no median → leave unchanged
+    try:
+        pre_p10 = widened_q.get("p10")
+        pre_p90 = widened_q.get("p90")
+        scaled = common.scale_quantile_width(widened_q, scale, spot)
+        if scaled is None:
+            return widened_q
+        if provenance is not None:
+            pre_w = (pre_p90 - pre_p10) if (pre_p10 is not None and pre_p90 is not None) else None
+            post_p10 = scaled.get("p10")
+            post_p90 = scaled.get("p90")
+            post_w = (post_p90 - post_p10) if (post_p10 is not None and post_p90 is not None) else None
+            provenance["fv_width_scale"] = {
+                "scale": scale,
+                "pre_width": pre_w,
+                "post_width": post_w,
+            }
+        return scaled
+    except Exception as e:
+        log.warning("_apply_width_scale failed (spot=%s): %s", spot, e)
+        return widened_q
+
+
 def _resolve_compat_industry(conn, symbol: str) -> str | None:
     """Resolve the symbol's GICS industry for the compat analyst_research row so
     the industry calibrator (assumptions_researcher._lookup_industry_growth_anchor
@@ -480,12 +541,23 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         kappa_prov: dict = {}
         widened_q = _apply_convergence_kappa(widened_q, spot, kappa_prov)
 
+        # 7d: WIDTH SCALE (B) — the LAST spread adjustment of the published fair
+        # value, applied right AFTER κ (κ translates the center preserving width;
+        # this scales the spread preserving the κ-recentered median). Tuned by
+        # COVERAGE (empirical ~80% target) — the published bands run wide, so a
+        # scale<1 narrows the interval to un-inflate CRPS. Default scale=1.0 →
+        # identity → byte-identical. Provenance recorded only when scale != 1.0.
+        width_prov: dict = {}
+        widened_q = _apply_width_scale(widened_q, spot, width_prov)
+
         # 8: assemble the distribution object + the compat payload.
         distribution = _build_distribution_object(
             sym, region, now, spot, sector, prior, prior_dist, agg,
             widened_q, cal, p_beat_pct)
         if kappa_prov.get("fv_convergence"):
             distribution["fv_convergence"] = kappa_prov["fv_convergence"]
+        if width_prov.get("fv_width_scale"):
+            distribution["fv_width_scale"] = width_prov["fv_width_scale"]
         # Phase 4 (ship-dark, additive): attach bear/base/bull scenarios (+
         # falsifier triggers) and the narrated brief for PUBLISHED names only —
         # both are moot on an abstain and cost real compute/LLM, so we skip them

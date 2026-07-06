@@ -620,6 +620,13 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
         widened_q = xp._apply_convergence_kappa(widened_q, spot, _kappa_prov)
         if _kappa_prov.get("fv_convergence"):
             result["fv_convergence"] = _kappa_prov["fv_convergence"]
+        # WIDTH SCALE (B) — the LAST spread adjustment, applied at the SAME site
+        # as the live pipeline (right after κ) so the backtest scores the exact
+        # published quantiles. Default scale=1.0 → identity (byte-identical).
+        _width_prov: dict = {}
+        widened_q = xp._apply_width_scale(widened_q, spot, _width_prov)
+        if _width_prov.get("fv_width_scale"):
+            result["fv_width_scale"] = _width_prov["fv_width_scale"]
         baseline_p = xp._baseline_p_beat(seats)
         raw_p_beat = xp._p_beat_sector(widened_q, spot, agg.get("p_exceed"))
         cal = ic.calibrate_probability(raw_p_beat, baseline_p=baseline_p,

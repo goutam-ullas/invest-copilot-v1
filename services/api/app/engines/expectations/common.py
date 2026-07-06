@@ -157,6 +157,118 @@ def converge_quantiles(quantiles: dict | None, spot: float | None,
     return out
 
 
+def scale_quantile_width(quantiles: dict | None, scale: float | None,
+                         spot: float | None = None) -> dict | None:
+    """SCALE the SPREAD of a fair-value quantile set around its median, HOLDING
+    the median FIXED. Companion to converge_quantiles (which TRANSLATES the
+    center, preserving width) — this scales the width, preserving the center.
+    They compose: apply κ first (re-center), then width (scale the spread around
+    the κ-recentered median).
+
+    Transform (a pure DILATION about the median)
+    --------------------------------------------
+        median = p50 (or the nearest-median available quantile)
+        q_new  = median + scale*(q - median)    for EVERY quantile key
+
+    So the median is UNCHANGED (q==median → q_new==median) and every spread
+    (e.g. p90 - p10) is multiplied by `scale`.
+
+    Special cases
+    -------------
+    * scale == 1.0                      -> IDENTITY (input returned unchanged).
+    * No p50 (nor nearest-median key), or non-finite scale
+                                        -> return the input UNCHANGED (never raises).
+
+    Positivity clamp
+    ----------------
+    A narrowing (scale<1) never pushes a quantile below the median, so it stays
+    positive if the median is; a widening (scale>1) can push a low-tail quantile
+    <= 0. When `spot` is passed each transformed quantile is floored at 0.01*spot;
+    otherwise there is no floor (the caller keeps it monotone). Recognized
+    quantile keys are RE-SORTED by cumulative probability so monotonicity holds.
+    """
+    if not quantiles or not isinstance(quantiles, dict):
+        return quantiles
+    if scale is None:
+        return quantiles
+    try:
+        s = float(scale)
+    except (TypeError, ValueError):
+        return quantiles
+    if s != s:  # NaN
+        return quantiles
+
+    # Identity fast-path: scale == 1.0 -> no dilation -> return input unchanged.
+    if s == 1.0:
+        return quantiles
+
+    # Find the median (p50) or, if absent, the median-most available quantile
+    # (same rule as converge_quantiles).
+    p50 = quantiles.get("p50")
+    if p50 is None:
+        best_key = None
+        best_dist = None
+        for key in _PROB_BY_KEY:
+            if quantiles.get(key) is None:
+                continue
+            d = abs(_PROB_BY_KEY[key] - 0.50)
+            if best_dist is None or d < best_dist:
+                best_dist = d
+                best_key = key
+        if best_key is None:
+            return quantiles
+        p50 = quantiles.get(best_key)
+    try:
+        median = float(p50)
+    except (TypeError, ValueError):
+        return quantiles
+    if median != median:  # NaN
+        return quantiles
+
+    try:
+        sp = float(spot) if spot is not None else None
+    except (TypeError, ValueError):
+        sp = None
+    floor = 0.01 * sp if (sp is not None and sp == sp and sp > 0) else None
+
+    out: dict = {}
+    for key, val in quantiles.items():
+        if key not in _PROB_BY_KEY or val is None:
+            out[key] = val
+            continue
+        try:
+            fv = float(val)
+        except (TypeError, ValueError):
+            out[key] = val
+            continue
+        if fv != fv:  # NaN
+            out[key] = val
+            continue
+        q_new = median + s * (fv - median)
+        if floor is not None and q_new < floor:
+            q_new = floor
+        out[key] = q_new
+
+    # Re-sort the recognized quantile keys by cumulative probability so that,
+    # after any positivity clamp, the values remain monotone non-decreasing.
+    q_keys = [key for key in _PROB_BY_KEY if key in out and out[key] is not None]
+    numeric: list | None = []
+    for key in q_keys:
+        try:
+            numeric.append((key, float(out[key])))
+        except (TypeError, ValueError):
+            numeric = None
+            break
+    if numeric:
+        keys_by_prob = sorted((k2 for k2, _ in numeric),
+                              key=lambda kk: _PROB_BY_KEY[kk])
+        vals_sorted = sorted(v for _, v in numeric)
+        for key, v in zip(keys_by_prob, vals_sorted):
+            out[key] = v
+
+    return out
+
+
 def _to_dt(ts: Any) -> datetime | None:
     if ts is None:
         return None
