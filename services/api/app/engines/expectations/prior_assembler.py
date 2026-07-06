@@ -1300,7 +1300,12 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
                          "cap": p_terminal["cap"],
                          "exit_multiple": p_terminal["exit_multiple"],
                          "exit_multiple_sd": p_terminal["exit_multiple_sd"],
-                         "is_high_growth": p_terminal["is_high_growth"]},
+                         "is_high_growth": p_terminal["is_high_growth"],
+                         # thread the raw sector so run_dcf_distribution can look
+                         # up the PER-SECTOR tv_exit calibration scale
+                         # (XE_FV_EXIT_MULT_SCALE_BY_SECTOR). normalize_sector is
+                         # applied downstream; a raw vendor string is fine here.
+                         "_sector": sector},
             "wacc": {"base": wacc, "erp": wacc_info.get("erp") or 0.055,
                      "beta": wacc_info.get("beta") or 1.0, "rf": rf,
                      "size_premium": wacc_info.get("size_premium") or 0.0},

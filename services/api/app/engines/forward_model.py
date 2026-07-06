@@ -166,6 +166,84 @@ def _exit_mult_scale() -> float:
         return 1.0
 
 
+def _parse_exit_mult_scale_by_sector() -> dict[str, float]:
+    """Parse XE_FV_EXIT_MULT_SCALE_BY_SECTOR into a {canonical sector → clamped
+    scale} map.
+
+    Format: comma-separated "Sector:scale" pairs, e.g.
+      "Technology:0.6,Energy:0.9,Financials:0.7"
+    Sector keys are normalized to the canonical taxonomy label
+    (sector_taxonomy.normalize_sector) so vendor variants ("Information
+    Technology", "Financial Services", …) resolve to the same bucket. Each scale
+    is clamped to the same [0.2, 1.5] envelope as the global knob.
+
+    Tolerant: surrounding whitespace, blank/empty pairs, missing colon, and
+    NaN/garbage numeric values are all skipped (that entry simply doesn't appear
+    in the map → the caller falls back to the global scale). Never raises.
+
+    Read at CALL time (XE pattern). Unset/blank → {} → every sector falls back
+    to _exit_mult_scale() (which itself defaults 1.0 → byte-identical)."""
+    raw = os.getenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "") or ""
+    out: dict[str, float] = {}
+    if not raw.strip():
+        return out
+    try:
+        from .expectations.sector_taxonomy import normalize_sector
+    except Exception:
+        return out
+    for pair in raw.split(","):
+        pair = pair.strip()
+        if not pair or ":" not in pair:
+            continue
+        key_raw, _, val_raw = pair.partition(":")
+        key_raw = key_raw.strip()
+        val_raw = val_raw.strip()
+        if not key_raw or not val_raw:
+            continue
+        try:
+            v = float(val_raw)
+        except Exception:
+            continue
+        if v != v:  # NaN → skip (would leak through _clamp)
+            continue
+        try:
+            canon = normalize_sector(key_raw)
+        except Exception:
+            continue
+        if not canon:
+            continue
+        out[canon] = _clamp(v, 0.2, 1.5)
+    return out
+
+
+def _exit_mult_scale_for_sector(sector: str | None) -> float:
+    """Per-sector tv_exit calibration scale.
+
+    One global XE_FV_EXIT_MULT_SCALE forces a SINGLE de-bias scale across every
+    sector, so a scale that unbiases the blended fair value drives the most
+    over-valued sectors (e.g. Tech) to an implausibly low exit multiple. This
+    helper lets the tuner calibrate each sector independently:
+
+      * If XE_FV_EXIT_MULT_SCALE_BY_SECTOR has an entry for the (normalized)
+        sector → return that sector's clamped scale.
+      * ELSE → fall back to the existing global _exit_mult_scale().
+
+    When the per-sector map is unset AND the global is unset, this returns 1.0
+    (byte-identical to the pre-per-sector spine). Applied ONLY inside
+    run_dcf_distribution's tv_exit (spine-only), never to the shared
+    _sector_exit_multiple() consumed by the live LA path. Never raises."""
+    try:
+        by_sector = _parse_exit_mult_scale_by_sector()
+        if by_sector and sector:
+            from .expectations.sector_taxonomy import normalize_sector
+            canon = normalize_sector(sector)
+            if canon in by_sector:
+                return by_sector[canon]
+    except Exception:
+        pass
+    return _exit_mult_scale()
+
+
 def _safe_execute(conn, sql: str, params: dict | None = None):
     """Execute a query inside a SAVEPOINT so failures don't poison the transaction.
 
@@ -2068,12 +2146,18 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345,
         exit_mult_base = float(tp.get("exit_multiple", 14.0))
         exit_mult_sd = max(0.0, float(tp.get("exit_multiple_sd", 0.0)))
         is_high_growth = bool(tp.get("is_high_growth", False))
-        # tv_exit-ONLY calibration knob (XE_FV_EXIT_MULT_SCALE). Scales the sector
-        # mid-cycle exit multiple down to an unbiased level to correct the built-in
-        # multiple-EXPANSION bias. Default 1.0 → exit_mult_base*1.0 == exit_mult_base
-        # exactly (IEEE) → tv_exit and the whole distribution byte-identical. Applied
-        # here (spine-only), NOT inside the shared _sector_exit_multiple().
-        exit_mult_scale = _exit_mult_scale()
+        # tv_exit-ONLY calibration knob. Scales the sector mid-cycle exit
+        # multiple down to an unbiased level to correct the built-in
+        # multiple-EXPANSION bias. PER-SECTOR (XE_FV_EXIT_MULT_SCALE_BY_SECTOR)
+        # when a scale is mapped for this symbol's sector, else falls back to the
+        # GLOBAL XE_FV_EXIT_MULT_SCALE. The sector is threaded via tp["_sector"]
+        # (set by the prior assembler where the sector is known), falling back to
+        # the prior-level "sector" field. Default (both unset) → 1.0 →
+        # exit_mult_base*1.0 == exit_mult_base exactly (IEEE) → tv_exit and the
+        # whole distribution byte-identical. Applied here (spine-only), NOT inside
+        # the shared _sector_exit_multiple() (live LA path untouched).
+        _exit_sector = tp.get("_sector") or prior.get("sector")
+        exit_mult_scale = _exit_mult_scale_for_sector(_exit_sector)
         exit_mult_base = exit_mult_base * exit_mult_scale
 
         # wacc_base is the kept _compute_wacc output (already includes the size
@@ -2197,6 +2281,11 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345,
         if exit_mult_scale != 1.0:
             out["exit_mult_scale"] = exit_mult_scale
             out["exit_multiple_base_scaled"] = exit_mult_base
+            # record the sector the scale was resolved for (per-sector map) —
+            # only when a non-1.0 scale actually fired, so the default output
+            # carries no _sector provenance leak.
+            if _exit_sector:
+                out["exit_mult_scale_sector"] = _exit_sector
         return out
     except Exception as e:  # never raise
         log.warning("run_dcf_distribution failed for %s: %s",
