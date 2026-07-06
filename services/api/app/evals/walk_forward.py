@@ -390,6 +390,16 @@ def run_walk_forward(universe: list[str], anchors: list[str], region: str = "us"
     if owns:
         conn = get_engine().connect()
 
+    # Single-apply guard: κ can be applied engine-side (XE_FV_CONVERGENCE_KAPPA,
+    # since it was wired into the engine) OR harness-side (convergence_kappa). They
+    # apply the SAME transform at different sites and would STACK multiplicatively.
+    # When we re-center harness-side, force the engine knob to identity so κ is
+    # applied EXACTLY ONCE. Restored in the finally.
+    _kappa_env_snap = None
+    if _apply_convergence:
+        _kappa_env_snap = _snapshot_env(["XE_FV_CONVERGENCE_KAPPA"])
+        os.environ["XE_FV_CONVERGENCE_KAPPA"] = "1.0"
+
     records: list[dict] = []
     n_attempted = 0
     n_skipped = 0
@@ -469,6 +479,8 @@ def run_walk_forward(universe: list[str], anchors: list[str], region: str = "us"
                 }
                 records.append(rec)
     finally:
+        if _kappa_env_snap is not None:
+            _restore_env(_kappa_env_snap)
         if owns and conn is not None:
             try:
                 conn.close()
@@ -939,7 +951,13 @@ def _collect_raw_records(universe: list[str], anchors: list[str], region: str,
         n_skipped += 1
         skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
 
-    for symbol in universe:
+    # Single-apply guard: these raw records get re-centered harness-side per kappa
+    # (_converged_record). Force the engine-side knob to identity so κ is never
+    # applied twice (see run_walk_forward). Restored in the finally.
+    _kappa_env_snap = _snapshot_env(["XE_FV_CONVERGENCE_KAPPA"])
+    os.environ["XE_FV_CONVERGENCE_KAPPA"] = "1.0"
+    try:
+      for symbol in universe:
         sym = (symbol or "").strip().upper()
         if not sym:
             continue
@@ -957,6 +975,8 @@ def _collect_raw_records(universe: list[str], anchors: list[str], region: str,
             rec = _rec_from_fc(sym, anchor, fc)
             rec["anchor"] = anchor
             records.append(rec)
+    finally:
+        _restore_env(_kappa_env_snap)
     return records, n_skipped, skip_reasons
 
 

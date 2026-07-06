@@ -612,6 +612,14 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
         raw_q = (agg.get("fair_value") or {}).get("quantiles") or {}
         widened_q = ic.widen_quantiles(raw_q, cal_map=cal_map)
         widened_q = xp._winsor_final_quantiles(widened_q, spot)
+        # CONVERGENCE κ (A1) — the LAST re-centering of the published fair value,
+        # applied at the SAME final-quantile site as the live pipeline (after
+        # winsor, downstream of all source de-bias) so the backtest scores the
+        # exact published quantiles. Default κ=1.0 → identity (byte-identical).
+        _kappa_prov: dict = {}
+        widened_q = xp._apply_convergence_kappa(widened_q, spot, _kappa_prov)
+        if _kappa_prov.get("fv_convergence"):
+            result["fv_convergence"] = _kappa_prov["fv_convergence"]
         baseline_p = xp._baseline_p_beat(seats)
         raw_p_beat = xp._p_beat_sector(widened_q, spot, agg.get("p_exceed"))
         cal = ic.calibrate_probability(raw_p_beat, baseline_p=baseline_p,

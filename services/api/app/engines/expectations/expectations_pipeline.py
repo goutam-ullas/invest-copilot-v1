@@ -137,6 +137,61 @@ def _clamp01_pos(x: float) -> float:
     return max(0.01, min(1.0, x))
 
 
+def _fv_convergence_kappa() -> float:
+    """Convergence rate κ for the FINAL published fair-value re-centering (A1).
+
+    Read call-time from XE_FV_CONVERGENCE_KAPPA, clamped to [0.0, 1.0]. Default
+    "1.0" == IDENTITY (byte-identical published output — prod untouched until this
+    is harness-tuned and explicitly lowered). NaN / blank / garbage → 1.0.
+
+    κ<1 pulls the whole fair-value distribution toward spot (median → spot*(1+κ*gap),
+    width preserved) as the LAST re-centering step after all source-level de-bias
+    (exit-mult scale, ERP, reversion, inversion anchoring) — the honest completion
+    given the deterministic spine has rank-IC≈0 (per-name variation is noise)."""
+    raw = os.getenv("XE_FV_CONVERGENCE_KAPPA", "1.0")
+    try:
+        k = float(raw)
+    except (TypeError, ValueError):
+        return 1.0
+    if k != k:  # NaN
+        return 1.0
+    return max(0.0, min(1.0, k))
+
+
+def _apply_convergence_kappa(widened_q: dict, spot: float,
+                             provenance: dict | None = None) -> dict:
+    """Re-center the FINAL published quantiles toward spot by the κ knob. This is
+    the SINGLE final-quantile chokepoint for the convergence transform — applied
+    AFTER winsorization (and, in the live path, after the contested widen), so it
+    is strictly downstream of every source-level de-bias.
+
+    κ==1.0 → identity → the input dict is returned UNCHANGED (no provenance key,
+    so the default is byte-identical). When κ != 1.0 and spot>0 and a p50 exists,
+    the transform re-centers to spot*(1+κ*gap) with width preserved; the optional
+    `provenance` dict records κ + pre/post p50 for audit. Never raises."""
+    kappa = _fv_convergence_kappa()
+    if kappa == 1.0 or not widened_q or not spot or spot <= 0:
+        return widened_q
+    if widened_q.get("p50") is None:
+        return widened_q  # no median → leave unchanged
+    try:
+        pre_p50 = widened_q.get("p50")
+        converged = common.converge_quantiles(widened_q, spot, kappa)
+        if converged is None:
+            return widened_q
+        if provenance is not None:
+            provenance["fv_convergence"] = {
+                "kappa": kappa,
+                "pre_p50": pre_p50,
+                "post_p50": converged.get("p50"),
+                "spot": spot,
+            }
+        return converged
+    except Exception as e:
+        log.warning("_apply_convergence_kappa failed (spot=%s): %s", spot, e)
+        return widened_q
+
+
 def _resolve_compat_industry(conn, symbol: str) -> str | None:
     """Resolve the symbol's GICS industry for the compat analyst_research row so
     the industry calibrator (assumptions_researcher._lookup_industry_growth_anchor
@@ -416,10 +471,21 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
             widened_q = _apply_contested_widen(widened_q, decision)
             widened_q = _winsor_final_quantiles(widened_q, spot)
 
+        # 7c: CONVERGENCE κ — the LAST re-centering of the published fair value
+        # (A1). Applied AFTER winsor + the contested widen, so it is strictly
+        # downstream of every source-level de-bias (exit-mult scale, ERP,
+        # reversion, inversion anchoring). Default κ=1.0 → identity → the
+        # published quantiles are byte-identical. Provenance recorded only when
+        # κ != 1.0 (keeps the default output unchanged).
+        kappa_prov: dict = {}
+        widened_q = _apply_convergence_kappa(widened_q, spot, kappa_prov)
+
         # 8: assemble the distribution object + the compat payload.
         distribution = _build_distribution_object(
             sym, region, now, spot, sector, prior, prior_dist, agg,
             widened_q, cal, p_beat_pct)
+        if kappa_prov.get("fv_convergence"):
+            distribution["fv_convergence"] = kappa_prov["fv_convergence"]
         # Phase 4 (ship-dark, additive): attach bear/base/bull scenarios (+
         # falsifier triggers) and the narrated brief for PUBLISHED names only —
         # both are moot on an abstain and cost real compute/LLM, so we skip them

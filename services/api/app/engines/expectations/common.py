@@ -28,6 +28,135 @@ from ...db import get_engine  # noqa: F401 — re-exported for monkeypatching in
 log = logging.getLogger(__name__)
 
 
+# Map a quantile KEY to its cumulative probability. Mirrors the same table in
+# app/evals/backtest_scoring._PROB_BY_KEY so converge_quantiles here and there
+# behave identically.
+_PROB_BY_KEY: dict[str, float] = {
+    "p05": 0.05,
+    "p10": 0.10,
+    "p25": 0.25,
+    "p50": 0.50,
+    "p75": 0.75,
+    "p90": 0.90,
+    "p95": 0.95,
+}
+
+
+def converge_quantiles(quantiles: dict | None, spot: float | None,
+                       kappa: float | None) -> dict | None:
+    """RE-CENTER a fair-value quantile set toward spot via a convergence rate
+    `kappa`, PRESERVING the width. Shared engine copy of the transform that lives
+    in app/evals/backtest_scoring.converge_quantiles — SAME math, byte-identical
+    behavior — so the engine can call it without importing the evals harness.
+
+    Transform (a pure TRANSLATION — every quantile shifted by the same amount)
+    -------------------------------------------------------------------------
+        gap   = p50/spot - 1                         # the fair-value gap vs spot
+        shift = (kappa - 1.0) * (p50 - spot)         # = spot*(1+kappa*gap) - p50
+        q_new = q + shift    for EVERY quantile key
+
+    So the new median = spot*(1 + kappa*gap) and, because every quantile is
+    shifted by the SAME `shift`, the spread (e.g. p90 - p10) is UNCHANGED.
+
+    Special cases
+    -------------
+    * kappa == 1.0                      -> shift == 0 -> IDENTITY (input returned).
+    * No p50 (nor nearest-median key), spot <= 0, or non-finite inputs
+                                        -> return the input UNCHANGED (never raises).
+
+    Positivity clamp
+    ----------------
+    A large downshift could push a low-tail quantile <= 0; each transformed
+    quantile is floored at 0.01*spot and the recognized quantile keys are
+    RE-SORTED by cumulative probability so monotonicity is preserved.
+    """
+    if not quantiles or not isinstance(quantiles, dict):
+        return quantiles
+    try:
+        sp = float(spot) if spot is not None else None
+    except (TypeError, ValueError):
+        return quantiles
+    if sp is None or sp <= 0 or sp != sp:
+        return quantiles
+    if kappa is None:
+        return quantiles
+    try:
+        k = float(kappa)
+    except (TypeError, ValueError):
+        return quantiles
+    if k != k:  # NaN
+        return quantiles
+
+    # Identity fast-path: kappa == 1.0 -> no shift -> return input unchanged.
+    if k == 1.0:
+        return quantiles
+
+    # Find the median (p50) or, if absent, the median-most available quantile.
+    p50 = quantiles.get("p50")
+    if p50 is None:
+        best_key = None
+        best_dist = None
+        for key in _PROB_BY_KEY:
+            if quantiles.get(key) is None:
+                continue
+            d = abs(_PROB_BY_KEY[key] - 0.50)
+            if best_dist is None or d < best_dist:
+                best_dist = d
+                best_key = key
+        if best_key is None:
+            return quantiles
+        p50 = quantiles.get(best_key)
+    try:
+        median = float(p50)
+    except (TypeError, ValueError):
+        return quantiles
+    if median != median:  # NaN
+        return quantiles
+
+    shift = (k - 1.0) * (median - sp)
+    if shift != shift:  # NaN guard
+        return quantiles
+
+    floor = 0.01 * sp
+    out: dict = {}
+    for key, val in quantiles.items():
+        if key not in _PROB_BY_KEY or val is None:
+            # pass through non-quantile / missing keys untouched
+            out[key] = val
+            continue
+        try:
+            fv = float(val)
+        except (TypeError, ValueError):
+            out[key] = val
+            continue
+        if fv != fv:  # NaN
+            out[key] = val
+            continue
+        q_new = fv + shift
+        if q_new < floor:  # positivity clamp on the (low) tail
+            q_new = floor
+        out[key] = q_new
+
+    # Re-sort the recognized quantile keys by cumulative probability so that,
+    # after clamping the low tail, the values remain monotone non-decreasing.
+    q_keys = [key for key in _PROB_BY_KEY if key in out and out[key] is not None]
+    numeric: list | None = []
+    for key in q_keys:
+        try:
+            numeric.append((key, float(out[key])))
+        except (TypeError, ValueError):
+            numeric = None
+            break
+    if numeric:
+        keys_by_prob = sorted((k2 for k2, _ in numeric),
+                              key=lambda kk: _PROB_BY_KEY[kk])
+        vals_sorted = sorted(v for _, v in numeric)
+        for key, v in zip(keys_by_prob, vals_sorted):
+            out[key] = v
+
+    return out
+
+
 def _to_dt(ts: Any) -> datetime | None:
     if ts is None:
         return None
