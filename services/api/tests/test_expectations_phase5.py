@@ -285,8 +285,12 @@ def test_pit_llm_cutoff(monkeypatch):
     monkeypatch.delenv("XE_PIT_LLM_CUTOFF", raising=False)
     assert pit._pit_llm_cutoff_ok("2026-04-01") is False  # unknown → contaminated
     monkeypatch.setenv("XE_PIT_LLM_CUTOFF", "2025-01-01")
-    assert pit._pit_llm_cutoff_ok("2026-04-01") is False  # anchor after cutoff
-    assert pit._pit_llm_cutoff_ok("2024-06-01") is True    # anchor before cutoff
+    # CLEAN when the model's cutoff predates the anchor (blind to the forward window):
+    assert pit._pit_llm_cutoff_ok("2026-04-01") is True   # cutoff 2025-01 < anchor 2026-04 → clean
+    # CONTAMINATED when the anchor is before the cutoff (model knows post-anchor facts):
+    assert pit._pit_llm_cutoff_ok("2024-06-01") is False  # cutoff 2025-01 > anchor 2024-06 → leaked
+    # boundary: anchor exactly AT the cutoff is clean (nothing strictly after is known):
+    assert pit._pit_llm_cutoff_ok("2025-01-01") is True    # cutoff == anchor → clean
 
 
 def test_pit_persist_roundtrip(db_engine):

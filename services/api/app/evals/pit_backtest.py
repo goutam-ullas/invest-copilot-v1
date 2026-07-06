@@ -480,7 +480,13 @@ def _pit_llm_cutoff_ok(anchor_date: str) -> bool:
     if not cutoff:
         return False
     try:
-        return anchor_date <= cutoff  # lexical YYYY-MM-DD compare is correct
+        # CLEAN ⟺ the model's training cutoff is at/before the anchor, so it could
+        # not have memorized any post-anchor fact. (Earlier this was inverted —
+        # `anchor_date <= cutoff` — which marked anchors AFTER the cutoff, the
+        # genuinely-clean forward case, as contaminated; it only escaped notice
+        # because the first blind test anchored exactly AT the cutoff, where both
+        # directions agree by equality.)
+        return cutoff <= anchor_date  # lexical YYYY-MM-DD compare is correct
     except Exception:
         return False
 
