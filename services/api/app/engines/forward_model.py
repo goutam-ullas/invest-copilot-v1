@@ -142,6 +142,30 @@ def _clamp(val: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, val))
 
 
+def _exit_mult_scale() -> float:
+    """Multiplicative scale on the sector mid-cycle EV/EBITDA exit multiple used
+    for the expectations-engine spine terminal value (tv_exit).
+
+    The static sector mid-cycle multiples (SECTOR_EXIT_EV_EBITDA) sit ABOVE where
+    most names actually trade, so "exit at sector midcycle" is a built-in multiple
+    EXPANSION for the majority of symbols → a systematic BULLISH bias baked into
+    the published fair value. This knob lets the 3-way tuner calibrate the exit
+    multiple down to an unbiased level at the source (rather than post-hoc).
+
+    Read at CALL time (XE pattern). Default "1.0" → tv_exit unchanged → the whole
+    spine is byte-identical. Non-numeric/blank → 1.0. Clamped to a sane
+    [0.2, 1.5] envelope. Applied ONLY inside run_dcf_distribution's tv_exit
+    (via exit_mult_draw) — never to the shared _sector_exit_multiple() (which the
+    live LA run_dcf path and the prior assembler also consume)."""
+    try:
+        s = float(os.getenv("XE_FV_EXIT_MULT_SCALE", "1.0"))
+        if s != s:  # NaN (e.g. the literal "nan") — _clamp would leak it as 1.5
+            return 1.0
+        return _clamp(s, 0.2, 1.5)
+    except Exception:
+        return 1.0
+
+
 def _safe_execute(conn, sql: str, params: dict | None = None):
     """Execute a query inside a SAVEPOINT so failures don't poison the transaction.
 
@@ -2044,6 +2068,13 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345,
         exit_mult_base = float(tp.get("exit_multiple", 14.0))
         exit_mult_sd = max(0.0, float(tp.get("exit_multiple_sd", 0.0)))
         is_high_growth = bool(tp.get("is_high_growth", False))
+        # tv_exit-ONLY calibration knob (XE_FV_EXIT_MULT_SCALE). Scales the sector
+        # mid-cycle exit multiple down to an unbiased level to correct the built-in
+        # multiple-EXPANSION bias. Default 1.0 → exit_mult_base*1.0 == exit_mult_base
+        # exactly (IEEE) → tv_exit and the whole distribution byte-identical. Applied
+        # here (spine-only), NOT inside the shared _sector_exit_multiple().
+        exit_mult_scale = _exit_mult_scale()
+        exit_mult_base = exit_mult_base * exit_mult_scale
 
         # wacc_base is the kept _compute_wacc output (already includes the size
         # premium); the per-draw WACC perturbs around it, so no separate
@@ -2159,6 +2190,13 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345,
         }
         if draw_records is not None:
             out["draw_records"] = draw_records
+        # Provenance for the tv_exit calibration — only when the knob is engaged,
+        # so the default (scale == 1.0) output is byte-identical to the prior
+        # contract. Records the applied scale + the resulting scaled sector exit
+        # multiple base that fed tv_exit.
+        if exit_mult_scale != 1.0:
+            out["exit_mult_scale"] = exit_mult_scale
+            out["exit_multiple_base_scaled"] = exit_mult_base
         return out
     except Exception as e:  # never raise
         log.warning("run_dcf_distribution failed for %s: %s",
