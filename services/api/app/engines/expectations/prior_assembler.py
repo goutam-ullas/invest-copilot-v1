@@ -147,6 +147,41 @@ def _fv_growth_sd_shrink() -> float:
         return 0.6
 
 
+def _fv_full_inversion_anchor() -> bool:
+    """SHIP-DARK gate (default OFF, call-time getenv) for EXTENDED inversion
+    anchoring — root-fix for the systematic bullishness. The base construction
+    (always on) anchors only years-2-5 growth + terminal margin to the
+    spot-consistent inversion; year-1 growth stays generic consensus, WACC stays
+    CAPM (both MORE optimistic than the inversion → fair value floats above spot
+    even at reversion 0). When ON, EXTEND the anchoring (same _anch + same
+    reversion weight w) to also blend the year-1 growth and the WACC toward the
+    (symbol-specific, spot-consistent) inversion. OFF → byte-identical to today
+    (only p_25 + p_margin anchored, no _anchored_drivers key)."""
+    return os.getenv("XE_FV_FULL_INVERSION_ANCHOR", "0").lower() in ("1", "true", "yes")
+
+
+def _wacc_erp_override() -> float | None:
+    """The equity-risk-premium override for the CAPM WACC, read at call time.
+    Returns None when XE_WACC_ERP is unset (→ the WACC chain resolves the ERP
+    exactly as today: implied-ERP table / macro overlay / any PIT/regime
+    override — DEFAULT BYTE-IDENTICAL). When set (e.g. a more historically
+    grounded ~0.05), it is threaded through _compute_wacc's EXISTING
+    assumptions["wacc_erp"] override plumbing (the same mechanism the PIT path
+    uses), so the harness can test a higher ERP with no new code path.
+
+    NOTE: the default is NOT injected as 0.04. The diagnosis observed the
+    effective prod ERP resolving near 0.04 via get_erp_with_fallback; injecting
+    a literal 0.04 override would SUPPRESS that live resolution and NOT be
+    byte-identical. So unset → no override → today's behavior exactly."""
+    raw = os.getenv("XE_WACC_ERP")
+    if raw is None or raw.strip() == "":
+        return None
+    try:
+        return _clamp(float(raw), 0.0, 0.15)
+    except Exception:
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Idio-vol estimator vs the SECTOR ETF (PR-2.3) — the min-spread floor input.
 # ---------------------------------------------------------------------------
@@ -953,6 +988,19 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
         # honestly stays leaked.
         pit_rates_anchored = _rf_pit is not None and _erp_pit is not None
         pit_wacc_overrides = ov or None
+
+    # NEW knob XE_WACC_ERP (default UNSET → byte-identical): a tunable CAPM
+    # equity-risk-premium threaded through _compute_wacc's EXISTING
+    # assumptions["wacc_erp"] override (the same plumbing the PIT path uses).
+    # Only applied when the PIT path did NOT already set an anchored wacc_erp —
+    # the point-in-time as-of ERP read stays authoritative on the backtest path.
+    _erp_knob = _wacc_erp_override()
+    if _erp_knob is not None and not (pit_wacc_overrides
+                                      and pit_wacc_overrides.get("wacc_erp") is not None):
+        _ov_erp = dict(pit_wacc_overrides or {})
+        _ov_erp["wacc_erp"] = _erp_knob
+        pit_wacc_overrides = _ov_erp
+
     wacc_info = _compute_wacc(sym, conn, market_cap,
                               assumptions=pit_wacc_overrides,
                               historical=historical)
@@ -1108,6 +1156,7 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
     # market-implied drivers — the honest variant signal. Dispersions shrink
     # from the cross-sectional cohort sd toward single-firm forecast uncertainty.
     anchored = False
+    anchored_drivers: list[str] | None = None
     try:
         # imp_res is the HOISTED inversion result (SPEC v3 — computed once,
         # before the WACC block, same call/args). Anchoring logic unchanged.
@@ -1130,6 +1179,51 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
             # compounding; year-1 is a single, low-leverage year.
             p_25["mean"] = _anch(impd.get("implied_5y_cagr"), p_25["mean"])
             p_margin["mstar_mean"] = _anch(impd.get("terminal_margin"), p_margin["mstar_mean"])
+
+            # --- ROOT-FIX (2026-07-06): EXTENDED inversion anchoring, SHIP-DARK
+            # under XE_FV_FULL_INVERSION_ANCHOR. The base construction above
+            # leaves year-1 growth on generic consensus and WACC on generic CAPM
+            # (both MORE optimistic than the spot-consistent inversion), so the
+            # fair value floats above spot even at reversion 0. When the flag is
+            # ON we blend those TWO remaining drivers toward the inversion with
+            # the SAME reversion weight w — pulling the whole driver vector back
+            # onto the spot-reproducing construction. Each field is guarded: a
+            # None inversion key leaves the current value (never anchors to
+            # None). OFF → nothing here runs → byte-identical.
+            if _fv_full_inversion_anchor():
+                _anchored: list[str] = []
+                # year-1 growth ← implied g0 (the inversion's near-term driver)
+                _iv_y1 = impd.get("g0")
+                if _iv_y1 is not None:
+                    p_y1["mean"] = _anch(_iv_y1, p_y1["mean"])
+                    _anchored.append("growth_y1")
+                # terminal growth: the inversion exposes NO scalar terminal-growth
+                # key (its perpetuity is implied via fade_lambda/fade_horizon/g0,
+                # not a standalone driver), so there is nothing PIT-safe to anchor
+                # to — left on the existing base-rate/Gordon-capped prior. (Guard
+                # kept for forward-compat if a key is ever added.)
+                _iv_tg = impd.get("terminal_growth")  # currently absent → skip
+                if _iv_tg is not None:
+                    _tg_anchored = _anch(_iv_tg, p_terminal["g_mean"])
+                    # respect the existing Gordon cap (never > rf, never > wacc-1%)
+                    p_terminal["g_mean"] = round(
+                        _clamp(min(_tg_anchored, p_terminal["cap"]),
+                               min(-0.02, p_terminal["cap"]), p_terminal["cap"]), 5)
+                    _anchored.append("terminal_growth")
+                # WACC ← dual implied_wacc (the spot-consistent discount rate).
+                # implied_wacc lives under imp_res["dual"], NOT impd. Absent →
+                # skip. When anchored, re-derive the terminal-growth base cap
+                # consistently (g_term_base = min(base, wacc-1%)); rf is the CAPM
+                # risk-free and is NOT re-derived (the inversion exposes only the
+                # composite WACC, not its rf/beta decomposition).
+                _iv_wacc = (imp_res.get("dual") or {}).get("implied_wacc")
+                if _iv_wacc is not None:
+                    wacc = _anch(_iv_wacc, wacc)
+                    g_term_base = min(WACC_TERMINAL_GROWTH_BASE, wacc - 0.01)
+                    _anchored.append("wacc")
+                # base drivers are always anchored when we reach here
+                anchored_drivers = ["growth_2_5", "terminal_margin"] + _anchored
+
             # base shrink (all drivers) toward single-firm forecast uncertainty,
             # plus an ADDITIONAL growth-specific shrink (growth's cohort sd most
             # overstates single-firm uncertainty + it compounds hardest — see
@@ -1224,6 +1318,11 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
         # is enabled AND produced a temperature (flag off / data-missing → no
         # key, so the flag-off prior is byte-identical).
         prior["regime"] = regime_info
+    if anchored_drivers is not None:
+        # ROOT-FIX provenance — which drivers were inversion-anchored. Added
+        # ONLY when the XE_FV_FULL_INVERSION_ANCHOR extension fired (base-only
+        # anchoring leaves this None → flag-off prior is byte-identical).
+        prior["_anchored_drivers"] = anchored_drivers
     if anchor_pit:
         # PR-5.2: attach the explicit PIT leakage accounting to the prior so the
         # harness can score exactly how contaminated the replay is (0 = clean).
