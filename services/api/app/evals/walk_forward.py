@@ -218,6 +218,9 @@ def _fold_engine_summary(scored: list[dict]) -> dict:
         # bias in percentage POINTS (mean signed error, positive = over-optimistic)
         "bias_pp": (lambda m: round(m * 100.0, 3) if m is not None else None)(
             _mean([s["signed_error_pct"] for s in scored])),
+        # |bias| in pp — the objective for CALIBRATION/de-bias tuning (lower=better)
+        "abs_bias_pp": (lambda m: round(abs(m) * 100.0, 3) if m is not None else None)(
+            _mean([s["signed_error_pct"] for s in scored])),
     }
 
 
@@ -860,7 +863,11 @@ _VAL_END_DEFAULT = "2020-01-01"
 
 def _obj_key(objective: str) -> str:
     """Map the objective name to the fold-summary metric key (lower = better)."""
-    return "pinball_mean" if objective == "pinball" else "crps_mean"
+    if objective == "pinball":
+        return "pinball_mean"
+    if objective == "bias":          # |bias| — for calibration/de-bias tuning
+        return "abs_bias_pp"
+    return "crps_mean"
 
 
 def _collect_setting_records(universe: list[str], anchors: list[str],

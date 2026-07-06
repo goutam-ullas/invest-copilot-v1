@@ -145,8 +145,9 @@ def main() -> int:
                     help="TRAIN/VALIDATION boundary for --tune (default 2017-01-01).")
     ap.add_argument("--val-end", default="2020-01-01",
                     help="VALIDATION/TEST boundary for --tune (default 2020-01-01).")
-    ap.add_argument("--objective", default="crps", choices=["crps", "pinball"],
-                    help="tuning objective, lower=better (default crps).")
+    ap.add_argument("--objective", default="crps", choices=["crps", "pinball", "bias"],
+                    help="tuning objective, lower=better (crps | pinball | bias=|bias_pp| "
+                         "for calibration/de-bias tuning). Default crps.")
     args = ap.parse_args()
 
     universe = ([s.strip().upper() for s in args.symbols.split(",") if s.strip()]
