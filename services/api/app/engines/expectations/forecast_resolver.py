@@ -11,7 +11,9 @@ Object types → metrics:
   price_quantiles       pinball, crps (both spot-normalized), coverage_hit
   rel_return_quintiles  rps
   event_prob            brier (mean across events)
-  fundamental_path      pinball (mean across printed quarters, |actual|-normalized)
+  fundamental_path      pinball (mean across printed quarters, |actual|-normalized;
+                        metric "eps" vs actual_eps, metric "revenue" vs
+                        revenue_actual — E0.3)
   trigger               brier on fired/expired (price_cross kind only in Phase 0)
 
 Flag-gated (XE_FORECAST_RESOLUTION_ENABLED, default off). Never raises.
@@ -236,18 +238,60 @@ def _consensus_eps_for_period(snap: dict, period_end: str) -> float | None:
     return best_eps
 
 
+def _consensus_rev_for_period(snap: dict, period_end: str) -> float | None:
+    """E0.3 — the snapshotted consensus REVENUE for the fiscal period matching
+    `period_end` (±45d), or None. Mirrors _consensus_eps_for_period (which stays
+    byte-identical) reading `rev_est_mean` from the same eps_forward_periods
+    vintages. Never returns a neighboring quarter's estimate."""
+    periods = snap.get("eps_forward_periods")
+    if not isinstance(periods, list):
+        # legacy single-period snapshot shape
+        if snap.get("eps_period_end") is not None and snap.get("rev_est_mean") is not None:
+            periods = [{"period_end": snap.get("eps_period_end"),
+                        "rev_est_mean": snap.get("rev_est_mean")}]
+        else:
+            return None
+    try:
+        target = datetime.fromisoformat(str(period_end)[:10])
+    except ValueError:
+        return None
+    best_rev = None
+    best_gap = None
+    for p in periods:
+        if not isinstance(p, dict) or p.get("rev_est_mean") is None:
+            continue
+        try:
+            pe = datetime.fromisoformat(str(p.get("period_end"))[:10])
+        except (TypeError, ValueError):
+            continue
+        gap = abs((pe - target).days)
+        if gap <= _FUNDAMENTAL_PERIOD_TOLERANCE_DAYS and (best_gap is None or gap < best_gap):
+            best_gap = gap
+            best_rev = float(p["rev_est_mean"])
+    return best_rev
+
+
 def _score_fundamental_path(conn, row: dict, now: datetime) -> list[dict] | None:
     """Score quarters that have printed. Returns None (leave unresolved) while
     quarters are still pending and resolve_at hasn't elapsed. Each quarter's
     consensus comparison joins to ITS OWN snapshotted fiscal period (±45d);
-    unmatched quarters score vs realized only."""
+    unmatched quarters score vs realized only.
+
+    Metrics: "eps" (default, byte-identical to Phase 0) scores vs
+    earnings_actuals.actual_eps with the publish-time snapshot's per-period
+    eps_est_mean as the consensus baseline. "revenue" (E0.3) mirrors it vs
+    earnings_actuals.revenue_actual; its consensus baseline prefers the
+    publish-time snapshot's per-period rev_est_mean (the same frozen-vintage
+    discipline as EPS — no lookahead), falling back to the report-date-frozen
+    earnings_actuals.revenue_estimated vintage (mig 0222) when the snapshot has
+    no matching period. Both scale pinball by max(|actual|, 0.01)."""
     payload = _loads(row["payload_json"])
     quarters = payload.get("quarters")
     if not isinstance(quarters, list) or not quarters:
         return []
     metric_name = str(payload.get("metric") or "eps").strip().lower()
-    if metric_name != "eps":
-        return []  # only EPS paths are resolvable from earnings_actuals in Phase 0
+    if metric_name not in ("eps", "revenue"):
+        return []  # only EPS/revenue paths are resolvable from earnings_actuals
 
     losses: list[float] = []
     cons_losses: list[float] = []
@@ -259,13 +303,24 @@ def _score_fundamental_path(conn, row: dict, now: datetime) -> list[dict] | None
         period_end = str(q.get("period_end") or "")[:10]
         if not period_end:
             continue
+        vintage_rev_baseline: float | None = None
         try:
-            arow = conn.execute(text(
-                "SELECT actual_eps FROM earnings_actuals "
-                "WHERE symbol = :s AND period_end LIKE :pe || '%' "
-                "  AND actual_eps IS NOT NULL "
-                "ORDER BY period_end DESC LIMIT 1"
-            ), {"s": row["symbol"].upper(), "pe": period_end}).fetchone()
+            if metric_name == "revenue":
+                arow = conn.execute(text(
+                    "SELECT revenue_actual, revenue_estimated FROM earnings_actuals "
+                    "WHERE symbol = :s AND period_end LIKE :pe || '%' "
+                    "  AND revenue_actual IS NOT NULL "
+                    "ORDER BY period_end DESC LIMIT 1"
+                ), {"s": row["symbol"].upper(), "pe": period_end}).fetchone()
+                if arow is not None and arow[1] is not None:
+                    vintage_rev_baseline = float(arow[1])
+            else:
+                arow = conn.execute(text(
+                    "SELECT actual_eps FROM earnings_actuals "
+                    "WHERE symbol = :s AND period_end LIKE :pe || '%' "
+                    "  AND actual_eps IS NOT NULL "
+                    "ORDER BY period_end DESC LIMIT 1"
+                ), {"s": row["symbol"].upper(), "pe": period_end}).fetchone()
         except Exception as e:
             log.debug("fundamental_path actuals lookup failed: %s", e)
             arow = None
@@ -277,7 +332,12 @@ def _score_fundamental_path(conn, row: dict, now: datetime) -> list[dict] | None
         loss = scoring.pinball_loss(actual, q, scale=scale)
         if loss is not None:
             losses.append(loss)
-        cons_point = _consensus_eps_for_period(snap, period_end)
+        if metric_name == "revenue":
+            cons_point = _consensus_rev_for_period(snap, period_end)
+            if cons_point is None:
+                cons_point = vintage_rev_baseline
+        else:
+            cons_point = _consensus_eps_for_period(snap, period_end)
         if cons_point is not None:
             # point forecast → pinball at the median only
             cons = scoring.pinball_loss(actual, {"p50": cons_point}, scale=scale)
@@ -432,12 +492,18 @@ def _refresh_scoreboard(conn, now: datetime) -> None:
     """Aggregate mean score per (source, horizon, metric) → source_scoreboard.
     Sector granularity arrives with the base-rate cohorts in Phase 1;
     Phase 0 aggregates at sector='ALL'."""
+    # fundamental_path rows are excluded: their horizon_days drifts daily
+    # (recomputed against a fixed resolve date) which fragments buckets, and
+    # their |actual|-normalized pinball is incommensurable with spot-normalized
+    # price pinball. Fundamental skill feeds the cell-skill machinery instead;
+    # an object_type-aware scoreboard is the proper future home.
     rows = conn.execute(text("""
         SELECT fl.model_version, fl.horizon_days, fs.metric,
                COUNT(*) AS n, AVG(fs.value) AS avg_score
         FROM forecast_scores fs
         JOIN forecast_ledger fl ON fl.id = fs.ledger_id
         WHERE fs.value IS NOT NULL
+          AND fl.object_type <> 'fundamental_path'
         GROUP BY fl.model_version, fl.horizon_days, fs.metric
     """)).fetchall()
     for mv, hz, metric, n, avg_score in rows:

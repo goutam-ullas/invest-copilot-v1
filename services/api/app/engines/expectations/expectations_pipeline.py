@@ -66,6 +66,45 @@ log = logging.getLogger(__name__)
 MODEL_VERSION = "expectations_engine:v1"
 _LEDGER_HORIZON_DAYS = 365
 
+# E0.3 — fundamental-path ledger journaling (ship-dark).
+# Max forward quarters journaled per fundamental_path row (plan: 2-4Q paths).
+_FUNDAMENTAL_MAX_QUARTERS = 4
+# resolve_at for fundamental rows = last forecasted period_end + this report
+# lag (earnings typically print ~2-6 weeks after the fiscal quarter closes;
+# the resolver's early pass scores printed quarters BEFORE resolve_at anyway,
+# so this only bounds the "all quarters must have printed by now" fallback).
+_FUNDAMENTAL_REPORT_LAG_DAYS = 45
+
+
+def _ledger_horizons() -> list[int]:
+    """Price-quantiles ledger horizons (days), from XE_LEDGER_HORIZONS.
+
+    Default "365" == TODAY'S behavior (one 365d row — byte-identical). The plan
+    wants "90,180,365" but that flip happens at deploy/config time, never as a
+    code default. Garbage / empty / non-positive tokens are dropped; a fully
+    unparseable value falls back to [365]. Deduped + sorted ascending."""
+    raw = os.getenv("XE_LEDGER_HORIZONS", "365")
+    out: list[int] = []
+    for tok in str(raw).split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        try:
+            hz = int(tok)
+        except ValueError:
+            continue
+        if hz > 0 and hz not in out:
+            out.append(hz)
+    return sorted(out) or [_LEDGER_HORIZON_DAYS]
+
+
+def _ledger_fundamental_enabled() -> bool:
+    """SHIP-DARK gate for the fundamental_path ledger WRITE (E0.3). Default OFF —
+    flipped at deploy time, never as a code default. The resolver side
+    (forecast_resolver._score_fundamental_path) is always able to score the
+    rows; only the writer is gated."""
+    return os.getenv("XE_LEDGER_FUNDAMENTAL_PATH", "0").lower() in ("1", "true", "yes")
+
 # P(beat sector) → view bands (percent).
 _VIEW_POSITIVE_AT = 60.0
 _VIEW_NEGATIVE_AT = 40.0
@@ -994,10 +1033,13 @@ def _abstain_summary(decision: dict | None) -> str:
 # ---------------------------------------------------------------------------
 
 def _persist_ledger(conn, distribution: dict) -> bool:
-    """Write the calibrated fair-value distribution as a scoreable ledger row
-    (price_quantiles @ 365d, model_version='expectations_engine:v1'). Idempotent
-    per (symbol, source, object, horizon, day). Savepoint-wrapped. Returns True
-    on write."""
+    """Write the calibrated fair-value distribution as scoreable ledger row(s)
+    (price_quantiles, model_version='expectations_engine:v1') — one row per
+    horizon in XE_LEDGER_HORIZONS (E0.3; default "365" == the original single
+    365d row, byte-identical). Idempotent per (symbol, source, object, horizon,
+    day) — horizon_days is part of the ledger's unique key, so multiple horizons
+    coexist natively. Each horizon's write is independently savepoint-wrapped.
+    Returns True when at least one row was written."""
     q = (distribution.get("fair_value") or {}).get("quantiles") or {}
     if not (q.get("p10") and q.get("p50") and q.get("p90")):
         return False
@@ -1006,7 +1048,7 @@ def _persist_ledger(conn, distribution: dict) -> bool:
     run_ts = distribution.get("run_ts")
     spot = distribution.get("spot")
     from datetime import timedelta
-    resolve_at = common._to_dt(run_ts) + timedelta(days=_LEDGER_HORIZON_DAYS)
+    run_dt = common._to_dt(run_ts)
     payload = {
         "quantiles": {"p10": q["p10"], "p50": q["p50"], "p90": q["p90"]},
         "basis": "calibrated_seat_aggregate",
@@ -1014,24 +1056,195 @@ def _persist_ledger(conn, distribution: dict) -> bool:
         "variant_perception": distribution.get("variant_perception"),
         "expected_return": distribution.get("expected_return"),
     }
+    wrote_any = False
+    snap: dict | None = None
+    snap_loaded = False  # fetch the consensus snapshot once, lazily (only when
+    #                      at least one horizon actually needs a write — keeps
+    #                      the all-deduped re-run as cheap as before)
+    for horizon_days in _ledger_horizons():
+        resolve_at = run_dt + timedelta(days=horizon_days)
+        try:
+            with conn.begin_nested():
+                if common.ledger_row_exists(conn, symbol=sym, region=region,
+                                            model_version=MODEL_VERSION,
+                                            object_type="price_quantiles",
+                                            horizon_days=horizon_days,
+                                            since=common._day_start(run_ts)):
+                    continue
+                if not snap_loaded:
+                    snap = common.consensus_snapshot(conn, sym, region, run_ts)
+                    snap_loaded = True
+                if common.insert_ledger_row(
+                        conn, symbol=sym, region=region, run_ts=run_ts,
+                        model_version=MODEL_VERSION, object_type="price_quantiles",
+                        payload=payload, horizon_days=horizon_days,
+                        resolve_at=resolve_at, consensus_snapshot_json=snap or None,
+                        spot_at_publish=spot):
+                    wrote_any = True
+        except Exception as e:
+            log.warning("_persist_ledger(%s @ %sd) rolled back: %s",
+                        sym, horizon_days, e)
+    return wrote_any
+
+
+def _persist_fundamental_ledger(conn, distribution: dict) -> int:
+    """E0.3 — journal the engine's forward FUNDAMENTAL view as scoreable
+    forecast_ledger rows (object_type='fundamental_path'): one row metric='eps'
+    + one row metric='revenue', each with ABSOLUTE per-quarter quantiles in the
+    EXACT payload shape forecast_resolver._score_fundamental_path scores
+    ({"metric", "quarters": [{"period_end", "p10", "p50", "p90"}, ...]}).
+    Quarterly resolution (earnings prints) instead of waiting 365d — the fast
+    clean feedback loop. SHIP-DARK: gated by XE_LEDGER_FUNDAMENTAL_PATH
+    (default OFF). Savepoint-wrapped per row; never raises. Returns the count
+    of rows written.
+
+    UNIT CONTRACT (the 100x-class lesson — why the Vincentized relative path is
+    NOT consumed numerically): the seats' fundamental_path is only loosely
+    specified ("RELATIVE/normalized ... e.g. y/y revenue growth %, or a
+    normalized index" — forecast_seats._SEAT_SCHEMA/_normalize_fundamental_path)
+    with NO unit tag: percent-vs-fraction is unresolvable, the metric (revenue
+    growth vs EPS) is unpinned, and y/y growth needs a same-quarter-year-ago
+    base that was never frozen. Converting it to absolute dollars would be a
+    guess. Instead the absolute path is derived through a VERIFIED unit chain:
+
+      base    = the publish-time-frozen per-quarter consensus vintage
+                (common.consensus_snapshot → eps_forward_periods
+                [{period_end, eps_est_mean, rev_est_mean}]) — absolute $, true
+                fiscal period_end dates (this also answers the fiscal-calendar
+                question exactly: the dates are the company's own consensus
+                fiscal periods, which is what the resolver's ±45d matcher joins
+                against), and the SAME frozen object the resolver's consensus
+                baseline reads — a fair skill comparison by construction.
+      tilt    = the engine's posterior year-1 growth vs its prior
+                (distribution.posteriors.growth_y1 {mean, sd, prior_mean}) —
+                FRACTION units verified end-to-end (prior_assembler:
+                ntm/rev0 − 1, clamped; aggregator: notch-shifted, sd widened).
+                The seats' evidence enters exactly here (their notches moved
+                the posterior mean; their disagreement widened the sd), so the
+                journaled path encodes the engine's differentiated view rather
+                than restating consensus.
+      quarter k (1..N): value_q(k) = base_k × ((1+g_q)/(1+g_prior))^(k/4)
+                for g_q ∈ {mean − z·sd, mean, mean + z·sd}, z = Z_10_90; the
+                three values are sorted after computing (a negative-EPS base
+                flips the order under multiplication). For EPS the same revenue
+                tilt is applied — an explicit consensus-margin-pass-through
+                assumption recorded in the payload's normalization block.
+
+    The raw Vincentized relative path is attached to the payload for AUDIT ONLY.
+    Journaling is conditioned on the aggregate carrying a non-empty
+    fundamental_path (the seats did express a quarterly view — spec contract).
+
+    KEY DISAMBIGUATION: the ledger's unique key is (symbol, region,
+    model_version, object_type, horizon_days, run_ts) — two same-run rows with
+    object_type='fundamental_path' would collide (insert_ledger_row is ON
+    CONFLICT DO NOTHING → the revenue row would be SILENTLY dropped, the
+    rows_written:0 signature). Minimal fix: the revenue row's horizon_days is
+    offset by +1 day. resolve_at stays the true expected-print date for both;
+    horizon_days on fundamental rows is informational (the resolver scores on
+    payload period_ends + resolve_at, never horizon_days)."""
+    if not _ledger_fundamental_enabled():
+        return 0
+    rel_path = distribution.get("fundamental_path") or []
+    if not rel_path:
+        return 0  # the seats expressed no quarterly view — nothing to journal
+    posteriors = distribution.get("posteriors") or {}
+    g = posteriors.get("growth_y1") or {}
     try:
+        g_mean = float(g["mean"])
+        g_prior = float(g.get("prior_mean", g["mean"]))
+        g_sd = max(0.0, float(g.get("sd") or 0.0))
+    except (KeyError, TypeError, ValueError):
+        return 0
+    if (1.0 + g_prior) <= 0.05:
+        return 0  # degenerate prior — no sane tilt ratio
+    sym = distribution["symbol"]
+    region = distribution.get("region", "us")
+    run_ts = distribution.get("run_ts")
+    spot = distribution.get("spot")
+    from datetime import timedelta
+    from .scoring import Z_10_90
+    run_dt = common._to_dt(run_ts) or datetime.now(timezone.utc)
+    try:
+        # savepoint: consensus_snapshot swallows SQL errors internally, which on
+        # Postgres would poison the enclosing transaction for every later write
         with conn.begin_nested():
-            if common.ledger_row_exists(conn, symbol=sym, region=region,
-                                        model_version=MODEL_VERSION,
-                                        object_type="price_quantiles",
-                                        horizon_days=_LEDGER_HORIZON_DAYS,
-                                        since=common._day_start(run_ts)):
-                return False
             snap = common.consensus_snapshot(conn, sym, region, run_ts)
-            return common.insert_ledger_row(
-                conn, symbol=sym, region=region, run_ts=run_ts,
-                model_version=MODEL_VERSION, object_type="price_quantiles",
-                payload=payload, horizon_days=_LEDGER_HORIZON_DAYS,
-                resolve_at=resolve_at, consensus_snapshot_json=snap or None,
-                spot_at_publish=spot)
     except Exception as e:
-        log.warning("_persist_ledger(%s) rolled back: %s", sym, e)
-        return False
+        log.debug("_persist_fundamental_ledger(%s) snapshot failed: %s", sym, e)
+        return 0
+    periods = [p for p in (snap.get("eps_forward_periods") or [])
+               if isinstance(p, dict) and p.get("period_end")]
+    if not periods:
+        return 0  # no publish-time-frozen absolute base → no absolute path
+    periods = periods[:_FUNDAMENTAL_MAX_QUARTERS]
+
+    written = 0
+    for metric, field in (("eps", "eps_est_mean"), ("revenue", "rev_est_mean")):
+        quarters: list[dict] = []
+        for k, p in enumerate(periods, start=1):
+            try:
+                base = float(p[field])
+            except (KeyError, TypeError, ValueError):
+                continue
+            t = k / 4.0  # pro-rata compounding of the ANNUAL tilt to quarter k
+            vals = []
+            for g_q in (g_mean - Z_10_90 * g_sd, g_mean, g_mean + Z_10_90 * g_sd):
+                # clamp the growth numerator away from <=0 so an extreme sd
+                # can't produce a negative/complex power base
+                vals.append(base * ((max(0.02, 1.0 + g_q) / (1.0 + g_prior)) ** t))
+            vals.sort()  # negative-EPS bases flip the order under multiplication
+            quarters.append({"period_end": str(p["period_end"])[:10],
+                             "p10": round(vals[0], 6), "p50": round(vals[1], 6),
+                             "p90": round(vals[2], 6)})
+        if not quarters:
+            continue
+        last_pe = common._to_dt(quarters[-1]["period_end"])
+        if last_pe is None:
+            continue
+        resolve_at = last_pe + timedelta(days=_FUNDAMENTAL_REPORT_LAG_DAYS)
+        # date-level horizon (stable across same-day re-runs → the day-dedup
+        # below can't be defeated by an intraday .days truncation flip)
+        horizon_days = max(1, (resolve_at.date() - run_dt.date()).days)
+        if metric == "revenue":
+            horizon_days += 1  # the key-disambiguation offset (see docstring)
+        payload = {
+            "metric": metric,
+            "quarters": quarters,
+            "basis": "consensus_vintage_x_posterior_growth_tilt",
+            "normalization": {
+                # audit trail: every input of the relative→absolute conversion
+                "base_source": f"consensus_snapshot.eps_forward_periods.{field}",
+                "growth_posterior": {"mean": g_mean, "sd": g_sd,
+                                     "prior_mean": g_prior},
+                "tilt_ratio_ntm": round((1.0 + g_mean) / (1.0 + g_prior), 6),
+                "z_10_90": Z_10_90,
+                **({"eps_margin_assumption": "consensus_pass_through"}
+                   if metric == "eps" else {}),
+            },
+            # AUDIT ONLY — unit-ambiguous, never consumed numerically (see the
+            # UNIT CONTRACT note above)
+            "relative_path_vincentized": rel_path,
+        }
+        try:
+            with conn.begin_nested():
+                if common.ledger_row_exists(conn, symbol=sym, region=region,
+                                            model_version=MODEL_VERSION,
+                                            object_type="fundamental_path",
+                                            horizon_days=horizon_days,
+                                            since=common._day_start(run_ts)):
+                    continue
+                if common.insert_ledger_row(
+                        conn, symbol=sym, region=region, run_ts=run_ts,
+                        model_version=MODEL_VERSION,
+                        object_type="fundamental_path", payload=payload,
+                        horizon_days=horizon_days, resolve_at=resolve_at,
+                        consensus_snapshot_json=snap or None,
+                        spot_at_publish=spot):
+                    written += 1
+        except Exception as e:
+            log.warning("_persist_fundamental_ledger(%s/%s) rolled back: %s",
+                        sym, metric, e)
+    return written
 
 
 def _persist_forecast_distribution(conn, distribution: dict) -> bool:
@@ -1320,7 +1533,7 @@ def persist_symbol(conn, result: dict) -> dict:
     Returns the per-write bools. Never raises."""
     written = {"ledger": False, "distribution": False,
                "research": False, "rankings": False, "compat_skipped": False,
-               "scenario_triggers": 0, "seats": 0}
+               "scenario_triggers": 0, "seats": 0, "fundamental_ledger": 0}
     # Persist the grader seats (gated by XE_SEATS_ENABLED) on THIS committed
     # write_conn so the per-seat calibration monitor has data. Independent of the
     # compat gate + the abstain path (the seats voted either way). Fully guarded.
@@ -1342,6 +1555,9 @@ def persist_symbol(conn, result: dict) -> dict:
         if not result.get("abstain"):
             written["ledger"] = _persist_ledger(conn, dist)
             written["distribution"] = _persist_forecast_distribution(conn, dist)
+            # E0.3 fundamental-path journaling (ship-dark; own gate
+            # XE_LEDGER_FUNDAMENTAL_PATH inside — default OFF writes nothing).
+            written["fundamental_ledger"] = _persist_fundamental_ledger(conn, dist)
             # scenario triggers (ship-dark; own gate). Additive to a NEW table
             # nothing reads until the watcher flag is on — safe to write during
             # burn-in when XE_SCENARIOS_ENABLED produced them, but gated so the
@@ -1403,7 +1619,7 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
 
     symbols_ok = abstained = errored = degenerate = 0
     ledger_written = dist_written = compat_research = compat_rankings = 0
-    scenario_triggers_written = 0
+    scenario_triggers_written = fundamental_ledger_written = 0
     health: list[dict] = []
     try:
         eng = get_engine()
@@ -1441,6 +1657,7 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
                     compat_research += 1 if w["research"] else 0
                     compat_rankings += 1 if w["rankings"] else 0
                     scenario_triggers_written += int(w.get("scenario_triggers") or 0)
+                    fundamental_ledger_written += int(w.get("fundamental_ledger") or 0)
                     symbols_ok += 1
                 except Exception as e:
                     errored += 1
@@ -1456,6 +1673,7 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
             "compat_rankings_written": compat_rankings,
             "compat_rows_written": compat_research + compat_rankings,
             "scenario_triggers_written": scenario_triggers_written,
+            "fundamental_ledger_written": fundamental_ledger_written,
             "health": health,
         }
     except Exception as e:

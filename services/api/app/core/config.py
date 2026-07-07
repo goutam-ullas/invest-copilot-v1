@@ -66,6 +66,18 @@ class Settings:
     XE_BASELINES_ENABLED: bool = os.getenv("XE_BASELINES_ENABLED", "0").lower() in {"1", "true", "yes"}
     XE_FORECAST_RESOLUTION_ENABLED: bool = os.getenv("XE_FORECAST_RESOLUTION_ENABLED", "0").lower() in {"1", "true", "yes"}
     XE_INCUMBENT_LEDGER_ENABLED: bool = os.getenv("XE_INCUMBENT_LEDGER_ENABLED", "0").lower() in {"1", "true", "yes"}
+    # E0.3 (Sprint 0 harness hardening) — multi-horizon + fundamental-path
+    # ledger journaling.
+    # XE_LEDGER_HORIZONS: comma-separated price_quantiles horizons (days) the
+    #   engine journals per run. Default "365" == today's single 365d row
+    #   (byte-identical). Flip to "90,180,365" at deploy to start the faster
+    #   forward feedback loops — never as a code default.
+    # XE_LEDGER_FUNDAMENTAL_PATH: journal per-run fundamental_path ledger rows
+    #   (absolute EPS + revenue forward-quarter quantiles, resolver-ready) —
+    #   quarterly resolution at earnings prints instead of waiting 365d.
+    #   Ship-dark, default OFF.
+    XE_LEDGER_HORIZONS: str = os.getenv("XE_LEDGER_HORIZONS", "365")
+    XE_LEDGER_FUNDAMENTAL_PATH: bool = os.getenv("XE_LEDGER_FUNDAMENTAL_PATH", "0").lower() in {"1", "true", "yes"}
     # Expectations Engine Phase 1 — base-rate library (ship-dark).
     # XE_BASE_RATES_ENABLED: nightly cohort recompute from deep company_facts.
     # XE_IMPLIED_BRIEF: render the implied-expectations block into the LA quant
