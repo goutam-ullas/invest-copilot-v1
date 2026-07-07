@@ -521,7 +521,8 @@ def _matured_ret(conn, symbol: str, region: str, anchor_dt: datetime,
 def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
                    conn=None, run_llm: bool = False, seed: int = 12345,
                    persist: bool | None = None,
-                   asof_calibration: bool | None = None) -> dict:
+                   asof_calibration: bool | None = None,
+                   seat_impl: str = "notch") -> dict:
     """Anchored blind-PIT replay of the Expectations Engine for one symbol.
 
     Returns {ok, symbol, anchor_date, invertible, abstained, reason,
@@ -582,8 +583,17 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
             _maybe_persist_pit(conn, result, persist)
             return result
 
-        seats_res = forecast_seats.run_seats_for_symbol(
-            sym, region, conn=conn, as_of=anchor_date, run_llm=run_llm)
+        if seat_impl == "analyst_v3":
+            # HARNESS-ONLY inversion-informed analyst pod (Sprint-1 E1.1 screen).
+            # Imported LAZILY so the default "notch" path has ZERO import-time
+            # effect from this branch. Same return shape as run_seats_for_symbol.
+            from . import analyst_seat_v3
+            seats_res = analyst_seat_v3.run_analyst_pod(
+                sym, region, conn=conn, as_of=anchor_date, run_llm=run_llm,
+                seed=seed)
+        else:
+            seats_res = forecast_seats.run_seats_for_symbol(
+                sym, region, conn=conn, as_of=anchor_date, run_llm=run_llm)
         seats = seats_res.get("seats") or []
         # how many claim-cited notches the LLM evidence layer actually applied —
         # 0 means the correction channel was inert (no claims to cite / run_llm
