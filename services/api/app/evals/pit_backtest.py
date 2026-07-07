@@ -471,6 +471,17 @@ def _pit_engine_enabled() -> bool:
         return os.getenv("XE_PIT_ENGINE_ENABLED", "0").lower() in ("1", "true", "yes")
 
 
+def _pit_asof_calibration_enabled() -> bool:
+    """E0.1 — whether the PIT replay consumes the AS-OF interval-calibration map
+    (re-fit from only pre-anchor resolutions) instead of the live, mutated-in-
+    place interval_calibration_maps table. Default ON: with today's fully-cold
+    table the as-of map == the cold-start map, so replays are byte-identical;
+    once maps mature the as-of path is the PIT-correct one. XE_PIT_ASOF_CALIBRATION=0
+    restores the old (leaky, detection-only) behavior."""
+    import os
+    return os.getenv("XE_PIT_ASOF_CALIBRATION", "1").lower() in ("1", "true", "yes")
+
+
 def _pit_llm_cutoff_ok(anchor_date: str) -> bool:
     """Whether a configured LLM-seat training cutoff predates the anchor (so the
     LLM could not have memorized post-anchor facts). XE_PIT_LLM_CUTOFF is a
@@ -509,7 +520,8 @@ def _matured_ret(conn, symbol: str, region: str, anchor_dt: datetime,
 
 def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
                    conn=None, run_llm: bool = False, seed: int = 12345,
-                   persist: bool | None = None) -> dict:
+                   persist: bool | None = None,
+                   asof_calibration: bool | None = None) -> dict:
     """Anchored blind-PIT replay of the Expectations Engine for one symbol.
 
     Returns {ok, symbol, anchor_date, invertible, abstained, reason,
@@ -592,25 +604,45 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
             _maybe_persist_pit(conn, result, persist)
             return result
 
-        # calibration + width control — identical to the live pipeline so the
-        # PIT output shape matches production exactly.
-        cal_map = ic.load_map(sector, _PIT_ENGINE_HORIZON, conn=conn)
+        # calibration + width control — same TRANSFORMS as the live pipeline so
+        # the PIT output shape matches production exactly. The MAP feeding them
+        # is, by default, the PIT-correct AS-OF map (E0.1): re-fit from ONLY
+        # resolutions resolved strictly before the anchor, never read from the
+        # mutated-in-place interval_calibration_maps table. With a fully-cold
+        # table (today) the as-of map == the cold-start map, so output is
+        # byte-identical to the old load_map path.
+        use_asof_cal = (_pit_asof_calibration_enabled()
+                        if asof_calibration is None else bool(asof_calibration))
+        result["asof_calibration"] = use_asof_cal
+        if use_asof_cal:
+            cal_map = ic.load_map_asof(sector, _PIT_ENGINE_HORIZON, conn=conn,
+                                       as_of=anchor_date, region=region)
+        else:
+            cal_map = ic.load_map(sector, _PIT_ENGINE_HORIZON, conn=conn)
 
         # PIT-honesty (review finding #2): the interval calibration map + the
         # aggregator's per-cell skill weights are learned from resolutions
         # accumulated up to TODAY (and the map is mutated by the coverage
         # autopilot from post-anchor coverage), so a MATURE map / non-empty skill
-        # table contaminates the anchored replay. Record them as leaked ONLY when
-        # mature — a cold-start map (fixed widen_mult, no isotonic bins, bypassed
+        # table contaminates the anchored replay. Record them ONLY when mature —
+        # a cold-start map (fixed widen_mult, no isotonic bins, bypassed
         # logit-shrink) + empty cell-skill (equal weights) carry NO post-anchor
         # information, so labeling them leaked would itself be dishonest.
+        # E0.1: on the as-of path a MATURE map is fit from strictly-pre-anchor
+        # resolutions → it is now an ANCHORED input, not a leak; the leak flag
+        # only fires when the live (post-anchor-mutated) map is in use.
+        # cell_skill_weights remain unanchored either way — keep flagging them.
         extra_leaked = []
+        extra_anchored = []
         if cal_map and not cal_map.get("is_cold_start", True):
-            extra_leaked.append("interval_calibration_map")
+            if use_asof_cal:
+                extra_anchored.append("interval_calibration_map")
+            else:
+                extra_leaked.append("interval_calibration_map")
         if agg.get("used_skill_weights"):
             extra_leaked.append("cell_skill_weights")
-        if extra_leaked:
-            leak = {"anchored": list((leak or {}).get("anchored") or []),
+        if extra_leaked or extra_anchored:
+            leak = {"anchored": list((leak or {}).get("anchored") or []) + extra_anchored,
                     "leaked": list((leak or {}).get("leaked") or []) + extra_leaked,
                     "consensus_available": (leak or {}).get("consensus_available")}
             result["leakage_report"] = leak
