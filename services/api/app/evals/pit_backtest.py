@@ -523,7 +523,8 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
                    persist: bool | None = None,
                    asof_calibration: bool | None = None,
                    seat_impl: str = "notch",
-                   seats_override: dict | None = None) -> dict:
+                   seats_override: dict | None = None,
+                   horizon_days_override: int | None = None) -> dict:
     """Anchored blind-PIT replay of the Expectations Engine for one symbol.
 
     Returns {ok, symbol, anchor_date, invertible, abstained, reason,
@@ -548,7 +549,15 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
     path; pass it explicitly to control leakage accounting (llm_cutoff_ok) —
     when the injected seats genuinely came from an LLM, callers should still
     pass run_llm=True even though no LLM call happens HERE. Default None →
-    zero behavior change vs today."""
+    zero behavior change vs today.
+
+    horizon_days_override: HARNESS-ONLY. When set, prices fair_value/upside_pct
+    at THIS horizon instead of the module default _PIT_ENGINE_HORIZON (365) —
+    both the aggregator's `horizon_days` and the interval-calibration map
+    lookup (`load_map`/`load_map_asof`) use it. Lets a caller re-price the SAME
+    seats_override at a different horizon (e.g. 180d) with zero new LLM calls —
+    only the deterministic kernel re-runs. Default None → identical to today
+    (uses _PIT_ENGINE_HORIZON everywhere it always did)."""
     from datetime import timezone as _tz
     from ..engines.expectations import prior_assembler, forecast_seats
     from ..engines.expectations import forecast_aggregator, interval_calibration as ic
@@ -572,6 +581,11 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
         anchor_dt = datetime.fromisoformat(anchor_date).replace(tzinfo=_tz.utc)
     except ValueError:
         return {**result, "ok": False, "reason": "bad_anchor_date"}
+
+    horizon = (int(horizon_days_override) if horizon_days_override is not None
+               else _PIT_ENGINE_HORIZON)
+    if horizon_days_override is not None:
+        result["horizon_days"] = horizon
 
     owns = conn is None
     if owns:
@@ -622,7 +636,7 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
 
         agg = forecast_aggregator.aggregate(
             sym, region, prior, seats, conn=conn,
-            horizon_days=_PIT_ENGINE_HORIZON, n=None, seed=seed)
+            horizon_days=horizon, n=None, seed=seed)
         if not agg.get("ok") or not agg.get("invertible"):
             result["abstained"] = True
             result["reason"] = agg.get("reason", "aggregate_failed")
@@ -643,10 +657,10 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
                         if asof_calibration is None else bool(asof_calibration))
         result["asof_calibration"] = use_asof_cal
         if use_asof_cal:
-            cal_map = ic.load_map_asof(sector, _PIT_ENGINE_HORIZON, conn=conn,
+            cal_map = ic.load_map_asof(sector, horizon, conn=conn,
                                        as_of=anchor_date, region=region)
         else:
-            cal_map = ic.load_map(sector, _PIT_ENGINE_HORIZON, conn=conn)
+            cal_map = ic.load_map(sector, horizon, conn=conn)
 
         # PIT-honesty (review finding #2): the interval calibration map + the
         # aggregator's per-cell skill weights are learned from resolutions

@@ -72,6 +72,18 @@ PRESETS: dict[str, dict[str, Any]] = {
     "peers+scalar": {"use_peer_context": True, "output_mode": "mispricing_scalar"},
 }
 
+# The current production persona-notch-seat layer (forecast_seats.py) is NOT a
+# knob-varied contract — it's THE live behavior, verbatim. It is cached in the
+# SAME xe_iter_analyst table (so kernel_confirm reads it identically to any
+# other contract) under this FIXED, well-known hash instead of going through
+# contract_hash()/PRESETS. A row's seat_output_json under this hash holds the
+# FULL {"seats": [...]} blob from forecast_seats.run_seats_for_symbol
+# (multiple seats), not a single seat dict like every other contract stores —
+# kernel_confirm's composer must special-case this hash to splice the whole
+# list in rather than appending one seat.
+NOTCH_LAYER_CONTRACT_HASH = "notch_layer_v1_" + hashlib.sha256(
+    b"forecast_seats.run_seats_for_symbol:v1").hexdigest()[:32]
+
 
 def normalize_contract(contract: dict | None) -> dict:
     """Fill defaults + coerce types so equivalent contracts hash identically."""
@@ -122,6 +134,17 @@ def resolve_contract(spec: str | dict | None) -> dict:
 # Cache tables (no migration — CREATE TABLE IF NOT EXISTS, dialect-guarded)
 # ---------------------------------------------------------------------------
 
+def _safe(conn, sql: str) -> None:
+    """Best-effort DDL (e.g. ADD COLUMN on an already-existing table). Never
+    raises; swallows 'column already exists'-class errors identically on
+    SQLite + Postgres."""
+    try:
+        with conn.begin_nested():
+            conn.execute(text(sql))
+    except Exception:
+        pass
+
+
 def ensure_cache_tables(conn) -> None:
     """Create the two harness cache tables if absent. SQLite + Postgres
     portable. Best-effort DDL; never raises."""
@@ -136,6 +159,7 @@ def ensure_cache_tables(conn) -> None:
               anchor            TEXT NOT NULL,
               spot              REAL,
               realized_365d     REAL,
+              realized_180d     REAL,
               inversion_json    {json_type},
               pack_hash         TEXT,
               prior_growth_json {json_type},
@@ -158,6 +182,14 @@ def ensure_cache_tables(conn) -> None:
         conn.commit()
     except Exception as e:
         log.warning("ensure_cache_tables failed: %s", e)
+    # Additive column for tables that already existed before realized_180d was
+    # introduced (CREATE TABLE IF NOT EXISTS above won't add it to an existing
+    # table) — dialect-guarded, savepoint-wrapped, never raises.
+    _safe(conn, "ALTER TABLE xe_iter_context ADD COLUMN realized_180d REAL")
+    try:
+        conn.commit()
+    except Exception:
+        pass
 
 
 def _json_load(v: Any) -> Any:
@@ -398,8 +430,8 @@ def _run_variant_analyst(context: dict, contract: dict, claims: list[dict],
 
 def _read_context(conn, sym: str, region: str, anchor: str) -> dict | None:
     row = conn.execute(text("""
-        SELECT symbol, region, anchor, spot, realized_365d, inversion_json,
-               pack_hash, prior_growth_json
+        SELECT symbol, region, anchor, spot, realized_365d, realized_180d,
+               inversion_json, pack_hash, prior_growth_json
           FROM xe_iter_context
          WHERE symbol = :s AND region = :r AND anchor = :a
     """), {"s": sym, "r": region, "a": anchor}).fetchone()
@@ -409,6 +441,7 @@ def _read_context(conn, sym: str, region: str, anchor: str) -> dict | None:
     return {
         "symbol": m["symbol"], "region": m["region"], "anchor": m["anchor"],
         "spot": m["spot"], "realized_365d": m["realized_365d"],
+        "realized_180d": m["realized_180d"] if "realized_180d" in m.keys() else None,
         "inversion": _json_load(m["inversion_json"]) or {},
         "pack_hash": m["pack_hash"],
         "prior_growth": _json_load(m["prior_growth_json"]) or {},
@@ -416,19 +449,22 @@ def _read_context(conn, sym: str, region: str, anchor: str) -> dict | None:
 
 
 def _cached_realized_from_features(conn, sym: str, region: str,
-                                   anchor: str) -> float | None:
-    """Prefer realized_365d from the already-populated xe_backtest_features
-    cache (fast). Returns None when absent."""
+                                   anchor: str, *, horizon: int = 365
+                                   ) -> float | None:
+    """Prefer realized_{horizon}d from the already-populated
+    xe_backtest_features cache (fast). Returns None when absent (including
+    when the cache table has no realized_180d column — pre-E1.1(c) rows)."""
+    col = "realized_365d" if horizon == 365 else f"realized_{horizon}d"
     try:
-        row = conn.execute(text("""
-            SELECT realized_365d FROM xe_backtest_features
+        row = conn.execute(text(f"""
+            SELECT {col} FROM xe_backtest_features
              WHERE symbol = :s AND anchor = :a AND region = :r
         """), {"s": sym, "a": anchor, "r": region}).fetchone()
     except Exception:
         return None
-    if row and row._mapping.get("realized_365d") is not None:
+    if row and row._mapping.get(col) is not None:
         try:
-            return float(row._mapping["realized_365d"])
+            return float(row._mapping[col])
         except (TypeError, ValueError):
             return None
     return None
@@ -469,23 +505,29 @@ def build_context(conn, sym: str, region: str, anchor: str,
     if inv.get("sector") is None:
         inv["sector"] = dist.get("sector")
 
-    # realized 365d — prefer the feature cache, else compute via the SAME helper
-    # run_engine_pit uses (_matured_ret) so realized matches the probe exactly.
-    realized = _cached_realized_from_features(conn, sym, region, anchor)
-    if realized is None and spot:
+    # realized 365d / 180d — prefer the feature cache, else compute via the
+    # SAME helper run_engine_pit uses (_matured_ret) so realized matches the
+    # probe exactly. FREE either way: a deterministic price-table read, no LLM.
+    realized = _cached_realized_from_features(conn, sym, region, anchor,
+                                              horizon=365)
+    realized_180 = _cached_realized_from_features(conn, sym, region, anchor,
+                                                  horizon=180)
+    if (realized is None or realized_180 is None) and spot:
         try:
             from .pit_backtest import _matured_ret
             anchor_dt = datetime.fromisoformat(anchor).replace(
                 tzinfo=timezone.utc)
-            realized = _matured_ret(conn, sym, region, anchor_dt, spot, 365)
+            if realized is None:
+                realized = _matured_ret(conn, sym, region, anchor_dt, spot, 365)
+            if realized_180 is None:
+                realized_180 = _matured_ret(conn, sym, region, anchor_dt, spot, 180)
         except Exception as e:
             log.debug("build_context(%s@%s) realized failed: %s", sym, anchor, e)
-            realized = None
 
     return {
         "symbol": sym, "region": region, "anchor": anchor, "spot": spot,
-        "realized_365d": realized, "inversion": inv,
-        "pack_hash": None, "prior_growth": prior_growth,
+        "realized_365d": realized, "realized_180d": realized_180,
+        "inversion": inv, "pack_hash": None, "prior_growth": prior_growth,
     }
 
 
@@ -494,6 +536,7 @@ def _upsert_context(conn, ctx: dict) -> None:
     params = {
         "s": ctx["symbol"], "r": ctx["region"], "a": ctx["anchor"],
         "spot": ctx.get("spot"), "r365": ctx.get("realized_365d"),
+        "r180": ctx.get("realized_180d"),
         "inv": json.dumps(ctx.get("inversion") or {}, default=str),
         "ph": ctx.get("pack_hash"),
         "pg": json.dumps(ctx.get("prior_growth") or {}, default=str),
@@ -505,11 +548,12 @@ def _upsert_context(conn, ctx: dict) -> None:
     try:
         conn.execute(text(f"""
             INSERT INTO xe_iter_context
-              (symbol, region, anchor, spot, realized_365d, inversion_json,
-               pack_hash, prior_growth_json, built_at)
-            VALUES (:s, :r, :a, :spot, :r365, :inv, :ph, :pg, :ba)
+              (symbol, region, anchor, spot, realized_365d, realized_180d,
+               inversion_json, pack_hash, prior_growth_json, built_at)
+            VALUES (:s, :r, :a, :spot, :r365, :r180, :inv, :ph, :pg, :ba)
             {on} DO UPDATE SET
               spot={upd}.spot, realized_365d={upd}.realized_365d,
+              realized_180d={upd}.realized_180d,
               inversion_json={upd}.inversion_json, pack_hash={upd}.pack_hash,
               prior_growth_json={upd}.prior_growth_json, built_at={upd}.built_at
         """), params)
@@ -517,6 +561,62 @@ def _upsert_context(conn, ctx: dict) -> None:
     except Exception as e:
         log.warning("_upsert_context(%s@%s) failed: %s",
                     ctx.get("symbol"), ctx.get("anchor"), e)
+
+
+def backfill_realized_180d(region: str = REGION_DEFAULT, conn=None) -> dict:
+    """One-time backfill: for every already-cached xe_iter_context row missing
+    realized_180d, compute it via the feature cache or _matured_ret (same free
+    deterministic price read build_context uses) and update in place. Never
+    raises. Idempotent — rows that already have realized_180d are skipped."""
+    own = conn is None
+    if own:
+        from ..db import get_engine
+        conn = get_engine().connect()
+    stats = {"ok": True, "n_rows": 0, "n_backfilled": 0, "n_still_missing": 0}
+    try:
+        ensure_cache_tables(conn)
+        rows = conn.execute(text("""
+            SELECT symbol, region, anchor, spot FROM xe_iter_context
+             WHERE region = :r AND realized_180d IS NULL
+        """), {"r": region}).fetchall()
+        stats["n_rows"] = len(rows)
+        from .pit_backtest import _matured_ret
+        for row in rows:
+            m = row._mapping
+            sym, anchor, spot = m["symbol"], m["anchor"], m["spot"]
+            r180 = _cached_realized_from_features(conn, sym, region, anchor,
+                                                  horizon=180)
+            if r180 is None and spot:
+                try:
+                    anchor_dt = datetime.fromisoformat(anchor).replace(
+                        tzinfo=timezone.utc)
+                    r180 = _matured_ret(conn, sym, region, anchor_dt, spot, 180)
+                except Exception as e:
+                    log.debug("backfill_realized_180d(%s@%s) failed: %s",
+                             sym, anchor, e)
+            if r180 is None:
+                stats["n_still_missing"] += 1
+                continue
+            try:
+                conn.execute(text("""
+                    UPDATE xe_iter_context SET realized_180d = :r180
+                     WHERE symbol = :s AND region = :r AND anchor = :a
+                """), {"r180": r180, "s": sym, "r": region, "a": anchor})
+                conn.commit()
+                stats["n_backfilled"] += 1
+            except Exception as e:
+                log.warning("backfill_realized_180d update(%s@%s) failed: %s",
+                           sym, anchor, e)
+        return stats
+    except Exception as e:
+        log.warning("backfill_realized_180d failed: %s", e)
+        return {**stats, "ok": False, "error": str(e)}
+    finally:
+        if own and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 def _upsert_analyst(conn, sym: str, region: str, anchor: str, chash: str,
@@ -701,6 +801,137 @@ def _print_collect_estimate(symbols, anchors, contract, chash, dry_run) -> None:
 
 
 # ---------------------------------------------------------------------------
+# collect-notch — cache the CURRENT persona-notch-seat layer, wholesale
+# ---------------------------------------------------------------------------
+
+def _notch_layer_proxy_scalar(seats_result: dict) -> float:
+    """Sum of delta_sigma across ALL non-abstained LLM seats' notches — the
+    notch-layer analog of _proxy_scalar's single-seat sum, just pooled across
+    the several seats forecast_seats.run_seats_for_symbol returns. Deterministic
+    seats are excluded (seat_kind != 'llm') so the proxy reflects only the LLM
+    layer being screened, matching the analyst-arm proxy's intent."""
+    seats = (seats_result or {}).get("seats") or []
+    total = 0.0
+    for s in seats:
+        if not isinstance(s, dict) or s.get("seat_kind") != "llm":
+            continue
+        if s.get("abstained"):
+            continue
+        for n in (s.get("notches") or []):
+            if not isinstance(n, dict):
+                continue
+            try:
+                total += float(n.get("delta_sigma"))
+            except (TypeError, ValueError):
+                continue
+    return total
+
+
+def collect_notch_layer(symbols: list[str], anchors: list[str],
+                        region: str = REGION_DEFAULT, conn=None, *,
+                        dry_run: bool = False, seed: int = 12345,
+                        verbose: bool = True) -> dict:
+    """Cache the FULL current persona-notch-seat layer
+    (forecast_seats.run_seats_for_symbol(run_llm=True) — the 4 LLM persona
+    seats already live in prod) as its own comparator arm for the E1.1 screen.
+
+    Mirrors collect()'s structure (idempotent/resumable, --dry-run support,
+    cost-estimate print) but is NOT a knob-varied contract: every cell is
+    stored under the SAME fixed NOTCH_LAYER_CONTRACT_HASH, and the cached
+    seat_output_json holds the WHOLE {"seats": [...]} blob (not one seat) —
+    kernel_confirm's composer detects this via the fixed hash.
+
+    This is a genuine paid collect (real LLM calls, 4 persona seats per cell)
+    unless dry_run=True, which stubs run_seats_for_symbol so ZERO network calls
+    are made. Never raises."""
+    from ..engines.expectations import forecast_seats as fs
+
+    chash = NOTCH_LAYER_CONTRACT_HASH
+    own = conn is None
+    if own:
+        from ..db import get_engine
+        conn = get_engine().connect()
+
+    stats = {"ok": True, "contract_hash": chash, "n_cells": 0,
+             "contexts_built": 0, "contexts_reused": 0,
+             "notch_collected": 0, "notch_skipped": 0,
+             "non_invertible": 0, "llm_calls": 0}
+    try:
+        ensure_cache_tables(conn)
+
+        symbols = [s.strip().upper() for s in symbols if s and s.strip()]
+        anchors = [a.strip() for a in anchors if a and a.strip()]
+        cells = [(s, a) for a in anchors for s in symbols]
+        stats["n_cells"] = len(cells)
+
+        if verbose:
+            n = len(cells)
+            print(f"[collect-notch] contract_hash={chash[:12]} "
+                  f"(fixed — current production persona-notch-seat layer)")
+            print(f"[collect-notch] cells={n} (up to {n} run_seats_for_symbol "
+                  f"calls, each = up to 4 LLM persona-seat calls; "
+                  f"already-collected cells are skipped). dry_run={dry_run}")
+            if not dry_run:
+                print(f"[collect-notch] rough cost estimate: ~${n * 0.10:.2f} "
+                      f"(~$0.10/name for the 4-seat notch layer)")
+
+        # Reuse the SAME contract-independent context table collect() uses —
+        # context (inversion/spot/realized) is correct regardless of which
+        # analyst layer consumes it.
+        for (sym, anchor) in cells:
+            ctx = _read_context(conn, sym, region, anchor)
+            if ctx is not None:
+                stats["contexts_reused"] += 1
+            else:
+                ctx = build_context(conn, sym, region, anchor, seed=seed)
+                if ctx is None:
+                    stats["non_invertible"] += 1
+                    continue
+                _upsert_context(conn, ctx)
+                stats["contexts_built"] += 1
+
+            if _analyst_exists(conn, sym, region, anchor, chash):
+                stats["notch_skipped"] += 1
+                continue
+
+            if dry_run:
+                seats_result = {
+                    "ok": True, "symbol": sym, "region": region,
+                    "seats": [{
+                        "seat_id": "dry_run_notch", "seat_kind": "llm",
+                        "abstained": False, "notches": [],
+                    }],
+                    "n_seats": 1, "n_abstained": 0,
+                }
+            else:
+                try:
+                    seats_result = fs.run_seats_for_symbol(
+                        sym, region, conn=conn, as_of=anchor, run_llm=True)
+                    stats["llm_calls"] += 1
+                except Exception as e:
+                    log.warning("collect_notch_layer(%s@%s) failed: %s",
+                               sym, anchor, e)
+                    seats_result = {"ok": False, "seats": [],
+                                    "error": str(e)}
+
+            proxy = _notch_layer_proxy_scalar(seats_result)
+            _upsert_analyst(conn, sym, region, anchor, chash,
+                            seats_result or {}, proxy)
+            stats["notch_collected"] += 1
+
+        return stats
+    except Exception as e:
+        log.warning("collect_notch_layer failed: %s", e)
+        return {**stats, "ok": False, "error": str(e)}
+    finally:
+        if own and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------------------
 # score — free, no LLM, no kernel
 # ---------------------------------------------------------------------------
 
@@ -841,6 +1072,17 @@ def _main(argv: list[str] | None = None) -> int:
                     help="confirm the paid LLM run (required unless --dry-run)")
     pc.add_argument("--json", action="store_true")
 
+    pcn = sub.add_parser("collect-notch",
+                         help="cache the current production persona-notch-seat "
+                              "layer as the E1.1 comparator arm")
+    pcn.add_argument("--symbols", required=True)
+    pcn.add_argument("--anchors", required=True)
+    pcn.add_argument("--region", default=REGION_DEFAULT)
+    pcn.add_argument("--dry-run", action="store_true")
+    pcn.add_argument("--yes", action="store_true",
+                     help="confirm the paid LLM run (required unless --dry-run)")
+    pcn.add_argument("--json", action="store_true")
+
     ps = sub.add_parser("score", help="free proxy rank-IC for one contract")
     ps.add_argument("--contract-hash", required=True)
     ps.add_argument("--region", default=REGION_DEFAULT)
@@ -864,6 +1106,19 @@ def _main(argv: list[str] | None = None) -> int:
             args.symbols.split(","), args.anchors.split(","), contract,
             region=args.region, dry_run=args.dry_run)
         print(json.dumps(res, indent=2) if args.json else _fmt_collect(res))
+        return 0 if res.get("ok") else 1
+
+    if args.cmd == "collect-notch":
+        if not args.dry_run and not args.yes:
+            n = len(args.symbols.split(",")) * len(args.anchors.split(","))
+            print(f"REFUSING paid collect-notch without --yes: up to {n} "
+                  f"run_seats_for_symbol calls (each up to 4 LLM persona-seat "
+                  f"calls). Re-run with --yes (or use --dry-run).")
+            return 2
+        res = collect_notch_layer(
+            args.symbols.split(","), args.anchors.split(","),
+            region=args.region, dry_run=args.dry_run)
+        print(json.dumps(res, indent=2) if args.json else json.dumps(res))
         return 0 if res.get("ok") else 1
 
     if args.cmd == "score":

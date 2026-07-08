@@ -303,6 +303,123 @@ def test_run_variant_llm_failure_abstains():
 # compare
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# collect_notch_layer — caches the FULL persona-notch-seat layer, wholesale
+# ---------------------------------------------------------------------------
+
+def _fake_seats_result(sym: str, deltas: list[float]) -> dict:
+    seats = []
+    for i, d in enumerate(deltas):
+        seats.append({
+            "seat_id": f"seat_{i}", "seat_kind": "llm", "abstained": False,
+            "notches": [{"driver": "growth_y1", "delta_sigma": d,
+                        "direction": "up" if d >= 0 else "down",
+                        "cited_claim_ids": []}],
+        })
+    return {"ok": True, "symbol": sym, "region": "us", "seats": seats,
+            "n_seats": len(seats), "n_abstained": 0}
+
+
+@pytest.fixture
+def patched_notch_engine(db_engine, monkeypatch):
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+
+    def fake_build_context(conn, sym, region, anchor, *, seed=12345):
+        return {
+            "symbol": sym, "region": region, "anchor": anchor, "spot": 100.0,
+            "realized_365d": 0.10, "realized_180d": 0.05,
+            "inversion": {"invertible": True, "sector": "Tech"},
+            "pack_hash": None, "prior_growth": {},
+        }
+
+    monkeypatch.setattr(ri, "build_context", fake_build_context)
+    return db_engine
+
+
+def test_collect_notch_layer_caches_full_seats_list(patched_notch_engine,
+                                                     monkeypatch):
+    calls = {"n": 0}
+
+    def fake_run_seats(sym, region="us", *, conn=None, as_of=None,
+                       run_llm=True):
+        calls["n"] += 1
+        assert run_llm is True  # a genuine paid collect, not a free replay
+        return _fake_seats_result(sym, [1.0, -2.0, 0.5])
+
+    monkeypatch.setattr("app.engines.expectations.forecast_seats."
+                        "run_seats_for_symbol", fake_run_seats)
+
+    res = ri.collect_notch_layer(["AAA", "BBB"], ["2020-01-02"], dry_run=False,
+                                 verbose=False)
+    assert res["ok"] is True
+    assert res["contract_hash"] == ri.NOTCH_LAYER_CONTRACT_HASH
+    assert res["notch_collected"] == 2
+    assert calls["n"] == 2
+
+    with patched_notch_engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT seat_output_json, proxy_scalar FROM xe_iter_analyst "
+                 "WHERE symbol='AAA' AND contract_hash=:h"),
+            {"h": ri.NOTCH_LAYER_CONTRACT_HASH}).fetchone()
+    assert row is not None
+    payload = ri._json_load(row._mapping["seat_output_json"])
+    assert isinstance(payload["seats"], list)
+    assert len(payload["seats"]) == 3
+    # proxy = sum of delta_sigma across all non-abstained LLM seats
+    assert row._mapping["proxy_scalar"] == pytest.approx(-0.5)
+
+
+def test_collect_notch_layer_idempotent_resumable(patched_notch_engine,
+                                                   monkeypatch):
+    calls = {"n": 0}
+
+    def fake_run_seats(sym, region="us", *, conn=None, as_of=None,
+                       run_llm=True):
+        calls["n"] += 1
+        return _fake_seats_result(sym, [1.0])
+
+    monkeypatch.setattr("app.engines.expectations.forecast_seats."
+                        "run_seats_for_symbol", fake_run_seats)
+
+    r1 = ri.collect_notch_layer(["AAA"], ["2020-01-02"], verbose=False)
+    assert r1["notch_collected"] == 1
+    assert calls["n"] == 1
+
+    r2 = ri.collect_notch_layer(["AAA"], ["2020-01-02"], verbose=False)
+    assert r2["notch_collected"] == 0
+    assert r2["notch_skipped"] == 1
+    assert calls["n"] == 1  # not re-paid
+
+
+def test_collect_notch_layer_dry_run_zero_network(patched_notch_engine,
+                                                   monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("dry-run must never call run_seats_for_symbol")
+
+    monkeypatch.setattr("app.engines.expectations.forecast_seats."
+                        "run_seats_for_symbol", boom)
+
+    res = ri.collect_notch_layer(["AAA"], ["2020-01-02"], dry_run=True,
+                                 verbose=False)
+    assert res["ok"] is True
+    assert res["notch_collected"] == 1
+    assert res["llm_calls"] == 0
+
+
+def test_notch_layer_proxy_scalar_sums_llm_seats_only():
+    result = {
+        "seats": [
+            {"seat_kind": "llm", "abstained": False,
+             "notches": [{"delta_sigma": 2}, {"delta_sigma": -1}]},
+            {"seat_kind": "llm", "abstained": True,
+             "notches": [{"delta_sigma": 99}]},  # excluded: abstained
+            {"seat_kind": "deterministic", "abstained": False,
+             "notches": [{"delta_sigma": 5}]},  # excluded: not llm
+        ]
+    }
+    assert ri._notch_layer_proxy_scalar(result) == pytest.approx(1.0)
+
+
 def test_compare_ranks_contracts(db_engine):
     with db_engine.connect() as conn:
         _seed_scored_cells(conn, "good", [

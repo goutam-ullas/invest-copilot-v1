@@ -45,6 +45,11 @@ log = logging.getLogger(__name__)
 
 REALIZED_KEY = "realized_365d_return"
 ARMS = ("spine", "analyst")
+# 3-arm universe when a notch-layer row is cached for the requested cell.
+ARMS_WITH_NOTCH = ("spine", "notch", "analyst")
+# The realized-return field name per horizon, as returned by run_engine_pit.
+_REALIZED_KEY_BY_HORIZON = {180: "realized_180d_return", 365: "realized_365d_return"}
+HORIZONS = (180, 365)
 
 
 # ---------------------------------------------------------------------------
@@ -84,6 +89,23 @@ def _cached_seat_output(conn, sym: str, region: str, anchor: str,
 # Seat composition — free deterministic list + cached LLM seat spliced in
 # ---------------------------------------------------------------------------
 
+def _is_notch_layer_row(chash: str, cached_payload: dict) -> bool:
+    """True when the cached xe_iter_analyst row under `chash` holds the FULL
+    notch-layer {"seats": [...]} blob (collect_notch_layer) rather than a
+    single authored seat (collect). Detected primarily by the FIXED
+    NOTCH_LAYER_CONTRACT_HASH prefix; the payload shape (a top-level "seats"
+    list, vs a single seat dict with "seat_id"/"notches" at the top level) is
+    a secondary, defensive check."""
+    from . import rank_ic_iterate as iterate
+    if str(chash).startswith("notch_layer_v1_"):
+        return True
+    if str(chash) == iterate.NOTCH_LAYER_CONTRACT_HASH:
+        return True
+    return (isinstance(cached_payload, dict)
+            and isinstance(cached_payload.get("seats"), list)
+            and "seat_id" not in cached_payload)
+
+
 def _compose_seats_override(det_res: dict, cached_seat: dict) -> dict:
     """Build the seats_override dict run_engine_pit expects: the FREE
     deterministic seats from forecast_seats.run_seats_for_symbol(run_llm=False)
@@ -107,22 +129,64 @@ def _compose_seats_override(det_res: dict, cached_seat: dict) -> dict:
     }
 
 
+def _compose_seats_override_notch_layer(det_res: dict,
+                                        cached_seats_result: dict) -> dict:
+    """Notch-layer variant: splice the WHOLE cached LLM persona-seat list
+    (collect_notch_layer's cached {"seats": [...]}) onto the free deterministic
+    seats, instead of appending one seat. Mirrors _compose_seats_override's
+    shape exactly so run_engine_pit's downstream code is unaffected."""
+    det_seats = list(det_res.get("seats") or [])
+    cached_seats = [copy.deepcopy(s) for s in
+                    (cached_seats_result.get("seats") or [])
+                    if isinstance(s, dict)]
+    seats = det_seats + cached_seats
+    n_abstained = sum(1 for s in seats if s.get("abstained"))
+    return {
+        "ok": True,
+        "symbol": det_res.get("symbol"),
+        "region": det_res.get("region"),
+        "run_ts": det_res.get("run_ts"),
+        "pack_content_hash": det_res.get("pack_content_hash"),
+        "leak_check": det_res.get("leak_check"),
+        "seats": seats,
+        "n_seats": len(seats),
+        "n_abstained": n_abstained,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Per-cell confirm
 # ---------------------------------------------------------------------------
 
 def _confirm_cell(conn, sym: str, anchor: str, region: str, full_hash: str,
-                  run_engine_pit_fn) -> dict:
+                  run_engine_pit_fn, *, horizons: tuple = (365,),
+                  include_notch: bool = False) -> dict:
     """Returns {"status": "confirmed"|"skipped_no_cache"|"skipped_abstained"
-    |"skipped_error", "analyst": {...}|None, "spine": {...}|None, "reason": str|None}."""
+    |"skipped_error", "by_horizon": {h: {"analyst":..,"spine":..,"notch":..}},
+    "reason": str|None}.
+
+    `include_notch=True` additionally reads the notch-layer cache
+    (NOTCH_LAYER_CONTRACT_HASH) for this SAME (sym, anchor, region) — a free
+    replay reusing whatever the caller already collected via
+    collect_notch_layer — and prices a THIRD arm from it. Missing/abstained
+    notch-layer rows degrade gracefully (that arm's result is None for this
+    cell; spine/analyst still confirm normally).
+
+    Each horizon reprices the SAME cached seats via run_engine_pit's
+    `horizon_days_override` — zero new LLM calls, only the deterministic
+    kernel re-runs per horizon."""
     from ..engines.expectations import forecast_seats
+    from . import rank_ic_iterate as iterate
+
     try:
         cached_seat = _cached_seat_output(conn, sym, region, anchor, full_hash)
     except Exception as e:
         return {"status": "skipped_error", "reason": f"cache_read_failed:{e}"}
     if cached_seat is None:
         return {"status": "skipped_no_cache", "reason": "no_cached_seat"}
-    if cached_seat.get("abstained"):
+
+    is_notch_row = _is_notch_layer_row(full_hash, cached_seat)
+    if not is_notch_row and cached_seat.get("abstained"):
         return {"status": "skipped_abstained", "reason": "analyst_seat_abstained"}
 
     try:
@@ -134,45 +198,93 @@ def _confirm_cell(conn, sym: str, anchor: str, region: str, full_hash: str,
         return {"status": "skipped_error",
                 "reason": f"det_seats_not_ok:{det_res.get('reason')}"}
 
+    # Build the analyst-arm seats_override once (horizon-independent — the
+    # composed seat list doesn't change across horizons, only the kernel's
+    # pricing does).
     try:
-        seats_override = _compose_seats_override(det_res, cached_seat)
-        analyst_res = run_engine_pit_fn(
-            sym, anchor, region, conn=conn, run_llm=True, seat_impl="notch",
-            seats_override=seats_override, persist=False)
+        if is_notch_row:
+            analyst_override = _compose_seats_override_notch_layer(
+                det_res, cached_seat)
+        else:
+            analyst_override = _compose_seats_override(det_res, cached_seat)
     except Exception as e:
-        return {"status": "skipped_error", "reason": f"confirm_run_failed:{e}"}
+        return {"status": "skipped_error", "reason": f"compose_failed:{e}"}
 
-    try:
-        spine_res = run_engine_pit_fn(
-            sym, anchor, region, conn=conn, run_llm=False, seat_impl="notch",
-            persist=False)
-    except Exception as e:
-        return {"status": "skipped_error", "reason": f"spine_run_failed:{e}"}
+    # Optional separate notch-layer arm (only meaningful when this cell's
+    # OWN contract_hash is the analyst contract, not the notch layer itself —
+    # avoids double-counting when confirming the notch-layer hash directly).
+    notch_override = None
+    if include_notch and not is_notch_row:
+        try:
+            notch_payload = _cached_seat_output(
+                conn, sym, region, anchor, iterate.NOTCH_LAYER_CONTRACT_HASH)
+        except Exception:
+            notch_payload = None
+        if notch_payload is not None:
+            try:
+                notch_override = _compose_seats_override_notch_layer(
+                    det_res, notch_payload)
+            except Exception:
+                notch_override = None
 
-    return {"status": "confirmed", "analyst": analyst_res, "spine": spine_res,
-            "reason": None}
+    by_horizon: dict[int, dict] = {}
+    for h in horizons:
+        try:
+            analyst_res = run_engine_pit_fn(
+                sym, anchor, region, conn=conn, run_llm=True,
+                seat_impl="notch", seats_override=analyst_override,
+                persist=False, horizon_days_override=h)
+        except Exception as e:
+            return {"status": "skipped_error",
+                    "reason": f"confirm_run_failed@{h}:{e}"}
+        try:
+            spine_res = run_engine_pit_fn(
+                sym, anchor, region, conn=conn, run_llm=False,
+                seat_impl="notch", persist=False, horizon_days_override=h)
+        except Exception as e:
+            return {"status": "skipped_error",
+                    "reason": f"spine_run_failed@{h}:{e}"}
+        notch_res = None
+        if notch_override is not None:
+            try:
+                notch_res = run_engine_pit_fn(
+                    sym, anchor, region, conn=conn, run_llm=True,
+                    seat_impl="notch", seats_override=notch_override,
+                    persist=False, horizon_days_override=h)
+            except Exception as e:
+                log.debug("notch arm confirm failed for %s@%s h=%s: %s",
+                         sym, anchor, h, e)
+                notch_res = None
+        by_horizon[h] = {"analyst": analyst_res, "spine": spine_res,
+                         "notch": notch_res}
+
+    return {"status": "confirmed", "by_horizon": by_horizon, "reason": None}
 
 
 # ---------------------------------------------------------------------------
 # Rank-IC aggregation — reuse rank_ic_probe's math exactly
 # ---------------------------------------------------------------------------
 
-def _extract_row(res: dict) -> dict:
+def _extract_row(res: dict, horizon: int = 365) -> dict:
+    key = _REALIZED_KEY_BY_HORIZON.get(horizon, REALIZED_KEY)
     implied = res.get("upside_pct") if res else None
-    realized = res.get(REALIZED_KEY) if res else None
+    realized = res.get(key) if res else None
     if res and res.get("abstained"):
         implied = None
     return {"implied": implied, "realized": realized}
 
 
-def _confirm_anchor_rank_ic(arm_rows: dict[str, dict[str, dict]]) -> dict:
+def _confirm_anchor_rank_ic(arm_rows: dict[str, dict[str, dict]],
+                            arms: tuple = ARMS) -> dict:
     """Same shape/semantics as rank_ic_probe._anchor_rank_ic, but scoped to
-    THIS module's 2-arm universe (spine/analyst) instead of the probe's
-    module-global 3-arm ARMS — reusing _spearman for the actual math."""
+    THIS module's arm universe (2-arm spine/analyst, or 3-arm with notch)
+    instead of the probe's module-global 3-arm ARMS — reusing _spearman for
+    the actual math. delta keys are always relative to spine (and, when notch
+    is present, analyst_minus_notch too)."""
     from .rank_ic_probe import _spearman
 
     sets = []
-    for arm in ARMS:
+    for arm in arms:
         rows = arm_rows.get(arm, {})
         usable = {sym for sym, r in rows.items()
                   if r.get("implied") is not None and r.get("realized") is not None}
@@ -180,39 +292,65 @@ def _confirm_anchor_rank_ic(arm_rows: dict[str, dict[str, dict]]) -> dict:
     universe = sorted(set.intersection(*sets)) if sets else []
     out: dict[str, Any] = {"universe": universe, "n": len(universe), "ic": {}}
     if len(universe) < 2:
-        out["ic"] = {arm: None for arm in ARMS}
+        out["ic"] = {arm: None for arm in arms}
         out["delta"] = {"analyst_minus_spine": None}
+        if "notch" in arms:
+            out["delta"]["notch_minus_spine"] = None
+            out["delta"]["analyst_minus_notch"] = None
         return out
-    for arm in ARMS:
+    for arm in arms:
         rows = arm_rows.get(arm, {})
         implied = [rows[s]["implied"] for s in universe]
         realized = [rows[s]["realized"] for s in universe]
         out["ic"][arm] = _spearman(implied, realized)
     ic = out["ic"]
-    delta = (ic["analyst"] - ic["spine"]
-            if ic.get("analyst") is not None and ic.get("spine") is not None
-            else None)
-    out["delta"] = {"analyst_minus_spine": delta}
+
+    def _d(a, b):
+        va, vb = ic.get(a), ic.get(b)
+        return (va - vb) if (va is not None and vb is not None) else None
+
+    out["delta"] = {"analyst_minus_spine": _d("analyst", "spine")}
+    if "notch" in arms:
+        out["delta"]["notch_minus_spine"] = _d("notch", "spine")
+        out["delta"]["analyst_minus_notch"] = _d("analyst", "notch")
     return out
 
 
 def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
                        anchors: list[str] | None = None, region: str = "us",
-                       conn=None) -> dict:
+                       conn=None, *, horizons: tuple = (365,),
+                       include_notch: bool = False) -> dict:
     """Confirm a rank_ic_iterate contract's cached analyst seats through the
     REAL aggregator + calibration + de-bias + kernel, with ZERO new LLM calls.
-    Never raises."""
+    Never raises.
+
+    horizons: which horizons to price (each an independent, free deterministic
+    kernel re-run of the SAME cached seats via horizon_days_override — no new
+    LLM calls per horizon). Default (365,) is backward compatible with every
+    existing caller/test — the top-level per_anchor/pooled_rank_ic/
+    pooled_delta_rank_ic/sign_test keys always mirror horizon 365 (or the sole
+    horizon requested) exactly as before. `by_horizon` additionally reports
+    EVERY requested horizon's full per-anchor/pooled/sign-test breakdown.
+
+    include_notch: also confirm a THIRD "notch" arm from whatever
+    NOTCH_LAYER_CONTRACT_HASH cells are cached for the same (symbol, anchor,
+    region) — a free replay reusing an earlier collect_notch_layer() run. Cells
+    with no cached notch-layer row simply have notch=None (that arm's IC still
+    computes over whatever universe HAS all 3 arms usable)."""
     from . import rank_ic_iterate as iterate
     from .rank_ic_probe import _sign_test
     from .pit_backtest import run_engine_pit
 
+    horizons = tuple(int(h) for h in (horizons or (365,)))
+    arms = ARMS_WITH_NOTCH if include_notch else ARMS
+
     out: dict[str, Any] = {
         "ok": True, "version": "kernel_confirm:v1", "contract_hash": None,
-        "arms": list(ARMS), "n_llm_calls_made": 0,
+        "arms": list(arms), "horizons": list(horizons), "n_llm_calls_made": 0,
         "cells_confirmed": 0, "cells_skipped_no_cache": 0,
         "cells_skipped_abstained": 0, "cells_skipped_error": 0,
         "per_anchor": [], "pooled_rank_ic": {}, "pooled_delta_rank_ic": {},
-        "sign_test": {}, "skip_details": [],
+        "sign_test": {}, "skip_details": [], "by_horizon": {},
     }
 
     own = conn is None
@@ -252,17 +390,28 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
         for sym, anchor in cells:
             cells_by_anchor.setdefault(anchor, []).append(sym)
 
-        per_anchor: list[dict] = []
+        # per_horizon_anchor[h] -> list of per-anchor rank-IC dicts
+        per_horizon_anchor: dict[int, list[dict]] = {h: [] for h in horizons}
+
         for anchor, syms in cells_by_anchor.items():
-            arm_rows: dict[str, dict[str, dict]] = {a: {} for a in ARMS}
+            arm_rows_by_h: dict[int, dict[str, dict[str, dict]]] = {
+                h: {a: {} for a in arms} for h in horizons}
             for sym in syms:
                 cell = _confirm_cell(conn, sym, anchor, region, full_hash,
-                                     run_engine_pit)
+                                     run_engine_pit, horizons=horizons,
+                                     include_notch=include_notch)
                 status = cell["status"]
                 if status == "confirmed":
                     out["cells_confirmed"] += 1
-                    arm_rows["analyst"][sym] = _extract_row(cell["analyst"])
-                    arm_rows["spine"][sym] = _extract_row(cell["spine"])
+                    for h in horizons:
+                        hres = cell["by_horizon"][h]
+                        arm_rows_by_h[h]["analyst"][sym] = _extract_row(
+                            hres["analyst"], horizon=h)
+                        arm_rows_by_h[h]["spine"][sym] = _extract_row(
+                            hres["spine"], horizon=h)
+                        if include_notch and hres.get("notch") is not None:
+                            arm_rows_by_h[h]["notch"][sym] = _extract_row(
+                                hres["notch"], horizon=h)
                 elif status == "skipped_no_cache":
                     out["cells_skipped_no_cache"] += 1
                     out["skip_details"].append(
@@ -278,26 +427,53 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
                     out["skip_details"].append(
                         {"symbol": sym, "anchor": anchor, "status": status,
                          "reason": cell.get("reason")})
-            anchor_res = _confirm_anchor_rank_ic(arm_rows)
-            anchor_res["anchor"] = anchor
-            per_anchor.append(anchor_res)
-
-        out["per_anchor"] = per_anchor
+            for h in horizons:
+                anchor_res = _confirm_anchor_rank_ic(arm_rows_by_h[h], arms=arms)
+                anchor_res["anchor"] = anchor
+                per_horizon_anchor[h].append(anchor_res)
 
         def _mean(vals: list[float | None]) -> float | None:
             xs = [v for v in vals if v is not None]
             return sum(xs) / len(xs) if xs else None
 
-        out["pooled_rank_ic"] = {
-            arm: _mean([a["ic"].get(arm) for a in per_anchor]) for arm in ARMS}
-        out["pooled_delta_rank_ic"] = {
-            "analyst_minus_spine": _mean(
-                [a["delta"].get("analyst_minus_spine") for a in per_anchor]),
-        }
-        out["sign_test"] = {
-            "analyst_minus_spine": _sign_test(
-                [a["delta"].get("analyst_minus_spine") for a in per_anchor]),
-        }
+        by_horizon_out: dict[str, dict] = {}
+        for h in horizons:
+            per_anchor = per_horizon_anchor[h]
+            pooled_rank_ic = {arm: _mean([a["ic"].get(arm) for a in per_anchor])
+                              for arm in arms}
+            pooled_delta = {
+                "analyst_minus_spine": _mean(
+                    [a["delta"].get("analyst_minus_spine") for a in per_anchor]),
+            }
+            sign_test = {
+                "analyst_minus_spine": _sign_test(
+                    [a["delta"].get("analyst_minus_spine") for a in per_anchor]),
+            }
+            if include_notch:
+                pooled_delta["notch_minus_spine"] = _mean(
+                    [a["delta"].get("notch_minus_spine") for a in per_anchor])
+                pooled_delta["analyst_minus_notch"] = _mean(
+                    [a["delta"].get("analyst_minus_notch") for a in per_anchor])
+                sign_test["notch_minus_spine"] = _sign_test(
+                    [a["delta"].get("notch_minus_spine") for a in per_anchor])
+                sign_test["analyst_minus_notch"] = _sign_test(
+                    [a["delta"].get("analyst_minus_notch") for a in per_anchor])
+            by_horizon_out[str(h)] = {
+                "per_anchor": per_anchor, "pooled_rank_ic": pooled_rank_ic,
+                "pooled_delta_rank_ic": pooled_delta, "sign_test": sign_test,
+            }
+
+        out["by_horizon"] = by_horizon_out
+
+        # Legacy/top-level keys mirror the FIRST requested horizon (365 by
+        # default) exactly as before this change — every existing caller reads
+        # these unchanged.
+        primary_h = horizons[0]
+        primary = by_horizon_out[str(primary_h)]
+        out["per_anchor"] = primary["per_anchor"]
+        out["pooled_rank_ic"] = primary["pooled_rank_ic"]
+        out["pooled_delta_rank_ic"] = primary["pooled_delta_rank_ic"]
+        out["sign_test"] = primary["sign_test"]
         return out
     except Exception as e:
         log.warning("run_kernel_confirm failed: %s", e)

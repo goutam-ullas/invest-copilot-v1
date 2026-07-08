@@ -78,7 +78,7 @@ def _seed_cell(conn, sym: str, anchor: str, *, chash: str = CHASH,
 def _make_fake_run_engine_pit(calls: list):
     def _fake(symbol, anchor_date, region="us", *, conn=None, run_llm=False,
               seat_impl="notch", seats_override=None, persist=None,
-              seed=12345, asof_calibration=None):
+              seed=12345, asof_calibration=None, horizon_days_override=None):
         calls.append({
             "symbol": symbol, "anchor_date": anchor_date, "run_llm": run_llm,
             "seats_override": seats_override,
@@ -180,7 +180,8 @@ class TestKernelConfirmWiring:
 
         def _fake(symbol, anchor_date, region="us", *, conn=None,
                   run_llm=False, seat_impl="notch", seats_override=None,
-                  persist=None, seed=12345, asof_calibration=None):
+                  persist=None, seed=12345, asof_calibration=None,
+                  horizon_days_override=None):
             calls.append(1)
             if seats_override is not None:
                 total = sum(
@@ -281,7 +282,8 @@ class TestKernelConfirmWiring:
 
         def _fake(symbol, anchor_date, region="us", *, conn=None,
                   run_llm=False, seat_impl="notch", seats_override=None,
-                  persist=None, seed=12345, asof_calibration=None):
+                  persist=None, seed=12345, asof_calibration=None,
+                  horizon_days_override=None):
             if seats_override is not None:
                 captured["override"] = seats_override
                 return {"ok": True, "abstained": False, "upside_pct": 0.02,
@@ -331,3 +333,263 @@ def test_cli_resolves_preset_name_not_just_a_hash(monkeypatch, db_engine):
     # run_kernel_confirm — not passed "baseline" through verbatim
     assert captured["chash"] == real_hash
     assert captured["chash"] != "baseline"
+
+
+# ---------------------------------------------------------------------------
+# 180d realized backfill/compute (E1.1c) — free deterministic price reads
+# ---------------------------------------------------------------------------
+
+class TestRealized180dBackfill:
+    def test_backfill_computes_180d_from_matured_ret(self, db_engine,
+                                                      monkeypatch):
+        """Hand-built fixture: a known spot + a known price 180 days later ->
+        a known 180d return, computed via the SAME _matured_ret helper
+        run_engine_pit uses (not reinvented)."""
+        with db_engine.connect() as conn:
+            conn.execute(text("""
+                INSERT INTO xe_iter_context
+                  (symbol, region, anchor, spot, realized_365d,
+                   inversion_json, prior_growth_json, built_at)
+                VALUES ('AAA','us','2020-01-02',100.0,0.20,'{}','{}','now')
+            """))
+            conn.commit()
+
+        from app.evals import pit_backtest as pb
+
+        def fake_matured_ret(conn, sym, region, anchor_dt, entry_price, days):
+            assert days == 180
+            assert entry_price == 100.0
+            return 0.08
+
+        monkeypatch.setattr(pb, "_matured_ret", fake_matured_ret)
+
+        res = ri.backfill_realized_180d(conn=db_engine.connect())
+        assert res["ok"] is True
+        assert res["n_rows"] == 1
+        assert res["n_backfilled"] == 1
+
+        with db_engine.connect() as conn:
+            row = conn.execute(text(
+                "SELECT realized_180d FROM xe_iter_context WHERE symbol='AAA'"
+            )).fetchone()
+        assert row._mapping["realized_180d"] == pytest.approx(0.08)
+
+    def test_backfill_idempotent_skips_already_populated_rows(
+            self, db_engine, monkeypatch):
+        with db_engine.connect() as conn:
+            conn.execute(text("""
+                INSERT INTO xe_iter_context
+                  (symbol, region, anchor, spot, realized_365d, realized_180d,
+                   inversion_json, prior_growth_json, built_at)
+                VALUES ('AAA','us','2020-01-02',100.0,0.20,0.05,'{}','{}','now')
+            """))
+            conn.commit()
+
+        calls = {"n": 0}
+        from app.evals import pit_backtest as pb
+
+        def fake_matured_ret(*a, **k):
+            calls["n"] += 1
+            return 0.99
+
+        monkeypatch.setattr(pb, "_matured_ret", fake_matured_ret)
+        res = ri.backfill_realized_180d(conn=db_engine.connect())
+        assert res["n_rows"] == 0
+        assert calls["n"] == 0
+
+    def test_build_context_computes_both_horizons(self, db_engine,
+                                                   monkeypatch):
+        """build_context (used by BOTH collect() and collect_notch_layer())
+        populates realized_180d alongside realized_365d for a fresh cell."""
+        from app.evals import rank_ic_iterate as ri_mod
+        from app.evals import pit_backtest as pb
+
+        def fake_build_distribution(sym, region, *, conn, seed, anchor_date,
+                                    anchor_pit):
+            return {"invertible": True, "spot": 100.0, "sector": "Tech",
+                    "prior": {"params": {}}}
+
+        def fake_invert(sym, region, conn, *, anchor_date, persist=False):
+            return {"invertible": True, "sector": "Tech"}
+
+        def fake_matured_ret(conn, sym, region, anchor_dt, entry_price, days):
+            return {90: 0.02, 180: 0.05, 365: 0.20}[days]
+
+        monkeypatch.setattr(
+            "app.engines.expectations.prior_assembler.build_distribution",
+            fake_build_distribution)
+        monkeypatch.setattr(
+            "app.engines.expectations.expectations_inversion.invert_expectations",
+            fake_invert)
+        monkeypatch.setattr(pb, "_matured_ret", fake_matured_ret)
+
+        with db_engine.connect() as conn:
+            ctx = ri_mod.build_context(conn, "AAA", "us", "2020-01-02")
+        assert ctx is not None
+        assert ctx["realized_365d"] == pytest.approx(0.20)
+        assert ctx["realized_180d"] == pytest.approx(0.05)
+
+
+# ---------------------------------------------------------------------------
+# horizon_days_override — free multi-horizon re-pricing of cached seats
+# ---------------------------------------------------------------------------
+
+class TestHorizonOverrideZeroLlm:
+    def test_horizon_override_makes_zero_new_llm_calls(self, db_engine,
+                                                        monkeypatch):
+        with db_engine.connect() as conn:
+            _seed_cell(conn, "AAA", "2020-01-02", seat_output=_seat_output(2))
+
+        monkeypatch.setattr("app.integrations.openai_llm._call_claude",
+                            lambda *a, **k: (_ for _ in ()).throw(
+                                AssertionError("no LLM call allowed")))
+        monkeypatch.setattr("app.integrations.openai_llm._call_openai",
+                            lambda *a, **k: (_ for _ in ()).throw(
+                                AssertionError("no LLM call allowed")))
+
+        horizons_seen: list = []
+
+        def fake_pit(symbol, anchor_date, region="us", *, conn=None,
+                    run_llm=False, seat_impl="notch", seats_override=None,
+                    persist=None, seed=12345, asof_calibration=None,
+                    horizon_days_override=None):
+            horizons_seen.append(horizon_days_override)
+            key = {180: "realized_180d_return", 365: "realized_365d_return"}[
+                horizon_days_override or 365]
+            return {"ok": True, "abstained": False, "upside_pct": 0.05,
+                    key: 0.10}
+
+        monkeypatch.setattr("app.evals.pit_backtest.run_engine_pit", fake_pit)
+
+        res = kc.run_kernel_confirm(CHASH, region="us", horizons=(180, 365),
+                                    conn=db_engine.connect())
+        assert res["ok"] is True
+        assert res["n_llm_calls_made"] == 0
+        assert 180 in horizons_seen
+        assert 365 in horizons_seen
+        assert "180" in res["by_horizon"]
+        assert "365" in res["by_horizon"]
+
+    def test_report_shape_covers_both_horizons_and_legacy_keys_mirror_365(
+            self, db_engine, monkeypatch):
+        with db_engine.connect() as conn:
+            _seed_cell(conn, "A", "2020-01-02", seat_output=_seat_output(1),
+                      realized_365d=0.10)
+            _seed_cell(conn, "B", "2020-01-02", seat_output=_seat_output(3),
+                      realized_365d=0.30)
+
+        def fake_pit(symbol, anchor_date, region="us", *, conn=None,
+                    run_llm=False, seat_impl="notch", seats_override=None,
+                    persist=None, seed=12345, asof_calibration=None,
+                    horizon_days_override=None):
+            h = horizon_days_override or 365
+            key = {180: "realized_180d_return", 365: "realized_365d_return"}[h]
+            if seats_override is not None:
+                total = sum(
+                    float(n.get("delta_sigma") or 0)
+                    for s in seats_override.get("seats") or []
+                    for n in (s.get("notches") or []))
+                implied = total
+            else:
+                implied = 0.0
+            realized = {"A": 0.10, "B": 0.30}[symbol]
+            return {"ok": True, "abstained": False, "upside_pct": implied,
+                    key: realized}
+
+        monkeypatch.setattr("app.evals.pit_backtest.run_engine_pit", fake_pit)
+
+        res = kc.run_kernel_confirm(CHASH, region="us", horizons=(365, 180),
+                                    conn=db_engine.connect())
+        assert res["ok"] is True
+        assert res["pooled_rank_ic"]["analyst"] == pytest.approx(1.0)
+        assert res["by_horizon"]["365"]["pooled_rank_ic"]["analyst"] == \
+            pytest.approx(1.0)
+        assert res["by_horizon"]["180"]["pooled_rank_ic"]["analyst"] == \
+            pytest.approx(1.0)
+
+
+# ---------------------------------------------------------------------------
+# 3-arm (spine/notch/analyst) support + notch-layer row recognition
+# ---------------------------------------------------------------------------
+
+class TestNotchLayerArm:
+    def _seed_notch_layer(self, conn, sym: str, anchor: str,
+                          deltas: list[float]) -> None:
+        seats = [{"seat_id": f"s{i}", "seat_kind": "llm", "abstained": False,
+                  "notches": [{"driver": "growth_y1", "delta_sigma": d,
+                              "direction": "up" if d >= 0 else "down",
+                              "cited_claim_ids": []}]}
+                 for i, d in enumerate(deltas)]
+        payload = {"ok": True, "symbol": sym, "region": "us", "seats": seats,
+                  "n_seats": len(seats), "n_abstained": 0}
+        conn.execute(text("""
+            INSERT INTO xe_iter_analyst
+              (symbol, region, anchor, contract_hash, seat_output_json,
+               proxy_scalar, collected_at)
+            VALUES (:s,'us',:a,:h,:so,:p,'now')
+        """), {"s": sym, "a": anchor, "h": ri.NOTCH_LAYER_CONTRACT_HASH,
+               "so": json.dumps(payload), "p": sum(deltas)})
+        conn.commit()
+
+    def test_notch_layer_row_detected_by_fixed_hash(self):
+        assert kc._is_notch_layer_row(ri.NOTCH_LAYER_CONTRACT_HASH,
+                                      {"seats": []})
+        assert not kc._is_notch_layer_row(
+            CHASH, {"seat_id": "iter_analyst", "notches": []})
+
+    def test_notch_layer_row_detected_by_payload_shape_fallback(self):
+        assert kc._is_notch_layer_row("deadbeef" * 8, {"seats": [{"a": 1}]})
+        assert not kc._is_notch_layer_row(
+            "deadbeef" * 8, {"seat_id": "x", "notches": []})
+
+    def test_include_notch_adds_third_arm_from_separate_cache(
+            self, db_engine, monkeypatch):
+        with db_engine.connect() as conn:
+            _seed_cell(conn, "A", "2020-01-02", seat_output=_seat_output(1),
+                      realized_365d=0.10)
+            _seed_cell(conn, "B", "2020-01-02", seat_output=_seat_output(3),
+                      realized_365d=0.30)
+            self._seed_notch_layer(conn, "A", "2020-01-02", [0.5])
+            self._seed_notch_layer(conn, "B", "2020-01-02", [1.5])
+
+        def fake_pit(symbol, anchor_date, region="us", *, conn=None,
+                    run_llm=False, seat_impl="notch", seats_override=None,
+                    persist=None, seed=12345, asof_calibration=None,
+                    horizon_days_override=None):
+            if seats_override is None:
+                implied = 0.0
+            else:
+                total = sum(
+                    float(n.get("delta_sigma") or 0)
+                    for s in seats_override.get("seats") or []
+                    for n in (s.get("notches") or []))
+                implied = total
+            realized = {"A": 0.10, "B": 0.30}[symbol]
+            return {"ok": True, "abstained": False, "upside_pct": implied,
+                    "realized_365d_return": realized}
+
+        monkeypatch.setattr("app.evals.pit_backtest.run_engine_pit", fake_pit)
+
+        res = kc.run_kernel_confirm(CHASH, region="us", include_notch=True,
+                                    conn=db_engine.connect())
+        assert res["ok"] is True
+        assert "notch" in res["arms"]
+        anchor_res = res["per_anchor"][0]
+        assert anchor_res["ic"]["notch"] is not None
+        assert anchor_res["ic"]["analyst"] is not None
+        assert "notch_minus_spine" in anchor_res["delta"]
+        assert "analyst_minus_notch" in anchor_res["delta"]
+
+    def test_include_notch_missing_row_degrades_gracefully(
+            self, db_engine, monkeypatch):
+        with db_engine.connect() as conn:
+            _seed_cell(conn, "A", "2020-01-02", seat_output=_seat_output(1))
+
+        monkeypatch.setattr(
+            "app.evals.pit_backtest.run_engine_pit",
+            _make_fake_run_engine_pit([]))
+
+        res = kc.run_kernel_confirm(CHASH, region="us", include_notch=True,
+                                    conn=db_engine.connect())
+        assert res["ok"] is True
+        assert res["cells_confirmed"] == 1
