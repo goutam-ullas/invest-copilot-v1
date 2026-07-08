@@ -364,7 +364,13 @@ def main(argv: list[str] | None = None) -> int:
 
     print("[kernel_confirm] reads cached analyst seats from xe_iter_analyst — "
           "0 LLM calls will be made.")
-    res = run_kernel_confirm(args.contract_hash, symbols=symbols,
+    # --contract-hash accepts a preset NAME (e.g. 'baseline'), a full hash, or
+    # a hash prefix — resolve a preset name to its hash the same way
+    # rank_ic_iterate's CLI does (run_kernel_confirm/_resolve_hash only handle
+    # prefix→full, not name→hash).
+    from . import rank_ic_iterate as _ri
+    chash = _ri._as_hash(args.contract_hash)
+    res = run_kernel_confirm(chash, symbols=symbols,
                              anchors=anchors, region=args.region)
     if args.json:
         print(json.dumps(res, indent=2, default=str))
