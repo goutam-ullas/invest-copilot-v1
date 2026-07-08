@@ -704,6 +704,18 @@ def _print_collect_estimate(symbols, anchors, contract, chash, dry_run) -> None:
 # score — free, no LLM, no kernel
 # ---------------------------------------------------------------------------
 
+def _resolve_hash(conn, prefix: str, region: str) -> str | None:
+    """Resolve a contract_hash PREFIX (collect prints the 12-char prefix) to the
+    full stored hash. Returns the full hash on a unique match, else None
+    (no match OR ambiguous). An exact full-length hash resolves to itself."""
+    rows = conn.execute(text(
+        "SELECT DISTINCT contract_hash FROM xe_iter_analyst "
+        "WHERE region=:r AND contract_hash LIKE :p"
+    ), {"r": region, "p": prefix + "%"}).fetchall()
+    hashes = [str(r[0]) for r in rows]
+    return hashes[0] if len(hashes) == 1 else None
+
+
 def score(contract_hash_str: str, region: str = REGION_DEFAULT,
           conn=None) -> dict:
     """Read xe_iter_analyst joined to xe_iter_context; per anchor compute the
@@ -721,6 +733,12 @@ def score(contract_hash_str: str, region: str = REGION_DEFAULT,
                  "n_anchors_scored": 0, "sign_test": None}
     try:
         ensure_cache_tables(conn)
+        full_hash = _resolve_hash(conn, contract_hash_str, region)
+        if full_hash is None:
+            out["ok"] = False
+            out["reason"] = f"no_or_ambiguous_hash:{contract_hash_str}"
+            return out
+        out["contract_hash"] = full_hash
         rows = conn.execute(text("""
             SELECT a.anchor AS anchor, a.proxy_scalar AS proxy,
                    c.realized_365d AS realized
@@ -728,7 +746,7 @@ def score(contract_hash_str: str, region: str = REGION_DEFAULT,
               JOIN xe_iter_context c
                 ON a.symbol=c.symbol AND a.region=c.region AND a.anchor=c.anchor
              WHERE a.contract_hash=:h AND a.region=:r
-        """), {"h": contract_hash_str, "r": region}).fetchall()
+        """), {"h": full_hash, "r": region}).fetchall()
 
         by_anchor: dict[str, list[tuple]] = {}
         for row in rows:

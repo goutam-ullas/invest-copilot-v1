@@ -113,6 +113,22 @@ def test_score_reversed_rank_ic(db_engine):
     assert res["pooled_mean_ic"] == pytest.approx(-1.0)
 
 
+def test_score_resolves_12char_prefix(db_engine):
+    """collect prints a 12-char prefix but stores the full 64-char hash — score
+    must resolve the prefix (the real-smoke bug)."""
+    full = "fc3a012a8470fd1dcd30885ac8b21573fb26af66a47485bf8d5a8a594c5429b7"
+    with db_engine.connect() as conn:
+        _seed_scored_cells(conn, full, [
+            ("A", 1.0, 0.05), ("B", 2.0, 0.10),
+            ("C", 3.0, 0.20), ("D", 4.0, 0.30)])
+    res = ri.score(full[:12], conn=db_engine.connect())  # pass the printed prefix
+    assert res["ok"] and res["contract_hash"] == full
+    assert res["pooled_mean_ic"] == pytest.approx(1.0)
+    # a non-matching prefix fails cleanly
+    miss = ri.score("deadbeef0000", conn=db_engine.connect())
+    assert miss["ok"] is False and "no_or_ambiguous_hash" in miss["reason"]
+
+
 # ---------------------------------------------------------------------------
 # (e) peer-context block: peer_k peers, no price token
 # ---------------------------------------------------------------------------
