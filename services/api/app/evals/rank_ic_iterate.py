@@ -867,15 +867,26 @@ def _main(argv: list[str] | None = None) -> int:
         return 0 if res.get("ok") else 1
 
     if args.cmd == "score":
-        res = score(args.contract_hash, region=args.region)
+        res = score(_as_hash(args.contract_hash), region=args.region)
         print(json.dumps(res, indent=2) if args.json else _fmt_score(res))
         return 0 if res.get("ok") else 1
 
     if args.cmd == "compare":
-        res = compare(args.contract_hashes.split(","), region=args.region)
+        toks = [_as_hash(t) for t in args.contract_hashes.split(",")]
+        res = compare(toks, region=args.region)
         print(json.dumps(res, indent=2) if args.json else _fmt_compare(res))
         return 0 if res.get("ok") else 1
     return 0
+
+
+def _as_hash(token: str) -> str:
+    """CLI convenience: a preset NAME (e.g. 'peers') → its full contract_hash;
+    anything else is passed through as a hash prefix (score/_resolve_hash
+    handles the prefix→full resolution)."""
+    t = str(token).strip()
+    if t in PRESETS:
+        return contract_hash(resolve_contract(t))
+    return t
 
 
 def _fmt_collect(r: dict) -> str:
