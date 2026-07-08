@@ -255,6 +255,29 @@ def test_collect_dry_run_zero_network(patched_engine, monkeypatch):
     assert res["analyst_collected"] == 1
 
 
+def test_collect_does_not_cache_transient_llm_failure(patched_engine,
+                                                      monkeypatch):
+    eng, _calls = patched_engine
+
+    def transient_failure(conn, sym, region, anchor, ctx, contract,
+                          ctx_by_cell, *, stub=None):
+        return {"abstained": True, "abstain_reason": "llm_unavailable"}
+
+    monkeypatch.setattr(ri, "_collect_one_analyst", transient_failure)
+    res = ri.collect(["AAA"], ["2020-01-02"], "baseline", dry_run=False,
+                     verbose=False)
+    assert res["ok"]
+    assert res["analyst_collected"] == 0
+    assert res["analyst_failed_transient"] == 1
+
+    with eng.connect() as conn:
+        row = conn.execute(text("""
+            SELECT 1 FROM xe_iter_analyst
+             WHERE symbol='AAA' AND contract_hash=:h
+        """), {"h": ri.contract_hash(ri.resolve_contract("baseline"))}).fetchone()
+    assert row is None
+
+
 # ---------------------------------------------------------------------------
 # (b)+(g) real _run_variant_analyst with a mocked LLM: notches + scalar
 # ---------------------------------------------------------------------------
@@ -419,6 +442,29 @@ def test_collect_notch_layer_dry_run_zero_network(patched_notch_engine,
     assert res["ok"] is True
     assert res["notch_collected"] == 1
     assert res["llm_calls"] == 0
+
+
+def test_collect_notch_layer_does_not_cache_transient_failure(
+        patched_notch_engine, monkeypatch):
+    def failed_run_seats(sym, region="us", *, conn=None, as_of=None,
+                         run_llm=True):
+        return {"ok": False, "seats": [], "error": "llm_unavailable"}
+
+    monkeypatch.setattr("app.engines.expectations.forecast_seats."
+                        "run_seats_for_symbol", failed_run_seats)
+
+    res = ri.collect_notch_layer(["AAA"], ["2020-01-02"], dry_run=False,
+                                 verbose=False)
+    assert res["ok"] is True
+    assert res["notch_collected"] == 0
+    assert res["notch_failed_transient"] == 1
+
+    with patched_notch_engine.connect() as conn:
+        row = conn.execute(text("""
+            SELECT 1 FROM xe_iter_analyst
+             WHERE symbol='AAA' AND contract_hash=:h
+        """), {"h": ri.NOTCH_LAYER_CONTRACT_HASH}).fetchone()
+    assert row is None
 
 
 def test_notch_layer_proxy_scalar_sums_llm_seats_only():

@@ -660,6 +660,39 @@ def _analyst_exists(conn, sym: str, region: str, anchor: str,
     return row is not None
 
 
+def _is_transient_analyst_failure(seat_output: dict | None) -> bool:
+    """Provider/runtime failures must not be cached as completed cells.
+
+    Deterministic abstentions (e.g. pack unavailable or no usable evidence)
+    are stable enough to cache. A provider outage/credit/rate-limit failure is
+    not: writing it would make the idempotent collector silently skip the cell
+    forever on resume.
+    """
+    if not isinstance(seat_output, dict) or not seat_output.get("abstained"):
+        return False
+    reason = str(seat_output.get("abstain_reason") or "").lower()
+    return (
+        "llm_unavailable" in reason
+        or "rate_limit" in reason
+        or "credit" in reason
+        or "provider_error" in reason
+    )
+
+
+def _is_transient_notch_failure(seats_result: dict | None) -> bool:
+    if not isinstance(seats_result, dict):
+        return True
+    if seats_result.get("ok") is False:
+        return True
+    blob = json.dumps(seats_result, default=str).lower()
+    return (
+        "llm_unavailable" in blob
+        or "rate_limit" in blob
+        or "credit" in blob
+        or "provider_error" in blob
+    )
+
+
 # ---------------------------------------------------------------------------
 # collect
 # ---------------------------------------------------------------------------
@@ -686,6 +719,7 @@ def collect(symbols: list[str], anchors: list[str], contract: dict | str | None,
     stats = {"ok": True, "contract_hash": chash, "n_cells": 0,
              "contexts_built": 0, "contexts_reused": 0,
              "analyst_collected": 0, "analyst_skipped": 0,
+             "analyst_failed_transient": 0,
              "non_invertible": 0, "llm_calls": 0}
     try:
         ensure_cache_tables(conn)
@@ -726,6 +760,9 @@ def collect(symbols: list[str], anchors: list[str], contract: dict | str | None,
                 stub=stub)
             if stub is not None or seat_output is not None:
                 stats["llm_calls"] += 1
+            if _is_transient_analyst_failure(seat_output):
+                stats["analyst_failed_transient"] += 1
+                continue
             proxy = _proxy_scalar(seat_output or {}, contract["output_mode"])
             _upsert_analyst(conn, sym, region, anchor, chash,
                             seat_output or {}, proxy)
@@ -861,6 +898,7 @@ def collect_notch_layer(symbols: list[str], anchors: list[str],
     stats = {"ok": True, "contract_hash": chash, "n_cells": 0,
              "contexts_built": 0, "contexts_reused": 0,
              "notch_collected": 0, "notch_skipped": 0,
+             "notch_failed_transient": 0,
              "non_invertible": 0, "llm_calls": 0}
     try:
         ensure_cache_tables(conn)
@@ -920,6 +958,9 @@ def collect_notch_layer(symbols: list[str], anchors: list[str],
                     seats_result = {"ok": False, "seats": [],
                                     "error": str(e)}
 
+            if not dry_run and _is_transient_notch_failure(seats_result):
+                stats["notch_failed_transient"] += 1
+                continue
             proxy = _notch_layer_proxy_scalar(seats_result)
             _upsert_analyst(conn, sym, region, anchor, chash,
                             seats_result or {}, proxy)
@@ -1173,6 +1214,7 @@ def _fmt_collect(r: dict) -> str:
             f"ctx_reused={r.get('contexts_reused')} "
             f"analyst_collected={r.get('analyst_collected')} "
             f"analyst_skipped={r.get('analyst_skipped')} "
+            f"analyst_failed_transient={r.get('analyst_failed_transient')} "
             f"non_invertible={r.get('non_invertible')} "
             f"llm_calls={r.get('llm_calls')}")
 
