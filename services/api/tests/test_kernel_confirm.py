@@ -206,6 +206,45 @@ class TestKernelConfirmWiring:
         assert anchor_res["ic"]["spine"] is None
         assert res["pooled_rank_ic"]["analyst"] == pytest.approx(1.0)
 
+    def test_proper_scores_are_reported_from_price_quantiles(
+            self, db_engine, monkeypatch):
+        """CRPS/pinball metrics are computed from run_engine_pit's absolute
+        price quantiles plus the horizon-specific realized return."""
+        with db_engine.connect() as conn:
+            _seed_cell(conn, "A", "2020-01-02", seat_output=_seat_output(0))
+            _seed_cell(conn, "B", "2020-01-02", seat_output=_seat_output(2))
+
+        def _fake(symbol, anchor_date, region="us", *, conn=None,
+                  run_llm=False, seat_impl="notch", seats_override=None,
+                  persist=None, seed=12345, asof_calibration=None,
+                  horizon_days_override=None):
+            realized = {"A": 0.00, "B": 0.20}[symbol]
+            if seats_override is not None:
+                total = sum(
+                    float(n.get("delta_sigma") or 0)
+                    for s in seats_override.get("seats") or []
+                    for n in (s.get("notches") or []))
+                p50 = 100.0 + 10.0 * total
+            else:
+                p50 = 100.0
+            return {
+                "ok": True, "abstained": False, "spot_at_anchor": 100.0,
+                "upside_pct": p50 / 100.0 - 1.0,
+                "fair_value": {"p10": p50 - 5.0, "p50": p50, "p90": p50 + 5.0},
+                "realized_365d_return": realized,
+            }
+
+        monkeypatch.setattr("app.evals.pit_backtest.run_engine_pit", _fake)
+
+        res = kc.run_kernel_confirm(CHASH, region="us", conn=db_engine.connect())
+        assert res["ok"] is True
+        scores = res["by_horizon"]["365"]["pooled_scores"]
+        delta = res["by_horizon"]["365"]["pooled_score_delta"]
+        assert scores["spine"]["crps_mean"] is not None
+        assert scores["analyst"]["pinball_mean"] is not None
+        assert scores["analyst"]["coverage"] == pytest.approx(1.0)
+        assert delta["analyst_minus_spine_crps_pct"] < 0
+
     def test_cached_abstained_seat_is_skipped_and_counted(
             self, db_engine, monkeypatch):
         with db_engine.connect() as conn:

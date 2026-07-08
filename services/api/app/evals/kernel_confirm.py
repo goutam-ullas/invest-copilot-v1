@@ -275,6 +275,45 @@ def _extract_row(res: dict, horizon: int = 365) -> dict:
     return {"implied": implied, "realized": realized}
 
 
+def _extract_score_row(res: dict, horizon: int = 365) -> dict:
+    """Proper-scoring inputs/metrics for one arm result.
+
+    `run_engine_pit` emits absolute price quantiles and realized returns. The
+    scoring helpers expect absolute realized price, so convert via
+    spot_at_anchor * (1 + realized_return). None-safe: missing/abstained rows
+    simply do not contribute to metric means.
+    """
+    from .backtest_scoring import (
+        avg_pinball, coverage_hit, crps_numeric, interval_score,
+        signed_error_pct,
+    )
+
+    key = _REALIZED_KEY_BY_HORIZON.get(horizon, REALIZED_KEY)
+    if not res or res.get("abstained"):
+        return {
+            "crps": None, "pinball": None, "coverage": None,
+            "interval_score": None, "bias_pp": None,
+        }
+    q = res.get("fair_value") or {}
+    spot = res.get("spot_at_anchor")
+    realized_ret = res.get(key)
+    realized_price = None
+    try:
+        if spot is not None and realized_ret is not None:
+            realized_price = float(spot) * (1.0 + float(realized_ret))
+    except (TypeError, ValueError):
+        realized_price = None
+    bias = signed_error_pct(q.get("p50"), spot, realized_ret)
+    return {
+        "crps": crps_numeric(q, realized_price),
+        "pinball": avg_pinball(q, realized_price),
+        "coverage": coverage_hit(q.get("p10"), q.get("p90"), realized_price),
+        "interval_score": interval_score(q.get("p10"), q.get("p90"),
+                                         realized_price),
+        "bias_pp": (bias * 100.0 if bias is not None else None),
+    }
+
+
 def _confirm_anchor_rank_ic(arm_rows: dict[str, dict[str, dict]],
                             arms: tuple = ARMS) -> dict:
     """Same shape/semantics as rank_ic_probe._anchor_rank_ic, but scoped to
@@ -314,6 +353,92 @@ def _confirm_anchor_rank_ic(arm_rows: dict[str, dict[str, dict]],
     if "notch" in arms:
         out["delta"]["notch_minus_spine"] = _d("notch", "spine")
         out["delta"]["analyst_minus_notch"] = _d("analyst", "notch")
+    return out
+
+
+def _mean(vals: list[Any]) -> float | None:
+    xs = [float(v) for v in vals if isinstance(v, (int, float, bool))]
+    return sum(xs) / len(xs) if xs else None
+
+
+def _ratio_delta(a: float | None, b: float | None) -> float | None:
+    """Relative delta (a-b)/b for lower-is-better metrics like CRPS."""
+    if a is None or b is None:
+        return None
+    try:
+        den = float(b)
+        if den == 0:
+            return None
+        return (float(a) - den) / den
+    except (TypeError, ValueError):
+        return None
+
+
+def _confirm_anchor_scores(score_rows: dict[str, dict[str, dict]],
+                           arms: tuple = ARMS) -> dict:
+    """Paired proper-scoring metrics on the common usable universe.
+
+    The CRPS co-gate is paired: only symbols with non-null CRPS for every arm
+    in `arms` contribute, matching rank-IC's common-universe discipline.
+    """
+    sets = []
+    for arm in arms:
+        rows = score_rows.get(arm, {})
+        usable = {sym for sym, r in rows.items() if r.get("crps") is not None}
+        sets.append(usable)
+    universe = sorted(set.intersection(*sets)) if sets else []
+    out: dict[str, Any] = {"universe": universe, "n": len(universe),
+                           "metrics": {}, "delta": {}}
+    if not universe:
+        out["metrics"] = {arm: {
+            "crps_mean": None, "pinball_mean": None, "coverage": None,
+            "interval_score_mean": None, "bias_pp_mean": None,
+        } for arm in arms}
+        out["delta"] = {
+            "analyst_minus_spine_crps_pct": None,
+            "analyst_minus_spine_crps": None,
+        }
+        if "notch" in arms:
+            out["delta"]["notch_minus_spine_crps_pct"] = None
+            out["delta"]["analyst_minus_notch_crps_pct"] = None
+            out["delta"]["notch_minus_spine_crps"] = None
+            out["delta"]["analyst_minus_notch_crps"] = None
+        return out
+
+    for arm in arms:
+        rows = score_rows.get(arm, {})
+        out["metrics"][arm] = {
+            "crps_mean": _mean([rows[s].get("crps") for s in universe]),
+            "pinball_mean": _mean([rows[s].get("pinball") for s in universe]),
+            "coverage": _mean([rows[s].get("coverage") for s in universe]),
+            "interval_score_mean": _mean(
+                [rows[s].get("interval_score") for s in universe]),
+            "bias_pp_mean": _mean([rows[s].get("bias_pp") for s in universe]),
+        }
+    m = out["metrics"]
+
+    def _abs(a: str, b: str) -> float | None:
+        va = m.get(a, {}).get("crps_mean")
+        vb = m.get(b, {}).get("crps_mean")
+        if va is None or vb is None:
+            return None
+        return va - vb
+
+    out["delta"] = {
+        "analyst_minus_spine_crps": _abs("analyst", "spine"),
+        "analyst_minus_spine_crps_pct": _ratio_delta(
+            m.get("analyst", {}).get("crps_mean"),
+            m.get("spine", {}).get("crps_mean")),
+    }
+    if "notch" in arms:
+        out["delta"]["notch_minus_spine_crps"] = _abs("notch", "spine")
+        out["delta"]["analyst_minus_notch_crps"] = _abs("analyst", "notch")
+        out["delta"]["notch_minus_spine_crps_pct"] = _ratio_delta(
+            m.get("notch", {}).get("crps_mean"),
+            m.get("spine", {}).get("crps_mean"))
+        out["delta"]["analyst_minus_notch_crps_pct"] = _ratio_delta(
+            m.get("analyst", {}).get("crps_mean"),
+            m.get("notch", {}).get("crps_mean"))
     return out
 
 
@@ -393,9 +518,13 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
 
         # per_horizon_anchor[h] -> list of per-anchor rank-IC dicts
         per_horizon_anchor: dict[int, list[dict]] = {h: [] for h in horizons}
+        per_horizon_score_anchor: dict[int, list[dict]] = {
+            h: [] for h in horizons}
 
         for anchor, syms in cells_by_anchor.items():
             arm_rows_by_h: dict[int, dict[str, dict[str, dict]]] = {
+                h: {a: {} for a in arms} for h in horizons}
+            score_rows_by_h: dict[int, dict[str, dict[str, dict]]] = {
                 h: {a: {} for a in arms} for h in horizons}
             for sym in syms:
                 cell = _confirm_cell(conn, sym, anchor, region, full_hash,
@@ -410,9 +539,15 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
                             hres["analyst"], horizon=h)
                         arm_rows_by_h[h]["spine"][sym] = _extract_row(
                             hres["spine"], horizon=h)
+                        score_rows_by_h[h]["analyst"][sym] = _extract_score_row(
+                            hres["analyst"], horizon=h)
+                        score_rows_by_h[h]["spine"][sym] = _extract_score_row(
+                            hres["spine"], horizon=h)
                         if include_notch and hres.get("notch") is not None:
                             arm_rows_by_h[h]["notch"][sym] = _extract_row(
                                 hres["notch"], horizon=h)
+                            score_rows_by_h[h]["notch"][sym] = \
+                                _extract_score_row(hres["notch"], horizon=h)
                 elif status == "skipped_no_cache":
                     out["cells_skipped_no_cache"] += 1
                     out["skip_details"].append(
@@ -432,10 +567,9 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
                 anchor_res = _confirm_anchor_rank_ic(arm_rows_by_h[h], arms=arms)
                 anchor_res["anchor"] = anchor
                 per_horizon_anchor[h].append(anchor_res)
-
-        def _mean(vals: list[float | None]) -> float | None:
-            xs = [v for v in vals if v is not None]
-            return sum(xs) / len(xs) if xs else None
+                score_res = _confirm_anchor_scores(score_rows_by_h[h], arms=arms)
+                score_res["anchor"] = anchor
+                per_horizon_score_anchor[h].append(score_res)
 
         by_horizon_out: dict[str, dict] = {}
         for h in horizons:
@@ -459,9 +593,60 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
                     [a["delta"].get("notch_minus_spine") for a in per_anchor])
                 sign_test["analyst_minus_notch"] = _sign_test(
                     [a["delta"].get("analyst_minus_notch") for a in per_anchor])
+            per_anchor_scores = per_horizon_score_anchor[h]
+
+            def _score_mean(arm: str, key: str) -> float | None:
+                return _mean([
+                    a.get("metrics", {}).get(arm, {}).get(key)
+                    for a in per_anchor_scores
+                ])
+
+            pooled_scores = {
+                arm: {
+                    "crps_mean": _score_mean(arm, "crps_mean"),
+                    "pinball_mean": _score_mean(arm, "pinball_mean"),
+                    "coverage": _score_mean(arm, "coverage"),
+                    "interval_score_mean": _score_mean(
+                        arm, "interval_score_mean"),
+                    "bias_pp_mean": _score_mean(arm, "bias_pp_mean"),
+                } for arm in arms
+            }
+            pooled_score_delta = {
+                "analyst_minus_spine_crps":
+                    (pooled_scores["analyst"]["crps_mean"]
+                     - pooled_scores["spine"]["crps_mean"])
+                    if (pooled_scores["analyst"]["crps_mean"] is not None
+                        and pooled_scores["spine"]["crps_mean"] is not None)
+                    else None,
+                "analyst_minus_spine_crps_pct": _ratio_delta(
+                    pooled_scores["analyst"]["crps_mean"],
+                    pooled_scores["spine"]["crps_mean"]),
+            }
+            if include_notch:
+                pooled_score_delta["notch_minus_spine_crps"] = ((
+                    pooled_scores["notch"]["crps_mean"]
+                    - pooled_scores["spine"]["crps_mean"])
+                    if (pooled_scores["notch"]["crps_mean"] is not None
+                        and pooled_scores["spine"]["crps_mean"] is not None)
+                    else None)
+                pooled_score_delta["analyst_minus_notch_crps"] = ((
+                    pooled_scores["analyst"]["crps_mean"]
+                    - pooled_scores["notch"]["crps_mean"])
+                    if (pooled_scores["analyst"]["crps_mean"] is not None
+                        and pooled_scores["notch"]["crps_mean"] is not None)
+                    else None)
+                pooled_score_delta["notch_minus_spine_crps_pct"] = _ratio_delta(
+                    pooled_scores["notch"]["crps_mean"],
+                    pooled_scores["spine"]["crps_mean"])
+                pooled_score_delta["analyst_minus_notch_crps_pct"] = _ratio_delta(
+                    pooled_scores["analyst"]["crps_mean"],
+                    pooled_scores["notch"]["crps_mean"])
             by_horizon_out[str(h)] = {
                 "per_anchor": per_anchor, "pooled_rank_ic": pooled_rank_ic,
                 "pooled_delta_rank_ic": pooled_delta, "sign_test": sign_test,
+                "per_anchor_scores": per_anchor_scores,
+                "pooled_scores": pooled_scores,
+                "pooled_score_delta": pooled_score_delta,
             }
 
         out["by_horizon"] = by_horizon_out
