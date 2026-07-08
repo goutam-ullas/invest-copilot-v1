@@ -335,6 +335,28 @@ def test_cli_resolves_preset_name_not_just_a_hash(monkeypatch, db_engine):
     assert captured["chash"] != "baseline"
 
 
+def test_cli_forwards_e1_1_horizons_and_include_notch(monkeypatch):
+    """The worker E1.1 command needs to confirm both horizons and the cached
+    notch comparator from the CLI, not a Python one-off."""
+    captured: dict = {}
+
+    def _fake_run_kernel_confirm(contract_hash, **kw):
+        captured["chash"] = contract_hash
+        captured.update(kw)
+        return {"ok": True, "cells_confirmed": 0}
+
+    monkeypatch.setattr("app.evals.kernel_confirm.run_kernel_confirm",
+                        _fake_run_kernel_confirm)
+
+    rc = kc.main(["--contract-hash", "baseline",
+                  "--horizons", "180,365",
+                  "--include-notch", "--json"])
+    assert rc == 0
+    assert captured["chash"] == ri.contract_hash(ri.resolve_contract("baseline"))
+    assert captured["horizons"] == (180, 365)
+    assert captured["include_notch"] is True
+
+
 # ---------------------------------------------------------------------------
 # 180d realized backfill/compute (E1.1c) — free deterministic price reads
 # ---------------------------------------------------------------------------

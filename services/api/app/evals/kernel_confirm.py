@@ -25,7 +25,8 @@ cross-sectional rank-IC (reusing rank_ic_probe._spearman + its per-anchor/
 pooled/sign-test aggregation logic).
 
 CLI:
-  python -m app.evals.kernel_confirm --contract-hash <hash-or-prefix> [--json]
+  python -m app.evals.kernel_confirm --contract-hash <hash-or-prefix> \
+      --horizons 180,365 --include-notch [--json]
 
 Never raises; per-cell try/except with skip-and-record. Genuinely free (no LLM
 calls at all), so no --yes gate is needed — the CLI just prints a confirmation
@@ -530,6 +531,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--symbols", default=None)
     ap.add_argument("--anchors", default=None)
     ap.add_argument("--region", default="us")
+    ap.add_argument("--horizons", default="365",
+                    help="comma-separated horizons to replay through the real "
+                         "kernel (default: 365; E1.1 uses 180,365)")
+    ap.add_argument("--include-notch", action="store_true",
+                    help="also price the cached production persona-notch layer "
+                         "as a third comparator arm")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
@@ -537,6 +544,8 @@ def main(argv: list[str] | None = None) -> int:
               if args.symbols else None)
     anchors = ([a.strip() for a in args.anchors.split(",") if a.strip()]
               if args.anchors else None)
+    horizons = tuple(int(h.strip()) for h in args.horizons.split(",")
+                     if h.strip())
 
     print("[kernel_confirm] reads cached analyst seats from xe_iter_analyst — "
           "0 LLM calls will be made.")
@@ -547,7 +556,9 @@ def main(argv: list[str] | None = None) -> int:
     from . import rank_ic_iterate as _ri
     chash = _ri._as_hash(args.contract_hash)
     res = run_kernel_confirm(chash, symbols=symbols,
-                             anchors=anchors, region=args.region)
+                             anchors=anchors, region=args.region,
+                             horizons=horizons,
+                             include_notch=args.include_notch)
     if args.json:
         print(json.dumps(res, indent=2, default=str))
     else:

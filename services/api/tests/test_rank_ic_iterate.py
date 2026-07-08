@@ -44,6 +44,21 @@ def test_contract_hash_stable_and_sensitive():
     assert ri.resolve_contract("scalar")["output_mode"] == "mispricing_scalar"
 
 
+def test_cli_backfill_180d_subcommand(monkeypatch, capsys):
+    captured = {}
+
+    def fake_backfill(*, region):
+        captured["region"] = region
+        return {"ok": True, "n_rows": 2, "n_backfilled": 1,
+                "n_still_missing": 1}
+
+    monkeypatch.setattr(ri, "backfill_realized_180d", fake_backfill)
+    rc = ri._main(["backfill-180d", "--region", "us"])
+    assert rc == 0
+    assert captured["region"] == "us"
+    assert "backfilled=1" in capsys.readouterr().out
+
+
 # ---------------------------------------------------------------------------
 # (c) proxy_scalar math
 # ---------------------------------------------------------------------------

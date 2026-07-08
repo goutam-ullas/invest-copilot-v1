@@ -456,10 +456,16 @@ def _cached_realized_from_features(conn, sym: str, region: str,
     when the cache table has no realized_180d column — pre-E1.1(c) rows)."""
     col = "realized_365d" if horizon == 365 else f"realized_{horizon}d"
     try:
-        row = conn.execute(text(f"""
-            SELECT {col} FROM xe_backtest_features
-             WHERE symbol = :s AND anchor = :a AND region = :r
-        """), {"s": sym, "a": anchor, "r": region}).fetchone()
+        # savepoint: xe_backtest_features may lack this column (e.g.
+        # realized_180d on pre-E1.1(c) rows) — on Postgres an UndefinedColumn
+        # error poisons the whole enclosing transaction unless this leaf read
+        # is wrapped in its own savepoint (the sqlite-tests-hide-postgres-bugs
+        # class; SQLite silently tolerates what PG aborts on).
+        with conn.begin_nested():
+            row = conn.execute(text(f"""
+                SELECT {col} FROM xe_backtest_features
+                 WHERE symbol = :s AND anchor = :a AND region = :r
+            """), {"s": sym, "a": anchor, "r": region}).fetchone()
     except Exception:
         return None
     if row and row._mapping.get(col) is not None:
@@ -1058,7 +1064,8 @@ def compare(contract_hashes: list[str], region: str = REGION_DEFAULT,
 def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python -m app.evals.rank_ic_iterate",
-        description="Cheap contract-iteration harness (collect / score / compare).")
+        description="Cheap contract-iteration harness "
+                    "(collect / collect-notch / score / compare).")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     pc = sub.add_parser("collect", help="run the analyst for one contract variant")
@@ -1092,6 +1099,12 @@ def _main(argv: list[str] | None = None) -> int:
     pcmp.add_argument("--contract-hashes", required=True)
     pcmp.add_argument("--region", default=REGION_DEFAULT)
     pcmp.add_argument("--json", action="store_true")
+
+    pb180 = sub.add_parser(
+        "backfill-180d",
+        help="free deterministic backfill of realized_180d on cached contexts")
+    pb180.add_argument("--region", default=REGION_DEFAULT)
+    pb180.add_argument("--json", action="store_true")
 
     args = ap.parse_args(argv)
 
@@ -1130,6 +1143,16 @@ def _main(argv: list[str] | None = None) -> int:
         toks = [_as_hash(t) for t in args.contract_hashes.split(",")]
         res = compare(toks, region=args.region)
         print(json.dumps(res, indent=2) if args.json else _fmt_compare(res))
+        return 0 if res.get("ok") else 1
+
+    if args.cmd == "backfill-180d":
+        res = backfill_realized_180d(region=args.region)
+        if args.json:
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print("backfill-180d ok={ok} rows={n_rows} "
+                  "backfilled={n_backfilled} still_missing={n_still_missing}"
+                  .format(**res))
         return 0 if res.get("ok") else 1
     return 0
 
