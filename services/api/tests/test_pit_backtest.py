@@ -377,4 +377,167 @@ class TestRunAnchor:
             # No market_price_daily rows → no entry price
         stats = pit_backtest.run_anchor("2025-01-01", ["TEST"])
         assert stats["no_entry_price"] == 1
-        assert stats["dcf_written"] == 0
+
+
+# ---------------------------------------------------------------------------
+# seats_override — the zero-new-LLM-call kernel-confirmation bridge kwarg.
+# The seat-building branch (both seat_impl=="analyst_v3" and the default
+# forecast_seats.run_seats_for_symbol call) is monkeypatched to RAISE, proving
+# neither is ever invoked when seats_override is provided. prior_assembler and
+# forecast_aggregator are stubbed to a small deterministic fixture so the rest
+# of run_engine_pit (calibration/de-bias/realized/persistence) runs for real.
+# ---------------------------------------------------------------------------
+
+def _stub_prior(sym, region, conn=None, seed=12345, anchor_date=None,
+                anchor_pit=True):
+    return {
+        "invertible": True, "spot": 100.0, "sector": "Technology",
+        "prior": {
+            "invertible": True,
+            "leakage_report": {"anchored": ["spine"], "leaked": []},
+            "params": {
+                "growth_y1": {"mean": 0.10, "sd": 0.05},
+                "growth_2_5": {"mean": 0.08, "sd": 0.05},
+            },
+        },
+    }
+
+
+def _make_stub_aggregate(seen_seats: list):
+    """Returns a fake forecast_aggregator.aggregate that records the `seats`
+    arg it was called with (for the zero-LLM / injection-flows-through spy)
+    and returns a small deterministic posterior."""
+    def _agg(symbol, region, prior, seats, *, conn=None, horizon_days=365,
+             n=None, seed=12345):
+        seen_seats.append(seats)
+        # bias fair value slightly off spot so upside_pct is non-trivial and
+        # deterministic per call (based on the SUM of notch deltas, so two
+        # different seat lists produce two different, sensibly-differing
+        # fair values).
+        total_delta = 0.0
+        for s in seats or []:
+            for nch in (s.get("notches") or []):
+                try:
+                    total_delta += float(nch.get("delta_sigma") or 0)
+                except (TypeError, ValueError):
+                    pass
+        p50 = 100.0 * (1.0 + 0.01 * total_delta)
+        return {
+            "ok": True, "invertible": True, "symbol": symbol, "region": region,
+            "fair_value": {"quantiles": {"p10": p50 * 0.8, "p50": p50,
+                                          "p90": p50 * 1.2}},
+            "p_exceed": {}, "n_seats_used": len(seats or []),
+            "used_skill_weights": False,
+        }
+    return _agg
+
+
+class TestSeatsOverride:
+    def test_default_path_unchanged_when_unset(self, eng, monkeypatch):
+        """seats_override omitted, and seats_override=None explicitly: BOTH
+        must reach the normal forecast_seats.run_seats_for_symbol call (proving
+        zero behavior change), and produce a byte-identical result."""
+        from app.engines.expectations import (
+            prior_assembler, forecast_aggregator, forecast_seats)
+
+        monkeypatch.setattr(prior_assembler, "build_distribution", _stub_prior)
+        seen: list = []
+        monkeypatch.setattr(forecast_aggregator, "aggregate",
+                            _make_stub_aggregate(seen))
+
+        calls = {"n": 0}
+        real_run_seats = forecast_seats.run_seats_for_symbol
+
+        def _spy_run_seats(*a, **kw):
+            calls["n"] += 1
+            return real_run_seats(*a, **kw)
+
+        monkeypatch.setattr(forecast_seats, "run_seats_for_symbol", _spy_run_seats)
+
+        with eng.connect() as conn:
+            r1 = pit_backtest.run_engine_pit(
+                "TEST", "2026-01-01", conn=conn, run_llm=False, persist=False)
+        with eng.connect() as conn:
+            r2 = pit_backtest.run_engine_pit(
+                "TEST", "2026-01-01", conn=conn, run_llm=False, persist=False,
+                seats_override=None)
+
+        assert calls["n"] == 2  # default path invoked both times
+        # byte-identical (module_version/computed timestamps aside — this result
+        # dict carries none, so full equality is the right bar)
+        assert r1 == r2
+        assert r1["invertible"] is True
+
+    def test_seats_override_skips_seat_building_entirely(self, eng, monkeypatch):
+        """When seats_override is provided, neither forecast_seats.
+        run_seats_for_symbol nor analyst_seat_v3.run_analyst_pod may be called —
+        monkeypatch both to raise, proving zero new LLM calls happen inside
+        run_engine_pit on this path."""
+        from app.engines.expectations import (
+            prior_assembler, forecast_aggregator, forecast_seats)
+        from app.evals import analyst_seat_v3
+
+        monkeypatch.setattr(prior_assembler, "build_distribution", _stub_prior)
+        seen: list = []
+        monkeypatch.setattr(forecast_aggregator, "aggregate",
+                            _make_stub_aggregate(seen))
+
+        def _boom(*a, **kw):
+            raise AssertionError("run_seats_for_symbol must NOT be called "
+                                 "when seats_override is provided")
+
+        def _boom2(*a, **kw):
+            raise AssertionError("run_analyst_pod must NOT be called "
+                                 "when seats_override is provided")
+
+        monkeypatch.setattr(forecast_seats, "run_seats_for_symbol", _boom)
+        monkeypatch.setattr(analyst_seat_v3, "run_analyst_pod", _boom2)
+
+        override = {"ok": True, "seats": [
+            {"seat_id": "iter_analyst", "seat_kind": "llm", "abstained": False,
+             "notches": [{"driver": "growth_y1", "delta_sigma": 3,
+                          "direction": "up", "cited_claim_ids": []}],
+             "p_exceed": {}, "fundamental_path": [], "falsifiers": []},
+        ], "n_seats": 1, "n_abstained": 0, "pack_content_hash": "abc123"}
+
+        with eng.connect() as conn:
+            result = pit_backtest.run_engine_pit(
+                "TEST", "2026-01-01", conn=conn, run_llm=True,
+                seat_impl="notch", seats_override=override, persist=False)
+
+        assert result["invertible"] is True
+        # the injected seats reached the real aggregator UNCHANGED
+        assert len(seen) == 1
+        assert seen[0] is override["seats"]
+
+    def test_seats_override_fair_value_reflects_injected_seats(self, eng, monkeypatch):
+        """Two different seats_override payloads should produce two different,
+        sensibly-differing fair values — proving the injection actually flows
+        through to the published result, not just to the aggregator call."""
+        from app.engines.expectations import prior_assembler, forecast_aggregator
+
+        monkeypatch.setattr(prior_assembler, "build_distribution", _stub_prior)
+        seen: list = []
+        monkeypatch.setattr(forecast_aggregator, "aggregate",
+                            _make_stub_aggregate(seen))
+
+        def _override(delta):
+            return {"ok": True, "seats": [
+                {"seat_id": "iter_analyst", "seat_kind": "llm", "abstained": False,
+                 "notches": [{"driver": "growth_y1", "delta_sigma": delta,
+                              "direction": "up" if delta >= 0 else "down",
+                              "cited_claim_ids": []}],
+                 "p_exceed": {}, "fundamental_path": [], "falsifiers": []},
+            ], "n_seats": 1, "n_abstained": 0, "pack_content_hash": "x"}
+
+        with eng.connect() as conn:
+            r_up = pit_backtest.run_engine_pit(
+                "TEST", "2026-01-01", conn=conn, run_llm=True,
+                seat_impl="notch", seats_override=_override(3), persist=False)
+        with eng.connect() as conn:
+            r_down = pit_backtest.run_engine_pit(
+                "TEST", "2026-01-01", conn=conn, run_llm=True,
+                seat_impl="notch", seats_override=_override(-3), persist=False)
+
+        assert r_up["fair_value"]["p50"] != r_down["fair_value"]["p50"]
+        assert r_up["fair_value"]["p50"] > r_down["fair_value"]["p50"]

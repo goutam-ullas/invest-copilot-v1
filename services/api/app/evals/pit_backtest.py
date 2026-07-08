@@ -522,7 +522,8 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
                    conn=None, run_llm: bool = False, seed: int = 12345,
                    persist: bool | None = None,
                    asof_calibration: bool | None = None,
-                   seat_impl: str = "notch") -> dict:
+                   seat_impl: str = "notch",
+                   seats_override: dict | None = None) -> dict:
     """Anchored blind-PIT replay of the Expectations Engine for one symbol.
 
     Returns {ok, symbol, anchor_date, invertible, abstained, reason,
@@ -534,7 +535,20 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
     is inversion-anchored to the ANCHOR price (not today's) and the two dated
     deterministic seats read only data ≤ anchor; the reads that cannot be
     anchor-filtered (guidance track record, base-rate cohort snapshot, WACC
-    beta/rates, idio-vol) are recorded in leakage_report, never hidden."""
+    beta/rates, idio-vol) are recorded in leakage_report, never hidden.
+
+    seats_override: HARNESS-ONLY escape hatch (used by kernel_confirm.py). When
+    provided, the ENTIRE seat-building branch (both seat_impl=="analyst_v3" and
+    the default forecast_seats.run_seats_for_symbol call) is skipped — seats_res
+    is set to this dict directly and every downstream step (aggregation,
+    calibration, de-bias, realized, persistence) runs UNCHANGED. This makes it
+    possible to inject previously-collected (cached) seat outputs — e.g. an LLM
+    analyst seat pulled from a prior run — through the REAL aggregator + kernel
+    with ZERO new LLM calls in this function. `run_llm` is NOT altered by this
+    path; pass it explicitly to control leakage accounting (llm_cutoff_ok) —
+    when the injected seats genuinely came from an LLM, callers should still
+    pass run_llm=True even though no LLM call happens HERE. Default None →
+    zero behavior change vs today."""
     from datetime import timezone as _tz
     from ..engines.expectations import prior_assembler, forecast_seats
     from ..engines.expectations import forecast_aggregator, interval_calibration as ic
@@ -583,7 +597,11 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
             _maybe_persist_pit(conn, result, persist)
             return result
 
-        if seat_impl == "analyst_v3":
+        if seats_override is not None:
+            # HARNESS-ONLY: skip seat-building entirely, use injected seats.
+            # Zero new LLM calls happen in this function on this path.
+            seats_res = seats_override
+        elif seat_impl == "analyst_v3":
             # HARNESS-ONLY inversion-informed analyst pod (Sprint-1 E1.1 screen).
             # Imported LAZILY so the default "notch" path has ZERO import-time
             # effect from this branch. Same return shape as run_seats_for_symbol.
