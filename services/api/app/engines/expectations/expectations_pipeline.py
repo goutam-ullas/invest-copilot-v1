@@ -1186,7 +1186,18 @@ def _persist_fundamental_ledger(conn, distribution: dict) -> int:
                 base = float(p[field])
             except (KeyError, TypeError, ValueError):
                 continue
-            t = k / 4.0  # pro-rata compounding of the ANNUAL tilt to quarter k
+            # ANNUAL growth tilt compounded over the ACTUAL time from the run
+            # date to this period's fiscal end. Consensus period spacing varies
+            # by name (FMP serves quarterly for some, annual for others — e.g.
+            # AAPL's are annual FY-end), so a fixed k/4 exponent under-applies
+            # the engine's differentiated view for annual-period names. Deriving
+            # t from the real year-fraction is correct for BOTH spacings; falls
+            # back to k/4 only if the period_end is unparseable.
+            _pe = common._to_dt(str(p.get("period_end"))[:10])
+            if _pe is not None:
+                t = max(0.0, (_pe.date() - run_dt.date()).days / 365.0)
+            else:
+                t = k / 4.0
             vals = []
             for g_q in (g_mean - Z_10_90 * g_sd, g_mean, g_mean + Z_10_90 * g_sd):
                 # clamp the growth numerator away from <=0 so an extreme sd

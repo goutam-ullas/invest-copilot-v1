@@ -358,15 +358,27 @@ def test_unit_contract_recomputes_from_producer_output(db_engine, monkeypatch):
                 if r["object_type"] == "fundamental_path"}
     z = 1.2815515655446004  # scoring.Z_10_90
 
-    def _expect(base, g_q, k):
-        return round(base * ((max(0.02, 1.0 + g_q) / (1.0 + g_prior)) ** (k / 4.0)), 6)
+    # tilt exponent = actual year-fraction from the row's OWN run_dt to each
+    # period_end (correct for both quarterly- and annual-spaced consensus
+    # periods; run_dt is the real run_symbol timestamp, not a fixed date)
+    def _t(run_ts, pe_str):
+        run_dt = common._to_dt(run_ts)
+        pe = common._to_dt(pe_str)
+        return max(0.0, (pe.date() - run_dt.date()).days / 365.0)
+
+    def _expect(base, g_q, run_ts, pe_str):
+        return round(base * ((max(0.02, 1.0 + g_q) / (1.0 + g_prior))
+                             ** _t(run_ts, pe_str)), 6)
 
     for metric, bases in (("eps", (EPS1, EPS2)), ("revenue", (REV1, REV2))):
-        quarters = fund[metric]["payload"]["quarters"]
-        for k, (q, base) in enumerate(zip(quarters, bases), start=1):
-            assert q["p50"] == pytest.approx(_expect(base, g_mean, k), rel=1e-9)
-            assert q["p10"] == pytest.approx(_expect(base, g_mean - z * g_sd, k), rel=1e-9)
-            assert q["p90"] == pytest.approx(_expect(base, g_mean + z * g_sd, k), rel=1e-9)
+        row = fund[metric]
+        quarters = row["payload"]["quarters"]
+        rts = row["run_ts"]
+        for q, base in zip(quarters, bases):
+            pe = q["period_end"]
+            assert q["p50"] == pytest.approx(_expect(base, g_mean, rts, pe), rel=1e-9)
+            assert q["p10"] == pytest.approx(_expect(base, g_mean - z * g_sd, rts, pe), rel=1e-9)
+            assert q["p90"] == pytest.approx(_expect(base, g_mean + z * g_sd, rts, pe), rel=1e-9)
         # audit trail carries the exact conversion inputs
         norm = fund[metric]["payload"]["normalization"]
         assert norm["growth_posterior"]["mean"] == pytest.approx(g_mean)
