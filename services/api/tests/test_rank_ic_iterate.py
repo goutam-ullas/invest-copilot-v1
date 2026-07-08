@@ -1,0 +1,299 @@
+# tests/test_rank_ic_iterate.py
+"""Tests for the cheap contract-iteration harness (app/evals/rank_ic_iterate.py).
+
+The LLM is always mocked (via the llm_stub hook or a monkeypatched _call_claude);
+no network calls. SQLite tmp DB + run_migrations. The engine is NOT exercised —
+build_context is monkeypatched to a canned context so we test the harness plumbing
+(hashing, caching, resumability, proxy math, rank-IC, peer block, schema round-trip)
+in isolation.
+"""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.migrations.runner import run_migrations
+from app.evals import rank_ic_iterate as ri
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    run_migrations(engine=eng)
+    with eng.connect() as conn:
+        ri.ensure_cache_tables(conn)
+    return eng
+
+
+# ---------------------------------------------------------------------------
+# (a) contract_hash stability + sensitivity
+# ---------------------------------------------------------------------------
+
+def test_contract_hash_stable_and_sensitive():
+    h1 = ri.contract_hash({})
+    h2 = ri.contract_hash({})
+    assert h1 == h2
+    # equivalent contracts (defaults filled) hash identically
+    assert ri.contract_hash(None) == ri.contract_hash(dict(ri._DEFAULT_KNOBS))
+    # changing a knob changes the hash
+    assert ri.contract_hash({"use_peer_context": True}) != h1
+    assert ri.contract_hash({"output_mode": "mispricing_scalar"}) != h1
+    assert ri.contract_hash({"peer_k": 5}) != h1
+    # presets resolve
+    assert ri.resolve_contract("peers")["use_peer_context"] is True
+    assert ri.resolve_contract("scalar")["output_mode"] == "mispricing_scalar"
+
+
+# ---------------------------------------------------------------------------
+# (c) proxy_scalar math
+# ---------------------------------------------------------------------------
+
+def test_proxy_scalar_notches_sum():
+    out = {"abstained": False, "notches": [
+        {"driver": "growth_y1", "delta_sigma": 3},
+        {"driver": "margin", "delta_sigma": -1},
+        {"driver": "terminal", "delta_sigma": 2},
+    ]}
+    assert ri._proxy_scalar(out, "notches") == 4.0
+
+
+def test_proxy_scalar_mispricing_passthrough():
+    assert ri._proxy_scalar({"abstained": False, "mispricing": -3},
+                            "mispricing_scalar") == -3.0
+
+
+def test_proxy_scalar_abstain_is_none():
+    assert ri._proxy_scalar({"abstained": True, "notches": []}, "notches") is None
+    assert ri._proxy_scalar({"abstained": False, "notches": []}, "notches") == 0.0
+    assert ri._proxy_scalar({}, "mispricing_scalar") is None
+
+
+# ---------------------------------------------------------------------------
+# (d) score rank-IC on a hand-built fixture
+# ---------------------------------------------------------------------------
+
+def _seed_scored_cells(conn, chash, pairs, anchor="2020-01-02"):
+    """pairs = [(symbol, proxy, realized)]."""
+    for sym, proxy, realized in pairs:
+        conn.execute(text("""
+            INSERT OR IGNORE INTO xe_iter_context
+              (symbol, region, anchor, spot, realized_365d, inversion_json,
+               prior_growth_json, built_at)
+            VALUES (:s,'us',:a, 100.0, :r, '{}', '{}', 'now')
+        """), {"s": sym, "a": anchor, "r": realized})
+        conn.execute(text("""
+            INSERT INTO xe_iter_analyst
+              (symbol, region, anchor, contract_hash, seat_output_json,
+               proxy_scalar, collected_at)
+            VALUES (:s,'us',:a,:h,'{}',:p,'now')
+        """), {"s": sym, "a": anchor, "h": chash, "p": proxy})
+    conn.commit()
+
+
+def test_score_perfect_rank_ic(db_engine):
+    chash = "perfectrank"
+    with db_engine.connect() as conn:
+        # proxy monotonically increasing with realized → +1
+        _seed_scored_cells(conn, chash, [
+            ("A", 1.0, 0.05), ("B", 2.0, 0.10),
+            ("C", 3.0, 0.20), ("D", 4.0, 0.30)])
+    res = ri.score(chash, conn=db_engine.connect())
+    assert res["ok"]
+    assert res["pooled_mean_ic"] == pytest.approx(1.0)
+    assert res["per_anchor"]["2020-01-02"]["n"] == 4
+
+
+def test_score_reversed_rank_ic(db_engine):
+    chash = "reversed"
+    with db_engine.connect() as conn:
+        _seed_scored_cells(conn, chash, [
+            ("A", 4.0, 0.05), ("B", 3.0, 0.10),
+            ("C", 2.0, 0.20), ("D", 1.0, 0.30)])
+    res = ri.score(chash, conn=db_engine.connect())
+    assert res["pooled_mean_ic"] == pytest.approx(-1.0)
+
+
+# ---------------------------------------------------------------------------
+# (e) peer-context block: peer_k peers, no price token
+# ---------------------------------------------------------------------------
+
+def test_peer_context_block():
+    ctx_by_cell = {
+        ("AAA", "2020-01-02"): {"inversion": {"invertible": True, "sector": "Tech",
+            "per_driver_percentiles": {"growth_y1": 80, "margin": 60}}},
+        ("BBB", "2020-01-02"): {"inversion": {"invertible": True, "sector": "Tech",
+            "per_driver_percentiles": {"growth_y1": 40, "margin": 55}}},
+        ("CCC", "2020-01-02"): {"inversion": {"invertible": True, "sector": "Tech",
+            "per_driver_percentiles": {"growth_y1": 20, "margin": 30}}},
+        ("DDD", "2020-01-02"): {"inversion": {"invertible": True, "sector": "Tech",
+            "per_driver_percentiles": {"growth_y1": 90, "margin": 70}}},
+        # different anchor — must be excluded
+        ("ZZZ", "2019-01-02"): {"inversion": {"invertible": True, "sector": "Tech",
+            "per_driver_percentiles": {"growth_y1": 10}}},
+    }
+    block = ri._peer_context_block("AAA", "2020-01-02", "us", 2, ctx_by_cell)
+    assert block  # non-empty
+    # exactly peer_k peer lines (+1 header)
+    peer_lines = [ln for ln in block.splitlines() if ln.strip().split(":")[0].strip()
+                  in ("BBB", "CCC", "DDD")]
+    assert len(peer_lines) == 2
+    assert "ZZZ" not in block   # wrong anchor excluded
+    assert "AAA" not in block   # self excluded
+    # no price token
+    from app.evals import analyst_seat_v3 as a3
+    assert not a3._PRICE_TOKEN_RE.search(block)
+
+
+# ---------------------------------------------------------------------------
+# collect: caching-once, resumability, dry-run zero-network — with a canned ctx
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def patched_engine(db_engine, monkeypatch):
+    """Route the harness at the tmp DB + stub the contract-independent context
+    build with a spy counter (so we can assert build_context runs once)."""
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+
+    calls = {"build_context": 0, "pack": 0, "claims": 0}
+
+    def fake_build_context(conn, sym, region, anchor, *, seed=12345):
+        calls["build_context"] += 1
+        return {
+            "symbol": sym, "region": region, "anchor": anchor, "spot": 100.0,
+            "realized_365d": 0.10 if sym == "AAA" else -0.05,
+            "inversion": {"invertible": True, "sector": "Tech",
+                          "per_driver_percentiles": {"growth_y1": 50}},
+            "pack_hash": None, "prior_growth": {},
+        }
+
+    def fake_collect_one(conn, sym, region, anchor, ctx, contract,
+                         ctx_by_cell, *, stub=None):
+        calls["pack"] += 1
+        # honor the stub so dry-run stays zero-network
+        if stub is not None:
+            schema = (ri._MISPRICING_SCHEMA
+                      if contract["output_mode"] == "mispricing_scalar"
+                      else {"notches": "..."})
+            return stub("sys", f"{sym}", schema, "m")
+        return {"abstained": False, "notches": [
+            {"driver": "growth_y1", "delta_sigma": 2}]}
+
+    monkeypatch.setattr(ri, "build_context", fake_build_context)
+    monkeypatch.setattr(ri, "_collect_one_analyst", fake_collect_one)
+    return db_engine, calls
+
+
+def test_collect_caches_context_once_and_resumable(patched_engine):
+    eng, calls = patched_engine
+    c1 = ri.resolve_contract("baseline")
+    c2 = ri.resolve_contract("peers")  # different contract, SAME cells
+
+    r1 = ri.collect(["AAA", "BBB"], ["2020-01-02"], c1, dry_run=True,
+                    verbose=False)
+    assert r1["ok"]
+    assert r1["contexts_built"] == 2
+    assert calls["build_context"] == 2
+
+    # re-collect for a DIFFERENT contract → contexts reused, not rebuilt
+    r2 = ri.collect(["AAA", "BBB"], ["2020-01-02"], c2, dry_run=True,
+                    verbose=False)
+    assert r2["contexts_built"] == 0
+    assert r2["contexts_reused"] == 2
+    assert calls["build_context"] == 2  # unchanged
+
+    # re-collect SAME contract again → analyst rows already exist → skipped
+    r3 = ri.collect(["AAA", "BBB"], ["2020-01-02"], c1, dry_run=True,
+                    verbose=False)
+    assert r3["analyst_collected"] == 0
+    assert r3["analyst_skipped"] == 2
+
+
+def test_collect_dry_run_zero_network(patched_engine, monkeypatch):
+    eng, _calls = patched_engine
+    # make any real LLM call explode — dry-run must never reach it
+    import app.integrations.openai_llm as llm
+    monkeypatch.setattr(llm, "_call_claude",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            AssertionError("network called")))
+    monkeypatch.setattr(llm, "_call_openai",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            AssertionError("network called")))
+    res = ri.collect(["AAA"], ["2020-01-02"], "baseline", dry_run=True,
+                     verbose=False)
+    assert res["ok"]
+    assert res["analyst_collected"] == 1
+
+
+# ---------------------------------------------------------------------------
+# (b)+(g) real _run_variant_analyst with a mocked LLM: notches + scalar
+# ---------------------------------------------------------------------------
+
+def _fake_pack():
+    return {"ok": True, "content_hash": "h"}
+
+
+def test_run_variant_notches_mode(monkeypatch):
+    contract = ri.resolve_contract("baseline")
+    ctx = {"symbol": "AAA", "inversion": {"invertible": True,
+           "per_driver_percentiles": {"growth_y1": 50}}}
+
+    # a cited claim so _finalize_seat_output keeps the notch (uncited → dropped)
+    claim = {"claim_id": "C1", "tier": "A"}
+    claims_by_id = {"C1": claim}
+
+    def stub(system, user, schema, model):
+        assert "delta_sigma" in str(schema)  # got the notch schema
+        return {"notches": [{"driver": "growth_y1", "delta_sigma": 3,
+                             "direction": "up", "cited_claim_ids": ["C1"]}],
+                "p_exceed": {}, "fundamental_path": [], "falsifiers": []}
+
+    out = ri._run_variant_analyst(ctx, contract, [claim], claims_by_id,
+                                  _fake_pack(), llm_stub=stub)
+    assert out["notches"][0]["driver"] == "growth_y1"
+    assert ri._proxy_scalar(out, "notches") == 3.0
+
+
+def test_run_variant_mispricing_mode_roundtrip(monkeypatch):
+    contract = ri.resolve_contract("scalar")
+    ctx = {"symbol": "AAA", "inversion": {"invertible": True,
+           "per_driver_percentiles": {}}}
+
+    captured = {}
+
+    def stub(system, user, schema, model):
+        captured["schema"] = schema
+        return {"mispricing": 12, "rationale": "way undervalued"}  # out of range
+
+    out = ri._run_variant_analyst(ctx, contract, [], {}, _fake_pack(),
+                                  llm_stub=stub)
+    assert "mispricing" in captured["schema"]           # variant schema used
+    assert out["mispricing"] == 5                        # clamped into [-5,5]
+    assert ri._proxy_scalar(out, "mispricing_scalar") == 5.0
+
+
+def test_run_variant_llm_failure_abstains():
+    contract = ri.resolve_contract("baseline")
+    ctx = {"symbol": "AAA", "inversion": {}}
+
+    def boom(*a, **k):
+        raise RuntimeError("boom")
+
+    out = ri._run_variant_analyst(ctx, contract, [], {}, _fake_pack(),
+                                  llm_stub=boom)
+    assert out["abstained"] is True
+
+
+# ---------------------------------------------------------------------------
+# compare
+# ---------------------------------------------------------------------------
+
+def test_compare_ranks_contracts(db_engine):
+    with db_engine.connect() as conn:
+        _seed_scored_cells(conn, "good", [
+            ("A", 1.0, 0.05), ("B", 2.0, 0.10), ("C", 3.0, 0.20)])
+        _seed_scored_cells(conn, "bad", [
+            ("A", 3.0, 0.05), ("B", 2.0, 0.10), ("C", 1.0, 0.20)],
+            anchor="2020-01-02")
+    res = ri.compare(["bad", "good"], conn=db_engine.connect())
+    assert res["ok"]
+    assert res["ranking"][0] == "good"  # +1 IC ranks above -1 IC
