@@ -132,14 +132,19 @@ def _compose_seats_override(det_res: dict, cached_seat: dict) -> dict:
 
 def _compose_seats_override_notch_layer(det_res: dict,
                                         cached_seats_result: dict) -> dict:
-    """Notch-layer variant: splice the WHOLE cached LLM persona-seat list
-    (collect_notch_layer's cached {"seats": [...]}) onto the free deterministic
-    seats, instead of appending one seat. Mirrors _compose_seats_override's
-    shape exactly so run_engine_pit's downstream code is unaffected."""
+    """Notch-layer variant: splice cached LLM persona seats onto the free
+    deterministic seats, instead of appending one analyst seat.
+
+    collect_notch_layer stores the WHOLE run_seats_for_symbol(run_llm=True)
+    payload, which already includes deterministic seats. kernel_confirm always
+    prepends a fresh deterministic PIT-clean seat list, so we must filter the
+    cached payload to LLM seats only; otherwise the notch arm double-counts the
+    deterministic spine and becomes artificially spine-like.
+    """
     det_seats = list(det_res.get("seats") or [])
     cached_seats = [copy.deepcopy(s) for s in
                     (cached_seats_result.get("seats") or [])
-                    if isinstance(s, dict)]
+                    if isinstance(s, dict) and s.get("seat_kind") == "llm"]
     seats = det_seats + cached_seats
     n_abstained = sum(1 for s in seats if s.get("abstained"))
     return {
@@ -330,11 +335,17 @@ def _confirm_anchor_rank_ic(arm_rows: dict[str, dict[str, dict]],
                   if r.get("implied") is not None and r.get("realized") is not None}
         sets.append(usable)
     universe = sorted(set.intersection(*sets)) if sets else []
-    out: dict[str, Any] = {"universe": universe, "n": len(universe), "ic": {}}
+    out: dict[str, Any] = {
+        "universe": universe, "n": len(universe), "ic": {},
+        "incremental_ic": {},
+    }
     if len(universe) < 2:
         out["ic"] = {arm: None for arm in arms}
+        out["incremental_ic"] = {"analyst_minus_spine": None}
         out["delta"] = {"analyst_minus_spine": None}
         if "notch" in arms:
+            out["incremental_ic"]["notch_minus_spine"] = None
+            out["incremental_ic"]["analyst_minus_notch"] = None
             out["delta"]["notch_minus_spine"] = None
             out["delta"]["analyst_minus_notch"] = None
         return out
@@ -344,6 +355,31 @@ def _confirm_anchor_rank_ic(arm_rows: dict[str, dict[str, dict]],
         realized = [rows[s]["realized"] for s in universe]
         out["ic"][arm] = _spearman(implied, realized)
     ic = out["ic"]
+
+    def _incremental_ic(a: str, b: str) -> float | None:
+        rows_a = arm_rows.get(a, {})
+        rows_b = arm_rows.get(b, {})
+        usable = sorted({
+            s for s in universe
+            if rows_a.get(s, {}).get("implied") is not None
+            and rows_b.get(s, {}).get("implied") is not None
+            and rows_a.get(s, {}).get("realized") is not None
+        })
+        if len(usable) < 2:
+            return None
+        implied_delta = [
+            rows_a[s]["implied"] - rows_b[s]["implied"] for s in usable]
+        realized = [rows_a[s]["realized"] for s in usable]
+        return _spearman(implied_delta, realized)
+
+    out["incremental_ic"] = {
+        "analyst_minus_spine": _incremental_ic("analyst", "spine"),
+    }
+    if "notch" in arms:
+        out["incremental_ic"]["notch_minus_spine"] = _incremental_ic(
+            "notch", "spine")
+        out["incremental_ic"]["analyst_minus_notch"] = _incremental_ic(
+            "analyst", "notch")
 
     def _d(a, b):
         va, vb = ic.get(a), ic.get(b)
@@ -476,7 +512,8 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
         "cells_confirmed": 0, "cells_skipped_no_cache": 0,
         "cells_skipped_abstained": 0, "cells_skipped_error": 0,
         "per_anchor": [], "pooled_rank_ic": {}, "pooled_delta_rank_ic": {},
-        "sign_test": {}, "skip_details": [], "by_horizon": {},
+        "pooled_incremental_rank_ic": {}, "sign_test": {},
+        "skip_details": [], "by_horizon": {},
     }
 
     own = conn is None
@@ -576,6 +613,12 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
             per_anchor = per_horizon_anchor[h]
             pooled_rank_ic = {arm: _mean([a["ic"].get(arm) for a in per_anchor])
                               for arm in arms}
+            pooled_incremental_rank_ic = {
+                "analyst_minus_spine": _mean([
+                    a.get("incremental_ic", {}).get("analyst_minus_spine")
+                    for a in per_anchor
+                ]),
+            }
             pooled_delta = {
                 "analyst_minus_spine": _mean(
                     [a["delta"].get("analyst_minus_spine") for a in per_anchor]),
@@ -585,6 +628,14 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
                     [a["delta"].get("analyst_minus_spine") for a in per_anchor]),
             }
             if include_notch:
+                pooled_incremental_rank_ic["notch_minus_spine"] = _mean([
+                    a.get("incremental_ic", {}).get("notch_minus_spine")
+                    for a in per_anchor
+                ])
+                pooled_incremental_rank_ic["analyst_minus_notch"] = _mean([
+                    a.get("incremental_ic", {}).get("analyst_minus_notch")
+                    for a in per_anchor
+                ])
                 pooled_delta["notch_minus_spine"] = _mean(
                     [a["delta"].get("notch_minus_spine") for a in per_anchor])
                 pooled_delta["analyst_minus_notch"] = _mean(
@@ -643,6 +694,7 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
                     pooled_scores["notch"]["crps_mean"])
             by_horizon_out[str(h)] = {
                 "per_anchor": per_anchor, "pooled_rank_ic": pooled_rank_ic,
+                "pooled_incremental_rank_ic": pooled_incremental_rank_ic,
                 "pooled_delta_rank_ic": pooled_delta, "sign_test": sign_test,
                 "per_anchor_scores": per_anchor_scores,
                 "pooled_scores": pooled_scores,
@@ -658,6 +710,7 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
         primary = by_horizon_out[str(primary_h)]
         out["per_anchor"] = primary["per_anchor"]
         out["pooled_rank_ic"] = primary["pooled_rank_ic"]
+        out["pooled_incremental_rank_ic"] = primary["pooled_incremental_rank_ic"]
         out["pooled_delta_rank_ic"] = primary["pooled_delta_rank_ic"]
         out["sign_test"] = primary["sign_test"]
         return out

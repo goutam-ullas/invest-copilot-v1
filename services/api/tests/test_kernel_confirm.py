@@ -603,6 +603,35 @@ class TestNotchLayerArm:
         assert not kc._is_notch_layer_row(
             "deadbeef" * 8, {"seat_id": "x", "notches": []})
 
+    def test_notch_layer_composer_filters_cached_deterministic_seats(self):
+        det_res = {
+            "ok": True, "symbol": "A", "region": "us",
+            "seats": [
+                {"seat_id": "seat_naive", "seat_kind": "deterministic",
+                 "abstained": False, "notches": []}
+            ],
+        }
+        cached = {
+            "ok": True, "symbol": "A", "region": "us",
+            "seats": [
+                {"seat_id": "cached_det", "seat_kind": "deterministic",
+                 "abstained": False, "notches": [
+                     {"driver": "growth_y1", "delta_sigma": 99}]},
+                {"seat_id": "llm_a", "seat_kind": "llm",
+                 "abstained": False, "notches": [
+                     {"driver": "growth_y1", "delta_sigma": 1}]},
+                {"seat_id": "llm_b", "seat_kind": "llm",
+                 "abstained": False, "notches": [
+                     {"driver": "growth_y1", "delta_sigma": 2}]},
+            ],
+        }
+
+        out = kc._compose_seats_override_notch_layer(det_res, cached)
+
+        assert [s["seat_id"] for s in out["seats"]] == [
+            "seat_naive", "llm_a", "llm_b"]
+        assert out["n_seats"] == 3
+
     def test_include_notch_adds_third_arm_from_separate_cache(
             self, db_engine, monkeypatch):
         with db_engine.connect() as conn:
