@@ -145,6 +145,14 @@ def _safe(conn, sql: str) -> None:
         pass
 
 
+def _rollback_quietly(conn) -> None:
+    """Clear a failed transaction state without masking the original error."""
+    try:
+        conn.rollback()
+    except Exception:
+        pass
+
+
 def ensure_cache_tables(conn) -> None:
     """Create the two harness cache tables if absent. SQLite + Postgres
     portable. Best-effort DDL; never raises."""
@@ -429,12 +437,18 @@ def _run_variant_analyst(context: dict, contract: dict, claims: list[dict],
 # ---------------------------------------------------------------------------
 
 def _read_context(conn, sym: str, region: str, anchor: str) -> dict | None:
-    row = conn.execute(text("""
-        SELECT symbol, region, anchor, spot, realized_365d, realized_180d,
-               inversion_json, pack_hash, prior_growth_json
-          FROM xe_iter_context
-         WHERE symbol = :s AND region = :r AND anchor = :a
-    """), {"s": sym, "r": region, "a": anchor}).fetchone()
+    try:
+        with conn.begin_nested():
+            row = conn.execute(text("""
+                SELECT symbol, region, anchor, spot, realized_365d, realized_180d,
+                       inversion_json, pack_hash, prior_growth_json
+                  FROM xe_iter_context
+                 WHERE symbol = :s AND region = :r AND anchor = :a
+            """), {"s": sym, "r": region, "a": anchor}).fetchone()
+    except Exception as e:
+        log.debug("_read_context(%s@%s) failed: %s", sym, anchor, e)
+        _rollback_quietly(conn)
+        return None
     if not row:
         return None
     m = row._mapping
@@ -467,6 +481,7 @@ def _cached_realized_from_features(conn, sym: str, region: str,
                  WHERE symbol = :s AND anchor = :a AND region = :r
             """), {"s": sym, "a": anchor, "r": region}).fetchone()
     except Exception:
+        _rollback_quietly(conn)
         return None
     if row and row._mapping.get(col) is not None:
         try:
@@ -552,21 +567,23 @@ def _upsert_context(conn, ctx: dict) -> None:
         else "ON CONFLICT (symbol, region, anchor)"
     upd = ("excluded" if is_sqlite else "EXCLUDED")
     try:
-        conn.execute(text(f"""
-            INSERT INTO xe_iter_context
-              (symbol, region, anchor, spot, realized_365d, realized_180d,
-               inversion_json, pack_hash, prior_growth_json, built_at)
-            VALUES (:s, :r, :a, :spot, :r365, :r180, :inv, :ph, :pg, :ba)
-            {on} DO UPDATE SET
-              spot={upd}.spot, realized_365d={upd}.realized_365d,
-              realized_180d={upd}.realized_180d,
-              inversion_json={upd}.inversion_json, pack_hash={upd}.pack_hash,
-              prior_growth_json={upd}.prior_growth_json, built_at={upd}.built_at
-        """), params)
+        with conn.begin_nested():
+            conn.execute(text(f"""
+                INSERT INTO xe_iter_context
+                  (symbol, region, anchor, spot, realized_365d, realized_180d,
+                   inversion_json, pack_hash, prior_growth_json, built_at)
+                VALUES (:s, :r, :a, :spot, :r365, :r180, :inv, :ph, :pg, :ba)
+                {on} DO UPDATE SET
+                  spot={upd}.spot, realized_365d={upd}.realized_365d,
+                  realized_180d={upd}.realized_180d,
+                  inversion_json={upd}.inversion_json, pack_hash={upd}.pack_hash,
+                  prior_growth_json={upd}.prior_growth_json, built_at={upd}.built_at
+            """), params)
         conn.commit()
     except Exception as e:
         log.warning("_upsert_context(%s@%s) failed: %s",
                     ctx.get("symbol"), ctx.get("anchor"), e)
+        _rollback_quietly(conn)
 
 
 def backfill_realized_180d(region: str = REGION_DEFAULT, conn=None) -> dict:
@@ -604,15 +621,17 @@ def backfill_realized_180d(region: str = REGION_DEFAULT, conn=None) -> dict:
                 stats["n_still_missing"] += 1
                 continue
             try:
-                conn.execute(text("""
-                    UPDATE xe_iter_context SET realized_180d = :r180
-                     WHERE symbol = :s AND region = :r AND anchor = :a
-                """), {"r180": r180, "s": sym, "r": region, "a": anchor})
+                with conn.begin_nested():
+                    conn.execute(text("""
+                        UPDATE xe_iter_context SET realized_180d = :r180
+                         WHERE symbol = :s AND region = :r AND anchor = :a
+                    """), {"r180": r180, "s": sym, "r": region, "a": anchor})
                 conn.commit()
                 stats["n_backfilled"] += 1
             except Exception as e:
                 log.warning("backfill_realized_180d update(%s@%s) failed: %s",
                            sym, anchor, e)
+                _rollback_quietly(conn)
         return stats
     except Exception as e:
         log.warning("backfill_realized_180d failed: %s", e)
@@ -637,26 +656,34 @@ def _upsert_analyst(conn, sym: str, region: str, anchor: str, chash: str,
         else "ON CONFLICT (symbol, region, anchor, contract_hash)"
     upd = ("excluded" if is_sqlite else "EXCLUDED")
     try:
-        conn.execute(text(f"""
-            INSERT INTO xe_iter_analyst
-              (symbol, region, anchor, contract_hash, seat_output_json,
-               proxy_scalar, collected_at)
-            VALUES (:s, :r, :a, :h, :so, :px, :ca)
-            {on} DO UPDATE SET
-              seat_output_json={upd}.seat_output_json,
-              proxy_scalar={upd}.proxy_scalar, collected_at={upd}.collected_at
-        """), params)
+        with conn.begin_nested():
+            conn.execute(text(f"""
+                INSERT INTO xe_iter_analyst
+                  (symbol, region, anchor, contract_hash, seat_output_json,
+                   proxy_scalar, collected_at)
+                VALUES (:s, :r, :a, :h, :so, :px, :ca)
+                {on} DO UPDATE SET
+                  seat_output_json={upd}.seat_output_json,
+                  proxy_scalar={upd}.proxy_scalar, collected_at={upd}.collected_at
+            """), params)
         conn.commit()
     except Exception as e:
         log.warning("_upsert_analyst(%s@%s) failed: %s", sym, anchor, e)
+        _rollback_quietly(conn)
 
 
 def _analyst_exists(conn, sym: str, region: str, anchor: str,
                     chash: str) -> bool:
-    row = conn.execute(text("""
-        SELECT 1 FROM xe_iter_analyst
-         WHERE symbol=:s AND region=:r AND anchor=:a AND contract_hash=:h
-    """), {"s": sym, "r": region, "a": anchor, "h": chash}).fetchone()
+    try:
+        with conn.begin_nested():
+            row = conn.execute(text("""
+                SELECT 1 FROM xe_iter_analyst
+                 WHERE symbol=:s AND region=:r AND anchor=:a AND contract_hash=:h
+            """), {"s": sym, "r": region, "a": anchor, "h": chash}).fetchone()
+    except Exception as e:
+        log.debug("_analyst_exists(%s@%s) failed: %s", sym, anchor, e)
+        _rollback_quietly(conn)
+        return False
     return row is not None
 
 

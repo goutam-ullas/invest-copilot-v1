@@ -59,6 +59,58 @@ def test_cli_backfill_180d_subcommand(monkeypatch, capsys):
     assert "backfilled=1" in capsys.readouterr().out
 
 
+def test_pg_leaf_cache_ops_rollback_after_execute_failure():
+    """A failed per-cell DB helper must not leave Postgres in aborted state."""
+
+    class _Dialect:
+        name = "postgresql"
+
+    class _Engine:
+        dialect = _Dialect()
+
+    class _Nested:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    class _BoomConn:
+        engine = _Engine()
+
+        def __init__(self):
+            self.rollback_calls = 0
+            self.begin_nested_calls = 0
+
+        def begin_nested(self):
+            self.begin_nested_calls += 1
+            return _Nested()
+
+        def execute(self, *args, **kwargs):
+            raise RuntimeError("synthetic pg failure")
+
+        def rollback(self):
+            self.rollback_calls += 1
+
+    conn = _BoomConn()
+    ctx = {
+        "symbol": "AAPL", "region": "us", "anchor": "2020-01-02",
+        "spot": 100.0, "realized_365d": 0.1, "realized_180d": 0.05,
+        "inversion": {"invertible": False, "reason": "solve_did_not_converge"},
+        "pack_hash": None, "prior_growth": {},
+    }
+
+    assert ri._read_context(conn, "AAPL", "us", "2020-01-02") is None
+    assert ri._cached_realized_from_features(
+        conn, "AAPL", "us", "2020-01-02", horizon=180) is None
+    ri._upsert_context(conn, ctx)
+    ri._upsert_analyst(conn, "AAPL", "us", "2020-01-02", "hash", {}, None)
+    assert ri._analyst_exists(conn, "AAPL", "us", "2020-01-02", "hash") is False
+
+    assert conn.begin_nested_calls == 5
+    assert conn.rollback_calls == 5
+
+
 # ---------------------------------------------------------------------------
 # (c) proxy_scalar math
 # ---------------------------------------------------------------------------
