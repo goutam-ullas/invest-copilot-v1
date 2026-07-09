@@ -347,6 +347,15 @@ def test_analyst_exists_ignores_cached_transient_failure(db_engine):
         assert ri._analyst_exists(conn, "BBB", "us", "2020-01-02", "hash") is True
 
 
+def test_transient_failure_detector_ignores_business_credit_terms():
+    assert ri._contains_transient_failure(
+        {"rationale": "Credit Karma segment demand improved"}) is False
+    assert ri._contains_transient_failure(
+        {"error": "insufficient_quota"}) is True
+    assert ri._contains_transient_failure(
+        {"error": "Anthropic low credit balance"}) is True
+
+
 # ---------------------------------------------------------------------------
 # (b)+(g) real _run_variant_analyst with a mocked LLM: notches + scalar
 # ---------------------------------------------------------------------------

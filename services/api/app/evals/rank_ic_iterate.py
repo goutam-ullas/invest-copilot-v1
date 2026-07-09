@@ -699,7 +699,10 @@ def _contains_transient_failure(payload: Any) -> bool:
         "llm_unavailable" in blob
         or "rate_limit" in blob
         or "insufficient_quota" in blob
-        or "credit" in blob
+        or "low_credit" in blob
+        or "low credit" in blob
+        or "insufficient credit" in blob
+        or "credit balance" in blob
         or "provider_error" in blob
     )
 
