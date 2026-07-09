@@ -677,14 +677,31 @@ def _analyst_exists(conn, sym: str, region: str, anchor: str,
     try:
         with conn.begin_nested():
             row = conn.execute(text("""
-                SELECT 1 FROM xe_iter_analyst
+                SELECT seat_output_json FROM xe_iter_analyst
                  WHERE symbol=:s AND region=:r AND anchor=:a AND contract_hash=:h
             """), {"s": sym, "r": region, "a": anchor, "h": chash}).fetchone()
     except Exception as e:
         log.debug("_analyst_exists(%s@%s) failed: %s", sym, anchor, e)
         _rollback_quietly(conn)
         return False
-    return row is not None
+    if row is None:
+        return False
+    payload = row._mapping.get("seat_output_json")
+    if _contains_transient_failure(payload):
+        return False
+    return True
+
+
+def _contains_transient_failure(payload: Any) -> bool:
+    blob = json.dumps(payload, default=str).lower() if not isinstance(payload, str) \
+        else payload.lower()
+    return (
+        "llm_unavailable" in blob
+        or "rate_limit" in blob
+        or "insufficient_quota" in blob
+        or "credit" in blob
+        or "provider_error" in blob
+    )
 
 
 def _is_transient_analyst_failure(seat_output: dict | None) -> bool:
@@ -697,13 +714,7 @@ def _is_transient_analyst_failure(seat_output: dict | None) -> bool:
     """
     if not isinstance(seat_output, dict) or not seat_output.get("abstained"):
         return False
-    reason = str(seat_output.get("abstain_reason") or "").lower()
-    return (
-        "llm_unavailable" in reason
-        or "rate_limit" in reason
-        or "credit" in reason
-        or "provider_error" in reason
-    )
+    return _contains_transient_failure(seat_output)
 
 
 def _is_transient_notch_failure(seats_result: dict | None) -> bool:
@@ -711,13 +722,7 @@ def _is_transient_notch_failure(seats_result: dict | None) -> bool:
         return True
     if seats_result.get("ok") is False:
         return True
-    blob = json.dumps(seats_result, default=str).lower()
-    return (
-        "llm_unavailable" in blob
-        or "rate_limit" in blob
-        or "credit" in blob
-        or "provider_error" in blob
-    )
+    return _contains_transient_failure(seats_result)
 
 
 # ---------------------------------------------------------------------------

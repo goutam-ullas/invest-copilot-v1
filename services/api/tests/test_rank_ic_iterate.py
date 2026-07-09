@@ -330,6 +330,23 @@ def test_collect_does_not_cache_transient_llm_failure(patched_engine,
     assert row is None
 
 
+def test_analyst_exists_ignores_cached_transient_failure(db_engine):
+    with db_engine.connect() as conn:
+        ri._upsert_analyst(
+            conn, "AAA", "us", "2020-01-02", "hash",
+            {"abstained": True, "abstain_reason": "llm_unavailable"},
+            None,
+        )
+        assert ri._analyst_exists(conn, "AAA", "us", "2020-01-02", "hash") is False
+
+        ri._upsert_analyst(
+            conn, "BBB", "us", "2020-01-02", "hash",
+            {"abstained": False, "notches": []},
+            0.0,
+        )
+        assert ri._analyst_exists(conn, "BBB", "us", "2020-01-02", "hash") is True
+
+
 # ---------------------------------------------------------------------------
 # (b)+(g) real _run_variant_analyst with a mocked LLM: notches + scalar
 # ---------------------------------------------------------------------------

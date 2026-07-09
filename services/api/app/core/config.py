@@ -11,6 +11,10 @@ class Settings:
     # Core
     NEON_CONN_STR: str = os.getenv("NEON_CONN_STR", "")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+    OPENAI_ORGANIZATION: str = os.getenv(
+        "OPENAI_ORGANIZATION", os.getenv("OPENAI_ORG_ID", ""))
+    OPENAI_PROJECT: str = os.getenv(
+        "OPENAI_PROJECT", os.getenv("OPENAI_PROJECT_ID", ""))
     ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
 
     # Optional external data

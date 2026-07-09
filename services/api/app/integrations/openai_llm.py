@@ -13,6 +13,46 @@ class LLMError(RuntimeError):
     pass
 
 
+def _openai_client_kwargs() -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"api_key": settings.OPENAI_API_KEY}
+    org = getattr(settings, "OPENAI_ORGANIZATION", "") or None
+    project = getattr(settings, "OPENAI_PROJECT", "") or None
+    if org:
+        kwargs["organization"] = org
+    if project:
+        kwargs["project"] = project
+    return kwargs
+
+
+def _openai_headers() -> dict[str, str]:
+    headers = {
+        "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
+        "Content-Type": "application/json",
+    }
+    org = getattr(settings, "OPENAI_ORGANIZATION", "") or None
+    project = getattr(settings, "OPENAI_PROJECT", "") or None
+    if org:
+        headers["OpenAI-Organization"] = org
+    if project:
+        headers["OpenAI-Project"] = project
+    return headers
+
+
+def _is_openai_non_retryable(exc: Exception) -> bool:
+    """Return True for errors where SDK→Chat fallback only repeats failure."""
+    name = exc.__class__.__name__.lower()
+    text = str(exc).lower()
+    return (
+        "authentication" in name
+        or "permission" in name
+        or "ratelimit" in name
+        or "rate_limit" in text
+        or "insufficient_quota" in text
+        or "exceeded your current quota" in text
+        or "invalid_api_key" in text
+    )
+
+
 # ---------------------------------------------------------------------------
 # Provider detection
 # ---------------------------------------------------------------------------
@@ -143,7 +183,7 @@ def _call_openai(system: str, user: str, schema_hint: dict[str, Any], model: str
     )
     try:
         from openai import OpenAI
-        client = OpenAI(api_key=settings.OPENAI_API_KEY)
+        client = OpenAI(**_openai_client_kwargs())
         resp = client.responses.create(
             model=model,
             input=[
@@ -171,17 +211,15 @@ def _call_openai(system: str, user: str, schema_hint: dict[str, Any], model: str
                 if start != -1 and end > start:
                     return json.loads(content[start : end + 1])
                 raise
-    except Exception:
+    except Exception as e:
+        if _is_openai_non_retryable(e):
+            raise LLMError(f"OpenAI error: {str(e)[:500]}") from e
         # Keep the historical Chat Completions path as a compatibility
-        # fallback. The caller will surface a normal LLMError if this also
-        # fails.
+        # fallback for SDK/model-shape compatibility only.
         pass
 
     url = "https://api.openai.com/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
-        "Content-Type": "application/json",
-    }
+    headers = _openai_headers()
     payload = {
         "model": model,
         "messages": [
@@ -229,7 +267,7 @@ def _call_openai_text(system: str, user: str, model: str, *, max_tokens: int = 2
         raise LLMError("OPENAI_API_KEY not set")
     from openai import OpenAI
 
-    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    client = OpenAI(**_openai_client_kwargs())
     try:
         resp = client.responses.create(
             model=model,
@@ -240,7 +278,9 @@ def _call_openai_text(system: str, user: str, model: str, *, max_tokens: int = 2
             max_output_tokens=max_tokens,
         )
         return _extract_openai_text(resp).strip()
-    except Exception:
+    except Exception as e:
+        if _is_openai_non_retryable(e):
+            raise LLMError(f"OpenAI error: {str(e)[:500]}") from e
         resp = client.chat.completions.create(
             model=model,
             messages=[
@@ -1328,7 +1368,7 @@ def _run_openai_agentic(
         raise LLMError("OPENAI_API_KEY not set")
     from openai import OpenAI
 
-    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    client = OpenAI(**_openai_client_kwargs())
     openai_tools = [_anthropic_tool_to_openai(t) for t in (tools or []) if t.get("name")]
     input_items: list[dict[str, Any]] = [
         {"role": "system", "content": system},
