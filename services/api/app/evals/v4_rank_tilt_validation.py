@@ -29,6 +29,8 @@ DEFAULT_HORIZONS = gen.DEFAULT_HORIZONS
 DEFAULT_GLOBAL_WEIGHTS = (0.0, 0.35, 0.50)
 DEFAULT_SECTOR_WEIGHTS = (0.50, 0.65, 1.00)
 DEFAULT_TILT_SCALES = (0.0, 0.04, 0.06, 0.08, 0.10, 0.12)
+DEFAULT_CENTER_SHIFTS = (-0.04, -0.02, 0.0, 0.02)
+DEFAULT_WIDTH_MULTS = (1.00, 1.15, 1.30, 1.50, 1.75)
 
 
 @dataclass(frozen=True)
@@ -38,9 +40,19 @@ class Candidate:
     sector_weight: float
     tilt_scale_180: float
     tilt_scale_365: float
+    center_shift_180: float = 0.0
+    center_shift_365: float = 0.0
+    width_mult_180: float = 1.0
+    width_mult_365: float = 1.0
 
     def scale_for_horizon(self, horizon: int) -> float:
         return self.tilt_scale_180 if int(horizon) <= 180 else self.tilt_scale_365
+
+    def center_for_horizon(self, horizon: int) -> float:
+        return self.center_shift_180 if int(horizon) <= 180 else self.center_shift_365
+
+    def width_for_horizon(self, horizon: int) -> float:
+        return self.width_mult_180 if int(horizon) <= 180 else self.width_mult_365
 
 
 def _csv(value: str | None) -> list[str]:
@@ -89,6 +101,40 @@ def default_candidates(
                     continue
                 seen.add(name)
                 out.append(Candidate(name, ngw, nsw, scale, scale))
+    return out
+
+
+def center_width_candidates(
+    *,
+    base_global_weight: float = 0.50,
+    base_sector_weight: float = 0.50,
+    base_tilt_180: float = 0.12,
+    base_tilt_365: float = 0.10,
+    center_shifts: tuple[float, ...] = DEFAULT_CENTER_SHIFTS,
+    width_mults: tuple[float, ...] = DEFAULT_WIDTH_MULTS,
+) -> list[Candidate]:
+    out = [
+        Candidate(
+            "balanced_fullgrid_base",
+            base_global_weight,
+            base_sector_weight,
+            base_tilt_180,
+            base_tilt_365,
+        )
+    ]
+    for center in center_shifts:
+        for width in width_mults:
+            out.append(Candidate(
+                f"center_{center:+.2f}_width_{width:.2f}",
+                base_global_weight,
+                base_sector_weight,
+                base_tilt_180,
+                base_tilt_365,
+                center_shift_180=center,
+                center_shift_365=0.0,
+                width_mult_180=width,
+                width_mult_365=1.0,
+            ))
     return out
 
 
@@ -184,6 +230,8 @@ def _ledger_rows_for_candidate(
                     if candidate.name == "heuristic_v1"
                     else gen.BRIDGE_SECTOR_RANK_TILT
                 ),
+                center_shift_return=candidate.center_for_horizon(horizon),
+                width_mult=candidate.width_for_horizon(horizon),
                 **spec,
             )
             if not packet:
@@ -394,20 +442,31 @@ def main() -> int:
     ap.add_argument("--global-weights", default=None)
     ap.add_argument("--sector-weights", default=None)
     ap.add_argument("--tilt-scales", default=None)
+    ap.add_argument("--candidate-family", default="rank",
+                    choices=["rank", "center_width"])
+    ap.add_argument("--center-shifts", default=None)
+    ap.add_argument("--width-mults", default=None)
     ap.add_argument("--json-out", default=None)
     args = ap.parse_args()
+    if args.candidate_family == "center_width":
+        candidates = center_width_candidates(
+            center_shifts=_float_csv(args.center_shifts, DEFAULT_CENTER_SHIFTS),
+            width_mults=_float_csv(args.width_mults, DEFAULT_WIDTH_MULTS),
+        )
+    else:
+        candidates = default_candidates(
+            global_weights=_float_csv(
+                args.global_weights, DEFAULT_GLOBAL_WEIGHTS),
+            sector_weights=_float_csv(args.sector_weights, DEFAULT_SECTOR_WEIGHTS),
+            tilt_scales=_float_csv(args.tilt_scales, DEFAULT_TILT_SCALES),
+        )
     res = run(
         symbols=_csv(args.symbols),
         anchors=_csv_dates(args.anchors),
         horizons=_csv_ints(args.horizons),
         region=args.region,
         pod_hash=args.pod_hash,
-        candidates=default_candidates(
-            global_weights=_float_csv(
-                args.global_weights, DEFAULT_GLOBAL_WEIGHTS),
-            sector_weights=_float_csv(args.sector_weights, DEFAULT_SECTOR_WEIGHTS),
-            tilt_scales=_float_csv(args.tilt_scales, DEFAULT_TILT_SCALES),
-        ),
+        candidates=candidates,
     )
     text = json.dumps(res, indent=2, sort_keys=True, default=str)
     if args.json_out:

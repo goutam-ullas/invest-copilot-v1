@@ -161,6 +161,41 @@ def test_rank_tilt_bridge_adds_bounded_cross_sectional_tilt():
     assert tilted["dawo_delta"]["return_delta"] == pytest.approx(0.10)
 
 
+def test_packet_center_shift_and_width_are_audited_in_scenarios():
+    common = {
+        "symbol": "NVDA",
+        "anchor": "2024-01-02",
+        "horizon": 180,
+        "spot": 100.0,
+        "sector": "Information Technology",
+        "sell_side": {
+            "target_low": 90.0,
+            "target_mean": 110.0,
+            "target_high": 130.0,
+            "source": "unit",
+            "run_ts": "2023-12-15",
+        },
+        "pod": {"contract_hash": "pod", "proxy_scalar": 0.0},
+        "substrate": {},
+    }
+
+    base = gen.build_packet(**common)
+    calibrated = gen.build_packet(
+        **common,
+        center_shift_return=-0.02,
+        width_mult=1.50,
+    )
+
+    assert base is not None
+    assert calibrated is not None
+    base_prices = [s["price"] for s in base["scenarios"]]
+    calibrated_prices = [s["price"] for s in calibrated["scenarios"]]
+    assert calibrated_prices[1] < base_prices[1]
+    assert calibrated_prices[2] - calibrated_prices[0] > base_prices[2] - base_prices[0]
+    assert calibrated["dawo_delta"]["center_shift_return"] == pytest.approx(-0.02)
+    assert calibrated["dawo_delta"]["width_mult"] == pytest.approx(1.50)
+
+
 def test_rank_specs_supports_configurable_weights_and_tilt():
     inputs = [
         {"symbol": "A", "sector": "Tech", "pod": {"proxy_scalar": -1.0}, "substrate": {}},

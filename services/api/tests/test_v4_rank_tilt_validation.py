@@ -8,6 +8,19 @@ def test_default_candidates_include_fixed_heuristic_and_current_rank_tilt():
     assert "rank_tilt_current" in names
 
 
+def test_center_width_candidates_only_calibrate_180d_by_default():
+    candidates = val.center_width_candidates(
+        center_shifts=(-0.02,),
+        width_mults=(1.50,),
+    )
+    got = next(c for c in candidates if c.name == "center_-0.02_width_1.50")
+
+    assert got.center_for_horizon(180) == -0.02
+    assert got.width_for_horizon(180) == 1.50
+    assert got.center_for_horizon(365) == 0.0
+    assert got.width_for_horizon(365) == 1.0
+
+
 def test_rank_specs_blends_global_and_sector_centered_ranks():
     candidate = val.Candidate(
         name="test",

@@ -1419,6 +1419,39 @@ V4 full-grid Street-mean checkpoint (2026-07-13):
   priced V4 ship-dark candidate, but the next performance work should target
   p50 center calibration/coverage at 180d and preserve the V3 pod rank edge.
 
+V4 180d center/width calibration checkpoint (2026-07-13):
+
+- Added horizon-specific V4 packet calibration controls to
+  `v4_packet_generator.py`: `center_shift_return` moves the authored scenario
+  center and `width_mult` widens/narrows bear/bull scenario inputs before the
+  deterministic valuation kernel prices the packet. Defaults are no-op, so prior
+  V4 model versions remain reproducible.
+- Extended `v4_rank_tilt_validation.py` with a zero-write / zero-LLM
+  `center_width` candidate family. The sweep held the balanced rank bridge fixed
+  (`global=0.50`, `sector=0.50`, tilt 0.12/0.10), varied only 180d center/width,
+  and left 365d untouched. Artifact:
+  `/tmp/e11_v4_center_width_validation.json`.
+- Best fixed 180d candidate: `center=-0.02`, `width=1.75`. It improved 180d
+  full-grid CRPS **24.79 → 23.51**, coverage **27.9% → 60.5%**, p50 error
+  **16.99pp → 16.74pp**, and bias **+1.27pp → -0.87pp**, while leaving rank IC
+  **+0.144**, sector-neutral **+0.231**, and top-bottom spread **+20.0pp**
+  unchanged. LOO CRPS selection confirmed directionally: 180d CRPS **24.35** and
+  coverage **48.8%** versus balanced base 24.79 / 27.9%.
+- Wrote the frozen calibrated candidate
+  `assumption_priced_targets_v4_street_pod_rank_tilt_balanced_calibrated_fullgrid:v1`
+  with 86 rows total (43 cells × 180/365d), 0 errors. Artifact:
+  `/tmp/e11_v4_balanced_calibrated_fullgrid_write.json`; scorecard:
+  `/tmp/e11_v4_balanced_calibrated_fullgrid_scorecard.json`.
+- Against strict Street spread overlap, calibrated fullgrid beats Street CRPS by
+  **15.7%** at 180d (23.15 vs 27.46) and **10.8%** at 365d (unchanged 27.44 vs
+  30.77), beats Street rank at both horizons, and improves 180d coverage to
+  **45.8%** vs Street **29.2%**. It still trails Street p50 absolute error by
+  **0.31pp** at 180d and **0.30pp** at 365d on strict overlap.
+- Verdict: calibrated fullgrid is now the best priced V4 ship-dark candidate.
+  The remaining gap is not distribution width; it is assumption quality and
+  center accuracy, so the next step should begin real SOTA analyst-authored V4
+  assumption packets rather than more bridge-only tuning.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,

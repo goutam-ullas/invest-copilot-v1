@@ -43,6 +43,10 @@ DEFAULT_RANK_GLOBAL_WEIGHT = 0.35
 DEFAULT_RANK_SECTOR_WEIGHT = 0.65
 DEFAULT_RANK_TILT_180 = 0.08
 DEFAULT_RANK_TILT_365 = 0.10
+DEFAULT_CENTER_SHIFT_180 = 0.0
+DEFAULT_CENTER_SHIFT_365 = 0.0
+DEFAULT_WIDTH_MULT_180 = 1.0
+DEFAULT_WIDTH_MULT_365 = 1.0
 
 
 def _csv(value: str | None) -> list[str]:
@@ -247,6 +251,8 @@ def build_packet(
     rank_global_weight: float | None = None,
     rank_sector_weight: float | None = None,
     rank_tilt_scale: float | None = None,
+    center_shift_return: float = 0.0,
+    width_mult: float = 1.0,
 ) -> dict[str, Any] | None:
     """Build one typed V4 packet from one overlap cell."""
     q10 = _scale_target_to_horizon(spot, sell_side.get("target_low"), horizon)
@@ -281,6 +287,13 @@ def build_packet(
     bear_price = max(0.01 * float(spot), q10 * (1.0 + 0.35 * return_delta))
     base_price = max(0.01 * float(spot), q50 * (1.0 + 0.75 * return_delta))
     bull_price = max(0.01 * float(spot), q90 * (1.0 + 1.10 * return_delta))
+    shift = 1.0 + (_safe_float(center_shift_return) or 0.0)
+    width = max(0.05, _safe_float(width_mult) or 1.0)
+    bear_price *= shift
+    base_price *= shift
+    bull_price *= shift
+    bear_price = max(0.01 * float(spot), base_price + width * (bear_price - base_price))
+    bull_price = max(0.01 * float(spot), base_price + width * (bull_price - base_price))
     prices = sorted([bear_price, base_price, bull_price])
     street_return_12m = float(sell_side["target_mean"]) / float(spot) - 1.0
 
@@ -335,6 +348,8 @@ def build_packet(
             "rank_global_weight": rank_global_weight,
             "rank_sector_weight": rank_sector_weight,
             "rank_tilt_scale": rank_tilt_scale,
+            "center_shift_return": _safe_float(center_shift_return) or 0.0,
+            "width_mult": width,
             "bridge": bridge_mode,
         },
         "method_weights": {
@@ -463,6 +478,10 @@ def run(
     rank_sector_weight: float = DEFAULT_RANK_SECTOR_WEIGHT,
     rank_tilt_180: float = DEFAULT_RANK_TILT_180,
     rank_tilt_365: float = DEFAULT_RANK_TILT_365,
+    center_shift_180: float = DEFAULT_CENTER_SHIFT_180,
+    center_shift_365: float = DEFAULT_CENTER_SHIFT_365,
+    width_mult_180: float = DEFAULT_WIDTH_MULT_180,
+    width_mult_365: float = DEFAULT_WIDTH_MULT_365,
     dry_run: bool = True,
 ) -> dict[str, Any]:
     horizons = horizons or list(DEFAULT_HORIZONS)
@@ -477,6 +496,10 @@ def run(
             "sector_weight": rank_sector_weight,
             "tilt_180": rank_tilt_180,
             "tilt_365": rank_tilt_365,
+            "center_shift_180": center_shift_180,
+            "center_shift_365": center_shift_365,
+            "width_mult_180": width_mult_180,
+            "width_mult_365": width_mult_365,
         },
         "source_pod_hash": pod_hash,
         "region": region,
@@ -529,6 +552,14 @@ def run(
                         packet = build_packet(
                             **inputs,
                             bridge_mode=bridge_mode,
+                            center_shift_return=(
+                                center_shift_180 if int(horizon) <= 180
+                                else center_shift_365
+                            ),
+                            width_mult=(
+                                width_mult_180 if int(horizon) <= 180
+                                else width_mult_365
+                            ),
                             **spec,
                         )
                         if not packet:
@@ -590,6 +621,10 @@ def main() -> int:
     ap.add_argument("--rank-sector-weight", type=float, default=DEFAULT_RANK_SECTOR_WEIGHT)
     ap.add_argument("--rank-tilt-180", type=float, default=DEFAULT_RANK_TILT_180)
     ap.add_argument("--rank-tilt-365", type=float, default=DEFAULT_RANK_TILT_365)
+    ap.add_argument("--center-shift-180", type=float, default=DEFAULT_CENTER_SHIFT_180)
+    ap.add_argument("--center-shift-365", type=float, default=DEFAULT_CENTER_SHIFT_365)
+    ap.add_argument("--width-mult-180", type=float, default=DEFAULT_WIDTH_MULT_180)
+    ap.add_argument("--width-mult-365", type=float, default=DEFAULT_WIDTH_MULT_365)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--yes", action="store_true",
                     help="Write rows. Without this, the command dry-runs.")
@@ -607,6 +642,10 @@ def main() -> int:
         rank_sector_weight=args.rank_sector_weight,
         rank_tilt_180=args.rank_tilt_180,
         rank_tilt_365=args.rank_tilt_365,
+        center_shift_180=args.center_shift_180,
+        center_shift_365=args.center_shift_365,
+        width_mult_180=args.width_mult_180,
+        width_mult_365=args.width_mult_365,
         dry_run=args.dry_run or not args.yes,
     )
     print(json.dumps(res, indent=2, sort_keys=True, default=str)
