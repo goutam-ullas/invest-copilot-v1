@@ -51,6 +51,8 @@ DEFAULT_RANK_OVERLAY_MODELS = (
     "analyst_pod_substrate_trust_regime_lambda075_overlay:v1",
 )
 SELL_SIDE_TARGET_MODEL = "sell_side_target_spread"
+SELL_SIDE_TARGET_MEAN_MODEL = "sell_side_target_mean"
+SELL_SIDE_MODELS = (SELL_SIDE_TARGET_MODEL, SELL_SIDE_TARGET_MEAN_MODEL)
 SELL_SIDE_DISAGREEMENT_SUFFIX = "_minus_sell_side_rank"
 DEFAULT_ANCHORS = (
     "2019-01-02", "2020-01-02", "2021-01-04",
@@ -341,13 +343,11 @@ def _canonical_sell_side_target_rows(target_rows: list[dict[str, Any]],
             q90 = _scale_target_to_horizon(spot, r.get("target_high"), horizon)
             if q50 is None:
                 continue
-            if q10 is None or q90 is None or q10 >= q90:
-                continue
             realized_ret = meta.get(f"realized_{int(horizon)}d")
             realized_price = None
             if realized_ret is not None:
                 realized_price = float(spot) * (1.0 + float(realized_ret))
-            out.append({
+            base = {
                 "symbol": symbol,
                 "anchor": anchor,
                 "horizon": int(horizon),
@@ -356,11 +356,22 @@ def _canonical_sell_side_target_rows(target_rows: list[dict[str, Any]],
                 "spot": spot,
                 "realized_return": realized_ret,
                 "realized_price": realized_price,
-                "model_version": SELL_SIDE_TARGET_MODEL,
                 "source_model_version": str(r.get("source") or "sell_side_ratings"),
+                "implied_return": q50 / float(spot) - 1.0,
+            }
+            out.append({
+                **base,
+                "model_version": SELL_SIDE_TARGET_MEAN_MODEL,
+                "forecast_kind": "sell_side_target_mean",
+                "quantiles": {"p50": q50},
+            })
+            if q10 is None or q90 is None or q10 >= q90:
+                continue
+            out.append({
+                **base,
+                "model_version": SELL_SIDE_TARGET_MODEL,
                 "forecast_kind": "sell_side_target_spread",
                 "quantiles": {"p10": q10, "p50": q50, "p90": q90},
-                "implied_return": q50 / float(spot) - 1.0,
             })
     return out
 
@@ -460,7 +471,7 @@ def _build_sell_side_disagreement_rows(rows: list[dict[str, Any]],
         if len(street) < min_anchor_n:
             continue
         for h, a, model in sorted(by_horizon_anchor_model):
-            if h != horizon or a != anchor or model == street_model:
+            if h != horizon or a != anchor or model in SELL_SIDE_MODELS:
                 continue
             model_rows = by_horizon_anchor_model[(h, a, model)]
             common = sorted(set(model_rows) & set(street))
@@ -712,7 +723,7 @@ def _overlap_panels(metric_rows: list[dict[str, Any]], *,
             continue
         models = {}
         for model, keyed in sorted(by_model.items()):
-            if model == street_model:
+            if model in SELL_SIDE_MODELS:
                 continue
             common = sorted(set(keyed) & set(street))
             if not common:
@@ -783,7 +794,10 @@ def score_rows(rows: list[dict[str, Any]], *,
             "models": model_summaries,
             "baseline_model": baseline_model if baseline_model in by_model else None,
         }
-    street_overlap = _overlap_panels(metric_rows)
+    street_overlap = _overlap_panels(
+        metric_rows, street_model=SELL_SIDE_TARGET_MODEL)
+    street_mean_overlap = _overlap_panels(
+        metric_rows, street_model=SELL_SIDE_TARGET_MEAN_MODEL)
     return {
         "ok": True,
         "version": "model_scorecard:v1",
@@ -791,6 +805,8 @@ def score_rows(rows: list[dict[str, Any]], *,
         "by_horizon": by_horizon,
         "sell_side_overlap": street_overlap,
         "street_overlap_price_target_scorecard": street_overlap,
+        "sell_side_mean_overlap": street_mean_overlap,
+        "street_mean_price_target_scorecard": street_mean_overlap,
     }
 
 
@@ -895,13 +911,10 @@ def markdown_summary(scorecard: dict[str, Any]) -> str:
                 f"{_fmt(econ.get('long_short_top_bottom_return_mean'), 4)} |"
             )
         lines.append("")
-    overlap = (
-        scorecard.get("street_overlap_price_target_scorecard")
-        or scorecard.get("sell_side_overlap")
-        or {}
-    )
-    if overlap:
-        lines += ["## Street-Overlap Price-Target Scorecard", ""]
+    def append_overlap_section(title: str, overlap: dict[str, Any]) -> None:
+        if not overlap:
+            return
+        lines.extend([f"## {title}", ""])
         lines.append("| Horizon | Model | N | Model CRPS | Street CRPS | CRPS Δ% | Model Abs P50 Err | Street Abs P50 Err | Model Bias | Street Bias | Model Coverage | Street Coverage | Model Interval | Street Interval | Model Rank IC | Street Rank IC | Rank IC Δ | Model Spread | Street Spread |")
         lines.append("|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
         for horizon, hd in sorted(overlap.items()):
@@ -935,6 +948,19 @@ def markdown_summary(scorecard: dict[str, Any]) -> str:
                     f"{_fmt(se.get('long_short_top_bottom_return_mean'), 4)} |"
                 )
         lines.append("")
+
+    append_overlap_section(
+        "Street-Overlap Price-Target Scorecard",
+        scorecard.get("street_overlap_price_target_scorecard")
+        or scorecard.get("sell_side_overlap")
+        or {},
+    )
+    append_overlap_section(
+        "Street-Mean Price-Target Scorecard",
+        scorecard.get("street_mean_price_target_scorecard")
+        or scorecard.get("sell_side_mean_overlap")
+        or {},
+    )
     return "\n".join(lines)
 
 

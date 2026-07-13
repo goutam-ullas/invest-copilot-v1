@@ -205,15 +205,51 @@ def test_canonical_sell_side_target_rows_scales_12m_targets_to_horizon():
 
     rows = ms._canonical_sell_side_target_rows(targets, context, horizons=[180, 365])
 
-    assert len(rows) == 2
-    row180 = next(r for r in rows if r["horizon"] == 180)
-    row365 = next(r for r in rows if r["horizon"] == 365)
+    assert len(rows) == 4
+    row180 = next(
+        r for r in rows
+        if r["horizon"] == 180 and r["model_version"] == ms.SELL_SIDE_TARGET_MODEL
+    )
+    row365 = next(
+        r for r in rows
+        if r["horizon"] == 365 and r["model_version"] == ms.SELL_SIDE_TARGET_MODEL
+    )
+    mean365 = next(
+        r for r in rows
+        if r["horizon"] == 365
+        and r["model_version"] == ms.SELL_SIDE_TARGET_MEAN_MODEL
+    )
     assert row365["quantiles"]["p10"] == 90.0
     assert row365["quantiles"]["p50"] == 120.0
     assert row365["quantiles"]["p90"] == 150.0
+    assert mean365["quantiles"] == {"p50": 120.0}
     assert row180["quantiles"]["p50"] == pytest.approx(
         100.0 * (1.0 + 0.20 * 180.0 / 365.0))
     assert row365["implied_return"] == pytest.approx(0.2)
+
+
+def test_canonical_sell_side_target_rows_keeps_mean_when_spread_missing():
+    targets = [{
+        "symbol": "A",
+        "anchor": "2021-01-04",
+        "target_low": None,
+        "target_mean": 120.0,
+        "target_high": None,
+        "source": "test",
+    }]
+    context = {
+        ("A", "2021-01-04"): {
+            "realized_365d": 0.2,
+            "spot": 100.0,
+            "sector": "Tech",
+        }
+    }
+
+    rows = ms._canonical_sell_side_target_rows(targets, context, horizons=[365])
+
+    assert len(rows) == 1
+    assert rows[0]["model_version"] == ms.SELL_SIDE_TARGET_MEAN_MODEL
+    assert rows[0]["quantiles"] == {"p50": 120.0}
 
 
 def test_score_rows_adds_sell_side_disagreement_and_overlap_panel():
@@ -261,6 +297,8 @@ def test_markdown_summary_contains_street_overlap_price_target_scorecard():
     res = ms.score_rows([
         _row(ms.SELL_SIDE_TARGET_MODEL, "2021-01-04", "A", 0.2, 0.1),
         _row(ms.SELL_SIDE_TARGET_MODEL, "2021-01-04", "B", 0.1, 0.2),
+        _row(ms.SELL_SIDE_TARGET_MEAN_MODEL, "2021-01-04", "A", 0.2, 0.1),
+        _row(ms.SELL_SIDE_TARGET_MEAN_MODEL, "2021-01-04", "B", 0.1, 0.2),
         _row("model_v1", "2021-01-04", "A", 0.1, 0.1),
         _row("model_v1", "2021-01-04", "B", 0.2, 0.2),
     ])
@@ -268,5 +306,6 @@ def test_markdown_summary_contains_street_overlap_price_target_scorecard():
     md = ms.markdown_summary(res)
 
     assert "## Street-Overlap Price-Target Scorecard" in md
+    assert "## Street-Mean Price-Target Scorecard" in md
     assert "Model Abs P50 Err" in md
     assert "Street Coverage" in md

@@ -161,6 +161,29 @@ def test_rank_tilt_bridge_adds_bounded_cross_sectional_tilt():
     assert tilted["dawo_delta"]["return_delta"] == pytest.approx(0.10)
 
 
+def test_rank_specs_supports_configurable_weights_and_tilt():
+    inputs = [
+        {"symbol": "A", "sector": "Tech", "pod": {"proxy_scalar": -1.0}, "substrate": {}},
+        {"symbol": "B", "sector": "Tech", "pod": {"proxy_scalar": 1.0}, "substrate": {}},
+        {"symbol": "C", "sector": "Health", "pod": {"proxy_scalar": 0.0}, "substrate": {}},
+    ]
+
+    got = gen._rank_specs(
+        inputs,
+        horizon=180,
+        global_weight=0.50,
+        sector_weight=0.50,
+        tilt_180=0.12,
+        tilt_365=0.10,
+    )
+
+    assert got["B"]["rank_blend"] > got["A"]["rank_blend"]
+    assert got["B"]["rank_tilt_return"] == pytest.approx(
+        got["B"]["rank_blend"] * 0.12)
+    assert got["B"]["rank_global_weight"] == pytest.approx(0.50)
+    assert got["B"]["rank_sector_weight"] == pytest.approx(0.50)
+
+
 def test_run_journals_v4_packets_and_scorecard_rows(tmp_path, monkeypatch):
     eng = _engine(tmp_path)
     _seed_overlap_cell(eng)

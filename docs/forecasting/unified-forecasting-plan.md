@@ -1380,6 +1380,45 @@ V4 rank-tilt LOO validation checkpoint (2026-07-13):
   ship-dark candidate and spend the next work on broader coverage plus real
   analyst-authored V4 assumptions.
 
+V4 full-grid Street-mean checkpoint (2026-07-13):
+
+- Added a separate `sell_side_target_mean` scorecard comparator so Street
+  target-center/rank can be scored on all target-mean cells without requiring
+  Street low/high target bounds. The existing `sell_side_target_spread`
+  comparator remains the strict interval/CRPS benchmark.
+- Broadened V4 from the 18-symbol subset to the full cached 30-name pod grid for
+  anchors 2022/2023/2024. Clean full-grid model versions:
+  `assumption_priced_targets_v4_street_pod_heuristic_fullgrid:v1`,
+  `assumption_priced_targets_v4_street_pod_rank_tilt_fullgrid:v1`, and
+  `assumption_priced_targets_v4_street_pod_rank_tilt_balanced_fullgrid:v1`.
+  Each wrote 86 rows total (43 cells × 180/365d), 0 errors. Artifacts:
+  `/tmp/e11_v4_fullgrid_scorecard.json`,
+  `/tmp/e11_v4_fullgrid_rank_tilt_validation.json`,
+  `/tmp/e11_v4_balanced_fullgrid_write.json`, and
+  `/tmp/e11_v4_balanced_fullgrid_scorecard.json`.
+- Full-grid priced performance (n=43 per horizon): heuristic fullgrid already
+  becomes positive-rank because the universe broadens: 180d CRPS **27.10**, rank
+  IC **+0.108**; 365d CRPS **32.80**, rank IC **+0.340**. Current rank-tilt
+  improves CRPS to **25.12** / **30.43** and top-bottom spread to **+20.0pp** /
+  **+26.8pp**, but gives back some rank IC versus heuristic.
+- Balanced rank-tilt (`global=0.50`, `sector=0.50`, tilt 0.12/0.10) is the best
+  current priced V4 candidate on the broad grid: 180d CRPS **24.79**, rank IC
+  **+0.144**, sector-neutral **+0.231**, top-bottom spread **+20.0pp**; 365d
+  CRPS **30.41**, rank IC **+0.302**, sector-neutral **+0.332**, top-bottom
+  spread **+33.5pp**.
+- Against strict Street low/mean/high overlap (n=24), balanced fullgrid beats
+  Street CRPS by **11.8%** at 180d (24.22 vs 27.46) and **10.8%** at 365d
+  (27.44 vs 30.77), and beats Street rank at both horizons (180d +0.344 vs
+  +0.154; 365d +0.401 vs +0.275). It still trails Street p50 absolute error at
+  180d/365d by 0.87pp/0.30pp on strict overlap.
+- Against Street target-mean overlap (n=43), balanced fullgrid beats Street rank
+  and economic spread at 365d (rank +0.302 vs +0.254; spread +33.5pp vs +27.5pp)
+  while also reducing p50 error by 0.57pp. At 180d it beats Street rank
+  (+0.144 vs +0.079) and nearly matches spread, but trails p50 error by 0.85pp
+  and has lower coverage. Verdict: promote balanced fullgrid as the current
+  priced V4 ship-dark candidate, but the next performance work should target
+  p50 center calibration/coverage at 180d and preserve the V3 pod rank edge.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,

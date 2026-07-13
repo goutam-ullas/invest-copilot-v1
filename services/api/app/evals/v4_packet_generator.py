@@ -39,6 +39,10 @@ DEFAULT_SYMBOLS = diag.DEFAULT_SYMBOLS
 DEFAULT_ANCHORS = "2022-01-03,2023-01-03,2024-01-02"
 DEFAULT_HORIZONS = (180, 365)
 DEFAULT_POD_HASH = ri.ANALYST_POD_SUBSTRATE_CONTRACT_HASH
+DEFAULT_RANK_GLOBAL_WEIGHT = 0.35
+DEFAULT_RANK_SECTOR_WEIGHT = 0.65
+DEFAULT_RANK_TILT_180 = 0.08
+DEFAULT_RANK_TILT_365 = 0.10
 
 
 def _csv(value: str | None) -> list[str]:
@@ -240,6 +244,9 @@ def build_packet(
     sector_rank_center: float | None = None,
     rank_blend: float | None = None,
     rank_tilt_return: float | None = None,
+    rank_global_weight: float | None = None,
+    rank_sector_weight: float | None = None,
+    rank_tilt_scale: float | None = None,
 ) -> dict[str, Any] | None:
     """Build one typed V4 packet from one overlap cell."""
     q10 = _scale_target_to_horizon(spot, sell_side.get("target_low"), horizon)
@@ -325,6 +332,9 @@ def build_packet(
             "global_rank_center": global_rank_center,
             "sector_rank_center": sector_rank_center,
             "rank_blend": rank_blend,
+            "rank_global_weight": rank_global_weight,
+            "rank_sector_weight": rank_sector_weight,
+            "rank_tilt_scale": rank_tilt_scale,
             "bridge": bridge_mode,
         },
         "method_weights": {
@@ -388,6 +398,10 @@ def _rank_specs(
     inputs: list[dict[str, Any]],
     *,
     horizon: int,
+    global_weight: float = DEFAULT_RANK_GLOBAL_WEIGHT,
+    sector_weight: float = DEFAULT_RANK_SECTOR_WEIGHT,
+    tilt_180: float = DEFAULT_RANK_TILT_180,
+    tilt_365: float = DEFAULT_RANK_TILT_365,
 ) -> dict[str, dict[str, float]]:
     raw: list[tuple[str, float | None]] = []
     by_sector: dict[str, list[tuple[str, float | None]]] = {}
@@ -410,18 +424,28 @@ def _rank_specs(
             continue
         sector_ranks.update(ranks)
 
-    tilt_scale = 0.08 if int(horizon) <= 180 else 0.10
+    denom = float(global_weight) + float(sector_weight)
+    if denom <= 0:
+        global_weight = DEFAULT_RANK_GLOBAL_WEIGHT
+        sector_weight = DEFAULT_RANK_SECTOR_WEIGHT
+        denom = global_weight + sector_weight
+    gw = float(global_weight) / denom
+    sw = float(sector_weight) / denom
+    tilt_scale = float(tilt_180) if int(horizon) <= 180 else float(tilt_365)
     out: dict[str, dict[str, float]] = {}
     for inp in inputs:
         sym = str(inp["symbol"]).upper()
         global_center = global_ranks.get(sym, 0.0)
         sector_center = sector_ranks.get(sym, global_center)
-        blend = 0.35 * global_center + 0.65 * sector_center
+        blend = gw * global_center + sw * sector_center
         out[sym] = {
             "global_rank_center": global_center,
             "sector_rank_center": sector_center,
             "rank_blend": blend,
             "rank_tilt_return": tilt_scale * blend,
+            "rank_global_weight": gw,
+            "rank_sector_weight": sw,
+            "rank_tilt_scale": tilt_scale,
         }
     return out
 
@@ -435,6 +459,10 @@ def run(
     pod_hash: str = DEFAULT_POD_HASH,
     model_version: str | None = None,
     bridge_mode: str = DEFAULT_BRIDGE_MODE,
+    rank_global_weight: float = DEFAULT_RANK_GLOBAL_WEIGHT,
+    rank_sector_weight: float = DEFAULT_RANK_SECTOR_WEIGHT,
+    rank_tilt_180: float = DEFAULT_RANK_TILT_180,
+    rank_tilt_365: float = DEFAULT_RANK_TILT_365,
     dry_run: bool = True,
 ) -> dict[str, Any]:
     horizons = horizons or list(DEFAULT_HORIZONS)
@@ -444,6 +472,12 @@ def run(
         "dry_run": dry_run,
         "model_version": model_version,
         "bridge_mode": bridge_mode,
+        "rank_tilt_params": {
+            "global_weight": rank_global_weight,
+            "sector_weight": rank_sector_weight,
+            "tilt_180": rank_tilt_180,
+            "tilt_365": rank_tilt_365,
+        },
         "source_pod_hash": pod_hash,
         "region": region,
         "symbols": symbols,
@@ -479,7 +513,14 @@ def run(
                     loaded_inputs.append(inputs)
 
                 specs = (
-                    _rank_specs(loaded_inputs, horizon=int(horizon))
+                    _rank_specs(
+                        loaded_inputs,
+                        horizon=int(horizon),
+                        global_weight=rank_global_weight,
+                        sector_weight=rank_sector_weight,
+                        tilt_180=rank_tilt_180,
+                        tilt_365=rank_tilt_365,
+                    )
                     if bridge_mode == BRIDGE_SECTOR_RANK_TILT else {}
                 )
                 for inputs in loaded_inputs:
@@ -545,6 +586,10 @@ def main() -> int:
     ap.add_argument("--bridge-mode", default=DEFAULT_BRIDGE_MODE,
                     choices=[BRIDGE_STREET_POD_HEURISTIC, BRIDGE_SECTOR_RANK_TILT])
     ap.add_argument("--model-version", default=None)
+    ap.add_argument("--rank-global-weight", type=float, default=DEFAULT_RANK_GLOBAL_WEIGHT)
+    ap.add_argument("--rank-sector-weight", type=float, default=DEFAULT_RANK_SECTOR_WEIGHT)
+    ap.add_argument("--rank-tilt-180", type=float, default=DEFAULT_RANK_TILT_180)
+    ap.add_argument("--rank-tilt-365", type=float, default=DEFAULT_RANK_TILT_365)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--yes", action="store_true",
                     help="Write rows. Without this, the command dry-runs.")
@@ -558,6 +603,10 @@ def main() -> int:
         pod_hash=args.pod_hash,
         model_version=args.model_version,
         bridge_mode=args.bridge_mode,
+        rank_global_weight=args.rank_global_weight,
+        rank_sector_weight=args.rank_sector_weight,
+        rank_tilt_180=args.rank_tilt_180,
+        rank_tilt_365=args.rank_tilt_365,
         dry_run=args.dry_run or not args.yes,
     )
     print(json.dumps(res, indent=2, sort_keys=True, default=str)
