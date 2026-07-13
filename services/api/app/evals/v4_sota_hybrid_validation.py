@@ -168,6 +168,20 @@ def default_candidates() -> list[HybridCandidate]:
                         source, weight, width_source, width_mult,
                     ))
 
+    for src365 in ("a1", "a2", "blend"):
+        for w365 in (0.25, 0.50, 0.75, 1.0):
+            for width365 in ("calibrated", "source"):
+                for wm365 in (0.90, 1.0, 1.10):
+                    name = f"only365_{src365}{w365:.2f}_w{width365}_m{wm365:.2f}"
+                    if name in seen:
+                        continue
+                    seen.add(name)
+                    out.append(HybridCandidate(
+                        name,
+                        "calibrated", 0.0, "calibrated", 1.0,
+                        src365, w365, width365, wm365,
+                    ))
+
     for src180 in ("a1", "blend"):
         for w180 in (0.25, 0.50, 0.75):
             for wm180 in (1.0, 1.10):
@@ -338,6 +352,10 @@ def _score_candidate_rows(
 def _metric(summary: dict[str, Any], horizon: int, model: str) -> dict[str, Any]:
     ms = ((summary.get("by_horizon") or {}).get(str(horizon), {})
           .get("models", {}).get(model, {}))
+    return _metric_from_model_summary(ms)
+
+
+def _metric_from_model_summary(ms: dict[str, Any]) -> dict[str, Any]:
     dist = ms.get("distribution") or {}
     cal = ms.get("calibration") or {}
     rank = ms.get("ranking") or {}
@@ -350,6 +368,42 @@ def _metric(summary: dict[str, Any], horizon: int, model: str) -> dict[str, Any]
         "rank_ic": rank.get("pooled_rank_ic"),
         "sector_neutral_ic": rank.get("sector_neutral_rank_ic"),
         "top_bottom_spread": econ.get("long_short_top_bottom_return_mean"),
+    }
+
+
+def _candidate_metric_rows(
+    rows: list[dict[str, Any]],
+    *,
+    context: dict[tuple[str, str], dict[str, Any]],
+) -> list[dict[str, Any]]:
+    canonical = scorecard._canonical_rows(rows, context, include_source_notch=False)
+    return scorecard._quantile_metric_rows(canonical)
+
+
+def _metrics_from_metric_rows(
+    rows: list[dict[str, Any]],
+    *,
+    horizons: list[int],
+) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for horizon in horizons:
+        h_rows = [
+            r for r in rows
+            if int(r.get("horizon") or 0) == int(horizon)
+        ]
+        summary = scorecard._summarize_model(h_rows) if h_rows else {}
+        out[str(horizon)] = _metric_from_model_summary(summary)
+    return out
+
+
+def _fixed_from_metric_rows(
+    candidate_metric_rows: dict[str, list[dict[str, Any]]],
+    *,
+    horizons: list[int],
+) -> dict[str, dict[str, Any]]:
+    return {
+        name: _metrics_from_metric_rows(rows, horizons=horizons)
+        for name, rows in candidate_metric_rows.items()
     }
 
 
@@ -427,10 +481,44 @@ def _select_by_train(
     return sorted(ranked)[0][1] if ranked else None
 
 
+def _select_by_train_metrics(
+    candidate_metric_rows: dict[str, list[dict[str, Any]]],
+    *,
+    candidates: list[HybridCandidate],
+    heldout: str,
+    horizon: int,
+    objective: str,
+) -> str | None:
+    ranked = []
+    for candidate in candidates:
+        rows = [
+            row for row in candidate_metric_rows.get(candidate.name, [])
+            if (
+                str(row.get("anchor"))[:10] != heldout
+                and int(row.get("horizon") or 0) == int(horizon)
+            )
+        ]
+        metrics = _metrics_from_metric_rows(rows, horizons=[horizon])[str(horizon)]
+        if objective == "rank":
+            val = _safe_float(metrics.get("rank_ic"))
+            if val is not None:
+                ranked.append((-val, candidate.name))
+        elif objective == "p50":
+            val = _safe_float(metrics.get("abs_p50"))
+            if val is not None:
+                ranked.append((val, candidate.name))
+        else:
+            val = _safe_float(metrics.get("crps"))
+            if val is not None:
+                ranked.append((val, candidate.name))
+    return sorted(ranked)[0][1] if ranked else None
+
+
 def _loo(
     *,
     candidates: list[HybridCandidate],
     candidate_rows: dict[str, list[dict[str, Any]]],
+    candidate_metric_rows: dict[str, list[dict[str, Any]]],
     context: dict[tuple[str, str], dict[str, Any]],
     sell_side_rows: list[dict[str, Any]],
     anchors: list[str],
@@ -440,24 +528,14 @@ def _loo(
     selected_rows: list[dict[str, Any]] = []
     folds = []
     for heldout in anchors:
-        train_scores = {}
-        for c in candidates:
-            rows = [
-                row for row in candidate_rows[c.name]
-                if str(row.get("run_ts"))[:10] != heldout
-            ]
-            train_scores[c.name] = _score_candidate_rows(
-                rows,
-                context=context,
-                sell_side_rows=[
-                    row for row in sell_side_rows
-                    if str(row.get("anchor"))[:10] != heldout
-                ],
-                horizons=horizons,
-            )
         for horizon in horizons:
-            picked = _select_by_train(
-                train_scores, horizon=int(horizon), objective=objective)
+            picked = _select_by_train_metrics(
+                candidate_metric_rows,
+                candidates=candidates,
+                heldout=heldout,
+                horizon=int(horizon),
+                objective=objective,
+            )
             if not picked:
                 continue
             for row in _filter_rows(
@@ -482,6 +560,7 @@ def _loo(
     return {
         "folds": folds,
         "metrics": {str(h): _metric(summary, h, model) for h in horizons},
+        "selection_engine": "cached_metric_rows",
         "street_overlap": summary.get("street_overlap_price_target_scorecard") or {},
         "street_mean_overlap": summary.get("street_mean_price_target_scorecard") or {},
     }
@@ -542,20 +621,18 @@ def run(
         c.name: _candidate_rows(sources, candidate=c, region=region)
         for c in candidates
     }
-    all_rows = [row for rows in candidate_rows.values() for row in rows]
-    all_summary = _score_candidate_rows(
-        all_rows, context=context, sell_side_rows=sell_side_rows, horizons=horizons)
-
-    fixed = {}
-    for c in candidates:
-        model = _model_version(c.name)
-        fixed[c.name] = {str(h): _metric(all_summary, h, model) for h in horizons}
+    candidate_metric_rows = {
+        name: _candidate_metric_rows(rows, context=context)
+        for name, rows in candidate_rows.items()
+    }
+    fixed = _fixed_from_metric_rows(candidate_metric_rows, horizons=horizons)
     best = _best_fixed(fixed)
 
     loo = {
         objective: _loo(
             candidates=candidates,
             candidate_rows=candidate_rows,
+            candidate_metric_rows=candidate_metric_rows,
             context=context,
             sell_side_rows=sell_side_rows,
             anchors=anchors,

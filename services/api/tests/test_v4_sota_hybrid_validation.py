@@ -23,6 +23,7 @@ def test_default_candidates_include_split_and_passthrough():
     names = [c.name for c in hv.default_candidates()]
 
     assert "calibrated_passthrough" in names
+    assert any(name.startswith("only365_") for name in names)
     assert any(name.startswith("split_180a1") for name in names)
     assert any(name.startswith("same_blend") for name in names)
 

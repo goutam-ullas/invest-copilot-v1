@@ -1519,6 +1519,50 @@ V4 SOTA hybrid validation checkpoint (2026-07-13):
   if it clears calibrated V4 and Street acceptance bars, then score it in the
   unified scorecard.
 
+V4 SOTA hybrid LOO + 365-only checkpoint (2026-07-13):
+
+- Optimized `v4_sota_hybrid_validation.py` so fixed/LOO scoring reuses cached
+  metric rows instead of re-running the full scorecard per candidate/fold.
+  Focused suite stayed green:
+  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_sota_hybrid_validation.py tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py -q`
+  → **31 passed**. Deployed to Fly and ran:
+  `/tmp/e11_v4_sota_hybrid_validation_fast.json`.
+- Full default candidate grid expanded to **289** candidates. Fixed-grid winner
+  was `same_a1_cw1.00_wsource_m1.10`, but LOO exposed the overfit risk:
+  365d still improved versus calibrated V4, while 180d gave back CRPS and had
+  unstable rank depending on the objective. Calibrated V4 baseline was
+  180d CRPS **23.51**, abs p50 **16.74pp**, rank IC **0.144**; 365d CRPS
+  **30.41**, abs p50 **23.34pp**, rank IC **0.302**. LOO CRPS-selection read:
+  180d CRPS **24.11**, abs p50 **14.80pp**, rank IC **0.113**; 365d CRPS
+  **28.21**, abs p50 **19.72pp**, rank IC **0.406**. Verdict: SOTA center is
+  robustly useful at 365d, but 180d is not LOO-safe enough for a broad
+  all-horizon promotion.
+- Added a conservative 365-only candidate family that leaves 180d exactly equal
+  to calibrated V4 and applies SOTA only to 365d. The best ship-dark candidate
+  is `only365_blend1.00_wsource_m0.90`, journaled as
+  `assumption_priced_targets_v4_sota_365_hybrid:v1` with **86 rows written**,
+  **0 skips**, and **0 new LLM calls**.
+- Formal scorecard:
+
+| Horizon | Model | CRPS | Abs p50 error | Coverage | Rank IC | Sector-neutral IC | Top-bottom spread |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 180d | calibrated V4 | 23.51 | 16.74pp | 0.605 | 0.144 | 0.231 | 0.200 |
+| 180d | SOTA 365-only hybrid | 23.51 | 16.74pp | 0.605 | 0.144 | 0.231 | 0.200 |
+| 365d | calibrated V4 | 30.41 | 23.34pp | 0.326 | 0.302 | 0.332 | 0.335 |
+| 365d | SOTA 365-only hybrid | 27.22 | 19.44pp | 0.628 | 0.401 | 0.265 | 0.318 |
+
+- Street overlap: at 365d on strict Street-spread overlap, SOTA 365-only hybrid
+  scored CRPS **27.65** vs Street **30.77**, abs p50 **21.91pp** vs Street
+  **22.54pp**, rank IC **0.497** vs Street **0.275**. On Street-mean overlap
+  it scored abs p50 **19.44pp** vs Street **23.91pp** and rank IC **0.401** vs
+  Street **0.254**. 180d is unchanged from calibrated V4 by design.
+- Decision: current priced ship-dark champion should be
+  `assumption_priced_targets_v4_sota_365_hybrid:v1`. Do not promote the
+  all-horizon SOTA hybrid except as an eval artifact; its fixed-grid 180d
+  improvement is not LOO-safe. Next paid work should broaden SOTA collection so
+  we can validate 365d stability across more anchors/sectors and separately
+  repair 180d center translation.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
