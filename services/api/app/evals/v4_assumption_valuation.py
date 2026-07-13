@@ -183,14 +183,17 @@ def street_implied_return_from_target(
 def _scenario_method_price(
     scenario: dict[str, Any],
     method_weights: dict[str, float],
+    *,
+    prefer_method_prices: bool = False,
+    fallback_to_direct: bool = True,
 ) -> float | None:
     direct = _safe_float(scenario.get("price"))
-    if direct is not None:
+    if direct is not None and not prefer_method_prices:
         return direct
 
     by_method = scenario.get("price_by_method")
     if not isinstance(by_method, dict):
-        return None
+        return direct if fallback_to_direct else None
 
     weighted = []
     for method, weight in method_weights.items():
@@ -198,9 +201,9 @@ def _scenario_method_price(
         if price is not None and price > 0:
             weighted.append((price, weight))
     denom = sum(weight for _, weight in weighted)
-    if denom <= 0:
-        return None
-    return sum(price * weight for price, weight in weighted) / denom
+    if denom > 0:
+        return sum(price * weight for price, weight in weighted) / denom
+    return direct if fallback_to_direct else None
 
 
 def _weighted_quantile(points: list[tuple[float, float]], q: float) -> float | None:
@@ -220,18 +223,29 @@ def price_assumption_packet(
     *,
     spot: float,
     street_target: float | None = None,
+    method_weights_override: dict[str, Any] | None = None,
+    prefer_method_prices: bool = False,
+    fallback_to_direct: bool = True,
 ) -> dict[str, Any]:
     """Deterministically price an analyst packet's scenario/method assumptions."""
     validation = validate_assumption_packet(packet)
     if not validation["ok"]:
         return {"ok": False, "model_version": MODEL_VERSION, **validation}
 
-    weights = normalize_method_weights(packet.get("method_weights"))
+    weights = normalize_method_weights(
+        method_weights_override if method_weights_override is not None
+        else packet.get("method_weights")
+    )
     scenarios = normalize_probabilities(packet.get("scenarios") or [])
     priced_scenarios = []
     points = []
     for scenario in scenarios:
-        price = _scenario_method_price(scenario, weights)
+        price = _scenario_method_price(
+            scenario,
+            weights,
+            prefer_method_prices=prefer_method_prices,
+            fallback_to_direct=fallback_to_direct,
+        )
         if price is None or price <= 0:
             continue
         probability = float(scenario["probability"])
@@ -269,6 +283,14 @@ def price_assumption_packet(
         "mean_price": mean_price,
         "implied_return": implied_return,
         "method_weights": weights,
+        "method_pricing_policy": {
+            "method_weights_override": (
+                normalize_method_weights(method_weights_override)
+                if method_weights_override is not None else None
+            ),
+            "prefer_method_prices": bool(prefer_method_prices),
+            "fallback_to_direct": bool(fallback_to_direct),
+        },
         "priced_scenarios": priced_scenarios,
         "drivers": {
             k: v for k, v in (packet.get("drivers") or {}).items()

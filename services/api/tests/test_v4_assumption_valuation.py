@@ -71,6 +71,26 @@ def test_price_assumption_packet_prices_scenario_mixture():
     assert got["street_implied_return"] == pytest.approx(0.30)
 
 
+def test_price_assumption_packet_can_prefer_method_prices_over_direct_price():
+    packet = _packet()
+    packet["scenarios"][1]["price"] = 80.0
+
+    direct = v4.price_assumption_packet(packet, spot=100.0)
+    method = v4.price_assumption_packet(
+        packet,
+        spot=100.0,
+        method_weights_override={"comps": 1.0},
+        prefer_method_prices=True,
+    )
+
+    assert direct["ok"] is True
+    assert direct["quantiles"]["p50"] == pytest.approx(80.0)
+    assert method["ok"] is True
+    assert method["quantiles"]["p50"] == pytest.approx(120.0)
+    assert method["method_weights"] == pytest.approx({"comps": 1.0})
+    assert method["method_pricing_policy"]["prefer_method_prices"] is True
+
+
 def test_street_implied_return_scales_annual_target_to_short_horizon():
     got = v4.street_implied_return_from_target(100.0, 130.0, 180)
 

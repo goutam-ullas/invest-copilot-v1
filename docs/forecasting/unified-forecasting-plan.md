@@ -1618,6 +1618,37 @@ V4 SOTA 2025 expansion + corrected LOO checkpoint (2026-07-13):
   SOTA coverage plus a better deterministic valuation stack/comps bridge so A1's
   stronger assumptions translate into sector-neutral price edge.
 
+V4 method-aware DCF/comps bridge checkpoint (2026-07-13):
+
+- Implemented an opt-in method-aware pricing replay in
+  `v4_assumption_valuation.price_assumption_packet`: existing rows remain
+  byte-meaningful by default, but validators can now set `prefer_method_prices`
+  and pass deterministic method-weight overrides. Added
+  `v4_method_bridge_validation.py`, which replays cached SOTA A1/A2 packets from
+  `v4_assumption_packets`, tests DCF/comps/street/scenario method policies, and
+  scores fixed + LOO candidates with **0 new LLM calls**. Focused V4 suite:
+  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_method_bridge_validation.py tests/test_v4_sota_hybrid_validation.py tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py -q`
+  → **34 passed**. Deployed to Fly and ran
+  `/tmp/e11_v4_method_bridge_validation.json`.
+- Method coverage was sufficient for a real read rather than a fallback-only
+  artifact. Across the 2022-2025 panel, A1 scenario-level `price_by_method`
+  coverage was about **67% / 81%** at 180d/365d; A2 was about **78% / 85%**.
+- Best fixed candidate was `a1_dcf_comps_cw1.00_wmethod_m1.10`. Versus
+  calibrated V4: 180d CRPS **23.14**, abs p50 **12.78pp**, coverage **0.743**,
+  rank IC **0.239**, sector-neutral IC **0.358**; 365d CRPS **32.88**, abs p50
+  **21.03pp**, coverage **0.686**, rank IC **0.349**, sector-neutral IC
+  **0.208**. This improves the fixed A1 full hybrid at 180d and improves 365d
+  rank/SN versus A1 full, but gives back a little 365d CRPS.
+- LOO did **not** clear the promotion bar. CRPS-selected LOO scored 180d CRPS
+  **25.20**, abs p50 **12.96pp**, rank IC **0.090**; 365d CRPS **33.68**, abs
+  p50 **21.23pp**, rank IC **0.298**. P50-selected LOO was attractive at 180d
+  (CRPS **23.93**, abs p50 **12.80pp**, rank IC **0.250**) but weak at 365d
+  (CRPS **35.06**). Rank-selected LOO was unstable. Decision: do **not** promote
+  the method bridge yet; treat it as evidence that method-separated DCF/comps
+  assumptions contain useful signal, but the selector/valuation bridge needs a
+  simpler pre-registered rule and real PIT comps/fundamental anchors before it
+  can replace the A1 full-hybrid champion.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
