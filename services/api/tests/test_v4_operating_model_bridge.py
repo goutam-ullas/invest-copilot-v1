@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, text
 from app.evals import rank_ic_iterate as ri
 from app.evals import v4_assumption_valuation as v4
 from app.evals import v4_method_bridge_validation as mb
+from app.evals import v4_operating_bridge_diagnostics as obd
 from app.evals import v4_operating_model_bridge as omb
 from app.evals import v4_sota_hybrid_validation as hybrid
 from app.migrations.runner import run_migrations
@@ -277,3 +278,26 @@ def test_run_scores_operating_bridge_candidates(tmp_path, monkeypatch):
     assert got["candidate_rows"]["a1_sector_rules_test"] == 16
     assert got["write"]["dry_run"] is True
     assert "crps" in got["loo"]
+
+
+def test_operating_bridge_diagnostics_groups_translation_errors(tmp_path, monkeypatch):
+    eng = _engine(tmp_path)
+    _seed(eng)
+    monkeypatch.setattr(obd, "get_engine", lambda: eng)
+
+    got = obd.run(
+        anchors=["2022-01-03", "2023-01-03"],
+        horizons=[180, 365],
+        sources_filter=["a1"],
+        policies=["sector_rules", "dcf_comps"],
+        top_n=3,
+    )
+
+    assert got["ok"] is True
+    assert got["coverage"]["operating_snapshot_cells"] == 8
+    assert got["coverage"]["diagnostic_rows"] == 32
+    assert got["coverage"]["method_rows"] > 0
+    assert got["by_source_policy_horizon"]
+    assert got["by_operating_method"]
+    assert len(got["top_error_cells"]) == 3
+    assert {"symbol", "operating_abs_error_pp"}.issubset(got["top_error_cells"][0])

@@ -1726,6 +1726,50 @@ V4 operating-model bridge checkpoint (2026-07-13):
   assumptions or sector formulas are mis-scaled before collecting any new LLM
   packets.
 
+V4 operating translation diagnostic checkpoint (2026-07-14):
+
+- Implemented `v4_operating_bridge_diagnostics.py`, a zero-LLM cell-level
+  diagnostic that compares calibrated V4, analyst-authored packet centers,
+  analyst-authored method-aware centers, deterministic operating-model centers,
+  sell-side targets, and realized outcomes. It groups errors by
+  source/policy/horizon, sector/horizon, anchor/horizon, and operating method,
+  and emits top error cells. Focused suite:
+  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_operating_model_bridge.py tests/test_v4_fundamental_anchor_validation.py tests/test_v4_method_bridge_validation.py tests/test_v4_sota_hybrid_validation.py tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py -q`
+  -> **40 passed**. Deployed to Fly and ran
+  `/tmp/e11_v4_operating_bridge_diagnostics.json`.
+- Diagnostic coverage: **70/70** operating snapshots, **140/140** A1 packets,
+  **140/140** A2 packets, **1,088** source/policy diagnostic rows, and **4,236**
+  operating-method rows. Raw operating distributions had effectively **0**
+  P10-P90 coverage in the tested policies, confirming that the uncalibrated
+  operating bridge is not yet a usable distribution, even when its center has
+  pockets of signal.
+- Failure pattern: EV/EBITDA is the least bad operating method (180d A1 abs
+  error **30.0pp**, 365d A1 abs error **32.8pp**), while DCF and EPS are
+  systematically too bearish and EV/Sales creates extreme bullish outliers.
+  Example top errors were NFLX 2025-01-02, where operating EV/Sales/sector-rule
+  translation implied **+250% to +288%** returns versus realized 180d **+45.9%**
+  and 365d **+2.6%**, and INTC 2025-01-02 where DCF/comps translation implied
+  roughly **−83%** versus realized 365d **+94.8%**. Sector diagnostics show
+  Communication Services and Technology dominate the worst error buckets.
+- Added the diagnostic-driven EV/EBITDA candidate family to the standard
+  `v4_operating_model_bridge.py` sweep: small calibrated-width EV/EBITDA tilts
+  across A1/A2, including 365-only variants. Expanded standard Fly validation
+  ran as `/tmp/e11_v4_operating_bridge_validation_v2.json` with **387**
+  candidates.
+- Result: still no promotion. Best fixed candidate became
+  `only365_ev_ebitda_a1_cw0.35_m1.10`: 180d CRPS **27.45**, abs p50
+  **16.40pp**, coverage **0.642**, rank IC **0.150**; 365d CRPS **39.61**, abs
+  p50 **24.54pp**, coverage **0.433**, rank IC **0.349**. This is an
+  interesting 365d rank/p50 improvement versus calibrated, but it worsens CRPS,
+  sector-neutral IC, and top-bottom spread. LOO failed: CRPS-selected LOO scored
+  180d CRPS **29.10** and 365d CRPS **41.10**, both worse than calibrated.
+- Decision: keep EV/EBITDA tilt as a research candidate, not a shipped price
+  bridge. Next highest-impact work is not more generic blending; it is
+  formula-level repair: hard cap/sector-condition EV/Sales, separate high-growth
+  subscription names from generic Communication Services, replace naive
+  perpetual FCF DCF with a staged 5-year DCF, and compare those repaired method
+  prices against analyst-authored method prices before another full validation.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,

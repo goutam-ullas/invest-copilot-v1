@@ -686,6 +686,45 @@ def default_candidates() -> list[OperatingBridgeCandidate]:
                     "operating",
                     1.0,
                 ))
+    # Diagnostic checkpoint 2026-07-14: full operating-model policies were too
+    # noisy, but EV/EBITDA carried the least-bad center and some 365d rank
+    # signal. Keep small calibrated-width tilts in the standard sweep so future
+    # validators can compare them without bespoke one-off scripts.
+    for source in ("a1", "a2"):
+        for weight in (0.05, 0.10, 0.15, 0.20, 0.25, 0.35):
+            for width_mult in (0.90, 1.0, 1.10):
+                name = f"small_ev_ebitda_{source}_cw{weight:.2f}_m{width_mult:.2f}"
+                if name in seen:
+                    continue
+                seen.add(name)
+                out.append(OperatingBridgeCandidate(
+                    name,
+                    source,
+                    "ev_ebitda_only",
+                    weight,
+                    "calibrated",
+                    width_mult,
+                    weight,
+                    "calibrated",
+                    width_mult,
+                ))
+        for weight365 in (0.05, 0.10, 0.15, 0.20, 0.25, 0.35):
+            for width_mult365 in (0.90, 1.0, 1.10):
+                name = f"only365_ev_ebitda_{source}_cw{weight365:.2f}_m{width_mult365:.2f}"
+                if name in seen:
+                    continue
+                seen.add(name)
+                out.append(OperatingBridgeCandidate(
+                    name,
+                    source,
+                    "ev_ebitda_only",
+                    0.0,
+                    "calibrated",
+                    1.0,
+                    weight365,
+                    "calibrated",
+                    width_mult365,
+                ))
     for source in ("a1", "a2"):
         for policy in ("dcf_only", "eps_only", "ev_ebitda_only", "ev_sales_only"):
             name = f"diagnostic_{source}_{policy}"
