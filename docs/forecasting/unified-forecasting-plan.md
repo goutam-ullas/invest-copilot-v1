@@ -1496,6 +1496,29 @@ V4 SOTA analyst-packet collector checkpoint (2026-07-13):
   the paid `--run-llm --yes` pilot and score A1/A2/blend against calibrated V4,
   Street spread, Street target mean, and V3 rank overlays.
 
+V4 SOTA hybrid validation checkpoint (2026-07-13):
+
+- Added `services/api/app/evals/v4_sota_hybrid_validation.py`, a zero-LLM
+  validator that reads already-journaled calibrated V4 + SOTA A1/A2/blend rows,
+  creates hybrid distributions in memory, scores fixed and leave-one-anchor-out
+  candidates through `model_scorecard.py`, and can journal one frozen ship-dark
+  candidate only with `--yes`.
+- Candidate mechanics: p50 center can move part/all of the way from calibrated
+  V4 toward A1/A2/blend; p10/p90 tail width can remain calibrated or come from
+  the SOTA source, with small width multipliers. Split candidates allow 180d to
+  use A1/blend center while 365d uses A1/A2/blend center independently.
+- Default write target:
+  `assumption_priced_targets_v4_sota_calibrated_hybrid:v1`. This is intentionally
+  a deterministic calibration layer over cached SOTA packets, not a new LLM
+  collect.
+- Focused tests are green:
+  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_sota_hybrid_validation.py tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py tests/test_openai_llm_config.py -q`
+  → **33 passed**.
+- Next operational step: deploy the harness, run production validation on the
+  43-cell overlap, inspect the fixed-vs-LOO winner, write the frozen hybrid only
+  if it clears calibrated V4 and Street acceptance bars, then score it in the
+  unified scorecard.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
