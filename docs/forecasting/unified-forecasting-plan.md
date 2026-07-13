@@ -1452,6 +1452,45 @@ V4 180d center/width calibration checkpoint (2026-07-13):
   center accuracy, so the next step should begin real SOTA analyst-authored V4
   assumption packets rather than more bridge-only tuning.
 
+V4 SOTA analyst-packet collector checkpoint (2026-07-13):
+
+- Added `services/api/app/evals/v4_sota_analyst_packets.py`, the first executable
+  collector for real analyst-authored V4 assumption packets. It keeps the
+  calibrated V4 bridge intact as the benchmark and writes new ship-dark model
+  versions only: `assumption_priced_targets_v4_sota_a1:v1`,
+  `assumption_priced_targets_v4_sota_a2:v1`, and
+  `assumption_priced_targets_v4_sota_blend:v1`.
+- The collector uses two independent frontier seats resolved through the LLM
+  registry/env overrides: A1 defaults to Anthropic deep
+  (`claude-opus-4-8` in the current registry) and A2 defaults to OpenAI deep
+  (`gpt-5.5`). Each call authors one packet covering both 180d and 365d so the
+  full 43-cell pilot is 86 analyst calls, not 172.
+- Inputs are point-in-time only: `xe_iter_context`, latest pre-anchor
+  `sell_side_ratings`, quant briefing blind pack summary, and shared research
+  substrate vintages/content. The command supports a Street-aware price-target
+  mode by default for the sell-side-beating experiment and a `--price-blind`
+  ablation.
+- Output path is deterministic after the LLM packet: normalize the typed packet,
+  validate via `v4_assumption_valuation.validate_assumption_packet`, price via
+  `price_assumption_packet`, write `v4_assumption_packets`, and journal
+  `forecast_ledger` price-quantile rows. The blend is an equal-weight
+  quantile-space A1/A2 blend, explicitly audited as its own model version.
+- Guardrails: default CLI is zero-LLM dry-run using deterministic stub packets;
+  paid calls require `--run-llm --yes`. The collector reports per-cell list-price
+  cost estimates and refuses paid LLM calls without explicit confirmation.
+- Cost envelope for the 43-cell pilot, official-list-price estimate excluding
+  prompt-cache/batch discounts: lean ≈ **$13** with retries, base ≈ **$24**, heavy
+  ≈ **$40–60** depending on output length and whether Anthropic Fable-class is
+  substituted for Opus-class.
+- Focused tests added in `services/api/tests/test_v4_sota_analyst_packets.py`;
+  V4 focused suite is green:
+  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py -q`
+  → **28 passed**.
+- Next operational step: run a Fly dry-run on the production PIT cache to confirm
+  the 43 overlap cells are present, review the estimated prompt cost, then launch
+  the paid `--run-llm --yes` pilot and score A1/A2/blend against calibrated V4,
+  Street spread, Street target mean, and V3 rank overlays.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
