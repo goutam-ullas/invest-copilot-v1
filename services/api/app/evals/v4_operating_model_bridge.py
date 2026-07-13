@@ -1,0 +1,947 @@
+# app/evals/v4_operating_model_bridge.py
+"""Validate a deterministic operating-model bridge for V4 SOTA packets.
+
+This is a zero-LLM replay. It reads already-cached SOTA assumption packets,
+loads point-in-time fundamentals, projects revenue/EPS/FCF/EBITDA from the
+packet's structured drivers, prices each scenario through simple Street-style
+valuation methods, then scores candidate bridges against the current calibrated
+V4 and Street baselines.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import statistics
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+from ..engines.expectations import common
+from . import model_scorecard as scorecard
+from . import v4_assumption_valuation as v4
+from . import v4_fundamental_anchor_validation as fa
+from . import v4_method_bridge_validation as mb
+from . import v4_sota_hybrid_validation as hybrid
+
+
+DEFAULT_REGION = "us"
+DEFAULT_ANCHORS = ("2022-01-03", "2023-01-03", "2024-01-02", "2025-01-02")
+DEFAULT_HORIZONS = (180, 365)
+VALIDATION_PREFIX = "v4_operating_bridge_validation"
+DEFAULT_WRITE_MODEL = "assumption_priced_targets_v4_operating_bridge:v1"
+
+NET_INCOME_CONCEPTS = (
+    "NetIncomeLoss",
+    "ProfitLoss",
+    "NetIncomeLossAvailableToCommonStockholdersBasic",
+)
+CFO_CONCEPTS = (
+    "NetCashProvidedByUsedInOperatingActivities",
+    "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+)
+CAPEX_CONCEPTS = (
+    "PaymentsToAcquirePropertyPlantAndEquipment",
+    "PaymentsToAcquireProductiveAssets",
+)
+
+METHOD_POLICIES: dict[str, dict[str, float] | None] = {
+    "sector_rules": None,
+    "native_methods": None,
+    "dcf_only": {"dcf": 1.0},
+    "eps_only": {"eps": 1.0},
+    "ev_ebitda_only": {"ev_ebitda": 1.0},
+    "ev_sales_only": {"ev_sales": 1.0},
+    "dcf_comps": {"dcf": 0.45, "ev_ebitda": 0.35, "eps": 0.20},
+    "balanced": {"dcf": 0.30, "ev_ebitda": 0.30, "eps": 0.25, "ev_sales": 0.15},
+}
+
+SECTOR_EV_EBITDA = {
+    "technology": 18.0,
+    "information technology": 18.0,
+    "communication services": 13.0,
+    "health care": 15.0,
+    "healthcare": 15.0,
+    "consumer discretionary": 12.0,
+    "consumer cyclical": 12.0,
+    "consumer staples": 13.0,
+    "consumer defensive": 13.0,
+    "industrials": 11.0,
+    "materials": 9.0,
+    "basic materials": 9.0,
+    "energy": 6.5,
+    "financial services": 10.0,
+    "financials": 10.0,
+    "utilities": 11.0,
+    "real estate": 16.0,
+}
+SECTOR_PE = {
+    "technology": 24.0,
+    "information technology": 24.0,
+    "communication services": 18.0,
+    "health care": 20.0,
+    "healthcare": 20.0,
+    "consumer discretionary": 18.0,
+    "consumer cyclical": 18.0,
+    "consumer staples": 19.0,
+    "consumer defensive": 19.0,
+    "industrials": 17.0,
+    "materials": 13.0,
+    "basic materials": 13.0,
+    "energy": 9.0,
+    "financial services": 11.0,
+    "financials": 11.0,
+    "utilities": 15.0,
+    "real estate": 18.0,
+}
+SECTOR_EV_SALES = {
+    "technology": 5.0,
+    "information technology": 5.0,
+    "communication services": 3.0,
+    "health care": 4.0,
+    "healthcare": 4.0,
+    "consumer discretionary": 1.5,
+    "consumer cyclical": 1.5,
+    "consumer staples": 2.0,
+    "consumer defensive": 2.0,
+    "industrials": 1.8,
+    "materials": 1.4,
+    "basic materials": 1.4,
+    "energy": 1.2,
+    "financial services": 2.0,
+    "financials": 2.0,
+    "utilities": 2.5,
+    "real estate": 6.0,
+}
+
+
+@dataclass(frozen=True)
+class OperatingBridgeCandidate:
+    name: str
+    source: str
+    policy: str
+    center_weight_180: float
+    width_source_180: str
+    width_mult_180: float
+    center_weight_365: float
+    width_source_365: str
+    width_mult_365: float
+
+    def center_weight(self, horizon: int) -> float:
+        return self.center_weight_180 if int(horizon) <= 180 else self.center_weight_365
+
+    def width_source(self, horizon: int) -> str:
+        return self.width_source_180 if int(horizon) <= 180 else self.width_source_365
+
+    def width_mult(self, horizon: int) -> float:
+        return self.width_mult_180 if int(horizon) <= 180 else self.width_mult_365
+
+
+def _csv(value: str | None, default: tuple[str, ...] = ()) -> list[str]:
+    if not value:
+        return list(default)
+    return [x.strip() for x in value.split(",") if x.strip()]
+
+
+def _int_csv(value: str | None, default: tuple[int, ...]) -> list[int]:
+    return [int(x) for x in _csv(value)] if value else list(default)
+
+
+def _safe_float(value: Any) -> float | None:
+    try:
+        if value is None:
+            return None
+        out = float(value)
+        return out if math.isfinite(out) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _json_load(value: Any) -> Any:
+    if value is None or isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(str(value))
+    except Exception:
+        return None
+
+
+def _clamp(value: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, value))
+
+
+def _sector_key(sector: str | None) -> str:
+    return str(sector or "").strip().lower()
+
+
+def _sector_default(table: dict[str, float], sector: str | None, default: float) -> float:
+    return table.get(_sector_key(sector), default)
+
+
+def _median(values: list[float]) -> float | None:
+    vals = [v for v in values if math.isfinite(v) and v > 0]
+    return statistics.median(vals) if vals else None
+
+
+def _weighted_quantile(points: list[tuple[float, float]], q: float) -> float | None:
+    if not points:
+        return None
+    threshold = _clamp(float(q), 0.0, 1.0)
+    cumulative = 0.0
+    for price, probability in sorted(points, key=lambda x: x[0]):
+        cumulative += probability
+        if cumulative >= threshold:
+            return price
+    return sorted(points, key=lambda x: x[0])[-1][0]
+
+
+def _as_rate(value: Any, *, default: float, lo: float = -0.60,
+             hi: float = 1.00) -> float:
+    v = _safe_float(value)
+    if v is None:
+        return default
+    if abs(v) > 1.5:
+        v /= 100.0
+    return _clamp(v, lo, hi)
+
+
+def _as_margin(value: Any, *, default: float, lo: float = -0.30,
+               hi: float = 0.80) -> float:
+    v = _safe_float(value)
+    if v is None:
+        return default
+    if abs(v) > 1.5:
+        v /= 100.0
+    return _clamp(v, lo, hi)
+
+
+def _as_multiple(value: Any, *, default: float, lo: float = 3.0,
+                 hi: float = 60.0) -> float:
+    v = _safe_float(value)
+    if v is None:
+        return default
+    return _clamp(v, lo, hi)
+
+
+def _scenario_names(scenario: dict[str, Any]) -> list[str]:
+    name = str(scenario.get("name") or "").strip().lower()
+    keys = [name] if name else []
+    if any(x in name for x in ("bear", "down", "recession", "low", "bad")):
+        keys += ["bear", "downside", "low"]
+    elif any(x in name for x in ("bull", "up", "high", "good")):
+        keys += ["bull", "upside", "high"]
+    else:
+        keys += ["base", "mid", "median", "p50", "mean"]
+    keys += ["base", "value", "p50", "mean"]
+    out: list[str] = []
+    for key in keys:
+        if key and key not in out:
+            out.append(key)
+    return out
+
+
+def _pick_driver_value(value: Any, scenario: dict[str, Any]) -> Any:
+    if isinstance(value, dict):
+        for key in _scenario_names(scenario):
+            if key in value:
+                return value[key]
+        for key in ("base", "value", "p50", "mean"):
+            if key in value:
+                return value[key]
+        numeric = [_safe_float(v) for v in value.values()]
+        numeric = [v for v in numeric if v is not None]
+        if len(numeric) == 1:
+            return numeric[0]
+        return None
+    return value
+
+
+def _driver(packet: dict[str, Any], scenario: dict[str, Any], key: str) -> Any:
+    scenario_drivers = scenario.get("drivers")
+    if isinstance(scenario_drivers, dict) and key in scenario_drivers:
+        return _pick_driver_value(scenario_drivers.get(key), scenario)
+    if key in scenario:
+        return _pick_driver_value(scenario.get(key), scenario)
+    drivers = packet.get("drivers")
+    if isinstance(drivers, dict) and key in drivers:
+        return _pick_driver_value(drivers.get(key), scenario)
+    return None
+
+
+def _latest_value(conn, *, symbol: str, concepts: tuple[str, ...], anchor: str) -> float | None:
+    try:
+        return fa._latest_value(conn, symbol=symbol, concepts=concepts, anchor=anchor)
+    except Exception:
+        return None
+
+
+def _extended_snapshot(conn, *, symbol: str, anchor: str,
+                       sector: str | None) -> dict[str, Any] | None:
+    snap = fa._fundamental_snapshot(conn, symbol=symbol, anchor=anchor, sector=sector)
+    if not snap:
+        return None
+    net_income = _latest_value(
+        conn, symbol=symbol, concepts=NET_INCOME_CONCEPTS, anchor=anchor)
+    cfo = _latest_value(conn, symbol=symbol, concepts=CFO_CONCEPTS, anchor=anchor)
+    capex = _latest_value(conn, symbol=symbol, concepts=CAPEX_CONCEPTS, anchor=anchor)
+    revenue = float(snap["revenue"])
+    shares = float(snap["shares"])
+    ebitda = _safe_float(snap.get("ebitda"))
+    ebitda_margin = (
+        _clamp(float(ebitda) / revenue, -0.10, 0.70)
+        if ebitda is not None and revenue > 0 else 0.18
+    )
+    if net_income is not None and shares > 0:
+        eps = float(net_income) / shares
+    else:
+        eps = (revenue * ebitda_margin * 0.72) / shares
+    if cfo is not None and capex is not None:
+        fcf = float(cfo) - abs(float(capex))
+        fcf_margin = _clamp(fcf / revenue, -0.20, 0.60)
+    else:
+        fcf_margin = _clamp(ebitda_margin * 0.55, -0.10, 0.45)
+    return {
+        **snap,
+        "net_income": float(net_income) if net_income is not None else None,
+        "eps": float(eps),
+        "fcf_margin": float(fcf_margin),
+        "ebitda_margin": float(ebitda_margin),
+    }
+
+
+def _peer_median(
+    snapshots: list[dict[str, Any]],
+    *,
+    subject: str,
+    sector: str | None,
+    key: str,
+    hi: float,
+) -> tuple[float | None, str, int]:
+    sector_vals = [
+        float(row[key]) for row in snapshots
+        if (
+            row.get("symbol") != subject
+            and row.get("sector") == sector
+            and _safe_float(row.get(key)) is not None
+            and 0 < float(row[key]) < hi
+        )
+    ]
+    if len(sector_vals) >= 3:
+        return _median(sector_vals), "sector", len(sector_vals)
+    global_vals = [
+        float(row[key]) for row in snapshots
+        if (
+            row.get("symbol") != subject
+            and _safe_float(row.get(key)) is not None
+            and 0 < float(row[key]) < hi
+        )
+    ]
+    return _median(global_vals), "global", len(global_vals)
+
+
+def _build_operating_snapshots(
+    conn,
+    *,
+    sources: dict[str, dict[tuple[str, str, int], dict[str, Any]]],
+    context: dict[tuple[str, str], dict[str, Any]],
+    anchors: list[str],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    keys = sorted({(key[0], key[1]) for rows in sources.values() for key in rows})
+    snapshots: dict[tuple[str, str], dict[str, Any]] = {}
+    by_anchor: dict[str, list[dict[str, Any]]] = {anchor: [] for anchor in anchors}
+    for symbol, anchor in keys:
+        sector = (context.get((symbol, anchor)) or {}).get("sector")
+        snap = _extended_snapshot(conn, symbol=symbol, anchor=anchor, sector=sector)
+        if not snap:
+            continue
+        eps = _safe_float(snap.get("eps"))
+        spot = _safe_float(snap.get("spot"))
+        if eps is not None and eps > 0 and spot is not None:
+            snap["pe"] = spot / eps
+        snapshots[(symbol, anchor)] = snap
+        by_anchor.setdefault(anchor, []).append(snap)
+
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for key, snap in snapshots.items():
+        symbol, anchor = key
+        peers = by_anchor.get(anchor) or []
+        sector = str(snap.get("sector") or "Unknown")
+        ev_sales, ev_sales_scope, ev_sales_n = _peer_median(
+            peers, subject=symbol, sector=sector, key="ev_sales", hi=40.0)
+        ev_ebitda, ev_ebitda_scope, ev_ebitda_n = _peer_median(
+            peers, subject=symbol, sector=sector, key="ev_ebitda", hi=80.0)
+        pe, pe_scope, pe_n = _peer_median(
+            peers, subject=symbol, sector=sector, key="pe", hi=80.0)
+        out[key] = {
+            **snap,
+            "peer_medians": {
+                "ev_sales": ev_sales,
+                "ev_sales_scope": ev_sales_scope,
+                "ev_sales_n": ev_sales_n,
+                "ev_ebitda": ev_ebitda,
+                "ev_ebitda_scope": ev_ebitda_scope,
+                "ev_ebitda_n": ev_ebitda_n,
+                "pe": pe,
+                "pe_scope": pe_scope,
+                "pe_n": pe_n,
+            },
+        }
+    return out
+
+
+def _sector_policy_weights(sector: str | None) -> dict[str, float]:
+    key = _sector_key(sector)
+    if key in {"technology", "information technology"}:
+        return {"dcf": 0.30, "ev_sales": 0.25, "ev_ebitda": 0.25, "eps": 0.20}
+    if key in {"energy", "materials", "basic materials"}:
+        return {"ev_ebitda": 0.45, "dcf": 0.30, "eps": 0.20, "ev_sales": 0.05}
+    if key in {"health care", "healthcare"}:
+        return {"dcf": 0.35, "eps": 0.35, "ev_ebitda": 0.20, "ev_sales": 0.10}
+    if key in {"industrials"}:
+        return {"ev_ebitda": 0.40, "eps": 0.25, "dcf": 0.25, "ev_sales": 0.10}
+    if key in {"consumer discretionary", "consumer cyclical", "consumer staples", "consumer defensive"}:
+        return {"eps": 0.35, "ev_ebitda": 0.30, "dcf": 0.25, "ev_sales": 0.10}
+    if key in {"financials", "financial services"}:
+        return {"eps": 0.65, "dcf": 0.35}
+    return {"dcf": 0.30, "ev_ebitda": 0.30, "eps": 0.25, "ev_sales": 0.15}
+
+
+def _native_operating_weights(packet: dict[str, Any], sector: str | None) -> dict[str, float]:
+    raw = v4.normalize_method_weights(packet.get("method_weights"))
+    if not raw:
+        return _sector_policy_weights(sector)
+    mapped: dict[str, float] = {}
+    for method, weight in raw.items():
+        if method == "dcf":
+            mapped["dcf"] = mapped.get("dcf", 0.0) + weight
+        elif method == "residual_income":
+            mapped["eps"] = mapped.get("eps", 0.0) + weight
+        elif method == "comps":
+            mapped["ev_ebitda"] = mapped.get("ev_ebitda", 0.0) + weight * 0.65
+            mapped["eps"] = mapped.get("eps", 0.0) + weight * 0.25
+            mapped["ev_sales"] = mapped.get("ev_sales", 0.0) + weight * 0.10
+        elif method == "sotp":
+            mapped["ev_ebitda"] = mapped.get("ev_ebitda", 0.0) + weight * 0.50
+            mapped["ev_sales"] = mapped.get("ev_sales", 0.0) + weight * 0.50
+    total = sum(v for v in mapped.values() if v > 0)
+    if total <= 0:
+        return _sector_policy_weights(sector)
+    return {k: v / total for k, v in mapped.items() if v > 0}
+
+
+def _policy_weights(packet: dict[str, Any], snapshot: dict[str, Any],
+                    policy: str) -> dict[str, float]:
+    if policy == "sector_rules":
+        return _sector_policy_weights(snapshot.get("sector"))
+    if policy == "native_methods":
+        return _native_operating_weights(packet, snapshot.get("sector"))
+    return dict(METHOD_POLICIES.get(policy) or _sector_policy_weights(snapshot.get("sector")))
+
+
+def _scenario_method_prices(
+    packet: dict[str, Any],
+    scenario: dict[str, Any],
+    *,
+    snapshot: dict[str, Any],
+    horizon: int,
+) -> dict[str, float]:
+    spot = float(snapshot["spot"])
+    revenue = float(snapshot["revenue"])
+    shares = float(snapshot["shares"])
+    net_debt = float(snapshot.get("net_debt") or 0.0)
+    sector = str(snapshot.get("sector") or "Unknown")
+    peers = snapshot.get("peer_medians") or {}
+    years = max(0.05, int(horizon) / 365.0)
+
+    current_ebit = _as_margin(snapshot.get("ebitda_margin"), default=0.18)
+    current_fcf = _as_margin(snapshot.get("fcf_margin"), default=current_ebit * 0.55)
+    revenue_cagr = _as_rate(_driver(packet, scenario, "revenue_cagr"), default=0.03)
+    eps_cagr = _as_rate(_driver(packet, scenario, "eps_cagr"), default=revenue_cagr)
+    ebit_margin = _as_margin(_driver(packet, scenario, "ebit_margin"), default=current_ebit)
+    fcf_margin = _as_margin(_driver(packet, scenario, "fcf_margin"), default=current_fcf)
+    wacc = _as_rate(_driver(packet, scenario, "wacc"), default=0.095, lo=0.04, hi=0.25)
+    terminal_growth = _as_rate(
+        _driver(packet, scenario, "terminal_growth"),
+        default=0.025,
+        lo=-0.03,
+        hi=min(0.06, wacc - 0.01),
+    )
+    share_change = _as_rate(
+        _driver(packet, scenario, "share_count_change"),
+        default=0.0,
+        lo=-0.20,
+        hi=0.30,
+    )
+
+    revenue_t = max(0.0, revenue * ((1.0 + revenue_cagr) ** years))
+    shares_t = max(1.0, shares * ((1.0 + share_change) ** years))
+    ebitda_t = revenue_t * ebit_margin
+    fcf_t = revenue_t * fcf_margin
+    base_eps = _safe_float(snapshot.get("eps")) or (revenue * current_ebit * 0.72 / shares)
+    eps_t = base_eps * ((1.0 + eps_cagr) ** years) if base_eps > 0 else None
+
+    ev_sales_mult = _as_multiple(
+        peers.get("ev_sales"),
+        default=_sector_default(SECTOR_EV_SALES, sector, 2.0),
+        lo=0.2,
+        hi=35.0,
+    )
+    ev_ebitda_default = _as_multiple(
+        peers.get("ev_ebitda"),
+        default=_sector_default(SECTOR_EV_EBITDA, sector, 12.0),
+        lo=3.0,
+        hi=45.0,
+    )
+    pe_default = _as_multiple(
+        peers.get("pe"),
+        default=_sector_default(SECTOR_PE, sector, 17.0),
+        lo=4.0,
+        hi=60.0,
+    )
+    terminal_mult = _driver(packet, scenario, "terminal_multiple")
+    ev_ebitda_mult = _as_multiple(terminal_mult, default=ev_ebitda_default, lo=3.0, hi=45.0)
+    pe_mult = _as_multiple(terminal_mult, default=pe_default, lo=4.0, hi=60.0)
+
+    prices: dict[str, float] = {}
+    if fcf_t > 0 and wacc > terminal_growth + 0.005:
+        ev = fcf_t * (1.0 + terminal_growth) / (wacc - terminal_growth)
+        price = fa._sane_anchor_price(spot, (ev - net_debt) / shares_t)
+        if price is not None:
+            prices["dcf"] = price
+    if eps_t is not None and eps_t > 0:
+        price = fa._sane_anchor_price(spot, eps_t * pe_mult)
+        if price is not None:
+            prices["eps"] = price
+    if ebitda_t > 0:
+        price = fa._sane_anchor_price(spot, (ebitda_t * ev_ebitda_mult - net_debt) / shares_t)
+        if price is not None:
+            prices["ev_ebitda"] = price
+    if revenue_t > 0:
+        price = fa._sane_anchor_price(spot, (revenue_t * ev_sales_mult - net_debt) / shares_t)
+        if price is not None:
+            prices["ev_sales"] = price
+    return prices
+
+
+def operating_quantiles(
+    *,
+    packet_row: dict[str, Any],
+    snapshot: dict[str, Any],
+    policy: str,
+) -> dict[str, Any] | None:
+    packet = _json_load(packet_row.get("packet_json"))
+    if not isinstance(packet, dict):
+        return None
+    scenarios = v4.normalize_probabilities(packet.get("scenarios") or [])
+    if not scenarios:
+        return None
+    horizon = int(packet_row.get("horizon_days") or packet.get("horizon_days") or 0)
+    if horizon <= 0:
+        return None
+    weights = _policy_weights(packet, snapshot, policy)
+    points: list[tuple[float, float]] = []
+    priced_scenarios = []
+    for scenario in scenarios:
+        method_prices = _scenario_method_prices(
+            packet,
+            scenario,
+            snapshot=snapshot,
+            horizon=horizon,
+        )
+        weighted = [
+            (price, float(weights[method]))
+            for method, price in method_prices.items()
+            if method in weights and weights[method] > 0 and price > 0
+        ]
+        denom = sum(weight for _, weight in weighted)
+        if denom <= 0:
+            continue
+        price = sum(price * weight for price, weight in weighted) / denom
+        probability = float(scenario["probability"])
+        points.append((price, probability))
+        priced_scenarios.append({
+            "name": str(scenario.get("name") or f"scenario_{len(priced_scenarios) + 1}"),
+            "probability": probability,
+            "price": price,
+            "method_prices": method_prices,
+        })
+    if not points:
+        return None
+    quantiles = {
+        "p10": _weighted_quantile(points, 0.10),
+        "p50": _weighted_quantile(points, 0.50),
+        "p90": _weighted_quantile(points, 0.90),
+    }
+    if any(_safe_float(vv) is None for vv in quantiles.values()):
+        return None
+    return {
+        "quantiles": quantiles,
+        "method_weights": weights,
+        "coverage": len(priced_scenarios) / len(scenarios),
+        "packet_hash": packet_row.get("packet_hash"),
+        "priced_scenarios": priced_scenarios,
+    }
+
+
+def _blend_operating_quantiles(parts: list[dict[str, Any] | None]) -> dict[str, Any] | None:
+    ok = [p for p in parts if p and p.get("quantiles")]
+    if not ok:
+        return None
+    n = float(len(ok))
+    q = {
+        key: sum(float((p.get("quantiles") or {})[key]) for p in ok) / n
+        for key in ("p10", "p50", "p90")
+    }
+    return {
+        "quantiles": q,
+        "method_weights": {"blend": "equal_weight_available_a1_a2"},
+        "coverage": sum(float(p.get("coverage") or 0.0) for p in ok) / n,
+        "packet_hash": [p.get("packet_hash") for p in ok],
+        "priced_scenarios": [p.get("priced_scenarios") for p in ok],
+    }
+
+
+def _operating_source_quantiles(
+    *,
+    packets: dict[str, dict[tuple[str, str, int], dict[str, Any]]],
+    snapshots: dict[tuple[str, str], dict[str, Any]],
+    key: tuple[str, str, int],
+    source: str,
+    policy: str,
+) -> dict[str, Any] | None:
+    snapshot = snapshots.get((key[0], key[1]))
+    if not snapshot:
+        return None
+    if source == "operating_blend":
+        return _blend_operating_quantiles([
+            operating_quantiles(
+                packet_row=packets.get("a1", {}).get(key) or {},
+                snapshot=snapshot,
+                policy=policy,
+            ),
+            operating_quantiles(
+                packet_row=packets.get("a2", {}).get(key) or {},
+                snapshot=snapshot,
+                policy=policy,
+            ),
+        ])
+    row = packets.get(source, {}).get(key)
+    if not row:
+        return None
+    return operating_quantiles(packet_row=row, snapshot=snapshot, policy=policy)
+
+
+def default_candidates() -> list[OperatingBridgeCandidate]:
+    out = [
+        OperatingBridgeCandidate(
+            "calibrated_passthrough",
+            "a1",
+            "sector_rules",
+            0.0,
+            "calibrated",
+            1.0,
+            0.0,
+            "calibrated",
+            1.0,
+        )
+    ]
+    seen = {out[0].name}
+    for source in ("a1", "a2", "operating_blend"):
+        for policy in ("sector_rules", "native_methods", "dcf_comps", "balanced"):
+            for weight in (0.25, 0.50, 0.75, 1.0):
+                for width_source in ("calibrated", "operating"):
+                    for width_mult in (0.90, 1.0, 1.10):
+                        name = f"same_{source}_{policy}_cw{weight:.2f}_w{width_source}_m{width_mult:.2f}"
+                        if name in seen:
+                            continue
+                        seen.add(name)
+                        out.append(OperatingBridgeCandidate(
+                            name,
+                            source,
+                            policy,
+                            weight,
+                            width_source,
+                            width_mult,
+                            weight,
+                            width_source,
+                            width_mult,
+                        ))
+    for source in ("a1", "operating_blend"):
+        for policy in ("sector_rules", "dcf_comps", "balanced"):
+            for weight365 in (0.50, 0.75, 1.0):
+                name = f"only365_{source}_{policy}_cw{weight365:.2f}"
+                if name in seen:
+                    continue
+                seen.add(name)
+                out.append(OperatingBridgeCandidate(
+                    name,
+                    source,
+                    policy,
+                    0.0,
+                    "calibrated",
+                    1.0,
+                    weight365,
+                    "operating",
+                    1.0,
+                ))
+    for source in ("a1", "a2"):
+        for policy in ("dcf_only", "eps_only", "ev_ebitda_only", "ev_sales_only"):
+            name = f"diagnostic_{source}_{policy}"
+            if name in seen:
+                continue
+            seen.add(name)
+            out.append(OperatingBridgeCandidate(
+                name,
+                source,
+                policy,
+                1.0,
+                "operating",
+                1.0,
+                1.0,
+                "operating",
+                1.0,
+            ))
+    return out
+
+
+def _model_version(name: str) -> str:
+    return f"{VALIDATION_PREFIX}:{name}"
+
+
+def _candidate_rows(
+    sources: dict[str, dict[tuple[str, str, int], dict[str, Any]]],
+    packets: dict[str, dict[tuple[str, str, int], dict[str, Any]]],
+    snapshots: dict[tuple[str, str], dict[str, Any]],
+    *,
+    candidate: OperatingBridgeCandidate,
+    region: str,
+    model_version: str | None = None,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    cal_rows = sources.get("calibrated") or {}
+    version = model_version or _model_version(candidate.name)
+    for key, cal_row in sorted(cal_rows.items()):
+        _symbol, _anchor, horizon = key
+        cal_q = hybrid._q(cal_row)
+        if not cal_q:
+            continue
+        if candidate.name == "calibrated_passthrough":
+            operating_q = {"quantiles": cal_q, "coverage": None, "method_weights": {}}
+        else:
+            operating_q = _operating_source_quantiles(
+                packets=packets,
+                snapshots=snapshots,
+                key=key,
+                source=candidate.source,
+                policy=candidate.policy,
+            )
+        if not operating_q:
+            continue
+        width_q = cal_q if candidate.width_source(horizon) == "calibrated" else operating_q["quantiles"]
+        quantiles = hybrid.hybrid_quantiles(
+            calibrated=cal_q,
+            center=operating_q["quantiles"],
+            width=width_q,
+            center_weight=candidate.center_weight(horizon),
+            width_mult=candidate.width_mult(horizon),
+        )
+        if not quantiles:
+            continue
+        payload = {
+            "quantiles": quantiles,
+            "basis": "v4_sota_operating_model_bridge",
+            "model_version": version,
+            "candidate": asdict(candidate),
+            "source_models": {
+                "calibrated": hybrid.CALIBRATED_MODEL,
+                **mb.SOURCE_MODELS,
+            },
+            "source_quantiles": cal_q,
+            "operating_quantiles": operating_q.get("quantiles"),
+            "operating_method_weights": operating_q.get("method_weights") or {},
+            "operating_price_coverage": operating_q.get("coverage"),
+            "packet_hash": operating_q.get("packet_hash"),
+            "ship_dark": True,
+            "does_not_affect_price": True,
+        }
+        rows.append({
+            "symbol": str(cal_row.get("symbol")).upper(),
+            "region": region,
+            "run_ts": str(cal_row.get("run_ts"))[:10],
+            "model_version": version,
+            "object_type": v4.OBJECT_TYPE,
+            "payload_json": payload,
+            "horizon_days": int(horizon),
+            "spot_at_publish": cal_row.get("spot_at_publish"),
+        })
+    return rows
+
+
+def _write_rows(conn, rows: list[dict[str, Any]], *, model_version: str) -> dict[str, Any]:
+    out = {"rows": len(rows), "written": 0, "skipped": 0}
+    for row in rows:
+        payload = _json_load(row.get("payload_json")) or {}
+        payload["model_version"] = model_version
+        wrote = common.insert_ledger_row(
+            conn,
+            symbol=str(row.get("symbol")).upper(),
+            region=str(row.get("region") or DEFAULT_REGION),
+            run_ts=row.get("run_ts"),
+            model_version=model_version,
+            object_type=v4.OBJECT_TYPE,
+            payload=payload,
+            horizon_days=int(row.get("horizon_days") or 0),
+            resolve_at=None,
+            consensus_snapshot_json=None,
+            spot_at_publish=_safe_float(row.get("spot_at_publish")),
+        )
+        if wrote:
+            out["written"] += 1
+        else:
+            out["skipped"] += 1
+    return out
+
+
+def run(
+    *,
+    anchors: list[str],
+    horizons: list[int],
+    region: str = DEFAULT_REGION,
+    candidates: list[OperatingBridgeCandidate] | None = None,
+    write_candidate: str | None = None,
+    write_best: bool = False,
+    write_model_version: str = DEFAULT_WRITE_MODEL,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    candidates = candidates or default_candidates()
+    with get_engine().connect() as conn:
+        sources = hybrid._load_source_rows(
+            conn, anchors=anchors, horizons=horizons, region=region)
+        packets = mb._load_packet_rows(
+            conn, anchors=anchors, horizons=horizons, region=region)
+        symbols = hybrid._symbols_from_sources(sources)
+        context = scorecard._load_context_meta(
+            conn, symbols=symbols, anchors=anchors, region=region)
+        sell_side_rows = hybrid._load_sell_side_rows(
+            conn, symbols=symbols, anchors=anchors, region=region)
+        snapshots = _build_operating_snapshots(
+            conn, sources=sources, context=context, anchors=anchors)
+
+    candidate_rows = {
+        c.name: _candidate_rows(
+            sources, packets, snapshots, candidate=c, region=region)
+        for c in candidates
+    }
+    candidate_metric_rows = {
+        name: hybrid._candidate_metric_rows(rows, context=context)
+        for name, rows in candidate_rows.items()
+    }
+    fixed = hybrid._fixed_from_metric_rows(candidate_metric_rows, horizons=horizons)
+    best = hybrid._best_fixed(fixed)
+    loo = {
+        objective: hybrid._loo(
+            candidates=candidates,  # type: ignore[arg-type]
+            candidate_rows=candidate_rows,
+            candidate_metric_rows=candidate_metric_rows,
+            context=context,
+            sell_side_rows=sell_side_rows,
+            anchors=anchors,
+            horizons=horizons,
+            objective=objective,
+        )
+        for objective in ("crps", "p50", "rank")
+    }
+
+    selected_name = write_candidate or (best.get("name") if write_best else None)
+    write_result = None
+    if selected_name:
+        selected_rows = [
+            {**row, "model_version": write_model_version}
+            for row in (candidate_rows.get(selected_name) or [])
+        ]
+        if dry_run:
+            write_result = {
+                "dry_run": True,
+                "candidate": selected_name,
+                "model_version": write_model_version,
+                "rows": len(selected_rows),
+                "written": len(selected_rows),
+                "skipped": 0,
+            }
+        else:
+            with get_engine().begin() as conn:
+                write_result = {
+                    "dry_run": False,
+                    "candidate": selected_name,
+                    "model_version": write_model_version,
+                    **_write_rows(conn, selected_rows, model_version=write_model_version),
+                }
+
+    operating_counts: dict[str, int] = {}
+    for source in ("a1", "a2", "operating_blend"):
+        for policy in METHOD_POLICIES:
+            count = 0
+            for key in sources.get("calibrated", {}):
+                if _operating_source_quantiles(
+                    packets=packets,
+                    snapshots=snapshots,
+                    key=key,
+                    source=source,
+                    policy=policy,
+                ):
+                    count += 1
+            operating_counts[f"{source}:{policy}"] = count
+
+    return {
+        "ok": True,
+        "version": "v4_operating_bridge_validation:v1",
+        "region": region,
+        "anchors": anchors,
+        "horizons": horizons,
+        "source_counts": {k: len(v) for k, v in sources.items()},
+        "packet_counts": {k: len(v) for k, v in packets.items()},
+        "coverage": {
+            "operating_snapshot_cells": len(snapshots),
+            "operating_quantile_counts": operating_counts,
+        },
+        "n_candidates": len(candidates),
+        "candidate_rows": {k: len(v) for k, v in candidate_rows.items()},
+        "best_fixed": best,
+        "fixed": fixed,
+        "loo": loo,
+        "write": write_result,
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--anchors", default=",".join(DEFAULT_ANCHORS))
+    ap.add_argument("--horizons", default=",".join(str(x) for x in DEFAULT_HORIZONS))
+    ap.add_argument("--region", default=DEFAULT_REGION)
+    ap.add_argument("--write-candidate", default=None)
+    ap.add_argument("--write-best", action="store_true")
+    ap.add_argument("--write-model-version", default=DEFAULT_WRITE_MODEL)
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--json-out", default=None)
+    args = ap.parse_args()
+    res = run(
+        anchors=_csv(args.anchors, DEFAULT_ANCHORS),
+        horizons=_int_csv(args.horizons, DEFAULT_HORIZONS),
+        region=args.region,
+        write_candidate=args.write_candidate,
+        write_best=args.write_best,
+        write_model_version=args.write_model_version,
+        dry_run=not args.yes,
+    )
+    text_out = json.dumps(res, indent=2, sort_keys=True, default=str)
+    if args.json_out:
+        with open(args.json_out, "w", encoding="utf-8") as fh:
+            fh.write(text_out + "\n")
+    print(text_out)
+    return 0 if res.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

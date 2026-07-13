@@ -1687,6 +1687,45 @@ V4 PIT fundamental-anchor bridge checkpoint (2026-07-13):
   score those paths directly instead of blending raw historical peer multiples
   into price targets.
 
+V4 operating-model bridge checkpoint (2026-07-13):
+
+- Implemented `v4_operating_model_bridge.py`, a zero-LLM replay that prices
+  cached SOTA A1/A2 assumption packets through a deterministic operating model
+  instead of trusting the analysts' authored price targets. The bridge loads PIT
+  fundamentals from `company_facts` + `market_price_daily`, projects
+  revenue/EPS/FCF/EBITDA by scenario from packet drivers, prices each scenario
+  through DCF, EPS multiple, EV/EBITDA, and EV/Sales methods, then sweeps
+  sector-rule, native-method, balanced, DCF+comps, and single-method policies
+  against the calibrated V4 and Street scorecard baselines. Focused suite:
+  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_operating_model_bridge.py tests/test_v4_fundamental_anchor_validation.py tests/test_v4_method_bridge_validation.py tests/test_v4_sota_hybrid_validation.py tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py -q`
+  -> **39 passed**. Deployed to Fly and ran
+  `/tmp/e11_v4_operating_bridge_validation.json`.
+- Coverage: **70/70** cells had operating snapshots; cached packet coverage was
+  **140/140** for A1 and **140/140** for A2. Operating quantile coverage was
+  high but not complete: most blended/sector/native/DCF+comps policies priced
+  **136/140** rows, DCF-only/EV-only roughly **133-134/140**, and EPS-only
+  **128/140**.
+- Result: no promotion. The best fixed candidate remained
+  `calibrated_passthrough`: 180d CRPS **26.98**, abs p50 **16.72pp**, coverage
+  **0.614**, rank IC **0.115**, SN IC **0.162**; 365d CRPS **39.16**, abs p50
+  **25.91pp**, coverage **0.286**, rank IC **0.194**, SN IC **0.255**. The top
+  non-baseline by objective was
+  `same_a1_dcf_comps_cw0.25_wcalibrated_m1.10`, but it still worsened CRPS:
+  180d CRPS **28.65**, abs p50 **15.60pp**, rank IC **0.109**; 365d CRPS
+  **40.01**, abs p50 **25.47pp**, rank IC **0.197**.
+- LOO validation also failed: CRPS-selected LOO scored 180d CRPS **28.84**,
+  rank IC **0.062** and left 365d at calibrated; p50-selected LOO improved 180d
+  p50 error to **15.84pp** but worsened CRPS to **29.25** and damaged 365d;
+  rank-selected LOO was unstable and materially worse.
+- Decision: do **not** promote this first operating-model bridge. It confirms
+  that SOTA assumption packets are rich enough to drive a deterministic model,
+  but naive terminal multiple/DCF translation still loses too much distribution
+  quality. Next work should diagnose the translation layer cell-by-cell:
+  compare operating-model method prices vs analyst-authored method prices,
+  realized outcomes, Street targets, and calibrated V4 centers to learn which
+  assumptions or sector formulas are mis-scaled before collecting any new LLM
+  packets.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,

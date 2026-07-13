@@ -1,0 +1,279 @@
+import json
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.evals import rank_ic_iterate as ri
+from app.evals import v4_assumption_valuation as v4
+from app.evals import v4_method_bridge_validation as mb
+from app.evals import v4_operating_model_bridge as omb
+from app.evals import v4_sota_hybrid_validation as hybrid
+from app.migrations.runner import run_migrations
+
+
+def _engine(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path / 'operating_bridge.db'}")
+    run_migrations(engine=eng)
+    with eng.begin() as conn:
+        ri.ensure_cache_tables(conn)
+    with eng.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS company_facts (
+              symbol TEXT,
+              concept TEXT,
+              value REAL,
+              period_end TEXT,
+              fp TEXT,
+              unit TEXT,
+              filed TEXT
+            )
+        """))
+    return eng
+
+
+def _insert_ledger(conn, *, model, symbol, anchor, horizon, spot, q):
+    conn.execute(text("""
+        INSERT INTO forecast_ledger
+          (symbol, region, run_ts, model_version, object_type, payload_json,
+           horizon_days, resolve_at, spot_at_publish)
+        VALUES
+          (:symbol, 'us', :anchor, :model, 'price_quantiles', :payload,
+           :horizon, :resolve_at, :spot)
+    """), {
+        "symbol": symbol,
+        "anchor": anchor,
+        "model": model,
+        "payload": json.dumps({"quantiles": q}),
+        "horizon": horizon,
+        "resolve_at": anchor,
+        "spot": spot,
+    })
+
+
+def _insert_fact(conn, symbol, concept, value, period_end, filed, unit="USD"):
+    conn.execute(text("""
+        INSERT INTO company_facts(symbol, concept, value, period_end, fp, unit, filed)
+        VALUES(:symbol, :concept, :value, :period_end, 'FY', :unit, :filed)
+    """), {
+        "symbol": symbol,
+        "concept": concept,
+        "value": value,
+        "period_end": period_end,
+        "filed": filed,
+        "unit": unit,
+    })
+
+
+def _seed_facts(conn, symbol, anchor, *, revenue, margin, shares, price):
+    conn.execute(text("""
+        INSERT INTO market_price_daily(symbol, region, ts, close)
+        VALUES(:symbol, 'us', :anchor, :price)
+    """), {"symbol": symbol, "anchor": anchor, "price": price})
+    for i, year in enumerate((2019, 2020, 2021)):
+        rev = revenue * (0.86 + 0.07 * i)
+        oi = rev * margin
+        _insert_fact(
+            conn,
+            symbol,
+            "RevenueFromContractWithCustomerExcludingAssessedTax",
+            rev,
+            f"{year}-12-31",
+            anchor,
+        )
+        _insert_fact(conn, symbol, "OperatingIncomeLoss", oi, f"{year}-12-31", anchor)
+        _insert_fact(
+            conn,
+            symbol,
+            "DepreciationAndAmortization",
+            rev * 0.04,
+            f"{year}-12-31",
+            anchor,
+        )
+        _insert_fact(conn, symbol, "NetIncomeLoss", oi * 0.72, f"{year}-12-31", anchor)
+        _insert_fact(
+            conn,
+            symbol,
+            "NetCashProvidedByUsedInOperatingActivities",
+            rev * 0.17,
+            f"{year}-12-31",
+            anchor,
+        )
+        _insert_fact(
+            conn,
+            symbol,
+            "PaymentsToAcquirePropertyPlantAndEquipment",
+            rev * 0.05,
+            f"{year}-12-31",
+            anchor,
+        )
+    _insert_fact(
+        conn, symbol, "CommonStockSharesOutstanding", shares, "2021-12-31", anchor, "shares")
+    _insert_fact(conn, symbol, "CashAndCashEquivalentsAtCarryingValue", revenue * 0.10, "2021-12-31", anchor)
+    _insert_fact(conn, symbol, "LongTermDebt", revenue * 0.20, "2021-12-31", anchor)
+
+
+def _packet(symbol: str, anchor: str, horizon: int, realized: float, seat_bias: float):
+    return {
+        "symbol": symbol,
+        "anchor": anchor,
+        "horizon_days": horizon,
+        "drivers": {
+            "revenue_cagr": {
+                "bear": max(-0.08, realized - 0.06 + seat_bias),
+                "base": realized + seat_bias,
+                "bull": realized + 0.08 + seat_bias,
+            },
+            "eps_cagr": {
+                "bear": max(-0.10, realized - 0.07 + seat_bias),
+                "base": realized + 0.02 + seat_bias,
+                "bull": realized + 0.11 + seat_bias,
+            },
+            "fcf_margin": {"bear": 0.08, "base": 0.12, "bull": 0.16},
+            "ebit_margin": {"bear": 0.13, "base": 0.18, "bull": 0.22},
+            "terminal_growth": {"base": 0.025},
+            "wacc": {"base": 0.09},
+        },
+        "method_weights": {"dcf": 0.45, "comps": 0.35, "residual_income": 0.20},
+        "scenarios": [
+            {"name": "bear", "probability": 0.20, "price": 92.0},
+            {"name": "base", "probability": 0.55, "price": 105.0},
+            {"name": "bull", "probability": 0.25, "price": 122.0},
+        ],
+        "substrate_vintages": {"macro": "unit"},
+        "evidence_refs": [{"source": "unit"}],
+        "street_implied": {"target_mean": 110.0},
+    }
+
+
+def _seed(eng):
+    anchors = ["2022-01-03", "2023-01-03"]
+    symbols = ["A", "B", "C", "D"]
+    with eng.begin() as conn:
+        for anchor_idx, anchor in enumerate(anchors):
+            for sym_idx, symbol in enumerate(symbols):
+                spot = 100.0 + sym_idx * 2.0
+                realized = 0.025 * sym_idx + 0.01 * anchor_idx
+                _seed_facts(
+                    conn,
+                    symbol,
+                    anchor,
+                    revenue=1_000_000_000.0 + 140_000_000.0 * sym_idx,
+                    margin=0.16 + 0.012 * sym_idx,
+                    shares=10_000_000.0,
+                    price=spot,
+                )
+                conn.execute(text("""
+                    INSERT INTO xe_iter_context
+                      (symbol, region, anchor, spot, realized_180d, realized_365d,
+                       inversion_json, prior_growth_json, built_at)
+                    VALUES
+                      (:symbol, 'us', :anchor, :spot, :r180, :r365,
+                       :inv, :prior, :anchor)
+                """), {
+                    "symbol": symbol,
+                    "anchor": anchor,
+                    "spot": spot,
+                    "r180": realized,
+                    "r365": realized + 0.04,
+                    "inv": json.dumps({"sector": "Technology"}),
+                    "prior": json.dumps({"sector": "Technology"}),
+                })
+                conn.execute(text("""
+                    INSERT INTO sell_side_ratings
+                      (symbol, region, target_low, target_mean, target_high,
+                       source, run_ts)
+                    VALUES
+                      (:symbol, 'us', 90.0, 110.0, 130.0, 'unit', :anchor)
+                """), {"symbol": symbol, "anchor": anchor})
+                for horizon in (180, 365):
+                    cal_center = spot + sym_idx
+                    for _alias, model in hybrid.SOURCE_MODELS.items():
+                        _insert_ledger(
+                            conn,
+                            model=model,
+                            symbol=symbol,
+                            anchor=anchor,
+                            horizon=horizon,
+                            spot=spot,
+                            q={"p10": cal_center - 8.0, "p50": cal_center, "p90": cal_center + 8.0},
+                        )
+                    for model, bias in (
+                        (mb.SOURCE_MODELS["a1"], 0.00),
+                        (mb.SOURCE_MODELS["a2"], -0.005),
+                    ):
+                        packet = _packet(symbol, anchor, horizon, realized, bias)
+                        priced = v4.price_assumption_packet(packet, spot=spot)
+                        v4.upsert_assumption_packet(
+                            conn,
+                            packet=packet,
+                            priced=priced,
+                            model_version=model,
+                            source_model_version="unit",
+                        )
+
+
+def test_operating_quantiles_prices_packet_from_drivers(tmp_path):
+    eng = _engine(tmp_path)
+    _seed(eng)
+    with eng.connect() as conn:
+        sources = hybrid._load_source_rows(
+            conn,
+            anchors=["2022-01-03"],
+            horizons=[180, 365],
+            region="us",
+        )
+        context = {("A", "2022-01-03"): {"sector": "Technology"}}
+        snapshots = omb._build_operating_snapshots(
+            conn, sources=sources, context=context, anchors=["2022-01-03"])
+        packets = mb._load_packet_rows(
+            conn,
+            anchors=["2022-01-03"],
+            horizons=[365],
+            region="us",
+        )
+    key = ("A", "2022-01-03", 365)
+    got = omb.operating_quantiles(
+        packet_row=packets["a1"][key],
+        snapshot=snapshots[("A", "2022-01-03")],
+        policy="sector_rules",
+    )
+
+    assert got is not None
+    assert got["coverage"] == pytest.approx(1.0)
+    assert got["quantiles"]["p10"] < got["quantiles"]["p50"] < got["quantiles"]["p90"]
+    assert "dcf" in got["method_weights"]
+
+
+def test_run_scores_operating_bridge_candidates(tmp_path, monkeypatch):
+    eng = _engine(tmp_path)
+    _seed(eng)
+    monkeypatch.setattr(omb, "get_engine", lambda: eng)
+
+    candidates = [
+        omb.default_candidates()[0],
+        omb.OperatingBridgeCandidate(
+            "a1_sector_rules_test",
+            "a1",
+            "sector_rules",
+            1.0,
+            "operating",
+            1.0,
+            1.0,
+            "operating",
+            1.0,
+        ),
+    ]
+    got = omb.run(
+        anchors=["2022-01-03", "2023-01-03"],
+        horizons=[180, 365],
+        candidates=candidates,
+        write_best=True,
+        dry_run=True,
+    )
+
+    assert got["ok"] is True
+    assert got["coverage"]["operating_snapshot_cells"] == 8
+    assert got["packet_counts"]["a1"] == 16
+    assert got["candidate_rows"]["a1_sector_rules_test"] == 16
+    assert got["write"]["dry_run"] is True
+    assert "crps" in got["loo"]
