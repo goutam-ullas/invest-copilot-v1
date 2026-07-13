@@ -1293,6 +1293,35 @@ driver assumptions, then price those assumptions with deterministic valuation
 kernels and score only on the Street-overlap cells before any production path is
 changed.
 
+V4 heuristic packet write + scorecard checkpoint (2026-07-13):
+
+- Applied additive migration `20260713_0224` and wrote the first ship-dark V4
+  packet rows for the bounded overlap subset:
+  `assumption_priced_targets_v4_street_pod_heuristic:v1`.
+- Scope: 18 symbols × 2022/2023/2024 anchors × 180/365d; output artifacts:
+  `/tmp/e11_v4_packet_generator_write.json`,
+  `/tmp/e11_v4_street_overlap_scorecard.json`, and
+  `/tmp/e11_v4_street_overlap_scorecard.md`.
+- Writes: 36 `forecast_ledger` price rows and 36 `v4_assumption_packets` audit
+  rows. No errors. By anchor: 2022=4 rows, 2023=14 rows, 2024=18 rows.
+- Full V4 row metrics (n=18 per horizon): 180d CRPS 42.89, abs p50 error
+  19.67pp, bias −0.46pp, coverage 33.3%, rank IC −0.186, sector-neutral IC
+  +0.65; 365d CRPS 51.47, abs p50 error 27.16pp, bias −1.05pp, coverage 27.8%,
+  rank IC −0.131, sector-neutral IC +0.60.
+- Strict Street low/mean/high overlap (n=9 per horizon): V4 beats Street CRPS by
+  about 10% at both horizons: 180d CRPS 41.34 vs Street 45.83, 365d CRPS 56.48
+  vs Street 62.70. V4 also reduces p50 error and bias versus Street on that
+  strict overlap. However absolute rank IC remains negative (−0.367 at both
+  horizons), though still less bad than Street on the same 9-cell overlap
+  (Street −0.700).
+- Interpretation: the conservative Street-centered V4 bridge is already a
+  better calibrated price-distribution baseline than raw Street on this tiny
+  strict overlap, but it is not yet a security-selection model. Next iteration
+  should preserve the lower CRPS/bias while improving rank/economic selection:
+  stronger cross-sectional normalization, sector-neutral pod delta, and real
+  SOTA analyst-authored assumption deltas instead of the current heuristic tanh
+  proxy.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
