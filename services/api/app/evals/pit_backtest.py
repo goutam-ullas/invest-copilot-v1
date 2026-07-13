@@ -31,6 +31,7 @@ supporting history accrues.
 from __future__ import annotations
 
 import ast
+import copy
 import json
 import logging
 from datetime import datetime, timezone
@@ -518,13 +519,103 @@ def _matured_ret(conn, symbol: str, region: str, anchor_dt: datetime,
     return (p - entry_price) / entry_price
 
 
+def _scale_nested_float(root: dict, path: tuple[str, ...], mult: float) -> bool:
+    cur = root
+    for key in path[:-1]:
+        nxt = cur.get(key)
+        if not isinstance(nxt, dict):
+            return False
+        cur = nxt
+    key = path[-1]
+    try:
+        value = cur.get(key)
+        if value is None:
+            return False
+        cur[key] = float(value) * float(mult)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _apply_premc_prior_width_overrides(
+    prior: dict, overrides: dict | None
+) -> tuple[dict, dict]:
+    """Eval-only input-band calibration for the deterministic MC bridge.
+
+    This runs before forecast_aggregator.aggregate(), so the changed fields are
+    consumed as actual prior/posterior input uncertainty by the MC kernel rather
+    than being applied as a cosmetic output quantile squeeze.
+    """
+    if not overrides:
+        return prior, {}
+    out = copy.deepcopy(prior)
+    prov: dict[str, Any] = {"kind": "premc_input_width", "applied": {}}
+
+    driver_mult = overrides.get("driver_sigma_mult")
+    if driver_mult is not None:
+        try:
+            m = max(0.0, float(driver_mult))
+        except (TypeError, ValueError):
+            m = 1.0
+        applied = []
+        for path in (
+            ("params", "growth_y1", "sd"),
+            ("params", "growth_2_5", "sd"),
+            ("params", "margin", "mstar_sd"),
+            ("params", "terminal", "g_sd"),
+        ):
+            if _scale_nested_float(out, path, m):
+                applied.append(".".join(path))
+        prov["applied"]["driver_sigma_mult"] = {"mult": m, "paths": applied}
+
+    exit_mult = overrides.get("terminal_exit_multiple_sd_mult")
+    if exit_mult is None:
+        exit_mult = overrides.get("exit_multiple_sd_mult")
+    if exit_mult is not None:
+        try:
+            m = max(0.0, float(exit_mult))
+        except (TypeError, ValueError):
+            m = 1.0
+        applied = _scale_nested_float(out, ("params", "terminal", "exit_multiple_sd"), m)
+        prov["applied"]["terminal_exit_multiple_sd_mult"] = {
+            "mult": m, "applied": bool(applied)}
+
+    return out, prov
+
+
+def _apply_premc_seat_width_overrides(
+    seats_res: dict, overrides: dict | None
+) -> tuple[dict, dict]:
+    """Eval-only scaling of authored seat deltas before aggregation."""
+    if not overrides or overrides.get("seat_delta_mult") is None:
+        return seats_res, {}
+    try:
+        mult = float(overrides.get("seat_delta_mult"))
+    except (TypeError, ValueError):
+        mult = 1.0
+    out = copy.deepcopy(seats_res)
+    n_scaled = 0
+    for seat in out.get("seats") or []:
+        for notch in seat.get("notches") or []:
+            try:
+                notch["delta_sigma"] = float(notch.get("delta_sigma") or 0) * mult
+                n_scaled += 1
+            except (TypeError, ValueError):
+                continue
+    return out, {
+        "kind": "premc_seat_delta",
+        "applied": {"seat_delta_mult": mult, "n_notches_scaled": n_scaled},
+    }
+
+
 def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
                    conn=None, run_llm: bool = False, seed: int = 12345,
                    persist: bool | None = None,
                    asof_calibration: bool | None = None,
                    seat_impl: str = "notch",
                    seats_override: dict | None = None,
-                   horizon_days_override: int | None = None) -> dict:
+                   horizon_days_override: int | None = None,
+                   premc_width_overrides: dict | None = None) -> dict:
     """Anchored blind-PIT replay of the Expectations Engine for one symbol.
 
     Returns {ok, symbol, anchor_date, invertible, abstained, reason,
@@ -557,7 +648,13 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
     lookup (`load_map`/`load_map_asof`) use it. Lets a caller re-price the SAME
     seats_override at a different horizon (e.g. 180d) with zero new LLM calls —
     only the deterministic kernel re-runs. Default None → identical to today
-    (uses _PIT_ENGINE_HORIZON everywhere it always did)."""
+    (uses _PIT_ENGINE_HORIZON everywhere it always did).
+
+    premc_width_overrides: HARNESS-ONLY. Optional default-off input-band
+    calibration applied BEFORE aggregation/MC. Supported keys:
+    `driver_sigma_mult`, `terminal_exit_multiple_sd_mult`, `seat_delta_mult`.
+    This exists to test narrower input distributions without changing the live
+    pricing path or applying an output-only quantile squeeze."""
     from datetime import timezone as _tz
     from ..engines.expectations import prior_assembler, forecast_seats
     from ..engines.expectations import forecast_aggregator, interval_calibration as ic
@@ -595,6 +692,8 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
             sym, region, conn=conn, seed=seed, anchor_date=anchor_date,
             anchor_pit=True)
         prior = (pd or {}).get("prior") or {}
+        prior, _premc_prior_prov = _apply_premc_prior_width_overrides(
+            prior, premc_width_overrides)
         leak = prior.get("leakage_report") or {"anchored": [], "leaked": []}
         result["leakage_report"] = leak
         spot = (pd or {}).get("spot") or prior.get("spot")
@@ -626,7 +725,15 @@ def run_engine_pit(symbol: str, anchor_date: str, region: str = "us", *,
         else:
             seats_res = forecast_seats.run_seats_for_symbol(
                 sym, region, conn=conn, as_of=anchor_date, run_llm=run_llm)
+        seats_res, _premc_seat_prov = _apply_premc_seat_width_overrides(
+            seats_res, premc_width_overrides)
         seats = seats_res.get("seats") or []
+        if _premc_prior_prov or _premc_seat_prov:
+            result["premc_width_overrides"] = {
+                "requested": premc_width_overrides or {},
+                "prior": _premc_prior_prov,
+                "seats": _premc_seat_prov,
+            }
         # how many claim-cited notches the LLM evidence layer actually applied —
         # 0 means the correction channel was inert (no claims to cite / run_llm
         # off), which the regression suite uses to scope claim-dependent asserts.

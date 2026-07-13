@@ -96,6 +96,8 @@ USE_CASES: dict[str, LLMUseCase] = {
     "policy_extraction": LLMUseCase("policy_extraction", "Policy Extraction", "fast", "POLICY_HAIKU_MODEL"),
     "sector_strategy": LLMUseCase("sector_strategy", "Sector Strategy", "fast", "SECTOR_STRATEGY_HAIKU_MODEL"),
     "industry_outlook": LLMUseCase("industry_outlook", "Industry Outlook", "fast", "INDUSTRY_OUTLOOK_HAIKU_MODEL"),
+    "shared_macro_brief": LLMUseCase("shared_macro_brief", "Shared Macro Brief", "balanced", "SHARED_MACRO_BRIEF_MODEL"),
+    "shared_industry_brief": LLMUseCase("shared_industry_brief", "Shared Industry Brief", "balanced", "SHARED_INDUSTRY_BRIEF_MODEL"),
     "theme_cascade": LLMUseCase("theme_cascade", "Theme Cascade", "balanced", "THEME_CASCADE_MODEL"),
     "brief_synthesis": LLMUseCase("brief_synthesis", "Brief Synthesis", "balanced", "BRIEF_SYNTHESIS_MODEL"),
     "supply_chain": LLMUseCase("supply_chain", "Supply Chain Extraction", "fast", "SUPPLY_CHAIN_MODEL"),

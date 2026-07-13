@@ -670,6 +670,64 @@ class TestNotchLayerArm:
         assert "notch_minus_spine" in anchor_res["delta"]
         assert "analyst_minus_notch" in anchor_res["delta"]
 
+    def test_include_notch_for_non_notch_multi_seat_pod(
+            self, db_engine, monkeypatch):
+        pod_payload_a = {
+            "ok": True, "symbol": "A", "region": "us",
+            "seats": [
+                {"seat_id": "seat_analyst_a1", "seat_kind": "llm",
+                 "abstained": False, "notches": [
+                     {"driver": "growth_y1", "delta_sigma": 1.0}]},
+                {"seat_id": "seat_analyst_a2", "seat_kind": "llm",
+                 "abstained": False, "notches": [
+                     {"driver": "growth_y1", "delta_sigma": 1.0}]},
+            ],
+        }
+        pod_payload_b = {
+            "ok": True, "symbol": "B", "region": "us",
+            "seats": [
+                {"seat_id": "seat_analyst_a1", "seat_kind": "llm",
+                 "abstained": False, "notches": [
+                     {"driver": "growth_y1", "delta_sigma": 3.0}]},
+                {"seat_id": "seat_analyst_a2", "seat_kind": "llm",
+                 "abstained": False, "notches": [
+                     {"driver": "growth_y1", "delta_sigma": 3.0}]},
+            ],
+        }
+        with db_engine.connect() as conn:
+            _seed_cell(conn, "A", "2020-01-02", chash=ri.ANALYST_POD_CONTRACT_HASH,
+                       seat_output=pod_payload_a, realized_365d=0.10)
+            _seed_cell(conn, "B", "2020-01-02", chash=ri.ANALYST_POD_CONTRACT_HASH,
+                       seat_output=pod_payload_b, realized_365d=0.30)
+            self._seed_notch_layer(conn, "A", "2020-01-02", [0.5])
+            self._seed_notch_layer(conn, "B", "2020-01-02", [1.5])
+
+        def fake_pit(symbol, anchor_date, region="us", *, conn=None,
+                    run_llm=False, seat_impl="notch", seats_override=None,
+                    persist=None, seed=12345, asof_calibration=None,
+                    horizon_days_override=None):
+            implied = 0.0
+            if seats_override is not None:
+                implied = sum(
+                    float(n.get("delta_sigma") or 0)
+                    for s in seats_override.get("seats") or []
+                    for n in (s.get("notches") or []))
+            return {"ok": True, "abstained": False, "upside_pct": implied,
+                    "realized_365d_return": {"A": 0.10, "B": 0.30}[symbol]}
+
+        monkeypatch.setattr("app.evals.pit_backtest.run_engine_pit", fake_pit)
+
+        res = kc.run_kernel_confirm("analyst-pod", region="us",
+                                    include_notch=True,
+                                    conn=db_engine.connect())
+        assert res["ok"] is True
+        assert res["contract_hash"] == ri.ANALYST_POD_CONTRACT_HASH
+        assert "notch" in res["arms"]
+        anchor_res = res["per_anchor"][0]
+        assert anchor_res["ic"]["analyst"] == pytest.approx(1.0)
+        assert anchor_res["ic"]["notch"] == pytest.approx(1.0)
+        assert "analyst_minus_notch" in anchor_res["delta"]
+
     def test_include_notch_missing_row_degrades_gracefully(
             self, db_engine, monkeypatch):
         with db_engine.connect() as conn:

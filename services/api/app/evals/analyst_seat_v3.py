@@ -88,6 +88,17 @@ Your job is to AUTHOR an assumption set, not to grade drivers in isolation:
 Emit ONLY the structured fields. No price, target, multiple-implied price,
 valuation, or upside number anywhere."""
 
+_SPOT_AWARE_APPENDIX = """
+
+DIAGNOSTIC VARIANT — SPOT-AWARE, FUTURE-BLIND CALIBRATION.
+For this experiment only, you may see the anchor-date spot price and market
+capitalization context if available. This is point-in-time information, not a
+future outcome. Use it only to calibrate whether your fundamental disagreement
+is likely already reflected in the market. Do NOT emit any price, price target,
+fair value, market cap, dollar amount, or upside/downside percentage. Your
+structured output remains driver notches, p_exceed, fundamental path, and
+falsifiers only."""
+
 
 # A defensive price scanner for the inversion-context block (should be clean —
 # it is fundamentals — but guard anyway per the no-emit-price invariant).
@@ -163,6 +174,115 @@ def _inversion_context_str(inv: dict) -> str:
     return text_out
 
 
+def _substrate_context_str(substrate: dict | None) -> str:
+    """Render shared research substrate as price-blind analyst context."""
+    if not isinstance(substrate, dict) or not substrate.get("ok"):
+        return ""
+    lines = [
+        "SHARED RESEARCH SUBSTRATE (price-blind macro/industry/value-chain "
+        "context; use as evidence context, not as an answer):"
+    ]
+    exp = substrate.get("exposure") or {}
+    if isinstance(exp, dict) and exp:
+        parts = []
+        for k in sorted(exp):
+            try:
+                parts.append(f"{k}={float(exp[k]):.2f}")
+            except (TypeError, ValueError):
+                continue
+        if parts:
+            lines.append("  Symbol exposure channels: " + ", ".join(parts))
+    mix = ((substrate.get("segment_mix") or {}).get("segments") or [])
+    if mix:
+        seg_parts = []
+        for seg in mix[:6]:
+            seg_parts.append(
+                f"{seg.get('name')} ({float(seg.get('weight') or 0):.0%})"
+                f" -> {seg.get('industry')} / {seg.get('value_chain_role')}"
+            )
+        lines.append("  Segment/value-chain map: " + "; ".join(seg_parts))
+    arts = substrate.get("artifact_inputs") or {}
+    macro = arts.get("macro") if isinstance(arts, dict) else None
+    if isinstance(macro, dict):
+        brief = macro.get("brief") or {}
+        if isinstance(brief, dict):
+            lines.append(
+                "  Macro brief: "
+                f"state={brief.get('state', 'n/a')}; "
+                f"{str(brief.get('summary') or '')[:300]}"
+            )
+            channels = brief.get("channel_pressure") or {}
+            if isinstance(channels, dict):
+                parts = []
+                for k in sorted(channels):
+                    try:
+                        parts.append(f"{k}={float(channels[k]):.2f}")
+                    except (TypeError, ValueError):
+                        continue
+                if parts:
+                    lines.append("  Macro channel pressure: " + ", ".join(parts))
+    industries = arts.get("industries") if isinstance(arts, dict) else []
+    for art in (industries or [])[:5]:
+        if not isinstance(art, dict):
+            continue
+        brief = art.get("brief") or {}
+        if not isinstance(brief, dict):
+            continue
+        kpis = ", ".join(str(x) for x in (brief.get("kpis") or [])[:5])
+        fals = ", ".join(str(x) for x in (brief.get("falsifiers") or [])[:3])
+        lines.append(
+            "  Industry brief: "
+            f"{brief.get('industry')} | value capture: "
+            f"{str(brief.get('value_capture') or '')[:240]}"
+        )
+        if kpis:
+            lines.append(f"    KPIs: {kpis}")
+        if fals:
+            lines.append(f"    Falsifiers: {fals}")
+    ids = arts.get("artifact_ids") if isinstance(arts, dict) else None
+    if ids:
+        lines.append("  Consumed artifact ids: " + ", ".join(str(x) for x in ids[:12]))
+    text_out = "\n".join(lines)
+    if _PRICE_TOKEN_RE.search(text_out) or fs._text_has_price(text_out):
+        log.warning("substrate context contained a price token — redacted")
+        return "SHARED RESEARCH SUBSTRATE: [redacted: contained a price token]."
+    return text_out
+
+
+def _spot_context_str(spot_context: dict | None) -> str:
+    """Render PIT market-price context for the spot-aware diagnostic arm.
+
+    Unlike the normal analyst pod, this intentionally includes anchor-date price
+    information. Keep it small and explicit so this ablation measures calibration
+    from PIT spot, not a hidden future-data channel.
+    """
+    if not isinstance(spot_context, dict):
+        return ""
+    spot = spot_context.get("spot")
+    anchor = spot_context.get("anchor")
+    try:
+        spot_f = float(spot)
+    except (TypeError, ValueError):
+        return ""
+    if spot_f <= 0:
+        return ""
+    lines = [
+        "PIT MARKET CALIBRATION CONTEXT (spot-aware diagnostic; no future data):",
+        f"  Anchor date: {anchor or 'n/a'}",
+        f"  Spot price at anchor close: ${spot_f:.2f}",
+        "  Use this only to calibrate whether fundamental disagreement is already "
+        "priced; never emit prices, targets, fair values, or upside percentages.",
+    ]
+    market_cap = spot_context.get("market_cap")
+    try:
+        mc = float(market_cap)
+    except (TypeError, ValueError):
+        mc = None
+    if mc and mc > 0:
+        lines.append(f"  Market capitalization at anchor/as-of: ${mc:,.0f}")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
 # The analyst LLM seat runner — mirrors fs._run_llm_seat, adds the inversion
 # block to the user prompt and swaps in the analyst contract.
@@ -170,16 +290,23 @@ def _inversion_context_str(inv: dict) -> str:
 
 def _run_analyst_seat(*, seat_id: str, provider: str, model: str,
                       pack: dict, claims: list[dict],
-                      claims_by_id: dict[str, dict], inv: dict) -> dict:
+                      claims_by_id: dict[str, dict], inv: dict,
+                      substrate: dict | None = None,
+                      spot_context: dict | None = None) -> dict:
     """One inversion-informed analyst seat: a SINGLE schema-enforced structured
     completion over the blind pack + claims + the inversion-context block. No
     tool loop, no retries. Returns a validated seat-output dict. Never raises."""
     seat_kind = "llm"
     out = fs._empty_seat_output(seat_id, seat_kind, model_id=model)
-    system = _ANALYST_CONTRACT
+    system = (_ANALYST_CONTRACT + _SPOT_AWARE_APPENDIX
+              if spot_context else _ANALYST_CONTRACT)
+    substrate_block = _substrate_context_str(substrate)
+    spot_block = _spot_context_str(spot_context)
     user = (
         fs._pack_context_str(pack, claims)
         + "\n\n" + _inversion_context_str(inv)
+        + ("\n\n" + substrate_block if substrate_block else "")
+        + ("\n\n" + spot_block if spot_block else "")
         + "\n\nAuthor your assumption set. Return ONLY the structured fields — "
           "notches (each citing claim_ids), p_exceed, fundamental_path, "
           "falsifiers. Emit no price, target, or valuation number anywhere."
@@ -232,7 +359,8 @@ def _analyst_seat_specs() -> list[dict]:
 def run_analyst_pod(
     symbol: str, region: str = "us", *,
     conn: Any = None, as_of: Any = None, run_llm: bool = True,
-    seed: int = 12345,
+    seed: int = 12345, use_shared_substrate: bool = False,
+    spot_aware: bool = False, spot: float | None = None,
 ) -> dict:
     """Run the analyst POD for one symbol on ONE blind pack. SAME return shape as
     forecast_seats.run_seats_for_symbol.
@@ -243,7 +371,9 @@ def run_analyst_pod(
 
     When run_llm is False, the analyst seats abstain (like the persona seats do)
     → the pod degrades to deterministic-only, matching the notch path's
-    clean-replay behavior. Never raises.
+    clean-replay behavior. `spot_aware` is a diagnostic ablation: it exposes
+    anchor-date spot to the LLM seats while preserving the structured notch-only
+    output shape. Never raises.
     """
     sym = (symbol or "").strip().upper()
     run_ts = datetime.now(timezone.utc).isoformat()
@@ -251,6 +381,8 @@ def run_analyst_pod(
         "ok": True, "symbol": sym, "region": region, "run_ts": run_ts,
         "pack_content_hash": None, "leak_check": None,
         "seats": [], "n_seats": 0, "n_abstained": 0}
+    if spot_aware:
+        result["spot_aware"] = True
     if not sym:
         return {**result, "ok": False}
 
@@ -302,6 +434,7 @@ def run_analyst_pod(
         # (price-blind; reads only sym/region/conn/as_of). Only needed when the
         # analyst LLM seats will actually run.
         inv: dict = {}
+        substrate: dict | None = None
         if run_llm and not abstain_llm:
             try:
                 from ..engines.expectations import expectations_inversion as xinv
@@ -310,6 +443,32 @@ def run_analyst_pod(
             except Exception as e:
                 log.debug("run_analyst_pod(%s) inversion failed: %s", sym, e)
                 inv = {}
+            if use_shared_substrate:
+                try:
+                    from ..engines.expectations import shared_research_substrate as srs
+                    substrate = srs.substrate_for_symbol(
+                        conn, sym, sector=inv.get("sector") or pack.get("sector"),
+                        as_of=as_of, region=region,
+                        industry=inv.get("industry") or pack.get("industry"))
+                except Exception as e:
+                    log.debug("run_analyst_pod(%s) substrate failed: %s", sym, e)
+                    substrate = None
+        if substrate:
+            result["shared_substrate"] = {
+                "version": substrate.get("version"),
+                "as_of": substrate.get("as_of"),
+                "artifact_ids": (substrate.get("artifact_inputs") or {}).get("artifact_ids"),
+                "segment_period_end": (substrate.get("segment_mix") or {}).get("period_end"),
+            }
+        spot_context = None
+        if spot_aware:
+            spot_context = {"anchor": str(as_of) if as_of is not None else None,
+                            "spot": spot}
+            result["spot_context"] = {
+                "anchor": spot_context["anchor"],
+                "spot": spot_context["spot"],
+                "future_blind": True,
+            }
 
         seats: list[dict] = []
 
@@ -327,7 +486,8 @@ def run_analyst_pod(
                     seats.append(_run_analyst_seat(
                         seat_id=spec["seat_id"], provider=spec["provider"],
                         model=spec["model"], pack=guarded_pack, claims=claims,
-                        claims_by_id=claims_by_id, inv=inv))
+                        claims_by_id=claims_by_id, inv=inv,
+                        substrate=substrate, spot_context=spot_context))
                 except Exception as e:
                     log.warning("run_analyst_pod(%s) analyst seat %s failed: %s",
                                 sym, spec["seat_id"], e)

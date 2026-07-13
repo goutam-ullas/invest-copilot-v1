@@ -84,6 +84,18 @@ PRESETS: dict[str, dict[str, Any]] = {
 NOTCH_LAYER_CONTRACT_HASH = "notch_layer_v1_" + hashlib.sha256(
     b"forecast_seats.run_seats_for_symbol:v1").hexdigest()[:32]
 
+ANALYST_POD_CONTRACT_HASH = "analyst_pod_v3_" + hashlib.sha256(
+    b"analyst_seat_v3.run_analyst_pod:v1").hexdigest()[:32]
+
+ANALYST_POD_SUBSTRATE_CONTRACT_HASH = "analyst_pod_substrate_v3_" + hashlib.sha256(
+    b"analyst_seat_v3.run_analyst_pod:v1+shared_substrate:v1").hexdigest()[:32]
+
+ANALYST_POD_SUBSTRATE_SPOT_CONTRACT_HASH = (
+    "analyst_pod_substrate_spot_v3_" + hashlib.sha256(
+        b"analyst_seat_v3.run_analyst_pod:v1+shared_substrate:v1+spot_aware:v1"
+    ).hexdigest()[:32]
+)
+
 
 def normalize_contract(contract: dict | None) -> dict:
     """Fill defaults + coerce types so equivalent contracts hash identically."""
@@ -1013,6 +1025,114 @@ def collect_notch_layer(symbols: list[str], anchors: list[str],
                 pass
 
 
+def collect_analyst_pod(symbols: list[str], anchors: list[str],
+                        region: str = REGION_DEFAULT, conn=None, *,
+                        dry_run: bool = False, seed: int = 12345,
+                        verbose: bool = True,
+                        use_shared_substrate: bool = False,
+                        spot_aware: bool = False) -> dict:
+    """Cache the V3 A1/A2 cross-family analyst pod as the Step-IIa comparator.
+
+    Stores the whole run_analyst_pod result in xe_iter_analyst under a fixed
+    hash, just like collect_notch_layer stores the production persona-notch
+    layer. kernel_confirm can then splice the cached LLM seats onto fresh
+    deterministic seats and compare pod-vs-spine-vs-notch with zero new LLM
+    calls.
+    """
+    from . import analyst_seat_v3 as a3
+
+    if spot_aware and not use_shared_substrate:
+        log.warning("spot-aware analyst pod requested without shared substrate; "
+                    "enabling shared substrate for the separate diagnostic hash")
+        use_shared_substrate = True
+    if spot_aware:
+        chash = ANALYST_POD_SUBSTRATE_SPOT_CONTRACT_HASH
+    else:
+        chash = (ANALYST_POD_SUBSTRATE_CONTRACT_HASH
+                 if use_shared_substrate else ANALYST_POD_CONTRACT_HASH)
+    own = conn is None
+    if own:
+        from ..db import get_engine
+        conn = get_engine().connect()
+
+    stats = {"ok": True, "contract_hash": chash, "n_cells": 0,
+             "contexts_built": 0, "contexts_reused": 0,
+             "pod_collected": 0, "pod_skipped": 0,
+             "pod_failed_transient": 0,
+             "non_invertible": 0, "llm_calls": 0}
+    try:
+        ensure_cache_tables(conn)
+
+        symbols = [s.strip().upper() for s in symbols if s and s.strip()]
+        anchors = [a.strip() for a in anchors if a and a.strip()]
+        cells = [(s, a) for a in anchors for s in symbols]
+        stats["n_cells"] = len(cells)
+
+        if verbose:
+            n = len(cells)
+            print(f"[collect-pod] contract_hash={chash[:12]} "
+                  f"(fixed — V3 A1/A2 cross-family analyst pod; "
+                  f"shared_substrate={use_shared_substrate}; "
+                  f"spot_aware={spot_aware})")
+            print(f"[collect-pod] cells={n} (up to {n} run_analyst_pod calls; "
+                  f"already-collected cells are skipped). dry_run={dry_run}")
+            if not dry_run:
+                print(f"[collect-pod] rough cost estimate: ~${n * 0.05:.2f} "
+                      f"(2 analyst LLM seats per usable cell)")
+
+        for (sym, anchor) in cells:
+            ctx = _read_context(conn, sym, region, anchor)
+            if ctx is not None:
+                stats["contexts_reused"] += 1
+            else:
+                ctx = build_context(conn, sym, region, anchor, seed=seed)
+                if ctx is None:
+                    stats["non_invertible"] += 1
+                    continue
+                _upsert_context(conn, ctx)
+                stats["contexts_built"] += 1
+
+            if _analyst_exists(conn, sym, region, anchor, chash):
+                stats["pod_skipped"] += 1
+                continue
+
+            if dry_run:
+                stats["pod_collected"] += 1
+                continue
+            else:
+                try:
+                    pod_result = a3.run_analyst_pod(
+                        sym, region, conn=conn, as_of=anchor, run_llm=True,
+                        seed=seed,
+                        use_shared_substrate=use_shared_substrate,
+                        spot_aware=spot_aware,
+                        spot=ctx.get("spot") if isinstance(ctx, dict) else None)
+                    stats["llm_calls"] += 1
+                except Exception as e:
+                    log.warning("collect_analyst_pod(%s@%s) failed: %s",
+                                sym, anchor, e)
+                    pod_result = {"ok": False, "seats": [], "error": str(e)}
+
+            if not dry_run and _is_transient_notch_failure(pod_result):
+                stats["pod_failed_transient"] += 1
+                continue
+            proxy = _notch_layer_proxy_scalar(pod_result)
+            _upsert_analyst(conn, sym, region, anchor, chash,
+                            pod_result or {}, proxy)
+            stats["pod_collected"] += 1
+
+        return stats
+    except Exception as e:
+        log.warning("collect_analyst_pod failed: %s", e)
+        return {**stats, "ok": False, "error": str(e)}
+    finally:
+        if own and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 # ---------------------------------------------------------------------------
 # score — free, no LLM, no kernel
 # ---------------------------------------------------------------------------
@@ -1141,7 +1261,7 @@ def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="python -m app.evals.rank_ic_iterate",
         description="Cheap contract-iteration harness "
-                    "(collect / collect-notch / score / compare).")
+                    "(collect / collect-notch / collect-analyst-pod / score / compare).")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     pc = sub.add_parser("collect", help="run the analyst for one contract variant")
@@ -1165,6 +1285,23 @@ def _main(argv: list[str] | None = None) -> int:
     pcn.add_argument("--yes", action="store_true",
                      help="confirm the paid LLM run (required unless --dry-run)")
     pcn.add_argument("--json", action="store_true")
+
+    pcp = sub.add_parser("collect-analyst-pod",
+                         help="cache the V3 A1/A2 cross-family analyst pod "
+                              "as the Step-IIa comparator arm")
+    pcp.add_argument("--symbols", required=True)
+    pcp.add_argument("--anchors", required=True)
+    pcp.add_argument("--region", default=REGION_DEFAULT)
+    pcp.add_argument("--dry-run", action="store_true")
+    pcp.add_argument("--use-shared-substrate", action="store_true",
+                     help="feed PIT macro/industry/value-chain substrate into "
+                          "the analyst seats and store under a separate hash")
+    pcp.add_argument("--spot-aware", action="store_true",
+                     help="diagnostic only: reveal PIT anchor-date spot to the "
+                          "analyst seats, store under a separate hash")
+    pcp.add_argument("--yes", action="store_true",
+                     help="confirm the paid LLM run (required unless --dry-run)")
+    pcp.add_argument("--json", action="store_true")
 
     ps = sub.add_parser("score", help="free proxy rank-IC for one contract")
     ps.add_argument("--contract-hash", required=True)
@@ -1210,6 +1347,21 @@ def _main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, indent=2) if args.json else json.dumps(res))
         return 0 if res.get("ok") else 1
 
+    if args.cmd == "collect-analyst-pod":
+        if not args.dry_run and not args.yes:
+            n = len(args.symbols.split(",")) * len(args.anchors.split(","))
+            print(f"REFUSING paid collect-analyst-pod without --yes: up to {n} "
+                  f"run_analyst_pod calls (each = 2 LLM analyst-seat calls). "
+                  f"Re-run with --yes (or use --dry-run).")
+            return 2
+        res = collect_analyst_pod(
+            args.symbols.split(","), args.anchors.split(","),
+            region=args.region, dry_run=args.dry_run,
+            use_shared_substrate=args.use_shared_substrate,
+            spot_aware=args.spot_aware)
+        print(json.dumps(res, indent=2) if args.json else json.dumps(res))
+        return 0 if res.get("ok") else 1
+
     if args.cmd == "score":
         res = score(_as_hash(args.contract_hash), region=args.region)
         print(json.dumps(res, indent=2) if args.json else _fmt_score(res))
@@ -1240,6 +1392,17 @@ def _as_hash(token: str) -> str:
     t = str(token).strip()
     if t in PRESETS:
         return contract_hash(resolve_contract(t))
+    if t in {"notch", "notch-layer", "notch_layer"}:
+        return NOTCH_LAYER_CONTRACT_HASH
+    if t in {"analyst-pod", "analyst_pod", "v3-pod", "v3_pod"}:
+        return ANALYST_POD_CONTRACT_HASH
+    if t in {"analyst-pod-substrate", "analyst_pod_substrate",
+             "v3-pod-substrate", "v3_pod_substrate"}:
+        return ANALYST_POD_SUBSTRATE_CONTRACT_HASH
+    if t in {"analyst-pod-substrate-spot", "analyst_pod_substrate_spot",
+             "v3-pod-substrate-spot", "v3_pod_substrate_spot",
+             "spot-aware-pod", "spot_aware_pod"}:
+        return ANALYST_POD_SUBSTRATE_SPOT_CONTRACT_HASH
     return t
 
 

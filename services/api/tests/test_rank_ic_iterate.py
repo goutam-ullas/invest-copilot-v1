@@ -545,6 +545,158 @@ def test_collect_notch_layer_does_not_cache_transient_failure(
     assert row is None
 
 
+def test_collect_analyst_pod_caches_full_a1_a2_seats(patched_notch_engine,
+                                                     monkeypatch):
+    calls = {"n": 0}
+
+    def fake_run_pod(sym, region="us", *, conn=None, as_of=None,
+                     run_llm=True, seed=12345, use_shared_substrate=False,
+                     **_kw):
+        calls["n"] += 1
+        assert run_llm is True
+        assert use_shared_substrate is False
+        return _fake_seats_result(sym, [2.0, -0.5])
+
+    monkeypatch.setattr("app.evals.analyst_seat_v3.run_analyst_pod",
+                        fake_run_pod)
+
+    res = ri.collect_analyst_pod(["AAA", "BBB"], ["2020-01-02"],
+                                 dry_run=False, verbose=False)
+    assert res["ok"] is True
+    assert res["contract_hash"] == ri.ANALYST_POD_CONTRACT_HASH
+    assert res["pod_collected"] == 2
+    assert calls["n"] == 2
+
+    with patched_notch_engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT seat_output_json, proxy_scalar FROM xe_iter_analyst "
+                 "WHERE symbol='AAA' AND contract_hash=:h"),
+            {"h": ri.ANALYST_POD_CONTRACT_HASH}).fetchone()
+    assert row is not None
+    payload = ri._json_load(row._mapping["seat_output_json"])
+    assert isinstance(payload["seats"], list)
+    assert len(payload["seats"]) == 2
+    assert row._mapping["proxy_scalar"] == pytest.approx(1.5)
+
+
+def test_collect_analyst_pod_idempotent_resumable(patched_notch_engine,
+                                                  monkeypatch):
+    calls = {"n": 0}
+
+    def fake_run_pod(sym, region="us", *, conn=None, as_of=None,
+                     run_llm=True, seed=12345, use_shared_substrate=False,
+                     **_kw):
+        calls["n"] += 1
+        return _fake_seats_result(sym, [1.0])
+
+    monkeypatch.setattr("app.evals.analyst_seat_v3.run_analyst_pod",
+                        fake_run_pod)
+
+    r1 = ri.collect_analyst_pod(["AAA"], ["2020-01-02"], verbose=False)
+    assert r1["pod_collected"] == 1
+    assert calls["n"] == 1
+
+    r2 = ri.collect_analyst_pod(["AAA"], ["2020-01-02"], verbose=False)
+    assert r2["pod_collected"] == 0
+    assert r2["pod_skipped"] == 1
+    assert calls["n"] == 1
+
+
+def test_collect_analyst_pod_dry_run_does_not_cache_row(
+        patched_notch_engine, monkeypatch):
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("dry-run must not call analyst pod")
+
+    monkeypatch.setattr("app.evals.analyst_seat_v3.run_analyst_pod",
+                        fail_if_called)
+
+    res = ri.collect_analyst_pod(["AAA"], ["2020-01-02"], dry_run=True,
+                                 verbose=False)
+    assert res["ok"] is True
+    assert res["pod_collected"] == 1
+    assert res["llm_calls"] == 0
+
+    with patched_notch_engine.connect() as conn:
+        row = conn.execute(text("""
+            SELECT 1 FROM xe_iter_analyst
+             WHERE symbol='AAA' AND contract_hash=:h
+        """), {"h": ri.ANALYST_POD_CONTRACT_HASH}).fetchone()
+    assert row is None
+
+
+def test_collect_analyst_pod_shared_substrate_uses_separate_hash(
+        patched_notch_engine, monkeypatch):
+    calls = {"n": 0, "flags": []}
+
+    def fake_run_pod(sym, region="us", *, conn=None, as_of=None,
+                     run_llm=True, seed=12345, use_shared_substrate=False,
+                     **_kw):
+        calls["n"] += 1
+        calls["flags"].append(use_shared_substrate)
+        return _fake_seats_result(sym, [1.25])
+
+    monkeypatch.setattr("app.evals.analyst_seat_v3.run_analyst_pod",
+                        fake_run_pod)
+
+    res = ri.collect_analyst_pod(
+        ["AAA"], ["2020-01-02"], verbose=False,
+        use_shared_substrate=True)
+
+    assert res["ok"] is True
+    assert res["contract_hash"] == ri.ANALYST_POD_SUBSTRATE_CONTRACT_HASH
+    assert calls["flags"] == [True]
+
+    with patched_notch_engine.connect() as conn:
+        base = conn.execute(text("""
+            SELECT 1 FROM xe_iter_analyst
+             WHERE symbol='AAA' AND contract_hash=:h
+        """), {"h": ri.ANALYST_POD_CONTRACT_HASH}).fetchone()
+        sub = conn.execute(text("""
+            SELECT 1 FROM xe_iter_analyst
+             WHERE symbol='AAA' AND contract_hash=:h
+        """), {"h": ri.ANALYST_POD_SUBSTRATE_CONTRACT_HASH}).fetchone()
+    assert base is None
+    assert sub is not None
+
+
+def test_collect_analyst_pod_spot_aware_uses_separate_hash_and_passes_spot(
+        patched_notch_engine, monkeypatch):
+    calls = {"kwargs": []}
+
+    def fake_run_pod(sym, region="us", *, conn=None, as_of=None,
+                     run_llm=True, seed=12345, use_shared_substrate=False,
+                     spot_aware=False, spot=None):
+        calls["kwargs"].append({
+            "use_shared_substrate": use_shared_substrate,
+            "spot_aware": spot_aware,
+            "spot": spot,
+        })
+        return _fake_seats_result(sym, [1.75])
+
+    monkeypatch.setattr("app.evals.analyst_seat_v3.run_analyst_pod",
+                        fake_run_pod)
+
+    res = ri.collect_analyst_pod(
+        ["AAA"], ["2020-01-02"], verbose=False,
+        use_shared_substrate=True, spot_aware=True)
+
+    assert res["ok"] is True
+    assert res["contract_hash"] == ri.ANALYST_POD_SUBSTRATE_SPOT_CONTRACT_HASH
+    assert calls["kwargs"] == [{
+        "use_shared_substrate": True,
+        "spot_aware": True,
+        "spot": 100.0,
+    }]
+
+    with patched_notch_engine.connect() as conn:
+        row = conn.execute(text("""
+            SELECT seat_output_json, proxy_scalar FROM xe_iter_analyst
+             WHERE symbol='AAA' AND contract_hash=:h
+        """), {"h": ri.ANALYST_POD_SUBSTRATE_SPOT_CONTRACT_HASH}).fetchone()
+    assert row is not None
+    assert row._mapping["proxy_scalar"] == pytest.approx(1.75)
+
+
 def test_notch_layer_proxy_scalar_sums_llm_seats_only():
     result = {
         "seats": [

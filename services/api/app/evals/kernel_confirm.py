@@ -90,21 +90,23 @@ def _cached_seat_output(conn, sym: str, region: str, anchor: str,
 # Seat composition — free deterministic list + cached LLM seat spliced in
 # ---------------------------------------------------------------------------
 
-def _is_notch_layer_row(chash: str, cached_payload: dict) -> bool:
-    """True when the cached xe_iter_analyst row under `chash` holds the FULL
-    notch-layer {"seats": [...]} blob (collect_notch_layer) rather than a
-    single authored seat (collect). Detected primarily by the FIXED
-    NOTCH_LAYER_CONTRACT_HASH prefix; the payload shape (a top-level "seats"
-    list, vs a single seat dict with "seat_id"/"notches" at the top level) is
-    a secondary, defensive check."""
+def _is_notch_layer_hash(chash: str) -> bool:
+    """True only for the fixed production persona-notch layer hash."""
     from . import rank_ic_iterate as iterate
-    if str(chash).startswith("notch_layer_v1_"):
-        return True
-    if str(chash) == iterate.NOTCH_LAYER_CONTRACT_HASH:
-        return True
+    return (str(chash).startswith("notch_layer_v1_")
+            or str(chash) == iterate.NOTCH_LAYER_CONTRACT_HASH)
+
+
+def _is_multi_seat_row(cached_payload: dict) -> bool:
+    """True when a cached row stores a whole seat-result blob, not one seat."""
     return (isinstance(cached_payload, dict)
             and isinstance(cached_payload.get("seats"), list)
             and "seat_id" not in cached_payload)
+
+
+def _is_notch_layer_row(chash: str, cached_payload: dict) -> bool:
+    """Backward-compatible test for the production notch-layer row."""
+    return _is_notch_layer_hash(chash) or _is_multi_seat_row(cached_payload)
 
 
 def _compose_seats_override(det_res: dict, cached_seat: dict) -> dict:
@@ -130,16 +132,14 @@ def _compose_seats_override(det_res: dict, cached_seat: dict) -> dict:
     }
 
 
-def _compose_seats_override_notch_layer(det_res: dict,
-                                        cached_seats_result: dict) -> dict:
-    """Notch-layer variant: splice cached LLM persona seats onto the free
-    deterministic seats, instead of appending one analyst seat.
+def _compose_seats_override_multi_seat(det_res: dict,
+                                       cached_seats_result: dict) -> dict:
+    """Multi-seat variant: splice cached LLM seats onto free deterministic seats.
 
-    collect_notch_layer stores the WHOLE run_seats_for_symbol(run_llm=True)
-    payload, which already includes deterministic seats. kernel_confirm always
-    prepends a fresh deterministic PIT-clean seat list, so we must filter the
-    cached payload to LLM seats only; otherwise the notch arm double-counts the
-    deterministic spine and becomes artificially spine-like.
+    collect_notch_layer and collect_analyst_pod store whole seat-result payloads,
+    which may already include deterministic seats. kernel_confirm always prepends
+    a fresh PIT-clean deterministic list, so filter cached payloads to LLM seats
+    only; otherwise the arm double-counts the deterministic spine.
     """
     det_seats = list(det_res.get("seats") or [])
     cached_seats = [copy.deepcopy(s) for s in
@@ -158,6 +158,12 @@ def _compose_seats_override_notch_layer(det_res: dict,
         "n_seats": len(seats),
         "n_abstained": n_abstained,
     }
+
+
+def _compose_seats_override_notch_layer(det_res: dict,
+                                        cached_seats_result: dict) -> dict:
+    """Backward-compatible alias for the production notch-layer composer."""
+    return _compose_seats_override_multi_seat(det_res, cached_seats_result)
 
 
 # ---------------------------------------------------------------------------
@@ -191,8 +197,9 @@ def _confirm_cell(conn, sym: str, anchor: str, region: str, full_hash: str,
     if cached_seat is None:
         return {"status": "skipped_no_cache", "reason": "no_cached_seat"}
 
-    is_notch_row = _is_notch_layer_row(full_hash, cached_seat)
-    if not is_notch_row and cached_seat.get("abstained"):
+    is_notch_hash = _is_notch_layer_hash(full_hash)
+    is_multi_seat = _is_multi_seat_row(cached_seat)
+    if not is_multi_seat and cached_seat.get("abstained"):
         return {"status": "skipped_abstained", "reason": "analyst_seat_abstained"}
 
     try:
@@ -208,8 +215,8 @@ def _confirm_cell(conn, sym: str, anchor: str, region: str, full_hash: str,
     # composed seat list doesn't change across horizons, only the kernel's
     # pricing does).
     try:
-        if is_notch_row:
-            analyst_override = _compose_seats_override_notch_layer(
+        if is_multi_seat:
+            analyst_override = _compose_seats_override_multi_seat(
                 det_res, cached_seat)
         else:
             analyst_override = _compose_seats_override(det_res, cached_seat)
@@ -220,7 +227,7 @@ def _confirm_cell(conn, sym: str, anchor: str, region: str, full_hash: str,
     # OWN contract_hash is the analyst contract, not the notch layer itself —
     # avoids double-counting when confirming the notch-layer hash directly).
     notch_override = None
-    if include_notch and not is_notch_row:
+    if include_notch and not is_notch_hash:
         try:
             notch_payload = _cached_seat_output(
                 conn, sym, region, anchor, iterate.NOTCH_LAYER_CONTRACT_HASH)
@@ -523,7 +530,8 @@ def run_kernel_confirm(contract_hash: str, symbols: list[str] | None = None,
 
     try:
         iterate.ensure_cache_tables(conn)
-        full_hash = iterate._resolve_hash(conn, contract_hash, region)
+        hash_token = iterate._as_hash(contract_hash)
+        full_hash = iterate._resolve_hash(conn, hash_token, region)
         if full_hash is None:
             return {**out, "ok": False,
                     "reason": f"no_or_ambiguous_hash:{contract_hash}"}

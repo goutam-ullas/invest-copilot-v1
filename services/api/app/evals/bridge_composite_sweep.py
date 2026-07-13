@@ -151,6 +151,8 @@ def _score_composite(rows: list[dict], weights: dict[str, float],
     for row in rows:
         vals = []
         for comp, weight in weights.items():
+            if not weight:
+                continue
             z = row.get(f"{prefix}_{comp}_z")
             if z is None:
                 vals = []
@@ -168,6 +170,101 @@ def _score_weight(rows: list[dict], weights: dict[str, float],
     score = _anchor_scores(rows, key)
     score["regime"] = _regime_scores(rows, key)
     return score
+
+
+def _prepare_component_zscores(rows: list[dict], prefix: str) -> None:
+    """Attach per-anchor component z-scores in place.
+
+    The normalization uses only same-anchor signal values, never realized
+    returns, so it is safe for leave-one-anchor-out scoring.
+    """
+    by_anchor = {}
+    for row in rows:
+        row[f"{prefix}_proxy"] = row.get(f"{prefix}_proxy")
+        row[f"{prefix}_p_exceed"] = row.get(f"{prefix}_p_exceed")
+        row[f"{prefix}_delta_final"] = row.get(f"{prefix}_delta_final")
+        by_anchor.setdefault(row["anchor"], []).append(row)
+    for anchor_rows in by_anchor.values():
+        _zscore_rows(
+            anchor_rows,
+            (f"{prefix}_proxy", f"{prefix}_p_exceed",
+             f"{prefix}_delta_final"),
+        )
+
+
+def _best_weight(rows: list[dict], weights: list[dict[str, float]],
+                 prefix: str) -> dict:
+    best = None
+    for w in weights:
+        rows_copy = [dict(r) for r in rows]
+        _score_composite(rows_copy, w, prefix, "score")
+        score = _anchor_scores(rows_copy, "score")
+        candidate = {
+            "weights": w,
+            "pooled_rank_ic": score["pooled_rank_ic"],
+            "pooled_sector_neutral_ic": score["pooled_sector_neutral_ic"],
+        }
+        key = (
+            candidate["pooled_rank_ic"]
+            if candidate["pooled_rank_ic"] is not None else -9,
+            candidate["pooled_sector_neutral_ic"]
+            if candidate["pooled_sector_neutral_ic"] is not None else -9,
+        )
+        if best is None or key > best["_key"]:
+            best = {**candidate, "_key": key}
+    return {k: v for k, v in (best or {}).items() if k != "_key"}
+
+
+def _leave_one_anchor_out(rows: list[dict], weights: list[dict[str, float]],
+                          prefix: str) -> dict:
+    """Select weights on all-but-one anchor and score the held-out anchor."""
+    anchors = sorted({r["anchor"] for r in rows})
+    folds = []
+    eval_rows_all = []
+    for heldout in anchors:
+        train_rows = [dict(r) for r in rows if r["anchor"] != heldout]
+        eval_rows = [dict(r) for r in rows if r["anchor"] == heldout]
+        if not train_rows or not eval_rows:
+            continue
+        selected = _best_weight(train_rows, weights, prefix)
+        if not selected:
+            continue
+        _score_composite(eval_rows, selected["weights"], prefix, "score")
+        fold_score = _anchor_scores(eval_rows, "score")
+        fold = {
+            "heldout_anchor": heldout,
+            "n": len(eval_rows),
+            "selected_weights": selected["weights"],
+            "train_pooled_rank_ic": selected["pooled_rank_ic"],
+            "train_pooled_sector_neutral_ic":
+                selected["pooled_sector_neutral_ic"],
+            "rank_ic": (fold_score["per_anchor"] or [{}])[0].get("rank_ic"),
+            "sector_neutral_ic":
+                (fold_score["per_anchor"] or [{}])[0].get(
+                    "sector_neutral_ic"),
+        }
+        folds.append(fold)
+        eval_rows_all.extend(eval_rows)
+
+    freq: dict[str, dict] = {}
+    for fold in folds:
+        w = fold["selected_weights"]
+        key = json.dumps(w, sort_keys=True)
+        freq.setdefault(key, {"weights": w, "count": 0})["count"] += 1
+    selected_frequency = sorted(
+        freq.values(), key=lambda x: x["count"], reverse=True)
+
+    return {
+        "pooled_rank_ic": _mean([f["rank_ic"] for f in folds]),
+        "pooled_sector_neutral_ic": _mean(
+            [f["sector_neutral_ic"] for f in folds]),
+        "sign_test": _sign_test([f["rank_ic"] for f in folds]),
+        "sector_neutral_sign_test": _sign_test(
+            [f["sector_neutral_ic"] for f in folds]),
+        "folds": folds,
+        "selected_weight_frequency": selected_frequency,
+        "regime": _regime_scores(eval_rows_all, "score"),
+    }
 
 
 def _collect_rows(contract_hash: str, *, region: str, horizons: tuple[int, ...],
@@ -360,6 +457,70 @@ def run_composite_sweep(contract_hash: str, *, region: str = DEFAULT_REGION,
     }
 
 
+def run_leave_one_anchor_out(contract_hash: str, *, region: str = DEFAULT_REGION,
+                             horizons: tuple[int, ...] = DEFAULT_HORIZONS,
+                             symbols: list[str] | None = None,
+                             anchors: list[str] | None = None,
+                             step: float = 0.05,
+                             conn=None) -> dict:
+    rows_by_horizon = _collect_rows(
+        contract_hash, region=region, horizons=horizons, symbols=symbols,
+        anchors=anchors, conn=conn)
+    weights = _weight_grid(step)
+    by_horizon = {}
+    preferred = {"proxy": 0.45, "p_exceed": 0.35, "delta_final": 0.2}
+    for horizon, rows in sorted(rows_by_horizon.items()):
+        analyst_rows = [dict(r) for r in rows]
+        notch_rows = [dict(r) for r in rows if r.get("notch_proxy") is not None]
+        _prepare_component_zscores(analyst_rows, "analyst")
+        if notch_rows:
+            _prepare_component_zscores(notch_rows, "notch")
+
+        pref_rows = [dict(r) for r in analyst_rows]
+        _score_composite(pref_rows, preferred, "analyst", "score")
+        by_horizon[str(horizon)] = {
+            "n_cells": len(rows),
+            "analyst_leave_one_anchor_out": _leave_one_anchor_out(
+                analyst_rows, weights, "analyst"),
+            "analyst_preferred_045_035_020": {
+                "weights": preferred,
+                **_anchor_scores(pref_rows, "score"),
+                "regime": _regime_scores(pref_rows, "score"),
+            },
+            "single_component_scores": {
+                k: _anchor_scores(
+                    analyst_rows if k.startswith("analyst") else notch_rows, k)
+                for k in [
+                    "analyst_proxy", "analyst_p_exceed",
+                    "analyst_delta_final", "notch_proxy", "notch_p_exceed",
+                    "notch_delta_final",
+                ]
+                if (analyst_rows if k.startswith("analyst") else notch_rows)
+            },
+        }
+        if notch_rows:
+            notch_pref_rows = [dict(r) for r in notch_rows]
+            w_equal = {c: 1 / 3 for c in COMPONENTS}
+            _score_composite(notch_pref_rows, w_equal, "notch", "score")
+            by_horizon[str(horizon)]["notch_equal_composite"] = {
+                "weights": w_equal,
+                **_anchor_scores(notch_pref_rows, "score"),
+                "regime": _regime_scores(notch_pref_rows, "score"),
+            }
+
+    return {
+        "ok": True,
+        "version": "bridge_composite_loo:v1",
+        "contract_hash": contract_hash,
+        "region": region,
+        "horizons": [int(h) for h in horizons],
+        "n_llm_calls_made": 0,
+        "weight_step": step,
+        "selection": "leave_one_anchor_out",
+        "by_horizon": by_horizon,
+    }
+
+
 def _parse_csv(v: str | None) -> list[str] | None:
     if not v:
         return None
@@ -374,10 +535,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--symbols")
     ap.add_argument("--anchors")
     ap.add_argument("--step", type=float, default=0.05)
+    ap.add_argument("--loo", action="store_true",
+                    help="select bridge weights on all-but-one anchor and "
+                         "evaluate the held-out anchor")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     horizons = tuple(int(x) for x in (_parse_csv(args.horizons) or []))
-    res = run_composite_sweep(
+    runner = run_leave_one_anchor_out if args.loo else run_composite_sweep
+    res = runner(
         args.contract_hash,
         region=args.region,
         horizons=horizons or DEFAULT_HORIZONS,

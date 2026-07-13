@@ -245,11 +245,11 @@ def _weighted_iqr(values: list[float], weights: list[float]) -> float:
 # Per-driver combine
 # ---------------------------------------------------------------------------
 
-def _collect_driver_notches(seats: list[dict]) -> dict[str, list[tuple[str, int]]]:
+def _collect_driver_notches(seats: list[dict]) -> dict[str, list[tuple[str, float]]]:
     """{driver: [(seat_id, delta_sigma_notches), ...]} from all non-abstaining
     seats. A seat with no notch on a driver contributes NOTHING for that driver
     (it has no view), except we DON'T synthesize a 0 — absence is not a vote."""
-    out: dict[str, list[tuple[str, int]]] = {d: [] for d in DRIVERS}
+    out: dict[str, list[tuple[str, float]]] = {d: [] for d in DRIVERS}
     for s in seats:
         if s.get("abstained"):
             continue
@@ -258,7 +258,7 @@ def _collect_driver_notches(seats: list[dict]) -> dict[str, list[tuple[str, int]
             drv = n.get("driver")
             if drv in DRIVERS:
                 try:
-                    delta = int(n.get("delta_sigma") or 0)
+                    delta = float(n.get("delta_sigma") or 0)
                 except (TypeError, ValueError):
                     continue
                 if delta != 0:

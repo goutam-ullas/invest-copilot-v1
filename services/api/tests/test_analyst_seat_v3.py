@@ -85,6 +85,13 @@ def test_inversion_context_not_invertible():
     assert "$" not in s
 
 
+def test_spot_context_is_explicitly_spot_aware():
+    s = av3._spot_context_str({"anchor": "2020-01-02", "spot": 123.45})
+    assert "spot-aware diagnostic" in s
+    assert "$123.45" in s
+    assert "no future data" in s
+
+
 # ── (b) analyst seats emit schema-valid notches ────────────────────────────
 
 def test_run_analyst_seat_schema_valid(monkeypatch):
@@ -105,6 +112,30 @@ def test_run_analyst_seat_schema_valid(monkeypatch):
     assert n["delta_sigma"] == 1
     assert n["cited_claim_ids"] == ["c1"]
     # no price-typed key
+    assert not fs._has_price_field(out)
+
+
+def test_run_analyst_seat_spot_aware_prompt_keeps_output_schema(monkeypatch):
+    captured = {}
+
+    def _capture(system, user, schema, model):
+        captured["system"] = system
+        captured["user"] = user
+        return _canned_llm(system, user, schema, model)
+
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", _capture)
+    claims_by_id = {"c1": {"claim_id": "c1", "tier": "A", "notch_cap": 4,
+                           "driver": "growth_y1", "polarity": "positive",
+                           "claim_text": "x"}}
+    out = av3._run_analyst_seat(
+        seat_id="seat_analyst_a1", provider="anthropic", model="m",
+        pack={"symbol": "AAPL", "evidence": {}},
+        claims=list(claims_by_id.values()), claims_by_id=claims_by_id,
+        inv={"invertible": False},
+        spot_context={"anchor": "2020-01-02", "spot": 123.45})
+    assert not out["abstained"]
+    assert "SPOT-AWARE" in captured["system"]
+    assert "$123.45" in captured["user"]
     assert not fs._has_price_field(out)
 
 
