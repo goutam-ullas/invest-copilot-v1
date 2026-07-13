@@ -1480,7 +1480,9 @@ V4 SOTA analyst-packet collector checkpoint (2026-07-13):
   cost estimates, refuses paid LLM calls without explicit confirmation, supports
   `--progress-path`, and provider SDK calls now have an explicit
   `LLM_PROVIDER_TIMEOUT_SECONDS` timeout (default 120s) so a stalled frontier
-  call cannot silently hold the batch forever.
+  call cannot silently hold the batch forever. Write-mode runs also skip cells
+  whose A1/A2/blend ledger rows already exist, so paid smoke cells and retries do
+  not re-spend unless `--no-skip-existing` is set.
 - Cost envelope for the 43-cell pilot, official-list-price estimate excluding
   prompt-cache/batch discounts: lean ≈ **$13** with retries, base ≈ **$24**, heavy
   ≈ **$40–60** depending on output length and whether Anthropic Fable-class is

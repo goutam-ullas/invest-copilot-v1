@@ -15,8 +15,10 @@ import json
 import math
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+from sqlalchemy import bindparam, text
 
 from ..db import get_engine
 from ..engines.expectations import common
@@ -636,6 +638,55 @@ def _journal_packet(conn, *, packet: dict[str, Any], context: dict[str, Any],
     return res
 
 
+def _cell_has_existing_ledgers(
+    conn,
+    *,
+    symbol: str,
+    anchor: str,
+    region: str,
+    horizons: list[int],
+) -> bool:
+    start = common._to_dt(anchor)
+    if start is None:
+        return False
+    end = start + timedelta(days=1)
+    model_versions = [MODEL_VERSION_A1, MODEL_VERSION_A2, MODEL_VERSION_BLEND]
+    stmt = text("""
+            SELECT model_version, horizon_days
+              FROM forecast_ledger
+             WHERE symbol=:symbol
+               AND region=:region
+               AND object_type=:object_type
+               AND model_version IN :model_versions
+               AND horizon_days IN :horizons
+               AND run_ts >= :start
+               AND run_ts < :end
+    """).bindparams(
+        bindparam("model_versions", expanding=True),
+        bindparam("horizons", expanding=True),
+    )
+    rows = conn.execute(stmt, {
+        "symbol": symbol.upper(),
+        "region": region,
+        "object_type": v4.OBJECT_TYPE,
+        "model_versions": model_versions,
+        "horizons": [int(h) for h in horizons],
+        "start": start,
+        "end": end,
+    }).fetchall()
+    seen = {
+        (str(row[0]), int(row[1]))
+        for row in rows
+        if row[0] is not None and row[1] is not None
+    }
+    required = {
+        (model_version, int(horizon))
+        for model_version in model_versions
+        for horizon in horizons
+    }
+    return required.issubset(seen)
+
+
 def run(
     *,
     symbols: list[str],
@@ -653,6 +704,7 @@ def run(
     a2_provider: str | None = None,
     a2_model: str | None = None,
     progress_path: str | None = None,
+    skip_existing: bool = True,
 ) -> dict[str, Any]:
     horizons = horizons or list(DEFAULT_HORIZONS)
     seats = [
@@ -676,6 +728,7 @@ def run(
         "run_llm": run_llm,
         "price_context_allowed": allow_price_context,
         "include_rank_prior": include_rank_prior,
+        "skip_existing": skip_existing,
         "region": region,
         "symbols": symbols,
         "anchors": anchors,
@@ -684,6 +737,7 @@ def run(
         "totals": {
             "cells": 0,
             "skipped": 0,
+            "existing_skipped": 0,
             "llm_calls": 0,
             "seat_packets": 0,
             "blend_packets": 0,
@@ -718,6 +772,7 @@ def run(
             anchor_out = {
                 "cells": 0,
                 "skipped": 0,
+                "existing_skipped": 0,
                 "llm_calls": 0,
                 "seat_packets": 0,
                 "blend_packets": 0,
@@ -735,6 +790,20 @@ def run(
                 seen_cells += 1
                 out["totals"]["cells"] += 1
                 anchor_out["cells"] += 1
+                if skip_existing and not dry_run and _cell_has_existing_ledgers(
+                    conn,
+                    symbol=symbol,
+                    anchor=anchor,
+                    region=region,
+                    horizons=[int(h) for h in horizons],
+                ):
+                    out["totals"]["skipped"] += 1
+                    out["totals"]["existing_skipped"] += 1
+                    anchor_out["skipped"] += 1
+                    anchor_out["existing_skipped"] += 1
+                    out["progress"]["cells_done"] += 1
+                    _write_progress(progress_path, out)
+                    continue
                 context = _cell_research_context(
                     conn,
                     symbol=symbol,
@@ -897,6 +966,8 @@ def main() -> int:
     ap.add_argument("--a2-provider", default=None)
     ap.add_argument("--a2-model", default=os.getenv("V4_SOTA_A2_MODEL"))
     ap.add_argument("--progress-path", default=None)
+    ap.add_argument("--no-skip-existing", action="store_true",
+                    help="Recollect even when A1/A2/blend ledger rows already exist.")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
@@ -924,6 +995,7 @@ def main() -> int:
         a2_provider=args.a2_provider,
         a2_model=args.a2_model,
         progress_path=args.progress_path,
+        skip_existing=not args.no_skip_existing,
     )
     print(json.dumps(res, indent=2, sort_keys=True, default=str)
           if args.json else res)
