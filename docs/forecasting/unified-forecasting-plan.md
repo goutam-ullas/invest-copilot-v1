@@ -1259,6 +1259,12 @@ Execution checkpoint (2026-07-13):
   validation, method-weight normalization, Street-implied return conversion, and
   deterministic scenario-mixture pricing into p10/p50/p90. This is a harness
   contract, not the final Street-grade DCF/comps/SOTP kernel.
+- Continued execution: added V4 packet journaling and auditability. New migration
+  `v20260713_0224_v4_assumption_packets` creates `v4_assumption_packets`; the V4
+  harness now computes stable packet hashes, persists the authored packet plus
+  priced result, and journals scoreable ship-dark `forecast_ledger` rows with
+  `object_type='price_quantiles'`. This makes V4 assumption-priced targets
+  measurable by the existing scorecard without touching production forecasts.
 - Tests: `PYTHONPATH=. .venv/bin/python -m pytest
   tests/test_model_scorecard.py tests/test_v4_assumption_valuation.py -q` →
   13 passed.

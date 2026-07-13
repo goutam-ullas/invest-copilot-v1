@@ -8,11 +8,19 @@ pure and LLM-free so it can be tested before wiring live collection.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+from datetime import timedelta
 from typing import Any
+
+from sqlalchemy import text
+
+from ..engines.expectations import common
 
 
 MODEL_VERSION = "assumption_priced_targets_v4_skeleton:v1"
+OBJECT_TYPE = "price_quantiles"
 
 SUPPORTED_METHODS = (
     "dcf",
@@ -52,6 +60,26 @@ def _safe_float(value: Any) -> float | None:
         return out if math.isfinite(out) else None
     except (TypeError, ValueError):
         return None
+
+
+def _json_dump(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _json_load(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(str(value))
+    except Exception:
+        return value
+
+
+def stable_packet_hash(packet: dict[str, Any]) -> str:
+    """Stable hash for idempotent packet audit rows."""
+    return hashlib.sha256(_json_dump(packet).encode("utf-8")).hexdigest()
 
 
 def _positive_weight_items(values: dict[str, Any] | None,
@@ -250,4 +278,227 @@ def price_assumption_packet(
         "evidence_refs": packet.get("evidence_refs") or [],
         "street_implied_return": street_implied_return_from_target(
             spot, street_target, packet.get("horizon_days", 365)),
+    }
+
+
+def price_quantile_payload(*, packet: dict[str, Any], priced: dict[str, Any],
+                           packet_hash: str | None = None,
+                           model_version: str = MODEL_VERSION) -> dict[str, Any]:
+    """Build the immutable forecast_ledger payload for a priced V4 packet."""
+    ph = packet_hash or stable_packet_hash(packet)
+    return {
+        "quantiles": priced.get("quantiles") or {},
+        "basis": "v4_assumption_priced_target",
+        "model_version": model_version,
+        "packet_hash": ph,
+        "drivers": priced.get("drivers") or {},
+        "method_weights": priced.get("method_weights") or {},
+        "priced_scenarios": priced.get("priced_scenarios") or [],
+        "mean_price": priced.get("mean_price"),
+        "implied_return": priced.get("implied_return"),
+        "street_implied_return": priced.get("street_implied_return"),
+        "substrate_vintages": priced.get("substrate_vintages") or {},
+        "evidence_refs": priced.get("evidence_refs") or [],
+        "source": "v4_assumption_valuation.price_assumption_packet",
+        "ship_dark": True,
+        "does_not_affect_price": True,
+    }
+
+
+def upsert_assumption_packet(conn, *, packet: dict[str, Any],
+                             priced: dict[str, Any] | None = None,
+                             region: str = "us",
+                             model_version: str = MODEL_VERSION,
+                             source_model_version: str | None = None,
+                             status: str | None = None,
+                             errors: list[str] | None = None,
+                             packet_hash: str | None = None) -> dict[str, Any]:
+    """Persist the authored packet and deterministic pricing result for audit."""
+    ph = packet_hash or stable_packet_hash(packet)
+    validation = validate_assumption_packet(packet)
+    row_status = status or ("priced" if (priced or {}).get("ok") else "invalid")
+    row_errors = errors if errors is not None else list(validation.get("errors") or [])
+    params = {
+        "symbol": str(packet.get("symbol") or "").upper(),
+        "region": str(region or "us").lower(),
+        "anchor_date": str(packet.get("anchor") or "")[:10],
+        "horizon_days": int(float(packet.get("horizon_days") or 0)),
+        "model_version": model_version,
+        "source_model_version": source_model_version,
+        "packet_hash": ph,
+        "packet_json": _json_dump(packet),
+        "priced_json": _json_dump(priced) if priced is not None else None,
+        "status": row_status,
+        "errors_json": _json_dump(row_errors),
+    }
+    existing = conn.execute(text("""
+        SELECT id
+          FROM v4_assumption_packets
+         WHERE symbol=:symbol
+           AND region=:region
+           AND anchor_date=:anchor_date
+           AND horizon_days=:horizon_days
+           AND model_version=:model_version
+           AND packet_hash=:packet_hash
+         LIMIT 1
+    """), params).first()
+    if existing:
+        conn.execute(text("""
+            UPDATE v4_assumption_packets
+               SET source_model_version=:source_model_version,
+                   packet_json=:packet_json,
+                   priced_json=:priced_json,
+                   status=:status,
+                   errors_json=:errors_json
+             WHERE id=:id
+        """), {**params, "id": int(existing[0])})
+        row_id = int(existing[0])
+        written = False
+    else:
+        conn.execute(text("""
+            INSERT INTO v4_assumption_packets
+              (symbol, region, anchor_date, horizon_days, model_version,
+               source_model_version, packet_hash, packet_json, priced_json,
+               status, errors_json)
+            VALUES
+              (:symbol, :region, :anchor_date, :horizon_days, :model_version,
+               :source_model_version, :packet_hash, :packet_json, :priced_json,
+               :status, :errors_json)
+        """), params)
+        row = conn.execute(text("""
+            SELECT id
+              FROM v4_assumption_packets
+             WHERE symbol=:symbol
+               AND region=:region
+               AND anchor_date=:anchor_date
+               AND horizon_days=:horizon_days
+               AND model_version=:model_version
+               AND packet_hash=:packet_hash
+             LIMIT 1
+        """), params).first()
+        row_id = int(row[0]) if row else 0
+        written = True
+    return {
+        "id": row_id,
+        "written": written,
+        "packet_hash": ph,
+        "status": row_status,
+        "errors": row_errors,
+    }
+
+
+def journal_assumption_priced_target(
+    conn,
+    packet: dict[str, Any],
+    *,
+    spot: float,
+    region: str = "us",
+    street_target: float | None = None,
+    model_version: str = MODEL_VERSION,
+    source_model_version: str | None = None,
+    run_ts: Any | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Price a V4 packet and journal audit + scoreable price_quantiles rows."""
+    priced = price_assumption_packet(packet, spot=spot, street_target=street_target)
+    ph = stable_packet_hash(packet)
+    if not priced.get("ok"):
+        if not dry_run:
+            with conn.begin_nested():
+                packet_row = upsert_assumption_packet(
+                    conn,
+                    packet=packet,
+                    priced=priced,
+                    region=region,
+                    model_version=model_version,
+                    source_model_version=source_model_version,
+                    status="invalid",
+                    errors=list(priced.get("errors") or []),
+                    packet_hash=ph,
+                )
+        else:
+            packet_row = {"id": None, "written": False, "packet_hash": ph}
+        return {
+            "ok": False,
+            "model_version": model_version,
+            "packet_hash": ph,
+            "packet": packet_row,
+            "ledger_written": False,
+            "errors": list(priced.get("errors") or []),
+        }
+
+    run_dt = common._to_dt(run_ts or packet.get("anchor"))
+    if run_dt is None:
+        return {
+            "ok": False,
+            "model_version": model_version,
+            "packet_hash": ph,
+            "ledger_written": False,
+            "errors": ["invalid_run_ts"],
+        }
+
+    payload = price_quantile_payload(
+        packet=packet, priced=priced, packet_hash=ph, model_version=model_version)
+    horizon = int(priced["horizon_days"])
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "model_version": model_version,
+            "object_type": OBJECT_TYPE,
+            "packet_hash": ph,
+            "packet": {"id": None, "written": False, "packet_hash": ph},
+            "ledger_written": True,
+            "priced": priced,
+            "payload": payload,
+        }
+
+    with conn.begin_nested():
+        packet_row = upsert_assumption_packet(
+            conn,
+            packet=packet,
+            priced=priced,
+            region=region,
+            model_version=model_version,
+            source_model_version=source_model_version,
+            status="priced",
+            packet_hash=ph,
+        )
+
+    ledger_written = False
+    with conn.begin_nested():
+        if not common.ledger_row_exists(
+            conn,
+            symbol=priced["symbol"],
+            region=region,
+            model_version=model_version,
+            object_type=OBJECT_TYPE,
+            horizon_days=horizon,
+            since=common._day_start(run_dt),
+        ):
+            snap = common.consensus_snapshot(conn, priced["symbol"], region, run_dt)
+            ledger_written = common.insert_ledger_row(
+                conn,
+                symbol=priced["symbol"],
+                region=region,
+                run_ts=run_dt,
+                model_version=model_version,
+                object_type=OBJECT_TYPE,
+                payload=payload,
+                horizon_days=horizon,
+                resolve_at=run_dt + timedelta(days=horizon),
+                consensus_snapshot_json=snap or None,
+                spot_at_publish=float(spot),
+            )
+
+    return {
+        "ok": True,
+        "dry_run": False,
+        "model_version": model_version,
+        "object_type": OBJECT_TYPE,
+        "packet_hash": ph,
+        "packet": packet_row,
+        "ledger_written": ledger_written,
+        "priced": priced,
+        "payload": payload,
     }

@@ -1,6 +1,8 @@
 import pytest
+from sqlalchemy import create_engine, text
 
 from app.evals import v4_assumption_valuation as v4
+from app.migrations.runner import run_migrations
 
 
 def _packet():
@@ -87,3 +89,77 @@ def test_direct_scenario_prices_do_not_require_method_prices():
     assert got["ok"] is True
     assert got["quantiles"]["p50"] == pytest.approx(95.0)
     assert got["mean_price"] == pytest.approx(110.0)
+
+
+def test_journal_assumption_priced_target_dry_run_does_not_write(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path / 'v4.db'}")
+    run_migrations(engine=eng)
+
+    with eng.begin() as conn:
+        got = v4.journal_assumption_priced_target(
+            conn, _packet(), spot=100.0, street_target=130.0, dry_run=True)
+
+    assert got["ok"] is True
+    assert got["dry_run"] is True
+    assert got["ledger_written"] is True
+    assert got["payload"]["basis"] == "v4_assumption_priced_target"
+    with eng.connect() as conn:
+        packets = conn.execute(text("SELECT COUNT(*) FROM v4_assumption_packets")).scalar()
+        ledger = conn.execute(text("SELECT COUNT(*) FROM forecast_ledger")).scalar()
+    assert packets == 0
+    assert ledger == 0
+
+
+def test_journal_assumption_priced_target_writes_packet_and_ledger_idempotently(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path / 'v4.db'}")
+    run_migrations(engine=eng)
+
+    with eng.begin() as conn:
+        first = v4.journal_assumption_priced_target(
+            conn,
+            _packet(),
+            spot=100.0,
+            street_target=130.0,
+            source_model_version="test_llm:v1",
+        )
+        second = v4.journal_assumption_priced_target(
+            conn,
+            _packet(),
+            spot=100.0,
+            street_target=130.0,
+            source_model_version="test_llm:v1",
+        )
+
+    assert first["ok"] is True
+    assert first["packet"]["written"] is True
+    assert first["ledger_written"] is True
+    assert second["ok"] is True
+    assert second["packet"]["written"] is False
+    assert second["ledger_written"] is False
+    assert first["packet_hash"] == second["packet_hash"]
+
+    with eng.connect() as conn:
+        packets = conn.execute(text("""
+            SELECT symbol, horizon_days, model_version, source_model_version,
+                   packet_hash, packet_json, priced_json, status
+              FROM v4_assumption_packets
+        """)).mappings().all()
+        ledger = conn.execute(text("""
+            SELECT symbol, model_version, object_type, horizon_days,
+                   payload_json, spot_at_publish
+              FROM forecast_ledger
+        """)).mappings().all()
+
+    assert len(packets) == 1
+    assert packets[0]["symbol"] == "NVDA"
+    assert packets[0]["source_model_version"] == "test_llm:v1"
+    assert packets[0]["packet_hash"] == first["packet_hash"]
+    assert packets[0]["status"] == "priced"
+    assert len(ledger) == 1
+    assert ledger[0]["model_version"] == v4.MODEL_VERSION
+    assert ledger[0]["object_type"] == v4.OBJECT_TYPE
+    assert ledger[0]["spot_at_publish"] == 100.0
+    payload = v4._json_load(ledger[0]["payload_json"])
+    assert payload["packet_hash"] == first["packet_hash"]
+    assert payload["quantiles"]["p50"] == pytest.approx(114.0)
+    assert payload["ship_dark"] is True

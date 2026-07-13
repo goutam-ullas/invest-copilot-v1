@@ -1233,6 +1233,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260705_0222",
         module="app.migrations.versions.v20260710_0223_research_artifacts",
     ),
+    Migration(
+        revision="20260713_0224",
+        down_revision="20260710_0223",
+        module="app.migrations.versions.v20260713_0224_v4_assumption_packets",
+    ),
 ]
 
 
