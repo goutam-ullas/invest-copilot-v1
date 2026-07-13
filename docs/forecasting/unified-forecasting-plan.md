@@ -1265,6 +1265,12 @@ Execution checkpoint (2026-07-13):
   priced result, and journals scoreable ship-dark `forecast_ledger` rows with
   `object_type='price_quantiles'`. This makes V4 assumption-priced targets
   measurable by the existing scorecard without touching production forecasts.
+- Continued execution: added `services/api/app/evals/v4_packet_generator.py`,
+  the first deterministic bridge from Street targets + cached V3 pod proxy +
+  PIT shared substrate into typed V4 packets and scoreable ship-dark price rows.
+  This creates the measurable V4 baseline for the next overlap-grid A/B; it is
+  intentionally conservative and will be replaced/competed against by the SOTA
+  analyst packet collector.
 - Tests: `PYTHONPATH=. .venv/bin/python -m pytest
   tests/test_model_scorecard.py tests/test_v4_assumption_valuation.py -q` →
   13 passed.
