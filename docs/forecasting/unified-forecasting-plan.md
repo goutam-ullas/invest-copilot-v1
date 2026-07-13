@@ -1353,6 +1353,33 @@ V4 rank-tilt packet write + scorecard checkpoint (2026-07-13):
   high-impact step remains real SOTA analyst-authored V4 assumption packets and a
   learned/frozen rank-to-assumption mapping validated out of sample.
 
+V4 rank-tilt LOO validation checkpoint (2026-07-13):
+
+- Added `v4_rank_tilt_validation.py`, a zero-write / zero-LLM validator that
+  rebuilds V4 packets in memory, prices them through the same deterministic V4
+  valuation harness, and scores fixed plus leave-one-anchor-out rank-tilt
+  candidates through `model_scorecard.py`. Artifact:
+  `/tmp/e11_v4_rank_tilt_validation.json`.
+- Sweep scope: same bounded V4 grid (18 symbols, 2022/2023/2024 anchors,
+  180/365d), 44 fixed bridge candidates spanning global-vs-sector rank blends
+  and tilt scales 0.00→0.12.
+- Fixed current v2 remains a strong improvement over v1: 180d CRPS **37.46**
+  versus v1 42.89, rank IC **-0.084** versus -0.186; 365d CRPS **45.52** versus
+  v1 51.47, rank IC **-0.002** versus -0.131.
+- Best fixed candidates are sector-heavy/sector-only: at 180d,
+  `rank_g0.00_s1.00_t0.12` has best CRPS **35.81**, while
+  `rank_g0.00_s1.00_t0.10` has best rank IC **-0.013** and top-bottom spread
+  **+27.8pp**. At 365d, best CRPS is `rank_g0.50_s0.50_t0.10` at **45.47**;
+  best rank variants reach only **+0.009** IC.
+- LOO selected candidates confirm the direction but not a precise optimum: CRPS
+  selection yields 180d CRPS **37.20** / rank IC **-0.048**, and 365d CRPS
+  **46.01** / rank IC **-0.002**. Rank selection yields 180d CRPS **36.01** /
+  rank IC **-0.084**, and 365d CRPS **45.98** / rank IC **-0.002**. Verdict:
+  the sector-rank tilt is directionally robust, but the sample is too small to
+  promote a more aggressive tuned bridge. Keep v2 as the current priced
+  ship-dark candidate and spend the next work on broader coverage plus real
+  analyst-authored V4 assumptions.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
