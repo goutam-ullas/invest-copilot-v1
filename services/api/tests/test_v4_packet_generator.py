@@ -115,6 +115,52 @@ def test_build_packet_uses_street_center_and_pod_delta():
     assert packet["drivers"]["revenue_cagr"]["dawo_delta"] > 0
 
 
+def test_rank_tilt_bridge_adds_bounded_cross_sectional_tilt():
+    common = {
+        "symbol": "NVDA",
+        "anchor": "2024-01-02",
+        "horizon": 365,
+        "spot": 100.0,
+        "sector": "Information Technology",
+        "sell_side": {
+            "target_low": 110.0,
+            "target_mean": 125.0,
+            "target_high": 150.0,
+            "source": "unit",
+            "run_ts": "2023-12-15",
+        },
+        "pod": {
+            "contract_hash": "pod",
+            "proxy_scalar": 0.0,
+        },
+        "substrate": {
+            "version": "shared_research_substrate:test",
+            "as_of": "2024-01-02",
+            "combined_gate": 0.0,
+            "artifact_inputs": {"artifact_ids": [1, 2]},
+        },
+    }
+
+    base = gen.build_packet(**common)
+    tilted = gen.build_packet(
+        **common,
+        bridge_mode=gen.BRIDGE_SECTOR_RANK_TILT,
+        global_rank_center=1.0,
+        sector_rank_center=1.0,
+        rank_blend=1.0,
+        rank_tilt_return=0.10,
+    )
+
+    assert base is not None
+    assert tilted is not None
+    base_price = next(s for s in base["scenarios"] if s["name"] == "base")["price"]
+    tilted_price = next(s for s in tilted["scenarios"] if s["name"] == "base")["price"]
+    assert tilted_price > base_price
+    assert tilted["dawo_delta"]["bridge"] == gen.BRIDGE_SECTOR_RANK_TILT
+    assert tilted["dawo_delta"]["rank_blend"] == 1.0
+    assert tilted["dawo_delta"]["return_delta"] == pytest.approx(0.10)
+
+
 def test_run_journals_v4_packets_and_scorecard_rows(tmp_path, monkeypatch):
     eng = _engine(tmp_path)
     _seed_overlap_cell(eng)

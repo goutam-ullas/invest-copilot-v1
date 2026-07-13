@@ -30,6 +30,10 @@ from . import v4_assumption_valuation as v4
 
 
 MODEL_VERSION = "assumption_priced_targets_v4_street_pod_heuristic:v1"
+RANK_TILT_MODEL_VERSION = "assumption_priced_targets_v4_street_pod_rank_tilt:v1"
+BRIDGE_STREET_POD_HEURISTIC = "street_pod_heuristic"
+BRIDGE_SECTOR_RANK_TILT = "sector_rank_tilt"
+DEFAULT_BRIDGE_MODE = BRIDGE_STREET_POD_HEURISTIC
 DEFAULT_REGION = "us"
 DEFAULT_SYMBOLS = diag.DEFAULT_SYMBOLS
 DEFAULT_ANCHORS = "2022-01-03,2023-01-03,2024-01-02"
@@ -61,6 +65,39 @@ def _safe_float(value: Any) -> float | None:
 
 def _clamp(value: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, value))
+
+
+def default_model_version(bridge_mode: str | None) -> str:
+    if bridge_mode == BRIDGE_SECTOR_RANK_TILT:
+        return RANK_TILT_MODEL_VERSION
+    return MODEL_VERSION
+
+
+def _centered_ranks(values: list[tuple[str, float | None]]) -> dict[str, float]:
+    finite = [
+        (key, float(value))
+        for key, value in values
+        if _safe_float(value) is not None
+    ]
+    if not finite:
+        return {}
+    if len(finite) == 1:
+        return {finite[0][0]: 0.0}
+
+    ordered = sorted(finite, key=lambda x: x[1])
+    out: dict[str, float] = {}
+    i = 0
+    while i < len(ordered):
+        j = i + 1
+        while j < len(ordered) and ordered[j][1] == ordered[i][1]:
+            j += 1
+        avg_rank = (i + j - 1) / 2.0
+        pct = avg_rank / float(len(ordered) - 1)
+        centered = 2.0 * pct - 1.0
+        for k in range(i, j):
+            out[ordered[k][0]] = centered
+        i = j
+    return out
 
 
 def _scale_target_to_horizon(
@@ -198,6 +235,11 @@ def build_packet(
     sell_side: dict[str, Any],
     pod: dict[str, Any],
     substrate: dict[str, Any] | None,
+    bridge_mode: str = DEFAULT_BRIDGE_MODE,
+    global_rank_center: float | None = None,
+    sector_rank_center: float | None = None,
+    rank_blend: float | None = None,
+    rank_tilt_return: float | None = None,
 ) -> dict[str, Any] | None:
     """Build one typed V4 packet from one overlap cell."""
     q10 = _scale_target_to_horizon(spot, sell_side.get("target_low"), horizon)
@@ -216,7 +258,14 @@ def build_packet(
     strength = math.tanh((signal or 0.0) / 4.0)
     # Conservative bridge: a full-strength pod signal moves the Street center by
     # only ~8 percentage points before PIT calibration judges it.
-    return_delta = 0.08 * strength
+    base_return_delta = 0.08 * strength
+    rank_tilt = _safe_float(rank_tilt_return) or 0.0
+    if bridge_mode == BRIDGE_SECTOR_RANK_TILT:
+        return_delta = _clamp(base_return_delta + rank_tilt, -0.18, 0.18)
+    else:
+        return_delta = base_return_delta
+        rank_tilt = 0.0
+    driver_strength = _clamp(strength + rank_tilt / 0.08, -2.0, 2.0)
 
     bear_prob = _clamp(0.25 - 0.08 * strength, 0.10, 0.45)
     bull_prob = _clamp(0.25 + 0.08 * strength, 0.10, 0.45)
@@ -236,27 +285,27 @@ def build_packet(
         "drivers": {
             "revenue_cagr": {
                 "street_baseline": street_return_12m,
-                "dawo_delta": 0.04 * strength,
-                "bear": street_return_12m - 0.04 + 0.02 * strength,
-                "base": street_return_12m + 0.04 * strength,
-                "bull": street_return_12m + 0.06 + 0.06 * strength,
+                "dawo_delta": 0.04 * driver_strength,
+                "bear": street_return_12m - 0.04 + 0.02 * driver_strength,
+                "base": street_return_12m + 0.04 * driver_strength,
+                "bull": street_return_12m + 0.06 + 0.06 * driver_strength,
             },
             "ebit_margin": {
                 "street_baseline": 0.0,
-                "dawo_delta": 0.015 * strength,
-                "bear": -0.015 + 0.005 * strength,
-                "base": 0.015 * strength,
-                "bull": 0.02 + 0.02 * strength,
+                "dawo_delta": 0.015 * driver_strength,
+                "bear": -0.015 + 0.005 * driver_strength,
+                "base": 0.015 * driver_strength,
+                "bull": 0.02 + 0.02 * driver_strength,
             },
             "terminal_multiple": {
                 "street_baseline": 1.0,
-                "dawo_delta": 0.08 * strength,
-                "base": 1.0 + 0.08 * strength,
+                "dawo_delta": 0.08 * driver_strength,
+                "base": 1.0 + 0.08 * driver_strength,
             },
             "wacc": {
                 "street_baseline": 0.10,
-                "dawo_delta": -0.006 * strength,
-                "base": 0.10 - 0.006 * strength,
+                "dawo_delta": -0.006 * driver_strength,
+                "base": 0.10 - 0.006 * driver_strength,
             },
         },
         "street_implied": {
@@ -270,8 +319,13 @@ def build_packet(
             "raw_proxy": raw_proxy,
             "substrate_adjusted_proxy": adjusted_proxy,
             "strength": strength,
+            "base_return_delta": base_return_delta,
             "return_delta": return_delta,
-            "bridge": "bounded_tanh_proxy_to_street_center",
+            "rank_tilt_return": rank_tilt,
+            "global_rank_center": global_rank_center,
+            "sector_rank_center": sector_rank_center,
+            "rank_blend": rank_blend,
+            "bridge": bridge_mode,
         },
         "method_weights": {
             "street_implied": 0.45,
@@ -292,6 +346,16 @@ def build_packet(
 
 def _cell_packet(conn, *, symbol: str, anchor: str, horizon: int,
                  region: str, pod_hash: str) -> dict[str, Any] | None:
+    inputs = _cell_inputs(
+        conn, symbol=symbol, anchor=anchor, horizon=horizon, region=region,
+        pod_hash=pod_hash)
+    if not inputs:
+        return None
+    return build_packet(**inputs)
+
+
+def _cell_inputs(conn, *, symbol: str, anchor: str, horizon: int,
+                 region: str, pod_hash: str) -> dict[str, Any] | None:
     ctx = _load_context(conn, symbol=symbol, anchor=anchor, region=region)
     sell_side = _load_latest_sell_side(
         conn, symbol=symbol, anchor=anchor, region=region)
@@ -308,16 +372,58 @@ def _cell_packet(conn, *, symbol: str, anchor: str, horizon: int,
             conn, symbol, sector=sector, as_of=anchor, region=region)
     except Exception:
         sub = None
-    return build_packet(
-        symbol=symbol,
-        anchor=anchor,
-        horizon=int(horizon),
-        spot=float(spot),
-        sector=sector,
-        sell_side=sell_side,
-        pod=pod,
-        substrate=sub,
-    )
+    return {
+        "symbol": symbol,
+        "anchor": anchor,
+        "horizon": int(horizon),
+        "spot": float(spot),
+        "sector": sector,
+        "sell_side": sell_side,
+        "pod": pod,
+        "substrate": sub,
+    }
+
+
+def _rank_specs(
+    inputs: list[dict[str, Any]],
+    *,
+    horizon: int,
+) -> dict[str, dict[str, float]]:
+    raw: list[tuple[str, float | None]] = []
+    by_sector: dict[str, list[tuple[str, float | None]]] = {}
+    for inp in inputs:
+        raw_proxy = _safe_float(inp["pod"].get("proxy_scalar"))
+        adjusted = (
+            substrate_lib.apply_substrate_overlay(raw_proxy, inp.get("substrate") or {})
+            if raw_proxy is not None else None
+        )
+        sym = str(inp["symbol"]).upper()
+        raw.append((sym, adjusted))
+        by_sector.setdefault(
+            str(inp.get("sector") or "UNKNOWN"), []).append((sym, adjusted))
+
+    global_ranks = _centered_ranks(raw)
+    sector_ranks: dict[str, float] = {}
+    for sector_values in by_sector.values():
+        ranks = _centered_ranks(sector_values)
+        if len(ranks) < 2:
+            continue
+        sector_ranks.update(ranks)
+
+    tilt_scale = 0.08 if int(horizon) <= 180 else 0.10
+    out: dict[str, dict[str, float]] = {}
+    for inp in inputs:
+        sym = str(inp["symbol"]).upper()
+        global_center = global_ranks.get(sym, 0.0)
+        sector_center = sector_ranks.get(sym, global_center)
+        blend = 0.35 * global_center + 0.65 * sector_center
+        out[sym] = {
+            "global_rank_center": global_center,
+            "sector_rank_center": sector_center,
+            "rank_blend": blend,
+            "rank_tilt_return": tilt_scale * blend,
+        }
+    return out
 
 
 def run(
@@ -327,14 +433,17 @@ def run(
     horizons: list[int] | None = None,
     region: str = DEFAULT_REGION,
     pod_hash: str = DEFAULT_POD_HASH,
-    model_version: str = MODEL_VERSION,
+    model_version: str | None = None,
+    bridge_mode: str = DEFAULT_BRIDGE_MODE,
     dry_run: bool = True,
 ) -> dict[str, Any]:
     horizons = horizons or list(DEFAULT_HORIZONS)
+    model_version = model_version or default_model_version(bridge_mode)
     out: dict[str, Any] = {
         "ok": True,
         "dry_run": dry_run,
         "model_version": model_version,
+        "bridge_mode": bridge_mode,
         "source_pod_hash": pod_hash,
         "region": region,
         "symbols": symbols,
@@ -350,35 +459,49 @@ def run(
         for anchor in anchors:
             anchor_out = {"cells": 0, "packets": 0, "written": 0, "skipped": 0,
                           "errors": 0, "samples": []}
-            for symbol in symbols:
-                for horizon in horizons:
+            for horizon in horizons:
+                loaded_inputs: list[dict[str, Any]] = []
+                for symbol in symbols:
                     out["totals"]["cells"] += 1
                     anchor_out["cells"] += 1
+                    inputs = _cell_inputs(
+                        conn,
+                        symbol=symbol.upper(),
+                        anchor=anchor,
+                        horizon=int(horizon),
+                        region=region,
+                        pod_hash=full_hash,
+                    )
+                    if not inputs:
+                        out["totals"]["skipped"] += 1
+                        anchor_out["skipped"] += 1
+                        continue
+                    loaded_inputs.append(inputs)
+
+                specs = (
+                    _rank_specs(loaded_inputs, horizon=int(horizon))
+                    if bridge_mode == BRIDGE_SECTOR_RANK_TILT else {}
+                )
+                for inputs in loaded_inputs:
                     try:
-                        packet = _cell_packet(
-                            conn,
-                            symbol=symbol.upper(),
-                            anchor=anchor,
-                            horizon=int(horizon),
-                            region=region,
-                            pod_hash=full_hash,
+                        spec = specs.get(str(inputs["symbol"]).upper(), {})
+                        packet = build_packet(
+                            **inputs,
+                            bridge_mode=bridge_mode,
+                            **spec,
                         )
                         if not packet:
                             out["totals"]["skipped"] += 1
                             anchor_out["skipped"] += 1
                             continue
-                        ctx = _load_context(
-                            conn, symbol=symbol.upper(), anchor=anchor, region=region)
-                        sell_side = _load_latest_sell_side(
-                            conn, symbol=symbol.upper(), anchor=anchor, region=region)
                         res = v4.journal_assumption_priced_target(
                             conn,
                             packet,
-                            spot=float(ctx["spot"]),
+                            spot=float(inputs["spot"]),
                             region=region,
-                            street_target=sell_side.get("target_mean") if sell_side else None,
+                            street_target=inputs["sell_side"].get("target_mean"),
                             model_version=model_version,
-                            source_model_version="v4_packet_generator:street_pod_heuristic:v1",
+                            source_model_version=f"v4_packet_generator:{bridge_mode}:v1",
                             dry_run=dry_run,
                         )
                         anchor_out["packets"] += 1
@@ -391,17 +514,18 @@ def run(
                             out["totals"]["skipped"] += 1
                         if len(anchor_out["samples"]) < 3:
                             anchor_out["samples"].append({
-                                "symbol": symbol.upper(),
+                                "symbol": str(inputs["symbol"]).upper(),
                                 "horizon": int(horizon),
                                 "packet_hash": res.get("packet_hash"),
                                 "implied_return": (res.get("priced") or {}).get("implied_return"),
+                                "rank_blend": packet.get("dawo_delta", {}).get("rank_blend"),
                             })
                     except Exception as exc:  # noqa: BLE001
                         out["totals"]["errors"] += 1
                         anchor_out["errors"] += 1
                         if len(anchor_out["samples"]) < 3:
                             anchor_out["samples"].append({
-                                "symbol": symbol.upper(),
+                                "symbol": str(inputs.get("symbol") or "").upper(),
                                 "horizon": int(horizon),
                                 "error": str(exc),
                             })
@@ -418,7 +542,9 @@ def main() -> int:
     ap.add_argument("--horizons", default=",".join(str(x) for x in DEFAULT_HORIZONS))
     ap.add_argument("--region", default=DEFAULT_REGION)
     ap.add_argument("--pod-hash", default=DEFAULT_POD_HASH)
-    ap.add_argument("--model-version", default=MODEL_VERSION)
+    ap.add_argument("--bridge-mode", default=DEFAULT_BRIDGE_MODE,
+                    choices=[BRIDGE_STREET_POD_HEURISTIC, BRIDGE_SECTOR_RANK_TILT])
+    ap.add_argument("--model-version", default=None)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--yes", action="store_true",
                     help="Write rows. Without this, the command dry-runs.")
@@ -431,6 +557,7 @@ def main() -> int:
         region=args.region,
         pod_hash=args.pod_hash,
         model_version=args.model_version,
+        bridge_mode=args.bridge_mode,
         dry_run=args.dry_run or not args.yes,
     )
     print(json.dumps(res, indent=2, sort_keys=True, default=str)

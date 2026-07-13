@@ -1322,6 +1322,37 @@ V4 heuristic packet write + scorecard checkpoint (2026-07-13):
   SOTA analyst-authored assumption deltas instead of the current heuristic tanh
   proxy.
 
+V4 rank-tilt packet write + scorecard checkpoint (2026-07-13):
+
+- Added and wrote a second ship-dark V4 candidate,
+  `assumption_priced_targets_v4_street_pod_rank_tilt:v1`, via
+  `v4_packet_generator --bridge-mode sector_rank_tilt`. It keeps the same typed
+  packet/pricing harness, but adds a bounded cross-sectional/sector-neutral pod
+  rank tilt to the Street-centered assumption packet under a distinct model
+  version.
+- Scope and coverage matched v1 exactly: 18 symbols × 2022/2023/2024 anchors ×
+  180/365d; 36 packets, 36 `forecast_ledger` rows, 36 `v4_assumption_packets`
+  rows, 0 errors. Output artifacts:
+  `/tmp/e11_v4_rank_tilt_write.json`,
+  `/tmp/e11_v4_rank_tilt_scorecard.json`, and
+  `/tmp/e11_v4_rank_tilt_scorecard.md`.
+- Full V4 rows (n=18 per horizon): at 180d, CRPS improves from v1 42.89 to
+  **37.46**, coverage 22.2%, rank IC improves from -0.186 to **-0.084**,
+  sector-neutral IC improves from +0.65 to **+0.70**, and top-bottom spread
+  improves from +3.1pp to **+13.7pp**. At 365d, CRPS improves from v1 51.47 to
+  **45.52**, coverage stays 27.8%, rank IC improves from -0.131 to **-0.002**,
+  and sector-neutral IC improves from +0.60 to **+0.95**.
+- Strict Street low/mean/high overlap (n=9 per horizon): v2 beats Street CRPS by
+  **21.8%** at 180d (35.86 vs 45.83) and **18.5%** at 365d (51.13 vs 62.70).
+  It also improves rank versus both v1 and Street on that strict slice: rank IC
+  **-0.10** at both horizons versus v1 -0.367 and Street -0.700; top-bottom
+  spread turns positive at both horizons (+2.6pp at 180d, +16.5pp at 365d).
+- Interpretation: the rank-tilt bridge is a real improvement over the first V4
+  heuristic and should replace v1 as the current priced V4 ship-dark candidate.
+  It still does not capture the full standalone V3 pod rank edge, so the next
+  high-impact step remains real SOTA analyst-authored V4 assumption packets and a
+  learned/frozen rank-to-assumption mapping validated out of sample.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
