@@ -1563,6 +1563,61 @@ V4 SOTA hybrid LOO + 365-only checkpoint (2026-07-13):
   we can validate 365d stability across more anchors/sectors and separately
   repair 180d center translation.
 
+V4 SOTA 2025 expansion + corrected LOO checkpoint (2026-07-13):
+
+- Ran the next paid expansion on the 2025-01-02 anchor after confirming that
+  2019/2020/2021 have no eligible cells under the current PIT sell-side gate.
+  The 2025 collect completed cleanly: **27 eligible cells**, **54 LLM calls**,
+  **162 ledger rows**, **0 invalid**, **0 errors**, estimated list cost
+  **$4.26**. Three names were skipped because the PIT sell-side target input was
+  missing (`AMD`, `GOOGL`, `MU`).
+- Backfilled the calibrated V4 baseline on the same 2025 cells, then reran the
+  SOTA hybrid validator on the corrected **2022-2025 / 70-cell per horizon**
+  panel. Source counts are now aligned at **140 rows each** for calibrated V4,
+  SOTA A1, SOTA A2, and SOTA blend. Artifact:
+  `/tmp/e11_v4_sota_hybrid_validation_4anchor_v2.json`.
+- Corrected LOO read: CRPS-selected LOO now improves both horizons versus the
+  calibrated V4 baseline, rather than only 365d. At 180d, calibrated V4 scored
+  CRPS **26.98**, abs p50 **16.72pp**, rank IC **0.115**; LOO selection scored
+  CRPS **25.46**, abs p50 **14.44pp**, rank IC **0.166**. At 365d, calibrated
+  V4 scored CRPS **39.16**, abs p50 **25.91pp**, rank IC **0.194**; LOO
+  selection scored CRPS **32.70**, abs p50 **21.29pp**, rank IC **0.298**.
+  Caveat: 365d sector-neutral IC falls from **0.255** to **0.212**, so the
+  signal is stronger in pooled rank/price metrics than in sector-neutral rank.
+- Wrote the best fixed all-horizon candidate,
+  `same_a1_cw1.00_wsource_m1.10`, as
+  `assumption_priced_targets_v4_sota_a1_full_hybrid:v1` with **140 rows
+  written** and **0 skips**. Also extended the conservative 365-only hybrid to
+  the same 4-anchor panel; it wrote **54 new rows** and skipped the existing 86.
+- Formal scorecard on 2022/2023/2024/2025 anchors:
+
+| Horizon | Model | CRPS | Abs p50 error | Coverage | Rank IC | Sector-neutral IC | Top-bottom spread |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 180d | calibrated V4 | 26.98 | 16.72pp | 0.614 | 0.115 | 0.162 | 0.152 |
+| 180d | SOTA 365-only hybrid | 26.98 | 16.72pp | 0.614 | 0.115 | 0.162 | 0.152 |
+| 180d | SOTA A1 full hybrid | 23.49 | 13.06pp | 0.714 | 0.216 | 0.296 | 0.202 |
+| 365d | calibrated V4 | 39.16 | 25.91pp | 0.286 | 0.194 | 0.255 | 0.210 |
+| 365d | SOTA 365-only hybrid | 32.62 | 21.29pp | 0.600 | 0.298 | 0.212 | 0.230 |
+| 365d | SOTA A1 full hybrid | 32.61 | 21.10pp | 0.671 | 0.326 | 0.149 | 0.167 |
+
+- Street comparison: on strict individual-Street overlap at 180d (35 cells),
+  SOTA A1 full hybrid beats Street on CRPS (**23.95** vs **28.40**), abs p50
+  (**14.90pp** vs **16.11pp**), coverage (**0.629** vs **0.229**), and rank IC
+  (**0.351** vs **0.111**). At 365d, the 365-only/blend family beats Street on
+  CRPS (**33.69-33.73** vs **36.19**), abs p50 (**23.44pp** vs **23.79pp**),
+  coverage (**0.571-0.600** vs **0.400**), and rank IC (**0.314** vs **0.183**).
+  SOTA A1 full hybrid has better 365d CRPS than Street (**34.70** vs **36.19**)
+  but worse abs p50 by a small amount on the strict overlap (**24.19pp** vs
+  **23.79pp**).
+- Updated decision: the corrected panel supports the SOTA assumption layer at
+  both horizons. Current eval/ship-dark priced champion is
+  `assumption_priced_targets_v4_sota_a1_full_hybrid:v1`; keep
+  `assumption_priced_targets_v4_sota_365_hybrid:v1` as the conservative fallback
+  for 365d because its blend source has stronger 365d top-bottom spread and
+  sector-neutral balance. Next step is not another width squeeze; it is broader
+  SOTA coverage plus a better deterministic valuation stack/comps bridge so A1's
+  stronger assumptions translate into sector-neutral price edge.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
