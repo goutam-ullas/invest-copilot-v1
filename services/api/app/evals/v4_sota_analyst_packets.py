@@ -14,6 +14,7 @@ import argparse
 import json
 import math
 import os
+import tempfile
 from datetime import datetime, timezone
 from typing import Any
 
@@ -88,6 +89,23 @@ def _compact_json(value: Any, *, max_chars: int = 18000) -> str:
     if len(text) <= max_chars:
         return text
     return text[:max_chars] + "...[truncated]"
+
+
+def _write_progress(path: str | None, payload: dict[str, Any]) -> None:
+    if not path:
+        return
+    try:
+        directory = os.path.dirname(path) or "."
+        os.makedirs(directory, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w", dir=directory, prefix=".progress-", delete=False
+        ) as fh:
+            json.dump(payload, fh, sort_keys=True, default=str)
+            fh.write("\n")
+            tmp = fh.name
+        os.replace(tmp, path)
+    except Exception:
+        pass
 
 
 def _estimate_tokens(text: str) -> int:
@@ -634,6 +652,7 @@ def run(
     a1_model: str | None = None,
     a2_provider: str | None = None,
     a2_model: str | None = None,
+    progress_path: str | None = None,
 ) -> dict[str, Any]:
     horizons = horizons or list(DEFAULT_HORIZONS)
     seats = [
@@ -678,11 +697,24 @@ def run(
             "note": "Official-list-price estimate; excludes prompt-cache/batch discounts.",
         },
         "per_anchor": {},
+        "progress": {
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "current_anchor": None,
+            "current_symbol": None,
+            "current_seat": None,
+            "cells_done": 0,
+            "cells_total": (
+                min(len(symbols) * len(anchors), int(max_cells))
+                if max_cells is not None else len(symbols) * len(anchors)
+            ),
+        },
     }
+    _write_progress(progress_path, out)
     with get_engine().connect() as conn:
         ri.ensure_cache_tables(conn)
         seen_cells = 0
         for anchor in anchors:
+            out["progress"]["current_anchor"] = anchor
             anchor_out = {
                 "cells": 0,
                 "skipped": 0,
@@ -697,6 +729,9 @@ def run(
             for symbol in symbols:
                 if max_cells is not None and seen_cells >= int(max_cells):
                     continue
+                out["progress"]["current_symbol"] = symbol.upper()
+                out["progress"]["current_seat"] = None
+                _write_progress(progress_path, out)
                 seen_cells += 1
                 out["totals"]["cells"] += 1
                 anchor_out["cells"] += 1
@@ -711,6 +746,8 @@ def run(
                 if not context:
                     out["totals"]["skipped"] += 1
                     anchor_out["skipped"] += 1
+                    out["progress"]["cells_done"] += 1
+                    _write_progress(progress_path, out)
                     continue
                 system = _system_prompt(allow_price_context=allow_price_context)
                 user = _user_prompt(context, horizons=horizons)
@@ -719,6 +756,8 @@ def run(
                     int(h): [] for h in horizons
                 }
                 for seat in seats:
+                    out["progress"]["current_seat"] = seat["seat_id"]
+                    _write_progress(progress_path, out)
                     estimate = estimate_call_cost_usd(
                         provider=seat["provider"],
                         model=seat["model"],
@@ -792,6 +831,8 @@ def run(
                                 "seat_id": seat["seat_id"],
                                 "error": str(exc)[:500],
                             })
+                    finally:
+                        _write_progress(progress_path, out)
                 if write_blend:
                     for horizon in horizons:
                         blend = _blend_packet(
@@ -819,11 +860,20 @@ def run(
                         if not res.get("ok"):
                             out["totals"]["invalid"] += 1
                             anchor_out["invalid"] += 1
+                out["progress"]["cells_done"] += 1
+                out["progress"]["current_seat"] = None
+                _write_progress(progress_path, out)
             out["per_anchor"][anchor] = anchor_out
+            _write_progress(progress_path, out)
         if not dry_run:
             conn.commit()
+    out["progress"]["finished_at"] = datetime.now(timezone.utc).isoformat()
+    out["progress"]["current_anchor"] = None
+    out["progress"]["current_symbol"] = None
+    out["progress"]["current_seat"] = None
     out["estimated_cost"]["total_usd"] = round(
         float(out["estimated_cost"]["total_usd"]), 4)
+    _write_progress(progress_path, out)
     return out
 
 
@@ -846,6 +896,7 @@ def main() -> int:
     ap.add_argument("--a1-model", default=os.getenv("V4_SOTA_A1_MODEL"))
     ap.add_argument("--a2-provider", default=None)
     ap.add_argument("--a2-model", default=os.getenv("V4_SOTA_A2_MODEL"))
+    ap.add_argument("--progress-path", default=None)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
@@ -872,6 +923,7 @@ def main() -> int:
         a1_model=args.a1_model,
         a2_provider=args.a2_provider,
         a2_model=args.a2_model,
+        progress_path=args.progress_path,
     )
     print(json.dumps(res, indent=2, sort_keys=True, default=str)
           if args.json else res)

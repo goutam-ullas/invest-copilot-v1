@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import requests
 from typing import Any
 
@@ -11,6 +12,13 @@ from ..llm.registry import ResolvedLLM, resolve_llm
 
 class LLMError(RuntimeError):
     pass
+
+
+def _provider_timeout_seconds() -> float:
+    try:
+        return max(15.0, float(os.getenv("LLM_PROVIDER_TIMEOUT_SECONDS", "120")))
+    except (TypeError, ValueError):
+        return 120.0
 
 
 def _openai_client_kwargs() -> dict[str, Any]:
@@ -134,7 +142,10 @@ def _call_claude(system: str, user: str, schema_hint: dict[str, Any], model: str
     if not settings.ANTHROPIC_API_KEY:
         raise LLMError("ANTHROPIC_API_KEY not set")
     import anthropic
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+    client = anthropic.Anthropic(
+        api_key=settings.ANTHROPIC_API_KEY,
+        timeout=_provider_timeout_seconds(),
+    )
     tool = (
         _schema_hint_to_tool(schema_hint)
         if schema_hint
@@ -183,7 +194,9 @@ def _call_openai(system: str, user: str, schema_hint: dict[str, Any], model: str
     )
     try:
         from openai import OpenAI
-        client = OpenAI(**_openai_client_kwargs())
+        kwargs = _openai_client_kwargs()
+        kwargs["timeout"] = _provider_timeout_seconds()
+        client = OpenAI(**kwargs)
         resp = client.responses.create(
             model=model,
             input=[
@@ -247,7 +260,10 @@ def _call_claude_text(system: str, user: str, model: str, *, max_tokens: int = 2
         raise LLMError("ANTHROPIC_API_KEY not set")
     import anthropic
 
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+    client = anthropic.Anthropic(
+        api_key=settings.ANTHROPIC_API_KEY,
+        timeout=_provider_timeout_seconds(),
+    )
     response = client.messages.create(
         model=model,
         max_tokens=max_tokens,

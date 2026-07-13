@@ -1477,15 +1477,18 @@ V4 SOTA analyst-packet collector checkpoint (2026-07-13):
   quantile-space A1/A2 blend, explicitly audited as its own model version.
 - Guardrails: default CLI is zero-LLM dry-run using deterministic stub packets;
   paid calls require `--run-llm --yes`. The collector reports per-cell list-price
-  cost estimates and refuses paid LLM calls without explicit confirmation.
+  cost estimates, refuses paid LLM calls without explicit confirmation, supports
+  `--progress-path`, and provider SDK calls now have an explicit
+  `LLM_PROVIDER_TIMEOUT_SECONDS` timeout (default 120s) so a stalled frontier
+  call cannot silently hold the batch forever.
 - Cost envelope for the 43-cell pilot, official-list-price estimate excluding
   prompt-cache/batch discounts: lean ≈ **$13** with retries, base ≈ **$24**, heavy
   ≈ **$40–60** depending on output length and whether Anthropic Fable-class is
   substituted for Opus-class.
 - Focused tests added in `services/api/tests/test_v4_sota_analyst_packets.py`;
   V4 focused suite is green:
-  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py -q`
-  → **28 passed**.
+  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py tests/test_openai_llm_config.py -q`
+  → **30 passed**.
 - Next operational step: run a Fly dry-run on the production PIT cache to confirm
   the 43 overlap cells are present, review the estimated prompt cost, then launch
   the paid `--run-llm --yes` pilot and score A1/A2/blend against calibrated V4,
