@@ -1649,6 +1649,44 @@ V4 method-aware DCF/comps bridge checkpoint (2026-07-13):
   simpler pre-registered rule and real PIT comps/fundamental anchors before it
   can replace the A1 full-hybrid champion.
 
+V4 PIT fundamental-anchor bridge checkpoint (2026-07-13):
+
+- Implemented `v4_fundamental_anchor_validation.py`, a zero-LLM validator that
+  builds deterministic PIT valuation anchors from `company_facts` +
+  `market_price_daily` when historical `comps_analysis` is unavailable. It uses
+  filed fundamentals only (`filed <= anchor`), anchor-date prices only, sector
+  peer medians where there are enough peers, and global peer medians otherwise.
+  It tests DCF, EV/Sales, EV/EBITDA, and blended fundamental anchors against the
+  cached SOTA A1/blend price distributions. Focused suite:
+  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_fundamental_anchor_validation.py tests/test_v4_method_bridge_validation.py tests/test_v4_sota_hybrid_validation.py tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py -q`
+  → **37 passed**. Deployed to Fly and ran
+  `/tmp/e11_v4_fundamental_anchor_validation_guarded.json`.
+- Coverage was complete enough to evaluate: **70/70** cells had a fundamental
+  snapshot, **68/70** had fundamental-comps anchors after sanity filters,
+  **63/70** had DCF anchors, and **70/70** had a fundamental blend. Historical
+  `comps_analysis` and `consensus_estimates` coverage remains **0** for the
+  2022-2025 anchors, so this is a synthetic PIT peer-multiple bridge built from
+  facts + prices, not the live comps table.
+- First unguarded run exposed XBRL share-unit outliers (for example COP
+  producing impossible peer-comps prices). Added conservative guards: tiny
+  share counts are treated as millions for this large-cap panel, and anchor fair
+  values outside **0.05x-5.0x** spot are rejected before scoring.
+- Guarded result: no promotion. Best fixed candidate remained
+  `calibrated_passthrough`. The top non-baseline
+  (`blend_fundamental_blend_sw0.50_fw0.25_wsota`) scored 180d CRPS **28.14**,
+  abs p50 **15.65pp**, rank IC **−0.058**; 365d CRPS **42.77**, abs p50
+  **26.37pp**, rank IC **0.051**. CRPS-selected LOO mostly selected calibrated
+  and still worsened 180d (CRPS **30.79**, rank IC **0.008**) while leaving 365d
+  unchanged. P50/rank-selected LOO were worse.
+- Decision: do **not** use naive PIT fundamental DCF/comps anchors as a price
+  bridge. They are useful as diagnostics and guardrails, but the current
+  cross-sectional peer-multiple construction is too noisy/stale for 180-365d
+  forecasts. Next deterministic-engine work should be a proper Street-style
+  operating model bridge: forecast revenue/EPS/FCF paths from SOTA assumptions,
+  apply sector-specific valuation formulas and multiple-change assumptions, and
+  score those paths directly instead of blending raw historical peer multiples
+  into price targets.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
