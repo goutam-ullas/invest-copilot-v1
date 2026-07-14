@@ -2092,6 +2092,33 @@ Phase 1.5 — analyst-STRUCTURE review before spending (2026-07-14):
   go/no-go on whether the comparative/de-anchored structure correlates better with realized
   within-sector order than the isolated valuations did, BEFORE sizing the larger P2 spend.
 
+Phase 1.5 structural check — RAN, LEAK CAUGHT (2026-07-14):
+
+- Fixed `_load_pack_summary` to feed build_pack.evidence, then ran the paid comparative
+  price-blind ranking check (~$2.02, 20 A1/Opus sector-anchor calls, 88 cells). It reported an
+  apparently huge within-sector IC — 180d 0.563 [0.29,0.72], 365d 0.568 [0.28,0.75] — beating
+  momentum with p=0.0 (paired). Too good to be true.
+- Adversarial verify (the mandatory step) caught it: build_pack's STRUCTURED evidence is NOT
+  point-in-time. `growth_margin_history` / `fundamentals` / `consensus_growth` /
+  `guidance_track_record` are byte-identical whether built as-of 2022-01-03 or 2025-01-02 (NVDA
+  rev_cagr_5y 0.372 and ebitda_margin_latest 61.7% as-of-2022 are its 2024 levels; a true 2022
+  read would show ~37%). Only `snippets` respect as_of. So the ranker was fed FUTURE
+  fundamentals — the 0.56 IC is a leakage artifact, DISCARDED. (This is the 0.64->0.28 lesson
+  exactly; verify-before-believe did its job before we celebrated or spent on P2.)
+- Blast radius: contained. The champion / A-B-C-D overlays / momentum baseline / realized
+  outcomes never consumed this evidence (old `_load_pack_summary` was empty; overlays act on
+  priced distributions; momentum + realized come from `market_price_daily`). Only this one check
+  was contaminated.
+- Made safe: both `_load_pack_summary` and `_compact_peer` now feed ONLY the PIT-safe dated
+  snippets + static name/sector (leak guard committed `73bc4847`). The structured evidence is
+  withheld until it is computed point-in-time.
+- NEW BLOCKER (P1.6, prerequisite to a valid comparative test AND to P2): stand up a
+  PIT-correct fundamentals source (as-of-anchor growth/margin/quality/guidance from
+  `company_facts` period_end/filed dates, or fix build_pack's as_of path), leak-audited by the
+  same "does it change with as_of" probe. Without it, the comparative structure can't be fairly
+  tested (snippets-only is too thin) and P2 must not collect. Only after P1.6 do we re-run the
+  ~$2 comparative check for a VALID read.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
