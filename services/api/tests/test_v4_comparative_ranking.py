@@ -1,0 +1,94 @@
+"""Tests for the comparative ranking analyst (pure parts + prompt shape)."""
+from __future__ import annotations
+
+import json
+import pytest
+
+from app.evals import v4_comparative_ranking as cr
+
+
+def _peers(n=5):
+    return [{"symbol": f"S{i}", "industry": "x", "business_summary": "b",
+             "financials": {"revenue": 100 + i}, "guidance": None,
+             "segment_mix": []} for i in range(n)]
+
+
+def test_system_prompt_is_price_blind_and_comparative():
+    s = cr._system_prompt()
+    low = s.lower()
+    assert "price-blind" in low
+    assert "rank" in low
+    # explicitly prohibits price/target/market-cap inputs
+    assert "no price" in low
+    assert "no analyst target" in low
+    assert "no market cap" in low
+    # comparative framing
+    assert "relative" in low and "peers" in low
+
+
+def test_user_prompt_carries_sector_peers_no_price():
+    u = cr._user_prompt(sector="Technology", anchor="2024-01-02",
+                        peers=_peers(4), horizons=[180, 365])
+    d = json.loads(u)
+    assert d["sector"] == "Technology"
+    assert len(d["peers"]) == 4
+    assert d["task"] == "rank_sector_peers_by_forward_return"
+    # no price/target fields leaked into peer context
+    assert "target_mean" not in u and "spot" not in u
+
+
+def test_stub_rankings_are_complete_and_spread():
+    peers = _peers(6)
+    out = cr._stub_rankings(peers, "2024-01-02")
+    assert len(out["rankings"]) == 6
+    ers = [r["expected_return_365d"] for r in out["rankings"]]
+    assert max(ers) > min(ers)                    # real spread
+    assert sorted({r["symbol"] for r in out["rankings"]}) == sorted(p["symbol"] for p in peers)
+    assert [r["rank"] for r in out["rankings"]] == list(range(1, 7))
+
+
+def test_ranking_metric_rows_join_realized_and_sector():
+    rankings = {"rankings": [
+        {"symbol": "S0", "rank": 1, "expected_return_180d": 0.1, "expected_return_365d": 0.2},
+        {"symbol": "S1", "rank": 2, "expected_return_180d": -0.1, "expected_return_365d": -0.2},
+    ]}
+    context = {
+        ("S0", "2024-01-02"): {"sector": "Tech", "realized_180d": 0.15, "realized_365d": 0.30},
+        ("S1", "2024-01-02"): {"sector": "Tech", "realized_180d": -0.05, "realized_365d": -0.10},
+    }
+    rows = cr._ranking_metric_rows(rankings, sector="Tech", anchor="2024-01-02",
+                                   context=context, horizons=[180, 365])
+    assert len(rows) == 4
+    r365 = [r for r in rows if r["horizon"] == 365]
+    assert {r["symbol"]: r["implied_return"] for r in r365} == {"S0": 0.2, "S1": -0.2}
+    assert all(r["sector"] == "Tech" for r in rows)
+
+
+def test_price_language_scrub():
+    assert cr._price_tainted({"text": "Broadcom's shares surged after earnings"})
+    assert cr._price_tainted({"text": "analysts lowered their price targets"})
+    assert cr._price_tainted({"title": "Stock downgrade", "text": "cut to hold"})
+    assert cr._price_tainted({"text": "shares fell 12% lower on the news"})
+    # clean operating news survives
+    assert not cr._price_tainted(
+        {"text": "The company raised full-year revenue guidance on cloud demand"})
+
+
+def test_recent_snippets_filters_stale_and_tainted():
+    snips = [
+        {"published_at": "2024-11-01", "title": "guidance raised", "text": "cloud demand strong"},
+        {"published_at": "2017-01-01", "title": "old", "text": "ancient but clean"},
+        {"published_at": "2024-12-01", "title": "surge", "text": "shares surged 10% higher"},
+    ]
+    out = cr._recent_snippets(snips, "2025-01-02", max_age_days=730, limit=6)
+    texts = " ".join(s.get("text", "") for s in out)
+    assert "cloud demand strong" in texts   # recent + clean kept
+    assert "ancient" not in texts           # too old dropped
+    assert "surged" not in texts            # price-tainted dropped
+
+
+def test_ranking_metric_rows_skip_unknown_symbol():
+    rankings = {"rankings": [{"symbol": "ZZZ", "expected_return_365d": 0.1}]}
+    rows = cr._ranking_metric_rows(rankings, sector="Tech", anchor="2024-01-02",
+                                   context={}, horizons=[365])
+    assert rows == []
