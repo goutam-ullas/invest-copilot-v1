@@ -51,11 +51,20 @@ METHOD_POLICIES: dict[str, dict[str, float] | None] = {
     "sector_rules": None,
     "native_methods": None,
     "dcf_only": {"dcf": 1.0},
+    "staged_dcf_only": {"dcf_staged": 1.0},
     "eps_only": {"eps": 1.0},
     "ev_ebitda_only": {"ev_ebitda": 1.0},
     "ev_sales_only": {"ev_sales": 1.0},
+    "repaired_ev_sales_only": {"ev_sales_repaired": 1.0},
     "dcf_comps": {"dcf": 0.45, "ev_ebitda": 0.35, "eps": 0.20},
     "balanced": {"dcf": 0.30, "ev_ebitda": 0.30, "eps": 0.25, "ev_sales": 0.15},
+    "repaired_dcf_comps": {"dcf_staged": 0.45, "ev_ebitda": 0.35, "eps": 0.20},
+    "repaired_balanced": {
+        "dcf_staged": 0.30,
+        "ev_ebitda": 0.35,
+        "eps": 0.25,
+        "ev_sales_repaired": 0.10,
+    },
 }
 
 SECTOR_EV_EBITDA = {
@@ -408,6 +417,25 @@ def _sector_policy_weights(sector: str | None) -> dict[str, float]:
     return {"dcf": 0.30, "ev_ebitda": 0.30, "eps": 0.25, "ev_sales": 0.15}
 
 
+def _repaired_sector_policy_weights(sector: str | None) -> dict[str, float]:
+    key = _sector_key(sector)
+    if key in {"technology", "information technology"}:
+        return {"dcf_staged": 0.30, "ev_sales_repaired": 0.10, "ev_ebitda": 0.35, "eps": 0.25}
+    if key in {"communication services"}:
+        return {"dcf_staged": 0.35, "ev_sales_repaired": 0.05, "ev_ebitda": 0.35, "eps": 0.25}
+    if key in {"energy", "materials", "basic materials"}:
+        return {"ev_ebitda": 0.55, "dcf_staged": 0.25, "eps": 0.20}
+    if key in {"health care", "healthcare"}:
+        return {"dcf_staged": 0.35, "eps": 0.35, "ev_ebitda": 0.25, "ev_sales_repaired": 0.05}
+    if key in {"industrials"}:
+        return {"ev_ebitda": 0.45, "eps": 0.25, "dcf_staged": 0.25, "ev_sales_repaired": 0.05}
+    if key in {"consumer discretionary", "consumer cyclical", "consumer staples", "consumer defensive"}:
+        return {"eps": 0.35, "ev_ebitda": 0.30, "dcf_staged": 0.30, "ev_sales_repaired": 0.05}
+    if key in {"financials", "financial services"}:
+        return {"eps": 0.70, "dcf_staged": 0.30}
+    return {"dcf_staged": 0.30, "ev_ebitda": 0.35, "eps": 0.25, "ev_sales_repaired": 0.10}
+
+
 def _native_operating_weights(packet: dict[str, Any], sector: str | None) -> dict[str, float]:
     raw = v4.normalize_method_weights(packet.get("method_weights"))
     if not raw:
@@ -435,9 +463,138 @@ def _policy_weights(packet: dict[str, Any], snapshot: dict[str, Any],
                     policy: str) -> dict[str, float]:
     if policy == "sector_rules":
         return _sector_policy_weights(snapshot.get("sector"))
+    if policy == "repaired_sector_rules":
+        return _repaired_sector_policy_weights(snapshot.get("sector"))
     if policy == "native_methods":
         return _native_operating_weights(packet, snapshot.get("sector"))
     return dict(METHOD_POLICIES.get(policy) or _sector_policy_weights(snapshot.get("sector")))
+
+
+def _return_capped_price(
+    spot: float,
+    price: float | None,
+    *,
+    max_upside: float,
+    max_downside: float = -0.70,
+) -> float | None:
+    p = fa._sane_anchor_price(spot, price)
+    if p is None:
+        return None
+    lo = max(0.05 * spot, spot * (1.0 + max_downside))
+    hi = spot * (1.0 + max_upside)
+    return _clamp(p, lo, hi)
+
+
+def _ev_sales_max_upside(sector: str | None) -> float:
+    key = _sector_key(sector)
+    if key in {"technology", "information technology"}:
+        return 1.25
+    if key == "communication services":
+        return 0.75
+    if key in {"health care", "healthcare"}:
+        return 0.90
+    if key in {"consumer discretionary", "consumer cyclical"}:
+        return 0.60
+    if key in {"consumer staples", "consumer defensive", "energy", "materials", "basic materials"}:
+        return 0.45
+    return 0.75
+
+
+def _ev_sales_multiple_cap(sector: str | None) -> float:
+    key = _sector_key(sector)
+    if key in {"technology", "information technology"}:
+        return 8.0
+    if key == "communication services":
+        return 4.0
+    if key in {"health care", "healthcare"}:
+        return 6.0
+    if key in {"consumer staples", "consumer defensive"}:
+        return 3.0
+    if key in {"energy", "materials", "basic materials"}:
+        return 2.0
+    return 4.0
+
+
+def _ev_sales_repaired_price(
+    *,
+    spot: float,
+    revenue_t: float,
+    revenue_cagr: float,
+    fcf_margin: float,
+    shares_t: float,
+    net_debt: float,
+    sector: str | None,
+    ev_sales_mult: float,
+) -> float | None:
+    if revenue_t <= 0 or shares_t <= 0:
+        return None
+    key = _sector_key(sector)
+    if key in {"financials", "financial services", "utilities", "real estate"}:
+        return None
+    if key == "communication services" and (revenue_cagr < 0.08 or fcf_margin < 0.05):
+        return None
+    repaired_mult = min(float(ev_sales_mult), _ev_sales_multiple_cap(sector))
+    equity = revenue_t * repaired_mult - net_debt
+    if equity <= 0:
+        return None
+    return _return_capped_price(
+        spot,
+        equity / shares_t,
+        max_upside=_ev_sales_max_upside(sector),
+    )
+
+
+def _staged_dcf_price(
+    *,
+    spot: float,
+    revenue: float,
+    current_fcf_margin: float,
+    target_fcf_margin: float,
+    revenue_cagr: float,
+    terminal_growth: float,
+    wacc: float,
+    shares: float,
+    share_change: float,
+    net_debt: float,
+    ebit_margin: float,
+    ev_ebitda_mult: float,
+) -> float | None:
+    if revenue <= 0 or shares <= 0 or wacc <= terminal_growth + 0.005:
+        return None
+    pv_fcf = 0.0
+    revenue_y = revenue
+    for year in range(1, 6):
+        fade = (year - 1) / 4.0
+        growth_y = _clamp(
+            revenue_cagr * (1.0 - fade) + terminal_growth * fade,
+            -0.25,
+            0.60,
+        )
+        revenue_y *= 1.0 + growth_y
+        margin_fade = min(1.0, year / 3.0)
+        fcf_margin_y = current_fcf_margin + (target_fcf_margin - current_fcf_margin) * margin_fade
+        fcf_y = revenue_y * fcf_margin_y
+        if fcf_y > 0:
+            pv_fcf += fcf_y / ((1.0 + wacc) ** (year - 0.5))
+    terminal_revenue = revenue_y * (1.0 + terminal_growth)
+    terminal_fcf = terminal_revenue * target_fcf_margin
+    terminal_ebitda = terminal_revenue * max(0.02, ebit_margin)
+    terminal_values = []
+    if terminal_fcf > 0 and wacc > terminal_growth + 0.005:
+        terminal_values.append(terminal_fcf / (wacc - terminal_growth))
+    if terminal_ebitda > 0:
+        terminal_values.append(terminal_ebitda * _clamp(ev_ebitda_mult, 4.0, 35.0))
+    if not terminal_values:
+        return None
+    terminal_ev = sum(terminal_values) / len(terminal_values)
+    if terminal_ebitda > 0:
+        terminal_ev = _clamp(terminal_ev, terminal_ebitda * 4.0, terminal_ebitda * 35.0)
+    pv_terminal = terminal_ev / ((1.0 + wacc) ** 5)
+    shares_t = max(1.0, shares * ((1.0 + share_change) ** 5))
+    equity = pv_fcf + pv_terminal - net_debt
+    if equity <= 0:
+        return None
+    return fa._sane_anchor_price(spot, equity / shares_t)
 
 
 def _scenario_method_prices(
@@ -510,6 +667,22 @@ def _scenario_method_prices(
         price = fa._sane_anchor_price(spot, (ev - net_debt) / shares_t)
         if price is not None:
             prices["dcf"] = price
+    staged_dcf = _staged_dcf_price(
+        spot=spot,
+        revenue=revenue,
+        current_fcf_margin=current_fcf,
+        target_fcf_margin=fcf_margin,
+        revenue_cagr=revenue_cagr,
+        terminal_growth=terminal_growth,
+        wacc=wacc,
+        shares=shares,
+        share_change=share_change,
+        net_debt=net_debt,
+        ebit_margin=ebit_margin,
+        ev_ebitda_mult=ev_ebitda_mult,
+    )
+    if staged_dcf is not None:
+        prices["dcf_staged"] = staged_dcf
     if eps_t is not None and eps_t > 0:
         price = fa._sane_anchor_price(spot, eps_t * pe_mult)
         if price is not None:
@@ -522,6 +695,18 @@ def _scenario_method_prices(
         price = fa._sane_anchor_price(spot, (revenue_t * ev_sales_mult - net_debt) / shares_t)
         if price is not None:
             prices["ev_sales"] = price
+        repaired_price = _ev_sales_repaired_price(
+            spot=spot,
+            revenue_t=revenue_t,
+            revenue_cagr=revenue_cagr,
+            fcf_margin=fcf_margin,
+            shares_t=shares_t,
+            net_debt=net_debt,
+            sector=sector,
+            ev_sales_mult=ev_sales_mult,
+        )
+        if repaired_price is not None:
+            prices["ev_sales_repaired"] = repaired_price
     return prices
 
 
@@ -686,6 +871,44 @@ def default_candidates() -> list[OperatingBridgeCandidate]:
                     "operating",
                     1.0,
                 ))
+    for source in ("a1", "a2", "operating_blend"):
+        for policy in ("repaired_sector_rules", "repaired_dcf_comps", "repaired_balanced"):
+            for weight in (0.10, 0.20, 0.35, 0.50, 0.75):
+                for width_source in ("calibrated", "operating"):
+                    for width_mult in (0.90, 1.0, 1.10):
+                        name = f"repaired_{source}_{policy}_cw{weight:.2f}_w{width_source}_m{width_mult:.2f}"
+                        if name in seen:
+                            continue
+                        seen.add(name)
+                        out.append(OperatingBridgeCandidate(
+                            name,
+                            source,
+                            policy,
+                            weight,
+                            width_source,
+                            width_mult,
+                            weight,
+                            width_source,
+                            width_mult,
+                        ))
+    for source in ("a1", "operating_blend"):
+        for policy in ("repaired_sector_rules", "repaired_dcf_comps", "repaired_balanced"):
+            for weight365 in (0.10, 0.20, 0.35, 0.50, 0.75):
+                name = f"only365_repaired_{source}_{policy}_cw{weight365:.2f}"
+                if name in seen:
+                    continue
+                seen.add(name)
+                out.append(OperatingBridgeCandidate(
+                    name,
+                    source,
+                    policy,
+                    0.0,
+                    "calibrated",
+                    1.0,
+                    weight365,
+                    "calibrated",
+                    1.0,
+                ))
     # Diagnostic checkpoint 2026-07-14: full operating-model policies were too
     # noisy, but EV/EBITDA carried the least-bad center and some 365d rank
     # signal. Keep small calibrated-width tilts in the standard sweep so future
@@ -726,7 +949,14 @@ def default_candidates() -> list[OperatingBridgeCandidate]:
                     width_mult365,
                 ))
     for source in ("a1", "a2"):
-        for policy in ("dcf_only", "eps_only", "ev_ebitda_only", "ev_sales_only"):
+        for policy in (
+            "dcf_only",
+            "staged_dcf_only",
+            "eps_only",
+            "ev_ebitda_only",
+            "ev_sales_only",
+            "repaired_ev_sales_only",
+        ):
             name = f"diagnostic_{source}_{policy}"
             if name in seen:
                 continue

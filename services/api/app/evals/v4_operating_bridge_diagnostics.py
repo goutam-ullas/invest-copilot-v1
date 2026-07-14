@@ -35,7 +35,17 @@ DEFAULT_REGION = "us"
 DEFAULT_ANCHORS = omb.DEFAULT_ANCHORS
 DEFAULT_HORIZONS = omb.DEFAULT_HORIZONS
 DEFAULT_SOURCES = ("a1", "a2")
-DEFAULT_POLICIES = ("sector_rules", "native_methods", "dcf_comps", "balanced")
+DEFAULT_POLICIES = (
+    "sector_rules",
+    "native_methods",
+    "dcf_comps",
+    "balanced",
+    "repaired_sector_rules",
+    "repaired_dcf_comps",
+    "repaired_balanced",
+    "staged_dcf_only",
+    "repaired_ev_sales_only",
+)
 
 
 def _csv(value: str | None, default: tuple[str, ...] = ()) -> list[str]:

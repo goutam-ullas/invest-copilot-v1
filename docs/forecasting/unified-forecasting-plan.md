@@ -1770,6 +1770,52 @@ V4 operating translation diagnostic checkpoint (2026-07-14):
   perpetual FCF DCF with a staged 5-year DCF, and compare those repaired method
   prices against analyst-authored method prices before another full validation.
 
+V4 repaired operating-formula checkpoint (2026-07-14):
+
+- Implemented the first formula-level repair pass in
+  `v4_operating_model_bridge.py`: `dcf_staged`, `ev_sales_repaired`,
+  `repaired_sector_rules`, `repaired_dcf_comps`, and `repaired_balanced`.
+  The EV/Sales repair caps method-implied upside by sector and growth/FCF
+  quality, while staged DCF replaces the naive perpetual FCF shortcut with a
+  5-year convergence path. The companion diagnostic now reports these repaired
+  methods. Focused suite:
+  `PYTHONPATH=. .venv/bin/python -m pytest tests/test_v4_operating_model_bridge.py tests/test_v4_fundamental_anchor_validation.py tests/test_v4_method_bridge_validation.py tests/test_v4_sota_hybrid_validation.py tests/test_v4_sota_analyst_packets.py tests/test_v4_assumption_valuation.py tests/test_v4_packet_generator.py tests/test_v4_rank_tilt_validation.py tests/test_model_scorecard.py -q`
+  -> **41 passed**. Deployed to Fly and ran
+  `/tmp/e11_v4_operating_bridge_repaired_validation.json` plus
+  `/tmp/e11_v4_operating_bridge_repaired_diagnostics.json`.
+- Validation coverage: **70/70** operating snapshots; **140/140** cached A1
+  packets, **140/140** cached A2 packets, **140/140** blend rows, and **140/140**
+  calibrated rows. The repaired sweep scored **691** candidates with **0 new LLM
+  calls**.
+- Mechanical repair result: staged DCF materially improved raw DCF error, and
+  capped EV/Sales reduced the worst EV/Sales explosion. For A1, 180d DCF mean
+  absolute error fell from **38.2pp** to staged DCF **27.7pp**; 365d fell from
+  **45.0pp** to **32.9pp**. A1 EV/Sales mean absolute error fell from
+  **62.8pp** to repaired EV/Sales **47.8pp** at 180d and from **66.2pp** to
+  **48.5pp** at 365d. The repair is real, but EV/Sales remains weak and some
+  DCF/comps blends still produce large NFLX 2025 outliers.
+- Full validation result: still **no promotion**. The best fixed objective
+  remained the prior research candidate
+  `only365_ev_ebitda_a1_cw0.35_m1.10`: 180d CRPS **27.45**, abs p50
+  **16.40pp**, coverage **0.642**, rank IC **0.150**, SN IC **-0.073**; 365d
+  CRPS **39.61**, abs p50 **24.54pp**, coverage **0.433**, rank IC **0.349**,
+  SN IC **0.194**. Calibrated V4 remains the CRPS/SN baseline: 180d CRPS
+  **26.98**, rank IC **0.115**, SN IC **0.162**; 365d CRPS **39.16**, rank IC
+  **0.194**, SN IC **0.255**.
+- LOO validation did not clear. CRPS-selected LOO scored 180d CRPS **28.66**,
+  abs p50 **16.51pp**, coverage **0.574**, rank IC **0.086**, SN IC **-0.088**;
+  365d CRPS **41.03**, abs p50 **25.93pp**, coverage **0.388**, rank IC
+  **0.197**, SN IC **0.038**. P50-selected LOO improved p50/rank in places
+  (365d rank IC **0.285**) but worsened CRPS to **41.93**. Rank-selected LOO
+  was unstable.
+- Decision: keep the repaired formulas as diagnostics and guardrails, not as a
+  shipped price bridge. The next highest-impact step is to upgrade the packet
+  schema and deterministic engines together: ask SOTA analysts for explicit
+  5-year revenue/margin/FCF paths, terminal multiple assumptions, method choice,
+  and model-specific guardrail flags; then price those richer packets through
+  sector-specific engines rather than inferring full operating models from a few
+  coarse assumption deltas.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,

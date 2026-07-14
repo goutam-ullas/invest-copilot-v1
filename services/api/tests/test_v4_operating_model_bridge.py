@@ -245,6 +245,44 @@ def test_operating_quantiles_prices_packet_from_drivers(tmp_path):
     assert "dcf" in got["method_weights"]
 
 
+def test_repaired_methods_emit_staged_dcf_and_capped_ev_sales(tmp_path):
+    eng = _engine(tmp_path)
+    _seed(eng)
+    with eng.connect() as conn:
+        sources = hybrid._load_source_rows(
+            conn,
+            anchors=["2022-01-03"],
+            horizons=[365],
+            region="us",
+        )
+        context = {("A", "2022-01-03"): {"sector": "Technology"}}
+        snapshots = omb._build_operating_snapshots(
+            conn, sources=sources, context=context, anchors=["2022-01-03"])
+        packets = mb._load_packet_rows(
+            conn,
+            anchors=["2022-01-03"],
+            horizons=[365],
+            region="us",
+        )
+    packet = omb._json_load(packets["a1"][("A", "2022-01-03", 365)]["packet_json"])
+    snapshot = snapshots[("A", "2022-01-03")]
+    scenario = v4.normalize_probabilities(packet["scenarios"])[1]
+    prices = omb._scenario_method_prices(
+        packet,
+        scenario,
+        snapshot={
+            **snapshot,
+            "peer_medians": {**snapshot["peer_medians"], "ev_sales": 4.0},
+        },
+        horizon=365,
+    )
+
+    assert prices["dcf_staged"] > 0
+    assert prices["ev_sales_repaired"] > 0
+    assert prices["ev_sales_repaired"] <= prices["ev_sales"]
+    assert prices["ev_sales_repaired"] <= snapshot["spot"] * 2.25
+
+
 def test_run_scores_operating_bridge_candidates(tmp_path, monkeypatch):
     eng = _engine(tmp_path)
     _seed(eng)
@@ -278,6 +316,7 @@ def test_run_scores_operating_bridge_candidates(tmp_path, monkeypatch):
     assert got["candidate_rows"]["a1_sector_rules_test"] == 16
     assert got["write"]["dry_run"] is True
     assert "crps" in got["loo"]
+    assert any(c.name.startswith("repaired_") for c in omb.default_candidates())
 
 
 def test_operating_bridge_diagnostics_groups_translation_errors(tmp_path, monkeypatch):
