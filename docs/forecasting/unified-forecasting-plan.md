@@ -2137,6 +2137,37 @@ Phase 1.6 — leak-free PIT fundamentals (DONE, 2026-07-14):
   on whether the comparative/de-anchored STRUCTURE actually lifts within-sector selection (the
   earlier 0.56 was the leak). Then, only on a real signal, size + run P2.
 
+Phase 1.5 valid re-run + Phase 1.7 anonymized discriminator — DECISIVE (2026-07-14):
+
+- Valid leak-free comparative re-run (PIT fundamentals, ~$2): within-sector IC held at 0.49
+  (180d) / 0.498 (365d), still beat momentum (p=0.006). Did NOT collapse — but 0.49 is still
+  implausibly high (real ICs 0.03-0.10), so a second confound was suspected: LLM training-data
+  MEMORIZATION of these famous mega-caps' 2022-2025 outcomes (PIT context can't remove
+  weight-baked knowledge; cutoff-matched models needed per the north-star note).
+- P1.7 anonymized discriminator (added anonymize + include_news modes; two matched arms, same
+  PIT fundamentals, toggling only identity; ~$3.7 A1/Opus):
+  - named fund-only: 365d within-sector IC **0.532 [0.26,0.70]**, beats momentum p=0.002.
+  - ANONYMIZED (generic labels, no name/ticker/period/news): 365d within-sector IC
+    **-0.003 [-0.28,0.27]**, does NOT beat momentum (p=0.52).
+  - Gap ~0.53 = pure identity effect; the matched named-NO-NEWS control rules out news.
+- VERDICT: the comparative "edge" is **entirely training-data memorization**. With identity
+  stripped, the frontier model has **ZERO within-sector fundamental skill** on this universe —
+  it recalls that NVDA beat INTC, it does not reason it from the fundamentals we so carefully
+  de-leaked. The comparative-structure "win" was an illusion.
+- BIG methodological consequence: **LLM-analyst backtests on well-known names at pre-cutoff
+  anchors are structurally confounded by memorization.** This retro-explains the SOTA champion's
+  within-sector signal too (it saw real tickers). P2 (widen the famous-name universe) does NOT
+  fix this — bigger set of memorizable names is still memorized. The ONLY valid measures of LLM
+  within-sector skill are: (a) a FORWARD LEDGER on post-cutoff anchors resolved live, (b)
+  cutoff-matched vintage models, or (c) a universe of genuinely obscure names. The mechanical
+  factor baselines (momentum ~0.17) are the only NON-memorized within-sector signal we actually
+  have today.
+- Roadmap update: SUSPEND P2 (universe widen won't fix memorization). Re-prioritize toward the
+  forward ledger (was P5) as the sole trustworthy LLM validation, and lean on quant-factor
+  signals (non-memorized) for any near-term within-sector claim. All harness/leak-audit/
+  significance infra built this session (`forecast_significance`, `pit_fundamentals.leak_audit`,
+  anonymized discriminator) carries forward as the rigor spine.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
