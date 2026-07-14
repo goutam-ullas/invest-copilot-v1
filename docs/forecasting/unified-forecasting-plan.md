@@ -2062,6 +2062,36 @@ Phase 1 — measurement hardening RESULT (2026-07-14, zero-LLM):
   one. Ambition recalibrated accordingly: target a moderate, measurable within-sector edge, and
   size P2 to make it detectable before spending on P3.
 
+Phase 1.5 — analyst-STRUCTURE review before spending (2026-07-14):
+
+- Reviewed the LLM analyst before funding P2. The isolated-valuation task has three structural
+  mismatches to our goal: (1) it prices each name in ISOLATION — within-sector rank is a noisy
+  by-product, never the question asked; (2) it is Street-ANCHORED (requires a sell-side target,
+  is handed low/mean/high, frames itself as a "Street-aware" experiment) — structural cause of
+  consensus-hugging / upside-conservatism; (3) it spends model capacity on heavy valuation
+  scaffolding (5yr paths, method weights, SOTP) — where schema-v2 added burden, not signal.
+- Restructure built: `v4_comparative_ranking.py` (+ tests) — a COMPARATIVE, PRICE-BLIND task:
+  rank a within-sector peer set by forward return, no spot/target/mcap, one call per
+  sector-anchor (cheaper than N valuations), output IS the within-sector signal. Scored vs the
+  isolated-valuation champion + momentum on the same cells via `forecast_significance`. Dry-run
+  stub = zero-cost eyeball; paid path gated on --run-llm --yes. `--show-prompt` renders it.
+- The review caught TWO real bugs BEFORE any spend:
+  (a) **The SOTA analyst was fed near-empty fundamentals.** `build_pack(blind=True)` returns the
+      real content under `evidence` (quality/forensics, growth+margin history, guidance track
+      record, consensus dispersion, segments, dated news) — NOT the `financials`/`business_summary`
+      keys `_load_pack_summary` extracts. So the isolated champion reasoned from Street targets +
+      segment mix + macro briefs + priors, WITHOUT growth history / quality / guidance reliability
+      / news — a likely major driver of both the within-sector weakness AND the consensus-anchoring.
+      **Fix `_load_pack_summary` to pull `evidence` before any P2 re-collect.**
+  (b) The blind `leaked` flag is PRICE/RATING language in news snippets (not time-leakage); scrub
+      tainted snippets per-item and keep the peer's clean structured fundamentals rather than
+      dropping the whole name. Recovered 5 calls/18 cells -> 20 calls/92 cells across 4 anchors,
+      0 drops.
+- Cheap structural-validation check READY (awaiting spend go): ~$2.02, 20 sector-anchor A1
+  (Opus) calls, 92 ranked cells. Not for significance (P1 says n is too small) — a directional
+  go/no-go on whether the comparative/de-anchored structure correlates better with realized
+  within-sector order than the isolated valuations did, BEFORE sizing the larger P2 spend.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
