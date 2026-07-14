@@ -429,6 +429,26 @@ def _segment_pit_snapshot(
         anchor_d = date.fromisoformat(str(anchor)[:10])
     except Exception:
         return []
+    # Prefer the clean reportable-segment financials (SEC R-files: correct axis
+    # + real per-segment operating income). These are already leak-proof by the
+    # filing's `filed` date, so no lag is applied. Fall back to the FMP-fed
+    # `company_segments` (revenue-only, blended margin) when unavailable.
+    try:
+        from ..engines.segment_financials_engine import get_segment_financials_asof
+
+        clean = get_segment_financials_asof(
+            conn, symbol=symbol, anchor=str(anchor)[:10], region="us")
+        if clean and len(clean) >= 2:
+            total = sum(float(s["revenue"]) for s in clean)
+            if total > 0:
+                return [{
+                    "name": s["name"],
+                    "fraction": float(s["revenue"]) / total,
+                    "ebit_margin": float(
+                        s.get("operating_margin", default_ebit_margin)),
+                } for s in clean]
+    except Exception:
+        pass
     cut = (anchor_d - timedelta(days=int(lag_days))).isoformat()
     try:
         period = conn.execute(text("""

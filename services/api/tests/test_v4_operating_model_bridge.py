@@ -376,6 +376,31 @@ def _seed_segments(conn, symbol, period_end, segs):
         """), {"s": symbol, "pe": period_end, "name": name, "rev": rev, "oi": oi})
 
 
+def test_segment_pit_snapshot_prefers_clean_reportable_financials(tmp_path):
+    eng = _engine(tmp_path)
+    with eng.begin() as conn:
+        # FMP-fed company_segments: revenue-only, no margin differentiation.
+        _seed_segments(conn, "Q", "2022-12-31",
+                       [("Retail", 60e9, None), ("Cloud", 40e9, None)])
+        # Clean reportable financials with REAL divergent margins, filed 2024.
+        conn.execute(text("""
+            INSERT INTO company_segment_financials
+              (symbol, region, period_end, segment_name, revenue, operating_income,
+               fy, fp, accession_no, filed, source)
+            VALUES
+              ('Q','us','2023-12-31','Cloud', 40e9, 14e9, 2023,'FY','a1','2024-02-01','sec_rfile'),
+              ('Q','us','2023-12-31','Retail', 60e9, 3e9, 2023,'FY','a1','2024-02-01','sec_rfile')
+        """))
+    with eng.connect() as conn:
+        segs = omb._segment_pit_snapshot(
+            conn, symbol="Q", anchor="2025-01-02",
+            total_revenue=100e9, default_ebit_margin=0.10)
+    byname = {s["name"]: s for s in segs}
+    # Clean table wins: Cloud ~35% margin vs Retail ~5% (not the blended 10%).
+    assert byname["Cloud"]["ebit_margin"] == pytest.approx(0.35, abs=0.01)
+    assert byname["Retail"]["ebit_margin"] == pytest.approx(0.05, abs=0.01)
+
+
 def test_segment_pit_snapshot_is_leak_proof(tmp_path):
     eng = _engine(tmp_path)
     with eng.begin() as conn:
