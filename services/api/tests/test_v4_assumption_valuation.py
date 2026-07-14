@@ -132,6 +132,22 @@ def test_normalize_guardrail_flags_filters_and_bools():
     assert v4.normalize_guardrail_flags("nope") == {}
 
 
+def test_normalize_segments_coerces_and_drops_nameless():
+    got = v4.normalize_segments([
+        {"name": "Cloud", "revenue_path": [30, 25, 20, 16, 13],
+         "ebit_margin_path": [0.2, 0.25, 0.28, 0.3, 0.31],
+         "exit_method": "EV_SALES", "terminal_multiple": 8, "revenue_share": 40},
+        {"revenue_path": [0.05]},  # no name -> dropped
+        {"name": "Core", "terminal_growth": 250},  # nonsense terminal growth /100
+    ])
+    assert [s["name"] for s in got] == ["Cloud", "Core"]
+    assert got[0]["revenue_path"] == pytest.approx([0.30, 0.25, 0.20, 0.16, 0.13])
+    assert got[0]["exit_method"] == "ev_sales"
+    assert got[0]["revenue_share"] == pytest.approx(0.40)
+    assert got[1]["terminal_growth"] == pytest.approx(2.5)
+    assert v4.normalize_segments("nope") == []
+
+
 def test_path_drivers_are_supported_and_validate():
     packet = _packet()
     packet["drivers"] = {

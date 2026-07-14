@@ -80,6 +80,25 @@ SCENARIO_OPTIONAL_KEYS = (
     "exit_method",
     "guardrail_flags",
     "drivers",
+    # Schema v3 (2026-07-14): per-segment sum-of-parts operating models. For a
+    # multi-segment company the analyst can author one operating path PER
+    # segment (Search vs Cloud vs YouTube) instead of one blended company path,
+    # and the deterministic bridge prices each segment independently and sums.
+    "segments",
+)
+
+# Schema v3: a per-segment operating model. All fields optional except name;
+# absent paths fall back to the consolidated scenario drivers so a partially
+# authored SOTP still prices.
+SEGMENT_KEYS = (
+    "name",
+    "revenue_share",
+    "revenue_path",
+    "ebit_margin_path",
+    "fcf_margin_path",
+    "terminal_growth",
+    "terminal_multiple",
+    "exit_method",
 )
 
 REQUIRED_PACKET_KEYS = (
@@ -207,6 +226,53 @@ def normalize_guardrail_flags(value: Any) -> dict[str, bool]:
     for flag, raw in value.items():
         if flag in SUPPORTED_GUARDRAIL_FLAGS:
             out[flag] = bool(raw)
+    return out
+
+
+def normalize_segments(value: Any, *, max_segments: int = 8) -> list[dict[str, Any]]:
+    """Normalize an authored per-segment sum-of-parts operating model.
+
+    Each entry keeps only whitelisted keys; paths are coerced; a segment
+    without a usable name is dropped. Returns [] when no segment carries a
+    name, so the bridge cleanly falls back to the consolidated model.
+    """
+    if isinstance(value, dict):
+        value = [{"name": k, **(v if isinstance(v, dict) else {})}
+                 for k, v in value.items()]
+    if not isinstance(value, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for raw in value[:max_segments]:
+        if not isinstance(raw, dict):
+            continue
+        name = str(raw.get("name") or raw.get("segment") or "").strip()
+        if not name:
+            continue
+        seg: dict[str, Any] = {"name": name[:80]}
+        share = _safe_float(raw.get("revenue_share"))
+        if share is not None and share > 0:
+            seg["revenue_share"] = share if share <= 1.0 else share / 100.0
+        rev_path = coerce_path(raw.get("revenue_path"), kind="growth", lo=-0.60, hi=1.00)
+        if rev_path:
+            seg["revenue_path"] = rev_path
+        ebit_path = coerce_path(raw.get("ebit_margin_path"), kind="level",
+                                lo=-0.30, hi=0.80)
+        if ebit_path:
+            seg["ebit_margin_path"] = ebit_path
+        fcf_path = coerce_path(raw.get("fcf_margin_path"), kind="level",
+                               lo=-0.20, hi=0.60)
+        if fcf_path:
+            seg["fcf_margin_path"] = fcf_path
+        tg = _safe_float(raw.get("terminal_growth"))
+        if tg is not None:
+            seg["terminal_growth"] = tg if abs(tg) <= 1.5 else tg / 100.0
+        tm = _safe_float(raw.get("terminal_multiple"))
+        if tm is not None and tm > 0:
+            seg["terminal_multiple"] = tm
+        exit_method = normalize_exit_method(raw.get("exit_method"))
+        if exit_method:
+            seg["exit_method"] = exit_method
+        out.append(seg)
     return out
 
 

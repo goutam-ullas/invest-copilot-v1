@@ -259,6 +259,40 @@ def _substrate_summary(substrate: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _segment_pit_context(conn, *, symbol: str, anchor: str,
+                         sector: str | None) -> list[dict[str, Any]]:
+    """Leak-proof PIT product-segment mix for the analyst prompt (or [])."""
+    try:
+        from . import v4_fundamental_anchor_validation as fa
+        from . import v4_operating_model_bridge as omb
+
+        snap = fa._fundamental_snapshot(
+            conn, symbol=symbol, anchor=anchor, sector=sector)
+        if not snap:
+            return []
+        revenue = float(snap["revenue"])
+        ebitda = _safe_float(snap.get("ebitda"))
+        ebit_margin = (
+            ebitda / revenue if ebitda is not None and revenue > 0 else 0.18)
+        segs = omb._segment_pit_snapshot(
+            conn,
+            symbol=symbol,
+            anchor=anchor,
+            total_revenue=revenue,
+            default_ebit_margin=ebit_margin,
+        )
+        return [
+            {
+                "name": s["name"],
+                "revenue_share": round(float(s["fraction"]), 4),
+                "operating_margin": round(float(s["ebit_margin"]), 4),
+            }
+            for s in segs
+        ]
+    except Exception:
+        return []
+
+
 def _cell_research_context(
     conn,
     *,
@@ -309,6 +343,8 @@ def _cell_research_context(
             "source": sell_side.get("source"),
         },
         "pack": _load_pack_summary(conn, symbol=symbol, anchor=anchor, region=region),
+        "segments": _segment_pit_context(
+            conn, symbol=symbol, anchor=anchor, sector=sector),
         "substrate": _substrate_summary(substrate),
         "substrate_raw": substrate,
         "rank_prior": {
@@ -355,6 +391,16 @@ CAGR:
 Paths must be genuinely year-specific (front-loaded, decelerating, or
 inflecting) — do NOT just restate the same growth rate five times.
 
+SUM-OF-PARTS — when the context supplies a `segments` breakdown (a
+multi-segment company), author a per-segment operating model instead of one
+blended company path. Add scenario.segments: a list of
+{{name (match the supplied segment names), revenue_path (5 YoY growth rates),
+ebit_margin_path (5 levels), fcf_margin_path (5 levels, optional),
+exit_method, terminal_multiple, terminal_growth}}. Give a high-growth,
+high-multiple segment (e.g. Cloud/Software) a different trajectory and exit
+from a mature, low-multiple one (e.g. legacy hardware/retail) — that
+divergence is the entire point of segment modelling.
+
 Be bold only when evidence supports it. Avoid future knowledge, realized returns,
 or facts after the anchor date."""
 
@@ -380,6 +426,11 @@ def _user_prompt(context: dict[str, Any], *, horizons: list[int]) -> str:
             },
             "exit_method": "one of supported_exit_methods",
             "guardrail_flags": {"high_growth_subscription": "bool, etc."},
+            "segments": (
+                "for multi-segment names: list of {name, revenue_path, "
+                "ebit_margin_path, fcf_margin_path, exit_method, "
+                "terminal_multiple, terminal_growth} — one per supplied segment"
+            ),
             "price_by_method": {
                 "dcf": "absolute price",
                 "comps": "absolute price",
@@ -502,6 +553,9 @@ def _normalize_scenarios(value: Any, *, spot: float) -> list[dict[str, Any]]:
         flags = v4.normalize_guardrail_flags(scenario.get("guardrail_flags"))
         if flags:
             clean["guardrail_flags"] = flags
+        segments = v4.normalize_segments(scenario.get("segments"))
+        if segments:
+            clean["segments"] = segments
         by_method = scenario.get("price_by_method")
         if isinstance(by_method, dict):
             clean_methods = {}
@@ -517,9 +571,11 @@ def _normalize_scenarios(value: Any, *, spot: float) -> list[dict[str, Any]]:
             clean["price"] = price
         # Keep a scenario if it can be priced directly OR carries an authored
         # operating model (schema v2 paths) the operating bridge can price.
-        has_operating_model = isinstance(clean.get("drivers"), dict) and any(
-            k in clean["drivers"]
-            for k in ("revenue_path", "ebit_margin_path", "fcf_margin_path")
+        has_operating_model = bool(clean.get("segments")) or (
+            isinstance(clean.get("drivers"), dict) and any(
+                k in clean["drivers"]
+                for k in ("revenue_path", "ebit_margin_path", "fcf_margin_path")
+            )
         )
         if "price" in clean or "price_by_method" in clean or has_operating_model:
             out.append(clean)
@@ -623,6 +679,26 @@ def _stub_response(context: dict[str, Any], *, horizons: list[int],
                         "terminal_growth": 0.025,
                         "terminal_multiple": 14.0,
                     },
+                    # Schema v3: a two-part sum-of-parts (a high-growth software
+                    # part + a mature part). Segment names are matched loosely
+                    # to the PIT segment mix, so unmatched names simply fall
+                    # back to the consolidated path.
+                    "segments": [
+                        {
+                            "name": "Cloud",
+                            "revenue_path": [0.28, 0.24, 0.20, 0.16, 0.13],
+                            "ebit_margin_path": [0.24, 0.27, 0.29, 0.31, 0.32],
+                            "exit_method": "ev_sales",
+                            "terminal_multiple": 8.0,
+                        },
+                        {
+                            "name": "Core",
+                            "revenue_path": [0.06, 0.05, 0.05, 0.04, 0.04],
+                            "ebit_margin_path": [0.30, 0.30, 0.31, 0.31, 0.31],
+                            "exit_method": "ev_ebitda",
+                            "terminal_multiple": 12.0,
+                        },
+                    ],
                 },
                 {
                     "name": "bull", "probability": 0.25,

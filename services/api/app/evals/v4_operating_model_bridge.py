@@ -12,19 +12,27 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import statistics
 from dataclasses import asdict, dataclass
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import text
 
 from ..db import get_engine
 from ..engines.expectations import common
+from ..engines.segment_engine import _dedupe_segment_rollups
 from . import model_scorecard as scorecard
 from . import v4_assumption_valuation as v4
 from . import v4_fundamental_anchor_validation as fa
 from . import v4_method_bridge_validation as mb
 from . import v4_sota_hybrid_validation as hybrid
+
+# Leak-proof PIT filing lag for annual segment disclosures: a FY 10-K is not
+# on file until ~2 months after period end, so an anchor may only rely on
+# segment periods that ended at least this many days earlier.
+SEGMENT_PIT_LAG_DAYS = int(os.getenv("V4_SEGMENT_PIT_LAG_DAYS", "90"))
 
 
 DEFAULT_REGION = "us"
@@ -81,6 +89,13 @@ METHOD_POLICIES: dict[str, dict[str, float] | None] = {
     # native_exit is resolved per-scenario from the analyst's authored
     # exit_method; the entry here is a placeholder so it enumerates in sweeps.
     "native_exit": None,
+    # Schema v3 (2026-07-14): segment sum-of-parts. `sotp` prices each PIT
+    # segment on its own operating model and sums; on single-segment names it
+    # is absent and these policies renormalise onto the consolidated methods.
+    "sotp_only": {"sotp": 1.0},
+    "sotp_dcf_comps": {"sotp": 0.45, "ev_ebitda": 0.35, "eps": 0.20},
+    "sotp_balanced": {"sotp": 0.50, "ev_ebitda": 0.30, "eps": 0.20},
+    "sotp_pathed_blend": {"sotp": 0.40, "dcf_pathed": 0.30, "ev_ebitda": 0.30},
 }
 
 SECTOR_EV_EBITDA = {
@@ -372,13 +387,101 @@ def _extended_snapshot(conn, *, symbol: str, anchor: str,
         fcf_margin = _clamp(fcf / revenue, -0.20, 0.60)
     else:
         fcf_margin = _clamp(ebitda_margin * 0.55, -0.10, 0.45)
+    # FCF conversion ratio (FCF margin / EBIT-proxy margin) so each SOTP segment
+    # can translate its operating margin into a segment FCF margin.
+    fcf_conversion = _clamp(fcf_margin / max(0.02, ebitda_margin), 0.10, 1.20)
+    segments = _segment_pit_snapshot(
+        conn,
+        symbol=symbol,
+        anchor=anchor,
+        total_revenue=revenue,
+        default_ebit_margin=ebitda_margin,
+    )
     return {
         **snap,
         "net_income": float(net_income) if net_income is not None else None,
         "eps": float(eps),
         "fcf_margin": float(fcf_margin),
         "ebitda_margin": float(ebitda_margin),
+        "fcf_conversion": float(fcf_conversion),
+        "segments": segments,
     }
+
+
+def _segment_pit_snapshot(
+    conn,
+    *,
+    symbol: str,
+    anchor: str,
+    total_revenue: float,
+    default_ebit_margin: float,
+    lag_days: int = SEGMENT_PIT_LAG_DAYS,
+) -> list[dict[str, Any]]:
+    """Leak-proof PIT product-segment mix for a symbol as of ``anchor``.
+
+    Uses ``company_segments`` but only periods whose 10-K would already be on
+    file (``period_end <= anchor - lag_days``), de-duplicates FMP parent
+    roll-ups against the consolidated PIT revenue, and returns each segment's
+    revenue fraction + operating (EBIT-proxy) margin. Returns [] for
+    single-segment names so the bridge falls back to the consolidated model.
+    """
+    try:
+        anchor_d = date.fromisoformat(str(anchor)[:10])
+    except Exception:
+        return []
+    cut = (anchor_d - timedelta(days=int(lag_days))).isoformat()
+    try:
+        period = conn.execute(text("""
+            SELECT period_end
+              FROM company_segments
+             WHERE symbol = :s
+               AND revenue IS NOT NULL
+               AND segment_name NOT LIKE 'geo:%'
+               AND segment_name NOT LIKE 'info:%'
+               AND period_end <= :cut
+             GROUP BY period_end
+            HAVING COUNT(*) >= 2
+             ORDER BY period_end DESC
+             LIMIT 1
+        """), {"s": symbol.upper(), "cut": cut}).fetchone()
+        if not period:
+            return []
+        rows = conn.execute(text("""
+            SELECT segment_name, revenue, operating_income
+              FROM company_segments
+             WHERE symbol = :s
+               AND period_end = :pe
+               AND revenue IS NOT NULL
+               AND segment_name NOT LIKE 'geo:%'
+               AND segment_name NOT LIKE 'info:%'
+             ORDER BY revenue DESC
+        """), {"s": symbol.upper(), "pe": period[0]}).fetchall()
+    except Exception:
+        return []
+    entries: list[dict[str, Any]] = []
+    for name, rev, oi in rows:
+        r = _safe_float(rev)
+        if r is None or r <= 0:
+            continue
+        entry: dict[str, Any] = {"name": str(name), "current_revenue": r}
+        margin = _safe_float(oi)
+        if margin is not None and r > 0:
+            entry["operating_margin"] = _clamp(float(margin) / r, -0.40, 0.80)
+        entries.append(entry)
+    if len(entries) < 2:
+        return []
+    entries = _dedupe_segment_rollups(entries, float(total_revenue), symbol.upper())
+    total = sum(e["current_revenue"] for e in entries)
+    if total <= 0:
+        return []
+    out: list[dict[str, Any]] = []
+    for e in entries:
+        out.append({
+            "name": e["name"],
+            "fraction": e["current_revenue"] / total,
+            "ebit_margin": float(e.get("operating_margin", default_ebit_margin)),
+        })
+    return out
 
 
 def _peer_median(
@@ -738,6 +841,188 @@ def _staged_dcf_price(
     return fa._sane_anchor_price(spot, equity / shares_t)
 
 
+def _seg_key(name: str) -> str:
+    """Loose key for matching authored segment names to PIT segment names."""
+    key = str(name or "").strip().lower()
+    for token in ("segment", "reportable", "the ", "google ", "& other", "and other"):
+        key = key.replace(token, "")
+    return "".join(ch for ch in key if ch.isalnum())
+
+
+def _match_authored_segment(
+    pit_name: str, authored: dict[str, dict[str, Any]]
+) -> dict[str, Any] | None:
+    if not authored:
+        return None
+    key = _seg_key(pit_name)
+    if key in authored:
+        return authored[key]
+    for akey, seg in authored.items():
+        if akey and (akey in key or key in akey):
+            return seg
+    return None
+
+
+def _segment_enterprise_value(
+    *,
+    base_revenue: float,
+    revenue_growth_path: list[float] | None,
+    revenue_cagr: float,
+    base_ebit_margin: float,
+    ebit_margin_path: list[float] | None,
+    base_fcf_margin: float,
+    fcf_margin_path: list[float] | None,
+    wacc: float,
+    terminal_growth: float,
+    exit_method: str,
+    ev_ebitda_mult: float,
+    ev_sales_mult: float,
+) -> float | None:
+    """Enterprise value for one segment (no net debt / share count applied)."""
+    if base_revenue <= 0 or wacc <= terminal_growth + 0.005:
+        return None
+    revenue_y = base_revenue
+    pv_fcf = 0.0
+    for year in range(1, 6):
+        if revenue_growth_path:
+            g = _clamp(revenue_growth_path[min(year - 1, len(revenue_growth_path) - 1)],
+                       -0.35, 0.80)
+        else:
+            fade = (year - 1) / 4.0
+            g = _clamp(revenue_cagr * (1.0 - fade) + terminal_growth * fade, -0.25, 0.60)
+        revenue_y *= 1.0 + g
+        if fcf_margin_path:
+            m = fcf_margin_path[min(year - 1, len(fcf_margin_path) - 1)]
+        else:
+            m = base_fcf_margin
+        fcf_y = revenue_y * m
+        if fcf_y > 0:
+            pv_fcf += fcf_y / ((1.0 + wacc) ** (year - 0.5))
+    terminal_revenue = revenue_y * (1.0 + terminal_growth)
+    term_fcf_margin = fcf_margin_path[-1] if fcf_margin_path else base_fcf_margin
+    term_ebit_margin = ebit_margin_path[-1] if ebit_margin_path else base_ebit_margin
+    terminal_fcf = terminal_revenue * term_fcf_margin
+    terminal_ebitda = terminal_revenue * max(0.02, term_ebit_margin)
+
+    method = str(exit_method or "").lower()
+    if method in {"ev_ebitda", "comps"} and terminal_ebitda > 0:
+        terminal_ev = terminal_ebitda * _clamp(ev_ebitda_mult, 4.0, 35.0)
+    elif method in {"ev_sales"} and terminal_revenue > 0:
+        terminal_ev = terminal_revenue * _clamp(ev_sales_mult, 0.3, 12.0)
+    else:
+        # dcf / dcf_pathed / eps / pe → gordon-growth on segment FCF, blended
+        # with an EV/EBITDA sanity anchor when available.
+        vals = []
+        if terminal_fcf > 0 and wacc > terminal_growth + 0.005:
+            vals.append(terminal_fcf / (wacc - terminal_growth))
+        if terminal_ebitda > 0:
+            vals.append(terminal_ebitda * _clamp(ev_ebitda_mult, 4.0, 35.0))
+        if not vals:
+            return None
+        terminal_ev = sum(vals) / len(vals)
+        if terminal_ebitda > 0:
+            terminal_ev = _clamp(terminal_ev, terminal_ebitda * 4.0, terminal_ebitda * 35.0)
+    pv_terminal = terminal_ev / ((1.0 + wacc) ** 5)
+    ev = pv_fcf + pv_terminal
+    return ev if ev > 0 else None
+
+
+def _segment_sotp_price(
+    packet: dict[str, Any],
+    scenario: dict[str, Any],
+    *,
+    snapshot: dict[str, Any],
+    horizon: int,
+) -> float | None:
+    """Sum-of-parts price: each PIT segment priced on its own operating model.
+
+    When the analyst authors per-segment paths they drive each segment;
+    otherwise a structural SOTP runs — every segment inherits the consolidated
+    scenario growth path but keeps its OWN base operating margin and mix, which
+    already differentiates a high-margin Cloud/Software segment from a
+    low-margin retail one. Returns None (→ consolidated fallback) when the name
+    has no leak-proof PIT segment breakdown.
+    """
+    segments_pit = snapshot.get("segments") or []
+    if len(segments_pit) < 2:
+        return None
+    spot = float(snapshot["spot"])
+    total_revenue = float(snapshot["revenue"])
+    shares = float(snapshot["shares"])
+    net_debt = float(snapshot.get("net_debt") or 0.0)
+    fcf_conversion = float(snapshot.get("fcf_conversion") or 0.55)
+    peers = snapshot.get("peer_medians") or {}
+    sector = str(snapshot.get("sector") or "Unknown")
+
+    cons_rev_path = _as_growth_path(_driver(packet, scenario, "revenue_path"))
+    cons_rev_cagr = _as_rate(_driver(packet, scenario, "revenue_cagr"), default=0.03)
+    wacc = _as_rate(_driver(packet, scenario, "wacc"), default=0.095, lo=0.04, hi=0.25)
+    terminal_growth = _as_rate(
+        _driver(packet, scenario, "terminal_growth"),
+        default=0.025, lo=-0.03, hi=min(0.06, wacc - 0.01))
+    share_change = _as_rate(
+        _driver(packet, scenario, "share_count_change"), default=0.0, lo=-0.20, hi=0.30)
+    ev_ebitda_default = _as_multiple(
+        peers.get("ev_ebitda"),
+        default=_sector_default(SECTOR_EV_EBITDA, sector, 12.0), lo=3.0, hi=45.0)
+    ev_sales_default = _as_multiple(
+        peers.get("ev_sales"),
+        default=_sector_default(SECTOR_EV_SALES, sector, 2.0), lo=0.2, hi=35.0)
+
+    authored = {_seg_key(s["name"]): s
+                for s in v4.normalize_segments(scenario.get("segments"))}
+
+    years = max(0.05, int(horizon) / 365.0)
+    ev_sum = 0.0
+    priced_segments = 0
+    for seg in segments_pit:
+        base_rev = float(seg["fraction"]) * total_revenue
+        if base_rev <= 0:
+            continue
+        a = _match_authored_segment(seg["name"], authored) or {}
+        seg_rev_path = a.get("revenue_path") or cons_rev_path
+        seg_ebit_path = a.get("ebit_margin_path")
+        seg_fcf_path = a.get("fcf_margin_path")
+        base_ebit = _as_margin(seg.get("ebit_margin"), default=0.18)
+        if seg_ebit_path:
+            base_ebit = seg_ebit_path[0]
+        base_fcf = _clamp(base_ebit * fcf_conversion, -0.20, 0.55)
+        seg_wacc = _as_rate(a.get("wacc"), default=wacc, lo=0.04, hi=0.25)
+        seg_tg = _as_rate(a.get("terminal_growth"), default=terminal_growth,
+                          lo=-0.03, hi=min(0.06, seg_wacc - 0.01))
+        exit_method = v4.normalize_exit_method(a.get("exit_method")) or "dcf_pathed"
+        ev_ebitda_mult = _as_multiple(
+            a.get("terminal_multiple"), default=ev_ebitda_default, lo=3.0, hi=45.0)
+        ev_sales_mult = _as_multiple(
+            a.get("terminal_multiple") if exit_method == "ev_sales" else None,
+            default=ev_sales_default, lo=0.2, hi=12.0)
+        ev_seg = _segment_enterprise_value(
+            base_revenue=base_rev,
+            revenue_growth_path=seg_rev_path,
+            revenue_cagr=cons_rev_cagr,
+            base_ebit_margin=base_ebit,
+            ebit_margin_path=seg_ebit_path,
+            base_fcf_margin=base_fcf,
+            fcf_margin_path=seg_fcf_path,
+            wacc=seg_wacc,
+            terminal_growth=seg_tg,
+            exit_method=exit_method,
+            ev_ebitda_mult=ev_ebitda_mult,
+            ev_sales_mult=ev_sales_mult,
+        )
+        if ev_seg is None:
+            return None
+        ev_sum += ev_seg
+        priced_segments += 1
+    if priced_segments < 2 or ev_sum <= 0:
+        return None
+    shares_t = max(1.0, shares * ((1.0 + share_change) ** years))
+    equity = ev_sum - net_debt
+    if equity <= 0:
+        return None
+    return fa._sane_anchor_price(spot, equity / shares_t)
+
+
 def _scenario_method_prices(
     packet: dict[str, Any],
     scenario: dict[str, Any],
@@ -866,6 +1151,13 @@ def _scenario_method_prices(
     )
     if pathed_dcf is not None:
         prices["dcf_pathed"] = pathed_dcf
+    # Segment sum-of-parts: prices each PIT segment independently and sums.
+    # Returns None (→ omitted) for single-segment names, so sotp policies
+    # gracefully fall back to consolidated methods there.
+    sotp_price = _segment_sotp_price(
+        packet, scenario, snapshot=snapshot, horizon=horizon)
+    if sotp_price is not None:
+        prices["sotp"] = sotp_price
     if eps_t is not None and eps_t > 0:
         price = fa._sane_anchor_price(spot, eps_t * pe_mult)
         if price is not None:
@@ -1119,6 +1411,30 @@ def default_candidates() -> list[OperatingBridgeCandidate]:
                         "calibrated",
                         width_mult,
                     ))
+    # Schema v3 (2026-07-14): segment sum-of-parts policies. Even before any
+    # analyst authors per-segment paths, the structural SOTP (per-segment base
+    # margins + mix, consolidated growth) differentiates multi-segment mega-caps
+    # from a single blended path. On single-segment names the sotp method is
+    # absent and these renormalise onto the consolidated methods.
+    for source in ("a1", "a2", "operating_blend"):
+        for policy in ("sotp_dcf_comps", "sotp_balanced", "sotp_pathed_blend"):
+            for weight in (0.20, 0.35, 0.50):
+                for width_mult in (0.90, 1.0, 1.10):
+                    name = f"sotp_{source}_{policy}_cw{weight:.2f}_m{width_mult:.2f}"
+                    if name in seen:
+                        continue
+                    seen.add(name)
+                    out.append(OperatingBridgeCandidate(
+                        name,
+                        source,
+                        policy,
+                        weight,
+                        "calibrated",
+                        width_mult,
+                        weight,
+                        "calibrated",
+                        width_mult,
+                    ))
     # Diagnostic checkpoint 2026-07-14: full operating-model policies were too
     # noisy, but EV/EBITDA carried the least-bad center and some 365d rank
     # signal. Keep small calibrated-width tilts in the standard sweep so future
@@ -1163,6 +1479,7 @@ def default_candidates() -> list[OperatingBridgeCandidate]:
             "dcf_only",
             "staged_dcf_only",
             "pathed_dcf_only",
+            "sotp_only",
             "eps_only",
             "ev_ebitda_only",
             "ev_sales_only",

@@ -367,6 +367,85 @@ def test_high_growth_subscription_flag_unblocks_comm_services_ev_sales(tmp_path)
     assert flagged.get("ev_sales_repaired", 0) > 0
 
 
+def _seed_segments(conn, symbol, period_end, segs):
+    for name, rev, oi in segs:
+        conn.execute(text("""
+            INSERT INTO company_segments
+              (symbol, period_end, segment_name, revenue, operating_income, source, fy, fp)
+            VALUES(:s, :pe, :name, :rev, :oi, 'xbrl', 2020, 'FY')
+        """), {"s": symbol, "pe": period_end, "name": name, "rev": rev, "oi": oi})
+
+
+def test_segment_pit_snapshot_is_leak_proof(tmp_path):
+    eng = _engine(tmp_path)
+    with eng.begin() as conn:
+        # A leak-proof period (well before anchor-90d) and a leaky one (after).
+        _seed_segments(conn, "Z", "2020-12-31",
+                       [("Cloud", 40e9, 12e9), ("Core", 60e9, 18e9)])
+        _seed_segments(conn, "Z", "2021-12-31",
+                       [("Cloud", 99e9, 30e9), ("Core", 1e9, 0.1e9)])
+    with eng.connect() as conn:
+        segs = omb._segment_pit_snapshot(
+            conn, symbol="Z", anchor="2022-01-03",
+            total_revenue=100e9, default_ebit_margin=0.2)
+    # anchor 2022-01-03 - 90d = 2021-10-05, so the 2021-12-31 period is a leak
+    # and must be excluded; only the 2020-12-31 mix is used.
+    names = {s["name"]: s for s in segs}
+    assert set(names) == {"Cloud", "Core"}
+    assert names["Cloud"]["fraction"] == pytest.approx(0.40, abs=0.01)
+    assert names["Cloud"]["ebit_margin"] == pytest.approx(0.30, abs=0.01)
+
+
+def test_segment_sotp_prices_structurally_and_honours_authored_paths(tmp_path):
+    snap = _snapshot_for(tmp_path)
+    # Two segments: a high-margin cloud part and a low-margin core part.
+    snap = {
+        **snap,
+        "fcf_conversion": 0.6,
+        "segments": [
+            {"name": "Cloud", "fraction": 0.4, "ebit_margin": 0.30},
+            {"name": "Core", "fraction": 0.6, "ebit_margin": 0.12},
+        ],
+    }
+    packet = {"drivers": {"revenue_cagr": {"base": 0.08}, "wacc": {"base": 0.09},
+                          "terminal_growth": {"base": 0.025}}}
+
+    # Structural SOTP: no authored segments, but per-segment margins/mix apply.
+    structural = omb._segment_sotp_price(
+        packet, {"name": "base", "probability": 1.0}, snapshot=snap, horizon=365)
+    assert structural is not None and structural > 0
+
+    # Authored SOTP: cloud grows faster than the consolidated 8% -> lifts the
+    # price, while staying inside the sane-anchor band (a too-aggressive
+    # ev_sales exit would blow past 5x spot and correctly return None).
+    authored = omb._segment_sotp_price(
+        packet,
+        {"name": "base", "probability": 1.0,
+         "segments": [
+             {"name": "Cloud", "revenue_path": [0.16, 0.14, 0.12, 0.10, 0.08],
+              "ebit_margin_path": [0.30, 0.32, 0.34, 0.35, 0.36], "exit_method": "ev_sales",
+              "terminal_multiple": 5.0},
+             {"name": "Core", "revenue_path": [0.03, 0.03, 0.02, 0.02, 0.02],
+              "ebit_margin_path": [0.12, 0.12, 0.12, 0.12, 0.12], "exit_method": "ev_ebitda"},
+         ]},
+        snapshot=snap, horizon=365)
+    assert authored is not None
+    assert authored > structural
+
+
+def test_segment_sotp_returns_none_for_single_segment(tmp_path):
+    snap = _snapshot_for(tmp_path)  # symbol A has no seeded segments
+    assert snap.get("segments") in (None, [])
+    packet = {"drivers": {"revenue_cagr": {"base": 0.08}, "wacc": {"base": 0.09}}}
+    got = omb._segment_sotp_price(
+        packet, {"name": "base", "probability": 1.0}, snapshot=snap, horizon=365)
+    assert got is None
+    # and the sotp method key is absent from the consolidated method prices
+    prices = omb._scenario_method_prices(
+        packet, {"name": "base", "probability": 1.0}, snapshot=snap, horizon=365)
+    assert "sotp" not in prices
+
+
 def test_run_scores_operating_bridge_candidates(tmp_path, monkeypatch):
     eng = _engine(tmp_path)
     _seed(eng)
