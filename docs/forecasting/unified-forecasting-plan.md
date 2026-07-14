@@ -2033,6 +2033,35 @@ gated on a cheaper one proving the ground is solid:
 - **Phase 5 — forward ledger:** from a cutoff, log live predictions, resolve at 180/365d; the
   arbiter for any external edge claim.
 
+Phase 1 — measurement hardening RESULT (2026-07-14, zero-LLM):
+
+- Built `forecast_significance.py` (bootstrap CIs; paired-diff CI + min-detectable-effect;
+  Diebold-Mariano for CRPS; per-anchor IC sign test) + `v4_factor_baseline.py` (PIT 12-1
+  momentum, low-vol, composite). Tests green (8). Ran on the 30-name / 4-anchor panel
+  (`/tmp/p1_factor.json`, 1000 bootstraps).
+- SOBERING, and exactly what P1 was for: on this panel NOTHING within-sector is statistically
+  significant. 365d within-sector IC — champion **0.238 [95% CI −0.13, 0.68]**, momentum 0.168,
+  Street 0.019; champion-vs-momentum within-sector diff **0.035, p=0.57**. The
+  min-detectable-effect at 80% power is **~0.6–1.1** for within-sector IC, while real
+  forecasting edges are 0.02–0.05 — i.e. the panel is ~15–30x too small/noisy to measure the
+  thing we're trying to improve. low_vol is significantly NEGATIVE within-sector
+  (−0.35 [−0.56,−0.03]) in this mega-cap/2022-25 window; momentum ~0.17 (also CI-straddles-zero).
+- The ONE significant result: 365d POOLED (cross-sector) IC is positive — champion
+  **0.328 [0.06, 0.52]**. So our demonstrable skill is CROSS-sector; within-sector selection is
+  aspirational and currently UNMEASURABLE.
+- Reconciliation with A/B: those were PAIRED, same-cell overlay gains (low paired variance,
+  LOO-stable) — real vs our own prior. This P1 result is about our ABSOLUTE edge vs EXTERNAL
+  baselines (momentum/Street), which is NOT yet statistically established. Both can be true.
+- Kill-gate reading: AMBER. We do not clearly beat plain 12-1 momentum within-sector (p=0.57),
+  but we don't clearly lose either — it's unmeasurable here. The LLM's marginal within-sector
+  value over a free factor is unproven; P3's information lever must clear a MODERATE bar to even
+  register.
+- Implications (update to the roadmap): P2 (widen universe) is now MANDATORY and quantitatively
+  justified. MDE ~ 1/sqrt(effective n); widening names 17->~150/anchor AND anchors 4->~8-10 cuts
+  MDE ~4-6x to ~0.12-0.17 — enough to detect a MODERATE within-sector edge (>=~0.15), not a tiny
+  one. Ambition recalibrated accordingly: target a moderate, measurable within-sector edge, and
+  size P2 to make it detectable before spending on P3.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
