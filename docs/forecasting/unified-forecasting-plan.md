@@ -2216,6 +2216,23 @@ Phase 1.8b — DIRECT cutoff-matched validation of the SOTA CHAMPION pipeline (2
   but the anonymized-Opus test isolates memorization with NO capability confound, so robust.
 - Ship-dark experimental `..._a1_gpt4o_cutoff:v1` rows left tagged in prod (no reader queries).
 
+Phase 1.8c — FULL original scorecard re-run with GPT-4o on post-cutoff anchors (2026-07-15):
+
+- Ran the ORIGINAL 4-bucket leaderboard (CRPS/abs-p50/coverage/pooled-IC/SN-IC/L-S) on the
+  GPT-4o cutoff-matched champion (a1_gpt4o_cutoff) vs the memorized Opus champion, calibrated V4,
+  momentum, and Street — at the ONLY GPT-4o-memorization-free anchors, 2024-01-02 + 2025-01-02.
+- EVERY bucket collapses when memorization is removed (365d, Opus->GPT-4o): CRPS 38.7->44.2,
+  abs-p50 21.2->23.0, coverage 0.62->0.23, pooled IC 0.141->-0.119, SN-IC 0.168->0.008, L/S
+  0.117->-0.132. 180d same story. So the entire original result set was memorization-inflated
+  across ALL four buckets, not just within-sector rank.
+- The memorization-free LLM champion is WORSE than a free momentum factor on ranking (momentum
+  SN-IC 0.14-0.23, pooled 0.31-0.47 vs GPT-4o 0.01-0.08 / -0.12-0.05) and worse than calibrated
+  V4 on essentially everything. The only signals that survive memorization removal are MECHANICAL:
+  momentum + calibrated V4 (deterministic rank-tilt).
+- Caveats: GPT-4o < Opus capability (the coverage 0.16-0.23 collapse is partly a calibration/
+  capability effect), small n (2 anchors); but anonymized-Opus (0.00, no capability confound)
+  already isolated memorization. Ship-dark `..._gpt4o_cutoff:v1` rows left tagged in prod.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
