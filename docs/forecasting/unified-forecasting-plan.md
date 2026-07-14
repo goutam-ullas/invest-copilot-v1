@@ -1975,6 +1975,34 @@ V4 schema-v2 pilot — READY TO RUN (awaiting spend go, 2026-07-14):
   AND cuts the upside miss rate without hurting CRPS; otherwise the A+B champion stands and
   the paid lever is closed too.
 
+V4 schema-v2 pilot — RAN, FAILS THE GATE (2026-07-14):
+
+- Executed the paid pilot (~$0.7 total, A1=claude-opus-4-8; the A2/gpt-5.5 seat was dead all
+  run — OpenAI 429 "exceeded quota" — so this is A1-only, no ensemble). First anchor 2023-01-03
+  was a mis-pick (its eligible v1 panel is Energy/Healthcare/Staples; the 8 Tech names aren't
+  cached there). Re-scoped to **2025-01-02**, the only anchor with all 13 hard-sector names.
+  Collected 13/13 A1 schema-v2 cells; all v2 packets DID carry authored `revenue_path` (the
+  schema-v2 machinery works). Wrote a distinct lineage `..._a1_schema2:v1` via `--variant-tag`,
+  baseline preserved. Comparator artifacts `/tmp/s2_compare.json` + `/tmp/s2_pooled.json`.
+- Result (pooled 2023+2025, 34 cells; read the stable per-sector within-IC — the pooled
+  overall SN-IC swing is small-group noise): schema-v2 did NOT help on any gate criterion.
+  365d Technology within-IC -0.167 -> -0.143 (flat); Consumer Cyclical / Industrials
+  unchanged/noise; upside miss rate 0.353 -> 0.375 (worse); winner signed error -0.30 ->
+  -0.333 (MORE upside-conservative, worse); CRPS 46.6 -> 49.2 and coverage 0.471 -> 0.438
+  (both worse). 180d similar (Tech within-IC 0.429 -> 0.286, worse).
+- VERDICT: the gate required within-sector IC up AND upside miss down without CRPS harm — none
+  held. The paid schema-v2 lever does NOT pay off. Caveats (small n, one hard year, A1-only,
+  raw-center not full-pipeline) mean this is "does not clear the bar to justify a broader
+  collect," not a universal disproof — but the direction is consistent single-anchor and
+  pooled. **All levers, cheap (A/B/C) and paid (schema-v2), are now exhausted; the A+B champion
+  stands as the best model on this panel.**
+- Deeper finding: richer authored operating inputs did not make the frontier LLM rank better
+  within-sector or price winners higher — the within-sector limitation is the analyst's
+  JUDGMENT, not the assumption FORMAT. The path forward is a genuinely different signal or a
+  broader universe, not more prompt structure. Ship-dark experimental rows `..._a1_schema2:v1`
+  / `..._a2_schema2:v1` left in `forecast_ledger` + `v4_assumption_packets` (tagged, no reader
+  queries them).
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
