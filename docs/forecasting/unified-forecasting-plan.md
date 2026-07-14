@@ -1927,6 +1927,34 @@ V4 conditional width from analyst disagreement — Workstream C checkpoint (FALS
   (leave-one-SECTOR-out + subsample stability + sector-neutral panel/Street baseline) before
   any paid center work.
 
+V4 A+B champion falsification — Workstream D checkpoint (PASSES, 2026-07-14):
+
+- New zero-LLM harness `services/api/app/evals/v4_sota_robustness.py` (+ test, 4 cases).
+  Compares the ORIGINAL priced champion (A1 full, 1.10 width), the A+B champion (A repaired
+  center + B 365d upside 1.85), and Street (sell-side target spread) on the cached 140-row
+  panel, sliced per-anchor, leave-one-SECTOR-out, and per-sector within-IC. Ran read-only on
+  the Fly worker (`/tmp/e11_v4_robustness.json`, 0 LLM).
+- Overall 365d confirmed: A+B SN-IC 0.238 vs original 0.149; CRPS 32.20 vs 32.61; coverage
+  0.771 vs 0.671; pooled rank ~flat. A+B beats Street at the sector-neutral level decisively
+  (SN-IC 0.238 vs Street 0.019; CRPS 32.20 vs 36.19; coverage 0.771 vs 0.40) — the meaningful
+  "better within-sector stock-picking than the consensus baseline" claim.
+- Leave-one-SECTOR-out: **7/7 sector drops keep A+B > original on SN-IC** (delta +0.017 to
+  +0.276) — the gain is NOT a one-sector artifact. Largest per-sector contributions: Energy
+  (within-IC 0.20->0.75) and Consumer Defensive (0.50->1.00).
+- Per-anchor: CRPS AND coverage improve in ALL 4 anchors; SN-IC improves in 3/4 (2022
+  -0.117->0.167, 2023 0.379->0.467, 2025 0.002->0.06) with a modest give-back in 2024
+  (0.333->0.257, a year where A1's within-sector rank was already strong; n=18, within
+  small-panel noise). Not a single-anchor artifact.
+- Honest caveats: the SN gain is anchor-heterogeneous and concentrated in a few sectors;
+  Technology / Industrials / Consumer Cyclical have poor within-sector rank for BOTH models
+  (a genuine hard-sector limitation); the panel is still 30 large-caps.
+- VERDICT: A+B is robust enough to GREENLIGHT the scoped paid schema-v2 pilot. Re-scoped
+  target for that pilot (now doubly motivated): use explicit authored 5yr operating paths to
+  (a) de-bias A1's upside-conservative center [the B residual, coverage caps at 0.771] and
+  (b) add within-sector discrimination in the hard sectors where BOTH models rank poorly
+  [Tech/Industrials/Consumer Cyclical]. Keep it a 10-15 cell pilot in those sectors before
+  any grid recollect; the broader-universe generalization test comes free with the collect.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
