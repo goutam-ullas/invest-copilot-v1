@@ -2003,6 +2003,36 @@ V4 schema-v2 pilot — RAN, FAILS THE GATE (2026-07-14):
   / `..._a2_schema2:v1` left in `forecast_ledger` + `v4_assumption_packets` (tagged, no reader
   queries them).
 
+Edge step-improvement roadmap (2026-07-14) — rigor-preserving, gated:
+
+After A/B (win) + C (falsified) + D (passed) + schema-v2 (paid, failed), the cheap/format levers
+are spent. Real gains need a MORE MEASURABLE panel and genuinely NEW information, built on a
+rigor spine so we never ship within-noise wins (the schema-v2 trap). Sequenced, each paid phase
+gated on a cheaper one proving the ground is solid:
+
+- Rigor spine (all phases): leak-proof PIT; walk-forward + leave-one-anchor-out +
+  leave-one-SECTOR-out (falsify, not optimize; never select on the eval fold); significance-gate
+  every delta; score the WEAKNESS (within-sector held-out IC), not pooled; forward ledger is the
+  only arbiter for public claims.
+- **Phase 1 — harden measurement (ZERO-LLM, prerequisite):** baseline battery (factor
+  composite: momentum/quality/value/low-vol; consensus-drift naive; sector-neutral null) +
+  statistical power (bootstrap CIs, paired Diebold-Mariano for CRPS, sign/rank tests for IC,
+  min-detectable-effect at current n). Output: honest "vs factor models" scorecard + required
+  sample size. Kill: if a plain factor composite already matches us within-sector, the LLM edge
+  re-frames.
+- **Phase 2 — widen the evaluation universe (paid, sized by P1):** SOTA panel 30 -> ~100-150
+  names across sectors/caps, PIT-gated + leak-audited; re-run A+B falsification at scale. Kill:
+  edge evaporates at scale = mega-cap artifact.
+- **Phase 3 — information lever (paid, gated on P2):** the ship-dark real-economy-depth program
+  (FRED substrate, industry_outlook, value_chain_winners_losers, get_forward_demand) A/B'd vs a
+  no-info control. Two hard constraints: must add orthogonal/forward info (verify vs control) AND
+  resolve to SINGLE-NAME within-sector positioning. Staged 3a demand/supply -> 3b value-chain
+  single-name -> 3c variant-vs-consensus. Gate: within-sector held-out IC up, significance-tested.
+- **Phase 4 — economic value (if P3 passes):** sector-neutral long-short on the wide universe,
+  risk-adjusted (IR/Sharpe, turnover, drawdown) with a transaction-cost haircut.
+- **Phase 5 — forward ledger:** from a cutoff, log live predictions, resolve at 180/365d; the
+  arbiter for any external edge claim.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
