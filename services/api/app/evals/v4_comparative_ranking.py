@@ -104,13 +104,23 @@ def _recent_snippets(snippets: list, anchor: str, *, max_age_days: int = 730,
     return [_compact_snippet(s) for _, s in scored[:limit]]
 
 
-def _compact_peer(conn, *, symbol: str, anchor: str, region: str,
-                  max_snippets: int = 6) -> dict[str, Any] | None:
-    """Lean, PRICE-BLIND PIT context for one peer, pulled from build_pack.evidence.
+_ANON_STRIP = ("symbol", "anchor", "latest_period")  # identity hints removed when anonymized
 
-    The real fundamentals live under `evidence` (quality/forensic, growth+margin
-    history, guidance track record, consensus dispersion, segment mix, dated news
-    snippets) — NONE of which is price/target/market-cap, so it is ranking-safe.
+
+def _compact_peer(conn, *, symbol: str, anchor: str, region: str,
+                  max_snippets: int = 6, label: str | None = None,
+                  include_news: bool = True) -> dict[str, Any] | None:
+    """PRICE-BLIND, leak-free PIT context for one peer.
+
+    Fundamentals come from the PIT `pit_fundamentals` assembler (build_pack's
+    structured evidence is NON-PIT and withheld — see the LEAK GUARD). Only dated,
+    price-scrubbed `snippets` are PIT-safe qualitative context.
+
+    label!=None -> ANONYMIZED arm: the peer is presented as a generic label with
+    identity hints stripped (no real ticker/name, no fiscal-period date) and NO
+    news (news names the company). This removes the model's ability to recall the
+    real name's realized outcome, isolating fundamental reasoning from
+    training-data memorization.
     """
     try:
         from ..engines.quant_briefing import build_pack
@@ -119,31 +129,38 @@ def _compact_peer(conn, *, symbol: str, anchor: str, region: str,
         pack = None
     if not isinstance(pack, dict) or not pack.get("ok"):
         return None
-    # LEAK GUARD (verified 2026-07-14): build_pack's STRUCTURED evidence
-    # (fundamentals / growth_margin_history / consensus_growth /
-    # guidance_track_record / segments) is NOT point-in-time — identical across
-    # as_of dates, i.e. it leaks future fundamentals. Do NOT feed it. Only the
-    # dated `snippets` respect as_of; those are the sole PIT-safe fundamental
-    # context until a real PIT fundamentals source exists (see P1.6 blocker).
-    # `pack.get("leaked")` here flags PRICE/RATING language in snippets (not
-    # time-leakage); those are scrubbed per-snippet in _recent_snippets.
     ev = pack.get("evidence") or {}
     from . import pit_fundamentals as pitf
-    peer = {
-        "symbol": symbol.upper(),
-        "sector": ev.get("sector"),
-        "pit_fundamentals": pitf.pit_fundamentals(conn, symbol=symbol, anchor=anchor),
-        "news_filings": _recent_snippets(ev.get("snippets") or [], anchor,
-                                         limit=max_snippets),
-    }
+    fund = pitf.pit_fundamentals(conn, symbol=symbol, anchor=anchor)
+    if label is not None:
+        if isinstance(fund, dict):
+            fund = {k: v for k, v in fund.items() if k not in _ANON_STRIP}
+        peer = {"company": label, "sector": ev.get("sector"), "pit_fundamentals": fund}
+    else:
+        peer = {
+            "symbol": symbol.upper(),
+            "sector": ev.get("sector"),
+            "pit_fundamentals": fund,
+            "news_filings": (_recent_snippets(ev.get("snippets") or [], anchor,
+                                              limit=max_snippets)
+                             if include_news else None),
+        }
     return {k: v for k, v in peer.items() if v not in (None, {}, [])}
 
 
-def _system_prompt() -> str:
-    return """You are a state-of-the-art buy-side sector analyst running a
+_ANON_CLAUSE = """
+The companies are ANONYMIZED (Company A, B, C, ...). You do NOT know which real
+companies these are — do not guess. Rank PURELY on the supplied point-in-time
+fundamentals; refer to each peer by its given label.
+"""
+
+
+def _system_prompt(anonymized: bool = False) -> str:
+    anon = _ANON_CLAUSE if anonymized else ""
+    return f"""You are a state-of-the-art buy-side sector analyst running a
 point-in-time, price-blind ranking exercise. You are given several companies in
 ONE sector as of an anchor date, described only by their point-in-time
-fundamentals and business — NO price, NO analyst target, NO market cap.
+fundamentals and business — NO price, NO analyst target, NO market cap.{anon}
 
 Your ONE job: rank these peers by expected TOTAL RETURN over each requested
 horizon, using only the supplied point-in-time facts. This is a relative
@@ -172,14 +189,18 @@ def _user_prompt(*, sector: str, anchor: str, peers: list[dict], horizons: list[
     })
 
 
+def _peer_id(p: dict) -> str:
+    return str(p.get("symbol") or p.get("company") or "")
+
+
 def _stub_rankings(peers: list[dict], anchor: str) -> dict[str, Any]:
     """Deterministic dry-run stub (no LLM): order by a stable hash, spread returns."""
-    order = sorted(peers, key=lambda p: hash((p["symbol"], anchor)) & 0xffff)
+    order = sorted(peers, key=lambda p: hash((_peer_id(p), anchor)) & 0xffff)
     n = len(order)
     out = []
     for i, p in enumerate(order):
         er = round(0.20 - 0.40 * (i / max(1, n - 1)), 4)  # +20% .. -20% spread
-        out.append({"symbol": p["symbol"], "rank": i + 1,
+        out.append({"symbol": _peer_id(p), "rank": i + 1,
                     "expected_return_180d": round(er / 2, 4),
                     "expected_return_365d": er, "conviction": 0.5,
                     "rationale": "stub"})
@@ -195,10 +216,15 @@ def _call(provider: str, model: str, system: str, user: str) -> dict[str, Any]:
 
 
 def _ranking_metric_rows(rankings: dict[str, Any], *, sector: str, anchor: str,
-                         context: dict, horizons: list[int]) -> list[dict[str, Any]]:
+                         context: dict, horizons: list[int],
+                         label2sym: dict[str, str] | None = None) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for r in (rankings.get("rankings") or []):
-        sym = str(r.get("symbol") or "").upper()
+        raw_id = str(r.get("symbol") or r.get("company") or "").strip()
+        if label2sym:  # anonymized arm returns labels; map back to real ticker
+            sym = (label2sym.get(raw_id) or label2sym.get(raw_id.upper()) or "").upper()
+        else:
+            sym = raw_id.upper()
         meta = context.get((sym, anchor))
         if not meta:
             continue
@@ -215,6 +241,7 @@ def _ranking_metric_rows(rankings: dict[str, Any], *, sector: str, anchor: str,
 
 def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN_PEERS,
         run_llm: bool = False, seat: str = "a1", n_boot: int = 1000,
+        anonymize: bool = False, include_news: bool = True,
         conn=None) -> dict[str, Any]:
     own = conn is None
     if own:
@@ -241,11 +268,21 @@ def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN
                 peers_syms = sorted(s for s in syms if context.get((s, anchor)))
                 if len(peers_syms) < min_peers:
                     continue
-                peers = [p for s in peers_syms
-                         if (p := _compact_peer(conn, symbol=s, anchor=anchor, region=region))]
+                # assign anonymized labels deterministically (stable per call)
+                label2sym: dict[str, str] = {}
+                peers = []
+                for i, s in enumerate(peers_syms):
+                    label = f"Company_{chr(65 + i)}" if anonymize else None
+                    p = _compact_peer(conn, symbol=s, anchor=anchor, region=region,
+                                      label=label, include_news=include_news)
+                    if not p:
+                        continue
+                    peers.append(p)
+                    if label is not None:
+                        label2sym[label] = s.upper()
                 if len(peers) < min_peers:
                     continue
-                system = _system_prompt()
+                system = _system_prompt(anonymized=anonymize)
                 user = _user_prompt(sector=sector, anchor=anchor, peers=peers, horizons=horizons)
                 est = sota.estimate_call_cost_usd(
                     provider=provider, model=model,
@@ -262,7 +299,8 @@ def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN
                 else:
                     raw = _stub_rankings(peers, anchor)
                 rank_rows.extend(_ranking_metric_rows(
-                    raw, sector=sector, anchor=anchor, context=context, horizons=horizons))
+                    raw, sector=sector, anchor=anchor, context=context,
+                    horizons=horizons, label2sym=(label2sym or None)))
     finally:
         if own:
             conn.close()
@@ -275,6 +313,7 @@ def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN
         "seat": seat, "provider": provider, "model": model,
         "n_llm_calls_made": (len(calls) if run_llm else 0),
         "estimated_cost_usd": round(cost, 4), "n_sector_anchor_calls": len(calls),
+        "anonymize": anonymize, "include_news": include_news,
         "anchors": anchors, "horizons": horizons, "by_horizon": {},
     }
     for h in horizons:
@@ -298,6 +337,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seat", default="a1", choices=("a1", "a2"))
     ap.add_argument("--run-llm", action="store_true")
     ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--anonymize", action="store_true",
+                    help="Anonymized arm: generic labels, no names/news — isolates "
+                         "fundamental reasoning from training-data memorization.")
+    ap.add_argument("--no-news", action="store_true",
+                    help="Named arm without news (fundamentals-only control).")
     ap.add_argument("--show-prompt", action="store_true",
                     help="Print the system prompt and one example user prompt, then exit.")
     ap.add_argument("--json-out", default=None)
@@ -330,7 +374,8 @@ def main(argv: list[str] | None = None) -> int:
     res = run(anchors=[a.strip() for a in args.anchors.split(",") if a.strip()],
               horizons=[int(x) for x in args.horizons.split(",") if x.strip()],
               region=args.region, min_peers=args.min_peers, seat=args.seat,
-              run_llm=args.run_llm)
+              run_llm=args.run_llm, anonymize=args.anonymize,
+              include_news=not (args.no_news or args.anonymize))
     out = json.dumps(res, indent=2, sort_keys=True, default=str)
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:

@@ -92,3 +92,47 @@ def test_ranking_metric_rows_skip_unknown_symbol():
     rows = cr._ranking_metric_rows(rankings, sector="Tech", anchor="2024-01-02",
                                    context={}, horizons=[365])
     assert rows == []
+
+
+def test_anonymized_labels_map_back_to_symbols():
+    # model returns anonymized labels; harness maps them back to real tickers
+    rankings = {"rankings": [
+        {"symbol": "Company_A", "expected_return_365d": 0.2},
+        {"symbol": "Company_B", "expected_return_365d": -0.1},
+    ]}
+    label2sym = {"Company_A": "NVDA", "Company_B": "INTC"}
+    context = {
+        ("NVDA", "2024-01-02"): {"sector": "Tech", "realized_365d": 0.5},
+        ("INTC", "2024-01-02"): {"sector": "Tech", "realized_365d": -0.2},
+    }
+    rows = cr._ranking_metric_rows(rankings, sector="Tech", anchor="2024-01-02",
+                                   context=context, horizons=[365], label2sym=label2sym)
+    got = {r["symbol"]: r["implied_return"] for r in rows}
+    assert got == {"NVDA": 0.2, "INTC": -0.1}
+
+
+def test_anonymized_peer_strips_identity(monkeypatch):
+    # _compact_peer with a label must not leak ticker/name/period and drops news
+    monkeypatch.setattr(
+        "app.engines.quant_briefing.build_pack",
+        lambda *a, **k: {"ok": True, "evidence": {
+            "sector": "Technology",
+            "snippets": [{"published_at": "2024-11-01", "text": "raised guidance"}]}})
+    monkeypatch.setattr(
+        cr, "_recent_snippets", lambda *a, **k: [{"text": "raised guidance"}])
+    import app.evals.pit_fundamentals as pitf
+    monkeypatch.setattr(pitf, "pit_fundamentals", lambda conn, *, symbol, anchor: {
+        "symbol": symbol, "anchor": anchor, "latest_period": "2024-12-31",
+        "operating_margin_latest": 0.3, "revenue_cagr": 0.2})
+    peer = cr._compact_peer(None, symbol="NVDA", anchor="2025-01-02", region="us",
+                            label="Company_A")
+    assert peer["company"] == "Company_A"
+    assert "symbol" not in peer and "news_filings" not in peer
+    # identity hints stripped from the fundamentals block
+    f = peer["pit_fundamentals"]
+    assert "symbol" not in f and "latest_period" not in f and "anchor" not in f
+    assert f["operating_margin_latest"] == 0.3
+
+    # named arm keeps ticker
+    named = cr._compact_peer(None, symbol="NVDA", anchor="2025-01-02", region="us")
+    assert named["symbol"] == "NVDA"
