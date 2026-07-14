@@ -248,9 +248,11 @@ def _load_pack_summary(conn, *, symbol: str, anchor: str, region: str) -> dict[s
              if s.get(k) is not None}
             for s in (ev.get("snippets") or [])[:8] if isinstance(s, dict)
         ]
+        from . import pit_fundamentals as pitf
         out = {
             "name": ev.get("name"),
             "sector": ev.get("sector"),
+            "pit_fundamentals": pitf.pit_fundamentals(conn, symbol=symbol, anchor=anchor),
             "news_snippets": snippets,   # PIT-safe; SOTA seat is price-aware
             "content_hash": pack.get("content_hash"),
         }

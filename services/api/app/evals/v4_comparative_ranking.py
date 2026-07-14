@@ -128,9 +128,11 @@ def _compact_peer(conn, *, symbol: str, anchor: str, region: str,
     # `pack.get("leaked")` here flags PRICE/RATING language in snippets (not
     # time-leakage); those are scrubbed per-snippet in _recent_snippets.
     ev = pack.get("evidence") or {}
+    from . import pit_fundamentals as pitf
     peer = {
         "symbol": symbol.upper(),
         "sector": ev.get("sector"),
+        "pit_fundamentals": pitf.pit_fundamentals(conn, symbol=symbol, anchor=anchor),
         "news_filings": _recent_snippets(ev.get("snippets") or [], anchor,
                                          limit=max_snippets),
     }
