@@ -1904,6 +1904,29 @@ V4 champion width/tail calibration — Workstream B checkpoint (2026-07-14):
   weaknesses (W1 within-sector rank, W2 tail spread, W5 coverage/width) closed, zero-LLM,
   all LOO-validated.
 
+V4 conditional width from analyst disagreement — Workstream C checkpoint (FALSIFIED, 2026-07-14):
+
+- New zero-LLM harness `services/api/app/evals/v4_sota_conditional_width.py` (+ test, 5
+  cases). Hypothesis: when the analyst seats disagree (A1 vs A2, A1 vs blend, or the 4-source
+  spread) the cell is more uncertain, so a per-cell width conditioner should beat B's global
+  width. Composes on A+B; width-only so rank/SN-IC invariant. Ran read-only on the Fly worker
+  (`/tmp/e11_v4_cond_width.json`, 140 cells, 0 LLM).
+- Phase 0 REJECTS the premise: disagreement does NOT predict the A+B center's realized
+  absolute error. Spearman(disagreement, |error|) at 365d = **0.004** (a1_a2) / 0.049
+  (spread4); at 180d = -0.032 / -0.274 (sign-flipped, i.e. noise). A2 is a correlated
+  frontier model echoing A1 under the same prompt, so seat disagreement carries almost no
+  independent uncertainty signal on this panel.
+- Result: every kappa>0 candidate scores WORSE on CRPS+coverage; leave-one-anchor-out selects
+  kappa=0 (no conditioning) on all 4 folds — held-out metrics identical to the A+B champion.
+  The LOO gate correctly rejected the idea rather than letting it overfit. Kept the harness +
+  the negative result as a documented dead end; the A+B global width stands.
+- Implication: the residual upside-conservatism B surfaced is a CENTER-bias story, not a
+  width story, and there is no cheap zero-LLM overlay for it (a conditional upside center
+  de-bias is really a momentum/growth signal = paid schema territory). So the overlay lane
+  is exhausted at A+B. Next is Workstream D — falsify/robustify the A+B champion
+  (leave-one-SECTOR-out + subsample stability + sector-neutral panel/Street baseline) before
+  any paid center work.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
