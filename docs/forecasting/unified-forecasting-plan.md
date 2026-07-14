@@ -2119,6 +2119,24 @@ Phase 1.5 structural check — RAN, LEAK CAUGHT (2026-07-14):
   tested (snippets-only is too thin) and P2 must not collect. Only after P1.6 do we re-run the
   ~$2 comparative check for a VALID read.
 
+Phase 1.6 — leak-free PIT fundamentals (DONE, 2026-07-14):
+
+- `pit_fundamentals.py` computes as-of-anchor growth/margin/quality (revenue growth 1y / CAGR /
+  vol, operating & EBITDA margin + margin trend, share-growth/dilution) from `company_facts` via
+  the existing PIT `_fact_series` (WHERE filed <= anchor). `leak_audit()` institutionalizes the
+  "does it change with as_of?" probe: flags any feature identical across a multi-year anchor gap.
+  Tests green (4).
+- Verified on prod: NVDA operating margin 27% as-of-2022 vs 37% as-of-2025 (real + moving; NOT
+  the leaked build_pack 61%). `pit_clean=True` across 20 symbols / all 7 features (0% identical).
+- Coverage audit (staleness, not leak): all 27 held names covered at every anchor, median FY lag
+  1.01y (correct PIT — a Dec-FY 10-K files ~Feb), only 2-3 names stale >1.6y (NVDA has a
+  company_facts FY gap). Adequate for a valid re-run.
+- Wired into BOTH `_compact_peer` (comparative harness) and `_load_pack_summary` (SOTA seat),
+  replacing the withheld leaked evidence. This unblocks a VALID comparative re-run AND P2.
+- NEXT: re-run the ~$2 comparative check with leak-free PIT fundamentals for a trustworthy read
+  on whether the comparative/de-anchored STRUCTURE actually lifts within-sector selection (the
+  earlier 0.56 was the leak). Then, only on a real signal, size + run P2.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
