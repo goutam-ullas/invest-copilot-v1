@@ -1876,6 +1876,34 @@ V4 champion sector-neutral repair — Workstream A checkpoint (2026-07-14):
   tail calibration, targets coverage 0.671→nominal) then C (ensemble) then D (falsification:
   add leave-one-SECTOR-out) — all zero-LLM.
 
+V4 champion width/tail calibration — Workstream B checkpoint (2026-07-14):
+
+- New zero-LLM harness `services/api/app/evals/v4_sota_width_calibration.py`
+  (+ `tests/test_v4_sota_width_calibration.py`, 4 tests). It rebuilds the A-repaired center
+  (`snrepair_blend_l0.25_365only`) and sweeps per-horizon ASYMMETRIC tail-width transforms.
+  Because widening moves only p10/p90, SN-IC / pooled rank / abs-p50 are invariant
+  (verified) — B composes cleanly on A. Ran read-only on the Fly worker:
+  `/tmp/e11_v4_width_cal.json` (full grid) + `/tmp/e11_v4_width_upside.json` (restricted
+  family), 140 cells, 0 LLM.
+- Finding: the A-repaired tails are too NARROW — coverage 0.671 at 365d, 0.714 at 180d
+  (nominal 0.80). The full grid's coverage-weighted objective overfit into downside widening
+  (held-out 365d CRPS regressed to 32.65). Restricting to the physically motivated lever —
+  the 365d UPSIDE tail only, downside + 180d fixed at 1.10 — gives a monotonic, robust
+  response: R 1.10 -> 1.70 -> 1.85 lifts coverage 0.671 -> 0.757 -> 0.771 while CRPS improves
+  32.49 -> 32.18 -> 32.20.
+- Interpretation: A1's 365d fair-value center is UPSIDE-CONSERVATIVE — realized 1-year
+  winners overshoot A1's p90 more than losers undershoot its p10 — so the right tail needs
+  ~1.85x A1's stated width while the downside is already well-calibrated.
+- LOO gate (upside family, leave-one-anchor-out): all 4 folds select R1.85; held-out 365d
+  CRPS 32.20 (vs base 32.49, BETTER) and coverage 0.771 (vs 0.671); 180d + all rank metrics
+  unchanged. Clears the gate. Residual: 0.771 still shy of 0.80 — last points need a slight
+  downside widen (costs CRPS) or a center de-bias, deferred to Workstream C.
+- Combined A+B ship-dark research champion vs the original priced champion (365d): SN-IC
+  0.149 -> 0.238, top-bottom spread 0.167 -> 0.230, coverage 0.671 -> 0.771, CRPS 32.61 ->
+  32.20, pooled rank 0.326 -> 0.328, abs-p50 ~flat; 180d unchanged. Three champion
+  weaknesses (W1 within-sector rank, W2 tail spread, W5 coverage/width) closed, zero-LLM,
+  all LOO-validated.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
