@@ -234,22 +234,28 @@ def _load_pack_summary(conn, *, symbol: str, anchor: str, region: str) -> dict[s
         pack = build_pack(symbol, region, blind=True, as_of=anchor, conn=conn)
         if not isinstance(pack, dict) or not pack.get("ok"):
             return {}
-        keys = [
-            "symbol",
-            "region",
-            "as_of",
-            "sector",
-            "industry",
-            "business_summary",
-            "financials",
-            "guidance",
-            "filings",
-            "transcripts",
-            "news",
-            "risks",
-            "content_hash",
+        # build_pack(blind) returns the real fundamentals under `evidence` — the
+        # old key list (financials/business_summary/...) matched nothing, so this
+        # summary was effectively empty. Pull the structured evidence instead.
+        ev = pack.get("evidence") or {}
+        snippets = [
+            {k: (str(s.get(k))[:280] if k == "text" else s.get(k))
+             for k in ("source", "section", "published_at", "title", "text")
+             if s.get(k) is not None}
+            for s in (ev.get("snippets") or [])[:8] if isinstance(s, dict)
         ]
-        return {k: pack.get(k) for k in keys if k in pack and pack.get(k) is not None}
+        out = {
+            "name": ev.get("name"),
+            "sector": ev.get("sector"),
+            "quality_forensics": ev.get("fundamentals"),
+            "growth_margin_history": ev.get("growth_margin_history"),
+            "guidance_track_record": ev.get("guidance_track_record"),
+            "consensus_growth": ev.get("consensus_growth"),
+            "segments": ev.get("segments"),
+            "news_snippets": snippets,   # SOTA seat is price-aware; keep as-is
+            "content_hash": pack.get("content_hash"),
+        }
+        return {k: v for k, v in out.items() if v not in (None, {}, [])}
     except Exception:
         return {}
 

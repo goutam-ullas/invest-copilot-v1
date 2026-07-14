@@ -199,3 +199,28 @@ def test_seat_spec_variant_tag_applies():
     from app.evals.v4_sota_analyst_packets import _seat_spec
     seat = _seat_spec(seat_id="a1", default_provider="anthropic", variant_tag="schema2")
     assert seat["model_version"] == "assumption_priced_targets_v4_sota_a1_schema2:v1"
+
+
+def test_load_pack_summary_extracts_evidence(monkeypatch):
+    from app.evals import v4_sota_analyst_packets as sota
+    fake = {
+        "ok": True, "content_hash": "abc",
+        "financials": None, "business_summary": None,  # legacy keys that don't populate
+        "evidence": {
+            "name": "Foo Inc.", "sector": "Technology",
+            "fundamentals": {"piotroski_f": 8},
+            "growth_margin_history": {"rev_cagr_5y": 0.12},
+            "guidance_track_record": {"guidance_credibility_band": "HIGH"},
+            "consensus_growth": {"beat_streak": 5},
+            "segments": [{"name": "Cloud", "fraction_of_revenue": 0.6}],
+            "snippets": [{"source": "news", "text": "raised guidance", "published_at": "2024-11-01"}],
+        },
+    }
+    monkeypatch.setattr("app.engines.quant_briefing.build_pack",
+                        lambda *a, **k: fake)
+    out = sota._load_pack_summary(None, symbol="FOO", anchor="2025-01-02", region="us")
+    assert out["growth_margin_history"] == {"rev_cagr_5y": 0.12}
+    assert out["quality_forensics"] == {"piotroski_f": 8}
+    assert out["guidance_track_record"]["guidance_credibility_band"] == "HIGH"
+    assert out["news_snippets"][0]["text"] == "raised guidance"
+    assert "financials" not in out   # legacy empty key not carried
