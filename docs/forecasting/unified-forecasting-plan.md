@@ -2200,6 +2200,22 @@ Phase 1.8 — cutoff-matched validation CONFIRMS memorization (2026-07-15):
   structured/quantified, not "context to an LLM." All rigor infra (significance, leak-audit,
   anonymizer, cutoff-matched seat) carries forward.
 
+Phase 1.8b — DIRECT cutoff-matched validation of the SOTA CHAMPION pipeline (2026-07-15):
+
+- Prior P1.8 ran the new comparative harness with GPT-4o. This runs the ACTUAL SOTA
+  isolated-valuation champion pipeline (`v4_sota_analyst_packets`, the a1 the whole A/B/C/D
+  work was built on) with A1/A2=GPT-4o (Oct 2023 cutoff, outcome-blind), variant-tag
+  gpt4o_cutoff, at 2024+2025 anchors (88 rows/26 syms), then compared within-sector IC to the
+  memorized (Opus) a1:v1 on the same cells via v4_sota_schema_pilot_compare.
+- RESULT (the direct validation of the actual prior results): within-sector IC collapses
+  180d 0.252 -> 0.079, 365d 0.168 -> 0.008; pooled 365d 0.141 -> -0.119; CRPS 38.7 -> 44.2.
+  The SOTA champion's within-sector (and even cross-sector) signal was MEMORIZATION.
+- Triangulated across THREE independent tests, all ~0 genuine within-sector skill: anonymized
+  Opus (comparative) 0.00; cutoff-matched GPT-4o (comparative) 0.00; cutoff-matched GPT-4o (the
+  real champion pipeline) 0.008@365d. Caveat: GPT-4o < Opus capability contributes to the drop,
+  but the anonymized-Opus test isolates memorization with NO capability confound, so robust.
+- Ship-dark experimental `..._a1_gpt4o_cutoff:v1` rows left tagged in prod (no reader queries).
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
