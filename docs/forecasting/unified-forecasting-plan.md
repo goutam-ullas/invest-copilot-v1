@@ -2168,6 +2168,38 @@ Phase 1.5 valid re-run + Phase 1.7 anonymized discriminator — DECISIVE (2026-0
   significance infra built this session (`forecast_significance`, `pit_fundamentals.leak_audit`,
   anonymized discriminator) carries forward as the rigor spine.
 
+Phase 1.8 — cutoff-matched validation CONFIRMS memorization (2026-07-15):
+
+- Availability check first: ALL cutoff-matched proprietary models for our anchors are already
+  RETIRED — Claude 3/3.5/3.7 return 404, OpenAI was quota-dead (now topped up). No OSS inference
+  key set. The "vanishing resource" risk is real: providers have deleted the exact models a
+  legacy backtest would need. Open-source (frozen weights) is the durable path for future work.
+- Ran the NAMED, full-context comparative ranking with **GPT-4o (cutoff Oct 2023)** — outcome-
+  blind for both the 2024-01-02 and 2025-01-02 anchors, single fixed model (no capability
+  confound across anchors), via the (now-credited) OpenAI seat. `--model` override added.
+- RESULT: GPT-4o within-sector IC **0.001 [-0.32,0.34]** (180d) / **-0.002 [-0.36,0.38]** (365d)
+  — ZERO, WITH full company identity + industry/value-chain context available. Momentum on the
+  same 2-anchor subset scored 0.37-0.39 (the mechanical factor BEATS the cutoff-matched LLM).
+- TRIANGULATION: two independent methods now agree the edge is memorization —
+  (a) anonymized Opus (hide identity, keep the outcome-knowing model) → IC 0.00;
+  (b) cutoff-matched GPT-4o (keep identity+value-chain, use an outcome-blind model) → IC 0.00.
+  Different failure modes, same answer. The Opus-named 0.49-0.53 was entirely recall of
+  2024-2025 outcomes.
+- Value-chain caveat resolved: even WITH full named context (which enables value-chain/
+  competitive reasoning), the cutoff-matched model has NO within-sector skill. So the
+  information lever as "give the LLM context and ask it to rank" does not work at gpt-4o
+  capability — it needs STRUCTURED/QUANTIFIED forward signals, or the target (1yr within-sector
+  return from PIT fundamentals) is near-unpredictable at this capability tier.
+- Honest scope limit: this tests gpt-4o-class capability (the strongest OUTCOME-BLIND model we
+  can get for 2024/25). Whether FRONTIER-class (Opus-4.8) reasoning has genuine within-sector
+  skill is UNTESTABLE by backtest — no frontier model has a pre-2024 cutoff — so only a FORWARD
+  LEDGER (frontier model on post-2026 unknowns) can answer it.
+- Net for the roadmap: (1) the LLM-analyst within-sector "edge" is confirmed unreal (memorization);
+  (2) the only honest within-sector signal today is the mechanical FACTOR (momentum); (3) test
+  frontier genuine skill ONLY via the forward ledger; (4) any information-lever bet must be
+  structured/quantified, not "context to an LLM." All rigor infra (significance, leak-audit,
+  anonymizer, cutoff-matched seat) carries forward.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
