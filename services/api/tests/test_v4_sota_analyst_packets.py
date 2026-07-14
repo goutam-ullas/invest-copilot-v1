@@ -181,3 +181,21 @@ def test_run_stub_write_journals_a1_a2_and_blend_idempotently(tmp_path, monkeypa
     payload = json.loads(ledger[0]["payload_json"])
     assert payload["basis"] == "v4_assumption_priced_target"
     assert payload["ship_dark"] is True
+
+
+def test_apply_variant_tag_suffixes_before_version():
+    from app.evals.v4_sota_analyst_packets import (
+        _apply_variant, MODEL_VERSION_A1, MODEL_VERSION_BLEND)
+    assert _apply_variant(MODEL_VERSION_A1, "schema2") == \
+        "assumption_priced_targets_v4_sota_a1_schema2:v1"
+    assert _apply_variant(MODEL_VERSION_BLEND, "schema2") == \
+        "assumption_priced_targets_v4_sota_blend_schema2:v1"
+    # no tag -> unchanged
+    assert _apply_variant(MODEL_VERSION_A1, None) == MODEL_VERSION_A1
+    assert _apply_variant(MODEL_VERSION_A1, "") == MODEL_VERSION_A1
+
+
+def test_seat_spec_variant_tag_applies():
+    from app.evals.v4_sota_analyst_packets import _seat_spec
+    seat = _seat_spec(seat_id="a1", default_provider="anthropic", variant_tag="schema2")
+    assert seat["model_version"] == "assumption_priced_targets_v4_sota_a1_schema2:v1"

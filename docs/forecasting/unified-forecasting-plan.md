@@ -1955,6 +1955,26 @@ V4 A+B champion falsification — Workstream D checkpoint (PASSES, 2026-07-14):
   [Tech/Industrials/Consumer Cyclical]. Keep it a 10-15 cell pilot in those sectors before
   any grid recollect; the broader-universe generalization test comes free with the collect.
 
+V4 schema-v2 pilot — READY TO RUN (awaiting spend go, 2026-07-14):
+
+- Verified the premise: 140/154 cached A1 packets are schema-v1 (no authored `revenue_path`),
+  so a v2 recollect is a clean paired comparison.
+- Scope: the 13 hard-sector names (Tech AAPL/AMAT/AVGO/CRM/INTC/MSFT/NOW/NVDA, Consumer
+  Cyclical AMZN/COST/HD, Industrials CAT/DE) at anchor 2023-01-03 (strong 2023 dispersion =
+  the sharpest test of A1's upside-conservatism + within-sector Tech discrimination). Dry-run
+  cost = **$0.68** (A1=claude-opus-4-8, A2=gpt-5.5).
+- Enabling change (additive, tested): `v4_sota_analyst_packets.py` gains `--variant-tag` so
+  the v2 collect writes a DISTINCT lineage (`assumption_priced_targets_v4_sota_a1_schema2:v1`)
+  instead of clobbering the cached v1 baseline. Paired comparator
+  `v4_sota_schema_pilot_compare.py` (+ tests) reports per-sector within-IC and the upside miss
+  rate (realized > p90) / winner signed error, v1 vs v2.
+- Run when greenlit:
+  `python -m app.evals.v4_sota_analyst_packets --symbols AAPL,AMAT,AMZN,AVGO,CAT,COST,CRM,DE,HD,INTC,MSFT,NOW,NVDA --anchors 2023-01-03 --horizons 180,365 --variant-tag schema2 --no-skip-existing --run-llm --yes`
+  then `python -m app.evals.v4_sota_schema_pilot_compare --symbols <same> --anchors 2023-01-03`.
+- Acceptance gate: promote the schema-v2 path only if v2 lifts hard-sector within-sector IC
+  AND cuts the upside miss rate without hurting CRPS; otherwise the A+B champion stands and
+  the paid lever is closed too.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,

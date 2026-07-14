@@ -32,6 +32,20 @@ SOURCE_VERSION = "v4_sota_analyst_packets:v1"
 MODEL_VERSION_A1 = "assumption_priced_targets_v4_sota_a1:v1"
 MODEL_VERSION_A2 = "assumption_priced_targets_v4_sota_a2:v1"
 MODEL_VERSION_BLEND = "assumption_priced_targets_v4_sota_blend:v1"
+
+
+def _apply_variant(model_version: str, variant_tag: str | None) -> str:
+    """Suffix a model_version with a variant tag so a re-collect writes to a
+    distinct lineage instead of clobbering the cached baseline (e.g. schema-v2
+    pilot rows land as ..._a1_schema2:v1 alongside the schema-v1 ..._a1:v1)."""
+    if not variant_tag:
+        return model_version
+    tag = str(variant_tag).strip().strip("_")
+    if not tag:
+        return model_version
+    if model_version.endswith(":v1"):
+        return f"{model_version[:-3]}_{tag}:v1"
+    return f"{model_version}_{tag}"
 DEFAULT_REGION = gen.DEFAULT_REGION
 DEFAULT_SYMBOLS = gen.DEFAULT_SYMBOLS
 DEFAULT_ANCHORS = gen.DEFAULT_ANCHORS
@@ -178,6 +192,7 @@ def _seat_spec(
     default_provider: str,
     model_override: str | None = None,
     provider_override: str | None = None,
+    variant_tag: str | None = None,
 ) -> dict[str, Any]:
     use_case = f"v4_sota_analyst_{seat_id}"
     resolved = resolve_llm(
@@ -195,7 +210,8 @@ def _seat_spec(
         "model": model,
         "source": resolved.source,
         "key_available": resolved.key_available,
-        "model_version": MODEL_VERSION_A1 if seat_id == "a1" else MODEL_VERSION_A2,
+        "model_version": _apply_variant(
+            MODEL_VERSION_A1 if seat_id == "a1" else MODEL_VERSION_A2, variant_tag),
     }
 
 
@@ -808,12 +824,14 @@ def _cell_has_existing_ledgers(
     anchor: str,
     region: str,
     horizons: list[int],
+    model_versions: list[str] | None = None,
 ) -> bool:
     start = common._to_dt(anchor)
     if start is None:
         return False
     end = start + timedelta(days=1)
-    model_versions = [MODEL_VERSION_A1, MODEL_VERSION_A2, MODEL_VERSION_BLEND]
+    model_versions = model_versions or [
+        MODEL_VERSION_A1, MODEL_VERSION_A2, MODEL_VERSION_BLEND]
     stmt = text("""
             SELECT model_version, horizon_days
               FROM forecast_ledger
@@ -868,6 +886,7 @@ def run(
     a2_model: str | None = None,
     progress_path: str | None = None,
     skip_existing: bool = True,
+    variant_tag: str | None = None,
 ) -> dict[str, Any]:
     horizons = horizons or list(DEFAULT_HORIZONS)
     seats = [
@@ -876,14 +895,17 @@ def run(
             default_provider="anthropic",
             provider_override=a1_provider,
             model_override=a1_model,
+            variant_tag=variant_tag,
         ),
         _seat_spec(
             seat_id="a2",
             default_provider="openai",
             provider_override=a2_provider,
             model_override=a2_model,
+            variant_tag=variant_tag,
         ),
     ]
+    blend_version = _apply_variant(MODEL_VERSION_BLEND, variant_tag)
     out: dict[str, Any] = {
         "ok": True,
         "version": SOURCE_VERSION,
@@ -959,6 +981,7 @@ def run(
                     anchor=anchor,
                     region=region,
                     horizons=[int(h) for h in horizons],
+                    model_versions=[s["model_version"] for s in seats] + [blend_version],
                 ):
                     out["totals"]["skipped"] += 1
                     out["totals"]["existing_skipped"] += 1
@@ -1081,7 +1104,7 @@ def run(
                             packet=blend,
                             context=context,
                             region=region,
-                            model_version=MODEL_VERSION_BLEND,
+                            model_version=blend_version,
                             dry_run=dry_run,
                         )
                         out["totals"]["blend_packets"] += 1
@@ -1131,6 +1154,9 @@ def main() -> int:
     ap.add_argument("--progress-path", default=None)
     ap.add_argument("--no-skip-existing", action="store_true",
                     help="Recollect even when A1/A2/blend ledger rows already exist.")
+    ap.add_argument("--variant-tag", default=None,
+                    help="Suffix seat model_versions (e.g. 'schema2') so a re-collect "
+                         "writes a distinct lineage instead of clobbering the baseline.")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
@@ -1159,6 +1185,7 @@ def main() -> int:
         a2_model=args.a2_model,
         progress_path=args.progress_path,
         skip_existing=not args.no_skip_existing,
+        variant_tag=args.variant_tag,
     )
     print(json.dumps(res, indent=2, sort_keys=True, default=str)
           if args.json else res)
