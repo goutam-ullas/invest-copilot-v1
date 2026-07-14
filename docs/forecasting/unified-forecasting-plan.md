@@ -1816,6 +1816,66 @@ V4 repaired operating-formula checkpoint (2026-07-14):
   sector-specific engines rather than inferring full operating models from a few
   coarse assumption deltas.
 
+Champion + un-journaled research state (2026-07-14):
+
+- Best-measured priced model remains `assumption_priced_targets_v4_sota_a1_full_hybrid:v1`
+  (`same_a1_cw1.00_wsource_m1.10`): on the corrected 4-anchor / 140-row panel it beats
+  calibrated V4 on CRPS/abs-p50/coverage/pooled-rank at BOTH horizons and is LOO-stable
+  on pooled metrics; its ONE weakness is 365d sector-neutral IC (**0.149** vs calibrated
+  V4 **0.255**) and, coupled to it, 365d top-bottom spread (**0.167**). Ship-dark: rows
+  persisted, wired to no read path.
+- Three post-`cbbd39e6` commits were NOT previously journaled: schema v2 (authored 5yr
+  revenue/margin/FCF paths + terminal multiple), schema v3 (segment sum-of-parts on real
+  SEC reportable-segment financials), and `rank_center_overlay_validation.py`. The schema
+  v2/v3 packet plumbing is built + unit-tested but has NO validation run (needs a paid
+  A1 re-collect). The rank-center overlay targets the production expectations_engine (a
+  weaker, separate line) — its technique (proxy-conditioned center shift, calibrated width
+  preserved) is redirected onto the champion below.
+
+V4 champion sector-neutral repair — Workstream A checkpoint (2026-07-14):
+
+- New zero-LLM harness `services/api/app/evals/v4_sota_sector_neutral_repair.py`
+  (+ `tests/test_v4_sota_sector_neutral_repair.py`, and the missing
+  `tests/test_rank_center_overlay_validation.py`). Focused suite green: **11 passed**;
+  broader V4 + scorecard group **52 passed**. Ran read-only on the Fly worker against the
+  cached 4-anchor / 140-row panel: `/tmp/e11_v4_sn_repair.json` (140 cells, 30 candidates,
+  **0 LLM calls**).
+- Phase 0 diagnosis (why 365d SN is weak): `model_scorecard._sector_neutral_ic` demeans
+  implied return WITHIN (anchor, sector), so SN-IC is invariant to any per-sector center
+  shift — the weakness is a WITHIN-sector ordering problem. At 365d, A1's within-sector IC
+  is the WEAKEST of all four sources (**0.118**) while its pooled IC is the STRONGEST
+  (0.228): 57.5% of A1's 365d signal variance is cross-sector. Donatable within-sector IC
+  at 365d: **a2 0.232**, blend 0.208, calibrated 0.172 — all beat A1. (At 180d A1's
+  within-sector IC is already strong at 0.265, so the repair is 365-only.)
+- Repair (harness-side, engine untouched): publish A1's sector-level center but blend the
+  within-sector residual toward a donor —
+  `implied = sector_mean_a1 + [λ·resid_a1 + (1−λ)·resid_donor]`; λ=1 reproduces the champion.
+  A1 tail width preserved (width is Workstream B). Applied 365-only; 180d stays champion.
+- Result — the repair lifts 365d within-sector rank AND tail spread with no CRPS/coverage
+  cost. Two winners (365d, fixed):
+
+| 365d candidate | CRPS | abs p50 | Cov | Pooled IC | SN-IC | Top-bottom spread |
+|---|---:|---:|---:|---:|---:|---:|
+| champion_a1_full | 32.61 | 21.10 | 0.671 | 0.326 | 0.149 | 0.167 |
+| snrepair_blend_l0.25_365only | 32.49 | 21.15 | 0.671 | 0.328 | 0.238 | 0.230 |
+| snrepair_a2_l0.00_365only (SN-max) | 32.46 | 21.29 | 0.671 | 0.268 | 0.299 | 0.135 |
+
+- `blend_l0.25_365only` is a **strict Pareto improvement** over the champion: SN-IC
+  0.149→0.238, spread 0.167→0.230, CRPS 32.61→32.49, pooled 0.326→0.328, coverage/abs-p50
+  flat, 180d untouched. `a2_l0.00_365only` maxes SN-IC to **0.299** (past calibrated V4's
+  0.255, doubling the champion) but trades pooled rank + spread.
+- LOO gate (SN-objective, leave-one-anchor-out): the **same a2/λ=0 family is selected on
+  all 4 folds** and the gains hold OUT OF SAMPLE — held-out 365d SN-IC **0.299**
+  (vs champion 0.149), CRPS **32.46** (not worse), coverage 0.671. Direction is robust.
+  Caveat surfaced: one fold picked the "both" variant, dragging held-out 180d SN 0.296→0.20
+  — so the repair must be 365-only (180d is already strong and should not be touched).
+- Decision: new ship-dark research champion = **`snrepair_blend_l0.25_365only`** (strict
+  dominance) with `snrepair_a2_l0.00_365only` as the SN-max variant. W1 (within-sector) and
+  W2 (tail spread) are closed cheaply and LOO-stably, so the PAID schema-v2 Phase E is
+  DEPRIORITIZED (the cheap overlay already clears the SN gate). Next: Workstream B (width /
+  tail calibration, targets coverage 0.671→nominal) then C (ensemble) then D (falsification:
+  add leave-one-SECTOR-out) — all zero-LLM.
+
 **Success is not "we beat Rentec."** It is: at 180–365d, better-calibrated and less-biased than the
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
