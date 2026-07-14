@@ -65,6 +65,22 @@ METHOD_POLICIES: dict[str, dict[str, float] | None] = {
         "eps": 0.25,
         "ev_sales_repaired": 0.10,
     },
+    # Schema v2 (2026-07-14): path-driven policies. dcf_pathed uses the analyst's
+    # explicit 5-year revenue/margin/FCF trajectory when present and falls back
+    # to the staged-DCF fade otherwise, so these are byte-identical to their
+    # dcf_staged siblings on the current pathless cached packets and only
+    # diverge once schema-v2 packets are collected.
+    "pathed_dcf_only": {"dcf_pathed": 1.0},
+    "pathed_dcf_comps": {"dcf_pathed": 0.45, "ev_ebitda": 0.35, "eps": 0.20},
+    "pathed_balanced": {
+        "dcf_pathed": 0.30,
+        "ev_ebitda": 0.35,
+        "eps": 0.25,
+        "ev_sales_repaired": 0.10,
+    },
+    # native_exit is resolved per-scenario from the analyst's authored
+    # exit_method; the entry here is a placeholder so it enumerates in sweeps.
+    "native_exit": None,
 }
 
 SECTOR_EV_EBITDA = {
@@ -232,6 +248,51 @@ def _as_multiple(value: Any, *, default: float, lo: float = 3.0,
     if v is None:
         return default
     return _clamp(v, lo, hi)
+
+
+def _as_growth_path(value: Any, *, max_years: int = 5) -> list[float] | None:
+    """Explicit YoY revenue-growth path, clamped for sane projection."""
+    path = v4.coerce_path(value, kind="growth", max_years=max_years,
+                          lo=-0.60, hi=1.00)
+    return path or None
+
+
+def _as_level_path(value: Any, *, lo: float, hi: float,
+                   max_years: int = 5) -> list[float] | None:
+    """Explicit per-year margin level path."""
+    path = v4.coerce_path(value, kind="level", max_years=max_years,
+                          lo=lo, hi=hi)
+    return path or None
+
+
+def _project_along_growth_path(base: float, growth_path: list[float],
+                               years: float) -> float:
+    """Compound ``base`` along an explicit YoY growth path to fractional ``years``.
+
+    The final partial year is applied fractionally; if ``years`` runs past the
+    authored path the last authored growth rate is carried forward.
+    """
+    level = float(base)
+    remaining = float(years)
+    for growth in growth_path:
+        if remaining <= 0:
+            break
+        step = min(1.0, remaining)
+        level *= (1.0 + growth) ** step
+        remaining -= step
+    if remaining > 0 and growth_path:
+        level *= (1.0 + growth_path[-1]) ** remaining
+    return level
+
+
+def _level_at_year(level_path: list[float] | None, years: float,
+                   fallback: float) -> float:
+    """Read the authored margin level applicable at fractional ``years``."""
+    if not level_path:
+        return fallback
+    idx = int(math.ceil(max(years, 1.0))) - 1
+    idx = max(0, min(len(level_path) - 1, idx))
+    return level_path[idx]
 
 
 def _scenario_names(scenario: dict[str, Any]) -> list[str]:
@@ -459,6 +520,27 @@ def _native_operating_weights(packet: dict[str, Any], sector: str | None) -> dic
     return {k: v / total for k, v in mapped.items() if v > 0}
 
 
+_PATHED_NATIVE_FALLBACK = {
+    "dcf_pathed": 0.30,
+    "ev_ebitda": 0.35,
+    "eps": 0.25,
+    "ev_sales_repaired": 0.10,
+}
+
+# Analyst-authored exit_method → deterministic method weights. Every choice
+# keeps a path-DCF anchor so a single mis-tagged exit_method can't hand the
+# whole scenario to one noisy multiple.
+_EXIT_METHOD_WEIGHTS = {
+    "dcf": {"dcf_pathed": 1.0},
+    "dcf_pathed": {"dcf_pathed": 1.0},
+    "ev_ebitda": {"dcf_pathed": 0.40, "ev_ebitda": 0.60},
+    "comps": {"dcf_pathed": 0.40, "ev_ebitda": 0.60},
+    "ev_sales": {"dcf_pathed": 0.40, "ev_sales_repaired": 0.60},
+    "eps": {"dcf_pathed": 0.40, "eps": 0.60},
+    "pe": {"dcf_pathed": 0.40, "eps": 0.60},
+}
+
+
 def _policy_weights(packet: dict[str, Any], snapshot: dict[str, Any],
                     policy: str) -> dict[str, float]:
     if policy == "sector_rules":
@@ -467,7 +549,24 @@ def _policy_weights(packet: dict[str, Any], snapshot: dict[str, Any],
         return _repaired_sector_policy_weights(snapshot.get("sector"))
     if policy == "native_methods":
         return _native_operating_weights(packet, snapshot.get("sector"))
+    if policy == "native_exit":
+        return dict(_PATHED_NATIVE_FALLBACK)
     return dict(METHOD_POLICIES.get(policy) or _sector_policy_weights(snapshot.get("sector")))
+
+
+def _scenario_policy_weights(packet: dict[str, Any], scenario: dict[str, Any],
+                             snapshot: dict[str, Any], policy: str) -> dict[str, float]:
+    """Resolve method weights for a single scenario.
+
+    Only ``native_exit`` is scenario-dependent (it honours the analyst's
+    authored ``exit_method``); every other policy is packet-level and delegates
+    to ``_policy_weights``.
+    """
+    if policy == "native_exit":
+        method = v4.normalize_exit_method(scenario.get("exit_method"))
+        weights = _EXIT_METHOD_WEIGHTS.get(method)
+        return dict(weights) if weights else dict(_PATHED_NATIVE_FALLBACK)
+    return _policy_weights(packet, snapshot, policy)
 
 
 def _return_capped_price(
@@ -525,22 +624,38 @@ def _ev_sales_repaired_price(
     net_debt: float,
     sector: str | None,
     ev_sales_mult: float,
+    flags: dict[str, bool] | None = None,
 ) -> float | None:
     if revenue_t <= 0 or shares_t <= 0:
         return None
+    flags = flags or {}
     key = _sector_key(sector)
     if key in {"financials", "financial services", "utilities", "real estate"}:
         return None
-    if key == "communication services" and (revenue_cagr < 0.08 or fcf_margin < 0.05):
+    # A genuine high-growth subscription name (analyst-flagged) legitimately
+    # trades on sales, so we don't suppress the method the way we do for a
+    # generic Communication Services conglomerate. Absent the flag, keep the
+    # diagnostic-driven suppression that stopped the NFLX-style blowups.
+    high_growth_sub = bool(flags.get("high_growth_subscription"))
+    if (
+        key == "communication services"
+        and not high_growth_sub
+        and (revenue_cagr < 0.08 or fcf_margin < 0.05)
+    ):
         return None
     repaired_mult = min(float(ev_sales_mult), _ev_sales_multiple_cap(sector))
+    max_upside = _ev_sales_max_upside(sector)
+    # Cyclical peak → the current sales multiple is likely to compress; tighten
+    # the allowed upside so the method can't extrapolate a top-of-cycle print.
+    if flags.get("cyclical_peak"):
+        max_upside = min(max_upside, 0.35)
     equity = revenue_t * repaired_mult - net_debt
     if equity <= 0:
         return None
     return _return_capped_price(
         spot,
         equity / shares_t,
-        max_upside=_ev_sales_max_upside(sector),
+        max_upside=max_upside,
     )
 
 
@@ -558,27 +673,53 @@ def _staged_dcf_price(
     net_debt: float,
     ebit_margin: float,
     ev_ebitda_mult: float,
+    revenue_growth_path: list[float] | None = None,
+    fcf_margin_path: list[float] | None = None,
+    ebit_margin_path: list[float] | None = None,
 ) -> float | None:
+    """5-year staged DCF.
+
+    With no explicit paths this is the original fade heuristic (byte-identical
+    to ``dcf_staged``). When the analyst supplies ``revenue_growth_path`` /
+    ``fcf_margin_path`` / ``ebit_margin_path`` (schema v2) those authored
+    trajectories drive the projection instead of the fade, and the terminal
+    year uses the authored terminal margins.
+    """
     if revenue <= 0 or shares <= 0 or wacc <= terminal_growth + 0.005:
         return None
     pv_fcf = 0.0
     revenue_y = revenue
     for year in range(1, 6):
-        fade = (year - 1) / 4.0
-        growth_y = _clamp(
-            revenue_cagr * (1.0 - fade) + terminal_growth * fade,
-            -0.25,
-            0.60,
-        )
+        if revenue_growth_path:
+            growth_y = _clamp(
+                revenue_growth_path[min(year - 1, len(revenue_growth_path) - 1)],
+                -0.35,
+                0.80,
+            )
+        else:
+            fade = (year - 1) / 4.0
+            growth_y = _clamp(
+                revenue_cagr * (1.0 - fade) + terminal_growth * fade,
+                -0.25,
+                0.60,
+            )
         revenue_y *= 1.0 + growth_y
-        margin_fade = min(1.0, year / 3.0)
-        fcf_margin_y = current_fcf_margin + (target_fcf_margin - current_fcf_margin) * margin_fade
+        if fcf_margin_path:
+            fcf_margin_y = fcf_margin_path[min(year - 1, len(fcf_margin_path) - 1)]
+        else:
+            margin_fade = min(1.0, year / 3.0)
+            fcf_margin_y = (
+                current_fcf_margin
+                + (target_fcf_margin - current_fcf_margin) * margin_fade
+            )
         fcf_y = revenue_y * fcf_margin_y
         if fcf_y > 0:
             pv_fcf += fcf_y / ((1.0 + wacc) ** (year - 0.5))
+    terminal_margin = fcf_margin_path[-1] if fcf_margin_path else target_fcf_margin
+    terminal_ebit = ebit_margin_path[-1] if ebit_margin_path else ebit_margin
     terminal_revenue = revenue_y * (1.0 + terminal_growth)
-    terminal_fcf = terminal_revenue * target_fcf_margin
-    terminal_ebitda = terminal_revenue * max(0.02, ebit_margin)
+    terminal_fcf = terminal_revenue * terminal_margin
+    terminal_ebitda = terminal_revenue * max(0.02, terminal_ebit)
     terminal_values = []
     if terminal_fcf > 0 and wacc > terminal_growth + 0.005:
         terminal_values.append(terminal_fcf / (wacc - terminal_growth))
@@ -614,10 +755,24 @@ def _scenario_method_prices(
 
     current_ebit = _as_margin(snapshot.get("ebitda_margin"), default=0.18)
     current_fcf = _as_margin(snapshot.get("fcf_margin"), default=current_ebit * 0.55)
+
+    # Schema v2: explicit authored trajectories (optional). When absent these
+    # stay None and the scalar-CAGR path below runs exactly as before.
+    revenue_path = _as_growth_path(_driver(packet, scenario, "revenue_path"))
+    ebit_margin_path = _as_level_path(
+        _driver(packet, scenario, "ebit_margin_path"), lo=-0.30, hi=0.80)
+    fcf_margin_path = _as_level_path(
+        _driver(packet, scenario, "fcf_margin_path"), lo=-0.20, hi=0.60)
+    flags = v4.normalize_guardrail_flags(scenario.get("guardrail_flags"))
+
     revenue_cagr = _as_rate(_driver(packet, scenario, "revenue_cagr"), default=0.03)
     eps_cagr = _as_rate(_driver(packet, scenario, "eps_cagr"), default=revenue_cagr)
     ebit_margin = _as_margin(_driver(packet, scenario, "ebit_margin"), default=current_ebit)
     fcf_margin = _as_margin(_driver(packet, scenario, "fcf_margin"), default=current_fcf)
+    # If the analyst authored margin paths, the horizon-applicable level should
+    # drive the near-term multiples too, not just the DCF.
+    ebit_margin = _level_at_year(ebit_margin_path, years, ebit_margin)
+    fcf_margin = _level_at_year(fcf_margin_path, years, fcf_margin)
     wacc = _as_rate(_driver(packet, scenario, "wacc"), default=0.095, lo=0.04, hi=0.25)
     terminal_growth = _as_rate(
         _driver(packet, scenario, "terminal_growth"),
@@ -632,8 +787,15 @@ def _scenario_method_prices(
         hi=0.30,
     )
 
-    revenue_t = max(0.0, revenue * ((1.0 + revenue_cagr) ** years))
-    shares_t = max(1.0, shares * ((1.0 + share_change) ** years))
+    share_path = _as_growth_path(_driver(packet, scenario, "share_count_path"))
+    if revenue_path:
+        revenue_t = max(0.0, _project_along_growth_path(revenue, revenue_path, years))
+    else:
+        revenue_t = max(0.0, revenue * ((1.0 + revenue_cagr) ** years))
+    if share_path:
+        shares_t = max(1.0, _project_along_growth_path(shares, share_path, years))
+    else:
+        shares_t = max(1.0, shares * ((1.0 + share_change) ** years))
     ebitda_t = revenue_t * ebit_margin
     fcf_t = revenue_t * fcf_margin
     base_eps = _safe_float(snapshot.get("eps")) or (revenue * current_ebit * 0.72 / shares)
@@ -683,6 +845,27 @@ def _scenario_method_prices(
     )
     if staged_dcf is not None:
         prices["dcf_staged"] = staged_dcf
+    # Path-driven DCF: identical to dcf_staged when no path is authored, but
+    # driven by the explicit trajectory when the analyst supplies one.
+    pathed_dcf = _staged_dcf_price(
+        spot=spot,
+        revenue=revenue,
+        current_fcf_margin=current_fcf,
+        target_fcf_margin=fcf_margin,
+        revenue_cagr=revenue_cagr,
+        terminal_growth=terminal_growth,
+        wacc=wacc,
+        shares=shares,
+        share_change=share_change,
+        net_debt=net_debt,
+        ebit_margin=ebit_margin,
+        ev_ebitda_mult=ev_ebitda_mult,
+        revenue_growth_path=revenue_path,
+        fcf_margin_path=fcf_margin_path,
+        ebit_margin_path=ebit_margin_path,
+    )
+    if pathed_dcf is not None:
+        prices["dcf_pathed"] = pathed_dcf
     if eps_t is not None and eps_t > 0:
         price = fa._sane_anchor_price(spot, eps_t * pe_mult)
         if price is not None:
@@ -704,6 +887,7 @@ def _scenario_method_prices(
             net_debt=net_debt,
             sector=sector,
             ev_sales_mult=ev_sales_mult,
+            flags=flags,
         )
         if repaired_price is not None:
             prices["ev_sales_repaired"] = repaired_price
@@ -735,10 +919,11 @@ def operating_quantiles(
             snapshot=snapshot,
             horizon=horizon,
         )
+        scen_weights = _scenario_policy_weights(packet, scenario, snapshot, policy)
         weighted = [
-            (price, float(weights[method]))
+            (price, float(scen_weights[method]))
             for method, price in method_prices.items()
-            if method in weights and weights[method] > 0 and price > 0
+            if method in scen_weights and scen_weights[method] > 0 and price > 0
         ]
         denom = sum(weight for _, weight in weighted)
         if denom <= 0:
@@ -909,6 +1094,31 @@ def default_candidates() -> list[OperatingBridgeCandidate]:
                     "calibrated",
                     1.0,
                 ))
+    # Schema v2 (2026-07-14): path-driven policies. On today's pathless cached
+    # packets these price identically to their staged/repaired siblings, so
+    # they are registered here to (a) prove the path plumbing scores
+    # end-to-end through the standard sweep and (b) differentiate automatically
+    # the moment schema-v2 packets with explicit trajectories/exit_method land,
+    # with no bespoke one-off script.
+    for source in ("a1", "a2", "operating_blend"):
+        for policy in ("pathed_dcf_comps", "pathed_balanced", "native_exit"):
+            for weight in (0.20, 0.35, 0.50):
+                for width_mult in (0.90, 1.0, 1.10):
+                    name = f"pathed_{source}_{policy}_cw{weight:.2f}_m{width_mult:.2f}"
+                    if name in seen:
+                        continue
+                    seen.add(name)
+                    out.append(OperatingBridgeCandidate(
+                        name,
+                        source,
+                        policy,
+                        weight,
+                        "calibrated",
+                        width_mult,
+                        weight,
+                        "calibrated",
+                        width_mult,
+                    ))
     # Diagnostic checkpoint 2026-07-14: full operating-model policies were too
     # noisy, but EV/EBITDA carried the least-bad center and some 365d rank
     # signal. Keep small calibrated-width tilts in the standard sweep so future
@@ -952,6 +1162,7 @@ def default_candidates() -> list[OperatingBridgeCandidate]:
         for policy in (
             "dcf_only",
             "staged_dcf_only",
+            "pathed_dcf_only",
             "eps_only",
             "ev_ebitda_only",
             "ev_sales_only",

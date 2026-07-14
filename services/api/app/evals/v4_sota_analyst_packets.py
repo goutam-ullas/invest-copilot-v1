@@ -52,6 +52,17 @@ PACKET_SCHEMA_HINT = {
         "falsifiers, confidence}; scenarios include probability and either "
         "price or price_by_method"
     ),
+    "scenario_paths": (
+        "STRONGLY PREFERRED (schema v2): each scenario should carry an explicit "
+        "5-year operating model instead of a single CAGR — drivers.revenue_path "
+        "(list of 5 YoY revenue growth rates), drivers.ebit_margin_path (list of "
+        "5 EBIT-margin levels), drivers.fcf_margin_path (list of 5 FCF-margin "
+        "levels), an exit_method (one of dcf/dcf_pathed/ev_ebitda/ev_sales/eps/"
+        "pe), a terminal_multiple, and optional guardrail_flags "
+        "(high_growth_subscription/margin_at_risk/cyclical_peak/capital_intensive/"
+        "regulated) so the deterministic engine prices YOUR trajectory, not an "
+        "inferred one"
+    ),
 }
 
 
@@ -332,6 +343,18 @@ For each requested horizon, produce a packet with:
 - each scenario must include either an absolute price or price_by_method
 - evidence_refs tied to supplied PIT inputs
 
+STRONGLY PREFERRED — author an explicit operating model per scenario so the
+deterministic engine prices YOUR trajectory rather than re-inflating a single
+CAGR:
+- scenario.drivers.revenue_path: list of 5 YoY revenue growth rates (decimals)
+- scenario.drivers.ebit_margin_path: list of 5 EBIT-margin levels (decimals)
+- scenario.drivers.fcf_margin_path: list of 5 FCF-margin levels (decimals)
+- scenario.exit_method: one of {", ".join(v4.SUPPORTED_EXIT_METHODS)}
+- scenario.drivers.terminal_multiple and drivers.terminal_growth
+- scenario.guardrail_flags: any true among {", ".join(v4.SUPPORTED_GUARDRAIL_FLAGS)}
+Paths must be genuinely year-specific (front-loaded, decelerating, or
+inflecting) — do NOT just restate the same growth rate five times.
+
 Be bold only when evidence supports it. Avoid future knowledge, realized returns,
 or facts after the anchor date."""
 
@@ -343,9 +366,20 @@ def _user_prompt(context: dict[str, Any], *, horizons: list[int]) -> str:
         "required_packet_keys": list(v4.REQUIRED_PACKET_KEYS),
         "supported_drivers": list(v4.SUPPORTED_DRIVERS),
         "supported_methods": list(v4.SUPPORTED_METHODS),
+        "supported_exit_methods": list(v4.SUPPORTED_EXIT_METHODS),
+        "supported_guardrail_flags": list(v4.SUPPORTED_GUARDRAIL_FLAGS),
         "scenario_shape": {
             "name": "bear|base|bull or named catalyst scenario",
             "probability": "float > 0",
+            "drivers": {
+                "revenue_path": "list of 5 YoY revenue growth rates (decimals)",
+                "ebit_margin_path": "list of 5 EBIT-margin levels (decimals)",
+                "fcf_margin_path": "list of 5 FCF-margin levels (decimals)",
+                "terminal_growth": "decimal",
+                "terminal_multiple": "exit multiple for exit_method",
+            },
+            "exit_method": "one of supported_exit_methods",
+            "guardrail_flags": {"high_growth_subscription": "bool, etc."},
             "price_by_method": {
                 "dcf": "absolute price",
                 "comps": "absolute price",
@@ -457,6 +491,17 @@ def _normalize_scenarios(value: Any, *, spot: float) -> list[dict[str, Any]]:
             "probability": _normalize_probability(
                 scenario.get("probability"), defaults[min(idx, len(defaults) - 1)]),
         }
+        # Schema v2: preserve the analyst's per-scenario operating model so the
+        # deterministic bridge can price the authored trajectory directly.
+        scen_drivers = _normalize_drivers(scenario.get("drivers"))
+        if scen_drivers:
+            clean["drivers"] = scen_drivers
+        exit_method = v4.normalize_exit_method(scenario.get("exit_method"))
+        if exit_method:
+            clean["exit_method"] = exit_method
+        flags = v4.normalize_guardrail_flags(scenario.get("guardrail_flags"))
+        if flags:
+            clean["guardrail_flags"] = flags
         by_method = scenario.get("price_by_method")
         if isinstance(by_method, dict):
             clean_methods = {}
@@ -470,7 +515,13 @@ def _normalize_scenarios(value: Any, *, spot: float) -> list[dict[str, Any]]:
         price = _scenario_price(scenario, spot=spot)
         if price is not None:
             clean["price"] = price
-        if "price" in clean or "price_by_method" in clean:
+        # Keep a scenario if it can be priced directly OR carries an authored
+        # operating model (schema v2 paths) the operating bridge can price.
+        has_operating_model = isinstance(clean.get("drivers"), dict) and any(
+            k in clean["drivers"]
+            for k in ("revenue_path", "ebit_margin_path", "fcf_margin_path")
+        )
+        if "price" in clean or "price_by_method" in clean or has_operating_model:
             out.append(clean)
     return v4.normalize_probabilities(out)
 
@@ -543,12 +594,48 @@ def _stub_response(context: dict[str, Any], *, horizons: list[int],
                 "eps_cagr": {"base": 0.10 + tilt, "bear": 0.02, "bull": 0.18},
                 "ebit_margin": {"base": 0.20 + 0.5 * tilt},
                 "wacc": {"base": 0.095 - 0.2 * tilt},
+                "terminal_growth": {"base": 0.025},
             },
             "method_weights": DEFAULT_METHOD_WEIGHTS,
+            # Schema v2: explicit decelerating operating paths + exit method so
+            # the deterministic path bridge is exercised even in the zero-LLM
+            # stub / smoke path.
             "scenarios": [
-                {"name": "bear", "probability": 0.20, "price": q10 * (1.0 + tilt)},
-                {"name": "base", "probability": 0.55, "price": q50 * (1.0 + tilt)},
-                {"name": "bull", "probability": 0.25, "price": q90 * (1.0 + tilt)},
+                {
+                    "name": "bear", "probability": 0.20,
+                    "price": q10 * (1.0 + tilt),
+                    "exit_method": "dcf_pathed",
+                    "drivers": {
+                        "revenue_path": [0.02, 0.02, 0.015, 0.01, 0.01],
+                        "ebit_margin_path": [0.15, 0.15, 0.16, 0.16, 0.16],
+                        "fcf_margin_path": [0.07, 0.07, 0.08, 0.08, 0.08],
+                        "terminal_growth": 0.02,
+                    },
+                },
+                {
+                    "name": "base", "probability": 0.55,
+                    "price": q50 * (1.0 + tilt),
+                    "exit_method": "ev_ebitda",
+                    "drivers": {
+                        "revenue_path": [0.12 + tilt, 0.10, 0.08, 0.07, 0.06],
+                        "ebit_margin_path": [0.20, 0.21, 0.22, 0.23, 0.23],
+                        "fcf_margin_path": [0.11, 0.12, 0.13, 0.13, 0.13],
+                        "terminal_growth": 0.025,
+                        "terminal_multiple": 14.0,
+                    },
+                },
+                {
+                    "name": "bull", "probability": 0.25,
+                    "price": q90 * (1.0 + tilt),
+                    "exit_method": "ev_sales",
+                    "guardrail_flags": {"high_growth_subscription": True},
+                    "drivers": {
+                        "revenue_path": [0.22 + tilt, 0.18, 0.15, 0.12, 0.10],
+                        "ebit_margin_path": [0.24, 0.26, 0.28, 0.29, 0.30],
+                        "fcf_margin_path": [0.14, 0.16, 0.18, 0.19, 0.20],
+                        "terminal_growth": 0.03,
+                    },
+                },
             ],
             "catalysts": ["stub_catalyst"],
             "falsifiers": ["stub_falsifier"],

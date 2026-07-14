@@ -283,6 +283,90 @@ def test_repaired_methods_emit_staged_dcf_and_capped_ev_sales(tmp_path):
     assert prices["ev_sales_repaired"] <= snapshot["spot"] * 2.25
 
 
+def _snapshot_for(tmp_path):
+    eng = _engine(tmp_path)
+    _seed(eng)
+    with eng.connect() as conn:
+        sources = hybrid._load_source_rows(
+            conn, anchors=["2022-01-03"], horizons=[365], region="us")
+        context = {("A", "2022-01-03"): {"sector": "Technology"}}
+        snapshots = omb._build_operating_snapshots(
+            conn, sources=sources, context=context, anchors=["2022-01-03"])
+    snap = snapshots[("A", "2022-01-03")]
+    return {**snap, "peer_medians": {**snap["peer_medians"], "ev_sales": 4.0}}
+
+
+def test_dcf_pathed_diverges_from_staged_only_when_path_present(tmp_path):
+    snapshot = _snapshot_for(tmp_path)
+
+    # Pathless scenario: dcf_pathed must equal dcf_staged (byte-compatible).
+    pathless_packet = {"drivers": {"revenue_cagr": {"base": 0.08},
+                                   "wacc": {"base": 0.09},
+                                   "terminal_growth": {"base": 0.025}}}
+    pathless_scen = {"name": "base", "probability": 1.0}
+    prices = omb._scenario_method_prices(
+        pathless_packet, pathless_scen, snapshot=snapshot, horizon=365)
+    assert prices["dcf_pathed"] == pytest.approx(prices["dcf_staged"])
+
+    # Path scenario: an explicit front-loaded trajectory (kept within the 5x
+    # sanity cap) should move the price relative to the fade heuristic.
+    pathed_scen = {
+        "name": "base",
+        "probability": 1.0,
+        "exit_method": "dcf_pathed",
+        "drivers": {
+            "revenue_path": [0.18, 0.15, 0.12, 0.10, 0.08],
+            "fcf_margin_path": [0.16, 0.17, 0.18, 0.19, 0.20],
+            "ebit_margin_path": [0.24, 0.25, 0.26, 0.27, 0.28],
+            "terminal_growth": 0.03,
+        },
+    }
+    pathed = omb._scenario_method_prices(
+        pathless_packet, pathed_scen, snapshot=snapshot, horizon=365)
+    assert "dcf_pathed" in pathed
+    assert pathed["dcf_pathed"] != pytest.approx(pathed["dcf_staged"])
+    # Higher front-loaded growth + margins prices above the pathless staged fade.
+    assert pathed["dcf_pathed"] > prices["dcf_staged"]
+
+
+def test_native_exit_policy_routes_per_scenario_exit_method(tmp_path):
+    snapshot = _snapshot_for(tmp_path)
+    packet = {"drivers": {"wacc": {"base": 0.09}, "terminal_growth": {"base": 0.025}}}
+
+    ev_ebitda_scen = {"name": "base", "probability": 1.0, "exit_method": "ev_ebitda"}
+    eps_scen = {"name": "base", "probability": 1.0, "exit_method": "eps"}
+
+    w_ebitda = omb._scenario_policy_weights(
+        packet, ev_ebitda_scen, snapshot, "native_exit")
+    w_eps = omb._scenario_policy_weights(packet, eps_scen, snapshot, "native_exit")
+
+    assert w_ebitda.get("ev_ebitda", 0) > 0 and w_ebitda.get("eps", 0) == 0
+    assert w_eps.get("eps", 0) > 0 and w_eps.get("ev_ebitda", 0) == 0
+    # Both keep a path-DCF anchor.
+    assert w_ebitda.get("dcf_pathed", 0) > 0 and w_eps.get("dcf_pathed", 0) > 0
+
+
+def test_high_growth_subscription_flag_unblocks_comm_services_ev_sales(tmp_path):
+    snapshot = _snapshot_for(tmp_path)
+    comm = {**snapshot, "sector": "Communication Services"}
+    packet = {"drivers": {"revenue_cagr": {"base": 0.05},
+                          "fcf_margin": {"base": 0.03},
+                          "wacc": {"base": 0.09}}}
+    # Low growth + low FCF in Comm Services is suppressed by default...
+    plain = omb._scenario_method_prices(
+        packet, {"name": "base", "probability": 1.0}, snapshot=comm, horizon=365)
+    assert "ev_sales_repaired" not in plain
+    # ...unless the analyst flags it a genuine high-growth subscription name.
+    flagged = omb._scenario_method_prices(
+        packet,
+        {"name": "base", "probability": 1.0,
+         "guardrail_flags": {"high_growth_subscription": True}},
+        snapshot=comm,
+        horizon=365,
+    )
+    assert flagged.get("ev_sales_repaired", 0) > 0
+
+
 def test_run_scores_operating_bridge_candidates(tmp_path, monkeypatch):
     eng = _engine(tmp_path)
     _seed(eng)

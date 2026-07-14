@@ -39,7 +39,49 @@ SUPPORTED_DRIVERS = (
     "terminal_multiple",
     "wacc",
     "share_count_change",
+    # Schema v2 (2026-07-14): explicit multi-year operating paths. These let a
+    # SOTA analyst author a real 5-year trajectory instead of a single scalar
+    # CAGR the deterministic bridge has to re-inflate. All optional; pathless
+    # packets keep pricing exactly as before via the scalar drivers above.
+    "revenue_path",
+    "ebit_margin_path",
+    "fcf_margin_path",
+    "share_count_path",
 )
+
+# Schema v2: which terminal/exit valuation an analyst intends for a scenario.
+# Advisory only — the deterministic bridge maps these to method weights and is
+# free to blend in a DCF anchor regardless.
+SUPPORTED_EXIT_METHODS = (
+    "dcf",
+    "dcf_pathed",
+    "ev_ebitda",
+    "ev_sales",
+    "eps",
+    "pe",
+    "comps",
+)
+
+# Schema v2: coarse guardrail flags a scenario can raise so the bridge can
+# condition its sector formulas (e.g. relax the EV/Sales suppression for a
+# genuine high-growth subscription name, or cap terminal margin at a cyclical
+# peak) instead of inferring intent from noisy deltas.
+SUPPORTED_GUARDRAIL_FLAGS = (
+    "high_growth_subscription",
+    "margin_at_risk",
+    "cyclical_peak",
+    "capital_intensive",
+    "regulated",
+)
+
+# Keys the analyst may attach to a scenario beyond name/probability/price. The
+# collector preserves these so the operating bridge can read them.
+SCENARIO_OPTIONAL_KEYS = (
+    "exit_method",
+    "guardrail_flags",
+    "drivers",
+)
+
 REQUIRED_PACKET_KEYS = (
     "symbol",
     "anchor",
@@ -118,6 +160,54 @@ def normalize_probabilities(scenarios: list[dict[str, Any]]) -> list[dict[str, A
     if total <= 0:
         return []
     return [{**s, "probability": float(s["probability"]) / total} for s in weighted]
+
+
+def coerce_path(value: Any, *, kind: str = "growth", max_years: int = 5,
+                lo: float | None = None, hi: float | None = None) -> list[float] | None:
+    """Normalize an authored per-year path into a clean list of floats.
+
+    ``kind='growth'`` treats entries as YoY rates (a >150% magnitude is read as
+    a percent and divided by 100); ``kind='level'`` treats entries as absolute
+    ratios (margins). Returns ``None`` when the value is not a usable path so
+    callers can fall back to scalar drivers. Non-finite / non-numeric entries
+    are dropped rather than aborting the whole path.
+    """
+    if not isinstance(value, (list, tuple)):
+        return None
+    if kind == "growth":
+        default_lo, default_hi = -0.90, 3.00
+    else:
+        default_lo, default_hi = -0.50, 0.95
+    lo = default_lo if lo is None else lo
+    hi = default_hi if hi is None else hi
+    out: list[float] = []
+    for entry in list(value)[:max_years]:
+        num = _safe_float(entry)
+        if num is None:
+            continue
+        if abs(num) > 1.5:
+            num /= 100.0
+        out.append(max(lo, min(hi, num)))
+    return out or None
+
+
+def normalize_exit_method(value: Any) -> str | None:
+    """Return a whitelisted exit-method string or None."""
+    if not isinstance(value, str):
+        return None
+    key = value.strip().lower()
+    return key if key in SUPPORTED_EXIT_METHODS else None
+
+
+def normalize_guardrail_flags(value: Any) -> dict[str, bool]:
+    """Return only whitelisted, truthy-typed guardrail flags."""
+    if not isinstance(value, dict):
+        return {}
+    out: dict[str, bool] = {}
+    for flag, raw in value.items():
+        if flag in SUPPORTED_GUARDRAIL_FLAGS:
+            out[flag] = bool(raw)
+    return out
 
 
 def validate_assumption_packet(packet: dict[str, Any] | None) -> dict[str, Any]:

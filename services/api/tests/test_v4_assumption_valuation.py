@@ -97,6 +97,54 @@ def test_street_implied_return_scales_annual_target_to_short_horizon():
     assert got == pytest.approx(0.30 * 180 / 365)
 
 
+# --- Schema v2: explicit operating paths + exit method + guardrail flags ----
+
+
+def test_coerce_growth_path_normalizes_percent_and_clamps():
+    assert v4.coerce_path([20, 18, 15], kind="growth") == pytest.approx(
+        [0.20, 0.18, 0.15])
+    # first max_years=5 entries taken, THEN None entries skipped (not fatal).
+    assert v4.coerce_path([0.2, None, 0.1, 0.05, 0.05, 0.05], kind="growth") == \
+        pytest.approx([0.2, 0.1, 0.05, 0.05])
+    assert v4.coerce_path("not-a-path", kind="growth") is None
+    assert v4.coerce_path([], kind="growth") is None
+
+
+def test_coerce_level_path_clamps_margins():
+    # 0.9/0.95 clamp to hi=0.6; 1.5 is not > 1.5 so it is treated as a ratio
+    # and clamped to 0.6 (a "150"-style percent would be > 1.5 and /100'd).
+    assert v4.coerce_path([0.9, 0.95, 1.5], kind="level", lo=-0.2, hi=0.6) == \
+        pytest.approx([0.6, 0.6, 0.6])
+    assert v4.coerce_path([150, 30], kind="level", lo=-0.2, hi=0.6) == \
+        pytest.approx([0.6, 0.3])
+
+
+def test_normalize_exit_method_whitelists():
+    assert v4.normalize_exit_method("EV_EBITDA") == "ev_ebitda"
+    assert v4.normalize_exit_method("nonsense") is None
+    assert v4.normalize_exit_method(None) is None
+
+
+def test_normalize_guardrail_flags_filters_and_bools():
+    got = v4.normalize_guardrail_flags(
+        {"high_growth_subscription": 1, "unknown_flag": True, "cyclical_peak": 0})
+    assert got == {"high_growth_subscription": True, "cyclical_peak": False}
+    assert v4.normalize_guardrail_flags("nope") == {}
+
+
+def test_path_drivers_are_supported_and_validate():
+    packet = _packet()
+    packet["drivers"] = {
+        "revenue_path": [0.2, 0.18, 0.15, 0.12, 0.10],
+        "ebit_margin_path": [0.5, 0.52, 0.54, 0.55, 0.56],
+    }
+    got = v4.validate_assumption_packet(packet)
+    assert got["ok"] is True
+    # Path drivers survive the price output's driver filter.
+    priced = v4.price_assumption_packet(packet, spot=100.0)
+    assert "revenue_path" in priced["drivers"]
+
+
 def test_direct_scenario_prices_do_not_require_method_prices():
     packet = _packet()
     packet["scenarios"] = [
