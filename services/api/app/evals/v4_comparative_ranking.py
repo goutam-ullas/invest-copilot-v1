@@ -242,6 +242,7 @@ def _ranking_metric_rows(rankings: dict[str, Any], *, sector: str, anchor: str,
 def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN_PEERS,
         run_llm: bool = False, seat: str = "a1", n_boot: int = 1000,
         anonymize: bool = False, include_news: bool = True,
+        model_override: str | None = None, provider_override: str | None = None,
         conn=None) -> dict[str, Any]:
     own = conn is None
     if own:
@@ -260,6 +261,10 @@ def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN
         seat_spec = sota._seat_spec(seat_id=seat, default_provider=(
             "anthropic" if seat == "a1" else "openai"))
         provider, model = seat_spec["provider"], seat_spec["model"]
+        if model_override:  # cutoff-matched validation: pin an outcome-blind model
+            model = model_override
+            provider = provider_override or (
+                "anthropic" if "claude" in model_override.lower() else "openai")
 
         rank_rows: list[dict[str, Any]] = []
         calls, cost = [], 0.0
@@ -342,6 +347,10 @@ def main(argv: list[str] | None = None) -> int:
                          "fundamental reasoning from training-data memorization.")
     ap.add_argument("--no-news", action="store_true",
                     help="Named arm without news (fundamentals-only control).")
+    ap.add_argument("--model", default=None,
+                    help="Override the seat model (e.g. a cutoff-matched, outcome-blind "
+                         "model like claude-3-5-sonnet-20240620 for the 2025 anchor).")
+    ap.add_argument("--provider", default=None)
     ap.add_argument("--show-prompt", action="store_true",
                     help="Print the system prompt and one example user prompt, then exit.")
     ap.add_argument("--json-out", default=None)
@@ -375,7 +384,8 @@ def main(argv: list[str] | None = None) -> int:
               horizons=[int(x) for x in args.horizons.split(",") if x.strip()],
               region=args.region, min_peers=args.min_peers, seat=args.seat,
               run_llm=args.run_llm, anonymize=args.anonymize,
-              include_news=not (args.no_news or args.anonymize))
+              include_news=not (args.no_news or args.anonymize),
+              model_override=args.model, provider_override=args.provider)
     out = json.dumps(res, indent=2, sort_keys=True, default=str)
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:
