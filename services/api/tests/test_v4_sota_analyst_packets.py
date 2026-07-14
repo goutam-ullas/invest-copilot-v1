@@ -219,8 +219,10 @@ def test_load_pack_summary_extracts_evidence(monkeypatch):
     monkeypatch.setattr("app.engines.quant_briefing.build_pack",
                         lambda *a, **k: fake)
     out = sota._load_pack_summary(None, symbol="FOO", anchor="2025-01-02", region="us")
-    assert out["growth_margin_history"] == {"rev_cagr_5y": 0.12}
-    assert out["quality_forensics"] == {"piotroski_f": 8}
-    assert out["guidance_track_record"]["guidance_credibility_band"] == "HIGH"
+    # PIT-safe snippets + static name/sector are fed
     assert out["news_snippets"][0]["text"] == "raised guidance"
-    assert "financials" not in out   # legacy empty key not carried
+    assert out["sector"] == "Technology"
+    # NON-PIT structured evidence (leaks the future) must NOT be fed
+    for leaked in ("growth_margin_history", "quality_forensics",
+                   "guidance_track_record", "consensus_growth", "segments"):
+        assert leaked not in out

@@ -234,9 +234,13 @@ def _load_pack_summary(conn, *, symbol: str, anchor: str, region: str) -> dict[s
         pack = build_pack(symbol, region, blind=True, as_of=anchor, conn=conn)
         if not isinstance(pack, dict) or not pack.get("ok"):
             return {}
-        # build_pack(blind) returns the real fundamentals under `evidence` — the
-        # old key list (financials/business_summary/...) matched nothing, so this
-        # summary was effectively empty. Pull the structured evidence instead.
+        # build_pack(blind) returns fundamentals under `evidence`, but VERIFIED
+        # 2026-07-14 that the STRUCTURED fields (fundamentals / growth_margin_history
+        # / consensus_growth / guidance_track_record / segments) are NOT point-in-time
+        # — they are byte-identical across as_of dates (e.g. NVDA rev_cagr_5y and
+        # ebitda margin as-of-2022 equal their 2024 levels), i.e. they LEAK the future.
+        # Only `snippets` respect as_of (dated <= anchor). Until build_pack computes
+        # PIT structured evidence, feed ONLY the date-safe snippets + static name/sector.
         ev = pack.get("evidence") or {}
         snippets = [
             {k: (str(s.get(k))[:280] if k == "text" else s.get(k))
@@ -247,12 +251,7 @@ def _load_pack_summary(conn, *, symbol: str, anchor: str, region: str) -> dict[s
         out = {
             "name": ev.get("name"),
             "sector": ev.get("sector"),
-            "quality_forensics": ev.get("fundamentals"),
-            "growth_margin_history": ev.get("growth_margin_history"),
-            "guidance_track_record": ev.get("guidance_track_record"),
-            "consensus_growth": ev.get("consensus_growth"),
-            "segments": ev.get("segments"),
-            "news_snippets": snippets,   # SOTA seat is price-aware; keep as-is
+            "news_snippets": snippets,   # PIT-safe; SOTA seat is price-aware
             "content_hash": pack.get("content_hash"),
         }
         return {k: v for k, v in out.items() if v not in (None, {}, [])}

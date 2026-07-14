@@ -119,22 +119,21 @@ def _compact_peer(conn, *, symbol: str, anchor: str, region: str,
         pack = None
     if not isinstance(pack, dict) or not pack.get("ok"):
         return None
-    # NOTE: pack.get("leaked") in blind mode flags PRICE/RATING language (not
-    # time-leakage) and only ever in snippets — we scrub those per-snippet below
-    # and keep the peer's clean structured fundamentals rather than dropping it.
+    # LEAK GUARD (verified 2026-07-14): build_pack's STRUCTURED evidence
+    # (fundamentals / growth_margin_history / consensus_growth /
+    # guidance_track_record / segments) is NOT point-in-time — identical across
+    # as_of dates, i.e. it leaks future fundamentals. Do NOT feed it. Only the
+    # dated `snippets` respect as_of; those are the sole PIT-safe fundamental
+    # context until a real PIT fundamentals source exists (see P1.6 blocker).
+    # `pack.get("leaked")` here flags PRICE/RATING language in snippets (not
+    # time-leakage); those are scrubbed per-snippet in _recent_snippets.
     ev = pack.get("evidence") or {}
     peer = {
         "symbol": symbol.upper(),
         "sector": ev.get("sector"),
-        "quality_forensics": ev.get("fundamentals"),          # Piotroski/Beneish/accruals/cash-conv
-        "growth_margin_history": ev.get("growth_margin_history"),  # rev CAGR/std, margin trend, ROIC, share growth
-        "guidance_track_record": ev.get("guidance_track_record"),  # beat/miss reliability band
-        "consensus_growth": ev.get("consensus_growth"),       # analyst count, EPS dispersion, beat streak (no prices)
-        "segment_mix": ev.get("segments"),
         "news_filings": _recent_snippets(ev.get("snippets") or [], anchor,
                                          limit=max_snippets),
     }
-    # drop empty keys to keep the prompt lean
     return {k: v for k, v in peer.items() if v not in (None, {}, [])}
 
 
