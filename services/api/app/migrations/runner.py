@@ -1238,6 +1238,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260710_0223",
         module="app.migrations.versions.v20260713_0224_v4_assumption_packets",
     ),
+    Migration(
+        revision="20260714_0225",
+        down_revision="20260713_0224",
+        module="app.migrations.versions.v20260714_0225_company_segment_financials",
+    ),
 ]
 
 
