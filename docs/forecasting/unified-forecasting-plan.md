@@ -2280,3 +2280,24 @@ memorized LLM-over-fundamentals signal). L1 independent PIT signal substrate -> 
 calibration -> L5 ablation eval (each layer must beat the one below memorization-free). Build seq:
 L1+L2 zero-LLM vs momentum FIRST, then add Demand analyst + ablate, then more analysts. Reuses
 pit_fundamentals/pit_context/real-economy-depth/LA-tools/A-B-overlays/forecast_significance.
+
+L1+L2 deterministic quant floor — FIRST INSTITUTIONAL SCORECARD (2026-07-15, commit `5a8a00f5`, via
+background build session). Built quant_signals.py (L1 PIT signal substrate: 12-1 momentum, 3/6m trend,
+low-vol, PIT growth/quality/value) + quant_base.py (L2 fixed-weight composite, un-fitted = no Goodhart)
++ quant_base_scorecard.py, on the 178-name x 10 quarterly-anchor grid, PIT + leak-audited (pit_clean=True).
+24 tests pass. RESULT — the FIRST defensible POSITIVE + a kill:
+- **Momentum ALONE is the real floor:** dollar- & sector-neutral momentum LONG-SHORT book -> net-of-cost
+  (10bps) Sharpe ~+1.1 at the 90d quarterly horizon (n=10 non-overlapping rebalances), memorization-free
+  (mechanical/PIT). 90d sn-IC ~+0.07 CI [0.019,0.128] (excludes 0).
+- **The fundamental composite (L2) FAILS the kill-gate: it does NOT beat momentum — it significantly
+  DEGRADES it** (composite IC ~0 vs momentum ~+0.07; composite-minus-momentum diff negative & p<0.05 on
+  pooled-IC/sn-IC/spread/magnitude-corr at all horizons). Adding PIT quality/growth/value to momentum
+  washes out the signal. => Fundamentals are NOT additive at defensible weights (a falsification, not a
+  tuned claim).
+- Momentum's long-only index-beating (annRet +34% vs mkt +18%) is LEVERED BETA (beta~2.2), market-model
+  alpha NEGATIVE at 90d, +0.07 only at 365d -> the genuine ALPHA lives in the beta-stripped L/S book.
+DESIGN CONSEQUENCE: ship MOMENTUM as the deterministic floor (L2 != fundamental composite). The bar the
+LLM layer (L3) must clear is momentum's ~+1.1 net L/S Sharpe; any fundamental / real-economy signal must
+be shown to ADD to momentum, not dilute it. Caveats: small n (10), bull-market 2024-26 sample (market
+Sharpe regime-inflated; the market-neutral L/S numbers are the robust ones), 180/365d portfolio series
+OVERLAP (read as ranking context, not clean track records), earnings-yield feature noisy (XBRL unit drift).
