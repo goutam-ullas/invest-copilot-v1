@@ -2270,3 +2270,13 @@ ledger with a frontier model — older-model-works => frontier-works per benchma
 Multi-horizon (90d+) per user: don't restrict to 365d; short horizons on recent anchors unlock
 near-frontier/frontier models memorization-free NOW (a retrospective forward ledger).
 NEXT: user sets OPENROUTER_API_KEY Fly secret, then run the design across the matrix.
+
+Universe expansion + real-economy architecture design (2026-07-15): `research_config.py` = frozen
+178-name PIT-covered universe (~6x SOTA-30, 11 sectors) + quarterly anchors 2024-01..2026-04 (power
+upgrade, per-sector n ~2-3 -> ~10-16). Design doc `docs/forecasting/real-economy-architecture.md`:
+5-layer multi-signal forecaster built on SIGNAL INDEPENDENCE (prior architectures all recombine one
+memorized LLM-over-fundamentals signal). L1 independent PIT signal substrate -> L2 deterministic base
+(the baseline) -> L3 LLM analyst pod (bounded tilt on L2, deterministic tools, cutoff-matched) -> L4
+calibration -> L5 ablation eval (each layer must beat the one below memorization-free). Build seq:
+L1+L2 zero-LLM vs momentum FIRST, then add Demand analyst + ablate, then more analysts. Reuses
+pit_fundamentals/pit_context/real-economy-depth/LA-tools/A-B-overlays/forecast_significance.
