@@ -2247,3 +2247,26 @@ non-LLM signal is MOMENTUM (pure price factor). GPT-4o (memorization-free) loses
 for two reasons, neither being real forecasting superiority: (1) calibrated V4's LLM pod tilt is
 memorized; (2) GPT-4o is weaker + poorly calibrated (coverage collapse). Supersedes the earlier
 'momentum + calibrated V4 survive as honest signals' — only momentum is clean.
+
+Cutoff-matched research infra READY (2026-07-15, commit `7e4c4a92`): built the memorization-free
+research matrix substrate. (1) `pit_fundamentals.pit_context()` = anchor/horizon-agnostic eval
+context (spot + realized_<h>d + sector from market_price_daily + company_profiles) with an
+unresolved-horizon guard — replaces the SOTA-panel-only xe_iter_context so ANY anchor + 90/180/270/365d
+work. (2) `v4_comparative_ranking` gained: OpenRouter provider path (OpenAI-compatible, key from
+OPENROUTER_API_KEY set by USER as a Fly secret — I don't handle it), `_infer_provider` (vendor/model
+-> openrouter), pit_context wiring, OPTIONAL champion comparison (only where SOTA rows exist),
+horizon-generic prompt+stub, research-grid default anchors 2024-07..2026-04 + horizons 90/180/270/365,
+--symbols. Data coverage verified: prices thru 2026-07-07, all 30 sectors, sell-side thru Apr 2026,
+recent anchors 90d-resolved. Stub-validated end-to-end (90d 78 cells, 180d 52).
+RESEARCH LADDER (cutoff-matched model per anchor, all memorization-free; run vs momentum baseline,
+significance-gated; a design that beats momentum on cutoff-matched cells graduates to the forward
+ledger with a frontier model — older-model-works => frontier-works per benchmarks):
+  2024-07 -> o3/GPT-4.1 (Jun'24) or Llama-3.1-405B (Dec'23) | max 365d
+  2025-01 -> Grok-4 (Nov'24)/DeepSeek-R1 (Jul'24) | max 365d
+  2025-07 -> Claude-4 (Mar'25)/Gemini-2.5 (Jan'25) | max 365d
+  2025-10 -> GPT-5.2/Claude-4.6 (Aug'25) | max 270d
+  2026-01 -> GPT-5.5/Grok-4.3 (Dec'25) | max 180d
+  2026-04 -> Opus-4.8 (Jan'26) THE FRONTIER, memorization-free | max 90d
+Multi-horizon (90d+) per user: don't restrict to 365d; short horizons on recent anchors unlock
+near-frontier/frontier models memorization-free NOW (a retrospective forward ledger).
+NEXT: user sets OPENROUTER_API_KEY Fly secret, then run the design across the matrix.
