@@ -27,23 +27,36 @@ DEFAULT_LOOKBACK = 156  # 3y rolling window
 
 
 def _name_weekly_returns(series: list[tuple[Any, float]], weeks: list[Any]) -> dict[Any, float]:
-    """{week: name weekly return over [week-7, week]} aligned to the factor weeks."""
+    """{week: name weekly return over [week-7, week]} aligned to the factor weeks.
+
+    Binary-search as-of lookup (series ascending) — hot path.
+    """
+    import bisect
+    dates = [d for d, _ in series]
+    vals = [v for _, v in series]
+
+    def asof(t):
+        i = bisect.bisect_right(dates, t) - 1
+        return vals[i] if i >= 0 else None
+
     out: dict[Any, float] = {}
     for wk in weeks:
-        p1 = _price_asof(series, wk)
-        p0 = _price_asof(series, wk - timedelta(days=7))
+        p1 = asof(wk)
+        p0 = asof(wk - timedelta(days=7))
         if p1 and p0 and p0 > 0:
             out[wk] = p1 / p0 - 1.0
     return out
 
 
 def name_betas(conn, *, symbol: str, as_of, frame: dict[str, dict[Any, float]] | None = None,
+               price_series: list[tuple[Any, float]] | None = None,
                lookback_weeks: int = DEFAULT_LOOKBACK, region: str = "us"
                ) -> dict[str, Any] | None:
     """PIT macro factor betas for one (symbol, as_of).
 
-    `frame` (factor_panel.factor_frame output) can be passed in to avoid recomputing
-    it per symbol. Returns {"betas": {factor: b}, "r2": float, "n": int} or None.
+    `frame` (factor_panel.factor_frame output) and `price_series` (from
+    load_price_series) can be passed in to avoid per-symbol DB reads.
+    Returns {"betas": {factor: b}, "r2": float, "n": int} or None.
     """
     try:
         import numpy as np
@@ -59,7 +72,7 @@ def name_betas(conn, *, symbol: str, as_of, frame: dict[str, dict[Any, float]] |
     common = sorted(set.intersection(*[set(frame[f]) for f in factors]))
     if len(common) < MIN_OBS:
         return None
-    series = load_price_series(conn, symbol, region)
+    series = price_series if price_series is not None else load_price_series(conn, symbol, region)
     if not series:
         return None
     ret = _name_weekly_returns(series, common)
@@ -87,12 +100,22 @@ def name_betas(conn, *, symbol: str, as_of, frame: dict[str, dict[Any, float]] |
 
 
 def betas_for_universe(conn, *, symbols: list[str], as_of, lookback_weeks: int = DEFAULT_LOOKBACK,
-                       region: str = "us") -> dict[str, dict[str, float]]:
-    """{symbol: {factor: beta}} for all names at one anchor (frame computed once)."""
-    frame = fpanel.factor_frame(conn, as_of=as_of, lookback_weeks=lookback_weeks, region=region)
+                       region: str = "us",
+                       price_cache: dict[str, list] | None = None,
+                       factor_cache: dict[str, list] | None = None,
+                       factors: tuple[str, ...] | list[str] | None = None
+                       ) -> dict[str, dict[str, float]]:
+    """{symbol: {factor: beta}} for all names at one anchor (frame computed once).
+
+    Pass price_cache ({SYM: series}) + factor_cache to run fully in-memory.
+    Pass `factors` (subset) for leave-one-out ablations.
+    """
+    frame = fpanel.factor_frame(conn, as_of=as_of, lookback_weeks=lookback_weeks,
+                                region=region, cache=factor_cache, factors=factors)
     out: dict[str, dict[str, float]] = {}
     for sym in symbols:
-        res = name_betas(conn, symbol=sym, as_of=as_of, frame=frame,
+        ps = (price_cache or {}).get(sym.upper())
+        res = name_betas(conn, symbol=sym, as_of=as_of, frame=frame, price_series=ps,
                          lookback_weeks=lookback_weeks, region=region)
         if res and res.get("betas"):
             out[sym.upper()] = res["betas"]

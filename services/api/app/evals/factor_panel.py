@@ -151,19 +151,28 @@ def _weekly_innovations(series: list[tuple[Any, float]], transform: str,
     """Weekly innovation series ending at as_of, {week_monday: innovation}.
 
     Sampled at weekly (7-day) grid points back from as_of; PIT (only data <= as_of).
+    Binary-search as-of lookup (series is ascending) — hot path.
     """
+    import bisect
     from datetime import timedelta
     if not series:
         return {}
+    dates = [d for d, _ in series]
+    vals = [v for _, v in series]
+
+    def asof(t):
+        i = bisect.bisect_right(dates, t) - 1
+        return vals[i] if i >= 0 else None
+
     out: dict[Any, float] = {}
     for k in range(lookback_weeks):
         t1 = as_of - timedelta(days=7 * k)
         t0 = t1 - timedelta(days=7)
-        v1 = _asof(series, t1)
+        v1 = asof(t1)
         if transform == "logyoy":
-            v0 = _asof(series, t1 - timedelta(days=365))
+            v0 = asof(t1 - timedelta(days=365))
         else:
-            v0 = _asof(series, t0)
+            v0 = asof(t0)
         if v1 is None or v0 is None:
             continue
         if transform == "dlevel":
@@ -180,16 +189,34 @@ def _weekly_innovations(series: list[tuple[Any, float]], transform: str,
     return out
 
 
-def factor_frame(conn, *, as_of, lookback_weeks: int = 156, region: str = "us"
+def load_factor_cache(conn, region: str = "us") -> dict[str, list[tuple[Any, float]]]:
+    """{factor: raw series} loaded ONCE — pass to factor_frame to avoid per-anchor reloads."""
+    cache: dict[str, list[tuple[Any, float]]] = {}
+    for f in FACTORS:
+        sid = _SERIES_FOR_FACTOR.get(f)
+        if sid:
+            cache[f] = load_series(conn, sid, region)
+    return cache
+
+
+def factor_frame(conn, *, as_of, lookback_weeks: int = 156, region: str = "us",
+                 cache: dict[str, list[tuple[Any, float]]] | None = None,
+                 factors: tuple[str, ...] | list[str] | None = None
                  ) -> dict[str, dict[Any, float]]:
-    """{factor: {week: innovation}} ending at as_of, PIT. Weekly frequency."""
+    """{factor: {week: innovation}} ending at as_of, PIT. Weekly frequency.
+
+    Pass `cache` (from load_factor_cache) to build in-memory without DB reads.
+    Pass `factors` (a subset of FACTORS) for leave-one-out / ablation studies.
+    """
     if isinstance(as_of, str):
         as_of = common._to_dt(as_of)
     frame: dict[str, dict[Any, float]] = {}
-    for f in FACTORS:
-        sid = _SERIES_FOR_FACTOR.get(f)
-        if not sid:
-            continue
-        series = load_series(conn, sid, region)
+    for f in (factors if factors is not None else FACTORS):
+        series = cache.get(f) if cache is not None else None
+        if series is None:
+            sid = _SERIES_FOR_FACTOR.get(f)
+            if not sid:
+                continue
+            series = load_series(conn, sid, region)
         frame[f] = _weekly_innovations(series, _TRANSFORM[f], as_of, lookback_weeks)
     return frame
