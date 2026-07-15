@@ -161,33 +161,31 @@ def run(*, symbols=None, region="us"):
     symbols = [s.upper() for s in (symbols or rc.EXPANDED_UNIVERSE)]
     eng = get_engine()
     results: dict[str, Any] = {}
+    # Load everything into caches, THEN close the connection — the variant sweep is
+    # pure in-memory compute (betas run off the caches), so holding a Neon connection
+    # across ~10min of CPU would just get SSL-timed-out.
     with eng.connect() as conn:
         state = _preload(conn, symbols, region)
-        anchors = state["sorted_anchors"]
-        full = tuple(fpanel.FACTORS)
+    anchors = state["sorted_anchors"]
+    full = tuple(fpanel.FACTORS)
 
-        def variant(name, factors, lookback, alpha, anchs):
-            betas = _betas(conn, state, factors, lookback, anchs)
-            rm, rmac, rb = _walkforward(state, betas, list(factors), anchs, alpha)
-            results[name] = _score(rm, rmac, rb)
+    def variant(name, factors, lookback, alpha, anchs):
+        betas = _betas(None, state, factors, lookback, anchs)   # conn unused (caches)
+        rm, rmac, rb = _walkforward(state, betas, list(factors), anchs, alpha)
+        results[name] = _score(rm, rmac, rb)
 
-        # baseline
-        variant("baseline", full, mb.DEFAULT_LOOKBACK, RIDGE_ALPHA, anchors)
-        # leave-one-factor-out
-        for f in full:
-            sub = tuple(x for x in full if x != f)
-            variant(f"LOFO_drop_{f}", sub, mb.DEFAULT_LOOKBACK, RIDGE_ALPHA, anchors)
-        # ridge-alpha sensitivity (reuse baseline betas via full/lookback recompute is cheap enough)
-        for al in (1.0, 20.0):
-            variant(f"alpha_{al}", full, mb.DEFAULT_LOOKBACK, al, anchors)
-        # lookback sensitivity
-        for lb in (104, 208):
-            variant(f"lookback_{lb}", full, lb, RIDGE_ALPHA, anchors)
-        # sub-period stability (independent walk-forward within each)
-        early = [a for a in anchors if a < "2020-07-01"]
-        late = [a for a in anchors if a >= "2020-07-01"]
-        variant("subperiod_2015_2020", full, mb.DEFAULT_LOOKBACK, RIDGE_ALPHA, early)
-        variant("subperiod_2020_2026", full, mb.DEFAULT_LOOKBACK, RIDGE_ALPHA, late)
+    variant("baseline", full, mb.DEFAULT_LOOKBACK, RIDGE_ALPHA, anchors)
+    for f in full:                                              # leave-one-factor-out
+        variant(f"LOFO_drop_{f}", tuple(x for x in full if x != f),
+                mb.DEFAULT_LOOKBACK, RIDGE_ALPHA, anchors)
+    for al in (1.0, 20.0):                                      # ridge-alpha sensitivity
+        variant(f"alpha_{al}", full, mb.DEFAULT_LOOKBACK, al, anchors)
+    for lb in (104, 208):                                       # lookback sensitivity
+        variant(f"lookback_{lb}", full, lb, RIDGE_ALPHA, anchors)
+    early = [a for a in anchors if a < "2020-07-01"]            # sub-period stability
+    late = [a for a in anchors if a >= "2020-07-01"]
+    variant("subperiod_2015_2020", full, mb.DEFAULT_LOOKBACK, RIDGE_ALPHA, early)
+    variant("subperiod_2020_2026", full, mb.DEFAULT_LOOKBACK, RIDGE_ALPHA, late)
     return results
 
 
