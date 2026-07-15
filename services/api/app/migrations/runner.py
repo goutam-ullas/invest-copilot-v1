@@ -1243,6 +1243,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260713_0224",
         module="app.migrations.versions.v20260714_0225_company_segment_financials",
     ),
+    Migration(
+        revision="20260715_0226",
+        down_revision="20260714_0225",
+        module="app.migrations.versions.v20260715_0226_macro_factor_tilt",
+    ),
 ]
 
 
