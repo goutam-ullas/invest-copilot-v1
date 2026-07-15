@@ -35,21 +35,18 @@ from . import v4_sota_analyst_packets as sota
 
 log = logging.getLogger(__name__)
 
+from . import research_config as _rc
+
 DEFAULT_REGION = "us"
-# Memorization-free research grid (cutoff-matched models per anchor). Unresolved
-# (anchor+horizon > today) cells self-drop via pit_context, so this is safe.
-DEFAULT_ANCHORS = ("2024-07-01", "2024-10-01", "2025-01-02", "2025-04-01",
-                   "2025-07-01", "2025-10-01", "2026-01-02", "2026-04-01")
+# Memorization-free research grid: 178-name universe + quarter-start anchors.
+# Unresolved (anchor+horizon > today) cells self-drop via pit_context.
+DEFAULT_ANCHORS = _rc.QUARTERLY_ANCHORS
 DEFAULT_HORIZONS = (90, 180, 270, 365)
 MIN_PEERS = 3            # a within-sector ranking needs at least 3 names
 MODEL_VERSION = "comparative_rank_blind:v1"
-# Research universe (the SOTA 30). Context/realized/sector are computed from
-# prices+profiles (pit_context), so any anchor/horizon works, not just the
-# SOTA panel.
-UNIVERSE = ("AAPL", "AMAT", "AMD", "AMZN", "AVGO", "CAT", "COP", "COST", "CRM",
-            "CVX", "DE", "DIS", "GOOGL", "HD", "INTC", "JNJ", "LLY", "META",
-            "MRK", "MSFT", "MU", "NFLX", "NVDA", "NOW", "OXY", "PEP", "PFE",
-            "PG", "UNH", "XOM")
+# Context/realized/sector computed from prices+profiles (pit_context), so any
+# anchor/horizon works, not just the SOTA panel.
+UNIVERSE = _rc.EXPANDED_UNIVERSE
 
 RANKING_SCHEMA_HINT = {
     "rankings": (

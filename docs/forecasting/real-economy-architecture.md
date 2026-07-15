@@ -1,0 +1,131 @@
+# Real-Economy Multi-Signal Forecasting Architecture (design v1, 2026-07-15)
+
+## 0. Why a new design (what the evidence forces)
+
+Everything we've tested memorization-free has failed, and the inventory showed why:
+**almost every "architecture" we built is the same signal — an LLM reasoning over
+fundamentals + Street — recombined with calibration layers.** Cutoff-matched, that
+signal has no edge (the LLM's apparent skill was memorization of famous names'
+outcomes). The only genuinely independent signals we have are **momentum**
+(mechanical, modest, honest) and **structured real-economy data** (built, never
+tested). You cannot get an ensemble edge by re-weighting one correlated signal.
+
+So the design is built around four hard constraints the evidence imposes:
+
+1. **Signal independence is the product.** Edge must come from *combining
+   uncorrelated signals*, not from a cleverer prompt over the same fundamentals.
+2. **The LLM is an integrator/judge, not a calculator or an oracle.** LLMs are
+   unreliable at arithmetic and memorize outcomes; they are good at integrating
+   messy qualitative information and weighting signals by context. Deterministic
+   tools do the math; the LLM does judgment it can't fake.
+3. **Every LLM contribution is measured against a deterministic baseline,
+   memorization-free.** An LLM layer ships only if it beats the no-LLM baseline on
+   cutoff-matched data (ablation). This is non-negotiable given what we found.
+4. **PIT everywhere, leak-audited.** Every feature is as-of-anchor and passes the
+   `leak_audit` "does it change with as_of?" probe. No exceptions (we were burned
+   twice).
+
+## 1. First principles: what actually moves a 3–12 month stock price
+
+Decompose expected forward return into components with *known, weak,
+regime-dependent* predictability (the honest finance base rates):
+
+| Component | Predictive signal (PIT) | Independence |
+|---|---|---|
+| **Cash-flow surprise vs expectations** | earnings-revision momentum, guidance trajectory, beat/miss history, **forward end-market demand** | demand is the orthogonal one |
+| **Discount-rate / risk-premium shifts** | macro regime (rates, credit, curve), factor rotation, sector cycle | independent, macro-driven |
+| **Positioning / sentiment / flow** | price momentum, short interest, insider, options skew | independent, mechanical |
+| **Valuation mean-reversion** | value/quality extremes, **factor-conditioned** reversion (not global) | semi-independent |
+| **Idiosyncratic catalysts** | product cycles, regulation, M&A, capacity | qualitative, LLM-suited |
+
+The predictable slice is small; the architecture's job is to **assemble each
+component as an independent PIT feature and integrate them with regime awareness.**
+Momentum already captures the third row — so the *net-new* value must come from the
+demand/expectations and regime/catalyst rows, which is exactly where an LLM +
+real-economy data can contribute over a pure factor model.
+
+## 2. Architecture — five layers
+
+```
+ ┌─ L1  Deterministic signal substrate (independent PIT feature streams) ───────┐
+ │   technicals · fundamentals/quality/value · revisions · real-economy demand │
+ │   · macro regime · positioning        (each a normalized, leak-audited z)    │
+ └───────────────┬──────────────────────────────────────────────┬─────────────┘
+                 ▼                                                ▼
+ ┌─ L2  Deterministic BASE forecaster ──────────┐   ┌─ L3  LLM analyst pod ─────────────┐
+ │  regularized combine of L1 → base return      │   │  specialized analysts, PIT + tools │
+ │  distribution per horizon. THE BASELINE the   │   │  Demand · Fundamental · Technical  │
+ │  LLM must beat. Zero LLM. (≈ factor model)    │   │  Catalyst · Skeptic → PM synthesis │
+ └───────────────┬──────────────────────────────┘   └───────────────┬───────────────────┘
+                 │                                                    │ bounded tilt +
+                 └───────────────────┬────────────────────────────────┘ scenario view
+                                     ▼
+ ┌─ L4  Deterministic pricing + calibration ───────────────────────────────────┐
+ │  base ⊕ bounded LLM tilt → scenario mixture → calibrated p10/p50/p90         │
+ │  (reuse the A/B width + SN-repair overlays; width from realized dispersion)  │
+ └───────────────┬──────────────────────────────────────────────────────────────┘
+                 ▼
+ ┌─ L5  Evaluation (cutoff-matched, full metric suite, ablation) ───────────────┐
+ │  L2-only vs L2+each-analyst vs momentum vs consensus — memorization-free      │
+ │  significance-gated. An analyst ships only if it adds measurable lift.        │
+ └──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### L1 — Deterministic signal substrate (independent feature streams)
+Each stream is a mechanical, PIT, leak-audited feature (cross-sectionally z-scored):
+- **Technical/flow:** 12-1 momentum, 3/6/12m trend, volatility, mean-reversion, (short interest, insider, options skew where available).
+- **Fundamental:** value (FCF yield, EV/EBITDA, P/B), quality (ROIC, margin trend, Piotroski, accruals), growth (rev/EPS trajectory) — from `pit_fundamentals` + `company_facts`.
+- **Revisions/expectations:** consensus estimate momentum (90d), beat/miss streak, guidance credibility — PIT from `consensus_estimates` / `earnings_actuals`.
+- **Real-economy demand (the independent lever):** forward end-market demand, value-chain win/lose position, industry cycle stage, macro exposure — from the **real-economy-depth program** (FRED substrate, `industry_outlook`, `value_chain_winners_losers`, `get_forward_demand`), made strictly PIT.
+- **Macro regime:** rates/credit/curve state, sector-cycle stage — regime tags that *condition* the other signals.
+
+### L2 — Deterministic base forecaster (the baseline)
+Combine L1 into a base per-horizon return distribution with a **regularized, regime-conditioned** combiner (start simple: sector-neutral weighted-z composite → return; upgrade to elastic-net/gradient-boost only if it beats the simple version out-of-sample). This is the **falsifiable floor** — a real quant model. Zero LLM. It is *also* a shippable product on its own if the LLM adds nothing.
+
+### L3 — LLM analyst pod (integration + orthogonal judgment)
+LLMs do what L2 can't. Specialized, PIT, tool-using analysts:
+- **Demand analyst** — reads the real-economy substrate + filings/transcripts; forms a forward-demand view for the company's end markets and its value-chain position, *disagreeing with consensus where warranted*.
+- **Fundamental analyst** — quality/durability/capital-allocation judgment beyond the ratios.
+- **Technical/positioning analyst** — regime + flow read (mostly surfaces L1, adds context).
+- **Catalyst analyst** — upcoming earnings/guidance/regulatory/product-cycle events + likely direction.
+- **Skeptic** — adversarial downside, base-rate discipline.
+- **PM synthesizer** — integrates the analyst views **and the L2 base**, and emits a **bounded tilt** on the base + a scenario distribution + a variant-vs-consensus statement.
+
+Design rules for L3 (the anti-memorization guardrails):
+- Every analyst gets **only PIT data** and calls **deterministic tools** for math (DCF, factor lookup, technicals, scenario, demand model) — it never computes prices itself.
+- The PM output is a **bounded adjustment** to the L2 base (e.g. ±X% cap), not a free-form price — so it can't hallucinate/memorize an outcome; it can only re-weight and tilt a grounded base.
+- Analysts are **cutoff-matched** at eval time; the demand/fundamental judgment is exactly the kind of thing that should survive cutoff-matching *if it's real* (it's reasoning over PIT structure, not recalling outcomes).
+
+### L4 — Deterministic pricing + calibration
+Combine base ⊕ bounded tilt into a scenario mixture, price to p10/p50/p90, and calibrate tails using the **A/B overlays already built** (upside-width, SN-repair) with width anchored to realized cross-sectional dispersion. Deterministic.
+
+### L5 — Evaluation (the discipline that makes it trustworthy)
+On the **178-name universe × quarterly anchors**, memorization-free (cutoff-matched models per anchor), full metric suite (ranking, economic L/S, directional, magnitude, calibration/CRPS — now we *have* distributions, so CRPS/coverage return):
+- **Ablation ladder:** momentum → L2 base → L2 + each analyst added → full pod. Each layer must add **significant, memorization-free lift** over the one below or it's cut.
+- The headline test: **does L2 (deterministic) beat momentum? does L3 (LLM pod) beat L2?** — memorization-free. If L3 doesn't beat L2, the LLM analysts are theater and we ship L2.
+
+## 3. What plugs in from the repos (reuse, don't rebuild)
+
+| Need | Existing machinery |
+|---|---|
+| PIT fundamentals + leak audit | `pit_fundamentals` (built this session) |
+| PIT eval context / realized (any horizon) | `pit_context` (built this session) |
+| Real-economy demand signals | real-economy-depth program (`industry_outlook`, `value_chain_winners_losers`, `get_forward_demand`, FRED substrate) — **make PIT** |
+| DCF / reverse-DCF / scenario / factor / technical tools | Lead Analyst's 23 tools (`analyst_tools.py`) |
+| Base rates / reverse-DCF spine | expectations engine (`expectations/*`) |
+| Tail calibration | A/B overlays (`v4_sota_sector_neutral_repair`, `v4_sota_width_calibration`) |
+| Cutoff-matched LLM seats | `v4_comparative_ranking` `--model` + OpenRouter path |
+| Full metric suite + significance | `forecast_significance` (ranking/economic/directional/magnitude + CRPS) |
+| Universe + anchors | `research_config` (178 names, quarterly) |
+
+## 4. Build sequence (incremental, each falsifiable)
+
+1. **L1 + L2 first, zero-LLM.** Build the deterministic signal substrate + base forecaster; measure vs momentum on the 178×quarterly grid, full suite. *This is the honest floor and possibly the whole product.* Kill-gate: if L2 can't beat momentum, the signals are weak and we rethink L1.
+2. **Add the Demand analyst only** (L3, one analyst) as a bounded tilt; ablate vs L2, cutoff-matched. This is the core hypothesis: *does real-economy demand judgment add orthogonal, memorization-free lift?* If yes → the design is validated in principle.
+3. **Add analysts one at a time**, each ablated; keep only those that add significant lift. Add the PM synthesizer.
+4. **L4 calibration** + full distribution metrics.
+5. **Forward ledger** on the frontier model for the final, public claim.
+
+## 5. The one-sentence thesis
+
+*Independent PIT signals (technical + fundamental + revisions + real-economy demand + regime), combined by a deterministic base model, then tilted by cutoff-matched LLM analysts who integrate qualitative real-economy/competitive judgment via deterministic tools — with every layer's contribution proven memorization-free against the layer below.*
