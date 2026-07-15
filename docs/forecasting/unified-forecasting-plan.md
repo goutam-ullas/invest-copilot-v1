@@ -2237,3 +2237,13 @@ Phase 1.8c — FULL original scorecard re-run with GPT-4o on post-cutoff anchors
 individual-analyst panel and the consensus baseline, ACROSS A CYCLE — first proven on the
 walk-forward backtest (development), then on the forward ledger (public claim). A real, defensible,
 sellable edge, and a fight we can win.
+
+CORRECTION (2026-07-15): calibrated V4 is NOT a clean memorization-free baseline. Per
+v4_packet_generator.py it is built from Street spread + the ANALYST-POD PROXY (proxy_scalar /
+seat_output_json = an LLM analyst-seat 'notch' signal) + rank tilt. The pod seats were run with
+current (memorizing) models at the historical anchors, so calibrated V4's rank tilt is
+memorization-inflated. Therefore, in the P1.8c scorecard the ONLY genuinely memorization-free,
+non-LLM signal is MOMENTUM (pure price factor). GPT-4o (memorization-free) loses to calibrated V4
+for two reasons, neither being real forecasting superiority: (1) calibrated V4's LLM pod tilt is
+memorized; (2) GPT-4o is weaker + poorly calibrated (coverage collapse). Supersedes the earlier
+'momentum + calibrated V4 survive as honest signals' — only momentum is clean.
