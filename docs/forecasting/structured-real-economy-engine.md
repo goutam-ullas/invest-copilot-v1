@@ -187,3 +187,25 @@ add_pooled_ic>0 13/14. STABLE to hyperparameters, TIME-CONCENTRATED by regime:
   Refinements noted (defer/careful): drop VIX from factor set; regime-gated weighting (more macro weight when
   macro-vol high). NEXT: P2 demand-supply cycle (stacks on this validated spine; should also shine in
   macro-active regimes).
+
+
+P2 RESULT — industry demand-supply cycle (B) as-built is FALSIFIED (2026-07-15, commit pending, 90d clean,
+178×46 anchors, B covers 64 physical-economy names / 2944 cells, deterministic/PIT/fixed-sign so no overfit):
+- B ALONE: L/S net Sharpe -0.68, pooled_ic -0.008, sn_ic -0.043 → NEGATIVE (predicts the WRONG direction).
+- B does NOT add to momentum (B vs mom on covered: pooled diff -0.015 p=0.59; sn_ic -0.058 p=0.052 ~neg).
+- B DEGRADES the spine: mom+A+B Sharpe 0.706 < mom+A 0.765; A+B 0.53 < A 0.806. mom+A+B vs mom+A pooled_ic
+  diff -0.012 p=0.032 (significantly NEGATIVE); sn_ic covered -0.029 p=0.024 (sig neg). B SUBTRACTS.
+MECHANISM (why, economically — this is the useful finding): the signal was "long industries with strong/high
+current demand-momentum". But current demand LEVEL is CONTRARIAN for forward returns — markets price in
+current activity; elevated readings are late-cycle (mean-revert down) and depressed readings precede recovery.
+Textbook case: Apr-2020 the map marks cyclicals (CAT/NUE/LOW) demand ~ -3 (crashed) → but Apr-2020 was the
+BEST time to buy them (huge recovery). So level-based demand is negatively correlated with fwd returns. Plus a
+known coverage flaw: commodity PRODUCERS (Steel/Aluminum/Copper) see rising input-cost PPI as "margin headwind"
+when it's largely their REVENUE → wrong sign for a chunk of covered names.
+VERDICT: do NOT ship B as-built. Engine stays momentum + macro-factor (A). The demand-LEVEL hypothesis is
+falsified; a CONTRARIAN or demand-INFLECTION (2nd-derivative/surprise) reformulation + producer-sign fix COULD
+work but must be PRE-REGISTERED and validated on held-out data (sign-flipping on this sample = Goodhart) —
+not claimed here. Modules: demand_supply_signals + layered_backtest + test_demand_supply (5 tests). Driver
+FRED series (21) backfilled deep to macro_fred_series (additive, reusable if B is reformulated). NEXT options:
+(a) disciplined contrarian/inflection B reformulation (held-out); (b) P3 flow/positioning; (c) refine A (drop
+VIX + regime-gate) then productionize A as a deterministic seat.
