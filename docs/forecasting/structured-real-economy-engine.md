@@ -308,3 +308,22 @@ the session's origin: within-sector security selection is genuinely hard — it'
 memorization gave false hope; deterministic features give only ~0.043 within-sector IC (NS). => within-sector
 is the natural home for (a) held-out sparse routing, (b) category-specific features (S2), or (c) a cutoff-clean
 LLM analyst — none proven yet. NEXT: productionize A (banked); one held-out sparse-routing S1 attempt.
+
+
+S1-SHARPEN HELD-OUT SPARSE ROUTING RESULT (2026-07-15, sparse_sector_routing.py, features SELECTED on
+2015-2020 train, EVALUATED on held-out 2020-07..2026, 4145 test cells). Anti-Goodhart, and it BITES:
+- Held-out within-sector IC: momentum 0.019, FULL-feature sector-model 0.037, SPARSE-routed 0.029.
+- Held-out sector-neutral L/S Sharpe: mom 0.53, full 0.70, sparse 0.61.
+- Sparse vs momentum: sn_ic diff +0.009 (p=0.81 NS). Sparse vs FULL: sn_ic diff -0.008 (p=0.57) — sparse is
+  WORSE than full (not sig). => The sharpening FAILED: hand-selecting each sector's features on a train window
+  does NOT generalize — the "which features per sector" map is REGIME-UNSTABLE (e.g. train picked low_vol/vol
+  for Basic Materials + [] for Utilities, which don't transfer). Full-feature ridge + shrinkage is a better,
+  more robust regularizer than hard per-sector feature selection.
+FINAL within-sector verdict (rigorously bounded now): sector-conditioning HELPS (full 0.037 > mom 0.019 held-out,
+Sharpe 0.70 vs 0.53) but the lift over momentum is NOT significant, and it cannot be sharpened by feature
+selection (overfits the selection window). Within-sector selection from these GENERIC deterministic public
+features is a weak, non-significant effect — the deterministic-feature lever is EXHAUSTED for within-sector.
+The robust, SIGNIFICANT deterministic edge remains cross-sector A (macro-factor). To get significant within-
+sector selection needs EITHER (a) S2 category-specific HARD features (real NIM/credit for Financials, rule-of-40
+for Software, pipeline/FDA for Pharma — not the generic 21), OR (b) a cutoff-clean LLM analyst on a forward
+ledger (memorization-gated). RECOMMEND: productionize A now (banked win); within-sector -> S2 or forward-ledger LLM.
