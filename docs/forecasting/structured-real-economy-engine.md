@@ -209,3 +209,59 @@ not claimed here. Modules: demand_supply_signals + layered_backtest + test_deman
 FRED series (21) backfilled deep to macro_fred_series (additive, reusable if B is reformulated). NEXT options:
 (a) disciplined contrarian/inflection B reformulation (held-out); (b) P3 flow/positioning; (c) refine A (drop
 VIX + regime-gate) then productionize A as a deterministic seat.
+
+---
+
+## 6. Within-sector selection + B-reformulation + P3 (plan, 2026-07-15)
+
+**Motivation.** The validated engine (momentum + Layer A macro-factor) is a CROSS-sector tilt: within a
+sector, names share macro betas so A demeans away (A's within-sector `sn_ic` add was the soft spot in every
+P1 test). B (demand-supply) is industry-level → identical for all names in an industry → structurally cannot
+pick within-sector winners. Real security-selection alpha is WITHIN-sector and is sector/category-specific
+(earnings-yield picks winners in Financials, revenue-growth in Software, capex-discipline in Energy, pipeline
+in Pharma). Three levers: (1) sector-neutral construction [have], (2) sector-CONDITIONAL fits [new],
+(3) category-specific features [new].
+
+### S0 — Within-sector diagnostic (DO FIRST, cheap, deterministic/PIT)
+Build `app/evals/within_sector_ic.py`: a per-(feature × sector) WITHIN-sector IC matrix, walk-forward.
+Features = all we already have: mom_12_1; pit_fundamentals value/quality/growth (rev_growth, rev_cagr,
+op_margin, op_margin_trend, ebitda_margin, buyback, earnings_yield); demand-surprise (eps/rev/trend);
+each of A's 7 macro betas. For each (feature, GICS sector): demean feature within (anchor, sector), correlate
+with forward return, bootstrap CI. Output = the empirical "which signal, which sector" routing map + the gap
+list (sectors where no existing feature has within-sector IC → need category-specific features). Gate every
+subsequent selection signal on WITHIN-sector IC, not pooled.
+
+### S1 — Sector-conditional selection model (Layer S)
+Replace the single global ridge with per-sector (hierarchical-shrunk-to-global, James-Stein/ridge-to-mean to
+handle thin sectors ~10-16 names) walk-forward fits of forward return on the sector-neutralized feature set
+from S0. This lets each sector learn its own signal weights → unlocks the name-level dispersion A pools away.
+Ablate within-sector IC of Layer S vs global model vs momentum. Keeper gate: significant `sn_ic` lift,
+walk-forward, LOSO-sector stable.
+
+### S2 — Category-specific features (seed from S0 gaps + desk priors)
+Financials: NIM/rate-beta (have via betas), credit quality (forensic_signals), capital-return (buyback/div);
+Software: rule-of-40 (rev growth + FCF margin, company_facts); Semis/HW: capex intensity, inventory days,
+segment mix (segment_engine), GM trend; Pharma: R&D intensity, FDA/patent cadence (regulatory_signals);
+Energy: reserves/production (segment), commodity beta; Consumer: rev-growth (SSS proxy), inv-to-sales; REIT/
+Util: rate-beta, payout. Each PIT, sector-scoped, added only where S0 shows a within-sector gap. Test each on
+its sector's within-sector IC (pre-registered per sector to avoid multiple-comparisons mining).
+
+### B-reformulation (contrarian / inflection, HELD-OUT — anti-Goodhart)
+B-as-level was falsified (negative: demand LEVEL is contrarian for fwd returns; + commodity-producer sign
+flaw). Reformulate as: (a) demand INFLECTION = 2nd-derivative / acceleration (Δ of YoY), NOT level; (b) or
+explicit CONTRARIAN of level (short booming, long depressed); (c) fix producer sign (metals PPI = REVENUE for
+Steel/Aluminum/Copper producers → flip). Discipline: PRE-REGISTER the form; fit sign/weights on 2015-2020 ONLY,
+test on 2020-2026 (held-out); a sign-flip on the full sample does NOT count. Also test WITHIN-sector (B is
+industry-level so it's a cross-industry signal — evaluate whether it adds cross-sectionally after A, not as
+selection). Keeper: significant on the HELD-OUT half only.
+
+### P3 — Flow / positioning (PIT-lagged, mostly forward)
+13F superinvestor conviction + institutional_ownership CHANGE — honor the 45-day filing_date lag (read by
+filing_date, not period_date). options_flow_sentiment / fund_flow / regional_flow: too recent for the deep
+backtest → wire as as_of-bounded readers for a FORWARD ledger. Evaluate both pooled AND within-sector (flow
+is name-level → genuine selection potential). 13F is the one with enough history for a (thin) backtest.
+
+### Recommended sequencing
+S0 (diagnostic) → then in parallel: B-reformulation (held-out) + P3 (13F within-sector). Fold S0 winners into
+S1 (sector-conditional model) — the biggest expected within-sector gain. Productionize A now (drop VIX +
+regime-gate) as a deterministic seat regardless, since it's already validated.
