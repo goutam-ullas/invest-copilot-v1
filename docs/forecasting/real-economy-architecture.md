@@ -82,6 +82,9 @@ Each stream is a mechanical, PIT, leak-audited feature (cross-sectionally z-scor
 ### L2 — Deterministic base forecaster (the baseline)
 Combine L1 into a base per-horizon return distribution with a **regularized, regime-conditioned** combiner (start simple: sector-neutral weighted-z composite → return; upgrade to elastic-net/gradient-boost only if it beats the simple version out-of-sample). This is the **falsifiable floor** — a real quant model. Zero LLM. It is *also* a shippable product on its own if the LLM adds nothing.
 
+**FIRST SCORECARD RESULT (2026-07-15, commit `5a8a00f5`, memorization-free, 178×quarterly):**
+The floor is **momentum, not fundamentals.** A dollar- and sector-neutral **momentum long-short book** delivers **net-of-cost Sharpe ≈ +1.1** at the 90d quarterly horizon — the first defensible positive. The **fundamental-tilted composite FAILS the kill-gate**: it does not beat momentum, it *significantly degrades* it (composite IC ≈ 0 vs momentum ≈ +0.07; diff negative, p<0.05). So **L2 = momentum**; PIT quality/growth/value are **not additive** at defensible (un-fitted) weights. Momentum's long-only index-beating is **levered beta (β≈2.2), not alpha** — the genuine alpha is in the beta-stripped L/S book. ⇒ **The bar L3 (and any real-economy signal) must clear is momentum's ~+1.1 net L/S Sharpe: it must be shown to ADD to momentum, not dilute it.** Caveats: n=10 rebalances, bull-market sample (market-neutral numbers are the robust ones), earnings-yield feature noisy.
+
 ### L3 — LLM analyst pod — NARROWLY SCOPED (2026-07-15)
 
 **Scoping rationale (this is the crux of the whole design).** A real analyst's alpha
