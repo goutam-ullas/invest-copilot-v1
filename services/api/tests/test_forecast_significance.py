@@ -79,3 +79,21 @@ def test_per_anchor_sign_test_underpowered_note():
 
 def test_mde_scales_with_z_constant():
     assert fs._MDE_Z == pytest.approx(2.8016, abs=1e-3)
+
+
+def test_full_metric_panel():
+    # top-ranked names have higher realized -> positive spread + hit rate + corr
+    rows = []
+    for anchor in ("A", "B"):
+        for imp, real in [(0.3, 0.4), (0.1, 0.15), (-0.1, -0.05), (-0.3, -0.35), (0.2, 0.25)]:
+            rows.append({"anchor": anchor, "sector": "Tech", "implied_return": imp,
+                         "realized_return": real, "crps": None})
+    assert fs.top_bottom_spread(rows) > 0
+    assert fs.directional_hit_rate(rows) >= 0.8
+    assert fs.magnitude_corr(rows) > 0.8
+    assert fs.mean_abs_error(rows) is not None
+    assert fs.mean_crps(rows) is None                  # point ranker: no distribution
+    # all appear in METRICS so compare()/panel cover them
+    for m in ("pooled_ic", "sn_ic", "top_bottom_spread", "directional_hit_rate",
+              "magnitude_corr", "mean_abs_error"):
+        assert m in fs.METRICS

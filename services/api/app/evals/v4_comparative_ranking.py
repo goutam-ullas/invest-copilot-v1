@@ -422,12 +422,20 @@ def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN
         champ_h = by_h(ab, h)
         result["by_horizon"][hs] = {
             "n_ranked_cells": len(rr),
-            "comparative_within_sector_ic": fs.bootstrap_ci(rr, "sn_ic", n_boot=n_boot) if rr else None,
+            # full model metric panel (each metric + bootstrap CI): ranking,
+            # economic (L/S spread), directional, magnitude. mean_crps is None
+            # (point ranker, no distribution).
+            "panel": {m: fs.bootstrap_ci(rr, m, n_boot=n_boot) for m in fs.METRICS} if rr else None,
             "vs_momentum": fs.compare(rr, by_h(factors["momentum"], h), label_a="comparative", label_b="momentum", n_boot=n_boot) if rr else None,
             # champion is only present for SOTA-panel anchors; omitted otherwise
             "vs_champion": (fs.compare(rr, champ_h, label_a="comparative", label_b="champion", n_boot=n_boot)
                             if (rr and champ_h) else None),
         }
+    # persist raw rankings for zero-LLM re-scoring of any future metric
+    result["rank_rows"] = [
+        {k: r.get(k) for k in ("symbol", "anchor", "horizon", "sector",
+                               "implied_return", "realized_return")}
+        for r in rank_rows]
     return result
 
 

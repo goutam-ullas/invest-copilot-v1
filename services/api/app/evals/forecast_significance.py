@@ -58,10 +58,69 @@ def mean_crps(rows: list[dict[str, Any]]) -> float | None:
     return (sum(xs) / len(xs)) if xs else None
 
 
+def _pairs(rows):
+    return [(r["implied_return"], r["realized_return"]) for r in rows
+            if r.get("implied_return") is not None and r.get("realized_return") is not None]
+
+
+def top_bottom_spread(rows: list[dict[str, Any]], top_frac: float = 0.20) -> float | None:
+    """Economic value: mean realized return of the top-ranked minus bottom-ranked
+    quintile, averaged per anchor (a paper long-short book)."""
+    from collections import defaultdict
+    by_anchor = defaultdict(list)
+    for r in rows:
+        if r.get("implied_return") is not None and r.get("realized_return") is not None:
+            by_anchor[r["anchor"]].append(r)
+    spreads = []
+    for ar in by_anchor.values():
+        ar = sorted(ar, key=lambda x: x["implied_return"])
+        if len(ar) < 5:
+            continue
+        k = max(1, int(round(len(ar) * top_frac)))
+        top = ar[-k:]
+        bot = ar[:k]
+        spreads.append(sum(x["realized_return"] for x in top) / len(top)
+                       - sum(x["realized_return"] for x in bot) / len(bot))
+    return (sum(spreads) / len(spreads)) if spreads else None
+
+
+def directional_hit_rate(rows: list[dict[str, Any]]) -> float | None:
+    """Fraction of names where sign(expected return) == sign(realized)."""
+    p = _pairs(rows)
+    if not p:
+        return None
+    return sum(1.0 for i, a in p if (i > 0) == (a > 0)) / len(p)
+
+
+def magnitude_corr(rows: list[dict[str, Any]]) -> float | None:
+    """Pearson correlation of expected vs realized return (magnitude skill)."""
+    p = _pairs(rows)
+    n = len(p)
+    if n < 3:
+        return None
+    xs = [x for x, _ in p]
+    ys = [y for _, y in p]
+    mx, my = sum(xs) / n, sum(ys) / n
+    cov = sum((x - mx) * (y - my) for x, y in p)
+    sx = math.sqrt(sum((x - mx) ** 2 for x in xs))
+    sy = math.sqrt(sum((y - my) ** 2 for y in ys))
+    return (cov / (sx * sy)) if sx > 0 and sy > 0 else None
+
+
+def mean_abs_error(rows: list[dict[str, Any]]) -> float | None:
+    """Mean |expected - realized| return (magnitude error, lower better)."""
+    p = _pairs(rows)
+    return (sum(abs(i - a) for i, a in p) / len(p)) if p else None
+
+
 METRICS: dict[str, Callable[[list[dict[str, Any]]], float | None]] = {
-    "pooled_ic": pooled_ic,
-    "sn_ic": sn_ic,
-    "mean_crps": mean_crps,
+    "pooled_ic": pooled_ic,                 # ranking (cross-sector)
+    "sn_ic": sn_ic,                         # ranking (within-sector)
+    "top_bottom_spread": top_bottom_spread,  # economic value (L/S)
+    "directional_hit_rate": directional_hit_rate,  # directional accuracy
+    "magnitude_corr": magnitude_corr,       # magnitude skill
+    "mean_abs_error": mean_abs_error,       # magnitude error
+    "mean_crps": mean_crps,                 # distribution (None for point rankers)
 }
 
 
