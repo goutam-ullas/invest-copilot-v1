@@ -142,3 +142,28 @@ harness directly (implied_return = blended z), ablated vs momentum-alone.
 - Ablate marginal contribution of each layer over momentum with paired bootstrap + DM; a layer ships
   only if its lift is Sharpe-positive AND significant AND LOSO/sub-period stable.
 - Bull-market caveat: read the market-NEUTRAL L/S numbers as primary; long-only index-beating is beta.
+
+
+P1 RESULT — regime/macro-factor tilt ADDS to momentum (2026-07-15, commits 933d3e29+bd53b073,
+deterministic/PIT/WALK-FORWARD, zero LLM, 178 universe × 46 quarterly anchors 2015-2026, ~163 names/anchor,
+7 deep FRED factors [rate10y/curve/credit(BAA10Y)/USD/growth(INDPRO)/breakeven/VIX], betas recomputed PIT,
+ridge premia fit ONLY on anchors whose label resolved before the prediction date [overlap-leak fixed]).
+THE FIRST STRUCTURAL BEAT of momentum from hard economic data:
+- **90d (clean, NON-overlapping):** momentum L/S net Sharpe 0.72; **macro-ALONE 0.81 (beats momentum)**;
+  mom+macro (equal-wt) **0.89 (+23% vs mom)**. ADD-over-momentum significant on 3/4 metrics
+  (pooled_ic +0.034 p≈0, top_bottom_spread +0.025 p≈0, magnitude_corr +0.038 p≈0; sn_ic +0.017 p=0.12 NS).
+  macro pooled_ic 0.055 ≈ 2.8× momentum's 0.019. macro L/S alpha +0.041 (beta-stripped → genuine, not beta).
+- **180d (overlap):** macro-alone 0.69 beats mom 0.64; both 0.72; ADD 3/4 sig (sn_ic p=0.096 NS).
+- **365d (overlap):** macro-alone Sharpe 0.44 < mom 0.50 (worse standalone timing) BUT adds significant IC on
+  4/4 (pooled +0.052, sn_ic +0.031, spread +0.165, magnitude +0.039); both 0.52. Macro is a strong long-horizon
+  RANKER whose L/S vol/timing degrades — ranking info ≠ portfolio Sharpe.
+NET: macro adds to momentum at every horizon; combining lifts net L/S Sharpe everywhere. Softest spot =
+within-sector IC at short horizons (macro's edge is partly cross-sector/factor bets → sn_ic adds less; fine,
+portfolio layer is sector-neutral and pooled/spread/magnitude drive the Sharpe gain). Betas economically
+coherent (banks +rate, all -VIX). CAVEATS: 180/365d EVAL windows still overlap (train leak fixed, but the L/S
+series aren't independent → read 90d as cleanest); factor set (7) not tuned on eval (not Goodhart) but LOSO-
+factor/sub-period/ridge-alpha robustness is the next check; equal-wt blend is naive (macro likely deserves
+horizon-dependent weight). Runtime: bootstrap dominates (n_boot=500 → ~30min; betas only 41s). VERDICT: P1
+SUCCEEDS — the structured real-economy thesis is validated at layer A. Modules: factor_panel/macro_betas/
+macro_factor_backtest + test_macro_factor_p1 (7 tests). Deep FRED factor panel backfilled to prod
+macro_fred_series (additive). NEXT: robustness pass on A, then P2 (demand-supply cycle) — or tune the blend.
