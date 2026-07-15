@@ -327,3 +327,18 @@ The robust, SIGNIFICANT deterministic edge remains cross-sector A (macro-factor)
 sector selection needs EITHER (a) S2 category-specific HARD features (real NIM/credit for Financials, rule-of-40
 for Software, pipeline/FDA for Pharma — not the generic 21), OR (b) a cutoff-clean LLM analyst on a forward
 ledger (memorization-gated). RECOMMEND: productionize A now (banked win); within-sector -> S2 or forward-ledger LLM.
+
+
+PRODUCTIONIZE A — DONE + LIVE (2026-07-15, commit pending). macro_factor_tilt table (migration
+v20260715_0226, PG dry-run-verified rolled-back then applied to prod) + macro_factor_tilt.py engine
+(compute+persist, VIX DROPPED per P1 robustness, 6 factors: rate_10y/curve/credit/usd/growth/infl_exp;
+regime-conditioned premia = ridge on realized-90d ~ betas fit on past resolved anchors; cross-sectional z)
++ fetch_macro_factor_tilt reader + scripts/run_macro_factor_tilt.py worker recompute (scheduler is OFF) +
+5 tests. Ran on prod worker: 178 names, 23s, train_rows=7503, regime='rates_up|credit_tight'. ECONOMICALLY
+COHERENT tilts: bullish=AA/MOS/MP/LEU/SMR/APP/SE (materials/energy/reflation), JPM +0.48, XOM +0.93;
+bearish=MRNA/UNH/MRK/ABBV/ELV/ISRG/DXCM (long-duration growth + defensive healthcare), AAPL -1.03. FLAG-GATED
+(MACRO_FACTOR_TILT_ENABLED=1 compute only; additive), NOT deployed (worker-pushed modules), nothing in live
+forecaster reads it yet. REMAINING last-mile (deferred, needs product decision + deploy): wire fetch_macro_
+factor_tilt into a forecast_seats deterministic seat (driver-semantics mismatch: tilt is rerating/discount-rate,
+seats notch fundamental DCF drivers growth_y1/margin/terminal) OR surface in ranking/Brief. Recompute cadence:
+run the worker script (or a nohup loop) since scheduler off.
