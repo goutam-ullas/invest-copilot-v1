@@ -167,3 +167,23 @@ horizon-dependent weight). Runtime: bootstrap dominates (n_boot=500 → ~30min; 
 SUCCEEDS — the structured real-economy thesis is validated at layer A. Modules: factor_panel/macro_betas/
 macro_factor_backtest + test_macro_factor_p1 (7 tests). Deep FRED factor panel backfilled to prod
 macro_fred_series (additive). NEXT: robustness pass on A, then P2 (demand-supply cycle) — or tune the blend.
+
+
+P1 ROBUSTNESS (2026-07-15, commit c8617e0c, 90d clean horizon, 14 variants, point metrics, in-memory sweep):
+baseline macro L/S Sharpe 0.806 vs mom 0.721. Summary: macro>mom 11/14, both(mom+macro)>mom 13/14,
+add_pooled_ic>0 13/14. STABLE to hyperparameters, TIME-CONCENTRATED by regime:
+- LOFO (drop each factor): both>mom AND +poolIC>0 in ALL 7 -> NO single factor drives it (multi-factor
+  effect). infl_exp is the most important single factor (dropping it: macro-alone 0.61<mom, but both 0.79>mom).
+  Dropping VOL(VIX) IMPROVES it (macro 0.99, both 1.03) -> VIX beta may inject noise; candidate to drop.
+- alpha {1,5,20}: macro 0.807/0.806/0.803 -> ROCK STABLE. lookback {104,156,208}: both 0.90/0.89/0.82,
+  +poolIC positive throughout -> not a window artifact (156 baseline is a good middle).
+- SUB-PERIOD (the key nuance): 2015-2020 mom Sharpe 1.12 (very strong), macro 0.46, both 0.93 -> macro adds
+  ~NOTHING (+poolIC ~0) in the calm momentum-dominated bull. 2020-2026 mom 0.45 (weak), macro 0.79, both 0.66
+  -> macro adds a LOT (+poolIC 0.068). => The macro edge is REGIME-DEPENDENT: it captures cross-sectional
+  dispersion exactly when MACRO is volatile (COVID/40yr-high inflation/fastest hiking cycle/2022 bear) and is
+  ~neutral when momentum dominates. Economically sensible + COMPLEMENTARY (helps most when momentum is weak;
+  combining never catastrophically hurts — 2015-20 both still 0.93). VERDICT: P1 robustness PASSES with the
+  honest caveat that it is NOT all-weather stationary alpha — it is a macro-regime-conditioned ADDITIVE signal.
+  Refinements noted (defer/careful): drop VIX from factor set; regime-gated weighting (more macro weight when
+  macro-vol high). NEXT: P2 demand-supply cycle (stacks on this validated spine; should also shine in
+  macro-active regimes).
