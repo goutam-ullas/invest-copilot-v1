@@ -342,3 +342,24 @@ forecaster reads it yet. REMAINING last-mile (deferred, needs product decision +
 factor_tilt into a forecast_seats deterministic seat (driver-semantics mismatch: tilt is rerating/discount-rate,
 seats notch fundamental DCF drivers growth_y1/margin/terminal) OR surface in ranking/Brief. Recompute cadence:
 run the worker script (or a nohup loop) since scheduler off.
+
+
+S2 CATEGORY-FEATURE RESULT (2026-07-15, s2_category_features.py, 6 pre-registered features x sectors = 16
+hypotheses, within-sector IC full + held-out 2020-26, bootstrap, 6836 cells). Mostly FAILS, ONE robust win:
+- **asset_turnover in Consumer Defensive: full within-IC +0.150 (sig), held-out +0.187 (SIG).** Capital
+  efficiency picks winners among staples (Costco-vs-laggards) — economically sensible, LARGE, survives the
+  held-out split. The one genuine category-feature within-sector signal.
+- Directionally-positive-but-underpowered: rnd_intensity Tech (+0.036 full/+0.040 held NS), Healthcare
+  (+0.001/+0.042 NS); fcf_margin Tech/Consumer-Cyclical (~+0.02-0.05 NS); capex_intensity Energy (+0.06 NS).
+- FAILS: rule_of_40 (Tech ~0; Comm Services -0.13 full sig but held-out -0.10 NS — high-margin internet names
+  mean-revert); asset_turnover Industrials/Cyclical (full ~+0.02 but held-out NEGATIVE); gross_margin (noisy).
+- 15/16 pre-registered hypotheses NOT held-out-significant. MULTIPLE-COMPARISONS caveat: 1 win / 16 tests ~
+  chance rate, BUT asset_turnover/Defensive is significant on BOTH full AND held-out with a large effect →
+  likely real, not a fluke (held-out survival is the mitigant). Treat as "promising, confirm."
+VERDICT: purpose-built category features do NOT broadly rescue within-sector selection — it yields only sparse
+SECTOR-SPECIFIC POCKETS (asset-turnover/staples), not a general within-sector engine. Consolidated within-sector
+finding across S0/S1/sparse/S2: generic features weak+NS; feature-routing overfits; category features mostly
+fail w/ 1 pocket. Deterministic within-sector selection from public data = isolated pockets only. The robust
+general edge remains CROSS-SECTOR A (productionized). REMAINING within-sector levers: S3 regime-conditional
+routing (wide+deep estimation panel, the founder's idea — the last major deterministic lever) and/or cutoff-clean
+LLM analyst (forward-ledger). NEXT: S3, or bank pockets (asset_turnover/staples) + consolidate.
