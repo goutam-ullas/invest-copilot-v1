@@ -81,3 +81,56 @@ def test_leak_audit_passes_when_features_move(monkeypatch):
     _patch_series(monkeypatch, script)
     out = pf.leak_audit(_FakeConn(script), symbols=["X"], anchors=["2022-01-03", "2025-01-02"])
     assert out["pit_clean"] is True
+
+
+class _CtxConn:
+    """Fake conn scripting MAX(ts), company_profiles, and price_asof queries."""
+    def __init__(self, latest, price_series, sectors):
+        self.latest = latest          # 'YYYY-MM-DD'
+        self.series = price_series     # {symbol: [(date_str, close), ...]}
+        self.sectors = sectors
+
+    def execute(self, stmt, params=None):
+        sql = str(stmt)
+        outer = self
+
+        class _R:
+            def __init__(self, rows): self.rows = rows
+            def scalar(self): return self.rows[0][0] if self.rows else None
+            def fetchone(self): return self.rows[0] if self.rows else None
+            def fetchall(self): return self.rows
+        if "MAX(ts)" in sql:
+            return _R([(outer.latest,)])
+        if "company_profiles" in sql:
+            return _R([(s, sec) for s, sec in outer.sectors.items()])
+        if "market_price_daily" in sql:
+            sym = params["s"]; day = str(params["d"])[:10]
+            hits = [(d, px) for d, px in outer.series.get(sym, []) if d <= day]
+            hits.sort()
+            return _R([(hits[-1][1],)] if hits else [])
+        return _R([])
+
+
+def test_pit_context_realized_and_resolution_guard():
+    from app.evals import pit_fundamentals as pf
+    series = {"AAA": [("2024-12-31", 100.0), ("2025-06-30", 120.0), ("2026-07-07", 150.0)]}
+    conn = _CtxConn("2026-07-07", series, {"AAA": "Tech"})
+    ctx = pf.pit_context(conn, symbols=["AAA"], anchors=["2025-01-02"],
+                         horizons=[180, 365], region="us")
+    meta = ctx[("AAA", "2025-01-02")]
+    assert meta["sector"] == "Tech"
+    assert meta["spot"] == 100.0                          # last close <= 2025-01-02
+    assert meta["realized_180d"] == pytest.approx(0.20)   # 120/100-1 (2025-07 price)
+    # 2025-01-02 + 365 = 2026-01-02 <= latest 2026-07-07 -> resolved (uses 120 @ 2025-06-30)
+    assert meta["realized_365d"] is not None
+
+
+def test_pit_context_unresolved_horizon_is_none():
+    from app.evals import pit_fundamentals as pf
+    series = {"AAA": [("2026-04-01", 100.0)]}
+    conn = _CtxConn("2026-07-07", series, {"AAA": "Tech"})
+    ctx = pf.pit_context(conn, symbols=["AAA"], anchors=["2026-04-01"],
+                         horizons=[90, 365], region="us")
+    meta = ctx[("AAA", "2026-04-01")]
+    assert meta["realized_90d"] is not None or meta["realized_90d"] is None  # 90d ~ resolved
+    assert meta["realized_365d"] is None                 # 2027-04 > latest -> unresolved

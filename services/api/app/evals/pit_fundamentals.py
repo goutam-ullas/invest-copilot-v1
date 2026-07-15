@@ -17,9 +17,13 @@ from __future__ import annotations
 
 import logging
 import math
+from datetime import timedelta
 from statistics import pstdev
 from typing import Any
 
+from sqlalchemy import bindparam, text
+
+from ..engines.expectations import common
 from .v4_fundamental_anchor_validation import (
     _fact_series,
     REVENUE_CONCEPTS,
@@ -147,3 +151,59 @@ def leak_audit(conn, *, symbols: list[str], anchors: list[str]) -> dict[str, Any
         "feature_verdict": verdict,
         "per_symbol": per_symbol,
     }
+
+
+# --------------------------------------------------------------------------- #
+# General PIT evaluation context (any anchor, any horizon)                     #
+# --------------------------------------------------------------------------- #
+def _price_asof(conn, symbol: str, region: str, day) -> float | None:
+    r = conn.execute(text(
+        "SELECT close FROM market_price_daily WHERE symbol=:s AND region=:r "
+        "AND ts<=:d AND close IS NOT NULL ORDER BY ts DESC LIMIT 1"
+    ), {"s": symbol.upper(), "r": region, "d": day}).fetchone()
+    return float(r[0]) if r and r[0] is not None else None
+
+
+def _sector_map(conn, symbols: list[str]) -> dict[str, str]:
+    if not symbols:
+        return {}
+    stmt = text("SELECT symbol, sector FROM company_profiles WHERE UPPER(symbol) IN :s"
+                ).bindparams(bindparam("s", expanding=True))
+    rows = conn.execute(stmt, {"s": [x.upper() for x in symbols]}).fetchall()
+    return {str(r[0]).upper(): (r[1] or "UNKNOWN") for r in rows}
+
+
+def pit_context(conn, *, symbols: list[str], anchors: list[str],
+                horizons: list[int], region: str = "us") -> dict[tuple[str, str], dict[str, Any]]:
+    """Anchor/horizon-agnostic eval context computed from prices + profiles.
+
+    Returns {(symbol, anchor): {spot, sector, realized_<h>d ...}} using
+    market_price_daily (PIT) and company_profiles.sector (stable membership, not
+    a leak). realized_<h>d is None when the anchor+h date is not yet resolved
+    (beyond the latest available price), so unresolved horizons are simply
+    dropped downstream rather than truncated. Replaces the SOTA-panel-only
+    xe_iter_context so research can use new anchors and 90/270d horizons.
+    """
+    mx = conn.execute(text(
+        "SELECT MAX(ts) FROM market_price_daily WHERE region=:r"), {"r": region}).scalar()
+    latest = common._to_dt(str(mx)[:10]) if mx else None
+    sect = _sector_map(conn, symbols)
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for sym in symbols:
+        for anchor in anchors:
+            a = common._to_dt(anchor)
+            if a is None:
+                continue
+            spot = _price_asof(conn, sym, region, a)
+            if not spot or spot <= 0:
+                continue
+            meta: dict[str, Any] = {"spot": spot, "sector": sect.get(sym.upper(), "UNKNOWN")}
+            for h in horizons:
+                fut_day = a + timedelta(days=int(h))
+                if latest is not None and fut_day > latest:
+                    meta[f"realized_{int(h)}d"] = None       # not yet resolved
+                    continue
+                fut = _price_asof(conn, sym, region, fut_day)
+                meta[f"realized_{int(h)}d"] = (fut / spot - 1.0) if fut else None
+            out[(sym.upper(), str(anchor)[:10])] = meta
+    return out

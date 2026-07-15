@@ -136,3 +136,11 @@ def test_anonymized_peer_strips_identity(monkeypatch):
     # named arm keeps ticker
     named = cr._compact_peer(None, symbol="NVDA", anchor="2025-01-02", region="us")
     assert named["symbol"] == "NVDA"
+
+
+def test_infer_provider_routes_openrouter_and_others():
+    assert cr._infer_provider("deepseek/deepseek-r1", None) == "openrouter"
+    assert cr._infer_provider("meta-llama/llama-3.1-405b-instruct", None) == "openrouter"
+    assert cr._infer_provider("gpt-4o", None) == "openai"
+    assert cr._infer_provider("claude-sonnet-4", None) == "anthropic"
+    assert cr._infer_provider("gpt-4o", "openrouter") == "openrouter"  # explicit override wins

@@ -36,17 +36,27 @@ from . import v4_sota_analyst_packets as sota
 log = logging.getLogger(__name__)
 
 DEFAULT_REGION = "us"
-DEFAULT_ANCHORS = ("2022-01-03", "2023-01-03", "2024-01-02", "2025-01-02")
-DEFAULT_HORIZONS = (180, 365)
+# Memorization-free research grid (cutoff-matched models per anchor). Unresolved
+# (anchor+horizon > today) cells self-drop via pit_context, so this is safe.
+DEFAULT_ANCHORS = ("2024-07-01", "2024-10-01", "2025-01-02", "2025-04-01",
+                   "2025-07-01", "2025-10-01", "2026-01-02", "2026-04-01")
+DEFAULT_HORIZONS = (90, 180, 270, 365)
 MIN_PEERS = 3            # a within-sector ranking needs at least 3 names
 MODEL_VERSION = "comparative_rank_blind:v1"
+# Research universe (the SOTA 30). Context/realized/sector are computed from
+# prices+profiles (pit_context), so any anchor/horizon works, not just the
+# SOTA panel.
+UNIVERSE = ("AAPL", "AMAT", "AMD", "AMZN", "AVGO", "CAT", "COP", "COST", "CRM",
+            "CVX", "DE", "DIS", "GOOGL", "HD", "INTC", "JNJ", "LLY", "META",
+            "MRK", "MSFT", "MU", "NFLX", "NVDA", "NOW", "OXY", "PEP", "PFE",
+            "PG", "UNH", "XOM")
 
 RANKING_SCHEMA_HINT = {
     "rankings": (
         "list, one per supplied peer, of {symbol, rank (1=best expected forward "
-        "return), expected_return_180d (decimal), expected_return_365d (decimal), "
-        "conviction (0-1), rationale (<=200 chars, cite the RELATIVE operating or "
-        "competitive difference vs the other peers that drives this ordering)}"
+        "return), an expected_return_<H>d (decimal) for EACH horizon H in the "
+        "request's horizons, conviction (0-1), rationale (<=200 chars, cite the "
+        "RELATIVE operating or competitive difference vs the other peers)}"
     ),
 }
 
@@ -170,12 +180,14 @@ under-perform. Do NOT assign near-identical expected returns to every peer; if
 you cannot differentiate two names, say so with your conviction score, but still
 break the tie on the operating evidence.
 
-For each peer give expected_return_180d and expected_return_365d (decimals, may
-be negative), a rank (1 = highest expected return), a conviction 0-1, and a
-<=200-char rationale that cites the RELATIVE operating or competitive difference
-(demand, share, margin trajectory, capital intensity, pricing power, cycle
-position) that puts this name above or below its peers. Never use post-anchor
-outcomes. Return only JSON matching the schema hint."""
+For each peer, and for EACH horizon H (in days) listed in the request's
+`horizons`, give an `expected_return_<H>d` field (decimal, may be negative) —
+e.g. if horizons are [90, 365] give expected_return_90d and expected_return_365d.
+Also give a rank (1 = highest expected return over the longest horizon), a
+conviction 0-1, and a <=200-char rationale that cites the RELATIVE operating or
+competitive difference (demand, share, margin trajectory, capital intensity,
+pricing power, cycle position) that puts this name above or below its peers.
+Never use post-anchor outcomes. Return only JSON matching the schema hint."""
 
 
 def _user_prompt(*, sector: str, anchor: str, peers: list[dict], horizons: list[int]) -> str:
@@ -193,21 +205,68 @@ def _peer_id(p: dict) -> str:
     return str(p.get("symbol") or p.get("company") or "")
 
 
-def _stub_rankings(peers: list[dict], anchor: str) -> dict[str, Any]:
-    """Deterministic dry-run stub (no LLM): order by a stable hash, spread returns."""
+def _stub_rankings(peers: list[dict], anchor: str,
+                   horizons: list[int] = (180, 365)) -> dict[str, Any]:
+    """Deterministic dry-run stub (no LLM): order by a stable hash, spread returns.
+
+    Emits an expected_return_<H>d for every requested horizon (scaled by sqrt-time)
+    so the dry-run exercises the full multi-horizon path.
+    """
     order = sorted(peers, key=lambda p: hash((_peer_id(p), anchor)) & 0xffff)
     n = len(order)
     out = []
     for i, p in enumerate(order):
-        er = round(0.20 - 0.40 * (i / max(1, n - 1)), 4)  # +20% .. -20% spread
-        out.append({"symbol": _peer_id(p), "rank": i + 1,
-                    "expected_return_180d": round(er / 2, 4),
-                    "expected_return_365d": er, "conviction": 0.5,
-                    "rationale": "stub"})
+        er365 = round(0.20 - 0.40 * (i / max(1, n - 1)), 4)  # +20% .. -20% at 365d
+        row = {"symbol": _peer_id(p), "rank": i + 1, "conviction": 0.5, "rationale": "stub"}
+        for h in horizons:
+            row[f"expected_return_{int(h)}d"] = round(er365 * (int(h) / 365.0) ** 0.5, 4)
+        out.append(row)
     return {"rankings": out}
 
 
+def _call_openrouter(system: str, user: str, hint: dict[str, Any], model: str) -> dict[str, Any]:
+    """OpenAI-compatible Chat Completions call to OpenRouter (cutoff-matched seats).
+
+    Key is read from OPENROUTER_API_KEY (set as a Fly secret by the user). Lets
+    the research harness use any OpenRouter model id (e.g. deepseek/deepseek-r1,
+    meta-llama/llama-3.1-405b-instruct, anthropic/claude-sonnet-4).
+    """
+    import os
+    key = os.getenv("OPENROUTER_API_KEY")
+    if not key:
+        raise RuntimeError("OPENROUTER_API_KEY not set (add it as a Fly secret)")
+    from openai import OpenAI
+    client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=key, timeout=120.0)
+    prompt = (f"Return ONLY valid JSON.\nJSON schema hint:\n{json.dumps(hint, indent=2)}\n\n{user}")
+    resp = client.chat.completions.create(
+        model=model,
+        messages=[{"role": "system", "content": system},
+                  {"role": "user", "content": prompt}],
+        temperature=0.3,
+    )
+    content = (resp.choices[0].message.content or "") if resp.choices else ""
+    try:
+        return json.loads(content)
+    except Exception:
+        s, e = content.find("{"), content.rfind("}")
+        if s != -1 and e > s:
+            return json.loads(content[s:e + 1])
+        raise
+
+
+def _infer_provider(model: str, override: str | None) -> str:
+    if override:
+        return override
+    if "/" in model:                     # openrouter ids look like vendor/model
+        return "openrouter"
+    if "claude" in model.lower():
+        return "anthropic"
+    return "openai"
+
+
 def _call(provider: str, model: str, system: str, user: str) -> dict[str, Any]:
+    if provider == "openrouter":
+        return _call_openrouter(system, user, RANKING_SCHEMA_HINT, model)
     if provider == "anthropic":
         from ..integrations.openai_llm import _call_claude
         return _call_claude(system, user, RANKING_SCHEMA_HINT, model)
@@ -243,17 +302,25 @@ def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN
         run_llm: bool = False, seat: str = "a1", n_boot: int = 1000,
         anonymize: bool = False, include_news: bool = True,
         model_override: str | None = None, provider_override: str | None = None,
-        conn=None) -> dict[str, Any]:
+        symbols: list[str] | None = None, conn=None) -> dict[str, Any]:
+    from . import pit_fundamentals as pitf
+    universe = list(symbols) if symbols else list(UNIVERSE)
     own = conn is None
     if own:
         conn = get_engine().connect()
     try:
-        # champion + momentum + context from the existing baseline machinery
-        ab, _street, context = fb._model_metric_rows(
-            conn, anchors=anchors, horizons=horizons, region=region)
+        # General PIT context (any anchor/horizon) + momentum baseline.
+        context = pitf.pit_context(
+            conn, symbols=universe, anchors=anchors, horizons=horizons, region=region)
         factors = fb._factor_metric_rows(
             conn, anchors=anchors, horizons=horizons, region=region, context=context)
-        # group held symbols by sector
+        # Champion is OPTIONAL — only compared where SOTA priced rows exist.
+        try:
+            ab, _street, _ctx2 = fb._model_metric_rows(
+                conn, anchors=anchors, horizons=horizons, region=region)
+        except Exception:
+            ab = []
+        # group universe symbols by sector (from the PIT context)
         by_sector: dict[str, set] = {}
         for (sym, anc), meta in context.items():
             by_sector.setdefault(meta.get("sector") or "UNKNOWN", set()).add(sym)
@@ -263,8 +330,7 @@ def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN
         provider, model = seat_spec["provider"], seat_spec["model"]
         if model_override:  # cutoff-matched validation: pin an outcome-blind model
             model = model_override
-            provider = provider_override or (
-                "anthropic" if "claude" in model_override.lower() else "openai")
+            provider = _infer_provider(model_override, provider_override)
 
         rank_rows: list[dict[str, Any]] = []
         calls, cost = [], 0.0
@@ -302,7 +368,7 @@ def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN
                         log.warning("rank call failed %s %s: %s", sector, anchor, exc)
                         continue
                 else:
-                    raw = _stub_rankings(peers, anchor)
+                    raw = _stub_rankings(peers, anchor, horizons=horizons)
                 rank_rows.extend(_ranking_metric_rows(
                     raw, sector=sector, anchor=anchor, context=context,
                     horizons=horizons, label2sym=(label2sym or None)))
@@ -324,11 +390,14 @@ def run(*, anchors, horizons, region: str = DEFAULT_REGION, min_peers: int = MIN
     for h in horizons:
         hs = str(h)
         rr = by_h(rank_rows, h)
+        champ_h = by_h(ab, h)
         result["by_horizon"][hs] = {
             "n_ranked_cells": len(rr),
             "comparative_within_sector_ic": fs.bootstrap_ci(rr, "sn_ic", n_boot=n_boot) if rr else None,
-            "vs_champion": fs.compare(rr, by_h(ab, h), label_a="comparative", label_b="champion", n_boot=n_boot) if rr else None,
             "vs_momentum": fs.compare(rr, by_h(factors["momentum"], h), label_a="comparative", label_b="momentum", n_boot=n_boot) if rr else None,
+            # champion is only present for SOTA-panel anchors; omitted otherwise
+            "vs_champion": (fs.compare(rr, champ_h, label_a="comparative", label_b="champion", n_boot=n_boot)
+                            if (rr and champ_h) else None),
         }
     return result
 
@@ -348,9 +417,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-news", action="store_true",
                     help="Named arm without news (fundamentals-only control).")
     ap.add_argument("--model", default=None,
-                    help="Override the seat model (e.g. a cutoff-matched, outcome-blind "
-                         "model like claude-3-5-sonnet-20240620 for the 2025 anchor).")
-    ap.add_argument("--provider", default=None)
+                    help="Override the seat model with a cutoff-matched, outcome-blind "
+                         "model. OpenRouter ids (vendor/model, e.g. deepseek/deepseek-r1) "
+                         "auto-route via OPENROUTER_API_KEY.")
+    ap.add_argument("--provider", default=None,
+                    help="openrouter | anthropic | openai (inferred from --model if omitted).")
+    ap.add_argument("--symbols", default=None,
+                    help="Comma-separated universe (default: the SOTA 30).")
     ap.add_argument("--show-prompt", action="store_true",
                     help="Print the system prompt and one example user prompt, then exit.")
     ap.add_argument("--json-out", default=None)
@@ -385,7 +458,9 @@ def main(argv: list[str] | None = None) -> int:
               region=args.region, min_peers=args.min_peers, seat=args.seat,
               run_llm=args.run_llm, anonymize=args.anonymize,
               include_news=not (args.no_news or args.anonymize),
-              model_override=args.model, provider_override=args.provider)
+              model_override=args.model, provider_override=args.provider,
+              symbols=[s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+              if args.symbols else None)
     out = json.dumps(res, indent=2, sort_keys=True, default=str)
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:
