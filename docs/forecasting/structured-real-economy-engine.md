@@ -287,3 +287,24 @@ walk-forward split needed). CONFIRMS the sector-conditional thesis EMPHATICALLY:
   infl_exp-beta (+0.053), credit-beta, rate-beta, mom (+0.030). NO sector is a total gap → existing feature
   set is adequate; S2 category-features deferred. NEXT = S1 sector-conditional model (per-sector ridge shrunk
   to global, walk-forward, leak-gated) → does routing lift within-sector IC vs global model + momentum.
+
+
+S1 SECTOR-CONDITIONAL SELECTION RESULT (2026-07-15, commit pending, sector_selection_model.py, 90d, 178×46,
+7322 pred cells, walk-forward per-sector ridge shrunk to global, sector-neutral eval = pure within-sector
+selection). DIRECTIONALLY VALIDATES the thesis but NOT yet significant:
+- within-sector IC: momentum 0.032, GLOBAL model 0.028, SECTOR-CONDITIONAL **0.043** (monotonic, as predicted).
+- sector-neutral L/S net Sharpe: mom 0.634, global 0.648, sector-cond **0.745** (+17% over momentum, best).
+- BUT marginal add underpowered: sector-cond vs mom sn_ic diff +0.012 (p=0.46 NS); vs global +0.014 (p=0.24 NS).
+KEY reads: (1) direction is exactly right — sector-conditional > global > momentum on BOTH IC and Sharpe;
+(2) the GLOBAL model (0.028) is WORSE than momentum alone (0.032) → confirms S0: pooling all features globally
+does NOT help within-sector; the sector conditioning is what extracts value; (3) the lift is real-looking but
+within noise (within-sector IC effect sizes ~0.01 are below the bootstrap MDE at this n). LIKELY CAUSE of
+weakness: the model feeds ALL 21 features per sector (ridge-shrunk) but S0 showed each sector has only 2-4
+that work → the noise/wrong-signed features dilute. SHARPENING (disciplined, next): SPARSE per-sector routing
+= restrict each sector to its top features, but select the feature set on 2015-2020 and TEST on 2020-2026
+(held-out) to avoid Goodhart. VERDICT: within-sector selection from deterministic features is a WEAK-but-real
+effect; the robust deterministic edge remains A (cross-sector macro-factor, significant). Honest connection to
+the session's origin: within-sector security selection is genuinely hard — it's exactly where the general LLM's
+memorization gave false hope; deterministic features give only ~0.043 within-sector IC (NS). => within-sector
+is the natural home for (a) held-out sparse routing, (b) category-specific features (S2), or (c) a cutoff-clean
+LLM analyst — none proven yet. NEXT: productionize A (banked); one held-out sparse-routing S1 attempt.
