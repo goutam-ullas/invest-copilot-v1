@@ -2301,3 +2301,27 @@ LLM layer (L3) must clear is momentum's ~+1.1 net L/S Sharpe; any fundamental / 
 be shown to ADD to momentum, not dilute it. Caveats: small n (10), bull-market 2024-26 sample (market
 Sharpe regime-inflated; the market-neutral L/S numbers are the robust ones), 180/365d portfolio series
 OVERLAP (read as ranking context, not clean track records), earnings-yield feature noisy (XBRL unit drift).
+
+
+DEMAND-SURPRISE ablation — does a PIT real-economy/demand signal ADD to momentum? (2026-07-15,
+commit 3be7cd5f, zero-LLM, 178x quarterly grid, leak_audit pit_clean=True). Data reality first:
+consensus_estimates is NOT vintaged (all fetched_at >= 2026-03) so estimate-REVISION momentum
+(the ideal forward-demand-expectations signal) is look-ahead for 2024/25 anchors -> only
+forward-ledgerable, EXCLUDED. earnings_actuals IS genuinely PIT (reported_at) -> built the honest
+demand-surprise signal (eps_surprise + revenue-surprise[actual vs Street rev est] + 4q surprise-trend,
+strictly reported_at<anchor). RESULT = ANOTHER KILL (same shape as the fundamental composite):
+- **Demand does NOT add to momentum; at longer horizons it HURTS.**
+- 90d (primary, non-overlapping): MOM L/S net Sharpe 1.07 / sn-IC 0.069; MOM+DEM Sharpe 1.073 (identical,
+  +0.005 = noise) but sn-IC 0.059 (LOWER); all 4 keeper metrics' add-diffs non-significant (p 0.61-0.92)
+  AND IC diffs slightly NEGATIVE. Demand ALONE weak: sn-IC 0.010.
+- 180d: MOM+DEM Sharpe 0.44 vs MOM 0.77; sn-IC add-diff significantly NEGATIVE (p=0.028). 365d: MOM+DEM
+  0.20 vs 0.34; pooled+sn IC add-diffs significantly NEGATIVE (p=0.014/0.016). Demand alone sn-IC decays
+  to -0.086. (NB: the runner's auto _verdict said "WEAK" because it only checks 90d Sharpe > mom; the
+  honest read across horizons is DOES-NOT-ADD/HURTS.)
+IMPLICATION: two of the three buildable deterministic 'independent' signals (fundamentals, demand-surprise)
+FAIL to add to momentum. Momentum stays the robust memorization-free floor. The cheap PIT-backtestable
+levers are now EXHAUSTED. The only untested orthogonal real-economy levers are (a) macro/sector/value-chain
+demand -- NOT deployed to prod (no FRED substrate on Fly), not easily PIT-backtestable; (b) forward
+estimate-revision momentum -- forward-ledger ONLY (not vintaged). So the next honest fork is: ship momentum
+as the product floor, OR stand up a forward ledger (memorization-free by construction) to test revision-
+momentum + an LLM demand-integration layer going forward. No more cheap backtest wins to be had.
