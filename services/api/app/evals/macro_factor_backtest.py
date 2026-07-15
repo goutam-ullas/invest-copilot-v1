@@ -23,7 +23,10 @@ import math
 from collections import defaultdict
 from typing import Any
 
+from datetime import timedelta
+
 from ..db import get_engine
+from ..engines.expectations import common
 from . import forecast_significance as fs
 from . import macro_betas as mb
 from . import pit_fundamentals as pf
@@ -82,29 +85,67 @@ def _ridge_pred(model, x: list[float]) -> float:
 
 def run(*, symbols: tuple[str, ...] | None = None, anchors: list[str] | None = None,
         horizons: tuple[int, ...] = HORIZONS, region: str = "us",
-        lookback_weeks: int = mb.DEFAULT_LOOKBACK) -> dict[str, Any]:
-    symbols = list(symbols or rc.EXPANDED_UNIVERSE)
+        lookback_weeks: int = mb.DEFAULT_LOOKBACK, n_boot: int = 2000) -> dict[str, Any]:
+    import os, time
+    _prof = os.getenv("MFB_PROFILE") == "1"
+    _t = {}
+
+    def _mark(k, t0):
+        if _prof:
+            _t[k] = _t.get(k, 0.0) + (time.time() - t0)
+
+    symbols = [s.upper() for s in (symbols or rc.EXPANDED_UNIVERSE)]
     anchors = list(anchors or extended_anchors())
     eng = get_engine()
     factors = list(fpanel.FACTORS)
 
-    # ---- one pass: PIT context + betas + momentum per anchor --------------- #
-    ctx_all: dict[str, dict] = {}
-    betas_by_anchor: dict[str, dict[str, dict[str, float]]] = {}
-    mom_by_anchor: dict[str, dict[str, float]] = {}
+    # ---- PRELOAD everything once (no per-anchor DB reads) ------------------ #
+    _t0 = time.time()
     with eng.connect() as conn:
+        price_cache = {s: qs.load_price_series(conn, s, region) for s in symbols}
+        factor_cache = fpanel.load_factor_cache(conn, region)
+        sector_map = pf._sector_map(conn, symbols)
+        latest = max((series[-1][0] for series in price_cache.values() if series), default=None)
+        _mark("preload", _t0)
+
+        # ---- one in-memory pass: ctx (spot/sector/realized) + betas + momentum
+        ctx_all: dict[str, dict] = {}
+        betas_by_anchor: dict[str, dict[str, dict[str, float]]] = {}
+        mom_by_anchor: dict[str, dict[str, float]] = {}
         for anc in anchors:
-            ctx = pf.pit_context(conn, symbols=symbols, anchors=[anc],
-                                 horizons=list(horizons), region=region)
+            a = common._to_dt(anc)
+            if a is None:
+                continue
+            ctx: dict = {}
+            mom: dict[str, float] = {}
+            for s in symbols:
+                series = price_cache.get(s)
+                if not series:
+                    continue
+                spot = qs._asof(series, a)
+                if not spot or spot <= 0:
+                    continue
+                meta = {"spot": spot, "sector": sector_map.get(s, "UNKNOWN")}
+                for h in horizons:
+                    fut_day = a + timedelta(days=int(h))
+                    if latest is not None and fut_day > latest:
+                        meta[f"realized_{h}d"] = None
+                    else:
+                        fut = qs._asof(series, fut_day)
+                        meta[f"realized_{h}d"] = (fut / spot - 1.0) if fut else None
+                ctx[(s, anc)] = meta
+                m = qs._ret2(series, a, recent=30, old=365)   # 12-1 momentum
+                if m is not None:
+                    mom[s] = m
             if not ctx:
                 continue
             ctx_all[anc] = ctx
+            mom_by_anchor[anc] = mom
+            _tb = time.time()
             betas_by_anchor[anc] = mb.betas_for_universe(
-                conn, symbols=symbols, as_of=anc, lookback_weeks=lookback_weeks, region=region)
-            qmx = qs.feature_matrix(conn, symbols=symbols, anchors=[anc], region=region,
-                                    context=ctx, sector_neutral=False)
-            mom_by_anchor[anc] = {k[0]: row["mom_12_1"] for k, row in qmx.items()
-                                  if "mom_12_1" in row}
+                conn, symbols=symbols, as_of=anc, lookback_weeks=lookback_weeks,
+                region=region, price_cache=price_cache, factor_cache=factor_cache)
+            _mark("betas", _tb)
 
     ok_anchors = [a for a in anchors if a in betas_by_anchor and betas_by_anchor[a]]
     coverage = {"anchors_total": len(anchors), "anchors_with_betas": len(ok_anchors),
@@ -112,55 +153,64 @@ def run(*, symbols: tuple[str, ...] | None = None, anchors: list[str] | None = N
                 "avg_names_with_betas": (sum(len(betas_by_anchor[a]) for a in ok_anchors) /
                                          len(ok_anchors)) if ok_anchors else 0}
 
+    sorted_anchors = [a for a in anchors if a in ok_anchors]
+    anchor_dt = {a: common._to_dt(a) for a in sorted_anchors}
+
     out: dict[str, Any] = {"coverage": coverage, "by_horizon": {}}
     for h in horizons:
-        # walk-forward: accumulate resolved training rows, predict each anchor from prior anchors
-        train_X: list[list[float]] = []
-        train_y: list[float] = []
+        hd = timedelta(days=int(h))
+        # per-anchor RESOLVED training rows (betas vec, realized) for this horizon
+        per_anchor: dict[str, tuple[list[list[float]], list[float]]] = {}
+        for a in sorted_anchors:
+            Xa: list[list[float]] = []
+            ya: list[float] = []
+            for sym, bvec in betas_by_anchor[a].items():
+                meta = ctx_all[a].get((sym, a))
+                r = meta.get(f"realized_{h}d") if meta else None
+                if r is not None:
+                    Xa.append([bvec.get(f, 0.0) for f in factors])
+                    ya.append(float(r))
+            per_anchor[a] = (Xa, ya)
+
         rows_macro: list[dict] = []
         rows_mom: list[dict] = []
         rows_both: list[dict] = []
-        prior_anchor_count = 0
-        for anc in [a for a in anchors if a in ok_anchors]:
+        for ti, anc in enumerate(sorted_anchors):
             ctx = ctx_all[anc]
             betas = betas_by_anchor[anc]
-            # predict from model fit on PRIOR anchors only
+            # training = ONLY anchors whose label RESOLVED before this anchor (no overlap leak)
+            train_X: list[list[float]] = []
+            train_y: list[float] = []
+            n_train_anchors = 0
+            for tp in sorted_anchors[:ti]:
+                if anchor_dt[tp] + hd <= anchor_dt[anc]:
+                    Xa, ya = per_anchor[tp]
+                    if ya:
+                        train_X.extend(Xa)
+                        train_y.extend(ya)
+                        n_train_anchors += 1
             macro_raw: dict[str, float] = {}
-            if prior_anchor_count >= MIN_TRAIN_ANCHORS and len(train_y) >= 50:
+            if n_train_anchors >= MIN_TRAIN_ANCHORS and len(train_y) >= 50:
                 model = _ridge_fit(train_X, train_y, RIDGE_ALPHA)
                 for sym, bvec in betas.items():
-                    x = [bvec.get(f, 0.0) for f in factors]
-                    macro_raw[sym] = _ridge_pred(model, x)
+                    macro_raw[sym] = _ridge_pred(model, [bvec.get(f, 0.0) for f in factors])
             macro_z = _zmap(macro_raw)
             mom_z = _zmap(mom_by_anchor.get(anc, {}))
-            # assemble rows for THIS anchor/horizon
             for sym in betas:
                 meta = ctx.get((sym.upper(), anc))
                 if not meta:
                     continue
                 realized = meta.get(f"realized_{h}d")
-                sec = meta.get("sector") or "UNKNOWN"
-                base = {"symbol": sym.upper(), "anchor": anc, "horizon": h, "sector": sec,
-                        "realized_return": realized}
-                if realized is not None and sym in mom_z:
+                if realized is None:
+                    continue
+                base = {"symbol": sym.upper(), "anchor": anc, "horizon": h,
+                        "sector": meta.get("sector") or "UNKNOWN", "realized_return": realized}
+                if sym in mom_z:
                     rows_mom.append({**base, "implied_return": mom_z[sym]})
-                if realized is not None and sym in macro_z:
+                if sym in macro_z:
                     rows_macro.append({**base, "implied_return": macro_z[sym]})
                     if sym in mom_z:
                         rows_both.append({**base, "implied_return": mom_z[sym] + macro_z[sym]})
-            # AFTER predicting, add THIS anchor's resolved rows to the training pool
-            added = 0
-            for sym, bvec in betas.items():
-                meta = ctx.get((sym.upper(), anc))
-                if not meta:
-                    continue
-                realized = meta.get(f"realized_{h}d")
-                if realized is not None:
-                    train_X.append([bvec.get(f, 0.0) for f in factors])
-                    train_y.append(float(realized))
-                    added += 1
-            if added > 0:
-                prior_anchor_count += 1
 
         # restrict momentum to the SAME cells the macro signal predicted (fair paired compare)
         macro_keys = {(r["symbol"], r["anchor"]) for r in rows_macro}
@@ -175,42 +225,65 @@ def run(*, symbols: tuple[str, ...] | None = None, anchors: list[str] | None = N
                     "lo_net_ir": lon.get("information_ratio"), "lo_net_alpha_ann": lon.get("alpha_ann"),
                     "lo_net_beta": lon.get("beta"), "market_ann_return": mkt.get("ann_return")}
 
+        _tp = time.time()
         pf_macro = pm.evaluate(rows_macro, horizon=h, sector_neutral=True)
         pf_mom = pm.evaluate(rows_mom_matched, horizon=h, sector_neutral=True)
         pf_both = pm.evaluate(rows_both, horizon=h, sector_neutral=True)
+        _mark("portfolio", _tp)
         keeper = ("pooled_ic", "sn_ic", "top_bottom_spread", "magnitude_corr")
-        cmp_both = fs.compare(rows_both, rows_mom_matched, label_a="mom+macro", label_b="mom")
-        cmp_macro = fs.compare(rows_macro, rows_mom_matched, label_a="macro", label_b="mom")
+
+        def _pts(rows):   # point ICs — no bootstrap needed
+            return {"pooled_ic": fs.pooled_ic(rows), "sn_ic": fs.sn_ic(rows),
+                    "top_bottom_spread": fs.top_bottom_spread(rows),
+                    "magnitude_corr": fs.magnitude_corr(rows)}
+
+        # only the marginal-contribution paired diffs need the bootstrap (4 keepers)
+        _tc = time.time()
+        add_sig = {m: fs.paired_diff(rows_both, rows_mom_matched, m, n_boot=n_boot) for m in keeper}
+        _mark("bootstrap", _tc)
         out["by_horizon"][h] = {
             "n_rows": {"macro": len(rows_macro), "mom_matched": len(rows_mom_matched),
                        "both": len(rows_both)},
             "portfolio": {"mom": _slim(pf_mom), "macro": _slim(pf_macro), "both": _slim(pf_both)},
-            "ic_points": {
-                "mom": {m: cmp_both["b_ci"][m]["point"] for m in keeper},
-                "macro": {m: cmp_macro["a_ci"][m]["point"] for m in keeper},
-                "both": {m: cmp_both["a_ci"][m]["point"] for m in keeper}},
+            "ic_points": {"mom": _pts(rows_mom_matched), "macro": _pts(rows_macro),
+                          "both": _pts(rows_both)},
             "add_significance_both_minus_mom": {m: {
-                "diff": cmp_both["paired_diff"][m]["diff_point"],
-                "ci95": cmp_both["paired_diff"][m]["diff_ci95"],
-                "p": cmp_both["paired_diff"][m]["bootstrap_p_two_sided"],
-                "significant": cmp_both["paired_diff"][m]["significant_5pct"]} for m in keeper},
+                "diff": add_sig[m]["diff_point"], "ci95": add_sig[m]["diff_ci95"],
+                "p": add_sig[m]["bootstrap_p_two_sided"],
+                "significant": add_sig[m]["significant_5pct"]} for m in keeper},
         }
+    if _prof:
+        print("PROFILE(s):", {k: round(v, 1) for k, v in _t.items()})
     return out
 
 
 def _verdict(out: dict[str, Any]) -> str:
-    h = out["by_horizon"].get(90) or next(iter(out["by_horizon"].values()))
-    pm_, pb = h["portfolio"]["mom"], h["portfolio"]["both"]
-    sig = h["add_significance_both_minus_mom"]["sn_ic"]
-    if not (pm_.get("ok") and pb.get("ok")):
-        return "INCONCLUSIVE: insufficient walk-forward coverage at 90d."
-    sharpe_up = (pb.get("ls_net_sharpe") or -9) > (pm_.get("ls_net_sharpe") or -9)
-    ic_sig_up = sig["significant"] and (sig["diff"] or 0) > 0
-    if sharpe_up and ic_sig_up:
-        return "MACRO FACTOR ADDS: mom+macro beats momentum on net L/S Sharpe + significant IC lift."
-    if sharpe_up:
-        return "WEAK: Sharpe up but IC lift not significant — treat as noise."
-    return "MACRO FACTOR DOES NOT ADD (walk-forward): momentum stays the floor."
+    """Honest multi-horizon summary. 90d is the cleanest (quarterly anchors are
+    non-overlapping at a 90d horizon); 180/365d overlap → read as directional."""
+    lines = []
+    for h, d in out["by_horizon"].items():
+        pm_, pmac = d["portfolio"]["mom"], d["portfolio"]["macro"]
+        if not (pm_.get("ok") and pmac.get("ok")):
+            lines.append(f"{h}d: insufficient coverage")
+            continue
+        macro_beats = (pmac.get("ls_net_sharpe") or -9) > (pm_.get("ls_net_sharpe") or -9)
+        sigs = [m for m, s in d["add_significance_both_minus_mom"].items()
+                if s["significant"] and (s["diff"] or 0) > 0]
+        note = "non-overlap" if h == 90 else "overlap"
+        lines.append(f"{h}d[{note}]: macro-alone Sharpe {pmac.get('ls_net_sharpe'):.2f} "
+                     f"vs mom {pm_.get('ls_net_sharpe'):.2f} ({'BEATS' if macro_beats else 'below'}); "
+                     f"{len(sigs)}/4 add-metrics sig")
+    h90 = out["by_horizon"].get(90)
+    head = "INCONCLUSIVE"
+    if h90 and h90["portfolio"]["mom"].get("ok"):
+        beats = (h90["portfolio"]["macro"].get("ls_net_sharpe") or -9) > \
+                (h90["portfolio"]["mom"].get("ls_net_sharpe") or -9)
+        nsig = sum(1 for s in h90["add_significance_both_minus_mom"].values()
+                   if s["significant"] and (s["diff"] or 0) > 0)
+        head = ("MACRO FACTOR ADDS (clean 90d): macro beats momentum + significant IC lift"
+                if beats and nsig >= 2 else
+                "MARGINAL at clean 90d — inspect")
+    return head + " | " + " | ".join(lines)
 
 
 if __name__ == "__main__":
