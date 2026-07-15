@@ -96,13 +96,31 @@ Design rules for L3 (the anti-memorization guardrails):
 - The PM output is a **bounded adjustment** to the L2 base (e.g. ±X% cap), not a free-form price — so it can't hallucinate/memorize an outcome; it can only re-weight and tilt a grounded base.
 - Analysts are **cutoff-matched** at eval time; the demand/fundamental judgment is exactly the kind of thing that should survive cutoff-matching *if it's real* (it's reasoning over PIT structure, not recalling outcomes).
 
-### L4 — Deterministic pricing + calibration
-Combine base ⊕ bounded tilt into a scenario mixture, price to p10/p50/p90, and calibrate tails using the **A/B overlays already built** (upside-width, SN-repair) with width anchored to realized cross-sectional dispersion. Deterministic.
+### L4 — Deterministic pricing, calibration, AND portfolio construction (the output)
+The output is not a ranking — it is **portfolios an investment desk could run.** Combine base ⊕ bounded tilt into a scenario mixture, price to p10/p50/p90 (calibrated with the **A/B overlays**), then construct, each rebalance:
+- **Long-short, dollar- and sector-neutral** — the pure-alpha book: weight ∝ cross-sectional demeaned signal, gross-scaled, position/sector caps, turnover-controlled.
+- **Long-only tilt vs an equal-weight benchmark** — the beat-the-index book: benchmark + bounded active tilt.
+- Risk-budgeting (inverse-vol or forecast-variance from the distribution), position caps, and a turnover penalty so the books are *implementable*, not paper.
+Built in `portfolio_metrics.py`.
 
-### L5 — Evaluation (the discipline that makes it trustworthy)
-On the **178-name universe × quarterly anchors**, memorization-free (cutoff-matched models per anchor), full metric suite (ranking, economic L/S, directional, magnitude, calibration/CRPS — now we *have* distributions, so CRPS/coverage return):
-- **Ablation ladder:** momentum → L2 base → L2 + each analyst added → full pod. Each layer must add **significant, memorization-free lift** over the one below or it's cut.
-- The headline test: **does L2 (deterministic) beat momentum? does L3 (LLM pod) beat L2?** — memorization-free. If L3 doesn't beat L2, the LLM analysts are theater and we ship L2.
+### L5 — Evaluation: the FULL institutional scorecard (5 dimensions)
+The bar is an institutional desk: **alpha and reward-vs-risk that beat the market AND analysts**, memorization-free. On the **178-name universe × quarterly anchors** (≤90d horizon → non-overlapping rebalances → a real return series), with cutoff-matched models, we score five dimensions:
+
+| # | Dimension | Metrics |
+|---|---|---|
+| 1 | **Forecast quality** (accuracy + calibration) | CRPS, p10-p90 coverage, abs-p50 error, magnitude corr |
+| 2 | **Selection skill** (ranking) | pooled IC, within-sector IC, directional hit-rate, breadth |
+| 3 | **Alpha / economic value** | portfolio ann. return, **market-model alpha**, ann. excess vs market, L/S spread |
+| 4 | **Risk-adjusted performance** | **Sharpe, Information Ratio**, Sortino, max drawdown, Calmar, vol/tracking-error |
+| 5 | **Implementability & robustness** | turnover, **net-of-cost** return, capacity, regime/sub-period stability, **vs-analyst-consensus** book |
+
+Two benchmarks, always: the **equal-weight market** (beat the index on alpha/IR) and an **analyst/consensus-tilted book** (beat the Street). 
+
+- **Ablation ladder** on every dimension: momentum → L2 base → L2 + each analyst → full pod. A layer ships only if it adds **significant, memorization-free lift** — and lift now means *portfolio* lift (alpha/IR after cost), not just IC.
+- **Headline gates:** does L2 (deterministic) beat momentum *and* the market on net Sharpe/IR? Does L3 (LLM pod) beat L2 on net alpha? Does the book beat the analyst-consensus book? If L3 doesn't beat L2 on risk-adjusted, net-of-cost portfolio performance, the LLM analysts are theater and we ship L2.
+
+### Success criteria (what "works" means)
+A design layer is a keeper only if, memorization-free and net of cost, its **long-short book has a positive, significant Information Ratio** and its **long-only book has positive market-model alpha vs the equal-weight index**, *and* it beats the analyst-consensus book — sustained across sub-periods, not one regime. Per-name IC is necessary but not sufficient; the portfolio scorecard is the arbiter.
 
 ## 3. What plugs in from the repos (reuse, don't rebuild)
 
@@ -116,6 +134,7 @@ On the **178-name universe × quarterly anchors**, memorization-free (cutoff-mat
 | Tail calibration | A/B overlays (`v4_sota_sector_neutral_repair`, `v4_sota_width_calibration`) |
 | Cutoff-matched LLM seats | `v4_comparative_ranking` `--model` + OpenRouter path |
 | Full metric suite + significance | `forecast_significance` (ranking/economic/directional/magnitude + CRPS) |
+| Portfolio construction + alpha/risk-adjusted metrics | `portfolio_metrics` (L/S + long-only, Sharpe/IR/alpha/drawdown/turnover/net-of-cost) |
 | Universe + anchors | `research_config` (178 names, quarterly) |
 
 ## 4. Build sequence (incremental, each falsifiable)
