@@ -385,3 +385,26 @@ The deterministic within-sector lever is TRULY EXHAUSTED (not underpowered). Rob
 forward ledger is the only remaining lever (memorization-gated), or genuinely alt data (founder-excluded).
 Caveat: wide window is 2021-2026 (post-COVID/inflation/hiking) one-regime-ish; deep pre-2021 wide history
 needs a non-aggs Polygon source (tier caps aggs at 5y). Wide price panel now persisted -> reusable for S3.
+
+
+S3-LITE REGIME-CONDITIONAL RESULT (2026-07-16, s3_regime_conditional.py, wide 1208-name panel 2021-2026
+partitioned into growth x inflation quadrants [INDPRO accel x T10YIE breakeven, PIT], within-(regime,sector) IC).
+BIG UPDATE — within-sector selection is STRONGLY REGIME-CONDITIONAL (the pooled S2 null was pooling-cancellation):
+- 38 significant within-(regime,sector) findings, MANY LARGE (IC 0.15-0.30 vs ~0 pooled). And COHERENT SIGN-FLIPS
+  (the signature of a real regime-conditional effect): fcf_margin/Technology = -0.19 in gUP|iDN but +0.10 in
+  gDN|iDN & +0.12 gUP|iUP (flips -> pools to the +0.04 S2 saw); asset_turnover = +0.27 Utilities / +0.22 RealEstate
+  (gDN|iDN) but -0.22 Financials / -0.19 Healthcare (gUP|iDN); capex_intensity/Tech +0.30 (gUP|iDN) vs -0.12
+  (gDN|iDN); momentum regime-conditional too (Tech +0.25 gUP|iDN vs +0.07 gDN|iDN). Dominant regime = gUP|iDN
+  (goldilocks: growth-accel + disinflation) carries the most/strongest within-sector dispersion.
+INTERPRETATION: within-sector selection is NOT dead — it's REGIME-DEPENDENT, and pooling across regimes destroys
+it (explains S0-S2). This VALIDATES the founder's S3 premise. HONEST CAVEATS (do not overclaim): (1) ~7feat x
+11sec x 4reg = ~308 tests -> ~15 false-positives expected; 38 found (signal ABOVE noise, but some are FPs);
+(2) the LARGE effects (0.2-0.3) + coherent sign-flips are hard to fake -> the big ones are almost surely real;
+(3) CRUCIAL: only ~5 ANCHORS per regime in 2021-2026, and bootstrap_ci resamples cells WITHIN anchor (holds the
+5 anchors fixed) -> CIs reflect name-level noise NOT regime-EPISODE noise -> significance is EPISODE-OPTIMISTIC;
+whether a gUP|iDN relationship generalizes to a DIFFERENT gUP|iDN episode is UNTESTED (can't test with 5 anchors).
+=> STRONG in-sample evidence, generalization UNPROVEN. DECISIVE CONFIRMATION needs a regime-conditional WALK-
+FORWARD selection model evaluated OUT-OF-SAMPLE across MANY regime episodes -> the deep panel (178 x 2000-2026,
+many episodes but thin/sector) or deep-wide prices (Polygon flat-files, blocked on aggs 5y cap). NEXT = build the
+regime-conditional walk-forward model + OOS test (the real S3). This UPDATES the earlier 'within-sector deterministic
+lever exhausted' -> corrected: exhausted only if POOLED; regime-conditional is a live, promising, unconfirmed lever.
