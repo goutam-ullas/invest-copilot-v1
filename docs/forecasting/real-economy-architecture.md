@@ -82,19 +82,44 @@ Each stream is a mechanical, PIT, leak-audited feature (cross-sectionally z-scor
 ### L2 — Deterministic base forecaster (the baseline)
 Combine L1 into a base per-horizon return distribution with a **regularized, regime-conditioned** combiner (start simple: sector-neutral weighted-z composite → return; upgrade to elastic-net/gradient-boost only if it beats the simple version out-of-sample). This is the **falsifiable floor** — a real quant model. Zero LLM. It is *also* a shippable product on its own if the LLM adds nothing.
 
-### L3 — LLM analyst pod (integration + orthogonal judgment)
-LLMs do what L2 can't. Specialized, PIT, tool-using analysts:
-- **Demand analyst** — reads the real-economy substrate + filings/transcripts; forms a forward-demand view for the company's end markets and its value-chain position, *disagreeing with consensus where warranted*.
-- **Fundamental analyst** — quality/durability/capital-allocation judgment beyond the ratios.
-- **Technical/positioning analyst** — regime + flow read (mostly surfaces L1, adds context).
-- **Catalyst analyst** — upcoming earnings/guidance/regulatory/product-cycle events + likely direction.
-- **Skeptic** — adversarial downside, base-rate discipline.
-- **PM synthesizer** — integrates the analyst views **and the L2 base**, and emits a **bounded tilt** on the base + a scenario distribution + a variant-vs-consensus statement.
+### L3 — LLM analyst pod — NARROWLY SCOPED (2026-07-15)
 
-Design rules for L3 (the anti-memorization guardrails):
-- Every analyst gets **only PIT data** and calls **deterministic tools** for math (DCF, factor lookup, technicals, scenario, demand model) — it never computes prices itself.
-- The PM output is a **bounded adjustment** to the L2 base (e.g. ±X% cap), not a free-form price — so it can't hallucinate/memorize an outcome; it can only re-weight and tilt a grounded base.
-- Analysts are **cutoff-matched** at eval time; the demand/fundamental judgment is exactly the kind of thing that should survive cutoff-matching *if it's real* (it's reasoning over PIT structure, not recalling outcomes).
+**Scoping rationale (this is the crux of the whole design).** A real analyst's alpha
+comes disproportionately from **proprietary, non-public information** — channel
+checks, expert networks, management access, alt-data. The LLM has **none of that**;
+it sees only public PIT data. And we proved empirically that "an LLM reasons over
+public fundamentals" has **no memorization-free edge** — because public fundamentals
+are largely priced, so the LLM can only re-derive what's known (no edge) or recall
+the outcome (memorization). Therefore the LLM must **not** be used to re-analyze
+fundamentals — that is L2's job and the LLM is redundant (and edgeless) there.
+
+**The LLM's mandate is restricted to the two-and-a-half things where it can plausibly
+add value a static quant model and a single human cannot:**
+1. **Orthogonal-data integration** — turn the one genuinely orthogonal, forward,
+   quantified input we can feed it (the **real-economy / forward-demand** stream, our
+   closest proxy to a proprietary information edge) into a per-name view, *including
+   cross-universe value-chain propagation* (route a demand shock to second-order
+   winners/losers across all 178 names — a graph no human holds at once).
+2. **Regime-conditional weighting** — decide *which* deterministic signals to trust for
+   *this* name in *this* regime (cyclical-at-peak → discount momentum; secular grower
+   → weight revisions), a conditional the static combiner in L2 can't express.
+2½. **Catalyst framing** — flag upcoming PIT-known events and likely direction (a thin,
+   optional role).
+
+**Explicitly DE-SCOPED** (do NOT ask the LLM to do these — they are L2's job or
+edgeless): re-analyzing/scoring fundamentals, computing valuations or DCFs, producing
+prices, restating quality/value/growth judgments the factors already capture.
+
+**Value proposition = breadth × consistency, not depth.** The LLM won't out-*inform* a
+human specialist; it out-*scales* one — the same methodology across 178 names, no
+behavioral bias. Modest per-name lift × breadth = Information Ratio.
+
+**Output & guardrails.** A single **PM synthesizer** integrates (a) the L2 base and (b)
+the orthogonal-demand + regime signals, and emits a **bounded tilt** on the L2 base
+(±X% cap) + a scenario distribution + a variant-vs-consensus statement — never a
+free-form price. Only PIT data; deterministic tools for all math; cutoff-matched at
+eval time. **If L3 does not beat L2 on net-of-cost alpha/IR (the L5 ablation), the LLM
+pod is theater and we ship L2.**
 
 ### L4 — Deterministic pricing, calibration, AND portfolio construction (the output)
 The output is not a ranking — it is **portfolios an investment desk could run.** Combine base ⊕ bounded tilt into a scenario mixture, price to p10/p50/p90 (calibrated with the **A/B overlays**), then construct, each rebalance:
