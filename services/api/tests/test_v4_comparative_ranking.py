@@ -144,3 +144,14 @@ def test_infer_provider_routes_openrouter_and_others():
     assert cr._infer_provider("gpt-4o", None) == "openai"
     assert cr._infer_provider("claude-sonnet-4", None) == "anthropic"
     assert cr._infer_provider("gpt-4o", "openrouter") == "openrouter"  # explicit override wins
+
+
+def test_extract_json_handles_reasoning_and_fences():
+    # <think> block stripped
+    assert cr._extract_json('<think>let me reason {a:1}</think>{"rankings": [1]}') == {"rankings": [1]}
+    # ```json fence
+    assert cr._extract_json('here you go:\n```json\n{"rankings": []}\n```') == {"rankings": []}
+    # prose then balanced object (with nested braces)
+    assert cr._extract_json('Answer: {"a": {"b": 2}} done')["a"]["b"] == 2
+    # plain
+    assert cr._extract_json('{"x": 1}') == {"x": 1}

@@ -224,6 +224,40 @@ def _stub_rankings(peers: list[dict], anchor: str,
     return {"rankings": out}
 
 
+def _extract_json(content: str) -> dict[str, Any]:
+    """Robustly parse JSON from an LLM reply, incl. reasoning models.
+
+    Strips <think>...</think> reasoning blocks and ```json fences, then falls
+    back to the outermost balanced-brace object (reasoning models like
+    deepseek-r1/o3 often prepend prose/reasoning that breaks a naive parse).
+    """
+    if not content:
+        raise ValueError("empty content")
+    txt = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    try:
+        return json.loads(txt)
+    except Exception:
+        pass
+    m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", txt, re.DOTALL)
+    if m:
+        try:
+            return json.loads(m.group(1))
+        except Exception:
+            pass
+    # outermost balanced object
+    start = txt.find("{")
+    if start != -1:
+        depth = 0
+        for i in range(start, len(txt)):
+            if txt[i] == "{":
+                depth += 1
+            elif txt[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    return json.loads(txt[start:i + 1])
+    raise ValueError("no JSON object found")
+
+
 def _call_openrouter(system: str, user: str, hint: dict[str, Any], model: str) -> dict[str, Any]:
     """OpenAI-compatible Chat Completions call to OpenRouter (cutoff-matched seats).
 
@@ -236,8 +270,9 @@ def _call_openrouter(system: str, user: str, hint: dict[str, Any], model: str) -
     if not key:
         raise RuntimeError("OPENROUTER_API_KEY not set (add it as a Fly secret)")
     from openai import OpenAI
-    client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=key, timeout=120.0)
-    prompt = (f"Return ONLY valid JSON.\nJSON schema hint:\n{json.dumps(hint, indent=2)}\n\n{user}")
+    client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=key, timeout=300.0)
+    prompt = (f"Return ONLY valid JSON, no prose, no markdown.\n"
+              f"JSON schema hint:\n{json.dumps(hint, indent=2)}\n\n{user}")
     resp = client.chat.completions.create(
         model=model,
         messages=[{"role": "system", "content": system},
@@ -245,13 +280,7 @@ def _call_openrouter(system: str, user: str, hint: dict[str, Any], model: str) -
         temperature=0.3,
     )
     content = (resp.choices[0].message.content or "") if resp.choices else ""
-    try:
-        return json.loads(content)
-    except Exception:
-        s, e = content.find("{"), content.rfind("}")
-        if s != -1 and e > s:
-            return json.loads(content[s:e + 1])
-        raise
+    return _extract_json(content)
 
 
 def _infer_provider(model: str, override: str | None) -> str:
