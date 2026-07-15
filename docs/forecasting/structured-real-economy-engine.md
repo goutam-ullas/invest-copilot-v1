@@ -265,3 +265,25 @@ is name-level → genuine selection potential). 13F is the one with enough histo
 S0 (diagnostic) → then in parallel: B-reformulation (held-out) + P3 (13F within-sector). Fold S0 winners into
 S1 (sector-conditional model) — the biggest expected within-sector gain. Productionize A now (drop VIX +
 regime-gate) as a deterministic seat regardless, since it's already validated.
+
+
+S0 WITHIN-SECTOR DIAGNOSTIC RESULT (2026-07-15, commit pending, within_sector_ic.py, 90d, 178×46 anchors,
+21 features × 11 GICS sectors, within-sector rank-IC = sn_ic on single-sector rows, PIT, no fit so no
+walk-forward split needed). CONFIRMS the sector-conditional thesis EMPHATICALLY:
+- **Fundamentals are NULL/NEGATIVE pooled but STRONG within the right sector** (this is why the global
+  fundamental composite failed): revenue_growth_1y pooled sn=-0.000 BUT +0.157 in Consumer Defensive,
+  +0.035 Consumer Cyclical; operating_margin pooled sn=-0.037 BUT +0.050 in Financials; low_vol pooled
+  sn=-0.071 BUT +0.118 in Utilities (the ONLY place it works). Pooling averages contradictory sector
+  relationships → ~0. => sector-CONDITIONAL fit (S1) is the unlock.
+- ROUTING MAP (top within-sector signals per sector): Technology=trend_3m+0.098/trend_6m/credit-beta;
+  Healthcare=infl_exp-beta+0.083/trend_6m/mom; Consumer Cyclical=rev_surprise+0.125/buyback; Industrials=
+  surprise_mom+0.103/rate-beta+0.083; Financial Services=credit-beta+0.084/growth-beta+0.074/margins;
+  Comm Services=eps_surprise+0.070/revenue_cagr; Basic Materials=buyback+0.068/eps_surprise/momentum;
+  Consumer Defensive=revenue_growth+0.157/revenue_cagr+0.122; Energy=trend_3m+0.096/usd-beta+0.074;
+  Real Estate=revenue_cagr+0.159/rev_surprise+0.143/infl_exp-beta/rate-beta; Utilities=low_vol+0.118.
+- Patterns: momentum/trend→Tech/Health/Energy/Materials; surprise→Cyclical/Industrials/CommSvc/Materials/
+  Energy; growth-fundamentals→Defensive/RealEstate; macro-betas→Financials/REITs/Tech/Health/Energy;
+  low-vol→Utilities only. Broadly-positive features (the cross-sector backbone): rev_surprise (sn +0.034),
+  infl_exp-beta (+0.053), credit-beta, rate-beta, mom (+0.030). NO sector is a total gap → existing feature
+  set is adequate; S2 category-features deferred. NEXT = S1 sector-conditional model (per-sector ridge shrunk
+  to global, walk-forward, leak-gated) → does routing lift within-sector IC vs global model + momentum.
