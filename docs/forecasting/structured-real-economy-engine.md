@@ -1,0 +1,144 @@
+# Structured Real-Economy Forecasting Engine — design
+
+**Goal (research, pre-launch):** a cross-sectional stock-return forecaster that **structurally beats
+price-momentum** on the 178-name US universe at 90/180/365d, backtested point-in-time, using deep &
+wide *hard* economic signals (macro regime, sector/industry demand-supply cycle, value-chain, capital
+flow, regs) — **without expert networks or alt-demand/attention data.** The LLM is not in the spine.
+
+**Falsification bar (set in advance):** the blended signal must beat momentum-alone on **net-of-cost L/S
+Sharpe** AND show a **significant IC lift** (paired bootstrap CI excludes 0) on the existing
+`forecast_significance` + `portfolio_metrics` harness, **walk-forward** (premia/weights fit only on
+pre-anchor data). Momentum floor established 2026-07-15: dollar/sector-neutral L/S net Sharpe ~+1.1 @90d.
+Build to FALSIFY, not optimize (walk-forward + held-out guards Goodhart).
+
+---
+
+## 1. Substrate reality (what is actually PIT-backtestable)
+
+| Layer | Deep PIT history | Wide but shallow (~2yr) | Snapshot-only → must RECOMPUTE PIT |
+|---|---|---|---|
+| Prices | market_price_daily 1998+ (10k syms) | | |
+| Fundamentals | company_facts 2006+ (filed dates) | | |
+| Rates/curve | DGS10/DGS2 2014+, fed_h15 2018+, treasury 2019+ | | |
+| Growth/infl/labor | FEDFUNDS/CPI/UNRATE 2014+ monthly; **BEA quarterly 1947+** | | |
+| Wide macro | | macro_panel: 63 indicators × 13 categories, 2024-04+ | |
+| Per-name macro betas | | | macro_sensitivities (31 syms, 1 date; delete+reinsert) |
+| Regime label + regime→return | | | macro_regime / macro_regime_outcomes (snapshot, disclosed leak) |
+| Sector cycle | sector-ETF history 1999+ | | |
+| Demand/supply drivers | source gov series exist deep on FRED | macro_panel readings 2024-04+ | |
+| Segment→industry map | company_segments PIT (period_end) | | segment_industry_map (51 syms, no date) |
+| Value chain | | supply_chain_edges 27 syms (filing-dated) | |
+| Capital flow | | fund_flow/options/regional/13F all 2026-recent | reads latest-snapshot (need as_of readers) |
+| Regs/competitive | | regulatory_signals 59 syms snapshot | recompute from gov APIs |
+
+**Two rules this table forces:**
+1. **Recompute, don't read snapshots.** Per-name betas, regime labels, regime→return premia, flow
+   readers are stored as latest-snapshot (`delete+reinsert` / `MAX(date)` / `ORDER BY run_ts DESC`).
+   Reading them in a backtest leaks or is too-recent. **Regenerate every derived signal as-of each
+   anchor** from the deep raw substrate (deterministic engines make this exact).
+2. **Deep spine carries power; wide layers are overlays.** The narrow-but-long series (rates 2014+,
+   BEA 1947+, prices 1998+, fundamentals 2006+, sector ETFs 1999+) support a real multi-regime
+   walk-forward backtest. The 63-indicator panel, flows, themes, supply-chain only have ~2yr / are
+   2026-recent → validate on recent + FORWARD, never as the sole power source.
+
+---
+
+## 2. Architecture — layered cross-sectional E[return]
+
+A deterministic, PIT, walk-forward score per (symbol, anchor, horizon):
+
+```
+E[ret]_i  =  w_A · macro_factor_tilt_i        # regime × per-name factor exposure  (DEEP spine)
+          +  w_B · demand_supply_cycle_i       # industry demand/cost cycle → name  (mixed)
+          +  w_C · value_chain_propagation_i   # supplier/customer shock transmission (thin overlay)
+          +  w_D · flow_positioning_i          # 13F/options/fund flow (PIT-lagged)  (recent/fwd)
+          +  w_E · regulatory_i                # FDA/awards/patents momentum          (single-name)
+```
+Blend weights are **not fit on the eval** — start equal-risk, then IC-weight on pre-anchor data only.
+Each layer is standardized within-anchor (and within anchor,sector for the neutral variant), same
+convention as `quant_signals`. The output feeds the existing `forecast_significance`/`portfolio_metrics`
+harness directly (implied_return = blended z), ablated vs momentum-alone.
+
+### Layer A — Macro-regime × per-name factor exposure (the deep spine)
+- **A1 Factor panel (deep):** expand the PIT FRED factor set beyond the current 5 series — add HY OAS
+  (BAMLH0A0HYM2), USD (DTWEXBGS), curve (T10Y2Y), growth (INDPRO), inflation-expectations (T10YIE),
+  liquidity — all free on FRED, backfilled 2010+. Store dated (PIT).
+- **A2 Per-name loadings (recompute PIT):** weekly-change multivariate OLS of each name's returns on the
+  factor innovations over a trailing window (reuse `macro_sensitivity.py` math, but **as-of each anchor**,
+  from market_price_daily + the FRED panel). → per-name rate/credit/USD/growth betas.
+- **A3 Regime + regime-conditioned premia (walk-forward):** classify the macro regime as-of anchor
+  (reuse `macro_regime`/`regime_conditioner` logic over the PIT panel); estimate the factor premium
+  vector **using only pre-anchor history** (expanding window) — or a forward factor forecast from
+  curve/nowcast. Name tilt = Σ_j beta_ij · premium_j(regime, pre-anchor). This is the macro→name
+  cross-sectional dispersion, forward-looking and partly orthogonal to trailing price drift.
+
+### Layer B — Industry demand-supply cycle
+- **B1 Hard driver momentum (recompute PIT):** the demand/cost driver series named in `real_economy_map`
+  (auto SAAR, housing starts/permits, capex/durable orders, capacity util, IP, freight, PPI metals/
+  commodities, ECI/wages, WTI/copper) pulled DEEP from FRED (not the 2yr macro_panel), compute
+  trend/acceleration as-of anchor → per-industry demand & input-cost signals.
+- **B2 Name projection:** map industry signal → name via `company_segments` (PIT revenue mix) ×
+  `segment_industry_map` exposure vector (`shared_research_substrate`). Extend the map from 51 → 178.
+- **B3 Sector cycle tilt:** reuse `sector_conditioner` (sector-ETF extension vs cross-sector median +
+  walk-forward regime→sector forward return) → sector-level tilt attached by GICS membership.
+
+### Layer C — Value-chain propagation (thin overlay)
+- `supply_chain_edges` (supplier→customer ticker graph) + segment exposure → transmit an industry demand
+  shock one hop to counterparties. Coverage 27 names → partial; measured as a *bonus*, not core power.
+
+### Layer D — Capital-flow / positioning (recent/forward overlay, PIT-lagged)
+- 13F superinvestor + institutional_ownership change — **honor the 45-day filing lag** (`filing_date`,
+  not `period_date`). Options-flow / fund-flow / regional-flow: too recent for the deep backtest → wire
+  as forward-only overlays with as_of-bounded readers.
+
+### Layer E — Regulatory / competitive (single-name)
+- `regulatory_signals` trailing FDA approvals/recalls, federal award $, patent-grant momentum —
+  recompute PIT from the gov APIs (openFDA/USASpending/USPTO) at each anchor; single-name.
+
+---
+
+## 3. Reuse vs net-new (from the code maps)
+
+**Reuse (do NOT rebuild):**
+- `forecast_seats.py` + `forecast_aggregator.aggregate` — deterministic skill-weighted seat combiner →
+  posterior MC-DCF. New signals become **new seats**, not a new engine. (productionization path)
+- `expectations/regime_conditioner.py`, `sector_conditioner.py` — the only PIT-clean cross-sectional
+  conditioners; reuse their logic in the research harness.
+- `base_rate_engine.py` / `prior_assembler.py` — zero-LLM cohort base-rate spine.
+- `real_economy_map.py` — hand-authored industry→driver map (hard series).
+- `segment_engine` + `segment_industry_map` + `shared_research_substrate` — PIT name→industry bridge.
+- `macro_sensitivity.py` math — reuse the regression, run it PIT.
+- `forecast_significance.py` + `portfolio_metrics.py` — the scorecard (already built).
+
+**Net-new:**
+- Deep PIT FRED factor panel (expand 5 → ~12 series, backfilled).
+- PIT recompute harness for betas / regime / regime-premia / driver momentum (as-of anchor).
+- Extend `segment_industry_map` coverage 51 → 178.
+- as_of-bounded + 45-day-lagged flow readers.
+- The layered blend + walk-forward ablation runner (research code in `app/evals/`).
+- **Extend the anchor grid back to ~2015** (quarterly) — the current grid is 2024-26 (10 anchors);
+  macro-regime signals need multiple regime cycles for power. Deep history makes this possible.
+
+---
+
+## 4. Phased build plan (each phase gated by the falsification bar)
+
+- **P1 — Deep spine foundation + macro-factor tilt.** Expand FRED panel (deep); PIT per-name beta
+  recompute; extend anchors to ~2015; regime + walk-forward premia; ablate **macro_factor_tilt vs
+  momentum**. *Gate: does the macro tilt add to momentum, walk-forward?* Highest power, zero-spend.
+- **P2 — Demand-supply cycle.** Deep driver-series backfill; industry→name via segment exposure;
+  sector_conditioner tilt; extend segment map to 178. Ablate A+B vs A vs momentum.
+- **P3 — Flow + regs overlays.** PIT-lagged 13F/flow readers; regulatory momentum. Ablate marginal
+  contribution (likely recent/forward-only power).
+- **P4 — Value-chain propagation.** supply-chain one-hop transmission; measure bonus.
+- **P5 — Productionize winners.** Wire each layer that cleared its gate as a deterministic seat in
+  `forecast_seats`; leave losers in the research harness. Optionally re-introduce an LLM overlay LAST,
+  only to combine/weight the deterministic seats (never as a hidden signal), tested forward.
+
+## 5. PIT / anti-Goodhart discipline (non-negotiable)
+- Every derived signal regenerated as-of anchor from raw deep substrate; `leak_audit` "does it move
+  with as_of?" on each. No reading of snapshot derived tables.
+- Premia/weights fit on pre-anchor (expanding-window) data only; report walk-forward, not in-sample.
+- Ablate marginal contribution of each layer over momentum with paired bootstrap + DM; a layer ships
+  only if its lift is Sharpe-positive AND significant AND LOSO/sub-period stable.
+- Bull-market caveat: read the market-NEUTRAL L/S numbers as primary; long-only index-beating is beta.
