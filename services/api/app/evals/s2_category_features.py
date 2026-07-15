@@ -127,11 +127,12 @@ def category_features(rows, anchor) -> dict[str, float]:
     return out
 
 
-def _assemble(conn, symbols, anchors, region):
+def _assemble(conn, symbols, anchors, region, sector_map=None):
     price_cache = {s: qs.load_price_series(conn, s, region) for s in symbols}
     cache = load_cache(conn, symbols)
-    from . import pit_fundamentals as pf
-    sector_map = pf._sector_map(conn, symbols)
+    if sector_map is None:
+        from . import pit_fundamentals as pf
+        sector_map = pf._sector_map(conn, symbols)
     latest = max((s[-1][0] for s in price_cache.values() if s), default=None)
     cells = []
     for anc in anchors:
@@ -177,11 +178,39 @@ def _rows(cells, feat, sector, window=None):
     return out
 
 
-def run(*, symbols=None, region="us", n_boot=500):
-    symbols = [s.upper() for s in (symbols or rc.EXPANDED_UNIVERSE)]
+def wide_universe(conn, min_anchor="2021-09-01"):
+    """The wide fundamental universe + sector map from screen_results (broad coverage).
+
+    Returns (symbols, sector_map) for names with >=4 FY revenue periods, a sector,
+    and price history reaching back to min_anchor (so the anchors resolve)."""
+    rows = conn.execute(text("""
+      WITH fund AS (SELECT symbol FROM company_facts WHERE fp='FY'
+          AND concept IN ('Revenues','RevenueFromContractWithCustomerExcludingAssessedTax','SalesRevenueNet')
+          AND value IS NOT NULL AND filed IS NOT NULL
+        GROUP BY symbol HAVING count(DISTINCT period_end)>=4),
+      px AS (SELECT symbol, min(ts) mn, max(ts) mx FROM market_price_daily WHERE region='us' GROUP BY symbol),
+      sec AS (SELECT DISTINCT ON (symbol) symbol, sector FROM screen_results
+              WHERE sector IS NOT NULL ORDER BY symbol, run_ts DESC)
+      SELECT fund.symbol, sec.sector FROM fund
+        JOIN px ON px.symbol=fund.symbol
+        JOIN sec ON sec.symbol=fund.symbol
+       WHERE px.mn <= :mn AND px.mx >= '2026-01-01'
+    """), {"mn": min_anchor}).fetchall()
+    syms = [r[0].upper() for r in rows]
+    smap = {r[0].upper(): r[1] for r in rows}
+    return syms, smap
+
+
+def run(*, symbols=None, region="us", n_boot=500, sector_map=None, anchors=None, wide=False):
     eng = get_engine()
+    if wide:
+        with eng.connect() as conn:
+            symbols, sector_map = wide_universe(conn)
+        anchors = anchors or [a for a in extended_anchors() if a >= "2021-01-01"]
+    symbols = [s.upper() for s in (symbols or rc.EXPANDED_UNIVERSE)]
+    anchors = anchors or extended_anchors()
     with eng.connect() as conn:
-        cells = _assemble(conn, symbols, extended_anchors(), region)
+        cells = _assemble(conn, symbols, anchors, region, sector_map=sector_map)
     results = []
     for feat, sectors in PREREGISTERED.items():
         for sec in sectors:
