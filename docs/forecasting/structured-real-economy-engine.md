@@ -363,3 +363,25 @@ fail w/ 1 pocket. Deterministic within-sector selection from public data = isola
 general edge remains CROSS-SECTOR A (productionized). REMAINING within-sector levers: S3 regime-conditional
 routing (wide+deep estimation panel, the founder's idea — the last major deterministic lever) and/or cutoff-clean
 LLM analyst (forward-ledger). NEXT: S3, or bank pockets (asset_turnover/staples) + consolidate.
+
+
+WIDE-UNIVERSE POWERED S2 — DECISIVE NULL (2026-07-16). Enabled by Polygon 5y price backfill (1227 names,
+0 failures, ~70min) + screen_results sectors (1372 cov) -> WIDE universe 1208 names well-distributed (Tech 210,
+Industrials 192, Healthcare 183, Cons-Cyc 177, Financials 105, RealEstate 76, Energy 65, Materials 55,
+Cons-Def 53, CommSvc 51, Utilities 39), anchors 2021-2026, 17553 cells, n_full per (feature,sector)=500-2832
+(vs 100-1200 on the 178). RESULT: **NOT ONE of 15 pre-registered category (feature,sector) pairs is
+significant** — every within-sector-IC CI includes 0. CRUCIALLY: the 178-sample "win" **asset_turnover/
+Consumer Defensive COLLAPSED from +0.187 (sig on 178) to +0.020 (CI [-0.069,0.109], NS)** on the wide panel
+-> it was a SMALL-SAMPLE / mega-cap-flattered FLUKE, exactly the multiple-comparisons risk flagged. Only
+lingering positive point = rnd_intensity/Healthcare +0.151 but CI [-0.04,0.19] NS (outlier-driven biotech R&D).
+Point estimates mostly small positive (0.02-0.07) = a genuine near-zero, not a moderate signal hiding.
+INTERPRETATION (answers the founder's Q "why not a bigger universe for stat-sig?"): more data TIGHTENED the CIs
+AROUND ZERO -> CONFIRMS the NULL, does not manufacture signal (as pre-flagged). Survivorship bias would if
+anything INFLATE fundamental signal (dead bad-fundamental names absent) yet still null -> robust. IC is
+parameter-free so full-sample CI is honest (no held-out needed). DEFINITIVE CONCLUSION: **within-sector
+security selection from public DETERMINISTIC fundamentals does NOT work — confirmed at scale (~1200 names).**
+The deterministic within-sector lever is TRULY EXHAUSTED (not underpowered). Robust edge = cross-sector A
+(productionized). Within-sector alpha requires NON-PUBLIC/analyst info -> the cutoff-clean LLM analyst on a
+forward ledger is the only remaining lever (memorization-gated), or genuinely alt data (founder-excluded).
+Caveat: wide window is 2021-2026 (post-COVID/inflation/hiking) one-regime-ish; deep pre-2021 wide history
+needs a non-aggs Polygon source (tier caps aggs at 5y). Wide price panel now persisted -> reusable for S3.
