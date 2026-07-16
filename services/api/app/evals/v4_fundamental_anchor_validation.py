@@ -158,6 +158,11 @@ def _fact_series(conn, *, symbol: str, concepts: tuple[str, ...],
                  anchor: str, fp: str = "FY", limit: int = 6) -> list[tuple[str, float]]:
     for concept in concepts:
         try:
+            # Fetch extra rows ordered by (period_end DESC, filed DESC) then dedup to
+            # the LATEST-FILED value per period_end. company_facts stores each fiscal
+            # period 2-3x (original + comparatives from later filings); without this
+            # dedup, `LIMIT n` returns duplicate period_ends -> corrupted CAGR/growth
+            # (e.g. a 2y change annualized over a fake 5y span). Portable (no DISTINCT ON).
             rows = conn.execute(text("""
                 SELECT period_end, value
                   FROM company_facts
@@ -168,19 +173,29 @@ def _fact_series(conn, *, symbol: str, concepts: tuple[str, ...],
                    AND value IS NOT NULL
                    AND filed IS NOT NULL
                    AND filed <= :anchor
-                 ORDER BY period_end DESC
+                 ORDER BY period_end DESC, filed DESC
                  LIMIT :limit
             """), {
                 "symbol": symbol.upper(),
                 "concept": concept,
                 "fp": fp,
                 "anchor": anchor,
-                "limit": limit,
+                "limit": limit * 4,
             }).fetchall()
         except Exception:
             rows = []
         if rows:
-            return [(str(row[0])[:10], float(row[1])) for row in rows]
+            seen: set = set()
+            out: list[tuple[str, float]] = []
+            for row in rows:                       # rows are period_end DESC, filed DESC
+                pe = str(row[0])[:10]
+                if pe in seen:
+                    continue
+                seen.add(pe)
+                out.append((pe, float(row[1])))    # first per period_end = latest-filed
+                if len(out) >= limit:
+                    break
+            return out
     return []
 
 
