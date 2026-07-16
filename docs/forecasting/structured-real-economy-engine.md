@@ -589,3 +589,28 @@ a MEGA-CAP-ONLY fundamental-composite overlay on momentum (where momentum is wea
 conditioned confirmation (acknowledging ~120x22 power limits) + investigate the mid-cap reversal (real value-trap
 vs data-quality). Also clarifies the p=0-vs-above_mde subtlety: p=0 = cleared 1.96se (5% sig); above_mde=False =
 below 2.80se (80% power) -> effects in the 1.96-2.80se band are 'significant but underpowered' and DON'T replicate.
+
+
+SIZE-INTERACTION INVESTIGATION — mega confirmation + mid diagnosis (2026-07-16, within_sector_v2 w/ block signals):
+(1) MEGA-CAP OVERLAY = NOT CONFIRMED on deep history. Top-150 liquid names on DEEP quarterly anchors 2010-2026
+(63 anchors, 3x the 22-anchor wide power): COMPOSITE_vs_MOM sn_ic diff HALVED from +0.084 (22-anchor 2021-2026)
+to +0.040 @365d (+0.027 @90d) -> positive + consistent across horizons but p=0.18, BELOW MDE (0.076). MOM_PLUS
+@365d +0.047 p=0.0 (sig) but STILL below MDE (0.049 — the significant-but-underpowered boundary zone AGAIN). So
+the 2021-2026 +0.084 was PERIOD-INFLATED; on deeper/more-neutral history the mega composite lift is a weak ~+0.04,
+unconfirmed. BLOCK DECOMP (mega): the positive is driven by RATING (analyst revisions, +0.053 @90d) + QGROWTH
+(quarterly growth-change, +0.044 @365d); VALUE/QUALITY ~0. Coherent: among heavily-covered mega-caps static
+value/quality is priced-in, but CHANGE signals (revisions, growth accel) predict.
+(2) MID-CAP REVERSAL = REAL + REGIME-DRIVEN, NOT a data bug. MID (rank 351-600) block decomp @365d: ALL blocks
+uniformly NEGATIVE — VALUE -0.051, QUALITY -0.067, QGROWTH -0.064 (RATING null=no mid-cap coverage). The
+UNIFORMITY across independent data sources (EV components / gross-profit-assets / quarterly revenue) RULES OUT a
+single broken feature -> it's a genuine economic effect: in the 2021-2026 speculative small/mid-cap regime, good
+fundamentals (cheap/quality/growth) UNDERPERFORMED their peers within sector (junk/meme rally). Likely PERIOD-
+SPECIFIC to 2021-2026 (can't test deep — mid-caps lack pre-2021 wide prices), NOT permanent, NOT primarily
+data-quality. Momentum, by contrast, works in mid-caps (+0.053) — under-arbitraged.
+SYNTHESIS: the size interaction is real but BOTH ENDS are 2021-2026-regime-flavored — mega +0.084 period-inflated
+(->+0.04 deep, unconfirmed/below-MDE); mid -0.146 = 2021-2026 speculative-small-cap effect. The 'reopened mega-cap
+thread' is genuine but MARGINAL + UNCONFIRMED (~+0.04, below MDE even at 63 anchors), driven by revisions/growth-
+change not value/quality. CONSISTENT with the whole program: deterministic within-sector fundamentals are weak +
+don't clear the detection bar; the one REPEATEDLY-promising element across fast-signal + mega-block tests is
+REVISION / expectations-CHANGE signals (RATING, growth accel) -> the forward-ledger estimate-revision lever. This
+comprehensively CLOSES the deterministic within-sector question (size interaction was the last twist, now explained).
