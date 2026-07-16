@@ -523,7 +523,7 @@ def _composite_of(zvals: list[float | None]) -> float | None:
 # ---------------------------------------------------------------------------- #
 # Main                                                                           #
 # ---------------------------------------------------------------------------- #
-def assemble(*, symbols=None, sector_map=None, anchors=None, region: str = REGION):
+def assemble(*, symbols=None, sector_map=None, anchors=None, region: str = REGION, horizons=None):
     """Preload + per-anchor within-sector feature cells (PIT). Reusable by other
     evals (conditional ensembles etc.). Returns
     (anchor_cells, symbols, sector_map, validation, val_anchor). Each cell carries
@@ -576,7 +576,7 @@ def assemble(*, symbols=None, sector_map=None, anchors=None, region: str = REGIO
             if not spot or spot <= 0:
                 continue
             realized = {}
-            for h in HORIZONS:
+            for h in (horizons or HORIZONS):
                 fut_day = a + timedelta(days=int(h))
                 if latest_px is not None and fut_day > latest_px:
                     realized[h] = None

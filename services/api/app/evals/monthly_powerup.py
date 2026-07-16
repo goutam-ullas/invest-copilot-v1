@@ -96,7 +96,8 @@ def _sharpe_diff_boot(sa: dict, sb: dict, ppy, n_boot=400, seed=SEED):
 
 def run(*, symbols=None, sector_map=None, region="us", n_boot=400):
     anchor_cells, symbols, sector_map, _v, _va = wv2.assemble(
-        symbols=symbols, sector_map=sector_map, anchors=monthly_anchors(), region=region)
+        symbols=symbols, sector_map=sector_map, anchors=monthly_anchors(), region=region,
+        horizons=HORIZONS)
     feats = ce._build(anchor_cells)
     feats = [f for f in feats if _finite(f["mom"])]
     by_anchor = defaultdict(list)
