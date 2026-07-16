@@ -32,10 +32,12 @@ from ..engines.expectations import common
 from . import conditional_ensemble as ce
 from . import demand_supply_signals as dss
 from . import forecast_significance as fs
+from . import monthly_powerup as mpu
 from . import portfolio_metrics as pm
 from . import within_sector_v2 as wv2
 
 HORIZONS = (90, 180, 365)
+MONTHLY_HORIZONS = (21, 42, 63, 126)
 
 
 def _finite(x):
@@ -78,10 +80,11 @@ def _industry_demand_change(driver_cache, anchor_dt) -> dict[str, float]:
     return out
 
 
-def run(*, symbols=None, sector_map=None, anchors=None, region="us", n_boot=300):
+def run(*, symbols=None, sector_map=None, anchors=None, region="us", n_boot=300, horizons=None):
+    hs = tuple(horizons or HORIZONS)
     eng = get_engine()
     anchor_cells, symbols, sector_map, _v, _va = wv2.assemble(
-        symbols=symbols, sector_map=sector_map, anchors=anchors, region=region)
+        symbols=symbols, sector_map=sector_map, anchors=anchors, region=region, horizons=hs)
     with eng.connect() as conn:
         fmp_ind = _fmp_industry_map(conn, symbols)
         driver_cache = dss.load_driver_cache(conn, region)
@@ -144,10 +147,10 @@ def run(*, symbols=None, sector_map=None, anchors=None, region="us", n_boot=300)
         return out
 
     n_h3 = sum(1 for f in feats if _finite(f.get("h3_z")))
-    out: dict[str, Any] = {"n_feats": len(feats), "n_h3_cells": n_h3,
+    out: dict[str, Any] = {"n_feats": len(feats), "n_h3_cells": n_h3, "n_anchors": len(by_anchor),
                            "h3_names": len({f["symbol"] for f in feats if _finite(f.get("h3_z"))}),
                            "by_horizon": {}}
-    for h in HORIZONS:
+    for h in hs:
         R_mom = rows("mom_z", h)
         R_h3 = rows("h3_z", h)
         # blends on cells having both — NORMAL (mom + h3) and CONTRARIAN (mom - h3, fade demand-accel)
@@ -174,6 +177,11 @@ def run(*, symbols=None, sector_map=None, anchors=None, region="us", n_boot=300)
                     "mde": round(pd["min_detectable_effect_80pw"], 4) if pd["min_detectable_effect_80pw"] else None,
                     "above_mde": (pd["diff_point"] is not None and pd["min_detectable_effect_80pw"] is not None
                                   and abs(pd["diff_point"]) > pd["min_detectable_effect_80pw"])}
+        # anchor-resampled Sharpe-difference bootstrap (captures the risk-adjusted edge sn_ic misses)
+        ppy = 365.0 / h
+        s_mom = mpu._ls_series(R_mom)
+        s_contra_blend = mpu._ls_series(R_contra_blend)
+        s_contra = mpu._ls_series(R_contra)
         out["by_horizon"][h] = {
             "mom": slim(R_mom), "h3": slim(R_h3), "contra(-h3)": slim(R_contra),
             "mom+h3": slim(R_blend), "mom-h3": slim(R_contra_blend),
@@ -181,23 +189,36 @@ def run(*, symbols=None, sector_map=None, anchors=None, region="us", n_boot=300)
             "ContraBlend_vs_mom": paired_vs_mom(R_contra_blend),
             "H3_vs_mom": paired_vs_mom(R_h3),
             "Contra_vs_mom": paired_vs_mom(R_contra),
+            "sharpe_diff": {
+                "ContraBlend_vs_mom": mpu._sharpe_diff_boot(s_contra_blend, s_mom, ppy, n_boot),
+                "Contra_vs_mom": mpu._sharpe_diff_boot(s_contra, s_mom, ppy, n_boot),
+            },
         }
     return out
 
 
 def _summary(o):
-    lines = [f"n_h3_cells={o['n_h3_cells']} h3_names={o['h3_names']}"]
+    lines = [f"n_anchors={o.get('n_anchors')} n_h3_cells={o['n_h3_cells']} h3_names={o['h3_names']}"]
     for h, d in o["by_horizon"].items():
+        sc = d.get("sharpe_diff", {}).get("Contra_vs_mom", {})
+        scb = d.get("sharpe_diff", {}).get("ContraBlend_vs_mom", {})
         lines.append(
-            f"[{h}d] mom ic={d['mom']['sn_ic']} sh={d['mom']['sharpe']} | h3 ic={d['h3']['sn_ic']} | "
+            f"[{h}d] mom ic={d['mom']['sn_ic']} sh={d['mom']['sharpe']} | "
             f"contra(-h3) ic={d['contra(-h3)']['sn_ic']} sh={d['contra(-h3)']['sharpe']} | "
             f"mom-h3 ic={d['mom-h3']['sn_ic']} sh={d['mom-h3']['sharpe']} "
-            f"|| ContraBlend-mom {d['ContraBlend_vs_mom']['diff']}(amde={d['ContraBlend_vs_mom']['above_mde']},p={d['ContraBlend_vs_mom']['p']}) "
-            f"Contra-mom {d['Contra_vs_mom']['diff']}(amde={d['Contra_vs_mom']['above_mde']})")
+            f"|| ContraBlend-mom ic {d['ContraBlend_vs_mom']['diff']}(amde={d['ContraBlend_vs_mom']['above_mde']},p={d['ContraBlend_vs_mom']['p']}) "
+            f"sh_diff {scb.get('point')}(p={scb.get('p')}) "
+            f"|| Contra-mom ic {d['Contra_vs_mom']['diff']}(amde={d['Contra_vs_mom']['above_mde']}) "
+            f"sh_diff {sc.get('point')}(p={sc.get('p')})")
     return " || ".join(lines)
 
 
 if __name__ == "__main__":
-    res = run()
+    import sys
+    monthly = "--monthly" in sys.argv
+    if monthly:
+        res = run(anchors=mpu.monthly_anchors(), horizons=MONTHLY_HORIZONS, n_boot=400)
+    else:
+        res = run()
     print(json.dumps(res, indent=2, default=str))
-    print("\n" + _summary(res))
+    print("\n" + ("[MONTHLY] " if monthly else "[QUARTERLY] ") + _summary(res))
