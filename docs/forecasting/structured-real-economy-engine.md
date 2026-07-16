@@ -430,3 +430,60 @@ OOS). Momentum (~0.031 within-sector IC) is the weak deterministic floor. The ro
 (productionized, live). Within-sector alpha requires NON-PUBLIC/analyst info -> cutoff-clean LLM analyst on a
 forward ledger is the ONLY remaining lever (or founder-excluded alt data). This RE-CONFIRMS 'deterministic
 within-sector exhausted' and CLOSES the S3-lite reopening (it was in-sample overfitting, killed by OOS).
+
+---
+
+## 7. ADVERSARIAL REVIEW — the within-sector null is UNSAFE (2026-07-16)
+
+Three independent adversarial agents (feature, methodology, code) unanimously conclude the "public
+deterministic features can't beat 12-1 momentum within-sector" result is a **false negative manufactured by
+the test design**, not a fact. The pipeline is airtight against false POSITIVES (PIT, walk-forward, bootstrap,
+held-out) but nearly undefended against false NEGATIVES, and every choice happened to favor "momentum wins."
+
+**Why the conclusion is unsafe (convergent findings):**
+- **POWER (decisive):** bootstrap's effective unit is the ANCHOR (~46-66). Within-sector IC paired-diff
+  se≈0.013-0.017 → **MDE(80%)≈0.04**. Momentum's own within-sector IC is **0.031**. The test literally cannot
+  detect an overlay that adds 100% of momentum's strength. "Not significantly better" = "underpowered", not "not better".
+- **WRONG BASELINE:** we benchmarked raw 12-1 momentum — the WEAKEST momentum. Never built **residual/
+  idiosyncratic momentum** or **52-week-high proximity**, both known to beat raw 12-1 within-sector.
+- **CRIPPLED FEATURES:** fundamentals were ANNUAL-only (fp='FY') → **~8 months stale on avg** (quantified:
+  FY filing lag median 58d + half a 365d refresh ≈ 240d; worst ≈ 480d), structurally uncorrelated with the
+  next 90d cross-section. Quarterly data (Q1/Q2/Q3, 2007+, ~34d lag, ~3x fresher) was AVAILABLE and unused.
+  Value = one crude op-income/mktcap proxy (no EV/EBITDA, FCF yield, sales yield, P/B). No ROIC/accruals/
+  margin-stability. Estimate revisions excluded. **sell_side_ratings monthly history (2018+, 391 syms) — a
+  backtestable rating/target-revision signal — completely unused.**
+- **REAL BUGS (code audit, verified on prod):** (1) `_fact_series` no dedup on period_end → revenue_cagr
+  corrupted ~55-65% toward zero (NVDA 19.8% vs 57% true, MSFT 4.3% vs 11.2%) in the SHIPPED quant_signals
+  (evals dedup, so evals overstate deployable signal); (2) earnings_yield = EBIT/equity-cap with NetIncome
+  fallback → value scrambled by leverage + concept availability (JPM/XOM mislabeled); (3) operating_margin
+  NetIncome fallback → heterogeneous; (4) shares-scaling magnitude-bucket hack mis-scales caps (SHW/BRK) →
+  earnings_yield outliers compress every peer's z; (5) sector map inconsistency (~5% disagree: ENPH/FSLR
+  Energy-vs-Tech). Momentum construction + realized-return alignment = CLEAN (no look-ahead bug).
+- **WRONG TEST DESIGN:** the OVERLAY test (momentum + fundamental composite vs momentum-alone) was NEVER run —
+  only standalone-vs-momentum or a 21-feature kitchen-sink RIDGE as replacement. 90d horizon only (momentum's
+  strongest); no 180/365d (value/quality) nor monthly/earnings-aligned (PEAD/revisions). No size/beta/industry
+  neutralization → momentum's edge may be a size/low-vol artifact + fundamentals masked by size. sn_ic undersells
+  tail-concentrated fundamentals (should judge on L/S net Sharpe + decile spread).
+
+**Honest verdict:** the defensible statement is "we FAILED TO REJECT momentum-only within-sector, but the test
+was underpowered and mis-specified for the alternative we care about (a fundamental OVERLAY at longer/faster
+horizons, size/beta/industry-neutral, judged on economic value)" — NOT "public features can't beat momentum".
+
+### BUILD PLAN — a fair within-sector test, layered on Layer A
+**R1 — make the test able to DETECT signal (do first):** widen to ~500-1400 liquid names (wide price panel
+already built); judge on L/S net Sharpe + top/bottom-DECILE spread (+ print MDE next to every null, refuse
+"momentum wins" when MDE>plausible effect); **run the OVERLAY test** momentum+composite vs momentum; continuous
+neutralization = regress signal & return on {industry dummies, log(mktcap), beta, momentum}, correlate residuals
+(uses all names jointly — dodges degenerate 2-name industries); add 180/365d (overlap-robust) + monthly/earnings-
+aligned anchors.
+**R2 — build proper features (all PIT, zero new data):** residual momentum + 52wk-high (fix baseline); quarterly
+growth + sequential acceleration (frame='CY##Q#' discrete else YTD-diff; fixes staleness); multi-metric value
+composite (EV/EBITDA, FCF yield, sales yield, P/B); quality (gross-profits-to-assets, ROE/ROIC, accruals, margin
+STABILITY); rating-trend/target-revision from sell_side_ratings 2018+; PEAD event-window (days since reported_at).
+**R3 — fix the bugs:** DISTINCT ON(period_end) ORDER BY filed DESC in _fact_series (fixes CAGR+restatement);
+earnings_yield=NetIncome/EV; drop NetIncome fallback for operating_margin; reconcile shares vs mktcap ref; one
+canonical sector map.
+**R4 — forward-only (start capturing now):** estimate-revision momentum vintage store (highest expected power);
+short-interest + 13F ingestion.
+Then: rebuild the within-sector composite (residual-mom + quarterly-growth-accel + value + quality + rating-trend),
+neutralized, tested as an OVERLAY on momentum, wide universe, multi-horizon, judged on Sharpe+decile spread w/ MDE.
