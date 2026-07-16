@@ -512,3 +512,28 @@ OVERLAP (quarterly) -> those horizons' significance partly inflated; clean 90d i
 (vectorize the hotspot) + run FULL wide ~1200-name universe to confirm the lift clears MDE; then this fundamental
 composite becomes the WITHIN-SECTOR layer on top of Layer A. UPDATES the S0-S3 'within-sector deterministic
 exhausted' conclusion: FALSE — fundamentals DO add to momentum within-sector once built fresh + neutralized.
+
+
+WITHIN-SECTOR V2 — FULL-POWER (600-name) OVERLAY RESULT: the 120-name 'reversal' was SMALL-SAMPLE NOISE; the
+FAIR test HOLDS the null (2026-07-16, perf-fixed within_sector_v2, scipy-import cached + headline-only bootstrap,
+600 most-liquid wide names x 22 anchors 2021-2026, n_boot=200, elapsed 1900s). MOM_PLUS(=momentum+fundamental
+composite) vs MOM, sn_ic diff, SECTOR-neutral: 90d +0.006 (was +0.039 @120), 180d +0.010 (was +0.047), 365d
++0.031 (was +0.064) — ALL shrank toward 0, ALL p>0.05, ALL below MDE (above_mde=False everywhere). COMPOSITE
+alone vs MOM: ~0/negative (90d -0.005, 180d -0.005, 365d +0.024). CRUCIAL economic-value read: MOM has POSITIVE
+within-sector Sharpe (0.26/0.22/0.10) but COMPOSITE & MOM_PLUS have NEGATIVE Sharpe (MOM_PLUS -0.20/-0.16/-0.33)
++ worse decile spreads -> the composite HURTS on economic value even where IC is ~equal. RESID_MOM also < raw
+MOM (negative Sharpe, lower IC). Industry-neutral even weaker (composite sn_ic ~0). => The 120-name apparent
+win evaporated under power (I over-called it last turn: the point diffs were positive & some p<0.05 BUT
+above_mde was FALSE even at n=120 — the p-values were themselves noise given the MDE; the powered 600-name test
+with tighter MDE ~0.035-0.055 shows the diffs collapse to ~0). HONEST FINAL: even with ALL adversarial fixes
+applied (FRESH quarterly fundamentals [frame-disambiguated, verified NVDA q_rev_yoy=0.94], EV-based value
+composite, quality, rating-trend, residual momentum, continuous size/beta/sector-&-industry neutralization,
+proper OVERLAY framing, and adequate power), a deterministic fundamental composite does NOT beat or add to
+momentum for within-sector selection — and hurts on Sharpe/decile. The adversarial review's METHODOLOGY fixes
+were RIGHT to apply (the old test WAS underpowered/mis-specified), but the corrected+powered answer HOLDS the
+null. Momentum (weak ~0.035 within-sector IC, positive Sharpe) remains the within-sector floor. REMAINING
+untested corner (narrower hypothesis, methodology agent flagged, NOT built): FAST signals — PEAD event-window +
+estimate-revision momentum at MONTHLY/earnings-aligned rebalance (we only tested quarterly anchors @90/180/365d).
+And the forward-ledger LLM analyst. Real assets banked regardless: R3 _fact_series dedup fix (repairs shipped
+quant_signals CAGR), scipy-import perf fix, and within_sector_v2 (correct, fast, reusable overlay harness).
+Robust edge remains CROSS-SECTOR A (live in prod).
