@@ -734,3 +734,27 @@ fundamentals-beat-momentum-on-recent-data with a clean paired-sig + test whether
 speculation/regime indicator (unconditional blend already beats mom on 2024-2026 -> maybe just SHIP the blend
 where regime is non-speculative); (b) firm up H5 quality-momentum. Module: conditional_ensemble.py + reusable
 within_sector_v2.assemble() refactor + coverage feature.
+
+
+SPRINT 2 — regime-gated fundamental blend (2026-07-16, regime_gated_blend.py, wide 600, FULL 2021-2026, 22
+anchors, gate_on_frac ~0.32-0.46). The observable factor-momentum gate FAILED to help; simplest-always-blend
+is the best but weak:
+- GATED_vs_MOM ~0 (-0.0004/-0.006/-0.005, below MDE); GATED_vs_UNCOND NEGATIVE (-0.011/-0.016/-0.013) -> the
+  gate HURT vs always-blending. The trailing-efficacy (factor-momentum) gate is too LAGGY/coarse at 22 anchors
+  (turns fund on AFTER it started paying, off after it stopped) -> removed the fund signal at the wrong times.
+- UNCOND_vs_MOM: the ALWAYS-ON blend (mom+fund) beats momentum by ~+0.010 IC at all horizons (positive +
+  consistent) but ALL below MDE (not significant). Best simple result.
+- FUND_vs_MOM on FULL period ~0 (+0.002/-0.003/+0.006) -> the 2024-2026 fund edge (Sprint 1 test) CANCELS with
+  the 2021-2022 speculative reversal. Confirms regime-dependence, but the full-period fund IS ~= momentum.
+- QMOM (quality-gated momentum): ~equal IC BUT much better SHARPE + decile (Sharpe +0.25/+0.47/+0.18 vs mom
+  -0.12/+0.09/-0.08; decile +0.010/+0.033/-0.009 vs mom negative). The quality gate improves the RISK profile
+  (less crashy) even at flat IC — a portfolio-construction win the sn_ic paired test doesn't capture.
+META: EVERY within-sector deterministic approach now lands WEAK (~0.01-0.04 IC) + BELOW MDE. Binding constraints
+= (1) POWER (22-64 anchors, MDE ~0.02-0.03 > the ~0.01 effect) and (2) EFFECT SIZE (public deterministic within-
+sector signals are just small + regime-dependent). Clever conditioning keeps failing: fitted-interactions reverse
+OOS (non-stationary), and lagging observable gates don't beat always-blending. The consistent-but-unconfirmed
+positives: always-on mom+fund blend (~+0.01) and QMOM (risk-adjusted). NEXT (ideation): rather than more
+conditioning of the same weak signals, (a) POWER-UP via MONTHLY anchors (3x -> MDE ~0.013-0.017) to CONFIRM the
+blend/QMOM edge (cheap), and/or (b) pivot to BIGGER signals = the LLM feature-factory (H3/H4 end-market exposure,
+value-chain) which may have larger effects than the ~0.01 fundamentals. Modules: regime_gated_blend.py +
+conditional_ensemble.py + within_sector_v2.assemble() (all reusable). Robust edge remains CROSS-SECTOR A (live).
