@@ -105,7 +105,8 @@ _Q_CONCEPTS = tuple(sorted(set(REVENUE_CONCEPTS + OPINC)))
 # register a decile-spread metric so forecast_significance.paired_diff can use it
 fs.METRICS.setdefault("decile_spread", lambda rows: fs.top_bottom_spread(rows, top_frac=0.1))
 
-SIGNALS = ("MOM", "RESID_MOM", "HIGH52", "COMPOSITE", "MOM_PLUS")
+SIGNALS = ("MOM", "RESID_MOM", "HIGH52", "COMPOSITE", "MOM_PLUS",
+           "VALUE", "QUALITY", "RATING", "QGROWTH")   # blocks for decomposition
 
 
 # ---------------------------------------------------------------------------- #
@@ -671,9 +672,16 @@ def run(*, symbols=None, sector_map=None, anchors=None,
             comp_z = _zmap(comp)
             momplus_raw = {s: mom_z[s] + comp_z[s] for s in mom_z if s in comp_z}
             momplus_neu = _residualize(momplus_raw, groups, logmc, beta)
+            # block decomposition (neutralized) — which part drives the composite
+            def _blk(key, raw=False):
+                d = {c["symbol"]: (c["raw"].get(key) if raw else c.get(key)) for c in cells}
+                d = {s: v for s, v in d.items() if _finite(v)}
+                return _residualize(d, groups, logmc, beta)
             sig_vals = {
                 "MOM": raw_mom, "HIGH52": high52, "RESID_MOM": resid_mom,
                 "COMPOSITE": comp_neu, "MOM_PLUS": momplus_neu,
+                "VALUE": _blk("value_composite"), "QUALITY": _blk("quality_composite"),
+                "RATING": _blk("rating_trend"), "QGROWTH": _blk("q_rev_yoy", raw=True),
             }
             meta = {c["symbol"]: c for c in cells}
             for sig, vals in sig_vals.items():
