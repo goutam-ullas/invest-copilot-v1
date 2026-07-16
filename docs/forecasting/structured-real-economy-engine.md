@@ -537,3 +537,29 @@ estimate-revision momentum at MONTHLY/earnings-aligned rebalance (we only tested
 And the forward-ledger LLM analyst. Real assets banked regardless: R3 _fact_series dedup fix (repairs shipped
 quant_signals CAGR), scipy-import perf fix, and within_sector_v2 (correct, fast, reusable overlay harness).
 Robust edge remains CROSS-SECTOR A (live in prod).
+
+
+FAST-SIGNAL within-sector overlay (2026-07-16, fast_signals.py commit e5e98132, 550 liquid names x 64 MONTHLY
+anchors 2021-2026, horizons 21/42/63d, PEAD event-windowed + rating/target-revision + short-term reversal,
+size/beta/sector-&-industry neutralized, n_boot=200, headline-only bootstrap). RESULT — NO CONFIRMED edge above
+MDE, but ONE directional hint:
+- SHORT-TERM REVERSAL: FALSIFIED. ST_REV sn_ic NEGATIVE (-0.013 @21d) + terrible Sharpe (-0.78 @21d); MOM_REV
+  < MOM everywhere. No reversal at these large-caps (continuation dominates).
+- FAST composite (PEAD+revisions): DIRECTIONALLY POSITIVE but NOT significant. MOM_PLUS(mom+fast) vs MOM sn_ic
+  diff: 21d +0.016 (p=0.21), 42d +0.010 (p=0.42), 63d +0.024 (p=0.02 but MDE 0.035 -> above_mde=FALSE). FAST
+  alone sn_ic +0.021 @21d (positive). ALL below MDE -> within noise. BUT the SHARPE tells a softer story: FAST
+  alone Sharpe +0.46 @21d and MOM_PLUS Sharpe 0.76 vs MOM 0.13 @21d (and 0.30 vs 0.12 @42d) -> the fast composite
+  is the ONLY signal all session that IMPROVED momentum's within-sector Sharpe rather than hurting it. Directional,
+  not confirmed. KEY LIMITATION: coverage THIN — pead_sue present in only 14.6% of cells, d_target 3.0%,
+  fast_composite 26.1% (PEAD fires only in the 45d post-earnings window; sell_side target-change history sparse)
+  -> the fast tilt touches a minority of names, capping measurable impact + power.
+COMPLETE within-sector deterministic verdict (all corners now tested): fundamentals/quarterly value+quality =
+powered NULL + hurts Sharpe; sector-conditional < momentum OOS; regime-conditional = OOS FALSIFIED (episode
+overfit); fast signals PEAD/revisions = directionally positive (improves Sharpe) but BELOW MDE / thin coverage;
+short-reversal = negative. => Momentum (~0.03 within-sector IC, positive Sharpe) is the deterministic within-sector
+FLOOR; nothing public+deterministic beats it ABOVE the detection threshold. The single directionally-promising
+lever = fast estimate-REVISION momentum — but it's coverage/power-limited historically (d_target 3%, PEAD 15%)
+and consensus_estimates isn't vintaged pre-2026-03 -> points to a FORWARD LEDGER (capture revision vintages from
+now, where consensus_estimates IS vintaged 2026-03+) to confirm, NOT more backtest. Robust edge remains CROSS-
+SECTOR A (live prod). Within-sector deterministic exploration is now COMPREHENSIVE + CLOSED; momentum is the floor;
+within-sector alpha -> forward-ledger estimate-revisions and/or cutoff-clean LLM analyst.
