@@ -731,12 +731,14 @@ def _score_variant(rows_by_signal: dict[str, list[dict]], *, n_boot: int) -> dic
                 "sn_ic": fs.sn_ic(rows),
                 "n_rebalances": pf.get("n_rebalances") if pf.get("ok") else None,
             }
+        # Point estimates for ALL signals are in `table` (cheap). Bootstrap ONLY the
+        # headline overlays on sn_ic — the 92%-of-runtime cost lives here, and the
+        # RESID_MOM / decile point diffs are already recoverable from `table`.
         paired = {}
         for label, a in (("MOM_PLUS_vs_MOM", "MOM_PLUS"),
-                         ("RESID_MOM_vs_MOM", "RESID_MOM"),
                          ("COMPOSITE_vs_MOM", "COMPOSITE")):
             paired[label] = {}
-            for metric in ("sn_ic", "decile_spread"):
+            for metric in ("sn_ic",):
                 pd = fs.paired_diff(rh[a], rh["MOM"], metric, n_boot=n_boot)
                 paired[label][metric] = {
                     "n_paired": pd["n_paired_cells"],

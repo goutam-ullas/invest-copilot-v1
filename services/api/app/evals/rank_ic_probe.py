@@ -51,18 +51,27 @@ _ANALYST_CALLS_PER_NAME = 2
 # Rank correlation — scipy.stats.spearmanr if available, else numpy fallback
 # ---------------------------------------------------------------------------
 
+# Resolve scipy ONCE at import time — NOT inside _spearman. A failing
+# `from scipy.stats import spearmanr` per call cost ~80s of importlib machinery
+# in bootstrap hot loops (91k attempts). Cache the callable (or None) here.
+try:  # pragma: no cover - availability differs by env
+    from scipy.stats import spearmanr as _SCIPY_SPEARMANR  # type: ignore
+except Exception:
+    _SCIPY_SPEARMANR = None
+
+
 def _spearman(x: list[float], y: list[float]) -> float | None:
     """Spearman rank correlation. None if < 2 usable points or zero variance."""
     if len(x) != len(y) or len(x) < 2:
         return None
-    try:
-        from scipy.stats import spearmanr  # type: ignore
-        rho, _ = spearmanr(x, y)
-        if rho is None or (isinstance(rho, float) and math.isnan(rho)):
-            return None
-        return float(rho)
-    except Exception:
-        pass
+    if _SCIPY_SPEARMANR is not None:
+        try:
+            rho, _ = _SCIPY_SPEARMANR(x, y)
+            if rho is None or (isinstance(rho, float) and math.isnan(rho)):
+                return None
+            return float(rho)
+        except Exception:
+            pass
     return _spearman_numpy(x, y)
 
 
