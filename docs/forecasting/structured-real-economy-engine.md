@@ -614,3 +614,92 @@ change not value/quality. CONSISTENT with the whole program: deterministic withi
 don't clear the detection bar; the one REPEATEDLY-promising element across fast-signal + mega-block tests is
 REVISION / expectations-CHANGE signals (RATING, growth accel) -> the forward-ledger estimate-revision lever. This
 comprehensively CLOSES the deterministic within-sector question (size interaction was the last twist, now explained).
+
+---
+
+## 8. ARCHITECTURE DIRECTION + RESEARCH AGENDA (2026-07-16) — synthesis of all tests
+
+### 8.1 The meta-learning that reshapes the architecture
+Two empirical truths cut across every test this session and must drive the design:
+
+**(i) NOTHING is one-size-fits-all — the map is CONDITIONAL.** Every signal's sign/strength depends on
+structural context:
+- SIZE / arbitrage-level: momentum works where UNDER-arbitraged (mid/small, IC +0.05-0.06) and is ~0 in
+  mega-caps (arbitraged); fundamentals/revisions work in MEGA-caps (arbitraged, +0.04-0.08) and REVERSE in
+  mid-caps (junk rally). They are MIRROR IMAGES in size.
+- REGIME: macro-A pays most when macro-vol is HIGH (P1 robustness); momentum is strong in growth-accel; the
+  mid-cap fundamental reversal is a 2021-2026 speculative-regime effect.
+- HORIZON: momentum owns ~90d; fundamentals/value pay at 180-365d; PEAD/revisions at 21-63d.
+=> the engine must be a CONDITIONAL ENSEMBLE, weights varying by (arbitrage/size, macro regime, horizon),
+NOT a single pooled model (pooling averaged mega+ / mid- to ~0 and hid the real structure).
+
+**(ii) LEVELS don't predict; CHANGE / SURPRISE / DISPERSION do.** Demand LEVEL was contrarian (P2 fail);
+static value/quality LEVEL is priced-in for mega-caps (~0). What repeatedly shows POSITIVE: analyst REVISIONS
+(rating/target trend), growth ACCELERATION (q-growth-change), PEAD (earnings SURPRISE), and macro FACTOR
+dispersion. The durable within-sector thread across fast-signal + mega-block tests = EXPECTATIONS-CHANGE
+signals. Build change/surprise/2nd-derivative, not levels.
+
+### 8.2 The architecture hypothesis (the compelling direction to prove out)
+A conditional ensemble over three orthogonal engines, blended by structural context:
+- FLOOR: price momentum (12-1), weighted UP in low-coverage/under-arbitraged names + growth-accel regimes.
+- CROSS-SECTOR: macro-factor tilt A (proven, live), weighted UP when macro-vol high.
+- WITHIN-SECTOR SELECTION: an EXPECTATIONS-CHANGE + REAL-ECONOMY-EXPOSURE composite, weighted UP in
+  high-coverage/mega names + longer horizons — built from (a) analyst revisions, (b) growth acceleration,
+  (c) name-level END-MARKET demand exposure (segment x demand-CHANGE), (d) value-chain propagation.
+Conditioner learned on a FEW stationary variables (size/coverage, macro-vol) — NOT per-regime coefficient
+re-fits (S3 proved that overfits with few episodes).
+
+### 8.3 Big gaps + prioritized testable hypotheses
+a) CONDITIONING (biggest structural gap):
+  - H1 [HIGH, cheap] COVERAGE/SIZE-CONDITIONED BLEND: weight momentum ↑ low-coverage, revisions/fundamentals ↑
+    high-coverage. Coverage is STATIONARY (unlike regime→few episodes). Fit weights on train sizes, test
+    held-out. Directly operationalizes the mirror-image size result.
+  - H1b MACRO-VOL-GATED A: weight A ↑ when realized macro-vol high (P1 robustness already hinted).
+b) MOMENTUM (floor to beat):
+  - H5 [HIGH, cheap] QUALITY-GATED MOMENTUM: "junk momentum reverses, quality momentum persists" — momentum x
+    quality interaction; trust momentum only in fundamentally-sound names.
+  - H5b PROPER RESIDUAL MOMENTUM: momentum of the residual from a FULL factor model (not the crude sector+beta
+    demean we tried); + momentum acceleration.
+c) MACRO (extend the proven engine):
+  - H2 [MED] SECTOR-RELATIVE MACRO BETAS (within-sector): name rate/credit-beta minus sector mean, tilted by
+    the current macro move direction -> extends A's proven mechanism to WITHIN-sector (where A currently
+    demeans away).
+  - H2b FORWARD macro (curve/nowcast-implied factor forecast) vs historical regime premia.
+d) REAL-ECONOMY / VALUE-CHAIN / DEMAND-SUPPLY (big under-explored; P2 only tested LEVEL+industry+cross-sector):
+  - H3 [HIGH] END-MARKET DEMAND EXPOSURE as WITHIN-SECTOR selection: name = segment_exposure x end-market
+    demand-CHANGE (FRED drivers as CHANGE/surprise, not level). E.g. within semis: AI-datacenter-exposed vs
+    PC-exposed. Fixes ALL 3 P2 failure modes (level→change, industry→name, cross→within-sector).
+  - H4 [MED] VALUE-CHAIN PROPAGATION: customer-industry demand shock -> supplier forward revenue via
+    supplier-customer graph; within-sector = which suppliers face the strongest-demand customers.
+  - H4b COMPETITIVE/SUPPLY: industry capacity additions -> margin pressure; market-share shift; pricing power.
+  - H6 [HIGH] REVISION + GUIDANCE-CHANGE composite: analyst revisions (backtestable 2018+) + growth accel +
+    LLM-extracted guidance-change from transcripts. The durable thread.
+e) DATA INFRA gap (gates power of all conditioning tests): deep+wide is unavailable (Polygon aggs 5y cap).
+  Need deep-wide prices (Polygon flat-files / alt source) to test regime/size conditioning with power over
+  multiple regime episodes AND breadth. Currently forced to choose deep-narrow (178, many regimes) OR
+  wide-shallow (1200, one era).
+
+### 8.4 Deterministic vs LLM — the division of labor
+- Deterministic = the SIGNAL COMPUTER + BACKTESTER (rigorous, cheap, cutoff-safe). Everything that can be a
+  mechanical transform of structured data stays deterministic.
+- LLM = the FEATURE FACTORY, NOT the return predictor (return prediction was falsified = memorization).
+  Three high-leverage LLM roles, each producing a PIT, verifiable, DETERMINISTICALLY-scored feature:
+  1. GRAPH/MAP BUILDER: name→end-market→demand-driver exposure map + supplier-customer value-chain graph from
+     filings/transcripts. PIT-STABLE (slow-changing) so low leak risk; enables H3/H4 whose signal is then
+     deterministic. HIGHEST-leverage LLM use.
+  2. CHANGE-EXTRACTOR: forward guidance changes, competitive/pricing/demand-inflection commentary from
+     earnings transcripts -> name-level expectations-change signal (H6). MUST use cutoff-clean models on
+     historical text to backtest (the cutoff-matched discipline we established).
+  3. QUALITY-CONTROL/DISAMBIGUATION: segment mapping, concept disambiguation, data-quality flags.
+- Discipline: any LLM feature is only admissible if (a) extracted by a model whose cutoff PRECEDES the text
+  date OR is a verifiable structural fact, and (b) scored by the deterministic harness with MDE + held-out.
+
+### 8.5 Research loop + sequencing (backtest → diagnose → ideate)
+Priority order (expected value x cheapness, all backtest-first): H1 (size/coverage conditioning) + H5
+(quality-gated momentum) FIRST — cheapest, directly exploit the two cleanest structural results (size mirror,
+momentum-is-conditional). Then H2 (within-sector macro betas — extends the proven engine) + H6 (revision
+composite, backtestable part). Then H3 (end-market exposure — needs the LLM-built map; biggest real-economy
+bet). Then the deep-wide DATA infra to re-power everything. Each: build PIT -> backtest to FALSIFY (MDE +
+held-out + size/regime buckets, NOT pooled) -> diagnose (decompose by size/regime/block like the mega/mid
+investigation) -> ideate next. Only after a compelling multi-engine conditional architecture survives
+backtesting do we open the forward ledger to validate live.
