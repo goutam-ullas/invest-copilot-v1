@@ -563,3 +563,29 @@ and consensus_estimates isn't vintaged pre-2026-03 -> points to a FORWARD LEDGER
 now, where consensus_estimates IS vintaged 2026-03+) to confirm, NOT more backtest. Robust edge remains CROSS-
 SECTOR A (live prod). Within-sector deterministic exploration is now COMPREHENSIVE + CLOSED; momentum is the floor;
 within-sector alpha -> forward-ledger estimate-revisions and/or cutoff-clean LLM analyst.
+
+
+INVESTIGATION — why R2(120) vs v2(600) gave opposite composite results: it's a REAL SIZE INTERACTION masked by
+pooling (2026-07-16, within_sector_v2 n_boot=5 point-estimates on 3 liquidity buckets, sector-neutral).
+COMPOSITE_vs_MOM within-sector sn_ic DIFF, by size bucket (MONOTONIC gradient, reproducible):
+  MEGA top-120:   90d +0.045 | 365d +0.084   (reproduces the original R2 number exactly -> not a fluke of a
+                                               different universe)
+  LARGE 121-350:  90d -0.034 | 365d +0.027
+  MID  351-600:   90d -0.120 | 365d -0.146   (strongly NEGATIVE)
+And MOMENTUM has the OPPOSITE size profile: MOM within-sector IC is ~0 in mega (365d -0.008) but +0.05-0.06 in
+mid-caps -> momentum WEAK in mega (arbitraged), STRONG in mid. So pooling all 600 blended mega(+0.084) with
+mid(-0.146) -> the ~+0.024 ns pooled result. The 'opposite results' were a POOLED AVERAGE hiding an opposite-
+signed size interaction, NOT power. Sharpe agrees: MEGA MOM_PLUS 0.15>MOM 0.11 (composite HELPS); MID MOM_PLUS
+-0.80<MOM -0.54 (composite HURTS badly). ECONOMICALLY SENSIBLE: mega-caps are momentum-arbitraged so the
+within-sector edge is FUNDAMENTAL (value/quality/rating-revision, COMPOSITE +0.05-0.08); mid-caps are momentum-
+rich (under-arbitraged) but the fundamental composite anti-works (value-trap among smaller names, OR company_facts
+data-quality is worse for smaller/newer names -> distorted EV/value composite: a competing explanation to check).
+STATISTICAL CAVEAT: the mega +0.084 is still ~2.5se (significant-at-5% but BELOW the 80%-power MDE, only 120
+names/22 anchors ~11/sector) -> SUGGESTIVE, now WITH A MECHANISM (size) which makes it more credible than the
+noise hypothesis, but not confirmed; the mid-cap NEGATIVE (250 names) is larger + more robust. IMPLICATION: the
+earlier 'composite doesn't add within-sector' pooled NULL was mis-specified for a size-INTERACTING signal — it
+masked a real mega-cap-positive / mid-cap-negative structure. REOPENS one narrow, economically-grounded thread:
+a MEGA-CAP-ONLY fundamental-composite overlay on momentum (where momentum is weakest). Worth a focused size-
+conditioned confirmation (acknowledging ~120x22 power limits) + investigate the mid-cap reversal (real value-trap
+vs data-quality). Also clarifies the p=0-vs-above_mde subtlety: p=0 = cleared 1.96se (5% sig); above_mde=False =
+below 2.80se (80% power) -> effects in the 1.96-2.80se band are 'significant but underpowered' and DON'T replicate.
