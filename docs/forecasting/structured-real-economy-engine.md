@@ -703,3 +703,34 @@ bet). Then the deep-wide DATA infra to re-power everything. Each: build PIT -> b
 held-out + size/regime buckets, NOT pooled) -> diagnose (decompose by size/regime/block like the mega/mid
 investigation) -> ideate next. Only after a compelling multi-engine conditional architecture survives
 backtesting do we open the forward ledger to validate live.
+
+
+SPRINT 1 — H1 coverage-conditioning + H5 quality-momentum (2026-07-16, conditional_ensemble.py, wide 600 names,
+HELD-OUT: fit on anchors <2024, test 2024-2026, n_test=1394, size/beta/sector-neutralized signals).
+FINDINGS:
+1. **H1 COVERAGE-CONDITIONED BLEND = FALSIFIED.** The fitted interaction (realized ~ mom+fund+mom*cov+fund*cov,
+   fit on 2021-2023, applied to 2024-2026) is HARMFUL OOS: blend_cond sn_ic NEGATIVE at all horizons
+   (-0.011/-0.065/-0.117), Sharpe negative; cond-vs-mom @365d -0.222 (ABOVE MDE, significantly WORSE);
+   cond-vs-uncond @180d -0.160 (sig). ROOT CAUSE (the meta-learning): the SIZE/COVERAGE conditioning is
+   NON-STATIONARY — size_split shows momentum's size-dependence FLIPPED between periods: earlier (2021-2026
+   pooled) momentum worked in MID/small; on 2024-2026 momentum works in BIG (@90d BIG mom_ic +0.045 vs SMALL
+   -0.012; @365d BIG +0.112 vs SMALL -0.041). So fitting the size*signal RELATIONSHIP on train and applying
+   forward FAILS when the relationship itself shifts. My hypothesis that coverage is a STATIONARY conditioner
+   was WRONG. (Same class of failure as S3 regime-fit-OOS.)
+2. **H5 QUALITY-GATED MOMENTUM = directionally positive, consistent, UNCONFIRMED.** qmom beats mom at all 3
+   horizons (+0.010/+0.018/+0.040) but BELOW MDE everywhere (@365d +0.040 p=0.02 but mde=0.046 -> above_mde
+   False, the significant-but-underpowered zone). The durable weak thread.
+3. **BIG SURPRISE (reopens fundamentals): on the 2024-2026 TEST period, the FUNDAMENTAL composite ALONE beats
+   momentum within-sector** — fund sn_ic +0.070/+0.086/+0.091 vs mom +0.036/+0.060/+0.105; fund Sharpe 2.4 vs
+   mom ~1.0; the equal-weight unconditional blend beats both (sn_ic +0.074/+0.094/+0.126, Sharpe 1.8/1.5/0.75).
+   The earlier 'fundamentals don't add' NULL was dominated by the anomalous 2021-2022 speculative regime; on
+   the more-normal 2024-2026 fundamentals WORK. (Caveat: point estimate, no clean paired-sig computed for
+   fund-vs-mom here; and could be 2024-2026 regime-luck -> needs confirmation.) This is the REGIME-DEPENDENCE of
+   fundamentals, now the real story.
+META-LEARNING: everything is regime/period dependent AND the conditioning is NON-STATIONARY -> cannot fit-on-
+train-apply-forward (falsified twice: S3, H1). Conditioning must be on OBSERVABLE CURRENT-REGIME STATE (macro-vol,
+speculation indicator) computed at the anchor, NOT learned interaction coefficients. NEXT: (a) confirm the
+fundamentals-beat-momentum-on-recent-data with a clean paired-sig + test whether it's gate-able on an OBSERVABLE
+speculation/regime indicator (unconditional blend already beats mom on 2024-2026 -> maybe just SHIP the blend
+where regime is non-speculative); (b) firm up H5 quality-momentum. Module: conditional_ensemble.py + reusable
+within_sector_v2.assemble() refactor + coverage feature.
