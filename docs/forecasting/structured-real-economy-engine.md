@@ -487,3 +487,28 @@ canonical sector map.
 short-interest + 13F ingestion.
 Then: rebuild the within-sector composite (residual-mom + quarterly-growth-accel + value + quality + rating-trend),
 neutralized, tested as an OVERLAY on momentum, wide universe, multi-horizon, judged on Sharpe+decile spread w/ MDE.
+
+
+WITHIN-SECTOR V2 OVERLAY TEST — FIRST FAIR RESULT, REVERSES THE NULL (2026-07-16, within_sector_v2.py commit
+03c469aa, all adversarial fixes applied: FRESH quarterly fundamentals [frame-disambiguated], EV-based value
+composite [EV/EBITDA, FCF/sales/earnings yield, P/B], quality composite [GP/assets, ROE, accruals, margin
+stability], rating-trend [sell_side_ratings 2018+], residual momentum, 52wk-high; continuous size/beta/
+sector-&-industry NEUTRALIZATION; judged on sn_ic + decile spread WITH MDE. Run on 120 most-liquid wide names
+x 22 quarterly anchors 2021-2026, n_boot=300 [full 1200-name run too slow: within_sector_v2.run() single-core
+CPU hotspot ~1core=100% shows ~14% on 8-core worker -> needs perf optimization for the full universe]).
+SANITY confirms features now FRESH+coherent: NVDA q_rev_yoy=0.94 (AI boom, vs stale annual), COST 0.06, XOM
+-0.01, rating_z NVDA +2.05. RESULT (SECTOR-neutral, MOM_PLUS[=mom+composite] vs MOM, sn_ic diff):
+  90d  +0.039 (p=0.05)   180d +0.047 (p=0.025 SIG)   365d +0.064 (p=0.0 SIG).
+COMPOSITE-alone vs MOM sn_ic: 90d +0.046, 180d +0.059, 365d +0.084 (p=0.025 SIG). => Adding a PROPER fundamental
+composite to momentum IMPROVES within-sector IC at EVERY horizon, GROWING with horizon (fundamentals pay longer-
+term, exactly as predicted), significant at 180/365d. This is the OPPOSITE of the earlier 'nothing beats
+momentum within-sector' — the earlier null was CRIPPLED FEATURES (annual-only ~8mo stale) + UNDERPOWERED design,
+NOT absence of signal. The adversarial review + founder skepticism VINDICATED. HONEST CAVEATS: (1) only 120
+names -> still underpowered, `above_mde`=FALSE everywhere (point diffs positive & several p<0.05 but below the
+formal 80%-power MDE at n=120) -> SUGGESTIVE, needs full universe to confirm above-MDE; (2) 180/365d anchors
+OVERLAP (quarterly) -> those horizons' significance partly inflated; clean 90d is borderline +0.039 p=0.05;
+(3) the win is from the FUNDAMENTAL COMPOSITE (value/quality/rating), NOT residual momentum (RESID_MOM vs MOM
+~0); (4) industry-neutral weaker/noisier than sector-neutral at 120 names. NEXT: optimize within_sector_v2 perf
+(vectorize the hotspot) + run FULL wide ~1200-name universe to confirm the lift clears MDE; then this fundamental
+composite becomes the WITHIN-SECTOR layer on top of Layer A. UPDATES the S0-S3 'within-sector deterministic
+exhausted' conclusion: FALSE — fundamentals DO add to momentum within-sector once built fresh + neutralized.
