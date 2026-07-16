@@ -758,3 +758,25 @@ conditioning of the same weak signals, (a) POWER-UP via MONTHLY anchors (3x -> M
 blend/QMOM edge (cheap), and/or (b) pivot to BIGGER signals = the LLM feature-factory (H3/H4 end-market exposure,
 value-chain) which may have larger effects than the ~0.01 fundamentals. Modules: regime_gated_blend.py +
 conditional_ensemble.py + within_sector_v2.assemble() (all reusable). Robust edge remains CROSS-SECTOR A (live).
+
+
+SPRINT 3.1 MONTHLY POWER-UP RESULT (2026-07-16, monthly_powerup.py, 64 MONTHLY anchors 2021-2026, 500 names,
+23459 feats, 21d CLEAN + 63d, Sharpe-diff bootstrap). The DECISION-GATE answer: EVEN AT 3x ANCHORS, neither
+positive clears MDE -> deterministic within-sector is EFFECT-SIZE-CAPPED.
+- **QMOM (quality-gated momentum) = FALSIFIED.** At the clean 21d horizon QMOM is WORSE than momentum
+  (sn_ic +0.004 vs +0.012, diff -0.008 p=0.07; Sharpe +0.327 vs +0.538, sharpe_diff -0.211 p=0.59). The
+  Sprint-2 quarterly QMOM Sharpe win (+0.47 vs mom) did NOT replicate at monthly/21d -> it was quarterly
+  regime-luck, not robust. Dead.
+- **BLEND (mom+fund) = still directionally positive, still BELOW MDE.** 21d: +0.0065 (p=0.44). 63d: +0.018
+  (p=0.03 but above_mde=FALSE, overlap-inflated), Sharpe_diff +0.237 (p=0.30). FUND alone at 63d +0.023 IC
+  clearly beats mom +0.0015 on IC -> fundamentals DO work at longer horizon, but the effect (~0.01-0.02) stays
+  below the 80%-power MDE even at 64 anchors.
+DECISIVE META-CONCLUSION: more POWER did NOT rescue it -> the binding constraint is EFFECT SIZE, not just power.
+Public deterministic within-sector signals are REAL but CAPPED at ~0.01-0.02 IC — below the detection threshold
+even at 64 monthly anchors. The always-on mom+fund BLEND is the best simple default (marginally > momentum,
+directionally robust across quarterly+monthly) but UNCONFIRMABLE. Per the plan's decision-gate: since still
+<MDE, the deterministic within-sector road is genuinely capped, and the LLM FEATURE-FACTORY (bigger signals:
+H3/H4 end-market-exposure map + value-chain + demand-CHANGE) is the indicated path to a LARGER within-sector
+edge. Deterministic within-sector exploration is now COMPREHENSIVELY closed at power. Robust edge remains
+CROSS-SECTOR A (live prod) + the mom+fund blend as the marginal within-sector default. NEXT: LLM feature-factory.
+Modules banked: conditional_ensemble, regime_gated_blend, monthly_powerup + within_sector_v2.assemble(horizons=).
