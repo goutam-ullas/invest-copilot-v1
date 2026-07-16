@@ -412,6 +412,20 @@ def _rating_trend(hist: list[dict], anchor: str, spot: float | None) -> tuple[fl
     return d_buy, d_tgt
 
 
+def _coverage_count(hist: list[dict], anchor: str) -> float | None:
+    """Analyst count (buy+hold+sell) at the latest sell-side run <= anchor — an
+    arbitrage/coverage proxy. None if no ratings snapshot before the anchor."""
+    pick = None
+    for r in hist:
+        if r["run_ts"] <= anchor:
+            pick = r
+        else:
+            break
+    if pick is None:
+        return None
+    return float(pick["buy"] + pick["hold"] + pick["sell"])
+
+
 def _value_quality(fy: list[tuple], anchor: str, spot: float,
                    qdisc_rev: dict, qdisc_oi: dict) -> dict[str, float]:
     """Raw (pre-z) value + quality component features for one (symbol, anchor)."""
@@ -509,8 +523,12 @@ def _composite_of(zvals: list[float | None]) -> float | None:
 # ---------------------------------------------------------------------------- #
 # Main                                                                           #
 # ---------------------------------------------------------------------------- #
-def run(*, symbols=None, sector_map=None, anchors=None,
-        n_boot: int = 2000, region: str = REGION) -> dict[str, Any]:
+def assemble(*, symbols=None, sector_map=None, anchors=None, region: str = REGION):
+    """Preload + per-anchor within-sector feature cells (PIT). Reusable by other
+    evals (conditional ensembles etc.). Returns
+    (anchor_cells, symbols, sector_map, validation, val_anchor). Each cell carries
+    raw_mom / high_52w / q_rev_yoy / value_composite / quality_composite /
+    rating_trend / fund_raw / fund_orth / mktcap / beta / coverage / realized{h}."""
     eng = get_engine()
 
     # ---- PRELOAD everything once, then CLOSE the connection ---------------- #
@@ -580,6 +598,7 @@ def run(*, symbols=None, sector_map=None, anchors=None,
             vq = _value_quality(fy_cache.get(s, []), anc, spot, qdisc_rev, qdisc_oi)
             mktcap = vq.pop("_mktcap", None)
             d_buy, d_tgt = _rating_trend(ssr_cache.get(s, []), anc, spot)
+            coverage = _coverage_count(ssr_cache.get(s, []), anc)
             raw = {
                 "raw_mom": raw_mom, "high_52w": high_52w,
                 "q_rev_yoy": q_yoy, "q_growth_accel": q_accel,
@@ -591,7 +610,7 @@ def run(*, symbols=None, sector_map=None, anchors=None,
                 "symbol": s, "anchor": anc,
                 "sector": sector_map.get(s, "UNKNOWN"),
                 "industry": industry_map.get(s, "UNKNOWN"),
-                "spot": spot, "mktcap": mktcap, "beta": beta,
+                "spot": spot, "mktcap": mktcap, "beta": beta, "coverage": coverage,
                 "realized": realized, "raw": raw, "z": {},
             })
         if not cells:
@@ -642,6 +661,14 @@ def run(*, symbols=None, sector_map=None, anchors=None,
                         "raw_mom": _r(c["raw"]["raw_mom"]),
                     }
 
+    return anchor_cells, symbols, sector_map, validation, val_anchor
+
+
+# ---------------------------------------------------------------------------- #
+def run(*, symbols=None, sector_map=None, anchors=None,
+        n_boot: int = 2000, region: str = REGION) -> dict[str, Any]:
+    anchor_cells, symbols, sector_map, validation, val_anchor = assemble(
+        symbols=symbols, sector_map=sector_map, anchors=anchors, region=region)
     coverage = _coverage(anchor_cells, val_anchor)
 
     # ---- build neutralized signals per variant, then metric rows ----------- #
