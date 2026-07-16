@@ -408,3 +408,25 @@ FORWARD selection model evaluated OUT-OF-SAMPLE across MANY regime episodes -> t
 many episodes but thin/sector) or deep-wide prices (Polygon flat-files, blocked on aggs 5y cap). NEXT = build the
 regime-conditional walk-forward model + OOS test (the real S3). This UPDATES the earlier 'within-sector deterministic
 lever exhausted' -> corrected: exhausted only if POOLED; regime-conditional is a live, promising, unconfirmed lever.
+
+
+S3 REGIME-CONDITIONAL MODEL — OOS FALSIFIED (2026-07-16, s3_regime_model.py, DEEP panel 2010-2026, 66 anchors,
+178 universe, 10045 cells, 4 WELL-POPULATED regimes gUP|iUP 2896 / gUP|iDN 1871 / gDN|iUP 1744 / gDN|iDN 3534,
+walk-forward: predict each anchor using ONLY prior SAME-REGIME anchors, shrunk regime->sector->global). DECISIVE:
+regime-conditioning does NOT generalize OOS — it HURTS.
+- within-sector IC OOS: momentum 0.031 | pooled-sector 0.029 | REGIME-conditional 0.017 (WORST).
+- sector-neutral L/S Sharpe OOS: mom 0.59 | pooled 0.44 | regime 0.33 (WORST).
+- regime-vs-pooled sn_ic diff -0.012 (p=0.148, NEGATIVE); regime-vs-mom -0.016 (p=0.26, NEGATIVE).
+=> S3-lite's large in-sample regime ICs (0.2-0.3) were EPISODE OVERFITTING — the goldilocks-2021 feature->return
+rule does NOT transfer to goldilocks-2014 etc. Same-regime-prior training = less data + non-stationary regime
+relationships -> worse OOS. The OOS test CAUGHT exactly the episode-optimism caveat flagged for S3-lite. Also:
+even the POOLED sector-conditional model (0.029 / 0.44) is WORSE than plain MOMENTUM (0.031 / 0.59) OOS -> the
+whole sector-conditional apparatus doesn't beat momentum within-sector OOS either. IMPLICATION for deep-wide-prices
+(option 2): NOT worth pursuing — the deep panel ALREADY had 4 well-populated regime episodes and regime-conditioning
+still failed OOS, so more names won't rescue a relationship that isn't stationary. DEFINITIVE FINAL within-sector
+verdict (closes S0-S3): within-sector security selection from public DETERMINISTIC features does NOT work OOS —
+falsified pooled (S1), category (S2 wide null), regime-conditional (S3 OOS worst), sector-conditional (< momentum
+OOS). Momentum (~0.031 within-sector IC) is the weak deterministic floor. The robust edge is CROSS-SECTOR A
+(productionized, live). Within-sector alpha requires NON-PUBLIC/analyst info -> cutoff-clean LLM analyst on a
+forward ledger is the ONLY remaining lever (or founder-excluded alt data). This RE-CONFIRMS 'deterministic
+within-sector exhausted' and CLOSES the S3-lite reopening (it was in-sample overfitting, killed by OOS).
