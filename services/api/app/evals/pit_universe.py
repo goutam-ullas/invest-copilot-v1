@@ -100,8 +100,11 @@ _SIC_RANGES: list[tuple[int, int, str]] = [
     (7000, 7099, "Consumer Cyclical"),       # hotels
     (7200, 7299, "Consumer Cyclical"),       # personal services
     (7310, 7319, "Communication Services"),  # advertising
+    (7320, 7369, "Industrials"),             # business services (staffing, rental, credit reporting)
     (7370, 7379, "Technology"),              # software / data processing
     (7380, 7399, "Industrials"),
+    (7400, 7599, "Consumer Cyclical"),       # services, auto repair
+    (7600, 7799, "Industrials"),             # repair services
     (7800, 7999, "Communication Services"),  # entertainment
     (8000, 8099, "Healthcare"),              # health services
     (8200, 8299, "Consumer Defensive"),      # education
@@ -246,11 +249,14 @@ def backfill_sic(*, workers: int = 8, limit: int | None = None, batch: int = 500
     eng = get_engine()
     with eng.connect() as conn:
         ensure_tables(conn)
+        # COMMON STOCK ONLY. The panel's 16,650 symbols are 7,589 CS + 5,581 ETF + UNIT/PFD/ADRC/FUND/WARRANT;
+        # non-CS instruments have no SIC by construction, so querying them just burns calls and depresses the
+        # apparent resolve rate. An equity within-sector study wants CS anyway.
         rows = conn.execute(text("""
             SELECT p.symbol, max(p.ts)::text AS last_ts
               FROM pit_price_daily p
-              LEFT JOIN pit_ticker_reference r ON r.symbol = p.symbol
-             WHERE r.symbol IS NULL OR r.sector IS NULL
+              JOIN pit_ticker_reference r ON r.symbol = p.symbol
+             WHERE r.ticker_type = 'CS' AND r.sector IS NULL
              GROUP BY p.symbol
              ORDER BY p.symbol
         """)).fetchall()
