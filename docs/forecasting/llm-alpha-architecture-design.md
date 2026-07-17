@@ -77,10 +77,68 @@ can test **all** candidate architectures for the price of the single Opus run we
 
 ---
 
-## 3. Part 2 — Candidate architectures (the design menu)
+## 3. Part 2 — The architecture (corrected 2026-07-17 after the founder's three-part test)
 
-Each is a distinct HYPOTHESIS about *where* and *how* an LLM analyst could beat Street. Ranked by
-expected-value × testability. All scored the same way (§4).
+**The correction:** the first menu asked the LLM to "give me the answer" (rank by forward return) — the V4
+mistake repeated. The right design asks the LLM only JUDGMENT questions, uses our PROVEN deterministic models
+for the return math, and leverages the DEEP PIPELINES we already have. And the objective decomposes into two
+levels — *which sectors, and which names within sectors, are underpriced vs where they're likely to be at
+90/180/365/500d* — where we have already solved the sector level in production.
+
+### #1 (LEAD) — Two-level expectations-gap  *(the corrected primary architecture)*
+
+**Objective, decomposed:**
+- **Sector level → SOLVED.** Layer A (cross-sector macro-factor tilt) is our one proven, robust, live edge —
+  it IS "which sectors are underpriced." We have never combined it with the within-sector work; we must.
+- **Name-within-sector level → the expectations gap.** Not a return guess — a mispricing read:
+
+```
+price ──►[reverse-DCF + implied growth from PE/PEG/EV-EBITDA]──► implied_expectations   (DETERMINISTIC, no LLM,
+                                                                    │                     no memorization)
+deep pipelines (transcripts, filings, ──► LLM: JUDGMENT ONLY (0-100, │
+ segments, earnings beat/miss track,       never a price/return):    │
+ forensic) ──────────────────────────►   guidance_credibility,       ▼
+                                          demand_corroboration,   realistic_expectations
+                                          moat_trajectory,             │
+                                          accounting_flag_realness,    │
+                                          method_disagreement_reason   │
+                                                mispricing = realistic − implied  ◄──────┘
+                                                              │
+                              forecast(h) = Layer A sector tilt ⊕ mispricing,  h ∈ {90,180,365,500}
+```
+
+**Where valuation methods fit (the founder's question):** they are the TRANSLATION LAYER between price and
+expectations, and they earn their keep run in REVERSE.
+- **Reverse-DCF** = primary expectations extractor ("what growth/margin path does this price imply?"). Live in
+  the Expectations Engine (`forward_models`).
+- **PE / PEG / EV-EBITDA** = fast, robust implied-growth proxies; PEG in particular frames the judgment
+  ("cheap-on-growth — is that consensus growth too optimistic [trap] or too conservative [edge]?").
+- **Method DISAGREEMENT** (DCF-cheap vs PEG-expensive) = a value-trap flag AND a specific LLM judgment surface.
+- **Forward DCF / analyst price targets** = the PRODUCT/conviction layer, NOT the alpha signal. Measured this
+  session: our value composite (PE/EV-EBITDA-based) IS the HML factor → **zero FF-alpha as a raw signal.** So
+  valuation is alpha ONLY as reverse expectations-extraction + judgment surface, never as forward fair-value.
+
+**Why it's memorization-resistant AND beats Street:** the LLM never sets a DCF assumption or outputs a price —
+it judges whether the MARKET'S OWN implied path is believable ("is this guidance credible given a 2024 filing"
+has no future-price label). Street gives a target number; we give a calibrated read on whether the price's
+implied expectations are too high or too low — using pipelines that let one LLM read all the filings for
+thousands of thin-coverage names, which no sell-side desk scales.
+
+**Why it satisfies the three-part test:** (a) LLM answers judgment questions, not the return; (b) leverages
+Layer A + reverse-DCF + valuation scorecard + forensic (our proven deterministic models); (c) leverages
+`company_docs` + transcripts + `company_segments` + `earnings_actuals` + FRED demand map (our deep pipelines).
+
+**Build (staged):** (i) deterministic `implied_expectations` per (name, anchor, horizon) from reverse-DCF +
+multiples — zero-LLM, testable now; (ii) 3–5 judgment features extracted cutoff-matched (gpt-4o-mini) on the
+valid window; (iii) deterministic combiner (leakage-free, held-out anchors) → mispricing; (iv) ⊕ Layer A →
+forecast; (v) score vs Street + FF-alpha (§4). Start with the 2–3 highest-mechanism judgment features
+(guidance_credibility using `earnings_actuals` track record; demand_corroboration using transcript vs FRED
+driver; accounting_flag_realness using forensic vs filing text).
+
+**Gating dependency:** PIT pipeline coverage on the 2024–2025 valid window (§below). If thin, a small backfill
+precedes (ii).
+
+### Supporting candidates (components / fallbacks, scored the same way)
 
 ### A. Comparative, price-blind, within-sector ranking  *(BUILT: `v4_comparative_ranking.py`)*
 **Unit:** a sector peer-set at an anchor. **Ask:** "rank these peers by forward total return," PRICE-BLIND (no
@@ -153,12 +211,50 @@ top of A, not a standalone edge; run only if A shows life.
 
 ---
 
+## 4b. Pipeline coverage — is #1 buildable NOW? (measured 2026-07-17)
+
+Coverage in the 2024–2025 valid window (the gpt-4o-mini cutoff-matched anchors):
+
+| substrate | role | coverage | verdict |
+|---|---|---|---|
+| `company_facts` (XBRL) | reverse-DCF + multiples inputs | 2,172 names | ✅ broad |
+| `consensus_estimates` | fwd EPS/rev for PE/PEG | 558 names | ✅ good |
+| `company_docs` (10-K/10-Q text, timestamped) | LLM reads PIT filings | **1,925 names** | ✅ broad, PIT-clean |
+| `earnings_actuals` (beat/miss, surprise, timestamped) | guidance_credibility feature | 239 names | ✅ covers test univ |
+| `forensic_signals` | accounting_flag_realness | 321 names | ✅ ok |
+| `filing_risk_factors` / `filing_opportunities` | moat / competitive judgment | 1,093 / 723 | ✅ ok |
+| `sell_side_ratings` (Street PIT) | the vs-Street baseline | 256 names | ⚠️ the binding constraint |
+| `company_segments` | demand_corroboration feature | 200 names | ⚠️ thin (that ONE feature) |
+| `forward_models` (reverse-DCF cache) | pre-computed implied exp. | 134 names | compute on-demand instead |
+
+**TEST UNIVERSE = 229 names** (Street-PIT ∩ filings ∩ fundamentals, 2024–2025). Real cross-section.
+**Verdict: BUILDABLE NOW, no backfill for the core.** The two thin pieces (`company_segments`, the reverse-DCF
+cache) affect only the `demand_corroboration` feature and a cache we can compute on demand from `company_facts`.
+PIT discipline is clean: extract judgment features *fresh at each anchor* from timestamped `company_docs` +
+`earnings_actuals` (pre-extracted tables like `filing_risk_factors` hold latest-only and are the PROD cache, not
+the backtest substrate — the backtest reads PIT text directly).
+
+**Cost recheck:** gpt-4o-mini input is $0.15/M, so a judgment-extraction call reading a ~30k-token filing +
+emitting 5 scores ≈ **$0.005/name-anchor**. Full monthly backtest (229 × 19) ≈ **$22**; a 3-quarterly-anchor
+pilot (229 × 3) ≈ **$3.50**. Cheap holds even with rich prompts.
+
+---
+
 ## 5. Recommended sequence
 
-1. **A cutoff-matched, gpt-4o-mini, 19 monthly anchors (~$20).** The gating experiment. Already coded — needs
-   the cutoff-matched model wiring + the multi-anchor run + §4 scoring.
-2. If A beats Street → **D (change extraction)** and **B (under-covered)**, the two highest-ceiling distinct
-   shapes. If A is flat/negative → the LLM-relative-skill thesis is likely dead; stop and write it up.
+1. **Build #1's deterministic spine first (zero-LLM, testable immediately):** `implied_expectations` per
+   (name, anchor, 90/180/365/500d) from reverse-DCF + PE/PEG/EV-EBITDA on the 229-name universe. Sanity: does
+   the raw expectations-gap (implied vs a naive realistic prior) even correlate with realized? This gates the
+   LLM spend — if the deterministic spine is inert, judgment features can't rescue it.
+2. **#1 pilot (~$3.50):** 2–3 highest-mechanism judgment features (guidance_credibility from `earnings_actuals`;
+   accounting_flag_realness from `forensic_signals` + filing text; moat_trajectory from risk/opportunity text)
+   via gpt-4o-mini, cutoff-matched, 229 names × 3 quarterly anchors. Combine deterministically. Score vs Street
+   + FF-alpha (§4).
+3. **Gate:** if the pilot beats Street directionally → expand to 19 monthly anchors (~$22) for the powered
+   verdict, then forward-ledger with a frontier model. If flat/negative → the expectations-gap-via-judgment
+   thesis is likely dead; fall back to candidate A (the cheap built ranking) as a final check, then write up.
+
+*(Legacy sequence, superseded by the above: A cutoff-matched first. A remains the cheap fallback in step 3.)*
 3. Winners (if any) → **forward-ledger with a frontier model** and accumulate a real out-of-sample record; that
    record, not another backtest, becomes the product claim.
 
