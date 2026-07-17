@@ -132,12 +132,42 @@ def _by_anchor(rows: list[dict[str, Any]]) -> dict[str, list[int]]:
 
 
 def _resample_indices(anchor_idx: dict[str, list[int]], rng: random.Random) -> list[int]:
-    """Resample cells WITH replacement within each anchor (preserve structure)."""
+    """Resample cells WITH replacement within each anchor (preserve structure).
+
+    NOTE (the limitation that motivated `block="anchor"`): this holds the ANCHOR SET FIXED and only resamples
+    the cross-section. So the resulting SE/MDE measure cross-sectional sampling noise ONLY — they are blind to
+    ANCHOR/TIME/REGIME variation, which at 15-22 anchors is the dominant uncertainty. Effective sample here is
+    ~cells, so MDE shrinks as the universe widens even when the number of independent time periods does not.
+    Verdicts about whether a signal GENERALISES ACROSS TIME must use `block="anchor"`.
+    """
     out: list[int] = []
     for idxs in anchor_idx.values():
         n = len(idxs)
         out.extend(idxs[rng.randrange(n)] for _ in range(n))
     return out
+
+
+def _resample_indices_block(anchor_idx: dict[str, list[int]], rng: random.Random) -> list[int]:
+    """ANCHOR BLOCK bootstrap: resample ANCHORS with replacement, taking each drawn anchor's cells whole.
+
+    This is the honest sampler for "does this signal hold across time?" — the anchors ARE the independent
+    experiments; the names within an anchor are not (they share a market shock). Effective sample = number of
+    anchors, so SE/MDE INFLATE substantially vs the within-anchor sampler. That inflation is the correction,
+    not a defect: a signal that survives it generalises across regimes; one that doesn't was riding a few
+    lucky periods.
+    """
+    keys = list(anchor_idx.keys())
+    if not keys:
+        return []
+    out: list[int] = []
+    for _ in range(len(keys)):
+        k = keys[rng.randrange(len(keys))]
+        out.extend(anchor_idx[k])
+    return out
+
+
+def _sampler(block: str | None):
+    return _resample_indices_block if block == "anchor" else _resample_indices
 
 
 def _pctl(xs: list[float], q: float) -> float | None:
@@ -160,14 +190,18 @@ def _std(xs: list[float]) -> float | None:
 
 
 def bootstrap_ci(rows: list[dict[str, Any]], metric: str, *,
-                 n_boot: int = DEFAULT_N_BOOT, seed: int = DEFAULT_SEED) -> dict[str, Any]:
+                 n_boot: int = DEFAULT_N_BOOT, seed: int = DEFAULT_SEED,
+                 block: str | None = None) -> dict[str, Any]:
+    """CI for `metric`. block="anchor" -> anchor block bootstrap (tests generalisation ACROSS TIME);
+    default -> within-anchor cell resampling (cross-sectional precision only)."""
     fn = METRICS[metric]
     point = fn(rows)
     anchor_idx = _by_anchor(rows)
+    sampler = _sampler(block)
     rng = random.Random(seed)
     samples: list[float] = []
     for _ in range(n_boot):
-        pick = _resample_indices(anchor_idx, rng)
+        pick = sampler(anchor_idx, rng)
         val = fn([rows[i] for i in pick])
         if val is not None and math.isfinite(val):
             samples.append(val)
@@ -176,14 +210,21 @@ def bootstrap_ci(rows: list[dict[str, Any]], metric: str, *,
         "ci95": [_pctl(samples, 0.025), _pctl(samples, 0.975)],
         "se": _std(samples),
         "n_cells": len(rows),
+        "n_anchors": len(anchor_idx),
+        "block": block or "within_anchor",
         "n_eff_boot": len(samples),
     }
 
 
 def paired_diff(rows_a: list[dict[str, Any]], rows_b: list[dict[str, Any]],
                 metric: str, *, n_boot: int = DEFAULT_N_BOOT,
-                seed: int = DEFAULT_SEED) -> dict[str, Any]:
-    """Paired bootstrap of metric(A) - metric(B) on the SAME resampled cells."""
+                seed: int = DEFAULT_SEED, block: str | None = None) -> dict[str, Any]:
+    """Paired bootstrap of metric(A) - metric(B) on the SAME resampled cells.
+
+    block="anchor" resamples ANCHORS (the independent experiments) instead of cells within anchors. Use it for
+    any claim that an edge HOLDS ACROSS TIME — the default sampler holds the anchor set fixed and therefore
+    reports a cross-sectional MDE that is too optimistic about generalisation.
+    """
     fn = METRICS[metric]
     a_by = {_cell_key(r): r for r in rows_a}
     b_by = {_cell_key(r): r for r in rows_b}
@@ -194,10 +235,11 @@ def paired_diff(rows_a: list[dict[str, Any]], rows_b: list[dict[str, Any]],
     if fn(a) is not None and fn(b) is not None:
         point = fn(a) - fn(b)
     anchor_idx = _by_anchor(a)  # a and b share cell order/keys
+    sampler = _sampler(block)
     rng = random.Random(seed)
     diffs: list[float] = []
     for _ in range(n_boot):
-        pick = _resample_indices(anchor_idx, rng)
+        pick = sampler(anchor_idx, rng)
         va = fn([a[i] for i in pick])
         vb = fn([b[i] for i in pick])
         if va is not None and vb is not None and math.isfinite(va) and math.isfinite(vb):
@@ -211,6 +253,8 @@ def paired_diff(rows_a: list[dict[str, Any]], rows_b: list[dict[str, Any]],
     return {
         "metric": metric,
         "n_paired_cells": len(keys),
+        "n_anchors": len(anchor_idx),
+        "block": block or "within_anchor",
         "diff_point": point,
         "diff_ci95": [_pctl(diffs, 0.025), _pctl(diffs, 0.975)],
         "diff_se": se,
