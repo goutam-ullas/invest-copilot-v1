@@ -80,8 +80,12 @@ def _get(url: str) -> dict:
     raise RuntimeError(f"NDL fetch failed: {str(last)[:160]}")
 
 
-def iter_rows(table: str, **filters) -> Iterator[dict]:
-    """Paginate a Sharadar datatable via cursor. Returns dict rows (col->value)."""
+def iter_rows(datatable: str, **filters) -> Iterator[dict]:
+    """Paginate a Sharadar datatable via cursor. Returns dict rows (col->value).
+
+    NOTE: param is `datatable` (not `table`) because Sharadar's TICKERS endpoint takes a FILTER named `table`
+    (e.g. table=SF1) — a positional param named `table` would collide with that kwarg.
+    """
     params = {k: v for k, v in filters.items() if v is not None}
     params["api_key"] = _key()
     cursor = None
@@ -89,7 +93,7 @@ def iter_rows(table: str, **filters) -> Iterator[dict]:
         q = dict(params)
         if cursor:
             q["qopts.cursor_id"] = cursor
-        d = _get(f"{BASE}/{table}.json?" + urllib.parse.urlencode(q))
+        d = _get(f"{BASE}/{datatable}.json?" + urllib.parse.urlencode(q))
         dt = d.get("datatable") or {}
         cols = [c["name"] for c in dt.get("columns", [])]
         for row in dt.get("data", []):
