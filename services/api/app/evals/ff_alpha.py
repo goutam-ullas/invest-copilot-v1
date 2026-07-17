@@ -1,0 +1,199 @@
+# app/evals/ff_alpha.py
+"""FF5+MOM ALPHA SCORECARD — the instrument that separates ALPHA from repackaged factor premia.
+
+Every result this session was sector-neutral rank IC. IC IS NOT ALPHA. A signal can have IC 0.045 and EXACTLY
+ZERO alpha if it just loads on a known factor — and our momentum floor does so BY CONSTRUCTION (12-1 momentum
+IS Carhart's MOM; the mom+fund blend is MOM + HML). "Our momentum 0.045 beats Street 0.019" compares a
+purchasable factor premium (5bps in an ETF) to a name-specific forecast — close to meaningless.
+
+The real test: form the strategy's dollar-neutral L/S book, get its monthly return series, and regress on
+Fama-French 5 factors + Momentum (Ken French data library, free, back to 1926):
+    r_strategy(t) = alpha + b1*(Mkt-RF) + b2*SMB + b3*HML + b4*RMW + b5*CMA + b6*MOM + e(t)
+ALPHA (the intercept) with a significant positive t-stat is the only thing that means "edge beyond what anyone
+can buy." This is also the correct lens for V4 later: if the LLM's fair values carry name-specific information
+beyond factor loadings, it shows up as FF-alpha; if V4 is repackaged momentum/value, alpha ~= 0.
+
+EXPECTED (and the point): momentum-L/S alpha vs MOM ~= 0 — that VALIDATES the instrument (a known factor shows
+no alpha against itself) and honestly reframes the "better than Wall Street" claim. The live question is whether
+the BLEND or V4 shows alpha BEYOND the factors.
+
+Momentum strategies run on the survivorship-free PIT panel (pit_price_daily). Fundamental/blend strategies need
+company_facts -> survivor universe (bias proven ~0 this session).
+
+    python -m app.evals.ff_alpha
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import math
+import urllib.request
+import zipfile
+from collections import defaultdict
+from datetime import datetime, timedelta
+from typing import Any, Callable
+
+from sqlalchemy import text
+
+from ..db import get_engine
+from . import pit_survivorship_test as pit
+from . import portfolio_metrics as pm
+
+log = logging.getLogger(__name__)
+
+_FF5_URL = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_5_Factors_2x3_CSV.zip"
+_MOM_URL = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Momentum_Factor_CSV.zip"
+
+
+# --------------------------------------------------------------------------- #
+# Fama-French factor loader                                                   #
+# --------------------------------------------------------------------------- #
+def _dl_zip_csv(url: str) -> str:
+    with urllib.request.urlopen(url, timeout=90) as r:
+        z = zipfile.ZipFile(io.BytesIO(r.read()))
+        return z.read(z.namelist()[0]).decode("latin-1")
+
+
+def _parse_monthly(txt: str, n_vals: int) -> dict[str, list[float]]:
+    """Ken French monthly CSV: a `YYYYMM, v1, v2, ...` block, then an annual block (YYYY) we must stop at.
+    Returns {YYYYMM: [floats]} in DECIMAL (source is percent)."""
+    out: dict[str, list[float]] = {}
+    for line in txt.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < n_vals + 1:
+            continue
+        key = parts[0]
+        if len(key) != 6 or not key.isdigit():   # 6-digit YYYYMM only (skips the annual YYYY section)
+            continue
+        try:
+            vals = [float(parts[i]) / 100.0 for i in range(1, n_vals + 1)]
+        except ValueError:
+            continue
+        out[key] = vals
+    return out
+
+
+def load_ff_factors() -> dict[str, dict[str, float]]:
+    """{YYYYMM: {mkt_rf, smb, hml, rmw, cma, mom, rf}} in decimal monthly returns."""
+    ff5 = _parse_monthly(_dl_zip_csv(_FF5_URL), 6)   # Mkt-RF, SMB, HML, RMW, CMA, RF
+    mom = _parse_monthly(_dl_zip_csv(_MOM_URL), 1)   # Mom
+    out: dict[str, dict[str, float]] = {}
+    for k, v in ff5.items():
+        if k not in mom:
+            continue
+        out[k] = {"mkt_rf": v[0], "smb": v[1], "hml": v[2], "rmw": v[3], "cma": v[4],
+                  "rf": v[5], "mom": mom[k][0]}
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# OLS with HAC-lite t-stats                                                    #
+# --------------------------------------------------------------------------- #
+def _ols(y: list[float], X: list[list[float]]) -> dict[str, Any]:
+    import numpy as np
+    Y = np.asarray(y, float)
+    Xm = np.asarray(X, float)                       # includes intercept column
+    n, k = Xm.shape
+    if n <= k:
+        return {"ok": False, "reason": f"n={n} <= k={k}"}
+    beta, *_ = np.linalg.lstsq(Xm, Y, rcond=None)
+    resid = Y - Xm @ beta
+    dof = n - k
+    sigma2 = float(resid @ resid) / dof
+    XtX_inv = np.linalg.inv(Xm.T @ Xm)
+    se = np.sqrt(np.diag(sigma2 * XtX_inv))
+    t = beta / se
+    ss_tot = float(((Y - Y.mean()) ** 2).sum())
+    r2 = 1.0 - float(resid @ resid) / ss_tot if ss_tot > 0 else None
+    return {"ok": True, "beta": beta.tolist(), "se": se.tolist(), "t": t.tolist(),
+            "n": n, "dof": dof, "r2": r2}
+
+
+# --------------------------------------------------------------------------- #
+# Strategy monthly return series                                               #
+# --------------------------------------------------------------------------- #
+def momentum_monthly_returns(anchors: list[str], hold_days: int = 30,
+                             signal_key: str = "mom") -> dict[str, float]:
+    """Dollar-neutral, sector-neutral 12-1-momentum L/S book at each monthly anchor, held `hold_days`.
+    Returns {anchor: portfolio return}. Survivorship-free (from pit_price_daily)."""
+    cells = pit.build(anchors, horizons=(hold_days,))
+    series: dict[str, float] = {}
+    for a, rows in cells.items():
+        cross = [{"symbol": r["symbol"], "sector": r["sector"], "implied_return": r.get(signal_key),
+                  "realized_return": r["realized"].get(hold_days)}
+                 for r in rows
+                 if isinstance(r.get(signal_key), float) and math.isfinite(r[signal_key])
+                 and r["realized"].get(hold_days) is not None]
+        if len(cross) < 30:
+            continue
+        w = pm._zscore_neutral(cross, sector_neutral=True)
+        real = {r["symbol"]: r["realized_return"] for r in cross}
+        series[a] = sum(w[s] * real[s] for s in w)
+    return series
+
+
+def _yyyymm(anchor: str) -> str:
+    return anchor[:4] + anchor[5:7]
+
+
+def regress_on_ff(strat: dict[str, float], ff: dict[str, dict[str, float]],
+                  factors=("mkt_rf", "smb", "hml", "rmw", "cma", "mom")) -> dict[str, Any]:
+    """Regress the strategy's monthly L/S return on the chosen FF factors. Alpha = intercept (MONTHLY);
+    also reported annualized. L/S is self-financing so we do NOT subtract RF."""
+    rows = []
+    for a, r in sorted(strat.items()):
+        ym = _yyyymm(a)
+        if ym in ff and math.isfinite(r):
+            rows.append((r, ff[ym]))
+    if len(rows) < len(factors) + 4:
+        return {"ok": False, "reason": f"only {len(rows)} aligned months"}
+    y = [r for r, _ in rows]
+    X = [[1.0] + [f[k] for k in factors] for _, f in rows]
+    res = _ols(y, X)
+    if not res.get("ok"):
+        return res
+    names = ["alpha"] + list(factors)
+    coef = {names[i]: {"beta": round(res["beta"][i], 5), "t": round(res["t"][i], 2)}
+            for i in range(len(names))}
+    a_m = res["beta"][0]
+    return {"ok": True, "n_months": res["n"], "r2": round(res["r2"], 3) if res["r2"] is not None else None,
+            "alpha_monthly": round(a_m, 5), "alpha_annualized_pct": round(((1 + a_m) ** 12 - 1) * 100, 2),
+            "alpha_t": round(res["t"][0], 2), "alpha_significant": abs(res["t"][0]) > 2.0,
+            "loadings": coef,
+            "raw_mean_monthly": round(sum(y) / len(y), 5),
+            "raw_ann_pct": round(((1 + sum(y) / len(y)) ** 12 - 1) * 100, 2)}
+
+
+def run(*, hold_days: int = 30) -> dict[str, Any]:
+    ff = load_ff_factors()
+    anchors = pit.monthly_anchors(start="2022-08-01", end="2026-04-01")
+    strat = momentum_monthly_returns(anchors, hold_days=hold_days)
+    # Full model (vs all 6 incl MOM) AND value-only model (FF5, NO mom) — the latter shows momentum's
+    # RAW premium; the former shows whether momentum has alpha BEYOND the momentum factor (~0 expected).
+    full = regress_on_ff(strat, ff, factors=("mkt_rf", "smb", "hml", "rmw", "cma", "mom"))
+    ff5only = regress_on_ff(strat, ff, factors=("mkt_rf", "smb", "hml", "rmw", "cma"))
+    return {"strategy": "within_sector_momentum_LS_monthly", "hold_days": hold_days,
+            "n_strategy_months": len(strat), "ff_months_available": len(ff),
+            "vs_FF5_plus_MOM": full, "vs_FF5_only": ff5only}
+
+
+def _summary(o):
+    lines = [f"strat={o['strategy']} months={o['n_strategy_months']}"]
+    for label, key in (("FF5+MOM", "vs_FF5_plus_MOM"), ("FF5-only", "vs_FF5_only")):
+        d = o[key]
+        if not d.get("ok"):
+            lines.append(f"[{label}] {d.get('reason')}")
+            continue
+        lines.append(f"[{label}] alpha_ann={d['alpha_annualized_pct']}% t={d['alpha_t']} "
+                     f"sig={d['alpha_significant']} R2={d['r2']} | mom_load="
+                     f"{d['loadings'].get('mom',{}).get('beta')} hml_load={d['loadings'].get('hml',{}).get('beta')} "
+                     f"| raw_ann={d['raw_ann_pct']}%")
+    return " || ".join(lines)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    res = run()
+    print(json.dumps(res, indent=2, default=str))
+    print("\n[FF-ALPHA] " + _summary(res))
