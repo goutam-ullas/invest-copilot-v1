@@ -76,13 +76,18 @@ def monthly_anchors(start="2022-08-01", end="2026-04-01") -> list[str]:
 
 
 def _asof_closes(conn, d: str, window: int = 12) -> dict[str, tuple[float, float]]:
-    """{symbol: (close, dollar_vol)} as of date d — one indexed scan, no Python-side panel load."""
+    """{symbol: (close, dollar_vol)} as of date d — one indexed scan, no Python-side panel load.
+
+    The lower bound is computed in Python (not `:d::date - :w`) because Postgres can't infer the bind
+    parameter's type in date arithmetic and errors out.
+    """
+    d0 = (datetime.strptime(d, "%Y-%m-%d").date() - timedelta(days=window)).isoformat()
     rows = conn.execute(text("""
         SELECT DISTINCT ON (symbol) symbol, close, close*volume AS dv
           FROM pit_price_daily
-         WHERE ts <= :d AND ts >= (:d::date - :w)
+         WHERE ts <= :d AND ts >= :d0
          ORDER BY symbol, ts DESC
-    """), {"d": d, "w": window}).fetchall()
+    """), {"d": d, "d0": d0}).fetchall()
     return {str(r[0]): (float(r[1]), float(r[2] or 0)) for r in rows if r[1]}
 
 
