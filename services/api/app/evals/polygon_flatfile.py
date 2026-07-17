@@ -233,6 +233,25 @@ def run(*, start: str = "2021-08-01", end: str | None = None, limit_days: int | 
     return stats
 
 
+def archive_recent(*, days_back: int = 45) -> dict[str, Any]:
+    """STEP 3 — the archive job. Ingest the last `days_back` days (idempotent; already-ingested days skip).
+
+    WHY THIS MATTERS AND WHY IT IS TIME-CRITICAL: the flat-file entitlement is a 5-YEAR ROLLING window. Every
+    month that passes, the oldest month becomes permanently unfetchable (our 2021-01..07 rows are ALREADY
+    unrefetchable). Running this on a schedule means our history STOPS shrinking and instead ACCUMULATES: the
+    panel keeps its 2021-07 floor while the top edge advances, so in 5 years we hold 10 years of PIT,
+    survivorship-free data — depth we cannot buy back later at any price.
+
+    Wire as a worker/cron call: `python -m app.evals.polygon_flatfile --archive`.
+    """
+    end = date.today().isoformat()
+    start = (date.today() - timedelta(days=days_back)).isoformat()
+    stats = run(start=start, end=end)
+    stats["mode"] = "archive"
+    stats["window"] = f"{start}..{end}"
+    return stats
+
+
 def panel_summary() -> dict[str, Any]:
     eng = get_engine()
     with eng.connect() as c:
@@ -254,6 +273,12 @@ if __name__ == "__main__":
     ap.add_argument("--start", default="2021-08-01")
     ap.add_argument("--end", default=None)
     ap.add_argument("--limit-days", type=int, default=None)
+    ap.add_argument("--archive", action="store_true",
+                    help="ingest only the recent window (for the scheduled archive job)")
+    ap.add_argument("--days-back", type=int, default=45)
     a = ap.parse_args()
-    print(json.dumps(run(start=a.start, end=a.end, limit_days=a.limit_days), indent=2, default=str))
+    if a.archive:
+        print(json.dumps(archive_recent(days_back=a.days_back), indent=2, default=str))
+    else:
+        print(json.dumps(run(start=a.start, end=a.end, limit_days=a.limit_days), indent=2, default=str))
     print(json.dumps(panel_summary(), indent=2, default=str))
