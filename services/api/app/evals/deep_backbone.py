@@ -1,0 +1,235 @@
+# app/evals/deep_backbone.py
+"""Deep cross-regime backbone validation on the SURVIVORSHIP-FREE Sharadar panel (zero-LLM).
+
+The test Sharadar was bought for. Founder Q2: are value + momentum (the deterministic backbone the LLM judgment
+sits on) ROBUST across regimes, or artifacts of the 2022-2025 window? Previously INFEASIBLE — only 9 names had
+prices before 2010, and company_facts has ZERO delisted names. Sharadar fixes both: prices 1986+, PIT
+fundamentals 1994+ (datekey), 71% delisted -> a real survivorship-free deep panel.
+
+Signals (within-sector, z per (anchor,sector)):
+  * VALUE = cheapness composite from SF1 (ART/trailing, datekey<=anchor -> PIT): z-avg of ebitda/ev,
+    fcf/marketcap, 1/ps, 1/pe(if pe>0). Higher = cheaper = lower implied expectations.
+  * MOMENTUM = 12-1 total return from SEP closeadj (dividend+split adjusted).
+Realized = forward closeadj return. Universe per anchor = names with a price bar AT the anchor (=> listed &
+trading then, delisted names included for the dates they traded -> survivorship-free BY CONSTRUCTION) + a
+common-stock category + an SF1 filing knowable at the anchor.
+
+Reports SN-IC (+ anchor-block CI) per REGIME: dot-com bust, recovery, GFC, ZIRP, late-cycle, COVID, inflation.
+The question: does the value premium hold in dot-com/GFC (survivorship-free), or only recently?
+
+(Layer A macro-tilt deep validation is a follow-up — needs the macro-beta machinery pointed at sharadar_sep.)
+
+    python -m app.evals.deep_backbone
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+from collections import defaultdict
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+from . import forecast_significance as fs
+
+log = logging.getLogger(__name__)
+
+HORIZONS = (90, 180, 365)
+MOM_LOOKBACK, MOM_SKIP = 365, 21
+COMMON_CATEGORIES = ("Domestic Common Stock", "ADR Common Stock", "Canadian Common Stock",
+                     "Domestic Common Stock Primary Class", "Domestic Common Stock Secondary Class")
+
+# regime windows (anchor date -> regime label)
+REGIMES = [
+    ("2000-01-01", "2002-12-31", "dotcom_bust"),
+    ("2003-01-01", "2007-06-30", "recovery"),
+    ("2007-07-01", "2009-06-30", "GFC"),
+    ("2009-07-01", "2015-12-31", "ZIRP"),
+    ("2016-01-01", "2019-12-31", "late_cycle"),
+    ("2020-01-01", "2021-12-31", "COVID"),
+    ("2022-01-01", "2024-12-31", "inflation"),
+]
+
+
+def _finite(x):
+    return isinstance(x, (int, float)) and math.isfinite(x)
+
+
+def _regime(anchor: str) -> str | None:
+    for lo, hi, lab in REGIMES:
+        if lo <= anchor <= hi:
+            return lab
+    return None
+
+
+def quarterly_anchors(start="2000-01-03", end="2024-10-01") -> list[str]:
+    out, y, m = [], int(start[:4]), int(start[5:7])
+    while f"{y}-{m:02d}-02" <= end:
+        out.append(f"{y}-{m:02d}-02")
+        m += 3
+        if m > 12:
+            m, y = m - 12, y + 1
+    return out
+
+
+def _sectors(conn) -> dict[str, str]:
+    rows = conn.execute(text(
+        "SELECT ticker, sector FROM sharadar_tickers WHERE sector IS NOT NULL AND category = ANY(:c)"),
+        {"c": list(COMMON_CATEGORIES)}).fetchall()
+    return {str(r[0]): r[1] for r in rows}
+
+
+def _closeadj_asof(conn, d: str, window: int = 12) -> dict[str, float]:
+    """{ticker: closeadj} as of date d (latest bar in [d-window, d]) — from sharadar_sep."""
+    d0 = (datetime.strptime(d, "%Y-%m-%d").date() - timedelta(days=window)).isoformat()
+    rows = conn.execute(text("""
+        SELECT DISTINCT ON (ticker) ticker, closeadj FROM sharadar_sep
+         WHERE date <= :d AND date >= :d0 AND closeadj IS NOT NULL AND closeadj > 0
+         ORDER BY ticker, date DESC"""), {"d": d, "d0": d0}).fetchall()
+    return {str(r[0]): float(r[1]) for r in rows}
+
+
+def _sf1_value_asof(conn, anchor: str) -> dict[str, float]:
+    """{ticker: cheapness composite} using latest ART (trailing) SF1 row with datekey <= anchor (PIT).
+    cheapness = z-avg (computed later within sector) of the raw yields; here we return the RAW composite
+    inputs merged into a single pre-z value = mean of available standardized-later yields."""
+    rows = conn.execute(text("""
+        SELECT DISTINCT ON (ticker) ticker, ebitda, ev, fcf, marketcap, ps, pe
+          FROM sharadar_sf1
+         WHERE dimension='ART' AND datekey <= :a
+         ORDER BY ticker, datekey DESC"""), {"a": anchor}).fetchall()
+    out = {}
+    for r in rows:
+        tkr, ebitda, ev, fcf, mktcap, ps, pe = (str(r[0]),) + tuple(
+            float(x) if x is not None else None for x in r[1:])
+        ys = []
+        if ebitda is not None and ev and ev > 0:
+            ys.append(("ebitda_ev", ebitda / ev))
+        if fcf is not None and mktcap and mktcap > 0:
+            ys.append(("fcf_mc", fcf / mktcap))
+        if ps and ps > 0:
+            ys.append(("sales_yield", 1.0 / ps))
+        if pe and pe > 0:
+            ys.append(("earn_yield", 1.0 / pe))
+        if ys:
+            out[tkr] = dict(ys)   # keep components; z each within sector then average
+    return out
+
+
+def _z(d: dict[str, float]) -> dict[str, float]:
+    vals = [v for v in d.values() if _finite(v)]
+    if len(vals) < 5:
+        return {}
+    mu = sum(vals) / len(vals)
+    sd = math.sqrt(sum((v - mu) ** 2 for v in vals) / len(vals)) or 1.0
+    return {k: (v - mu) / sd for k, v in d.items() if _finite(v)}
+
+
+def build(anchors: list[str]) -> dict[str, list[dict]]:
+    eng = get_engine()
+    cells: dict[str, list[dict]] = {}
+    with eng.connect() as conn:
+        sec = _sectors(conn)
+        for a in anchors:
+            ad = datetime.strptime(a, "%Y-%m-%d").date()
+            at = _closeadj_asof(conn, a)
+            back = _closeadj_asof(conn, (ad - timedelta(days=MOM_LOOKBACK)).isoformat())
+            skip = _closeadj_asof(conn, (ad - timedelta(days=MOM_SKIP)).isoformat())
+            fwd = {h: _closeadj_asof(conn, (ad + timedelta(days=h)).isoformat(), window=15) for h in HORIZONS}
+            val = _sf1_value_asof(conn, a)
+            rows = []
+            for t, c0 in at.items():
+                s = sec.get(t)
+                if not s:
+                    continue
+                b, k = back.get(t), skip.get(t)
+                mom = (k / b - 1.0) if (b and k and b > 0) else None
+                realized = {}
+                for h in HORIZONS:
+                    f = fwd[h].get(t)
+                    realized[h] = (f / c0 - 1.0) if (f and c0 > 0) else None
+                rows.append({"ticker": t, "anchor": a, "sector": s, "mom": mom,
+                             "val_components": val.get(t), "realized": realized})
+            cells[a] = rows
+            log.info("anchor %s: %d names", a, len(rows))
+    return cells
+
+
+def _score_rows(cells, key_fn, h, regime=None):
+    out = []
+    for a, rows in cells.items():
+        if regime and _regime(a) != regime:
+            continue
+        # per (anchor, sector): z momentum and each value component, then form the signal
+        bysec = defaultdict(list)
+        for r in rows:
+            bysec[r["sector"]].append(r)
+        for s, grp in bysec.items():
+            momz = _z({r["ticker"]: r["mom"] for r in grp if _finite(r.get("mom"))})
+            comps = defaultdict(dict)
+            for r in grp:
+                for cname, cval in (r.get("val_components") or {}).items():
+                    comps[cname][r["ticker"]] = cval
+            compz = {cn: _z(cv) for cn, cv in comps.items()}
+            for r in grp:
+                r["_momz"] = momz.get(r["ticker"])
+                vs = [compz[cn].get(r["ticker"]) for cn in compz if _finite(compz[cn].get(r["ticker"]))]
+                r["_valz"] = (sum(vs) / len(vs)) if vs else None
+        for r in rows:
+            if regime and _regime(r["anchor"]) != regime:
+                continue
+            v, rr = key_fn(r), r["realized"].get(h)
+            if not _finite(v) or rr is None:
+                continue
+            out.append({"symbol": r["ticker"], "anchor": r["anchor"], "horizon": h,
+                        "sector": r["sector"], "implied_return": v, "realized_return": rr})
+    return out
+
+
+def run(*, anchors=None, n_boot=200) -> dict[str, Any]:
+    anchors = anchors or quarterly_anchors()
+    cells = build(anchors)
+    out: dict[str, Any] = {"n_anchors": len(cells),
+                           "avg_names": round(sum(len(v) for v in cells.values()) / max(1, len(cells))),
+                           "by_regime": {}, "overall": {}}
+    val_fn = lambda r: r.get("_valz")
+    mom_fn = lambda r: r.get("_momz")
+
+    def block(scope):
+        d = {}
+        for h in HORIZONS:
+            R_v = _score_rows(cells, val_fn, h, regime=scope)
+            R_m = _score_rows(cells, mom_fn, h, regime=scope)
+            civ = fs.bootstrap_ci(R_v, "sn_ic", n_boot=n_boot, block="anchor") if len(R_v) > 30 else {}
+            cim = fs.bootstrap_ci(R_m, "sn_ic", n_boot=n_boot, block="anchor") if len(R_m) > 30 else {}
+            d[h] = {"value_ic": round(fs.sn_ic(R_v) or 0, 4), "value_ci": [round(x, 4) if x is not None else None for x in (civ.get("ci95") or [None, None])],
+                    "mom_ic": round(fs.sn_ic(R_m) or 0, 4), "mom_ci": [round(x, 4) if x is not None else None for x in (cim.get("ci95") or [None, None])],
+                    "n": len(R_v), "anchors": civ.get("n_anchors")}
+        return d
+
+    out["overall"] = block(None)
+    for _lo, _hi, lab in REGIMES:
+        out["by_regime"][lab] = block(lab)
+    return out
+
+
+def _summary(o):
+    lines = [f"anchors={o['n_anchors']} avg_names/anchor={o['avg_names']}"]
+    ov = o["overall"]
+    lines.append(f"OVERALL: " + " | ".join(
+        f"{h}d val={ov[h]['value_ic']}{ov[h]['value_ci']} mom={ov[h]['mom_ic']}" for h in HORIZONS))
+    for lab, d in o["by_regime"].items():
+        h = 365
+        lines.append(f"  [{lab}] @365d val_ic={d[h]['value_ic']} ci={d[h]['value_ci']} "
+                     f"mom_ic={d[h]['mom_ic']} n={d[h]['n']} anchors={d[h]['anchors']}")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    res = run()
+    print(json.dumps(res, indent=2, default=str))
+    print("\n[DEEP-BACKBONE]\n" + _summary(res))
