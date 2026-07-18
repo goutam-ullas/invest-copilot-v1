@@ -909,3 +909,35 @@ FINDINGS:
    every regime, defensive). Aggressive = QV + a momentum satellite in trending regimes (ZIRP/late-cycle where mom
    IC hit ~0.10). CAVEATS: winsorized+GROSS (no costs), 50 semi-annual anchors (QV>quality is 86% not 95% — firm
    up at monthly), purchasable (quality=QMJ/RMW, value=HML; ~0 alpha vs zoo). Modules: factor_blend.py.
+
+
+---
+
+QV-CORE CONFIRMATION beyond Sharpe (2026-07-18, factor_confirm.py, 50 semi-annual anchors, winsor L/S @180d,
+survivorship-free). Stress-test of the quality+value core on the 4 metrics that could OVERTURN it. ALL CONFIRM.
+
+SIG       Sh_gross  Sh_net(0/10/20bp)  turn(L/S)     maxDD   Calmar Sortino  LargeCap-Sh  decileMono
+ value      0.95    0.95/0.94/0.92    [0.29,0.34]   -0.148   0.47   1.28    0.46         0.94
+ quality    1.07    1.07/1.06/1.05    [0.19,0.23]   -0.099   0.73   1.12    0.70         0.76
+ momentum   0.41    0.41/0.39/0.38    [0.47,0.44]   -0.507   0.09   0.27    0.06         0.65
+ QV         1.28    1.28/1.26/1.25    [0.24,0.28]   -0.039   2.04   2.73    0.84         0.82
+
+1. NET-OF-COST: QV holds 1.25 net@20bp (barely degrades). Momentum has ~2x the turnover of quality and degrades
+   most -> confirms momentum is the costly one and QV/quality are cheap to run. Ranking QV>quality>value>>mom holds net.
+2. DECILE MONOTONICITY: all positive+monotone (value 0.94, QV 0.82, quality 0.76, mom 0.65). Decile curves rise
+   D1->D9 smoothly (D1 negative for quality/mom/qv), slight D10 fade (mild extreme-name concavity). REAL factor,
+   not a tercile artefact.
+3. DRAWDOWN/RISK (the standout): QV maxDD -3.9%, Calmar 2.04, Sortino 2.73 — DRAMATICALLY better than either
+   component (value -14.8% / quality -9.9% DD). Value & quality draw down in DIFFERENT regimes (value traps in GFC,
+   quality carries; value leads recovery) so their drawdowns OFFSET -> the diversification benefit shows up in the
+   TAIL, not just the mean. Momentum maxDD -50.7% (the momentum crash) -> definitively never core.
+4. LARGE-CAP (investability acid test): edge shrinks but SURVIVES for the core — QV 0.84, quality 0.70 in the top-40%
+   by mktcap; value 0.46; momentum COLLAPSES to 0.06 (its edge lived in small-caps). Equal-weight overstated by
+   ~35% (the caveat was real) but QV is genuinely deployable at ~0.84 large-cap Sharpe.
+
+VERDICT: the QV core survives net-of-cost, decile-monotonicity, drawdown, and large-cap-investability. Momentum is
+confirmed OUT of the core (high turnover, -50% DD, ~0 in large-caps). Biggest new insight: QV's tail/drawdown
+diversification (maxDD -3.9% vs -10/-15% components) is the strongest single argument for the blend and nails the
+risk-profile mapping (QV=balanced, quality=safe sleeve, momentum=dangerous satellite only). Module: factor_confirm.py.
+NEXT: deep-validate Layer A (macro tilt) across all regimes on the survivorship-free history, then the regime-tilted
+QV engine.
