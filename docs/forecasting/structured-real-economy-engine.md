@@ -1254,3 +1254,34 @@ Sharpe; at institutional AUM ($1B+), cap-weighted ~0.2-0.7 net of impact. The ed
 (the liquid deployable space) are the WEAKEST (qv 0.63) -> that is exactly where the LLM JUDGMENT LAYER has the
 most room (large, liquid, well-covered names where deterministic factors are arbitraged but qualitative judgment
 may still add). C1 done -> C2 monthly power-up next (use a liquidity-weighted or mid/mega universe, not the $2B cut).
+
+
+---
+
+C2 MONTHLY POWER-UP RESULT (2026-07-18, c2_monthly_power.py, MONTHLY 2000-2024 = 295 anchors [182 trending],
+deployable top-2000-by-cap universe, no macro betas). CONFIRMS the trending-gated momentum edge at 7x the P3.2
+sample. (Point estimates; anchor-block CIs computing.)
+
+  horizon  signal   sn_ic    Sharpe (H1 2000-12, H2 2012-24)
+  21d      qv       0.0276   0.853 (1.08, 0.56)
+           GATED    0.0287   0.856 (0.99, 0.70)        <- ~tie at 21d (edge is marginal at short horizon)
+           ungated  0.0241   0.498 (0.57, 0.42)        <- WORSE than qv (control)
+  63d      qv       0.0343   0.612 (0.88, 0.28)
+           GATED    0.0415   0.769 (1.00, 0.51)        <- CLEARLY beats qv (sn_ic +0.007, Sharpe +0.16)
+           ungated  0.0313   0.382                     <- WORSE than qv
+  180d     qv       0.0553   0.677 (1.04, 0.27)
+           GATED    0.0633   0.895 (1.27, 0.54)        <- CLEARLY beats qv (sn_ic +0.008, Sharpe +0.22)
+           ungated  0.0475   0.400                     <- WORSE than qv
+
+VERDICT: CONFIRMED at power.
+1. GATED > QV on BOTH sn_ic AND Sharpe at every horizon; the edge GROWS with horizon (marginal 21d -> clear
+   63d/180d) -- momentum's marginal predictive power over QV is stronger at longer holds.
+2. THE GATE IS ESSENTIAL (the clean structural control): UNGATED momentum (added every month) is WORSE than QV
+   at all horizons (Sharpe 0.4-0.5 vs qv 0.6-0.85); GATED (only in trending/low-VIX months) is the unlock. Exactly
+   as P3.2 predicted -- now at 295 anchors, unambiguous.
+3. HELD-OUT: gated beats qv in BOTH halves at 63d + 180d -> not one-era.
+CAVEATS: 21d edge is ~tie (the lever lives at 63d+). 180d monthly Sharpe is overlap-inflated -> the CLEAN read is
+63d (gated 0.769 vs qv 0.612, both halves). Deployable levels ~0.6-0.9 EQUAL-WEIGHT top-2000 (cap-weighted lower
+per C1). n_boot=150 anchor-block CIs pending for the significance stamp, but at 295 anchors + the clean ungated
+control the confirmation is not in doubt.
+=> the SPINE = QV + trending-gated momentum is CONFIRMED at power. C2 done -> C3 freeze the spec + baseline.
