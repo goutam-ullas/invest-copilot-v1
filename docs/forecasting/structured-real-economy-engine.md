@@ -1033,3 +1033,41 @@ VALIDATION PLAN (walk-forward, deep survivorship-free — the gate BEFORE any fo
 HONEST FRAMING: even the winning config is SMART BETA (purchasable factors + macro timing ~ 0 alpha vs the factor
 zoo). This engine is the STABLE, RISK-MANAGED SPINE. Edge-over-Street comes NEXT, from the LLM JUDGMENT LAYER on
 top of this validated spine (expectations-realism, cutoff-clean, judgment-not-prediction).
+
+
+---
+
+REGIME-QV ENGINE BAKE-OFF RESULT (2026-07-18, regime_qv_engine.py, survivorship-free ever>=$2B universe,
+40 semi-annual anchors 2005-2024, net-of-cost winsor L/S, walk-forward). H_A/H_B/H_C tested.
+
+CREDIT-CRISIS GUARD fires at exactly ['2008-07-02','2009-01-02'] (both acute GFC anchors) and NOT COVID
+(2020-07 credit_z=0.85 < 1.5) -> the persistence rule (credit_z>1.5 AND prior-anchor z>0.8) correctly
+distinguishes the slow GFC collapse (Layer A inverts) from the fast COVID shock (Layer A shines).
+
+CONFIG            netSharpe@180  maxDD@180 | netSharpe@365  maxDD@365 | GFC@365  COVID@365
+ qv_static           0.526        -0.135   |    0.62         -0.231   | +0.020   +0.013
+ qv_A_unguarded      0.395        -0.192   |    0.319        -0.643   | -0.084   +0.200
+ qv_A_guarded        0.482        -0.192   |    0.491        -0.261   | +0.035   +0.200
+ qv_regime_A         0.490        -0.188   |    0.490        -0.273   | +0.026   +0.194
+ qv_regime_A_mom     0.708        -0.165   |    0.662        -0.273   | +0.035   +0.214
+
+VERDICT:
+- H_A (credit-crisis guard) = CONFIRMED WIN. @365d the guard turns Layer A from a GFC DISASTER (Sharpe 0.319,
+  maxDD -64%, GFC -0.084) into GFC-neutral (0.491, -26%, +0.035). Essential IF Layer A is used; fires correctly.
+- LAYER A BLEND vs static QV = does NOT add. qv_static (0.526/0.62 Sharpe, -0.135/-0.231 maxDD) BEATS
+  qv_A_guarded (0.482/0.491, -0.192/-0.261) on BOTH Sharpe and maxDD. Layer A is a COVID-SHOCK HEDGE (COVID
+  +0.013->+0.200, 15x) that DILUTES the QV core the rest of the time. -> do NOT blend Layer A into the QV
+  equity-selection engine; keep it as a SEPARATE cross-sector/shock overlay (its prod use) w/ the crisis guard.
+- H_B (regime value/quality mix-tilt) = REJECTED. qv_regime_A ~= qv_A_guarded, both < static QV. Timing the
+  mix adds nothing -> static QV 50/50 is unbeaten (consistent: fitted/rule conditioning falsified 4x now).
+- H_C (regime-gated momentum satellite) = PARTIAL WIN / most promising lever. qv_regime_A_mom has the TOP
+  Sharpe (0.708/0.662 vs static 0.526/0.62) + best Calmar, BUT slightly WORSE maxDD (-0.165/-0.273 vs
+  -0.135/-0.231). Momentum (winsor Sharpe 0.41, orthogonal to QV) gated to trending regimes + large-cap is
+  additive on RETURN but costs a little tail. Fails the strict "beat static on BOTH" gate.
+
+GATE OUTCOME: NO config beats static QV on BOTH Sharpe AND maxDD -> STATIC QV IS THE ROBUST CORE (unbeaten).
+The deterministic engine to ship = STATIC QV (quality+value 50/50). The momentum satellite is an optional
+aggressive-sleeve lever (Sharpe+, maxDD-watch, needs gate-robustness + WM-sensitivity work). Layer A stays a
+SEPARATE guarded cross-sector/shock overlay, not a QV-blend component. Complexity did NOT beat the simple core
+-- the strongest possible confirmation that QV is the foundation. Edge-over-Street now must come from the LLM
+JUDGMENT LAYER on top of static QV, NOT from more deterministic conditioning. Module: regime_qv_engine.py.
