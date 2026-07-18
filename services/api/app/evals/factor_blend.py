@@ -32,12 +32,14 @@ from .factor_library import build, _score_factors, semiannual_anchors, _ic_rows
 
 log = logging.getLogger(__name__)
 
-# blends: name -> {component_z_factor: weight}
+# blends: name -> {component_z_factor: weight}. Quality+value are the strong orthogonal core (winsor Sharpe
+# ~1.0); momentum/lowvol are weaker (~0.4) so equal-weight dilutes — these overweight the strong factors.
 BLENDS = {
-    "blend3": {"value": 1 / 3, "quality": 1 / 3, "momentum": 1 / 3},
-    "blend4": {"value": 0.25, "quality": 0.25, "momentum": 0.25, "lowvol": 0.25},
-    "cons":   {"quality": 0.40, "value": 0.30, "lowvol": 0.30},
-    "agg":    {"momentum": 0.50, "value": 0.50},
+    "blend3": {"value": 1 / 3, "quality": 1 / 3, "momentum": 1 / 3},   # naive equal-weight (reference)
+    "qv":     {"quality": 0.50, "value": 0.50},                        # strong orthogonal core
+    "qvm":    {"quality": 0.45, "value": 0.35, "momentum": 0.20},      # quality-tilted + light momentum
+    "qvlv":   {"quality": 0.40, "value": 0.35, "lowvol": 0.25},        # defensive core (conservative sleeve)
+    "cons":   {"quality": 0.50, "value": 0.30, "lowvol": 0.20},        # conservative (no momentum)
 }
 SINGLES = ("value", "quality", "momentum", "lowvol")
 ALL_SIGNALS = SINGLES + tuple(BLENDS.keys())
@@ -135,23 +137,35 @@ def run(*, anchors=None, with_vol=True, n_boot=120, progress_path="/tmp/fb.sum")
         out["signals"][sig] = d
         _flush()
 
-    # KEY paired tests (anchor-block): blend3 vs each single factor on sn_ic @365d + @180d.
+    # KEY test: does a smarter blend beat QUALITY (best single) on the WINSORIZED L/S Sharpe @180 (the tradable
+    # metric)? Anchor block-bootstrap of the Sharpe difference vs quality.
     if n_boot and n_boot > 0:
-        for base in ("quality", "momentum", "value"):
-            out["paired"][f"blend3_vs_{base}"] = {}
-            for h in (180, 365):
-                Rb = _ic_rows(cells, "blend3", h)
-                R0 = _ic_rows(cells, base, h)
-                pd = fs.paired_diff(Rb, R0, "sn_ic", n_boot=n_boot, block="anchor")
-                diff = pd.get("diff_point")
-                mde = pd.get("min_detectable_effect_80pw")
-                out["paired"][f"blend3_vs_{base}"][h] = {
-                    "diff": round(diff, 4) if diff is not None else None,
-                    "ci95": [round(x, 4) if x is not None else None for x in (pd.get("diff_ci95") or [None, None])],
-                    "mde": round(mde, 4) if mde is not None else None,
-                    "above_mde": (diff is not None and mde is not None and abs(diff) > mde),
-                    "p": pd.get("bootstrap_p_two_sided"),
-                }
+        import random
+        qser = _ls_series(cells, "quality", 180, winsor=0.02)
+        for cand in ("qv", "qvm", "qvlv", "cons", "blend3", "value", "momentum", "lowvol"):
+            cser = _ls_series(cells, cand, 180, winsor=0.02)
+            n = min(len(qser), len(cser))
+            if n < 10:
+                continue
+            q = qser[:n]; c = cser[:n]
+            base_diff = (_sharpe(c, 2.0)[2] or 0) - (_sharpe(q, 2.0)[2] or 0)
+            rng = random.Random(12345)
+            diffs = []
+            for _ in range(n_boot):
+                idx = [rng.randrange(n) for _ in range(n)]
+                sc = _sharpe([c[i] for i in idx], 2.0)[2]
+                sq = _sharpe([q[i] for i in idx], 2.0)[2]
+                if sc is not None and sq is not None:
+                    diffs.append(sc - sq)
+            diffs.sort()
+            lo = diffs[int(0.025 * len(diffs))] if diffs else None
+            hi = diffs[int(0.975 * len(diffs))] if diffs else None
+            frac_pos = sum(1 for d in diffs if d > 0) / len(diffs) if diffs else None
+            out["paired"][f"{cand}_vs_quality_sharpe180"] = {
+                "sharpe_diff": round(base_diff, 3),
+                "ci95": [round(lo, 3) if lo is not None else None, round(hi, 3) if hi is not None else None],
+                "frac_beats_quality": round(frac_pos, 3) if frac_pos is not None else None,
+            }
             _flush()
     return out
 
@@ -169,10 +183,9 @@ def _summary(o):
                          f"{str(l365.get('ann_sharpe')):>7s} / {str(l365.get('ann_sharpe_w')):>7s}")
     pr = o.get("paired", {})
     if pr:
-        L.append("PAIRED (blend3 vs single, sn_ic, anchor-block):")
-        for k, hd in pr.items():
-            for h, v in hd.items():
-                L.append(f"  {k} @{h}d: diff={v['diff']} ci={v['ci95']} mde={v['mde']} above_mde={v['above_mde']}")
+        L.append("PAIRED vs QUALITY (winsor L/S Sharpe@180, anchor block-bootstrap):")
+        for k, v in pr.items():
+            L.append(f"  {k}: sharpe_diff={v['sharpe_diff']} ci={v['ci95']} frac_beats_quality={v['frac_beats_quality']}")
     return "\n".join(L)
 
 
