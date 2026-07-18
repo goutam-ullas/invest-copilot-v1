@@ -137,12 +137,136 @@ def judge(ev: dict, model: str = JUDGE_MODEL, blind: bool = False, sym: str | No
         return None
 
 
+def _price_asof(conn, sym, d):
+    r = conn.execute(text("SELECT closeadj FROM sharadar_sep WHERE ticker=:t AND date<=:d AND closeadj>0 "
+                          "ORDER BY date DESC LIMIT 1"), {"t": sym, "d": d}).fetchone()
+    return float(r[0]) if r else None
+
+
+def _fwd_return(conn, sym, anchor, h):
+    from datetime import datetime, timedelta
+    ad = datetime.strptime(anchor, "%Y-%m-%d").date()
+    p0 = _price_asof(conn, sym, anchor); p1 = _price_asof(conn, sym, (ad + timedelta(days=h)).isoformat())
+    return (p1 / p0 - 1.0) if (p0 and p1 and p0 > 0) else None
+
+
+def _qv_raw(conn, sym, anchor):
+    from .factor_library import _value_composite, _quality_composite
+    r = conn.execute(text("SELECT gp,assets,roe,roic,ebitda,ev,fcf,marketcap,ps,pe FROM sharadar_sf1 "
+                          "WHERE ticker=:t AND dimension='ART' AND datekey<=:a ORDER BY datekey DESC LIMIT 1"),
+                     {"t": sym, "a": anchor}).fetchone()
+    if not r:
+        return None, None
+    f = {k: (float(v) if v is not None else None) for k, v in
+         zip(("gp", "assets", "roe", "roic", "ebitda", "ev", "fcf", "marketcap", "ps", "pe"), r)}
+    vc = _value_composite(f); qc = _quality_composite(f)
+    v = (sum(vc.values()) / len(vc)) if vc else None
+    q = (sum(qc.values()) / len(qc)) if qc else None
+    return v, q
+
+
+def _z(xs):
+    v = [x for x in xs if isinstance(x, (int, float))]
+    if len(v) < 3:
+        return [0.0] * len(xs)
+    mu = sum(v) / len(v); sd = (sum((x - mu) ** 2 for x in v) / len(v)) ** 0.5 or 1.0
+    return [((x - mu) / sd if isinstance(x, (int, float)) else 0.0) for x in xs]
+
+
+def _spearman(a, b):
+    import math
+    n = len(a)
+    if n < 6:
+        return None
+    def rank(v):
+        order = sorted(range(len(v)), key=lambda i: v[i]); r = [0.0] * len(v)
+        for i, o in enumerate(order):
+            r[o] = i
+        return r
+    ra, rb = rank(a), rank(b); ma, mb = sum(ra) / n, sum(rb) / n
+    sa = math.sqrt(sum((x - ma) ** 2 for x in ra)); sb = math.sqrt(sum((x - mb) ** 2 for x in rb))
+    return sum((ra[i] - ma) * (rb[i] - mb) for i in range(n)) / (sa * sb) if (sa and sb) else None
+
+
+def run(*, anchors=("2024-06-02", "2024-12-02", "2025-06-02"), h=180, max_names=80,
+        blind_diag_n=20, progress="/tmp/pa.sum") -> dict:
+    """Phase-A pilot: NAMED cutoff-clean GPT-4o realism judge on the mega-cap cheap invertible cohort, transcript
+    evidence. Scores realism IC + ORTHOGONAL-to-QV IC + a named-vs-blind contamination diagnostic. GATED SPEND."""
+    eng = get_engine()
+    rows = []; ncalls = 0; diag = []
+    with eng.connect() as conn:
+        for anchor in anchors:
+            if not cutoff_clean(anchor):
+                continue
+            names = cohort(conn, anchor)[:max_names]
+            log.info("anchor %s cohort=%d", anchor, len(names))
+            for i, sym in enumerate(names):
+                imp = implied_for(sym, anchor)
+                if imp is None:
+                    continue
+                ev = evidence_for(conn, sym, anchor, blind=False)
+                if evidence_richness(ev) == 0:
+                    continue
+                rr = _fwd_return(conn, sym, anchor, h)
+                if rr is None:
+                    continue
+                j = judge(ev, blind=False, sym=sym); ncalls += 1
+                if not j or "realism_score" not in j:
+                    continue
+                v, q = _qv_raw(conn, sym, anchor)
+                rows.append({"sym": sym, "anchor": anchor, "realism": float(j["realism_score"]),
+                             "realized": rr, "val": v, "qual": q, "implied": imp.get("implied_5y_cagr")})
+                if anchor == anchors[0] and len([d for d in diag if d["anchor"] == anchor]) < blind_diag_n:
+                    evb = evidence_for(conn, sym, anchor, blind=True)
+                    jb = judge(evb, blind=True); ncalls += 1
+                    if jb and "realism_score" in jb:
+                        diag.append({"sym": sym, "anchor": anchor, "named": float(j["realism_score"]),
+                                     "blind": float(jb["realism_score"]), "realized": rr})
+            open(progress, "w").write(f"anchors done through {anchor}: rows={len(rows)} calls={ncalls}")
+    # score: pool across anchors, z within anchor, orthogonalize realism vs QV
+    by_a = {}
+    for r in rows:
+        by_a.setdefault(r["anchor"], []).append(r)
+    realism_all, orth_all, realized_all, qv_all = [], [], [], []
+    for a, grp in by_a.items():
+        zr = _z([g["realism"] for g in grp])
+        zv = _z([g["val"] for g in grp]); zq = _z([g["qual"] for g in grp])
+        zqv = [0.5 * zv[i] + 0.5 * zq[i] for i in range(len(grp))]
+        # residualize realism on QV (simple OLS beta)
+        import numpy as np
+        if len(grp) >= 6:
+            b = float(np.polyfit(zqv, zr, 1)[0]) if np.std(zqv) > 0 else 0.0
+        else:
+            b = 0.0
+        for i, g in enumerate(grp):
+            realism_all.append(zr[i]); qv_all.append(zqv[i]); realized_all.append(g["realized"])
+            orth_all.append(zr[i] - b * zqv[i])
+    out = {
+        "n": len(rows), "n_calls": ncalls, "anchors": list(by_a.keys()),
+        "ic_realism": round(_spearman(realism_all, realized_all) or 0, 4) if realism_all else None,
+        "ic_qv": round(_spearman(qv_all, realized_all) or 0, 4) if qv_all else None,
+        "ic_realism_orthogonal_to_qv": round(_spearman(orth_all, realized_all) or 0, 4) if orth_all else None,
+        "corr_realism_qv": round(_spearman(realism_all, qv_all) or 0, 4) if realism_all else None,
+    }
+    if diag:
+        nm = [d["named"] for d in diag]; bl = [d["blind"] for d in diag]; rz = [d["realized"] for d in diag]
+        out["diag"] = {"n": len(diag), "corr_named_blind": round(_spearman(nm, bl) or 0, 4),
+                       "ic_named": round(_spearman(nm, rz) or 0, 4), "ic_blind": round(_spearman(bl, rz) or 0, 4)}
+    return out
+
+
+def _summary(o):
+    L = [f"PHASE-A PILOT: n={o.get('n')} judgments, {o.get('n_calls')} LLM calls, anchors={o.get('anchors')}"]
+    L.append(f"  IC realism (named, cutoff-clean) vs realized {o.get('ic_realism')}   IC QV {o.get('ic_qv')}")
+    L.append(f"  IC realism ORTHOGONAL to QV: {o.get('ic_realism_orthogonal_to_qv')}   (corr realism~QV {o.get('corr_realism_qv')})")
+    if o.get("diag"):
+        d = o["diag"]
+        L.append(f"  CONTAMINATION DIAG (n={d['n']}): corr(named,blind)={d['corr_named_blind']}  IC_named={d['ic_named']}  IC_blind={d['ic_blind']}")
+    return "\n".join(L)
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    eng = get_engine()
-    with eng.connect() as conn:
-        a = "2025-06-02"
-        c = cohort(conn, a)
-        print(f"cohort @ {a}: {len(c)} names; sample {c[:8]}")
-        rich = [(s, evidence_richness(evidence_for(conn, s, a))) for s in c[:20]]
-        print("evidence richness (of 4) for first 20:", rich)
+    res = run()
+    print(json.dumps(res, indent=2, default=str))
+    print("\n" + _summary(res))
