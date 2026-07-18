@@ -155,3 +155,28 @@ risk+credibility+opportunity evidence over a broader cohort on the 2025 sweet-sp
 for a POWERED, skeptic-informed realism test; (B) treat the weak negative as a soft kill (spine stands alone);
 (C) pivot (test the contrarian/priced-in read, or a different evidence design). Recommend (A) with a pre-registered
 power target (n>=200) before concluding -- the pilot tested a strawman (optimism echo), not the thesis (realism).
+
+
+---
+
+PHASE-A PILOT RESULT #2 — POWERED, SKEPTIC-INFORMED (2026-07-18, ~$7). PRE-REGISTERED KILL FIRED = clean NULL.
+n=238 judgments / 258 calls / 3 late-2025 anchors (2025-09, 2025-12, 2026-01; docs cohort ~120/anchor). Named
+cutoff-clean GPT-4o, BALANCED raw evidence (Item 1A risk factors + MD&A + guidance -> fixes the transcript-only
+strawman).
+  IC realism vs realized +0.013 ; IC realism ORTHOGONAL-to-QV +0.0026 (~ZERO) ; corr(realism,QV) +0.04 (orthogonal
+  to value = good, but no predictive power). CONTAMINATION DIAG (n=20): corr(named,blind)=0.84 (agree -> no ticker
+  outcome-recall) ; IC_named -0.08 / IC_blind +0.06 (noise). -> a CLEAN null, not a leakage artefact.
+VERDICT: at POWER (n=238), skeptic-informed, cutoff-clean, contamination-clean, the LLM realism judgment
+orthogonalized to QV has ~ZERO predictive power on forward returns. THE EXPECTATIONS-REALISM LLM ALPHA THESIS, AS
+OPERATIONALIZED, IS FALSIFIED. Per the pre-registered gate -> the spine stands alone as smart-beta; do NOT proceed
+to the forward ledger on a null gate.
+HONEST SCOPE: this falsifies THIS design (GPT-4o realism-score from filing evidence, orthogonal-to-QV, late-2025,
+180d). It does not logically rule out ALL LLM-alpha designs -- but it WAS the pre-registered gate, and honest
+science reports the null rather than fishing across variants (Goodhart). Any further LLM-alpha work must be a
+DELIBERATE new pre-registered hypothesis, not a p-hack. CAVEAT: recent window is short (3 anchors) + QV itself is
+negative here (-0.04) = a hard recent regime; but the ORTHOGONAL realism IC is ~0 regardless of QV's sign.
+TOTAL alpha-stream LLM spend to a definitive kill: ~$13-15.
+=> CONCLUSION OF THE PROGRAM: the deployable edge is the DETERMINISTIC SPINE (QV + trending-gated momentum) --
+a real, market-neutral, diversifying, capacity-limited SMART-BETA engine (beats the S&P risk-adjusted, negatively
+correlated). The LLM-JUDGMENT ALPHA path, tested rigorously at power, does NOT add. Both results are honest and
+load-bearing.
