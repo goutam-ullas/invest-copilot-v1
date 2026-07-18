@@ -1289,3 +1289,16 @@ control the confirmation is not in doubt.
 (C2 note: the n_boot=150 anchor-block CI pass was abandoned after ~35min of worker memory-thrash on the 580k-cell
 monthly panel. At 295 anchors the POINT estimates + the clean ungated control (ungated < qv < gated at every
 horizon, both halves) are a decisive confirmation without the bootstrap stamp. C2 = CONFIRMED.)
+
+
+═══════════════════════════════════════════════════════════════════════════════════════════════════════
+C3 — SPINE FROZEN + PHASE 4 COMPLETE (2026-07-18)
+═══════════════════════════════════════════════════════════════════════════════════════════════════════
+The deterministic spine is FROZEN. Canonical spec + deployable baseline: `docs/forecasting/spine-spec-v1.md`.
+  SPINE = QV (0.5 quality + 0.5 value, within-sector) + TRENDING-GATED MOMENTUM (WM=0.3, gate=VIX<trailing-5y-mean)
+          + Layer A as a SEPARATE credit-crisis-guarded cross-sector shock-hedge overlay.
+  DEPLOYABLE BASELINE (the number the alpha layer must beat): ~0.8-1.0 Sharpe small-AUM liquidity-weighted;
+          ~0.3-0.6 institutional cap-weighted net of impact; mid-cap-concentrated; capacity ~$1-5B.
+PHASE 4 (C1 size/capacity + C2 monthly power + C3 freeze) COMPLETE. The deterministic research stream is CLOSED
+-- it is confirmed modest-strength smart-beta. OPEN NEXT: the FIND-ALPHA stream = the LLM JUDGMENT LAYER on the
+frozen spine (its own plan), aimed at the mega-cap space where the deterministic edge is weakest.
