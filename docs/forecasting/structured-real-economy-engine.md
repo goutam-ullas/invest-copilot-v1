@@ -1071,3 +1071,20 @@ aggressive-sleeve lever (Sharpe+, maxDD-watch, needs gate-robustness + WM-sensit
 SEPARATE guarded cross-sector/shock overlay, not a QV-blend component. Complexity did NOT beat the simple core
 -- the strongest possible confirmation that QV is the foundation. Edge-over-Street now must come from the LLM
 JUDGMENT LAYER on top of static QV, NOT from more deterministic conditioning. Module: regime_qv_engine.py.
+
+
+---
+
+CORRECTION to the regime-QV bake-off Layer-A conclusion (2026-07-18): the bake-off's "Layer A doesn't add /
+dilutes QV" was MEASURED WRONG for Layer A. It blended Layer A's tilt into the QV score and formed a
+SECTOR-NEUTRAL within-sector tercile L/S -> a sector-neutral construction DEMEANS AWAY the cross-sector signal
+BY DESIGN, discarding exactly the axis Layer A operates on (which SECTORS to overweight). So the bake-off tested
+only Layer A's WITHIN-sector residual (not a stock-selection signal) and structurally understated it.
+Layer A's cross-sector value was already CONFIRMED separately (macro_deep_validate: PLAIN cross-sector-inclusive
+IC +0.040/+0.046, beats momentum ~0, shines COVID). The two results are on ORTHOGONAL axes, not in conflict:
+  QV      = WITHIN-sector stock selection (which names in a sector).
+  Layer A = CROSS-sector allocation (which sectors).
+-> correct architecture = TWO SEPARATE SLEEVES at the PORTFOLIO level (QV within-sector + Layer A cross-sector),
+NOT "add Layer A's z into the QV L/S." The "keep Layer A separate, don't blend into QV selection" conclusion
+STANDS; the "doesn't improve risk-adjusted return" phrasing was WRONG (it improves the CROSS-sector axis QV
+doesn't touch). To settle it properly: a portfolio-level two-sleeve bake-off (below).
