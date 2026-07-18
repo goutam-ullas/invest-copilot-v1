@@ -1154,3 +1154,32 @@ NEW CORE = QV + trending-gated momentum. Reconciles factor_confirm/factor_blend 
 tested UNGATED momentum (every regime) which DOES hurt; the gate to calm markets is the unlock. This is a genuine
 deterministic upgrade -- not just an aggressive sleeve. Module: momentum_satellite.py. NEXT: P3.3 monthly-anchor
 power-up to confirm at ~230 anchors (esp. the clean 180d edge + both-halves).
+
+
+---
+
+QV SHARPE RECONCILIATION (2026-07-18, qv_decomp.py) — 2x2 universe x window, same QV formula/winsor/net-cost:
+
+  universe   window   180d Sh   365d Sh   maxDD
+  full(~5751) 2000     1.265     1.624    -0.039     <- matches factor_confirm 1.26 -> NO BUG (endpoint confirmed)
+  full(~5751) 2005     1.357     1.781    -0.039
+  ever2b(~2533) 2000   0.409     0.384    -0.159
+  ever2b(~2533) 2005   0.323     0.220    -0.159/-0.323
+
+VERDICT: NOT a bug. The 1.25->0.5 collapse is ~90% UNIVERSE, ~10% window:
+ - UNIVERSE (dominant): full ~5,700-name survivorship-free -> investable ever>=$2B ~2,500 large/mid names CRUSHES
+   QV from ~1.27 to ~0.41 @180d AND blows maxDD from -3.9% to -15.9% (-32% @365d). The window (2000->2005, dropping
+   value's best dot-com/recovery years) is a SECONDARY ~10% effect (full barely moves; ever2b drops a bit more).
+ - So QV's headline 1.25 / -3.9% is an EQUAL-WEIGHT FULL-UNIVERSE number that lives almost entirely in the ~3,200
+   small/mid names BELOW the $2B cutoff. In the TRADABLE large-cap universe QV is ~0.3-0.5 Sharpe with -16/-32%
+   drawdowns. The "equal-weight IC overstates investable edge" caveat, quantified: ~3x weaker + ~4-8x deeper DD.
+ - (Residual: qv_decomp ever2b_2005 0.32 vs regime_qv_engine qv_static 0.53 -- a ~0.2 wobble from realized-return
+   price-sampling (daily vs weekly) + the >=156wk history filter; both say investable QV ~0.3-0.5, noisy at 40 anch.)
+
+IMPLICATION (recalibrates the whole spine): the deterministic spine's INVESTABLE (large-cap, net-of-cost) Sharpe
+is MODEST (~0.5 QV; ~0.8 with the trending-gated momentum @180d) -- NOT the 1.25-1.28 headline, which was small-
+cap + equal-weight inflated. The P3.2 momentum lift is still a VALID RELATIVE improvement (measured in the same
+investable harness, +0.28 over its own QV baseline), but the DEPLOYABLE level is ~0.8, not 1.3. This reinforces:
+the deterministic spine is modest-strength smart-beta; the real edge-over-Street must come from the LLM JUDGMENT
+LAYER. Honest headline going forward = the INVESTABLE numbers (~0.5 QV / ~0.8 QV+gated-momentum @180d net), not
+the equal-weight full-universe ones.
