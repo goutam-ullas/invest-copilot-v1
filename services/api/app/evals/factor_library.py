@@ -1,0 +1,300 @@
+# app/evals/factor_library.py
+"""Expanded FACTOR LIBRARY on the survivorship-free Sharadar panel (zero-LLM, deterministic).
+
+Step 1 of the "strengthen the deterministic factor model before the LLM layer" plan. Deep-backbone
+(deep_backbone.py) proved VALUE + MOMENTUM are real + regime-robust survivorship-free. This measures the
+CANDIDATE ADDITIONS from the q-factor / FF5-consensus survivor set, each buildable from Sharadar SF1/SEP:
+
+  VALUE       = cheapness composite (ebitda/ev, fcf/mktcap, 1/ps, 1/pe)                [have]
+  MOMENTUM    = 12-1 total return from SEP closeadj                                     [have]
+  QUALITY     = z-avg(gross profitability gp/assets [Novy-Marx], roe, roic)            [profitability]
+  INVESTMENT  = -YoY asset growth (FF5 'CMA'; conservative investment wins)            [investment]
+  ACCRUALS    = -(netinc - ncfo)/assets (Sloan; low accruals win, avoids value traps)  [earnings quality]
+  LOWVOL      = -annualized trailing daily-return vol (BAB / low-vol anomaly)          [defensive]
+  SIZE        = -log(marketcap) (weak post-2000 standalone; kept as a conditioner)     [size]
+
+All z-scored WITHIN (anchor, sector), sign-aligned so a POSITIVE SN-IC = the factor works. PIT throughout
+(SF1 datekey <= anchor; ART as-reported only). Reports per-factor OVERALL + per-REGIME SN-IC at 90/180/365d
+AND the cross-factor correlation matrix (the diversification map that drives the blend). Reuses the
+deep_backbone panel machinery.
+
+    python -m app.evals.factor_library
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+from collections import defaultdict
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+from . import forecast_significance as fs
+from .deep_backbone import (
+    HORIZONS, MOM_LOOKBACK, MOM_SKIP, REGIMES, COMMON_CATEGORIES,
+    _finite, _regime, _z, _sectors, _closeadj_asof, quarterly_anchors,
+)
+
+log = logging.getLogger(__name__)
+
+# factor names in a fixed order (higher composite = higher expected return, sign-aligned)
+FACTORS = ("value", "momentum", "quality", "investment", "accruals", "lowvol", "size")
+
+
+def _sf1_raw_asof(conn, anchor: str) -> dict[str, dict]:
+    """Latest ART (trailing, as-reported) SF1 row with datekey <= anchor (PIT) -> raw fields per ticker."""
+    rows = conn.execute(text("""
+        SELECT DISTINCT ON (ticker) ticker, gp, assets, equity, roe, roic, netinc, ncfo,
+               ebitda, ev, fcf, marketcap, ps, pe, revenue
+          FROM sharadar_sf1
+         WHERE dimension='ART' AND datekey <= :a
+         ORDER BY ticker, datekey DESC"""), {"a": anchor}).fetchall()
+    out = {}
+    for r in rows:
+        m = r._mapping
+        out[str(m["ticker"])] = {k: (float(m[k]) if m[k] is not None else None)
+                                 for k in ("gp", "assets", "equity", "roe", "roic", "netinc", "ncfo",
+                                           "ebitda", "ev", "fcf", "marketcap", "ps", "pe", "revenue")}
+    return out
+
+
+def _assets_prioryear(conn, anchor: str) -> dict[str, float]:
+    """Total assets from the latest ART row knowable ~1yr before the anchor (datekey <= anchor-300d)."""
+    d0 = (datetime.strptime(anchor, "%Y-%m-%d").date() - timedelta(days=300)).isoformat()
+    rows = conn.execute(text("""
+        SELECT DISTINCT ON (ticker) ticker, assets
+          FROM sharadar_sf1
+         WHERE dimension='ART' AND datekey <= :d AND assets IS NOT NULL
+         ORDER BY ticker, datekey DESC"""), {"d": d0}).fetchall()
+    return {str(r[0]): float(r[1]) for r in rows if r[1] is not None}
+
+
+def _trailing_vol_asof(conn, anchor: str, window: int = 180) -> dict[str, float]:
+    """Annualized stdev of daily log returns over the trailing `window` calendar days (from SEP closeadj)."""
+    d1 = datetime.strptime(anchor, "%Y-%m-%d").date()
+    d0 = (d1 - timedelta(days=window)).isoformat()
+    rows = conn.execute(text("""
+        SELECT ticker, date, closeadj FROM sharadar_sep
+         WHERE date <= :a AND date >= :d0 AND closeadj IS NOT NULL AND closeadj > 0
+         ORDER BY ticker, date"""), {"a": anchor, "d0": d0}).fetchall()
+    series: dict[str, list] = defaultdict(list)
+    for r in rows:
+        series[str(r[0])].append(float(r[2]))
+    out = {}
+    for t, px in series.items():
+        if len(px) < 20:
+            continue
+        rets = [math.log(px[i] / px[i - 1]) for i in range(1, len(px)) if px[i - 1] > 0]
+        if len(rets) < 15:
+            continue
+        mu = sum(rets) / len(rets)
+        var = sum((x - mu) ** 2 for x in rets) / (len(rets) - 1)
+        out[t] = math.sqrt(var) * math.sqrt(252.0)
+    return out
+
+
+def _value_composite(f: dict) -> dict | None:
+    ys = {}
+    if f.get("ebitda") is not None and f.get("ev") and f["ev"] > 0:
+        ys["ebitda_ev"] = f["ebitda"] / f["ev"]
+    if f.get("fcf") is not None and f.get("marketcap") and f["marketcap"] > 0:
+        ys["fcf_mc"] = f["fcf"] / f["marketcap"]
+    if f.get("ps") and f["ps"] > 0:
+        ys["sales_yield"] = 1.0 / f["ps"]
+    if f.get("pe") and f["pe"] > 0:
+        ys["earn_yield"] = 1.0 / f["pe"]
+    return ys or None
+
+
+def _quality_composite(f: dict) -> dict | None:
+    ys = {}
+    if f.get("gp") is not None and f.get("assets") and f["assets"] > 0:
+        ys["gp_assets"] = f["gp"] / f["assets"]      # Novy-Marx gross profitability
+    if f.get("roe") is not None:
+        ys["roe"] = f["roe"]
+    if f.get("roic") is not None:
+        ys["roic"] = f["roic"]
+    return ys or None
+
+
+def build(anchors: list[str], with_vol: bool = True) -> dict[str, list[dict]]:
+    eng = get_engine()
+    cells: dict[str, list[dict]] = {}
+    with eng.connect() as conn:
+        sec = _sectors(conn)
+        for a in anchors:
+            ad = datetime.strptime(a, "%Y-%m-%d").date()
+            at = _closeadj_asof(conn, a)
+            back = _closeadj_asof(conn, (ad - timedelta(days=MOM_LOOKBACK)).isoformat())
+            skip = _closeadj_asof(conn, (ad - timedelta(days=MOM_SKIP)).isoformat())
+            fwd = {h: _closeadj_asof(conn, (ad + timedelta(days=h)).isoformat(), window=15) for h in HORIZONS}
+            sf1 = _sf1_raw_asof(conn, a)
+            a_prior = _assets_prioryear(conn, a)
+            vol = _trailing_vol_asof(conn, a) if with_vol else {}
+            rows = []
+            for t, c0 in at.items():
+                s = sec.get(t)
+                if not s:
+                    continue
+                f = sf1.get(t) or {}
+                b, k = back.get(t), skip.get(t)
+                mom = (k / b - 1.0) if (b and k and b > 0) else None
+                # investment = -asset growth
+                ap, an = a_prior.get(t), f.get("assets")
+                inv = -(an / ap - 1.0) if (ap and an and ap > 0) else None
+                # accruals = -(netinc - ncfo)/assets
+                ni, cf, asr = f.get("netinc"), f.get("ncfo"), f.get("assets")
+                acc = -((ni - cf) / asr) if (ni is not None and cf is not None and asr and asr > 0) else None
+                mc = f.get("marketcap")
+                realized = {}
+                for h in HORIZONS:
+                    fp = fwd[h].get(t)
+                    realized[h] = (fp / c0 - 1.0) if (fp and c0 > 0) else None
+                rows.append({
+                    "ticker": t, "anchor": a, "sector": s, "realized": realized,
+                    "value_c": _value_composite(f), "quality_c": _quality_composite(f),
+                    "momentum": mom, "investment": inv, "accruals": acc,
+                    "lowvol": (-vol[t] if t in vol else None),
+                    "size": (-math.log(mc) if (mc and mc > 0) else None),
+                })
+            cells[a] = rows
+            log.info("anchor %s: %d names (sf1=%d vol=%d)", a, len(rows), len(sf1), len(vol))
+    return cells
+
+
+def _score_factors(cells, regime=None):
+    """Attach within-(anchor,sector) z for every factor. Composites (value,quality) are z-avg of components."""
+    for a, rows in cells.items():
+        if regime and _regime(a) != regime:
+            continue
+        bysec = defaultdict(list)
+        for r in rows:
+            bysec[r["sector"]].append(r)
+        for s, grp in bysec.items():
+            # single-value factors
+            for fac in ("momentum", "investment", "accruals", "lowvol", "size"):
+                z = _z({r["ticker"]: r[fac] for r in grp if _finite(r.get(fac))})
+                for r in grp:
+                    r[f"_z_{fac}"] = z.get(r["ticker"])
+            # composite factors: z each component within sector, then average available
+            for fac, key in (("value", "value_c"), ("quality", "quality_c")):
+                comps = defaultdict(dict)
+                for r in grp:
+                    for cn, cv in (r.get(key) or {}).items():
+                        comps[cn][r["ticker"]] = cv
+                compz = {cn: _z(cv) for cn, cv in comps.items()}
+                for r in grp:
+                    vs = [compz[cn].get(r["ticker"]) for cn in compz if _finite(compz[cn].get(r["ticker"]))]
+                    r[f"_z_{fac}"] = (sum(vs) / len(vs)) if vs else None
+
+
+def _ic_rows(cells, fac, h, regime=None):
+    out = []
+    for a, rows in cells.items():
+        if regime and _regime(a) != regime:
+            continue
+        for r in rows:
+            v, rr = r.get(f"_z_{fac}"), r["realized"].get(h)
+            if not _finite(v) or rr is None:
+                continue
+            out.append({"symbol": r["ticker"], "anchor": r["anchor"], "horizon": h,
+                        "sector": r["sector"], "implied_return": v, "realized_return": rr})
+    return out
+
+
+def _corr_matrix(cells):
+    """Pearson correlation of the within-sector factor z-scores across all cells (the diversification map)."""
+    cols = {f: [] for f in FACTORS}
+    idx = []
+    for a, rows in cells.items():
+        for r in rows:
+            zs = {f: r.get(f"_z_{f}") for f in FACTORS}
+            idx.append(zs)
+    n = len(idx)
+    mat = {}
+    for i, f1 in enumerate(FACTORS):
+        for f2 in FACTORS[i:]:
+            xs = [(row[f1], row[f2]) for row in idx if _finite(row.get(f1)) and _finite(row.get(f2))]
+            if len(xs) < 50:
+                mat[f"{f1}|{f2}"] = None
+                continue
+            x = [a for a, _ in xs]; y = [b for _, b in xs]
+            mx, my = sum(x) / len(x), sum(y) / len(y)
+            sx = math.sqrt(sum((a - mx) ** 2 for a in x)) or 1.0
+            sy = math.sqrt(sum((b - my) ** 2 for b in y)) or 1.0
+            cov = sum((a - mx) * (b - my) for a, b in xs)
+            mat[f"{f1}|{f2}"] = round(cov / (sx * sy), 3)
+    return mat
+
+
+def run(*, anchors=None, with_vol=True, n_boot=120, progress_path="/tmp/fl.sum") -> dict[str, Any]:
+    anchors = anchors or quarterly_anchors()
+    cells = build(anchors, with_vol=with_vol)
+    _score_factors(cells)  # overall z (regime blocks re-use the same z; z is within anchor,sector so scope-free)
+    out: dict[str, Any] = {"n_anchors": len(cells),
+                           "avg_names": round(sum(len(v) for v in cells.values()) / max(1, len(cells))),
+                           "overall": {}, "by_regime": {}, "corr": {}}
+
+    def _flush():
+        if progress_path:
+            try:
+                open(progress_path, "w").write(_summary(out))
+            except Exception:
+                pass
+
+    # overall per-factor IC (+ block CI on 365d)
+    for fac in FACTORS:
+        d = {}
+        for h in HORIZONS:
+            R = _ic_rows(cells, fac, h)
+            ci = fs.bootstrap_ci(R, "sn_ic", n_boot=n_boot, block="anchor") if (h == 365 and len(R) > 30) else {}
+            d[h] = {"ic": round(fs.sn_ic(R) or 0, 4), "n": len(R),
+                    "ci": [round(x, 4) if x is not None else None for x in (ci.get("ci95") or [None, None])]}
+        out["overall"][fac] = d
+    _flush()
+    # per-regime per-factor IC @365d (the regime map for the blend)
+    for _lo, _hi, lab in REGIMES:
+        out["by_regime"][lab] = {}
+        for fac in FACTORS:
+            R = _ic_rows(cells, fac, 365, regime=lab)
+            out["by_regime"][lab][fac] = {"ic": round(fs.sn_ic(R) or 0, 4), "n": len(R)}
+        _flush()
+    out["corr"] = _corr_matrix(cells)
+    _flush()
+    return out
+
+
+def _summary(o):
+    lines = [f"anchors={o.get('n_anchors')} avg_names={o.get('avg_names')}"]
+    ov = o.get("overall", {})
+    if ov:
+        lines.append("OVERALL SN-IC (90/180/365d):")
+        for fac in FACTORS:
+            if fac in ov:
+                d = ov[fac]
+                lines.append(f"  {fac:11s} {d[90]['ic']:+.4f} / {d[180]['ic']:+.4f} / {d[365]['ic']:+.4f}"
+                             f"  ci365={d[365]['ci']} n={d[365]['n']}")
+    br = o.get("by_regime", {})
+    if br:
+        lines.append("BY REGIME @365d SN-IC:")
+        header = "  " + " ".join(f"{f[:4]:>7s}" for f in FACTORS)
+        lines.append(header)
+        for lab, d in br.items():
+            lines.append(f"  [{lab:11s}] " + " ".join(f"{d[f]['ic']:+7.3f}" for f in FACTORS))
+    cm = o.get("corr", {})
+    if cm:
+        lines.append("CORR (within-sector z):")
+        for k, v in cm.items():
+            if "|" in k and k.split("|")[0] != k.split("|")[1] and v is not None and abs(v) >= 0.15:
+                lines.append(f"  {k} = {v}")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    res = run()
+    print(json.dumps(res, indent=2, default=str))
+    print("\n[FACTOR-LIBRARY]\n" + _summary(res))
