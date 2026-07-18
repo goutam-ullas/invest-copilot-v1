@@ -44,10 +44,16 @@ def cutoff_clean(anchor: str) -> bool:
     return anchor > GPT4O_CUTOFF
 
 
-def cohort(conn, anchor: str, top_cap_n: int = 500, cheap_frac: float = 0.5) -> list[str]:
-    """mega-cap CHEAP cohort intersect extraction-covered + L1-invertible-eligible. Deterministic."""
-    covered = {r[0] for r in conn.execute(text(
-        "SELECT DISTINCT symbol FROM earnings_transcript_signals WHERE call_date <= :a"), {"a": anchor}).fetchall()}
+def cohort(conn, anchor: str, top_cap_n: int = 500, cheap_frac: float = 0.5, source: str = "transcript") -> list[str]:
+    """mega-cap CHEAP cohort intersect evidence-covered + L1-invertible-eligible. Deterministic.
+    source: 'transcript' (~218 names) or 'docs' (10-K/10-Q filings, ~1900 names — the powered path)."""
+    if source == "docs":
+        covered = {r[0] for r in conn.execute(text(
+            "SELECT DISTINCT symbol FROM company_docs WHERE published_at <= :a AND doc_type IN ('10-K','10-Q')"),
+            {"a": anchor}).fetchall()}
+    else:
+        covered = {r[0] for r in conn.execute(text(
+            "SELECT DISTINCT symbol FROM earnings_transcript_signals WHERE call_date <= :a"), {"a": anchor}).fetchall()}
     # mega-cap + cheapness from sharadar SF1 (PIT ART <= anchor)
     rows = conn.execute(text("""
         SELECT DISTINCT ON (ticker) ticker, marketcap, pe, ps
@@ -102,6 +108,26 @@ def evidence_for(conn, sym: str, anchor: str, blind: bool = False) -> dict:
 
 def evidence_richness(ev: dict) -> int:
     return sum(1 for v in ev.values() if v)
+
+
+def raw_evidence(conn, sym: str, anchor: str, blind: bool = False, max_chars: int = 3800) -> dict:
+    """Balanced RAW filing evidence <= anchor: skeptical (Item 1A risk factors) + narrative (MD&A) + structured
+    guidance. Named by default (legit for cutoff-clean). This is the powered-pilot evidence (fixes the transcript-
+    only strawman that only saw management's bullish spin)."""
+    ev = {}
+    for label, secs in (("risk_factors", ("ITEM_1A_RISK_FACTORS",)),
+                        ("mda", ("ITEM_7_MDA", "ITEM_2_MDA_10Q"))):
+        row = conn.execute(text("""
+            SELECT content FROM company_docs WHERE symbol=:s AND published_at<=:a AND section = ANY(:secs)
+             ORDER BY published_at DESC, chunk_index ASC LIMIT 1"""),
+            {"s": sym, "a": anchor, "secs": list(secs)}).fetchone()
+        if row and row[0]:
+            ev[label] = row[0][:max_chars]
+    g = conn.execute(text("SELECT * FROM earnings_transcript_signals WHERE symbol=:s AND call_date<=:a "
+                          "ORDER BY call_date DESC LIMIT 1"), {"s": sym, "a": anchor}).fetchone()
+    if g:
+        ev["guidance"] = _clean([dict(g._mapping)], _STRIP if blind else _DATE_KEYS)
+    return ev
 
 
 def judge(ev: dict, model: str = JUDGE_MODEL, blind: bool = False, sym: str | None = None) -> dict | None:
@@ -189,22 +215,24 @@ def _spearman(a, b):
 
 
 def run(*, anchors=("2024-06-02", "2024-12-02", "2025-06-02"), h=180, max_names=80,
-        blind_diag_n=20, progress="/tmp/pa.sum") -> dict:
-    """Phase-A pilot: NAMED cutoff-clean GPT-4o realism judge on the mega-cap cheap invertible cohort, transcript
-    evidence. Scores realism IC + ORTHOGONAL-to-QV IC + a named-vs-blind contamination diagnostic. GATED SPEND."""
+        blind_diag_n=20, source="transcript", evidence_fn=None, progress="/tmp/pa.sum") -> dict:
+    """Phase-A pilot: NAMED cutoff-clean GPT-4o realism judge on the mega-cap cheap invertible cohort.
+    POWERED path: source='docs', evidence_fn=raw_evidence (Item 1A risk + MD&A + guidance = balanced skeptical/
+    narrative), late-2025 anchors. Scores realism IC + ORTHOGONAL-to-QV IC + named-vs-blind diagnostic. GATED SPEND."""
+    ev_fn = evidence_fn or evidence_for
     eng = get_engine()
     rows = []; ncalls = 0; diag = []
     with eng.connect() as conn:
         for anchor in anchors:
             if not cutoff_clean(anchor):
                 continue
-            names = cohort(conn, anchor)[:max_names]
+            names = cohort(conn, anchor, source=source)[:max_names]
             log.info("anchor %s cohort=%d", anchor, len(names))
             for i, sym in enumerate(names):
                 imp = implied_for(sym, anchor)
                 if imp is None:
                     continue
-                ev = evidence_for(conn, sym, anchor, blind=False)
+                ev = ev_fn(conn, sym, anchor, blind=False)
                 if evidence_richness(ev) == 0:
                     continue
                 rr = _fwd_return(conn, sym, anchor, h)
@@ -217,7 +245,7 @@ def run(*, anchors=("2024-06-02", "2024-12-02", "2025-06-02"), h=180, max_names=
                 rows.append({"sym": sym, "anchor": anchor, "realism": float(j["realism_score"]),
                              "realized": rr, "val": v, "qual": q, "implied": imp.get("implied_5y_cagr")})
                 if anchor == anchors[0] and len([d for d in diag if d["anchor"] == anchor]) < blind_diag_n:
-                    evb = evidence_for(conn, sym, anchor, blind=True)
+                    evb = ev_fn(conn, sym, anchor, blind=True)
                     jb = judge(evb, blind=True); ncalls += 1
                     if jb and "realism_score" in jb:
                         diag.append({"sym": sym, "anchor": anchor, "named": float(j["realism_score"]),
