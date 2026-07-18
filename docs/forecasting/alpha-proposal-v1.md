@@ -1,0 +1,121 @@
+# Alpha Proposal v1 — The Expectations-Realism Engine (2026-07-18)
+
+The find-alpha stream, on top of the FROZEN deterministic spine (`spine-spec-v1.md`). Goal: a signal that beats
+the spine on RISK-ADJUSTED terms with genuine ALPHA — orthogonal to the purchasable factors AND the market,
+non-memorized, PIT. Grounded in a substrate map (expectations engine, LLM extractors, memorization firewall) —
+most of the machinery already exists.
+
+---
+
+## 1. The thesis (where alpha comes from)
+
+Every stock is priced to **implied expectations** (near-term growth g0, durability/fade, steady-state margin) —
+these are extractable DETERMINISTICALLY by back-solving the DCF from spot (`expectations_inversion:v1`, live). But
+the deterministic expectations-gap COLLAPSES TO VALUE (proven, `expectations_spine.py`): "cheap" = "low implied
+expectations." Value is smart-beta (spine).
+
+**The alpha is the SECOND question the numbers can't answer: are those implied expectations REALISTIC?** Two names
+equally cheap (same implied growth) split into:
+- **Mispricing** — realistic expectations EXCEED the implied -> the market under-expects -> LONG.
+- **Value trap** — implied expectations are STILL TOO HIGH given deteriorating reality -> SHORT.
+
+Mechanical value CANNOT separate these (it traps in GFC / late-cycle — we saw this: value IC +0.002 in the GFC).
+The separating information is QUALITATIVE and FORWARD: guidance trajectory + management credibility, competitive /
+demand inflections, capital-allocation and disruption signals — the narrative BEFORE it hits the numeric factors.
+That axis is exactly what an LLM reading filings/transcripts can judge, and exactly what value/quality/momentum miss.
+
+=> **Signal = within an equally-cheap cohort, the LLM-judged "realistic vs implied expectations" gap.** Conditional
+on cheapness -> orthogonal to value. Judgment (realism), not prediction (price) -> non-memorization-prone. Targets
+MEGA-CAPS (where reverse-DCF is cleanest, deterministic factors are WEAKEST per C1 ~0.63, and filings/transcripts
+are richest) — the deployable, high-capacity space.
+
+---
+
+## 2. Architecture (3 layers; LLM = JUDGMENT, never a return predictor)
+
+**L1 IMPLIED (deterministic, BUILT):** `expectations_inversion.invert_expectations(as_of=anchor)` -> implied g0 /
+fade / margin / 5y CAGR / growth_durability_pct per name. PIT on fundamentals (`company_facts` filed<=anchor).
+Design AROUND the consensus-snapshot leak (fundamentals-only inversion, or the anchored `consensus_snapshot(as_of)`).
+
+**L2 REALISM JUDGE (LLM; extractors BUILT, needs anchored reads + a judge prompt):** feed the LLM the QUALITATIVE
+evidence dated <= anchor — transcript `forward_guidance` direction + multi-quarter `guidance_trajectory`,
+`guidance_consistency.credibility_score` (deterministic mgmt track-record), `filing_sentiment.guidance_direction` /
+tone deltas, `opportunities.consensus_priced_in` / `disruption_winner`, `risk.disruption_flag`, `secular_narrative`.
+The LLM outputs a signed, bounded **realism score** ("are forward expectations more likely to be BEATEN or MISSED
+vs a neutral baseline, given this evidence?") — WITHOUT ever seeing price, the implied numbers, the ticker, or the
+fiscal period (memorization firewall). Structured/scored output (reuse the extractor schema pattern).
+
+**L3 COMBINER + ORTHOGONALIZER (deterministic):** gap = realism_score judged against the implied richness (high
+implied + low realism = short value-trap; low implied + high realism = long mispricing). Sector-neutralize;
+**residualize against the QV spine + market beta** (so what remains is the orthogonal component). Rank -> L/S overlay.
+
+---
+
+## 3. The memorization firewall (non-negotiable — the whole validity rests here)
+
+- LLM input: PIT qualitative text only (<= anchor), TICKER/NAME/PERIOD stripped (`v4_comparative_ranking` anonymize
+  arm), NO price / implied numbers / news. Output: a realism judgment, never a price/return.
+- **Validate real skill 4 ways:** (a) ANONYMIZED vs named arm — a real signal survives anonymization; a big gap =
+  memorization (the ~0.238 named-vs-clean collapse is the reference). (b) CUTOFF-MATCHED — GPT-4o (cutoff ~Oct-2023,
+  via OpenRouter) run ONLY on POST-cutoff anchors (2024-2026). (c) `ff_alpha` — the gap must show alpha AFTER netting
+  FF5+MOM (else it's repackaged value/quality). (d) ORTHOGONALITY — near-zero correlation to the QV spine + market.
+- **HARD CEILING (the structural truth):** a DEEP-history cutoff-clean LLM backtest is IMPOSSIBLE — no model has a
+  pre-2010 training cutoff, so it knows the outcomes. => LLM alpha is validated on the SMALL post-cutoff window +
+  the ANONYMIZATION firewall + the FORWARD LEDGER, NOT on 25y survivorship-free history. The deep-history spine is
+  the validated FLOOR; the LLM layer is a FORWARD-validated bet on top. This is honest and unavoidable.
+
+---
+
+## 4. Validation plan (sequenced, cost-aware, pre-registered kill criteria)
+
+**Phase A0 [cheapest warm-up, nearly deterministic]:** guidance-credibility-weighted signal =
+`guidance_consistency.credibility_score` x guidance direction, WITHIN the cheap cohort. Mostly deterministic (only
+guidance direction is LLM-extracted). Tests the mechanism (does credible guidance-raising separate mispricing from
+trap?) at low cost. Needs anchored reads + a modest historical guidance-direction backfill.
+
+**Phase A [the real gate — cutoff-clean firewall pilot]:** the full L2 realism judge, ANONYMIZED, cutoff-matched
+(GPT-4o on 2024-2026 anchors), on the MEGA-CAP cheap cohort (~top-500 by cap, the value-trap-prone half). Score:
+orthogonal IC within the cohort + `ff_alpha` + anon-vs-named gap. **KILL:** if the anonymized cutoff-clean realism
+judgment shows NO orthogonal alpha (IC~0) OR it's just memorization (large anon gap) OR it dies under FF5+MOM ->
+the LLM-alpha thesis is FALSIFIED; the spine stands alone as smart-beta. Bounded LLM spend (hundreds of names x a
+few anchors).
+
+**Phase B [if A passes — the honest OOS arbiter]:** run the signal LIVE monthly, log to `forecast_ledger`, resolve
+over weeks/months via `forecast_resolver`. Build anchored reads for all extractors + a modest cutoff-clean backfill
+to add post-cutoff anchors. The FORWARD LEDGER (not any backtest) is the arbiter for deployment / public claims.
+
+**Phase C [if forward-validated]:** productionize as a MEGA-CAP realism overlay on the frozen spine (the combined
+book = spine market-neutral premium + orthogonal realism alpha). Feeds the product's "trusted second opinion" (the
+value-trap-vs-mispricing call IS the "what do I believe about this held name" judgment).
+
+---
+
+## 5. What exists vs what to build
+
+BUILT: `expectations_inversion` (implied), all L2 extractors (guidance/credibility/sentiment/risk/opportunity),
+the anonymization arm, cutoff-matched OpenRouter (`_call_openrouter`), `forecast_ledger`+resolver, `ff_alpha`,
+`forecast_significance` (sn_ic/MDE/anchor-block). TO BUILD (modest): anchored (`<=anchor`) reads for the extractors;
+the L2 realism-judge prompt (blind, structured); the L3 combiner+orthogonalizer; the Phase-A firewall harness
+(reuse v4_comparative_ranking + expectations_inversion + ff_alpha). Main NEW cost = the cutoff-clean LLM pilot spend
+(bounded) + optional historical extraction backfill in Phase B.
+
+---
+
+## 6. Alternatives considered (recommend the above)
+
+- **Guidance-credibility revision (A0)** — cheaper, weaker; use as the warm-up, not the headline.
+- **Narrative/demand-inflection (the LLM H3)** — the deterministic H3 was capped ~0.01; the LLM version is untested
+  but lower-prior. Fold in as an L2 evidence input, not a standalone bet.
+- **Cross-entity / value-chain reasoning** — high-ceiling but hard to PIT + backtest; defer.
+The expectations-realism gap is the recommendation: strongest orthogonality story, connects to the LIVE engine, and
+attacks the exact failure of mechanical value (the trap) where the alpha is.
+
+---
+
+## 7. Honest framing
+
+This is the FRONTIER and a genuinely uncertain bet — memorization is a real ceiling and the validation is FORWARD,
+not backward. But it is the ONLY structurally-sound path to alpha-over-Street given everything proven this program:
+deterministic factors are modest smart-beta; the untapped edge is qualitative judgment on the value-trap-vs-
+mispricing question, in the mega-cap space, orthogonal to the factor zoo. First gate = the cheap, pre-registered,
+cutoff-clean Phase-A firewall pilot: it either shows an orthogonal realism edge or it kills the thesis honestly.
