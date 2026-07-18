@@ -1221,3 +1221,36 @@ C3 [THIRD] SPINE FREEZE + BASELINE DOC: lock the spec (QV 0.5/0.5 + trending-gat
 THEN -> THE "FIND ALPHA" STREAM: the LLM JUDGMENT LAYER on top of the FROZEN spine (expectations-realism,
 judgment-not-prediction, cutoff-clean) -- the only remaining path to alpha-over-Street, since the deterministic
 spine is confirmed modest-strength smart-beta. Its own design/plan opens once C1-C3 land.
+
+
+---
+
+C1 QV SIZE/CAPACITY DECOMPOSITION (2026-07-18, qv_capacity.py, full survivorship-free panel, 50 semi-annual
+anchors). Replaces the mislabeled "$2B=investable" proxy with the honest deployable picture.
+
+A1 -- QV (and QV+trending-gated momentum) Sharpe BY CAP QUINTILE (@180d; Q1 smallest -> Q5 largest):
+   Q1(micro) qv 0.56 (maxDD -80%!)   Q2 0.79   Q3(mid) 1.19 <-PEAK   Q4 0.87   Q5(mega) 0.63     ALL(eq-wt) 1.28
+   qvm       0.62                     1.15      1.35 <-PEAK          1.11      0.74                1.48
+ -> The edge is HUMP-SHAPED, peaking in MID-caps (Q3), NOT the tiniest. Q1 micro is weak + a -80% drawdown
+    (untradeable/distressed). Q5 mega (the most deployable) is the weakest TRADEABLE quintile (0.63). The equal-
+    weight 1.28 headline is a MID-CAP + cross-quintile-DIVERSIFICATION effect (higher than any single bucket),
+    NOT small-cap junk. (Correction to the earlier loose "1.25 lives in small-caps".) qvm > qv in EVERY quintile
+    -> the trending-gated momentum satellite is robust across the whole size spectrum (confirms P3.2).
+
+A2 -- BASKET WEIGHTING (@180d, full universe): equal 1.28 -> LIQUIDITY(ADV) 1.03 -> CAP 0.57. Realistic
+   construction HALVES the Sharpe: cap-weighting pushes the book into the weak mega quintile; liquidity-weighting
+   is the moderate middle. Deployable QV = ~0.6 (cap/mega-tilted) to ~1.0 (liquidity-weighted).
+
+A3 -- CAPACITY (cap-weighted QV, sqrt market-impact from real ADV, @180d): gross 0.57 -> $50M 0.49 -> $200M 0.38
+   -> $1B 0.21 -> $5B -0.16 -> $25B -0.80. Capacity BINDS: the edge survives to ~$1B, negative by ~$5B.
+   CAVEAT: IMPACT_COEF=0.1 (1% ADV -> ~100bps) is ~3-10x more AGGRESSIVE than realistic (~10-30bps) -> the AUM
+   levels are PESSIMISTIC; true capacity is higher (maybe ~$2-5B), but the SHAPE (decays w/ AUM, mega-tilted
+   construction weak) is robust. (Also A1@365d Q1 maxDD -25 is a compounding artifact of extreme micro returns;
+   ignore -- use @180d.)
+
+DEPLOYABLE BASELINE (the honest number the alpha layer must beat): the spine is a REAL smart-beta strategy but
+CAPACITY-LIMITED + MID-CAP-CONCENTRATED. At modest AUM (<$200M), liquidity-weighted QV+gated-momentum ~1.0-1.4
+Sharpe; at institutional AUM ($1B+), cap-weighted ~0.2-0.7 net of impact. The edge lives in MID-caps; MEGA-caps
+(the liquid deployable space) are the WEAKEST (qv 0.63) -> that is exactly where the LLM JUDGMENT LAYER has the
+most room (large, liquid, well-covered names where deterministic factors are arbitraged but qualitative judgment
+may still add). C1 done -> C2 monthly power-up next (use a liquidity-weighted or mid/mega universe, not the $2B cut).
