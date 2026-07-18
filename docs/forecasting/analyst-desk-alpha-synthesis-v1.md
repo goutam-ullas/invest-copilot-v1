@@ -342,3 +342,30 @@ null is not earned.** The faithful test (call it **F1′ — the variant-expecta
 show the deterministic PIT implied bar, require a structured belief→KPI→catalyst→EV output, score on a
 catalyst-length horizon with a convexity-aware metric (e.g. long-short decile *return*/skew, not IC). This is a
 materially different and more faithful test, and it is the pre-registered next step for 1B.
+
+### 3.3 F1′ RESULT (2026-07-19, `variant_expectations.py`) — faithful 1B is null-to-negative (underpowered)
+
+Built `variant_expectations.py` fixing FLAWS 1-5: shows the DETERMINISTIC PIT implied bar (implied 5y CAGR /
+terminal margin / durability from `expectations_inversion` — de-anchored numbers, cutoff-clean), requires a
+structured `{key_kpis, divergence, magnitude, confidence}` output, signal = divergence×magnitude×confidence
+(EV), scored by winsorized L/S quintile RETURN + top-quintile skew (convexity-aware, not IC). Two debugging
+finds: (a) a UNITS bug — `implied_5y_cagr`/`terminal_margin` are FRACTIONS (0.049=4.9%); pre-fix the model saw
+a broken ~0% bar and rubber-stamped "beat" everything; fixed (×100), and the bar has healthy cross-sectional
+spread (CAGR −5%..+37%, mean 12%). (b) a hard DATA constraint — the Item 1A/MD&A evidence backfill only reaches
+back to 2025-07 (738 syms; ~10-20 before), so the full 365d-horizon fix collides with the evidence window; best
+achievable = 6 monthly anchors 2025-07..2025-12 at 210d (still 2× F1's anchors + longer than 180d).
+
+**Result (n=314, 6 anchors, 210d, easy_games):** IC signal +0.0237, orthogonal-to-QV +0.0221 — same tiny ~0
+zone as F1/F2/F3. **EV-signal L/S quintile RETURN = −2.8% (t=−0.79)** — the confident "beat-the-bar" calls
+UNDERPERFORMED (not significant). The positive-IC / negative-tail-return split = the signal is NON-MONOTONIC in
+the extremes (the strongest "beat" calls held real losers) → no tradable convex edge. Contamination corr(named,
+blind) fell to 0.36 (vs 0.84-0.87 in F1) but IC_named +0.038 ≈ IC_blind +0.033 → identity changes the judgment
+without adding predictive power.
+
+**VERDICT: the 1B null is now EARNED.** F1's flaws were real (units bug, absolute-not-variant, convexity-blind)
+and fixing them did NOT rescue 1B — the faithful variant-expectations test is null-to-negative. Caveat, stated
+honestly: still underpowered (6 anchors, 210d, t not significant; the ideal 1-3yr catalyst horizon remains out
+of reach until the evidence backfill deepens AND the 2025-07+ anchors' 365d returns realize over 2026-2027).
+The correct instrument for an underpowered-but-live thesis is the program's designated arbiter — the FORWARD
+LEDGER (persist the variant signal, score live at 365d) — NOT more backtest bites (p-hacking risk). Across F1,
+F1′, F2, F3 the analytical + behavioral/structural edges do not beat the spine even when tested faithfully.
