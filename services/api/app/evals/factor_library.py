@@ -233,10 +233,21 @@ def _corr_matrix(cells):
     return mat
 
 
+def semiannual_anchors(start="2000-01-03", end="2024-07-02") -> list[str]:
+    """Jan + Jul anchors only (~50 vs ~99) — halves the resident panel to fit worker RAM; still covers all
+    7 regimes with real power at ~50 anchors × ~5,700 names."""
+    return [a for a in quarterly_anchors(start, end) if a[5:7] in ("01", "07")]
+
+
 def run(*, anchors=None, with_vol=True, n_boot=120, progress_path="/tmp/fl.sum") -> dict[str, Any]:
-    anchors = anchors or quarterly_anchors()
+    anchors = anchors or semiannual_anchors()
     cells = build(anchors, with_vol=with_vol)
     _score_factors(cells)  # overall z (regime blocks re-use the same z; z is within anchor,sector so scope-free)
+    # free the raw per-cell dicts/floats once z is computed — keep only _z_* + realized + sector (fits RAM).
+    for rows in cells.values():
+        for r in rows:
+            for k in ("value_c", "quality_c", "momentum", "investment", "accruals", "lowvol", "size"):
+                r.pop(k, None)
     out: dict[str, Any] = {"n_anchors": len(cells),
                            "avg_names": round(sum(len(v) for v in cells.values()) / max(1, len(cells))),
                            "overall": {}, "by_regime": {}, "corr": {}}
