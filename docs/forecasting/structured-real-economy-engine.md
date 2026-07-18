@@ -1088,3 +1088,33 @@ IC +0.040/+0.046, beats momentum ~0, shines COVID). The two results are on ORTHO
 NOT "add Layer A's z into the QV L/S." The "keep Layer A separate, don't blend into QV selection" conclusion
 STANDS; the "doesn't improve risk-adjusted return" phrasing was WRONG (it improves the CROSS-sector axis QV
 doesn't touch). To settle it properly: a portfolio-level two-sleeve bake-off (below).
+
+
+---
+
+P3.1 TWO-SLEEVE PORTFOLIO RESULT (2026-07-18, two_sleeve_engine.py, survivorship-free ever>=$2B, 40 semi-annual
+anchors, net-of-cost, guarded). Layer A measured on its PROPER CROSS-SECTOR axis (sector-rotation sleeve), not
+the within-sector residual. crisis guard fires 2008-07 + 2009-01.
+
+CONFIG                Sharpe@180 maxDD@180 | Sharpe@365 maxDD@365 | COVID@365
+ qv_only                 0.526    -0.135   |    0.62     -0.231   | +0.013
+ A_only (X-sector rot)   0.173    -0.311   |    0.195    -0.422   | +0.105
+ combined_riskparity     0.505    -0.190   |    0.521    -0.281   | +0.054
+ combined_w0.5           0.489    -0.203   |    0.489    -0.300   | +0.065
+ combined_w1.0           0.377    -0.313   |    0.383    -0.467   | +0.117
+ combined_w1.5           0.318    -0.421   |    0.330    -0.613   | +0.170
+
+VERDICT (the correction resolved — and the answer is the SAME, now measured right): Layer A's STANDALONE
+cross-sector rotation is a REAL but WEAK positive-Sharpe signal (0.17-0.20) with a big drawdown (-31/-42%),
+strong ONLY in COVID (+0.11@365d = the shock hedge). Combined with QV at ANY weight it does NOT beat QV-only on
+Sharpe OR maxDD: risk-parity (the best combo) is 0.505/0.521 vs qv_only 0.526/0.62, with worse maxDD
+(-0.19/-0.28 vs -0.135/-0.231); higher weights get progressively worse. WHY: even orthogonal, a ~0.18-Sharpe
+sleeve added to a ~0.6-Sharpe core lifts the theoretical optimum only ~sqrt(0.6^2+0.18^2)=0.63 (tiny), and
+risk-parity over-weights the weak sleeve + its fat left tail hurts maxDD. So: adding Layer A does NOT improve the
+combined equity portfolio's risk-adjusted return, even on its proper axis. It is (a) a weak standalone cross-
+sector signal, (b) a COVID/shock hedge, (c) valid in its PROD analyst-allocation use (beats momentum cross-
+sector, macro_deep_validate) -- NOT a Sharpe enhancer for the QV equity engine. CAVEAT: low-breadth rotation
+(11 sectors, 3v3) may understate a finer industry-level rotation, but the gap to QV is too large to flip.
+=> STATIC QV remains the core; Layer A stays a separate guarded shock-hedge / allocation overlay, not a blend.
+This is now the FINAL, correctly-measured answer to "does macro Layer A improve risk-adjusted return": no (for
+the combined equity portfolio); yes only as a narrow shock hedge. NEXT: P3.2 momentum-satellite gate-robustness.
