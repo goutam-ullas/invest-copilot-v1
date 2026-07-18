@@ -273,3 +273,72 @@ that prior.
 
 Either outcome is a real answer. The forward ledger arbitrates public claims; the backtest arbitrates whether a
 shape is worth forward-testing at all.
+
+---
+
+## PART 3 — TRANSFORMATION LEDGER + CRITIQUE (2026-07-19)
+
+### 3.1 Part-1 → design transformation ledger (what's actually tested vs designed)
+
+Honest audit: we turned Part 1 into a DESIGN and tested only THREE decomposed single-signal features. Most of
+the design is untested; one part is structurally un-backtestable.
+
+| Part-1 learning | Operationalized? | Tested? | Result |
+|---|---|---|---|
+| 1A Information edge (expert nets, alt-data, mosaic) | No — *by design* (can't out-buy pros; decays) | — | Correctly excluded |
+| 1B Reverse-DCF / price-implied expectations | Yes (`expectations_inversion:v1` live) + F1 | ✅ | Null (both pools) — **but see 3.2, the test was flawed** |
+| 1B Variant perception as STRUCTURED output (belief→why-wrong→edge-type→catalyst) | No | ❌ | Untested |
+| 1B KPI isolation / EV-framing / second-order | No | ❌ | Untested |
+| 1C Time-horizon arbitrage | Yes → F2 | ✅ | Falsified (continuation) |
+| 1C Forced sellers | Yes → F3 | ✅ | Underpowered, closed |
+| 1C Neglect premium / easy games | Yes → F1a filter | Partial | Built, used in F1 |
+| 1D Process-over-outcome / pre-reg / forward ledger | Yes — *our methodology* | ✅ meta | Working |
+| 1D Conviction sizing (half-Kelly) + **asymmetry / Bessembinder skew** | No | ❌ | Untested — real gap; IC tests are BLIND to convexity |
+| 1E Management quality | No → F4 | ❌ | Untested |
+| 1E Read-everything-at-breadth (depth-as-edge) | Used inside F1 | Partial | Not tested as its own edge |
+| 1E Integrated pitch→challenge→size→hold pipeline | Mapped §2.1, not built | ❌ | Untested |
+
+**Classification:** (a) TESTED → F1, F2, F3 (all null/closed). (b) TESTABLE-UNTESTED → F4, F5, structured
+variant-perception, KPI/EV, conviction/asymmetry sizing. (c) FORWARD-ONLY (can't backtest cleanly — a single
+integrated LLM buy/sell on a named company is maximally memorization-prone = the V4 failure) → the integrated
+pipeline judgment. Our firewalls FORCE decomposition; the decomposable parts tested so far are null, but **most
+of the analytical edge (1B) was never faithfully tested — see 3.2.**
+
+### 3.2 CRITIQUE — F1 was NOT a faithful test of 1B (do not accept the null yet)
+
+Before treating 1B (analytical edge / variant perception) as null, interrogate the operationalization. F1
+(`alpha_phase_a.judge`) asked GPT-4o for a single `realism_score ∈ [-1,1]` = "reasons to OUTPERFORM vs a
+NEUTRAL baseline," from truncated Item 1A + MD&A + guidance, **with price and implied expectations deliberately
+hidden**, scored by orthogonal-to-QV IC vs 180d return. Flaws, most-fatal first:
+
+- **FLAW 1 (fatal) — we withheld the bar, so we did NOT test variant perception at all.** 1B's core (Steinhardt;
+  Rappaport-Mauboussin PIE) is a RELATIVE judgment: where does your view differ from *what the market has
+  priced*? The PIE method is explicitly TWO skills — (1) read the implied bar, (2) judge if the company clears
+  it. We hid the bar (to dodge price-memorization) and asked for skill (2) against a NEUTRAL baseline → an
+  ABSOLUTE quality judgment, not a variant one. The entire "variant" — the edge — was removed by construction.
+  **Fix (memorization-safe): feed the DETERMINISTIC PIT implied expectations from `expectations_inversion` (an
+  implied 5y CAGR / margin, not a memorized price) and ask "the market is pricing X; is that too high/low given
+  the evidence?"** That is the actual 1B task and it is cutoff-clean.
+- **FLAW 2 — a scalar collapsed the structured thesis.** 1B/Pitch = consensus belief → why wrong → KPI →
+  catalyst → EV. We compressed all of it to one number with no reasoning scaffold. The structure IS the edge.
+- **FLAW 3 — no KPI isolation.** Mauboussin (*Measuring the Moat*): be right on the 1-2 variables that drive the
+  stock. We fed generic filings and asked a generic beat/miss → the model averages over everything and dilutes.
+- **FLAW 4 — EV/convexity never captured; the SCORING metric is wrong for 1B.** 1B: frequency ≠ expected value;
+  edge lives in asymmetry. `realism_score` is directional; IC/rank-correlation is BLIND to convexity. A name can
+  miss often yet carry huge convex upside (good EV) — invisible to an IC test. This is the same blind spot as
+  the untested 1D/Bessembinder skew dimension.
+- **FLAW 5 — horizon mismatch.** Scored vs 180d, but expectations-revision / variant-perception theses resolve
+  over the time-to-catalyst (often 1-3yr; 1C time-arb). 180d measures noise, not thesis resolution.
+- **FLAW 6 — orthogonalization may strip real edge.** A legitimate "priced-wrong" call co-moves with value;
+  forcing orthogonality to QV removes the part of the analytical edge that expresses through cheapness.
+- **FLAW 7 — thin evidence.** Item 1A + MD&A + guidance truncated to ~3800 chars ≠ the segment/unit-economics/
+  competitive-structure depth 1B actually uses; truncation may cut the material passage.
+- **FLAW 8 — single-shot, no adversarial pass.** 1E's ritual is pitch → adversarial challenge → revise. The F1
+  judge emitted one score with no bear/bull pressure test, using none of the LA's adversarial machinery.
+
+**Conclusion: F1 tested "can an LLM grade absolute business quality from thin filings on a 180d horizon with a
+convexity-blind metric" — NOT "can an LLM identify where the market's PRICED expectations are wrong." The 1B
+null is not earned.** The faithful test (call it **F1′ — the variant-expectations test**) fixes ≥ FLAWS 1-5:
+show the deterministic PIT implied bar, require a structured belief→KPI→catalyst→EV output, score on a
+catalyst-length horizon with a convexity-aware metric (e.g. long-short decile *return*/skew, not IC). This is a
+materially different and more faithful test, and it is the pre-registered next step for 1B.
