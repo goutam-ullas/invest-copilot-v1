@@ -136,3 +136,22 @@ not backward. But it is the ONLY structurally-sound path to alpha-over-Street gi
 deterministic factors are modest smart-beta; the untapped edge is qualitative judgment on the value-trap-vs-
 mispricing question, in the mega-cap space, orthogonal to the factor zoo. First gate = the cheap, pre-registered,
 cutoff-clean Phase-A firewall pilot: it either shows an orthogonal realism edge or it kills the thesis honestly.
+
+
+---
+
+PHASE-A PILOT RESULT #1 (2026-07-18, alpha_phase_a.run, ~$6, named cutoff-clean GPT-4o, TRANSCRIPT-ONLY evidence):
+INCONCLUSIVE, LEANING NEGATIVE, UNDERPOWERED. n=51 judgments / 2 anchors (2024-12, 2025-06; 2024-06 dropped =
+thin transcript coverage). IC realism vs realized -0.118; IC realism ORTHOGONAL-to-QV -0.096; corr(realism,QV)
+-0.04 (orthogonal to value = good, but negatively predictive).
+READ: NOT the hypothesized positive alpha, but NOT a clean kill either -- n=51 is noise-band, and TRANSCRIPT-ONLY
+evidence likely measures PRICED-IN MANAGEMENT OPTIMISM (the bullish guidance spin the market already saw), not
+REALISM. The negative sign is consistent with "sell the news": given only the bullish transcript, the LLM echoes
+management. To judge REALISM the evidence pack MUST include the SKEPTICAL side -- risk factors (Item 1A), guidance
+CREDIBILITY track-record (guidance_consistency), competitive/disruption flags -- which the transcript-only pilot
+omitted (coverage was thin). DIAGNOSIS: the cheap gate de-risked correctly -> (a) covered cohort thinner than
+hoped, (b) thesis untestable on transcript-only. NEXT DECISION: (A) invest in the fuller test = Haiku backfill of
+risk+credibility+opportunity evidence over a broader cohort on the 2025 sweet-spot anchors + more names (~$30-50)
+for a POWERED, skeptic-informed realism test; (B) treat the weak negative as a soft kill (spine stands alone);
+(C) pivot (test the contrarian/priced-in read, or a different evidence design). Recommend (A) with a pre-registered
+power target (n>=200) before concluding -- the pilot tested a strawman (optimism echo), not the thesis (realism).
