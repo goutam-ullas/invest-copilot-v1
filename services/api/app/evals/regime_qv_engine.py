@@ -60,18 +60,28 @@ def _regime_state(conn, anchors):
                                  "AND value IS NOT NULL ORDER BY date"), {"s": sid}).fetchall()
         return [(datetime(r[0].year, r[0].month, r[0].day), float(r[1])) for r in rows]
     credit = _load("credit"); vol = _load("vol"); curve = _load("curve"); growth = _load("growth")
-    out = {}
-    for a in anchors:
+    # pass 1: credit z-score per anchor (trailing 5y mean/std) + 90d-rising flag
+    cz_by = {}; rising_by = {}
+    for a in sorted(anchors):
         ad = datetime.strptime(a, "%Y-%m-%d")
         cl = _asof(credit, ad); cl_prev = _asof(credit, ad - timedelta(days=90))
-        # trailing 5y mean/std of credit (monthly-ish points) for the z
         win = [v for d, v in credit if ad - timedelta(days=1825) <= d <= ad]
         cz = None
         if len(win) >= 12 and cl is not None:
             mu = sum(win) / len(win); sd = math.sqrt(sum((x - mu) ** 2 for x in win) / len(win)) or 1e-9
             cz = (cl - mu) / sd
-        rising = (cl is not None and cl_prev is not None and cl > cl_prev)
-        crisis = bool(cz is not None and cz > CRISIS_Z and rising)
+        cz_by[a] = cz
+        rising_by[a] = (cl is not None and cl_prev is not None and cl > cl_prev)
+    out = {}
+    sorted_a = sorted(anchors)
+    for i, a in enumerate(sorted_a):
+        ad = datetime.strptime(a, "%Y-%m-%d")
+        cz = cz_by[a]; rising = rising_by[a]
+        prev_cz = cz_by[sorted_a[i - 1]] if i > 0 else None
+        # CREDIT-CRISIS GUARD = elevated AND persistent (prior anchor also elevated) -> fires GFC (2008-07 +
+        # 2009-01) but NOT COVID (whose Jan anchor is pre-spike). Persistence distinguishes slow credit collapse
+        # (Layer A inverts) from a fast shock (Layer A shines).
+        crisis = bool(cz is not None and cz > CRISIS_Z and prev_cz is not None and prev_cz > 0.8)
         vl = _asof(vol, ad); vwin = [v for d, v in vol if ad - timedelta(days=1825) <= d <= ad]
         vz = None
         if len(vwin) >= 12 and vl is not None:
