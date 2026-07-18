@@ -871,3 +871,41 @@ FINDINGS:
 CAVEATS unchanged: purchasable factors (quality=QMJ/RMW, ~0 alpha vs the zoo); equal-weight IC overstates the
 large-cap-investable edge. The engine is smart-beta-sound; edge-over-Street still needs regime-timing + the LLM
 judgment layer. Modules: factor_library.py (semi-annual + freed cells to fit worker RAM). Commit pending.
+
+
+---
+
+FACTOR-BLEND RESULT (2026-07-18, factor_blend.py, Sharadar SFA, 50 semi-annual anchors, survivorship-free,
+sector-neutral tercile L/S, GROSS). Does expanding the factor set help, and how to combine? Answer: YES, but
+only a QUALITY+VALUE core — momentum/lowvol don't earn core weight at 90-365d.
+
+WINSORIZED L/S Sharpe (winsor=0.02 fwd returns; RAW was fat-tail-contaminated -> see below):
+  quality  1.07@180 / 0.85@365   (best single)      value 0.95 / 0.80
+  momentum 0.41 / 0.09           lowvol 0.40 / 0.17  (real but weak at these horizons)
+  QV (quality50/value50)  1.28@180 / 1.16@365  <-- BEST: beats quality-alone
+  qvm (+momentum) 0.72 | qvlv (+lowvol) 0.59 | blend3 (v+q+m eq) 0.61 | cons 0.64  (all WORSE than quality)
+
+PAIRED (winsor Sharpe@180 vs quality, anchor block-bootstrap):
+  QV: sharpe_diff +0.205, ci[-0.10,+0.48], frac_beats_quality=0.858  <-- directionally strong (86%), not 95%@50anch
+  qvm -0.36 (frac .05) | qvlv -0.48 (0) | cons -0.43 (0) | blend3 -0.47 (.03) | momentum -0.67 (0) | lowvol -0.67 (0)
+  value -0.12 (.35)  -> every non-QV candidate is WORSE than quality alone.
+
+KEY DIAGNOSTIC — IC vs Sharpe divergence (the survivorship-free fat-tail trap): RAW equal-weight tercile L/S gave
+momentum -0.12 and lowvol -0.20 Sharpe DESPITE +0.069/+0.162 IC — because the extreme short legs (past losers /
+high-vol) contain crushed names that BOUNCE explosively in a survivorship-free universe, pulling the short-leg
+MEAN up. Winsorizing fwd returns at sector p2/p98 flips both POSITIVE (momentum -0.12->+0.41, lowvol -0.20->+0.40)
+-> confirms the negatives were pure fat-tail artefacts. LESSON: rank-IC alone overstates tradable edge; equal-weight
+extreme L/S in a survivorship-free panel MUST be winsorized/robustified or it lies about momentum & lowvol.
+
+FINDINGS:
+1. The diversification lift is REAL but ONLY for the strong orthogonal CORE: QUALITY+VALUE (Sharpe 1.28) beats
+   quality-alone (1.07) and value-alone (0.95), 86% bootstrap-confident. This is the deterministic engine core.
+2. Momentum & lowvol are REAL (positive IC + positive winsorized standalone Sharpe) but WEAK at 90-365d (~0.40)
+   and mixing them into the core HURTS (equal-ish weights over-weight them vs their tiny mean-variance-optimal
+   weight). Momentum's natural horizon is ~500d (term-structure memory) — not a core 90-365d factor. Keep them as
+   SMALL regime-conditional satellites at most, NOT core weight.
+3. => CORE deterministic engine = QUALITY + VALUE (~50/50), regime-tilted (value in recovery/reflation, quality
+   in GFC/late-cycle/inflation per factor_library regime map). Conservative sleeve = quality-heavy (1.07, positive
+   every regime, defensive). Aggressive = QV + a momentum satellite in trending regimes (ZIRP/late-cycle where mom
+   IC hit ~0.10). CAVEATS: winsorized+GROSS (no costs), 50 semi-annual anchors (QV>quality is 86% not 95% — firm
+   up at monthly), purchasable (quality=QMJ/RMW, value=HML; ~0 alpha vs zoo). Modules: factor_blend.py.
