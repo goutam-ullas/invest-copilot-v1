@@ -34,8 +34,22 @@ from sqlalchemy import text
 from ..db import get_engine
 from . import factor_panel as fp
 from . import macro_betas as mb
-from .macro_factor_backtest import _ridge_fit, _ridge_pred
 from .deep_backbone import REGIMES, _regime, COMMON_CATEGORIES, _finite
+
+
+def _ridge_fit(X, y, alpha):
+    import numpy as np
+    A = np.array(X, dtype=float); yv = np.array(y, dtype=float)
+    mu = A.mean(axis=0); sd = A.std(axis=0); sd[sd == 0] = 1.0
+    As = (A - mu) / sd; ybar = yv.mean(); yc = yv - ybar; p = As.shape[1]
+    coef = np.linalg.solve(As.T @ As + alpha * np.eye(p), As.T @ yc)
+    return (mu, sd, ybar, coef)
+
+
+def _ridge_pred(model, x):
+    import numpy as np
+    mu, sd, ybar, coef = model
+    return float(ybar + ((np.array(x, dtype=float) - mu) / sd) @ coef)
 
 log = logging.getLogger(__name__)
 
