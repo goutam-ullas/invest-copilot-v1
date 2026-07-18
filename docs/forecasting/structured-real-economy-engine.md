@@ -941,3 +941,41 @@ diversification (maxDD -3.9% vs -10/-15% components) is the strongest single arg
 risk-profile mapping (QV=balanced, quality=safe sleeve, momentum=dangerous satellite only). Module: factor_confirm.py.
 NEXT: deep-validate Layer A (macro tilt) across all regimes on the survivorship-free history, then the regime-tilted
 QV engine.
+
+
+---
+
+LAYER A DEEP VALIDATION (2026-07-18, macro_deep_validate.py, Sharadar SFA survivorship-free, 2217 names ever>=\$2B
+incl. delisted, 38 semi-annual anchors 2005-2024, weekly-OLS macro betas on deep FRED -> walk-forward ridge ->
+per-regime IC vs momentum). The founder's Q2: is Layer A robust across regimes on deep history, or a recent-window
+artefact? Answer: robust IN AGGREGATE, but with a specific, actionable GFC/credit-crisis FRAGILITY.
+
+OVERALL (macro tilt vs momentum baseline):
+  180d: MACRO ic=0.048 sn_ic=0.035  |  MOM ic=-0.003 sn_ic=0.004
+  365d: MACRO ic=0.040 sn_ic=0.046  |  MOM ic=+0.007 sn_ic=0.015
+  -> macro tilt is POSITIVE and clearly BEATS momentum survivorship-free 2005-2024. NOT a pure recent artefact.
+
+BY REGIME (macro sn_ic @180d / @365d ; the story is asymmetric):
+  GFC        -0.008 / -0.241   <-- FAILS (plain ic -0.23/-0.47): ridge fit on calm 2005-07 mispredicts INTO the
+                                    slow credit collapse (the beta->return map INVERTS at the regime break).
+  COVID      +0.101 / +0.120   <-- SHINES (while MOM crashes -0.137/-0.214): captures the reflation/rate/vol shock
+                                    exactly when momentum blows up. Layer A's "pays when macro-vol high" thesis, live.
+  ZIRP       +0.057 / +0.041   late_cycle +0.005 / +0.062   inflation -0.030 / +0.058 (mom beats it @180d)
+  (dotcom/recovery: no predictions -- walk-forward needs MIN_TRAIN resolved anchors, starts ~2008.)
+
+THE KEY FINDING (symmetric mirror of the value result): the ORIGINAL Layer A validation was on the RECENT
+(post-2015, COVID-heavy) window -> it SAMPLED Layer A's BEST regime (COVID) and MISSED the GFC -> it OVERSTATED
+robustness. Deep survivorship-free history reveals the GFC/credit-crisis fragility the recent window hid. (For
+value the recent window was its WORST regime -> understated it. Same lesson, opposite sign: recent-window
+validation systematically misprices a strategy by omitting its extreme historical regime.)
+
+MECHANISM: walk-forward macro-timing cannot anticipate a beta-map inversion at a slow credit-crisis onset. The
+ridge is trained on the pre-crisis relationship; the GFC broke it. COVID (a fast V-shape where the pre-shock
+relationships held through the recovery) did NOT break it -> Layer A won there. CAVEAT: GFC = only ~2 anchors
+(n=2896) -> low power, but the magnitude (-0.47 plain) + the coherent mechanism make the fragility real.
+
+IMPLICATION for the regime-tilted QV engine: Layer A is a VALID cross-sector conditioner most of the time and
+especially valuable in high-vol shocks (COVID) -> keep it live. BUT it must carry a CREDIT-CRISIS GUARD (when
+credit spreads blow out / a crisis flag fires, DOWN-WEIGHT the macro tilt -- its predictions invert). This
+strengthens the case for the QV CORE as the stable base (quality CARRIED the GFC at +0.094 within-sector IC) with
+Layer A as a conditional overlay turned DOWN in credit crises. Module: macro_deep_validate.py.
