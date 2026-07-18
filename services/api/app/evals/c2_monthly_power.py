@@ -167,29 +167,39 @@ def _ls_sharpe(cells, trend, mode, h, ppy, winsor=0.02, q=1 / 3):
     return sh, sh1, sh2, len(ser)
 
 
-def run(*, anchors=None, n_boot=300) -> dict[str, Any]:
+def run(*, anchors=None, n_boot=150, progress_path="/tmp/c2.sum") -> dict[str, Any]:
     anchors = anchors or monthly_anchors()
     cells, trend = build(anchors)
     ppy_by = {21: 12.0, 63: 4.0, 180: 2.0}
     out: dict[str, Any] = {"n_anchors": len(cells), "n_trending": sum(1 for a in cells if trend.get(a)),
-                           "by_horizon": {}}
+                           "by_horizon": {h: {} for h in HORIZONS}}
+
+    def _flush():
+        if progress_path:
+            try: open(progress_path, "w").write(_summary(out))
+            except Exception: pass
+
+    # PASS 1 — point estimates (sn_ic + Sharpe + halves), flush per horizon (the powered confirmation)
     for h in HORIZONS:
-        hd = {}
+        hd = out["by_horizon"][h]
         for mode in ("qv", "gated", "ungated"):
             R = _rows(cells, trend, mode, h)
             sh, sh1, sh2, n = _ls_sharpe(cells, trend, mode, h, ppy_by[h])
             hd[mode] = {"sn_ic": round(fs.sn_ic(R) or 0, 4), "sharpe": sh, "sh_h1": sh1, "sh_h2": sh2, "n": len(R)}
-        # powered paired sig: gated vs qv (and ungated vs qv) on sn_ic, anchor-block
+        _flush()
+    # PASS 2 — anchor-block CIs (the slow part): gated/ungated vs qv, flush per horizon
+    for h in HORIZONS:
+        hd = out["by_horizon"][h]
+        qv_rows = _rows(cells, trend, "qv", h)
         for cand in ("gated", "ungated"):
-            pd = fs.paired_diff(_rows(cells, trend, cand, h), _rows(cells, trend, "qv", h),
-                                "sn_ic", n_boot=n_boot, block="anchor")
+            pd = fs.paired_diff(_rows(cells, trend, cand, h), qv_rows, "sn_ic", n_boot=n_boot, block="anchor")
             diff = pd.get("diff_point"); mde = pd.get("min_detectable_effect_80pw")
             hd[f"{cand}_vs_qv"] = {"diff": round(diff, 4) if diff is not None else None,
                                    "ci95": [round(x, 4) if x is not None else None for x in (pd.get("diff_ci95") or [None, None])],
                                    "mde": round(mde, 4) if mde is not None else None,
                                    "above_mde": (diff is not None and mde is not None and abs(diff) > mde),
                                    "p": pd.get("bootstrap_p_two_sided")}
-        out["by_horizon"][h] = hd
+        _flush()
     return out
 
 
