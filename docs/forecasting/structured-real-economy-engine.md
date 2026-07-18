@@ -1302,3 +1302,32 @@ The deterministic spine is FROZEN. Canonical spec + deployable baseline: `docs/f
 PHASE 4 (C1 size/capacity + C2 monthly power + C3 freeze) COMPLETE. The deterministic research stream is CLOSED
 -- it is confirmed modest-strength smart-beta. OPEN NEXT: the FIND-ALPHA stream = the LLM JUDGMENT LAYER on the
 frozen spine (its own plan), aimed at the mega-cap space where the deterministic edge is weakest.
+
+
+---
+
+MARKET COMPARISON (2026-07-18, market_compare.py, monthly 2000-2024 = 295 anchors, cap-weighted, annualized).
+Answers "does the S&P beat this?". Clean read = 21d (monthly non-overlapping); 63d is OVERLAP-DISTORTED.
+
+  universe/horizon  portfolio    ann_ret  vol    Sharpe  maxDD    corr(to mkt)
+  top2000 21d       market       -0.5%    17.1%  0.061   -73%     (S&P proxy, long-only)
+                    long_tilt    +2.6%    15.5%  0.249   -55%     0.975
+                    mn_ls        +4.6%     5.9%  0.784   -14.5%   -0.447    <- market-neutral: best Sharpe, low vol/DD
+                    long_tilt active-vs-market: IR 0.709 (+2.8%/yr)
+  midcap 21d        mn_ls        +5.1%     6.2%  0.839   -16%     -0.317
+  (63d overlap-distorted): mn_ls Sharpe 1.09 (top2000) / 1.31 (midcap); long_tilt active IR 0.95-1.33.
+
+VERDICT (the crux the user's intuition missed): on RAW RETURN the long-only market/tilt returns MORE (captures the
+equity premium) BUT at 3x the vol and 3-5x the drawdown. On RISK-ADJUSTED (Sharpe) the MARKET-NEUTRAL factor book
+WINS decisively -- Sharpe ~0.78-1.3 at ~6-10% vol and -15/-29% maxDD, vs the market's much lower Sharpe. AND it is
+NEGATIVELY correlated to the market (-0.29 to -0.45) -> a genuine DIVERSIFIER/hedge, not a market substitute. The
+long-only TILT beats the market by +2.8-7.6%/yr active (IR 0.7-1.3) -> the factor also works as an OVERLAY on the
+market (corr 0.97 = market + a small alpha).
+=> "S&P vs this" is the wrong frame. Market-neutral QV+gated-momentum is a HIGHER-SHARPE, LOWER-RISK, DIVERSIFYING
+book (better than the S&P on risk-adjusted terms); the tilt is a positive overlay ON the S&P. Neither says abandon.
+CAVEATS (do not over-read the absolute MARKET Sharpe): my market proxy is imperfect -- (a) forward returns
+winsorized at p1/p99 clips the RIGHT tail -> biases the DIRECTIONAL market return DOWN (the 0.06 @21d is too low;
+a clean S&P Sharpe over 2000-2024 is ~0.4-0.5), (b) top-2000-survivorship-free != S&P 500, (c) 63d is overlap-
+inflated, (d) L/S is GROSS (shorting costs real). The market-neutral book's OWN numbers (Sharpe/vol/DD/negative
+corr) are robust to (a) since it's a difference of legs. Bottom line unchanged: the factor edge is a real, modest,
+diversifying market-neutral premium -> reinforces that alpha-over-Street must come from the LLM layer.
