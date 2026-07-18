@@ -226,6 +226,39 @@ fallen-angel calendars, with the LLM only judging whether the forced-selling ove
 real fundamental problem. Next cheapest is **F2 (time-horizon arbitrage)**. Each is a NEW pre-registered
 hypothesis.
 
+### 2.4c F2 + F3 DETERMINISTIC BACKBONES (2026-07-19, `structural_signals.py`) — zero-LLM, at power
+
+Per program rule (prove the deterministic structure before any LLM spend). Both tested as orthogonal-to-(QV +
+12-1 momentum) overlays on the survivorship-free 1998+ panel (~5,600–5,760 names/anchor), winsorized L/S,
+anchor-block CI.
+
+**F2 — long-term reversal (De Bondt-Thaler; time-horizon backbone) = FALSIFIED (wrong sign).** Signal
+= −(trailing-36mo return). 44 semiannual anchors 2003-2024. Orthogonal-to-QV+mom IC @365d = **−0.0595**, CI
+[−0.078, −0.042] (significant but NEGATIVE) → past WINNERS keep winning: the panel shows long-term
+**CONTINUATION, not reversal**. The continuation residual is statistically real but its orthogonal winsor L/S
+Sharpe is only ~0.06 — economically trivial, and it is just intermediate-horizon momentum (Novy-Marx), not a
+novel orthogonal edge. **F2 closed.**
+
+**F3 — tax-loss / January reversal (forced-seller) = suggestive but underpowered (full panel).** Signal
+= −(trailing-11mo return) at a Dec-1 anchor, 26 annual anchors 1999-2024. @60d (the Jan window): orthogonal-to-
+QV+mom IC **+0.0147** (CI [−0.005, +0.033], straddles 0) but winsor L/S **Sharpe 0.59** (a decile-spread win the
+IC underweights — the QMOM pattern). SEASONALLY COHERENT: decays to −0.26 Sharpe by 120d — the transient Dec→Jan
+bounce signature. But at n=26 annual anchors the per-trade Sharpe ≈0.24 → t≈1.2, NOT significant. **Small-cap
+refinement ($100M-$2B, where tax-loss selling dominates) did NOT rescue it:** orth IC +0.0164 (CI [−0.003,
++0.038], still straddles 0), L/S Sharpe 0.55, same 120d decay — same magnitude, same non-significance. **F3
+closed: a real directional+seasonal signature but underpowered (t≈1.2) in BOTH panels + a once-a-year low-
+capacity trade → does not clear the bar.**
+
+**FORK VERDICT (F1+F2+F3 all closed):** three of the design's five candidate features — expectations-realism
+(both pools), long-term reversal, tax-loss/January (full + small-cap) — tested at power, NONE clears the "beat
+the spine" bar. This is the SAME wall the within-sector deterministic program hit: public standalone signals,
+whether deterministic or LLM-judged, land ~0.01–0.06 IC / below MDE. F4 (mgmt-quality) + F5 (change-extraction)
+remain untested but are LLM-feature plays with a now-low prior. The accumulated evidence strongly favors the
+program conclusion: **the deployable edge is the frozen spine (QV + trending-gated momentum); the LLM's durable
+role is PRODUCT DEPTH (the trusted second opinion / captured conviction / revisit loop — the wedge), not a
+return-beating alpha signal.** Any F4/F5 attempt = a new pre-registered hypothesis entered with eyes open to
+that prior.
+
 ### 2.5 Sequenced next step (backtest-first, per program discipline)
 
 1. **Build stage-1 (the "easy-games" universe filter)** deterministically — coverage count + size + complexity
