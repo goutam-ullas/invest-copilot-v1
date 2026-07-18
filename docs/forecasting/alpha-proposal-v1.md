@@ -51,18 +51,35 @@ implied + low realism = short value-trap; low implied + high realism = long misp
 
 ---
 
-## 3. The memorization firewall (non-negotiable — the whole validity rests here)
+## 3. The leakage firewall — two concerns, both about the FUTURE (revised 2026-07-18)
 
-- LLM input: PIT qualitative text only (<= anchor), TICKER/NAME/PERIOD stripped (`v4_comparative_ranking` anonymize
-  arm), NO price / implied numbers / news. Output: a realism judgment, never a price/return.
-- **Validate real skill 4 ways:** (a) ANONYMIZED vs named arm — a real signal survives anonymization; a big gap =
-  memorization (the ~0.238 named-vs-clean collapse is the reference). (b) CUTOFF-MATCHED — GPT-4o (cutoff ~Oct-2023,
-  via OpenRouter) run ONLY on POST-cutoff anchors (2024-2026). (c) `ff_alpha` — the gap must show alpha AFTER netting
-  FF5+MOM (else it's repackaged value/quality). (d) ORTHOGONALITY — near-zero correlation to the QV spine + market.
-- **HARD CEILING (the structural truth):** a DEEP-history cutoff-clean LLM backtest is IMPOSSIBLE — no model has a
-  pre-2010 training cutoff, so it knows the outcomes. => LLM alpha is validated on the SMALL post-cutoff window +
-  the ANONYMIZATION firewall + the FORWARD LEDGER, NOT on 25y survivorship-free history. The deep-history spine is
-  the validated FLOOR; the LLM layer is a FORWARD-validated bet on top. This is honest and unavoidable.
+Two DISTINCT leakage concerns, neither of which requires anonymization:
+- **(1) No post-anchor INPUTS:** feed only qualitative text dated <= anchor (anchored `<= anchor` reads), no price /
+  implied numbers.
+- **(2) No post-anchor TRAINING knowledge:** use a CUTOFF-MATCHED model on anchors strictly AFTER its training cutoff
+  (GPT-4o ~Oct-2023 -> use 2024-2025 anchors, with a buffer). Then the model cannot know the future.
+
+**If (1)+(2) hold, KNOWING THE COMPANY IS NOT LEAKAGE** — the model's knowledge of the business/competitors/history is
+all pre-cutoff = pre-anchor = the legitimate context a real analyst at the anchor would have. So the PRIMARY run is
+**NAMED + FULL CONTEXT** (cleaner AND stronger; it's the deployable config). Anonymization removes legitimate context
+and is NOT the primary firewall.
+
+- **Anonymization -> demoted to a DIAGNOSTIC arm (contamination check), not the signal.** It was a proxy firewall for
+  PRE-cutoff anchors (where the model DOES know the future) — imperfect + context-destroying. Its one job now: on a
+  supposedly cutoff-clean anchor, if NAMED predicts realized outcomes much better than ANONYMIZED, the cutoff is not
+  actually clean (the model is smuggling post-cutoff knowledge via the name). On a truly clean anchor, named beats
+  anon only via LEGITIMATE pre-cutoff context, not outcome-recall.
+- **Validate real skill:** (a) `ff_alpha` — alpha must survive netting FF5+MOM (else repackaged value/quality).
+  (b) ORTHOGONALITY — near-zero correlation to the QV spine + market. (c) NAMED-vs-ANON diagnostic — flags cutoff
+  contamination (the ~0.238 named-vs-clean collapse is the reference for a leaky setup).
+- **KEY INSIGHT:** the genuinely NEW information is the window BETWEEN the model cutoff and the anchor — recent
+  filings/guidance the model could NOT have memorized (post-cutoff) but a PIT analyst WOULD know. Frame the judge as
+  "given what you know about this company [pre-cutoff] + this FRESH evidence [cutoff->anchor], are forward
+  expectations realistic?" Model's own knowledge = base; fresh extracted evidence = the edge/signal.
+- **HARD CEILING (unchanged):** a DEEP-history cutoff-clean LLM backtest is IMPOSSIBLE (no model has a pre-2010
+  cutoff). => LLM alpha is validated on the SMALL post-cutoff window + the FORWARD LEDGER (truly un-trainable), NOT
+  25y history. The deep spine is the validated FLOOR; the LLM layer is a FORWARD-validated bet on top. Cutoffs are
+  FUZZY -> use a buffer (2025 anchors), keep the anon diagnostic, and treat the forward ledger as the final arbiter.
 
 ---
 

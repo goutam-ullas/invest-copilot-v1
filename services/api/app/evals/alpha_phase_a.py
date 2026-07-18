@@ -6,8 +6,10 @@ Pipeline PROVEN end-to-end by smoke (2025-06 anchor, GPT-4o judge, OpenRouter ke
      growth_durability_pct, invertible flag. ~1/3 of names not invertible (sector routing / sparse data).
   L2 EVIDENCE (anchored, cleaned): latest rows <= anchor from earnings_transcript_signals / filing_sentiment /
      filing_opportunities / filing_risk_factors, with identifying keys stripped (blind).
-  L2 JUDGE (LLM, GATED): blind GPT-4o realism score in [-1,1] from the anonymized evidence (never sees price/
-     implied/ticker). Cutoff-clean iff anchor > model cutoff (GPT-4o ~Oct-2023 -> use 2024-2025 anchors).
+  L2 JUDGE (LLM, GATED): GPT-4o realism score in [-1,1]. PRIMARY = NAMED/full-context (legit for a cutoff-clean
+     model — all its knowledge is pre-anchor); anonymized = DIAGNOSTIC arm only (contamination check). Never sees
+     price/implied. Cutoff-clean iff anchor > model cutoff (GPT-4o ~Oct-2023 -> use 2024-2025 anchors, w/ buffer).
+     KEY: the model's own pre-cutoff knowledge = base context; the FRESH (cutoff->anchor) evidence = the signal.
   L3 SCORE: realism residualized vs QV z + market -> orthogonal IC; ff_alpha; anon-vs-named gap.
 
 SMOKE FINDING (load-bearing): extraction coverage is THIN + RECENT (mostly 2025-2026) -> for most (name,anchor)
@@ -34,8 +36,8 @@ log = logging.getLogger(__name__)
 
 JUDGE_MODEL = "openai/gpt-4o"          # cutoff ~Oct-2023 -> cutoff-clean on 2024-2025 anchors
 GPT4O_CUTOFF = "2023-11-01"
-_STRIP = ("symbol", "ticker", "name", "cik", "company", "id", "url", "date", "period", "fy", "fp",
-          "filed", "as_of", "call_date", "analyzed_at", "created_at", "run_ts", "quote", "key_quote")
+_DATE_KEYS = ("date", "period", "fy", "fp", "filed", "as_of", "call_date", "analyzed_at", "created_at", "run_ts")
+_STRIP = _DATE_KEYS + ("symbol", "ticker", "name", "cik", "company", "id", "url", "quote", "key_quote")
 
 
 def cutoff_clean(anchor: str) -> bool:
@@ -71,16 +73,19 @@ def implied_for(sym: str, anchor: str) -> dict | None:
             "terminal_margin": imp.get("terminal_margin")}
 
 
-def _clean(d):
+def _clean(d, strip):
     if isinstance(d, dict):
-        return {k: _clean(v) for k, v in d.items() if not any(s in k.lower() for s in _STRIP)}
+        return {k: _clean(v, strip) for k, v in d.items() if not any(s in k.lower() for s in strip)}
     if isinstance(d, list):
-        return [_clean(x) for x in d][:4]
+        return [_clean(x, strip) for x in d][:4]
     return d
 
 
-def evidence_for(conn, sym: str, anchor: str) -> dict:
-    """anchored (<= anchor) qualitative evidence, identity-stripped (blind)."""
+def evidence_for(conn, sym: str, anchor: str, blind: bool = False) -> dict:
+    """anchored (<= anchor) qualitative evidence. PRIMARY path blind=False (named / full context — legit for a
+    cutoff-clean model since all its knowledge is pre-anchor). blind=True (identity stripped) = DIAGNOSTIC arm only.
+    Only DATE keys are always dropped (post-anchor hygiene); identity keys dropped ONLY when blind."""
+    strip = _STRIP if blind else _DATE_KEYS
     ev = {}
     qs = [("guidance", "SELECT * FROM earnings_transcript_signals WHERE symbol=:s AND call_date<=:a ORDER BY call_date DESC LIMIT 1"),
           ("sentiment", "SELECT * FROM filing_sentiment WHERE symbol=:s AND analyzed_at<=:a ORDER BY analyzed_at DESC LIMIT 1"),
@@ -89,8 +94,8 @@ def evidence_for(conn, sym: str, anchor: str) -> dict:
     for name, sql in qs:
         try:
             rows = conn.execute(text(sql), {"s": sym, "a": anchor}).fetchall()
-            ev[name] = _clean([dict(r._mapping) for r in rows])
-        except Exception as e:
+            ev[name] = _clean([dict(r._mapping) for r in rows], strip)
+        except Exception:
             ev[name] = None
     return ev
 
@@ -99,17 +104,24 @@ def evidence_richness(ev: dict) -> int:
     return sum(1 for v in ev.values() if v)
 
 
-def judge(ev: dict, model: str = JUDGE_MODEL) -> dict | None:
-    """GATED LLM call: blind realism score in [-1,1]. Never pass price/implied/ticker in `ev`."""
+def judge(ev: dict, model: str = JUDGE_MODEL, blind: bool = False, sym: str | None = None) -> dict | None:
+    """GATED LLM call: realism score in [-1,1]. PRIMARY blind=False (named; the model uses its legitimate
+    pre-cutoff knowledge of the company + the FRESH post-cutoff<=anchor evidence). blind=True = diagnostic arm.
+    NEVER pass price / implied numbers / post-anchor text in `ev`."""
     key = os.getenv("OPENROUTER_API_KEY")
     if not key:
         return None
-    prompt = ("You assess a company whose identity is hidden. Below is structured qualitative evidence from its "
-              "recent SEC filings and earnings call, as of the assessment date. Based ONLY on this evidence, judge "
-              "whether this company's forward business expectations are more likely to be BEATEN or MISSED over the "
-              "next year vs a neutral baseline. Output ONLY compact JSON {\"realism_score\": <float -1..1, +1=strong "
-              "reasons to OUTPERFORM forward expectations, -1=strong reasons to DISAPPOINT, 0=neutral>, "
-              "\"rationale\":\"<one line>\"}. Never mention price, valuation, or any ticker/name.\n\nEVIDENCE:\n"
+    if blind:
+        ident = "a company whose identity is hidden"; tail = " Never mention price, valuation, or any ticker/name."
+    else:
+        ident = f"the company {sym}" if sym else "the company below"
+        tail = (" You may use your own knowledge of this company AS OF YOUR TRAINING CUTOFF plus the fresh evidence "
+                "below; do NOT use any knowledge of events after the assessment date. Never mention its price or valuation.")
+    prompt = (f"You assess {ident}. Below is structured qualitative evidence from its SEC filings and earnings call, "
+              "dated up to the assessment date. Judge whether its forward business expectations are more likely to be "
+              "BEATEN or MISSED over the next year vs a neutral baseline. Output ONLY compact JSON {\"realism_score\": "
+              "<float -1..1, +1=strong reasons to OUTPERFORM forward expectations, -1=strong reasons to DISAPPOINT, "
+              "0=neutral>, \"rationale\":\"<one line>\"}." + tail + "\n\nEVIDENCE:\n"
               + json.dumps(ev, default=str)[:6000])
     body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}],
                        "temperature": 0, "max_tokens": 200}).encode()
