@@ -50,11 +50,20 @@ inflated). Net-of-cost, survivorship-free.
 | full-universe CAP-weighted (mega-tilted) | 0.57 | — |
 | cap-weighted + market-impact @ $1B AUM | ~0.21 | — |
 
-**BASELINE (what the alpha layer must beat), risk-adjusted, net, walk-forward, survivorship-free, in the
-DEPLOYABLE universe:**
-- **Small AUM (<~$200M, liquidity-weighted): ~0.8-1.0 Sharpe** (QV + trending-gated momentum).
-- **Institutional AUM ($1B+, cap-weighted, net of impact): ~0.3-0.6 Sharpe.**
-- Mid-cap-concentrated; capacity binds ~$1-5B; QV+gated-mom maxDD ~ -4% to -12% (deployable), Calmar ~1-2 small AUM.
+**BASELINE (what the alpha layer must beat), risk-adjusted, net, walk-forward, survivorship-free:**
+- The spine is a **MARKET-NEUTRAL** (sector-neutral L/S) book. Deployable Sharpe is CONSTRUCTION- and CAPACITY-
+  dependent: **~1.0-1.3 gross** mid-cap-focused / liquidity-weighted at modest AUM (the mid-cap sweet spot, C1
+  quintiles), decaying to **~0.3-0.6** when forced into cap-weighting / mega / institutional-AUM (net of impact).
+  Capacity binds ~$1-5B; maxDD ~ -4% to -15%; Calmar ~1-2 at modest AUM. (Earlier "~0.8-1.0" understated the
+  mid-cap case by averaging in the weak mega quintile.)
+- **Market context (market_compare.py):** on a RISK-ADJUSTED basis the market-neutral book BEATS the S&P — Sharpe
+  ~0.8-1.3 at ~6-10% vol and -15/-29% maxDD, vs the market's far deeper drawdowns; AND it is NEGATIVELY correlated
+  to the market (-0.29 to -0.45) -> a genuine DIVERSIFIER, not a market substitute. The long-only QV-tilt beats the
+  market by +2.8-7.6%/yr active (IR 0.7-1.3) -> the factor also works as an OVERLAY ON the market. (On RAW return
+  the directional market/tilt returns more via the equity premium, but at 3x vol / 3-5x drawdown.)
+- **The honest bar for the alpha layer:** beat this MARKET-NEUTRAL spine on risk-adjusted terms (Sharpe/IR) with a
+  signal ORTHOGONAL to the purchasable factors (else it is just factor beta) and to the market -- net, walk-forward,
+  survivorship-free, memorization-firewalled. The spine is smart-beta; genuine alpha must be non-factor + non-memo.
 
 ---
 
