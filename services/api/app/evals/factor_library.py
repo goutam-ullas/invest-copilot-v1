@@ -248,17 +248,14 @@ def run(*, anchors=None, with_vol=True, n_boot=120, progress_path="/tmp/fl.sum")
             except Exception:
                 pass
 
-    # overall per-factor IC (+ block CI on 365d)
+    # PASS 1 — all POINT estimates first (fast), flush as we go so the headline lands early.
     for fac in FACTORS:
         d = {}
         for h in HORIZONS:
             R = _ic_rows(cells, fac, h)
-            ci = fs.bootstrap_ci(R, "sn_ic", n_boot=n_boot, block="anchor") if (h == 365 and len(R) > 30) else {}
-            d[h] = {"ic": round(fs.sn_ic(R) or 0, 4), "n": len(R),
-                    "ci": [round(x, 4) if x is not None else None for x in (ci.get("ci95") or [None, None])]}
+            d[h] = {"ic": round(fs.sn_ic(R) or 0, 4), "n": len(R), "ci": [None, None]}
         out["overall"][fac] = d
     _flush()
-    # per-regime per-factor IC @365d (the regime map for the blend)
     for _lo, _hi, lab in REGIMES:
         out["by_regime"][lab] = {}
         for fac in FACTORS:
@@ -267,6 +264,15 @@ def run(*, anchors=None, with_vol=True, n_boot=120, progress_path="/tmp/fl.sum")
         _flush()
     out["corr"] = _corr_matrix(cells)
     _flush()
+    # PASS 2 — anchor-block CI on the 365d overall IC per factor (the slow part; optional).
+    if n_boot and n_boot > 0:
+        for fac in FACTORS:
+            R = _ic_rows(cells, fac, 365)
+            if len(R) > 30:
+                ci = fs.bootstrap_ci(R, "sn_ic", n_boot=n_boot, block="anchor")
+                out["overall"][fac][365]["ci"] = [round(x, 4) if x is not None else None
+                                                  for x in (ci.get("ci95") or [None, None])]
+            _flush()
     return out
 
 
