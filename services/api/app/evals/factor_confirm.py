@@ -60,7 +60,7 @@ def _ls_detail(cells, sig, winsor=0.02, q=1 / 3, lc_frac=None):
         for r in univ:
             v, rr = r.get(f"_z_{sig}"), r["realized"].get(H)
             if _finite(v) and rr is not None:
-                bysec[r["sector"]].append((v, rr, r["symbol"]))
+                bysec[r["sector"]].append((v, rr, r["ticker"]))
         sec_ls = []; L = set(); S = set()
         for s, arr in bysec.items():
             if len(arr) < 12:
