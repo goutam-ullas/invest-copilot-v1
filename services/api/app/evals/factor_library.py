@@ -72,27 +72,30 @@ def _assets_prioryear(conn, anchor: str) -> dict[str, float]:
     return {str(r[0]): float(r[1]) for r in rows if r[1] is not None}
 
 
-def _trailing_vol_asof(conn, anchor: str, window: int = 180) -> dict[str, float]:
-    """Annualized stdev of daily log returns over the trailing `window` calendar days (from SEP closeadj)."""
+def _trailing_vol_asof(conn, anchor: str, window: int = 365) -> dict[str, float]:
+    """Annualized stdev of WEEKLY log returns over the trailing `window` days (from SEP closeadj).
+    Weekly-sampled (Wednesdays) to keep the row volume ~5x lighter than daily — standard for vol/beta and
+    plenty for a low-vol factor rank. Annualized via sqrt(52)."""
     d1 = datetime.strptime(anchor, "%Y-%m-%d").date()
     d0 = (d1 - timedelta(days=window)).isoformat()
     rows = conn.execute(text("""
         SELECT ticker, date, closeadj FROM sharadar_sep
          WHERE date <= :a AND date >= :d0 AND closeadj IS NOT NULL AND closeadj > 0
+           AND EXTRACT(DOW FROM date) = 3
          ORDER BY ticker, date"""), {"a": anchor, "d0": d0}).fetchall()
     series: dict[str, list] = defaultdict(list)
     for r in rows:
         series[str(r[0])].append(float(r[2]))
     out = {}
     for t, px in series.items():
-        if len(px) < 20:
+        if len(px) < 12:
             continue
         rets = [math.log(px[i] / px[i - 1]) for i in range(1, len(px)) if px[i - 1] > 0]
-        if len(rets) < 15:
+        if len(rets) < 10:
             continue
         mu = sum(rets) / len(rets)
         var = sum((x - mu) ** 2 for x in rets) / (len(rets) - 1)
-        out[t] = math.sqrt(var) * math.sqrt(252.0)
+        out[t] = math.sqrt(var) * math.sqrt(52.0)
     return out
 
 
