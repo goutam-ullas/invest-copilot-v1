@@ -1183,3 +1183,41 @@ investable harness, +0.28 over its own QV baseline), but the DEPLOYABLE level is
 the deterministic spine is modest-strength smart-beta; the real edge-over-Street must come from the LLM JUDGMENT
 LAYER. Honest headline going forward = the INVESTABLE numbers (~0.5 QV / ~0.8 QV+gated-momentum @180d net), not
 the equal-weight full-universe ones.
+
+
+═══════════════════════════════════════════════════════════════════════════════════════════════════════
+PHASE 4 — SPINE CLOSE-OUT before the "FIND ALPHA" stream (2026-07-18)
+═══════════════════════════════════════════════════════════════════════════════════════════════════════
+
+Where the deterministic spine stands (survivorship-free, this session):
+- CORE = QV (0.5 quality + 0.5 value), within-sector. + a TRENDING-GATED MOMENTUM satellite (P3.2) that beats
+  static QV on BOTH Sharpe + maxDD (the one deterministic lever that clears the bar).
+- Layer A = a SEPARATE guarded cross-sector shock-hedge overlay, NOT a QV blend (P3.1); weak standalone (Sharpe
+  ~0.18), pays only in COVID-type shocks.
+- Regime mix-tilt = rejected; more deterministic conditioning = dead end (falsified 4x).
+- HONEST LEVELS: the equal-weight full-universe QV 1.25 is small-cap-driven; the DEPLOYABLE level is much lower
+  and CAPACITY-dependent (qv_decomp). "$2B = investable" was a MISLABEL -- $2B was a COMPUTE bound for the macro-
+  beta test, not a principled liquidity line. The real question (deployable Sharpe vs trade scale) is still open.
+
+3 CLOSE-OUT ITEMS (sequenced) that MUST land before the alpha stream -- they define the BASELINE the LLM layer
+must beat, so getting them honest is load-bearing:
+
+C1 [DO FIRST] SIZE / CAPACITY DECOMPOSITION (`qv_capacity.py`, reuse factor_library panel + sharadar_sep volume):
+   - QV (+ trending-gated momentum) Sharpe by SIZE DECILE (micro->mega): where does the edge actually live?
+   - CAP / LIQUIDITY-WEIGHTED portfolio (not equal-weight) so tiny names get tiny weights (real construction).
+   - MARKET-IMPACT costs that SCALE with trade size (not flat 10bp) -> a Sharpe-vs-AUM/capacity curve.
+   - Deliverable: the honest DEPLOYABLE Sharpe of the spine + the capacity at which it holds. Replaces the $2B
+     proxy with a principled liquidity-weighted number + defines the right universe for C2.
+
+C2 [SECOND] MONTHLY-ANCHOR POWER-UP (P3.3, monthly QV + trending-gated momentum; NO macro betas needed -> cheap):
+   - Re-run in the C1 universe on MONTHLY anchors (~230 vs 40) -> tighter significance + anchor-block CIs on the
+     key deltas (trending-gated-momentum vs QV; the trending-gate vs ungated). Confirm the one live "beats static"
+     finding at POWER before freezing it. (Only QV+momentum+VIX-z needed -> no beta bottleneck.)
+
+C3 [THIRD] SPINE FREEZE + BASELINE DOC: lock the spec (QV 0.5/0.5 + trending-gated momentum WM/gate from C2;
+   universe + cost model from C1) and record the honest deployable baseline Sharpe as THE number the LLM judgment
+   layer must beat. This is the handoff artifact.
+
+THEN -> THE "FIND ALPHA" STREAM: the LLM JUDGMENT LAYER on top of the FROZEN spine (expectations-realism,
+judgment-not-prediction, cutoff-clean) -- the only remaining path to alpha-over-Street, since the deterministic
+spine is confirmed modest-strength smart-beta. Its own design/plan opens once C1-C3 land.
