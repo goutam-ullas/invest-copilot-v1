@@ -1118,3 +1118,39 @@ sector, macro_deep_validate) -- NOT a Sharpe enhancer for the QV equity engine. 
 => STATIC QV remains the core; Layer A stays a separate guarded shock-hedge / allocation overlay, not a blend.
 This is now the FINAL, correctly-measured answer to "does macro Layer A improve risk-adjusted return": no (for
 the combined equity portfolio); yes only as a narrow shock hedge. NEXT: P3.2 momentum-satellite gate-robustness.
+
+
+---
+
+P3.2 MOMENTUM-SATELLITE GATE-ROBUSTNESS (2026-07-18, momentum_satellite.py, survivorship-free ever>=$2B, 40
+semi-annual anchors, NET-of-cost winsor L/S, held-out halves). Is the bake-off momentum lift robust? YES — and
+STRONGLY, once stripped of the diluting Layer-A blend. The GATE is everything.
+
+netSharpe @180 / @365  (maxDD @180/@365)  [H1=2005-14, H2=2015-24 Sharpe]   vs qv_static 0.526/0.62, -0.135/-0.231
+  qv_static                    0.526 / 0.62    (-0.135/-0.231)   H1 0.83/1.06  H2 0.23/0.34
+  mom_wm0.2_ALWAYS             0.155 / 0.133   (-0.315/-0.532)   <- momentum EVERY regime = TERRIBLE
+  mom_wm0.2_not_crisis         0.339 / 0.398   (-0.251/-0.330)   <- still worse than static
+  mom_wm0.2_TRENDING           0.808 / 1.326   (-0.115/-0.049)   H1 1.13/1.27  H2 0.55/1.35  <- BEATS static BOTH
+  mom_wm0.3_TRENDING           0.844 / 1.280   (-0.124/-0.054)   H1 1.26/1.26  H2 0.53/1.27
+  mom_wm0.5_TRENDING           0.802 / 1.239   (-0.132/-0.056)   H1 1.18/1.21  H2 0.52/1.24
+
+FINDINGS:
+1. GATE IS EVERYTHING: momentum added in EVERY regime (always) is TERRIBLE (net Sharpe 0.13-0.16, big drawdown);
+   gated to TRENDING (vol_z<0, calm markets) it's EXCELLENT. not_crisis gate = intermediate (still < static).
+   Economically coherent: momentum works in calm trending markets, CRASHES in turbulence/reversals; the trending
+   gate captures the good part + reverts to pure QV in stress -> boosts return AND cuts drawdown.
+2. TRENDING-GATED SATELLITE BEATS STATIC QV ON BOTH SHARPE AND MAXDD -- the FIRST config in the whole program to
+   pass the strict "both" gate. @180d Sharpe 0.81 vs 0.53 + maxDD -0.115 vs -0.135 (better). @365d 1.33 vs 0.62 +
+   maxDD -0.05 vs -0.23 (dramatically better).
+3. ROBUST: WM-insensitive (0.2/0.3/0.5 all ~same), HELD-OUT stable (positive+strong in BOTH halves, not one-era),
+   NET-of-cost (these are net Sharpe @10bp -> survives momentum's turnover, helped by trading it only in calm).
+CAVEATS: 365d @ semi-annual anchors OVERLAPS (50%) -> its Sharpe is inflated; lean on the CLEAN 180d (still a
+clear BOTH-metric win, +0.28 Sharpe). 40 anchors -> wide CI, but both-halves + WM-insensitivity de-risk it.
+
+=> UPDATE TO THE ENGINE CONCLUSION: static QV is NOT unbeaten after all. The clean TRENDING-GATED MOMENTUM
+SATELLITE (QV + ~0.2-0.3 * within-sector momentum, ON only when vol_z<0) beats static QV on both Sharpe AND
+maxDD, robustly. The bake-off missed this because it BUNDLED momentum with the diluting Layer-A blend + mix-tilt.
+NEW CORE = QV + trending-gated momentum. Reconciles factor_confirm/factor_blend ("momentum not core"): those
+tested UNGATED momentum (every regime) which DOES hurt; the gate to calm markets is the unlock. This is a genuine
+deterministic upgrade -- not just an aggressive sleeve. Module: momentum_satellite.py. NEXT: P3.3 monthly-anchor
+power-up to confirm at ~230 anchors (esp. the clean 180d edge + both-halves).
