@@ -56,8 +56,17 @@ def _add_blends(cells):
                 r[f"_z_{name}"] = (num / wsum) if wsum > 0 else None
 
 
-def _ls_series(cells, sig, h, regime=None, q=1 / 3):
-    """Sector-neutral tercile L/S forward-return series (one value per anchor) for `sig` at horizon h."""
+def _pctl(sorted_vals, p):
+    if not sorted_vals:
+        return None
+    i = min(len(sorted_vals) - 1, max(0, int(round(p * (len(sorted_vals) - 1)))))
+    return sorted_vals[i]
+
+
+def _ls_series(cells, sig, h, regime=None, q=1 / 3, winsor=0.0):
+    """Sector-neutral tercile L/S forward-return series (one value per anchor) for `sig` at horizon h.
+    winsor>0 caps forward returns at the [winsor, 1-winsor] percentile WITHIN each (anchor,sector) before the
+    tercile means — removes the fat right tail of crushed/high-vol names that explode (survivorship-free artefact)."""
     out = {}
     for a, rows in cells.items():
         if regime and _regime(a) != regime:
@@ -71,6 +80,10 @@ def _ls_series(cells, sig, h, regime=None, q=1 / 3):
         for s, arr in bysec.items():
             if len(arr) < 12:
                 continue
+            if winsor > 0:
+                rets = sorted(x[1] for x in arr)
+                lo, hi = _pctl(rets, winsor), _pctl(rets, 1 - winsor)
+                arr = [(v, min(hi, max(lo, rr))) for v, rr in arr]
             arr.sort(key=lambda x: x[0])
             k = max(1, int(len(arr) * q))
             longs = arr[-k:]; shorts = arr[:k]
@@ -114,8 +127,11 @@ def run(*, anchors=None, with_vol=True, n_boot=120, progress_path="/tmp/fb.sum")
             d["ic"][h] = round(fs.sn_ic(_ic_rows(cells, sig, h)) or 0, 4)
         for h, ppy in ((180, 2.0), (365, 1.0)):
             ser = _ls_series(cells, sig, h)
+            serw = _ls_series(cells, sig, h, winsor=0.02)   # fat-tail-trimmed (survivorship-free robust)
             mu, ir, sh = _sharpe(ser, ppy)
-            d["ls"][h] = {"mean": mu, "ir": ir, "ann_sharpe": sh, "n": len(ser)}
+            muw, irw, shw = _sharpe(serw, ppy)
+            d["ls"][h] = {"mean": mu, "ann_sharpe": sh,
+                          "mean_w": muw, "ann_sharpe_w": shw, "n": len(ser)}
         out["signals"][sig] = d
         _flush()
 
@@ -144,13 +160,13 @@ def _summary(o):
     L = [f"anchors={o.get('n_anchors')}"]
     sig = o.get("signals", {})
     if sig:
-        L.append("SIGNAL         IC(90/180/365)        LS@180 mean/annSharpe   LS@365 mean/IR")
+        L.append("SIGNAL      IC@365   annSharpe@180 raw/winsor   annSharpe@365 raw/winsor")
         for s in ALL_SIGNALS:
             if s in sig:
                 d = sig[s]; ic = d["ic"]; l180 = d["ls"].get(180, {}); l365 = d["ls"].get(365, {})
-                L.append(f"  {s:9s} {ic.get(90,0):+.4f}/{ic.get(180,0):+.4f}/{ic.get(365,0):+.4f}   "
-                         f"{str(l180.get('mean')):>8s}/{str(l180.get('ann_sharpe')):>6s}      "
-                         f"{str(l365.get('mean')):>8s}/{str(l365.get('ir')):>6s}")
+                L.append(f"  {s:9s} {ic.get(365,0):+.4f}   "
+                         f"{str(l180.get('ann_sharpe')):>7s} / {str(l180.get('ann_sharpe_w')):>7s}     "
+                         f"{str(l365.get('ann_sharpe')):>7s} / {str(l365.get('ann_sharpe_w')):>7s}")
     pr = o.get("paired", {})
     if pr:
         L.append("PAIRED (blend3 vs single, sn_ic, anchor-block):")
