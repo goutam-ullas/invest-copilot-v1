@@ -834,3 +834,40 @@ FEATURE-FACTORY as a JUDGMENT layer on top (expectations-realism, not price pred
 backbone closes the "is the backbone real over 30y?" question: YES. Modules banked: deep_backbone.py +
 sharadar_ingest.py (survivorship-free panel now permanent). CI pass (99-anchor block bootstrap) confirms
 significance (n=99 anchors, ICs 0.05-0.19 >> MDE).
+
+
+---
+
+FACTOR-LIBRARY RESULT (2026-07-18, factor_library.py, Sharadar SFA, 50 semi-annual anchors 2000-2024,
+~5,751 names/anchor, survivorship-free, PIT, within-sector z, sign-aligned, zero-LLM). "Which factors to
+add beyond value+momentum" — measured, not asserted.
+
+OVERALL SN-IC (90/180/365d):
+  value       +0.015 / +0.031 / +0.046     (rises w/ horizon — replicates deep_backbone on slim panel)
+  momentum    +0.057 / +0.075 / +0.069     (peaks mid-horizon)
+  QUALITY     +0.047 / +0.071 / +0.086     <-- STRONGEST single factor at 365d
+  investment  +0.009 / +0.006 / +0.021     (marginal)
+  accruals    -0.012 / -0.020 / -0.017     (REVERSED/dead survivorship-free within-sector -> DROP)
+  size        -0.045 / -0.098 / -0.107     (small-cap premium REVERSED -> a LARGE/quality tilt is +; conditioner)
+  lowvol      not measured (with_vol=False; weekly-vol follow-up pending)
+
+QUALITY @365d BY REGIME (positive in ALL 7): dotcom +0.109 | recovery +0.039 | GFC +0.094 | ZIRP +0.086 |
+  late_cycle +0.066 | COVID +0.104 | inflation +0.147. Crucially strong in GFC (+0.094, where value=+0.006 traps)
+  and inflation (+0.147) -> the DEFENSIVE COMPLEMENT that fills value's and momentum's holes.
+
+CORR (within-sector z) — the diversification map: the three winners are NEAR-ORTHOGONAL:
+  value x quality +0.06 | value x momentum -0.00 | momentum x quality +0.06 | quality x size -0.03 |
+  momentum x size -0.14 (mom tilts small). ALL pairwise |corr| <= 0.14. -> a value+quality+momentum blend
+  gets near-ideal diversification (additive ICs, cancelling noise) -> blend Sharpe >> any single factor.
+
+FINDINGS:
+1. QUALITY (gp/assets + roe + roic) is the highest-value ADD — strongest single factor (+0.086 @365d), positive
+   in every regime, and strongest exactly where value/momentum fail (GFC, inflation). It's the defensive anchor.
+2. The CORE deterministic engine = VALUE + QUALITY + MOMENTUM, near-orthogonal, each regime-timed:
+   value=crash-recovery/reflation; momentum=trending bulls (crashes COVID); quality=always-on, overweight
+   late-cycle/recession/high-vol. Down-weight small caps always (size reversed survivorship-free).
+3. DROP accruals (reversed) + standalone size (negative; keep only as a large-cap CONDITIONER). Investment is
+   marginal (minor weight at most). lowvol TBD (weekly-vol follow-up).
+CAVEATS unchanged: purchasable factors (quality=QMJ/RMW, ~0 alpha vs the zoo); equal-weight IC overstates the
+large-cap-investable edge. The engine is smart-beta-sound; edge-over-Street still needs regime-timing + the LLM
+judgment layer. Modules: factor_library.py (semi-annual + freed cells to fit worker RAM). Commit pending.
