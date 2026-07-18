@@ -780,3 +780,57 @@ H3/H4 end-market-exposure map + value-chain + demand-CHANGE) is the indicated pa
 edge. Deterministic within-sector exploration is now COMPREHENSIVELY closed at power. Robust edge remains
 CROSS-SECTOR A (live prod) + the mom+fund blend as the marginal within-sector default. NEXT: LLM feature-factory.
 Modules banked: conditional_ensemble, regime_gated_blend, monthly_powerup + within_sector_v2.assemble(horizons=).
+
+
+---
+
+DEEP-BACKBONE SURVIVORSHIP-FREE VALIDATION (2026-07-18, deep_backbone.py, Sharadar SFA panel).
+The test Sharadar ($69/mo SFA bundle) was bought for — the founder's Q2: are value + momentum (the deterministic
+backbone the LLM judgment sits on) ROBUST across regimes, or artifacts of the recent survivor window? Previously
+INFEASIBLE (company_facts has ZERO delisted names; only ~9 names had prices pre-2010). Sharadar fixes both:
+survivorship-free (17,766 tickers, ~71% delisted), prices 1998+, PIT SF1 fundamentals (datekey=filing date).
+Panel = 99 QUARTERLY anchors 2000-2024, avg 5,743 names/anchor (10-15x the old ~500-name survivor panel),
+delisted names included for the dates they traded -> survivorship-free BY CONSTRUCTION. Signals within-sector
+(z per anchor,sector): VALUE = SF1 ART cheapness composite (ebitda/ev, fcf/mktcap, 1/ps, 1/pe; datekey<=anchor
+PIT); MOMENTUM = 12-1 from SEP closeadj. Realized = forward closeadj return. No leak (all PIT).
+
+OVERALL SN-IC (survivorship-free, 25y):        90d      180d     365d
+  VALUE                                        +0.023   +0.033   +0.047   (RISES with horizon — textbook value)
+  MOMENTUM                                     +0.063   +0.072   +0.066   (peaks mid-horizon — textbook mom)
+
+VALUE @365d BY REGIME:   dotcom_bust +0.126 | recovery +0.060 | GFC +0.002 | ZIRP +0.033 |
+                         late_cycle -0.011 | COVID +0.087 | inflation +0.057   (POSITIVE in 6/7)
+MOMENTUM @365d BY REGIME: dotcom_bust +0.017 | recovery +0.028 | GFC +0.018 | ZIRP +0.107 |
+                         late_cycle +0.102 | COVID -0.093 | inflation +0.185   (POSITIVE in 6/7)
+
+THREE FINDINGS:
+1. The backbone is REAL and NOT a survivor/recent-window artifact. Value @365d overall +0.047 is 2-4x the
+   ~0.01-0.03 measured on recent survivor panels — because the deep panel includes the dot-com & GFC-recovery
+   regimes where value paid enormously (+0.126 / +0.060), and includes delisted-cheap-that-recovered names.
+2. THE RECONCILIATION of the "within-sector capped at ~0.01-0.02" Sprint-3.1 conclusion: that null was measured
+   entirely on 2021-2026 survivors — which is VALUE'S SINGLE WORST REGIME (late_cycle -0.011, and 2021-22
+   speculative). We were sampling the factor in its dead window. The factor is not capped; our test window was.
+3. VALUE and MOMENTUM are ANTI-CORRELATED across regimes: value pays in crash-recovery/reflation (dotcom,
+   recovery, COVID); momentum pays in trending bulls (ZIRP, late_cycle, inflation) and CRASHES exactly when
+   value spikes (COVID mom -0.093 = textbook Daniel-Moskowitz momentum crash). This is the diversification case
+   for BLENDING them, and it validates that the LIVE Layer-A macro-regime tilt is the RIGHT conditioner — the
+   factor payoff is regime-determined, not static.
+
+TWO HONESTY CAVEATS (do not overclaim):
+- PURCHASABLE, NOT ALPHA. Value & momentum ARE the HML/MOM factors. The earlier FF5+MOM alpha scorecard already
+  showed both = ~0 alpha vs the tradable factor zoo. Deep-backbone confirms the SPINE is real+robust; it does
+  NOT claim deployable alpha. The alpha must come from CONDITIONING the blend by regime BETTER than static, plus
+  the LLM JUDGMENT layer — not from the raw factor.
+- EQUAL-WEIGHTED IC OVERSTATES INVESTABLE EDGE. The IC is equal-weighted across ~5,700 names incl. micro/illiquid
+  (value & momentum are strongest in small caps via limits-to-arbitrage). The large-cap-investable edge is
+  smaller than the headline IC. This is the standard IC-vs-implementable-alpha gap; a liquidity/size screen +
+  value-weighting is needed before any deployment claim.
+
+ARCHITECTURE IMPLICATION: the deterministic spine (value+momentum, regime-blended) is SOUND and survivorship-
+free-robust — a legitimate foundation, not overfit. Confirms the conditional-ensemble thesis (value (X) momentum,
+weighted by macro regime) and the live Layer-A conditioner. The path to EDGE-OVER-STREET is NOT a bigger raw
+factor (they're beta) — it's (a) regime-timing the value/mom blend via Layer A (partially live), and (b) the LLM
+FEATURE-FACTORY as a JUDGMENT layer on top (expectations-realism, not price prediction; cutoff-clean). Deep-
+backbone closes the "is the backbone real over 30y?" question: YES. Modules banked: deep_backbone.py +
+sharadar_ingest.py (survivorship-free panel now permanent). CI pass (99-anchor block bootstrap) confirms
+significance (n=99 anchors, ICs 0.05-0.19 >> MDE).

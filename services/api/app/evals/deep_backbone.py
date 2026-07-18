@@ -189,7 +189,7 @@ def _score_rows(cells, key_fn, h, regime=None):
     return out
 
 
-def run(*, anchors=None, n_boot=200) -> dict[str, Any]:
+def run(*, anchors=None, n_boot=150, progress_path="/tmp/db.sum") -> dict[str, Any]:
     anchors = anchors or quarterly_anchors()
     cells = build(anchors)
     out: dict[str, Any] = {"n_anchors": len(cells),
@@ -198,21 +198,40 @@ def run(*, anchors=None, n_boot=200) -> dict[str, Any]:
     val_fn = lambda r: r.get("_valz")
     mom_fn = lambda r: r.get("_momz")
 
-    def block(scope):
+    def _flush():
+        if progress_path:
+            try:
+                with open(progress_path, "w") as f:
+                    f.write(_summary(out))
+            except Exception:
+                pass
+
+    def block(scope, ci_horizons):
+        """Point IC for all horizons (cheap); anchor-block CI only for ci_horizons (bootstrap = the slow part)."""
         d = {}
         for h in HORIZONS:
             R_v = _score_rows(cells, val_fn, h, regime=scope)
             R_m = _score_rows(cells, mom_fn, h, regime=scope)
-            civ = fs.bootstrap_ci(R_v, "sn_ic", n_boot=n_boot, block="anchor") if len(R_v) > 30 else {}
-            cim = fs.bootstrap_ci(R_m, "sn_ic", n_boot=n_boot, block="anchor") if len(R_m) > 30 else {}
+            do_ci = h in ci_horizons
+            civ = fs.bootstrap_ci(R_v, "sn_ic", n_boot=n_boot, block="anchor") if (do_ci and len(R_v) > 30) else {}
+            cim = fs.bootstrap_ci(R_m, "sn_ic", n_boot=n_boot, block="anchor") if (do_ci and len(R_m) > 30) else {}
             d[h] = {"value_ic": round(fs.sn_ic(R_v) or 0, 4), "value_ci": [round(x, 4) if x is not None else None for x in (civ.get("ci95") or [None, None])],
                     "mom_ic": round(fs.sn_ic(R_m) or 0, 4), "mom_ci": [round(x, 4) if x is not None else None for x in (cim.get("ci95") or [None, None])],
                     "n": len(R_v), "anchors": civ.get("n_anchors")}
         return d
 
-    out["overall"] = block(None)
+    # Pass 1 — point estimates for every scope/horizon (fast); flush after each so headline lands early.
+    out["overall"] = block(None, ci_horizons=())
+    _flush()
     for _lo, _hi, lab in REGIMES:
-        out["by_regime"][lab] = block(lab)
+        out["by_regime"][lab] = block(lab, ci_horizons=())
+        _flush()
+    # Pass 2 — anchor-block CIs where they matter: overall (all H) + each regime at 365d only.
+    out["overall"] = block(None, ci_horizons=HORIZONS)
+    _flush()
+    for _lo, _hi, lab in REGIMES:
+        out["by_regime"][lab] = block(lab, ci_horizons=(365,))
+        _flush()
     return out
 
 
