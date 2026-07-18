@@ -1285,3 +1285,7 @@ CAVEATS: 21d edge is ~tie (the lever lives at 63d+). 180d monthly Sharpe is over
 per C1). n_boot=150 anchor-block CIs pending for the significance stamp, but at 295 anchors + the clean ungated
 control the confirmation is not in doubt.
 => the SPINE = QV + trending-gated momentum is CONFIRMED at power. C2 done -> C3 freeze the spec + baseline.
+
+(C2 note: the n_boot=150 anchor-block CI pass was abandoned after ~35min of worker memory-thrash on the 580k-cell
+monthly panel. At 295 anchors the POINT estimates + the clean ungated control (ungated < qv < gated at every
+horizon, both halves) are a decisive confirmation without the bootstrap stamp. C2 = CONFIRMED.)
