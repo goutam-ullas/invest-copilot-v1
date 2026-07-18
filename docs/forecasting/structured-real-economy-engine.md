@@ -979,3 +979,57 @@ especially valuable in high-vol shocks (COVID) -> keep it live. BUT it must carr
 credit spreads blow out / a crisis flag fires, DOWN-WEIGHT the macro tilt -- its predictions invert). This
 strengthens the case for the QV CORE as the stable base (quality CARRIED the GFC at +0.094 within-sector IC) with
 Layer A as a conditional overlay turned DOWN in credit crises. Module: macro_deep_validate.py.
+
+
+═══════════════════════════════════════════════════════════════════════════════════════════════════════
+ENGINE STATE + ARCHITECTURE DESIGN v1 — "Conditional QV" (2026-07-18, consolidated)
+═══════════════════════════════════════════════════════════════════════════════════════════════════════
+
+ESTABLISHED FOUNDATIONS (all survivorship-free-validated on the Sharadar SFA panel this session):
+- BACKBONE REAL across 25y/7 regimes (deep_backbone): value + momentum positive 6/7 regimes; not a recent artefact.
+- QV CORE = 0.5*z(quality) + 0.5*z(value), within (sector,anchor). Winsor L/S Sharpe 1.28 (net 1.25 @20bp),
+  maxDD -3.9%, Calmar 2.04, Sortino 2.73, large-cap Sharpe 0.84, decile-monotone. ROBUST ON EVERY METRIC.
+  Beats quality-alone (1.07) 86% bootstrap-confident. The stable base.
+- QUALITY = the DEFENSIVE ANCHOR: positive in ALL 7 regimes; CARRIES the GFC (+0.094 within-sector IC).
+- MOMENTUM + LOWVOL = NOT core at 90-365d: real (positive IC + positive winsor standalone Sharpe ~0.40) but
+  weak in large-caps (mom 0.06), high turnover, momentum maxDD -50%. Small regime-gated satellites at most.
+- ACCRUALS reversed (drop); SIZE reversed survivorship-free (large-cap conditioner, not long-small).
+- LAYER A (macro tilt, live): robust IN AGGREGATE (sn_ic +0.035/+0.046, BEATS momentum ~0) + SHINES in COVID
+  (+0.12 while momentum crashes) = its high-vol-shock thesis. BUT FAILS at credit-crisis onset (GFC plain ic
+  -0.47) — walk-forward ridge can't anticipate the beta-map inversion. The recent COVID-heavy window OVERSTATED
+  it (symmetric mirror of value, whose recent window UNDERSTATED it).
+- METHOD LESSONS: winsorize L/S or survivorship-free fat tails lie (momentum/lowvol raw Sharpe went negative);
+  recent-window validation systematically misprices a strategy by omitting its extreme regime -> validate deep;
+  fitted regime-conditioning reverses OOS (falsified 3x) -> conditioning must be RULE + observable PIT state.
+
+THE ENGINE (3 layers; combined by OBSERVABLE PIT STATE + ECONOMIC PRIORS, never fitted regime coefficients):
+  L1 WITHIN-SECTOR SELECTION (core, stable): QV = 0.5 z(quality) + 0.5 z(value).
+     Regime tilt on the mix (RULE, observable): recovery/reflation (falling credit spread + rising growth) ->
+     toward value (0.6/0.4); late-cycle/recession/high-vol (rising credit spread / inverted curve / high VIX) ->
+     toward quality (0.6/0.4); else 50/50. [HYPOTHESIS vs static 50/50 — may not beat it.]
+  L2 CROSS-SECTOR TILT (Layer A, guarded overlay): add macro tilt at weight w_A(state). Full weight normally +
+     in high-vol shocks (COVID); CREDIT-CRISIS GUARD -> w_A->0 when credit-spread z blows out (GFC inversion).
+     Orthogonal to L1 by construction (A demeans within-sector; QV is within-sector selection).
+  L3 SATELLITES (small, optional, regime-gated): momentum satellite ONLY in trending regimes (ZIRP/late-cycle),
+     large-cap-capped, off in crises. (Future: LLM judgment features.)
+
+RISK PROFILES (risk-contribution weighting of the SAME engine):
+  Conservative = quality-heavy QV + guarded Layer A, no momentum (rides the never-negative factor).
+  Balanced     = QV 50/50 + guarded Layer A.
+  Aggressive   = value/momentum-tilted QV + full Layer A in shocks + momentum satellite.
+
+VALIDATION PLAN (walk-forward, deep survivorship-free — the gate BEFORE any forward ledger):
+  New `regime_qv_engine.py` reusing factor_library / factor_confirm / macro_deep_validate. Compare (net-of-cost
+  L/S Sharpe + maxDD + per-regime, esp. GFC + COVID):
+    baseline: static QV 50/50
+    v1: QV + unguarded Layer A
+    v2: QV + credit-crisis-GUARDED Layer A     <- H_A: does the guard fix the GFC? (likely WIN — targeted fix)
+    v3: v2 + regime-tilted QV mix              <- H_B: does mix-timing beat static? (UNCERTAIN — static is strong)
+    v4: v3 + momentum satellite                <- H_C: marginal, large-cap-limited
+  Pre-registered priors: H_A likely wins; H_B uncertain (fitted conditioning falsified 3x -> rule-based only,
+  static QV may win); H_C marginal. GATE: a config must beat static QV on BOTH Sharpe AND maxDD walk-forward,
+  above MDE, per-regime -> only then open the forward ledger.
+
+HONEST FRAMING: even the winning config is SMART BETA (purchasable factors + macro timing ~ 0 alpha vs the factor
+zoo). This engine is the STABLE, RISK-MANAGED SPINE. Edge-over-Street comes NEXT, from the LLM JUDGMENT LAYER on
+top of this validated spine (expectations-realism, cutoff-clean, judgment-not-prediction).
