@@ -136,6 +136,13 @@ _SEC_COOLDOWN_MODE = (os.getenv("DOCLOADER_SEC_COOLDOWN_MODE", "failfast") or "f
 DOCLOADER_TOP_N = int(os.getenv("DOCLOADER_TOP_N", "100"))
 MAX_FILINGS_PER_SYMBOL = int(os.getenv("DOCLOADER_MAX_FILINGS_PER_SYMBOL", "2"))
 
+# Deep-history EDGAR backfill (research/backfill path only; the live loader is untouched).
+# The live loop reads only `filings.recent` and breaks at MAX_FILINGS_PER_SYMBOL, which is why
+# parsed Item 1A/MD&A sections only reach ~2025. `_fetch_all_filings` below walks the FULL
+# submissions history (recent + the paginated `filings.files[]` shards).
+DEEP_EDGAR_BACKFILL_ENABLED = os.getenv("DEEP_EDGAR_BACKFILL_ENABLED", "0").lower() in ("1", "true", "yes")
+DEEP_EDGAR_MAX_FILINGS_PER_SYMBOL = int(os.getenv("DEEP_EDGAR_MAX_FILINGS_PER_SYMBOL", "400"))
+
 SEC_SLEEP_SECONDS = float(os.getenv("DOCLOADER_SEC_SLEEP_SECONDS", "1.8"))
 SEC_SLEEP_SECONDS_DATA = float(os.getenv("DOCLOADER_SEC_SLEEP_SECONDS_DATA", str(max(0.1, SEC_SLEEP_SECONDS))))
 SEC_SLEEP_SECONDS_WWW = float(os.getenv("DOCLOADER_SEC_SLEEP_SECONDS_WWW", str(max(SEC_SLEEP_SECONDS, 2.5))))
@@ -1251,6 +1258,96 @@ def _fetch_recent_filings(symbol: str) -> list[FilingRef]:
         if len(out) >= MAX_FILINGS_PER_SYMBOL:
             break
 
+    return out
+
+
+def _parse_filing_arrays(
+    block: dict,
+    *,
+    forms: set[str] | None = None,
+    since: datetime | None = None,
+) -> list[FilingRef]:
+    """Parse SEC's parallel filing arrays into FilingRefs.
+
+    Handles BOTH shapes, which are identical field-wise:
+      - the `filings.recent` block of CIK##########.json
+      - a paginated `filings.files[]` shard (arrays live at the shard's TOP level)
+    No MAX_FILINGS_PER_SYMBOL cap here — that cap is what limits the live loader to
+    the latest 1-2 filings; the deep path deliberately takes everything.
+    """
+    want = forms or FORM_TYPES
+    f_forms = block.get("form") or []
+    accs = block.get("accessionNumber") or []
+    filed = block.get("filingDate") or []
+    primary = block.get("primaryDocument") or []
+    out: list[FilingRef] = []
+    for i in range(min(len(f_forms), len(accs), len(filed))):
+        form = (f_forms[i] or "").strip().upper()
+        if form not in want:
+            continue
+        dt = _safe_fromiso((filed[i] or "") + "T00:00:00+00:00")
+        if since is not None and dt is not None and dt < since:
+            continue
+        acc = (accs[i] or "").strip()
+        if not acc:
+            continue
+        out.append(FilingRef(
+            form=form,
+            accession_no=acc,
+            filed_at=dt,
+            primary_document=(primary[i] if i < len(primary) else None),
+        ))
+    return out
+
+
+def _fetch_all_filings(
+    symbol: str,
+    *,
+    forms: set[str] | None = None,
+    since: datetime | None = None,
+    max_total: int | None = None,
+) -> list[FilingRef]:
+    """DEEP history: walk the FULL SEC submissions record, not just the latest 1-2.
+
+    `_fetch_recent_filings` reads only `filings.recent` AND breaks at
+    MAX_FILINGS_PER_SYMBOL (=2) — the structural reason parsed Item 1A/MD&A sections
+    only reach ~2025. This reads `filings.recent` (up to 1,000 filings, which alone is
+    deep history for most issuers) PLUS every paginated `filings.files[]` shard
+    (`data.sec.gov/submissions/<name>.json`) for prolific filers whose `recent` window
+    is short. Returns filed-date-DESCENDING FilingRefs.
+
+    Additive + research-scoped: the live loader path is untouched.
+    """
+    cik = ticker_to_cik(symbol)
+    if not cik:
+        return []
+    data = _sec_get_json(SUBMISSIONS_URL.format(cik=cik), timeout=60)
+    fil = ((data or {}).get("filings") or {})
+    out = _parse_filing_arrays(fil.get("recent") or {}, forms=forms, since=since)
+
+    for shard in (fil.get("files") or []):
+        if max_total is not None and len(out) >= max_total:
+            break
+        name = (shard or {}).get("name")
+        if not name:
+            continue
+        # Skip a shard entirely when its whole window predates `since`.
+        if since is not None:
+            to_dt = _safe_fromiso(str((shard or {}).get("filingTo") or "") + "T00:00:00+00:00")
+            if to_dt is not None and to_dt < since:
+                continue
+        try:
+            sh = _sec_get_json(f"https://data.sec.gov/submissions/{name}", timeout=60)
+        except SecBlockedError:
+            raise
+        except Exception as e:
+            log.warning("deep filings: shard %s failed for %s: %s", name, symbol, e)
+            continue
+        out.extend(_parse_filing_arrays(sh or {}, forms=forms, since=since))
+
+    out.sort(key=lambda f: (f.filed_at is None, f.filed_at), reverse=True)
+    if max_total is not None:
+        out = out[:max_total]
     return out
 
 
@@ -5752,6 +5849,7 @@ def force_ingest_symbol(
     *,
     forms: tuple[str, ...] = ("10-K", "10-Q", "20-F"),
     max_filings_per_form: int = 2,
+    filings_override: list[FilingRef] | None = None,
 ) -> dict[str, Any]:
     """Force-ingest a single symbol's recent SEC filings, bypassing the
     discovery-universe selection and MISSING_ONLY skip.
@@ -5794,8 +5892,10 @@ def force_ingest_symbol(
         return {"ok": False, "symbol": sym, "error": f"no CIK for {sym} in SEC ticker map"}
 
     # Pull recent submissions and filter by requested forms.
+    # `filings_override` lets the DEEP-history backfill (`_fetch_all_filings`) supply the
+    # full accession list and reuse this section-writing pipeline verbatim.
     try:
-        all_filings = _fetch_recent_filings(sym)
+        all_filings = filings_override if filings_override is not None else _fetch_recent_filings(sym)
     except SecBlockedError as e:
         return {"ok": False, "symbol": sym, "error": f"SEC cooldown: {e}"}
     except Exception as e:
