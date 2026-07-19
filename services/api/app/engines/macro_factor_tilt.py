@@ -43,8 +43,12 @@ def _factors_prod():
     return tuple(f for f in fpanel.FACTORS if f != "vol")   # drop VIX (P1 robustness)
 
 
-def _regime_tag(factor_cache) -> str:
-    """Lightweight current-regime descriptor from recent factor innovations."""
+def _regime_tag(factor_cache, as_of_dt=None) -> str:
+    """Lightweight current-regime descriptor from recent factor innovations.
+
+    `as_of_dt` truncates each series to points <= as_of. REQUIRED for historical recompute:
+    without it `series[-60:]` reads the most RECENT points and leaks post-anchor macro state.
+    """
     try:
         from ..evals import factor_panel as fpanel
         parts = []
@@ -52,6 +56,9 @@ def _regime_tag(factor_cache) -> str:
         for f, up, dn in (("rate_10y", "rates_up", "rates_dn"),
                           ("credit", "credit_wide", "credit_tight")):
             series = factor_cache.get(f) or []
+            if as_of_dt is not None:
+                series = [(d, v) for (d, v) in series if common._to_dt(str(d)) is not None
+                          and common._to_dt(str(d)) <= as_of_dt]
             if len(series) >= 2:
                 recent = [v for _, v in series[-60:]]
                 chg = (recent[-1] - recent[0]) if len(recent) >= 2 else 0.0
@@ -61,8 +68,18 @@ def _regime_tag(factor_cache) -> str:
         return "unknown"
 
 
-def run_macro_factor_tilt(symbols: list[str] | None = None, region: str = "us") -> dict:
-    """Compute + persist the macro-factor tilt for `symbols` (default: research universe)."""
+def run_macro_factor_tilt(symbols: list[str] | None = None, region: str = "us",
+                          as_of: str | None = None) -> dict:
+    """Compute + persist the macro-factor tilt for `symbols` (default: research universe).
+
+    `as_of` (YYYY-MM-DD) recomputes the tilt AS IT WOULD HAVE BEEN at a past date — the tilt is
+    fully deterministic from prices + FRED, so unlike the other independent sources it can be
+    reconstructed for any historical anchor (A3b). PIT correctness when as_of is set:
+      - training anchors are filtered to those RESOLVED BY as_of (not by today's latest price),
+      - betas are computed as-of that date,
+      - the regime tag truncates its factor series at as_of.
+    Passing as_of=None preserves the original "compute for now" behaviour exactly.
+    """
     if not MACRO_FACTOR_TILT_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
     try:
@@ -82,10 +99,15 @@ def run_macro_factor_tilt(symbols: list[str] | None = None, region: str = "us") 
         if latest is None:
             return {"ok": False, "error": "no_price_history"}
 
-        # training pairs from PAST resolved quarterly anchors (no look-ahead)
+        # training pairs from PAST resolved quarterly anchors (no look-ahead).
+        # For a historical recompute the cutoff is `as_of`, NOT today's latest price — otherwise
+        # we would train on outcomes that had not happened yet at the anchor.
+        cutoff = common._to_dt(as_of) if as_of else latest
+        if cutoff is None:
+            return {"ok": False, "error": f"bad_as_of:{as_of}"}
         train_anchors = [a for a in extended_anchors()
                          if (common._to_dt(a) is not None
-                             and common._to_dt(a) + timedelta(days=_HORIZON) <= latest)]
+                             and common._to_dt(a) + timedelta(days=_HORIZON) <= cutoff)]
         X, y = [], []
         for a in train_anchors:
             betas_a = mb.betas_for_universe(None, symbols=symbols, as_of=a, price_cache=price_cache,
@@ -104,17 +126,22 @@ def run_macro_factor_tilt(symbols: list[str] | None = None, region: str = "us") 
             return {"ok": False, "error": f"insufficient_train_rows:{len(y)}"}
         model = _ridge_fit(X, y, _RIDGE_ALPHA)
 
-        # current betas (as-of latest) + predict
-        as_of_str = str(latest)[:10]
+        # betas as-of the target date (latest, or the historical anchor) + predict
+        as_of_str = as_of if as_of else str(latest)[:10]
         cur_betas = mb.betas_for_universe(None, symbols=symbols, as_of=as_of_str, price_cache=price_cache,
                                           factor_cache=factor_cache, factors=factors)
         raw = {sym: _ridge_pred(model, [bvec.get(f, 0.0) for f in factors])
                for sym, bvec in cur_betas.items()}
         z = _zmap(raw)
-        regime = _regime_tag(factor_cache)
+        regime = _regime_tag(factor_cache, as_of_dt=(cutoff if as_of else None))
 
-        # persist
+        # persist (idempotent per as_of so a backfill can be re-run safely)
         with eng.connect() as conn:
+            conn.execute(text("""
+                DELETE FROM macro_factor_tilt
+                 WHERE region = :r AND as_of = :aof AND model_version = 'macro_factor_tilt:v1'
+                   AND symbol = ANY(:syms)
+            """), {"r": region, "aof": as_of_str, "syms": list(raw.keys())})
             for sym in raw:
                 conn.execute(text("""
                     INSERT INTO macro_factor_tilt
