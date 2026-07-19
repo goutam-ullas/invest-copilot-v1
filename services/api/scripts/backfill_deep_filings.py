@@ -48,6 +48,32 @@ except Exception:
 log = logging.getLogger("backfill_deep_filings")
 
 
+#: the narrative sections this backfill exists to populate
+TARGET_SECTIONS = ["ITEM_1A_RISK_FACTORS", "ITEM_7_MDA", "ITEM_2_MDA_10Q", "ITEM_1_BUSINESS"]
+
+
+def _accessions_with_sections(conn, symbol: str) -> set[str]:
+    """Accessions that ALREADY have parsed narrative sections for this symbol.
+
+    CRITICAL: do NOT reuse `docloader._get_ingested_accessions_for_symbol` here — it unions
+    `company_docs` with `company_facts`, and the deep XBRL backfill put ~60-70 historical
+    accessions per symbol into `company_facts`. Those filings have NO parsed Item 1A/MD&A rows
+    (measured: COHR 66 fact-accessions vs 3 with sections; ILMN 65 vs 0), so the strict filter
+    marks them "done" and this backfill silently no-ops on exactly the history we need.
+    """
+    from sqlalchemy import text
+    rows = conn.execute(text(
+        """
+        SELECT DISTINCT UPPER(TRIM(COALESCE(metadata_json->>'accession_no',''))) AS accn
+        FROM company_docs
+        WHERE UPPER(TRIM(symbol)) = :sym
+          AND section = ANY(:secs)
+          AND COALESCE(metadata_json->>'accession_no','') <> ''
+        """
+    ), {"sym": symbol.upper().strip(), "secs": TARGET_SECTIONS}).fetchall()
+    return {str(r[0]).upper().strip() for r in rows if r[0]}
+
+
 def _universe(pool: str, limit: int | None) -> list[str]:
     """Symbol list. 'easy_games' = the backtest pool (under-covered mid-cap, has filings);
     'docs' = every symbol already having any company_docs row (the ~1,983 full crawl)."""
@@ -85,6 +111,9 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=None, help="cap number of symbols")
     ap.add_argument("--max-per-symbol", type=int, default=None, help="cap filings per symbol")
     ap.add_argument("--sleep", type=float, default=0.5, help="extra pause between symbols (SEC fair access)")
+    ap.add_argument("--dedupe", default="sections", choices=("sections", "strict"),
+                    help="'sections' (default): re-ingest filings lacking parsed ITEM_* rows. "
+                         "'strict': legacy docs+facts accession filter (silently skips ~all history)")
     ap.add_argument("--dry-run", action="store_true", help="report what WOULD be ingested; no writes")
     ap.add_argument("--progress", default="/tmp/deep_filings.sum")
     args = ap.parse_args()
@@ -125,8 +154,14 @@ def main() -> int:
         totals["symbols"] += 1
         totals["candidate_filings"] += len(deep)
         try:
-            already = dl._get_ingested_accessions_for_symbol(sym)
-        except Exception:
+            if args.dedupe == "strict":
+                already = dl._get_ingested_accessions_for_symbol(sym)
+            else:
+                from app.db import get_engine
+                with get_engine().connect() as _c:
+                    already = _accessions_with_sections(_c, sym)
+        except Exception as e:
+            log.warning("%s dedupe failed (%s) — treating as none ingested", sym, e)
             already = set()
         fresh = [f for f in deep if f.accession_no.upper().strip() not in already]
         totals["new_filings"] += len(fresh)
