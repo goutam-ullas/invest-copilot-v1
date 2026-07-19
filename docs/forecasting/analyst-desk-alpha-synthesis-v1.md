@@ -8,6 +8,31 @@ beat factors (`alpha-proposal-v1.md`, n=238 clean null). Companion to `llm-alpha
 
 ---
 
+## STATUS / BOTTOM LINE (2026-07-19)
+
+Institutional-alpha research → LLM process-replication design → tested the cheapest/highest-EV features.
+**Every feature tested at power is null; the 1B null is now earned, not a strawman artifact.**
+
+| Test | What it is | Result |
+|---|---|---|
+| **F1** expectations-realism | LLM "are expectations realistic?" (mega pool, then easy-games pool) | Null both pools (orth-IC +0.003 / +0.015) |
+| **F1′** variant-expectations | The FAITHFUL 1B test — shows the priced bar, structured KPI+EV, convexity-aware scoring | **Null-to-negative** (IC +0.022; EV L/S quintile return −2.8%, t=−0.79); underpowered |
+| **F2** long-term reversal | De Bondt-Thaler time-horizon backbone, deterministic, survivorship-free | Falsified (wrong sign — panel shows continuation) |
+| **F3** tax-loss / January | Forced-seller backbone, deterministic, full + small-cap | Real seasonal signature but underpowered (t≈1.2), low-capacity |
+
+Key process win: the F1 critique (Part 3.2) found F1 had HIDDEN the priced bar → tested absolute quality, not
+variant perception; fixing that (plus a units bug that had fed a broken ~0% bar) did NOT rescue 1B. So the null
+is earned. **Conclusion: the deployable edge is the frozen spine (QV + trending-gated momentum); the LLM's
+durable role is PRODUCT DEPTH, not a return signal.** Open items, not yet done: (a) the correct instrument for
+the underpowered-but-live 1B thesis is the FORWARD LEDGER (persist F1′'s variant signal, score live at 365d as
+2025-07+ anchors mature over 2026-27) — NOT more backtest bites; (b) untested design features F4 (mgmt-quality)
++ F5 (change-extraction) + the 1D conviction/asymmetry-sizing dimension (IC tests are convexity-blind), all with
+a now-low prior; (c) the free, alpha-independent `variant_perception` product upgrade (name belief / why-wrong /
+edge-type / catalyst). Modules: `easy_games_universe.py`, `structural_signals.py`, `variant_expectations.py`.
+Total LLM spend across the whole alpha stream ≈ $20-25. Detail in Parts 1-3 below.
+
+---
+
 ## PART 1 — WHAT ACTUALLY GENERATES ALPHA (structured findings, cited)
 
 The organizing frame is Mauboussin's **BAIT** ("Who Is on the Other Side?", 2019): every trade has a
