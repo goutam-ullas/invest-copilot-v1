@@ -108,6 +108,9 @@ def main() -> int:
     ap.add_argument("--pool", default="easy_games", choices=("easy_games", "docs"))
     ap.add_argument("--symbols", default="", help="explicit comma-separated list (overrides --pool)")
     ap.add_argument("--since", default="2015-01-01", help="only filings filed on/after this date")
+    ap.add_argument("--forms", default="", help="comma-separated form filter, e.g. '10-K' (default: "
+                                                "docloader FORM_TYPES). 10-K carries Item 1A + Item 7 MD&A "
+                                                "+ Item 1 Business, so it is the highest-value-per-fetch pass.")
     ap.add_argument("--limit", type=int, default=None, help="cap number of symbols")
     ap.add_argument("--max-per-symbol", type=int, default=None, help="cap filings per symbol")
     ap.add_argument("--sleep", type=float, default=0.5, help="extra pause between symbols (SEC fair access)")
@@ -139,9 +142,13 @@ def main() -> int:
     totals = {"symbols": 0, "candidate_filings": 0, "new_filings": 0, "ingested": 0,
               "sections_written": 0, "errors": 0, "sec_blocked": 0}
 
+    form_filter = {f.strip().upper() for f in args.forms.split(",") if f.strip()} or None
+    if form_filter:
+        log.info("form filter: %s", sorted(form_filter))
+
     for i, sym in enumerate(symbols, 1):
         try:
-            deep = dl._fetch_all_filings(sym, since=since, max_total=max_per)
+            deep = dl._fetch_all_filings(sym, since=since, max_total=max_per, forms=form_filter)
         except dl.SecBlockedError as e:
             log.warning("[%d/%d] %s SEC cooldown: %s — stopping", i, len(symbols), sym, e)
             totals["sec_blocked"] += 1
