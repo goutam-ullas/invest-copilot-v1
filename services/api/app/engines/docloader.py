@@ -871,22 +871,47 @@ def _parse_retry_after_seconds(r: requests.Response) -> float | None:
         return None
 
 
+# A real SEC/Akamai block page is a tiny error page. Any response larger than this is a genuine
+# document — never a block. (Observed: real 10-Ks are 1.7-2.8 MB; SEC block pages are a few KB.)
+_SEC_BLOCK_MAX_PAGE_BYTES = int(os.getenv("DOCLOADER_SEC_BLOCK_MAX_PAGE_BYTES", "200000"))
+# Block pages put the notice at the very top; only inspect the head so body prose can't match.
+_SEC_BLOCK_HEAD_CHARS = int(os.getenv("DOCLOADER_SEC_BLOCK_HEAD_CHARS", "8000"))
+
+# Phrases specific enough that they cannot plausibly occur in filing prose.
+_SEC_BLOCK_INDICATORS = (
+    "your request has been blocked",
+    "request rate threshold exceeded",
+    "undeclared automated tool",
+    "to protect the sec.gov website",
+    "to allow for equitable access to all users",
+    "your request originates from",
+)
+
+
 def _looks_like_sec_block(page_text: str) -> bool:
-    t = (page_text or "").lower()
+    """Detect a genuine SEC/Akamai block page.
+
+    HARDENED (2026-07-20). The previous version matched bare substrings — "unusual traffic",
+    "access denied", "akamai", "incident id", "reference id" — anywhere in the response, exempting
+    only SGML-wrapped submissions. Modern iXBRL primary documents are plain .htm (no <SEC-DOCUMENT>
+    wrapper), so ordinary filing prose matched. Real example that halted ingestion for 20 minutes:
+    XPO's 10-K Item 1C cybersecurity section — "...monitors ... for unauthorized system access,
+    cybersecurity incidents, indicators of compromise, and UNUSUAL TRAFFIC on our systems...".
+    Item 1C became mandatory in Dec-2023, so this false positive is growing across the universe,
+    and it surfaces in logs as "SEC cooldown ... reason=block_page_text" — indistinguishable from
+    real rate limiting.
+
+    Now: (1) anything large is a real document; (2) only the head is inspected; (3) indicators are
+    restricted to phrases that cannot occur in filing prose.
+    """
+    if not page_text:
+        return False
+    if len(page_text) > _SEC_BLOCK_MAX_PAGE_BYTES:
+        return False
+    t = page_text[:_SEC_BLOCK_HEAD_CHARS].lower()
     if "<sec-document>" in t or "<document>" in t or "<type>" in t:
         return False
-    indicators = [
-        "your request has been blocked",
-        "access denied",
-        "request rate threshold exceeded",
-        "too many requests",
-        "unusual traffic",
-        "to protect the sec.gov website",
-        "akamai",
-        "incident id",
-        "reference id",
-    ]
-    return any(x in t for x in indicators)
+    return any(x in t for x in _SEC_BLOCK_INDICATORS)
 
 
 def _sec_get_json(url: str, *, timeout: int = 45) -> Any:
