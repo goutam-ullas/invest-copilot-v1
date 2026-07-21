@@ -155,10 +155,15 @@ def _decile_ls_return(rows, frac=0.2):
 # enough (coverage 92-98%) that 365d is finally usable across these anchors.
 ANCHORS_365 = ("2024-01-02", "2024-04-01", "2024-07-01", "2024-10-01",
                "2025-01-02", "2025-04-01", "2025-07-01")
+# Monthly grid for the power-up: cutoff-clean AND 365d-realized (2024-01 .. 2025-07 = 19 anchors).
+ANCHORS_365_MONTHLY = tuple(
+    f"{y}-{m:02d}-01" for (y, m) in
+    ([(2024, m) for m in range(1, 13)] + [(2025, m) for m in range(1, 8)])
+)
 
 
 def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/tmp/ve.sum",
-        use_pack=False, **cohort_kw) -> dict:
+        use_pack=False, diag_per_anchor=3, **cohort_kw) -> dict:
     """use_pack=True (Phase B): feed the PIT independent-data evidence pack alongside the filing text."""
     from . import evidence_pack as ep
     eng = get_engine()
@@ -190,12 +195,13 @@ def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/
                 v, q = pa._qv_raw(conn, sym, anchor)
                 rows.append({"sym": sym, "anchor": anchor, "signal": _signal(j),
                              "divergence": float(j.get("divergence") or 0.0), "realized": rr, "val": v, "qual": q})
-                if anchor == anchors[0] and len(diag) < 20:
+                # contamination diagnostic: sample up to `diag_per_anchor` per anchor across ALL anchors
+                if len([d for d in diag if d["anchor"] == anchor]) < diag_per_anchor:
                     evb = pa.raw_evidence(conn, sym, anchor, blind=True)
                     jb = judge_variant(evb, imp, blind=True, pack=pack)
                     ncalls += 1
                     if jb:
-                        diag.append({"named": _signal(j), "blind": _signal(jb), "realized": rr})
+                        diag.append({"anchor": anchor, "named": _signal(j), "blind": _signal(jb), "realized": rr})
             open(progress, "w").write(f"pool={pool} through {anchor}: rows={len(rows)} calls={ncalls}")
 
     # scoring: EV-signal L/S decile RETURN (primary) + orthogonal-to-QV IC (comparability) + convexity
