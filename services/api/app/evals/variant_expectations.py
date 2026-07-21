@@ -53,9 +53,14 @@ def _bar_str(imp: dict) -> str:
 
 
 def judge_variant(ev: dict, imp: dict, sym: str | None = None, blind: bool = False,
-                  model: str = JUDGE_MODEL) -> dict | None:
+                  model: str = JUDGE_MODEL, pack: dict | None = None) -> dict | None:
     """GATED. Shows the DETERMINISTIC implied bar; asks whether the company BEATS or MISSES it. Returns
-    {key_kpis, divergence[-1..1], magnitude[0..1], confidence[0..1], rationale} or None."""
+    {key_kpis, divergence[-1..1], magnitude[0..1], confidence[0..1], rationale} or None.
+
+    `pack` (Phase B): the PIT INDEPENDENT-data evidence pack (evidence_pack.build_pack — Layer A macro
+    tilt, street ratings + revisions, insider/13F/short/options/news, all <= anchor). Presented as
+    market signals NOT sourced from the company, so the model can corroborate/contradict management's
+    self-reported filing narrative — the 'mosaic' a real desk adds beyond the 10-K."""
     key = os.getenv("OPENROUTER_API_KEY")
     if not key:
         return None
@@ -63,18 +68,25 @@ def judge_variant(ev: dict, imp: dict, sym: str | None = None, blind: bool = Fal
     tail = ("" if blind else
             " You may use your own knowledge of this company AS OF YOUR TRAINING CUTOFF plus the fresh evidence; "
             "do NOT use any knowledge of events after the assessment date.")
+    pack_block = ""
+    if pack:
+        pack_block = ("\n\nINDEPENDENT MARKET SIGNALS (NOT from the company — analyst ratings/revisions, "
+                      "insider & institutional flows, positioning, macro-factor tilt, news; all dated <= the "
+                      "assessment date). Use these to corroborate or CONTRADICT the company's own filing "
+                      "narrative:\n" + json.dumps(pack, default=str)[:2500])
     prompt = (
         f"You are a buy-side analyst assessing {ident}. The market's current price IMPLIES these forward "
         f"expectations (derived deterministically as of the assessment date, NOT a price): {_bar_str(imp)}.\n"
         "Below is qualitative evidence from its SEC filings and earnings call dated up to the assessment date.\n"
         "STEP 1: name the 1-2 KEY KPIs that most determine whether the company BEATS or MISSES that specific "
-        "implied bar.\nSTEP 2: from the evidence, judge whether the company is more likely to BEAT or MISS the "
-        "MARKET-IMPLIED bar (not an absolute baseline) over the next ~1 year.\n"
+        "implied bar.\nSTEP 2: from the evidence (filings AND the independent market signals), judge whether the "
+        "company is more likely to BEAT or MISS the MARKET-IMPLIED bar (not an absolute baseline) over the next "
+        "~1 year.\n"
         "Output ONLY compact JSON: {\"key_kpis\":\"<1-2 variables>\", \"divergence\":<float -1..1, +1=evidence "
         "strongly says it will BEAT the implied bar (market too PESSIMISTIC), -1=strongly MISS (market too "
         "OPTIMISTIC), 0=fairly priced>, \"magnitude\":<float 0..1, how far reality likely lands from the bar>, "
         "\"confidence\":<float 0..1>, \"rationale\":\"<one line>\"}." + tail +
-        " Never state the price itself.\n\nEVIDENCE:\n" + json.dumps(ev, default=str)[:6000])
+        " Never state the price itself.\n\nEVIDENCE:\n" + json.dumps(ev, default=str)[:6000] + pack_block)
     body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}],
                        "temperature": 0, "max_tokens": 260}).encode()
     req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=body,
@@ -139,9 +151,19 @@ def _decile_ls_return(rows, frac=0.2):
             "n_anchors": len(per), "top_decile_skew": _skew(top_all), "per_anchor": [round(x, 4) for x in per]}
 
 
-def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/tmp/ve.sum", **cohort_kw) -> dict:
+# Phase-B grid: cutoff-clean (>2023-11) AND 365d-realized (<= today-365d). Filings now reach back far
+# enough (coverage 92-98%) that 365d is finally usable across these anchors.
+ANCHORS_365 = ("2024-01-02", "2024-04-01", "2024-07-01", "2024-10-01",
+               "2025-01-02", "2025-04-01", "2025-07-01")
+
+
+def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/tmp/ve.sum",
+        use_pack=False, **cohort_kw) -> dict:
+    """use_pack=True (Phase B): feed the PIT independent-data evidence pack alongside the filing text."""
+    from . import evidence_pack as ep
     eng = get_engine()
     rows, ncalls, diag = [], 0, []
+    pack_cov = 0
     with eng.connect() as conn:
         for anchor in anchors:
             if not pa.cutoff_clean(anchor):
@@ -158,7 +180,10 @@ def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/
                 rr = pa._fwd_return(conn, sym, anchor, h)
                 if rr is None:
                     continue
-                j = judge_variant(ev, imp, sym=sym, blind=False)
+                pack = ep.build_pack(conn, sym, anchor) if use_pack else None
+                if pack:
+                    pack_cov += 1
+                j = judge_variant(ev, imp, sym=sym, blind=False, pack=pack)
                 ncalls += 1
                 if not j:
                     continue
@@ -167,7 +192,7 @@ def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/
                              "divergence": float(j.get("divergence") or 0.0), "realized": rr, "val": v, "qual": q})
                 if anchor == anchors[0] and len(diag) < 20:
                     evb = pa.raw_evidence(conn, sym, anchor, blind=True)
-                    jb = judge_variant(evb, imp, blind=True)
+                    jb = judge_variant(evb, imp, blind=True, pack=pack)
                     ncalls += 1
                     if jb:
                         diag.append({"named": _signal(j), "blind": _signal(jb), "realized": rr})
@@ -188,7 +213,8 @@ def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/
             sig_all.append(zs[i]); qv_all.append(zqv[i]); realized_all.append(g["realized"])
             orth_all.append(zs[i] - b * zqv[i])
     out = {
-        "test": "F1_variant", "pool": pool, "h": h, "n": len(rows), "n_calls": ncalls, "anchors": list(by_a.keys()),
+        "test": "F1_variant", "pool": pool, "h": h, "n": len(rows), "n_calls": ncalls,
+        "use_pack": use_pack, "pack_fed": pack_cov, "anchors": list(by_a.keys()),
         "ic_signal": round(pa._spearman(sig_all, realized_all) or 0, 4) if sig_all else None,
         "ic_qv": round(pa._spearman(qv_all, realized_all) or 0, 4) if qv_all else None,
         "ic_signal_orth_to_qv": round(pa._spearman(orth_all, realized_all) or 0, 4) if orth_all else None,
