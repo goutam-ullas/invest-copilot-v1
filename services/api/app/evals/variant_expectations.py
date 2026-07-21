@@ -40,6 +40,32 @@ JUDGE_MODEL = "openai/gpt-4o"
 ANCHORS = ("2024-01-02", "2024-04-01", "2024-07-01", "2024-10-01", "2025-01-02", "2025-04-01", "2025-07-01")
 
 
+def _llm_chat(prompt: str, model: str = JUDGE_MODEL, max_tokens: int = 260, temperature: float = 0.0) -> str | None:
+    """Route the judge call. PREFERS the DIRECT OpenAI API (OpenRouter is out of credits / HTTP 402), which is
+    the SAME gpt-4o with the SAME ~Oct-2023 cutoff -> the cutoff-clean firewall on 2024-25 anchors is preserved.
+    Falls back to OpenRouter. (Do NOT substitute a current Claude for the BACKTEST — its 2025+ cutoff would let it
+    see the anchor's future = contamination. Claude is for live/forward-ledger + extraction only.)"""
+    oai = os.getenv("OPENAI_API_KEY")
+    ork = os.getenv("OPENROUTER_API_KEY")
+    is_openai = model.startswith("openai/") or model.startswith("gpt-")
+    if oai and is_openai:
+        url = "https://api.openai.com/v1/chat/completions"
+        mid = model.split("/", 1)[1] if "/" in model else model
+        key = oai
+    elif ork:
+        url = "https://openrouter.ai/api/v1/chat/completions"
+        mid = model
+        key = ork
+    else:
+        return None
+    body = json.dumps({"model": mid, "messages": [{"role": "user", "content": prompt}],
+                       "temperature": temperature, "max_tokens": max_tokens}).encode()
+    req = urllib.request.Request(url, data=body,
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read())["choices"][0]["message"]["content"]
+
+
 def _bar_str(imp: dict) -> str:
     # expectations_inversion returns FRACTIONS (0.049 = 4.9%, 0.12 = 12%) -> ×100 for display
     parts = []
@@ -61,8 +87,7 @@ def judge_variant(ev: dict, imp: dict, sym: str | None = None, blind: bool = Fal
     tilt, street ratings + revisions, insider/13F/short/options/news, all <= anchor). Presented as
     market signals NOT sourced from the company, so the model can corroborate/contradict management's
     self-reported filing narrative — the 'mosaic' a real desk adds beyond the 10-K."""
-    key = os.getenv("OPENROUTER_API_KEY")
-    if not key:
+    if not (os.getenv("OPENAI_API_KEY") or os.getenv("OPENROUTER_API_KEY")):
         return None
     ident = "a company (identity withheld)" if blind else (f"the company {sym}" if sym else "the company below")
     tail = ("" if blind else
@@ -87,13 +112,10 @@ def judge_variant(ev: dict, imp: dict, sym: str | None = None, blind: bool = Fal
         "OPTIMISTIC), 0=fairly priced>, \"magnitude\":<float 0..1, how far reality likely lands from the bar>, "
         "\"confidence\":<float 0..1>, \"rationale\":\"<one line>\"}." + tail +
         " Never state the price itself.\n\nEVIDENCE:\n" + json.dumps(ev, default=str)[:6000] + pack_block)
-    body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}],
-                       "temperature": 0, "max_tokens": 260}).encode()
-    req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=body,
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            txt_ = json.loads(r.read())["choices"][0]["message"]["content"]
+        txt_ = _llm_chat(prompt, model=model, max_tokens=260)
+        if not txt_:
+            return None
         js = txt_[txt_.find("{"): txt_.rfind("}") + 1]
         d = json.loads(js)
         return d if "divergence" in d else None
