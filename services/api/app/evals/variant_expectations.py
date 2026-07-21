@@ -106,11 +106,13 @@ def judge_variant(ev: dict, imp: dict, sym: str | None = None, blind: bool = Fal
         "STEP 1: name the 1-2 KEY KPIs that most determine whether the company BEATS or MISSES that specific "
         "implied bar.\nSTEP 2: from the evidence (filings AND the independent market signals), judge whether the "
         "company is more likely to BEAT or MISS the MARKET-IMPLIED bar (not an absolute baseline) over the next "
-        "~1 year.\n"
+        "~1 year.\nSTEP 3: assess the PAYOFF ASYMMETRY — is the setup CONVEX (large upside if the thesis works, "
+        "limited downside) or CONCAVE (limited upside, large downside if it breaks)?\n"
         "Output ONLY compact JSON: {\"key_kpis\":\"<1-2 variables>\", \"divergence\":<float -1..1, +1=evidence "
         "strongly says it will BEAT the implied bar (market too PESSIMISTIC), -1=strongly MISS (market too "
         "OPTIMISTIC), 0=fairly priced>, \"magnitude\":<float 0..1, how far reality likely lands from the bar>, "
-        "\"confidence\":<float 0..1>, \"rationale\":\"<one line>\"}." + tail +
+        "\"confidence\":<float 0..1>, \"ev_asymmetry\":<float -1..1, +1=convex (large upside, limited downside), "
+        "-1=concave (limited upside, large downside), 0=symmetric>, \"rationale\":\"<one line>\"}." + tail +
         " Never state the price itself.\n\nEVIDENCE:\n" + json.dumps(ev, default=str)[:6000] + pack_block)
     try:
         txt_ = _llm_chat(prompt, model=model, max_tokens=260)
@@ -124,12 +126,32 @@ def judge_variant(ev: dict, imp: dict, sym: str | None = None, blind: bool = Fal
         return None
 
 
+def _mgcf(j: dict):
+    mg = max(0.0, min(1.0, float(j.get("magnitude") if j.get("magnitude") is not None else 0.5)))
+    cf = max(0.0, min(1.0, float(j.get("confidence") if j.get("confidence") is not None else 0.5)))
+    return mg, cf
+
+
 def _signal(j: dict) -> float:
-    """EV-style score: direction x size x probability."""
+    """BASE EV-style score (the validated Phase-B signal): direction x size x probability."""
     dv = float(j.get("divergence") or 0.0)
-    mg = float(j.get("magnitude") if j.get("magnitude") is not None else 0.5)
-    cf = float(j.get("confidence") if j.get("confidence") is not None else 0.5)
-    return dv * max(0.0, min(1.0, mg)) * max(0.0, min(1.0, cf))
+    mg, cf = _mgcf(j)
+    return dv * mg * cf
+
+
+def _signal_asym(j: dict) -> float:
+    """T1: convexity ALONE — payoff-asymmetry x size x probability (does convex/concave predict on its own?)."""
+    az = max(-1.0, min(1.0, float(j.get("ev_asymmetry") or 0.0)))
+    mg, cf = _mgcf(j)
+    return az * mg * cf
+
+
+def _signal_ev(j: dict, w: float = 0.5) -> float:
+    """T1 (pre-registered w=0.5): base divergence tilted by payoff asymmetry, then x size x probability."""
+    dv = float(j.get("divergence") or 0.0)
+    az = max(-1.0, min(1.0, float(j.get("ev_asymmetry") or 0.0)))
+    mg, cf = _mgcf(j)
+    return (dv + w * az) * mg * cf
 
 
 def _winsor(xs, lo=0.02, hi=0.98):
@@ -148,7 +170,7 @@ def _skew(xs):
     return round(sum(((x - mu) / sd) ** 3 for x in xs) / n, 3)
 
 
-def _decile_ls_return(rows, frac=0.2):
+def _decile_ls_return(rows, frac=0.2, key="signal"):
     """Per-anchor top-minus-bottom quantile RETURN (winsorized within anchor) -> mean + t across anchors,
     plus top-quantile skew (convexity). frac=0.2 -> quintiles (n per anchor is ~100)."""
     per, top_all = [], []
@@ -159,7 +181,7 @@ def _decile_ls_return(rows, frac=0.2):
         if len(grp) < 15:
             continue
         rr = _winsor([g["realized"] for g in grp])
-        pairs = sorted(zip([g["signal"] for g in grp], rr), key=lambda x: x[0])
+        pairs = sorted(zip([g[key] for g in grp], rr), key=lambda x: x[0])
         k = max(2, int(frac * len(pairs)))
         bot = sum(x[1] for x in pairs[:k]) / k
         top = sum(x[1] for x in pairs[-k:]) / k
@@ -182,6 +204,31 @@ ANCHORS_365_MONTHLY = tuple(
     f"{y}-{m:02d}-01" for (y, m) in
     ([(2024, m) for m in range(1, 13)] + [(2025, m) for m in range(1, 8)])
 )
+
+
+def _score_variant(rows, fn) -> dict:
+    """Score one signal function: orthogonal-to-QV IC + raw IC + convex L/S, per-anchor QV-residualized."""
+    import numpy as np
+    by_a = {}
+    for r in rows:
+        by_a.setdefault(r["anchor"], []).append(r)
+    sig_all, orth_all, qv_all, realized_all = [], [], [], []
+    for a, grp in by_a.items():
+        svals = [fn(g["j"]) for g in grp]
+        zs = pa._z(svals)
+        zv = pa._z([g["val"] for g in grp]); zq = pa._z([g["qual"] for g in grp])
+        zqv = [0.5 * zv[i] + 0.5 * zq[i] for i in range(len(grp))]
+        b = float(np.polyfit(zqv, zs, 1)[0]) if (len(grp) >= 6 and np.std(zqv) > 0) else 0.0
+        for i, g in enumerate(grp):
+            g["_s"] = svals[i]
+            sig_all.append(zs[i]); qv_all.append(zqv[i]); realized_all.append(g["realized"])
+            orth_all.append(zs[i] - b * zqv[i])
+    return {
+        "ic": round(pa._spearman(sig_all, realized_all) or 0, 4) if sig_all else None,
+        "ic_qv": round(pa._spearman(qv_all, realized_all) or 0, 4) if qv_all else None,
+        "ic_orth": round(pa._spearman(orth_all, realized_all) or 0, 4) if orth_all else None,
+        "ls": _decile_ls_return(rows, key="_s"),
+    }
 
 
 def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/tmp/ve.sum",
@@ -215,8 +262,9 @@ def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/
                 if not j:
                     continue
                 v, q = pa._qv_raw(conn, sym, anchor)
-                rows.append({"sym": sym, "anchor": anchor, "signal": _signal(j),
-                             "divergence": float(j.get("divergence") or 0.0), "realized": rr, "val": v, "qual": q})
+                rows.append({"sym": sym, "anchor": anchor,
+                             "j": {k: j.get(k) for k in ("divergence", "magnitude", "confidence", "ev_asymmetry")},
+                             "signal": _signal(j), "realized": rr, "val": v, "qual": q})
                 # contamination diagnostic: sample up to `diag_per_anchor` per anchor across ALL anchors
                 if len([d for d in diag if d["anchor"] == anchor]) < diag_per_anchor:
                     evb = pa.raw_evidence(conn, sym, anchor, blind=True)
@@ -226,28 +274,19 @@ def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/
                         diag.append({"anchor": anchor, "named": _signal(j), "blind": _signal(jb), "realized": rr})
             open(progress, "w").write(f"pool={pool} through {anchor}: rows={len(rows)} calls={ncalls}")
 
-    # scoring: EV-signal L/S decile RETURN (primary) + orthogonal-to-QV IC (comparability) + convexity
-    import numpy as np
-    by_a = {}
-    for r in rows:
-        by_a.setdefault(r["anchor"], []).append(r)
-    sig_all, orth_all, realized_all, qv_all = [], [], [], []
-    for a, grp in by_a.items():
-        zs = pa._z([g["signal"] for g in grp])
-        zv = pa._z([g["val"] for g in grp]); zq = pa._z([g["qual"] for g in grp])
-        zqv = [0.5 * zv[i] + 0.5 * zq[i] for i in range(len(grp))]
-        b = float(np.polyfit(zqv, zs, 1)[0]) if (len(grp) >= 6 and np.std(zqv) > 0) else 0.0
-        for i, g in enumerate(grp):
-            sig_all.append(zs[i]); qv_all.append(zqv[i]); realized_all.append(g["realized"])
-            orth_all.append(zs[i] - b * zqv[i])
+    # T1 scoring: score the 3 pre-registered signals (base / asymmetry-alone / EV-combined) identically —
+    # orthogonal-to-QV IC + convex L/S — from the SAME judge calls, so the comparison is clean.
     out = {
-        "test": "F1_variant", "pool": pool, "h": h, "n": len(rows), "n_calls": ncalls,
-        "use_pack": use_pack, "pack_fed": pack_cov, "anchors": list(by_a.keys()),
-        "ic_signal": round(pa._spearman(sig_all, realized_all) or 0, 4) if sig_all else None,
-        "ic_qv": round(pa._spearman(qv_all, realized_all) or 0, 4) if qv_all else None,
-        "ic_signal_orth_to_qv": round(pa._spearman(orth_all, realized_all) or 0, 4) if orth_all else None,
-        "ls_return_ev_signal": _decile_ls_return(rows),
+        "test": "F1_variant_T1", "pool": pool, "h": h, "n": len(rows), "n_calls": ncalls,
+        "use_pack": use_pack, "pack_fed": pack_cov, "anchors": sorted({r["anchor"] for r in rows}),
+        "variants": {},
     }
+    for name, fn in (("base", _signal), ("asym", _signal_asym), ("ev", _signal_ev)):
+        out["variants"][name] = _score_variant(rows, fn)
+    # keep the legacy top-level keys pointing at the BASE signal for back-compat
+    b = out["variants"]["base"]
+    out.update({"ic_signal": b["ic"], "ic_qv": b["ic_qv"], "ic_signal_orth_to_qv": b["ic_orth"],
+                "ls_return_ev_signal": b["ls"]})
     if diag:
         nm = [d["named"] for d in diag]; bl = [d["blind"] for d in diag]; rz = [d["realized"] for d in diag]
         out["diag"] = {"n": len(diag), "corr_named_blind": round(pa._spearman(nm, bl) or 0, 4),
@@ -256,11 +295,11 @@ def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/
 
 
 def _summary(o):
-    L = [f"F1' VARIANT-EXPECTATIONS: pool={o.get('pool')} h={o.get('h')}d n={o.get('n')} calls={o.get('n_calls')} anchors={len(o.get('anchors') or [])}"]
-    L.append(f"  IC signal {o.get('ic_signal')} | IC QV {o.get('ic_qv')} | IC signal ORTH-to-QV {o.get('ic_signal_orth_to_qv')}")
-    ls = o.get("ls_return_ev_signal") or {}
-    L.append(f"  EV-signal L/S quintile RETURN mean={ls.get('ls_return_mean')} t={ls.get('ls_return_t')} "
-             f"(n_anch={ls.get('n_anchors')}) top-quintile skew={ls.get('top_decile_skew')}")
+    L = [f"F1' T1 VARIANT+EV: pool={o.get('pool')} h={o.get('h')}d n={o.get('n')} calls={o.get('n_calls')} anchors={len(o.get('anchors') or [])}"]
+    for name, v in (o.get("variants") or {}).items():
+        ls = v.get("ls") or {}
+        L.append(f"  [{name:5s}] orth-to-QV IC={v.get('ic_orth')} (raw {v.get('ic')}) | L/S q-return "
+                 f"mean={ls.get('ls_return_mean')} t={ls.get('ls_return_t')} skew={ls.get('top_decile_skew')}")
     if o.get("diag"):
         d = o["diag"]
         L.append(f"  CONTAMINATION (n={d['n']}): corr(named,blind)={d['corr_named_blind']} IC_named={d['ic_named']} IC_blind={d['ic_blind']}")
