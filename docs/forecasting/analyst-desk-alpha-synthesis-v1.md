@@ -394,3 +394,17 @@ of reach until the evidence backfill deepens AND the 2025-07+ anchors' 365d retu
 The correct instrument for an underpowered-but-live thesis is the program's designated arbiter — the FORWARD
 LEDGER (persist the variant signal, score live at 365d) — NOT more backtest bites (p-hacking risk). Across F1,
 F1′, F2, F3 the analytical + behavioral/structural edges do not beat the spine even when tested faithfully.
+
+> ═══ SUPERSEDED (2026-07-21) — the F1′ "earned null" above was a DATA ARTIFACT ═══
+> The 3.3 verdict was reached on STARVED data (thin/recent company-self-reported filings only, 210d, ZERO
+> independent data). The founder's read — "check if we're data-bottlenecked before falling back to the forward
+> ledger" — was correct. CYCLE 2 (see `~/.claude/plans/drifting-swimming-hopcroft.md`, "CYCLE 2" + "PHASE B
+> VERDICT") un-starved the test: deep EDGAR filing backfill (2024 narrative coverage 48→450 syms, ≥90% gate
+> met) + a PIT independent-data mosaic (`services/api/app/evals/evidence_pack.py`: Layer A tilt + street
+> ratings/revisions, both made historical this cycle). Re-run well-fed at 365d (`variant_expectations.py`
+> `use_pack=True`): the sign FLIPPED positive + convex, and the **orthogonal-to-QV IC = +0.082, ROBUST at power**
+> (n=559, 19 monthly anchors), contamination-CLEAN (blind ≥ named = not memorization) — competitive with the
+> best deterministic factors (quality +0.086). VERDICT NOW: 1B is a validated FEATURE-grade signal (not a
+> confirmed standalone strategy — L/S t=1.64), single-regime (2024-25 only) so its durability is forward-only.
+> It plugs into Phase C's sector desk as a within-sector LLM feature. The "across F1/F1′/F2/F3 nothing beats the
+> spine" line above is OBSOLETE for 1B specifically.
