@@ -126,6 +126,46 @@ def judge_variant(ev: dict, imp: dict, sym: str | None = None, blind: bool = Fal
         return None
 
 
+def _clean_struct(d: dict) -> dict:
+    """Keep the risk/opportunity CATEGORY item-lists; drop ids/dates/hashes (PIT hygiene + compactness)."""
+    drop = ("id", "as_of", "created_at", "run_ts", "accession_no", "model_version", "symbol", "region")
+    out = {}
+    for k, v in (d or {}).items():
+        if any(s in k.lower() for s in drop):
+            continue
+        if isinstance(v, list) and v:
+            out[k] = [{kk: vv for kk, vv in (it or {}).items() if kk in ("title", "severity", "description")}
+                      for it in v][:4]
+        elif v not in (None, "", [], {}):
+            out[k] = v
+    return out
+
+
+def _deep_evidence(conn, sym: str, anchor: str, blind: bool = False, max_chars: int = 11000) -> dict:
+    """STEP-0 depth-fed evidence: less-truncated Item 1A + MD&A (11k vs 3.8k = ~3x, ~18% of a 60k filing) +
+    the DISTILLED structured extractions (filing_risk_factors / filing_opportunities) + the MULTI-QUARTER
+    guidance TRAJECTORY (LIMIT 3, not 1). Isolates 'more depth, same single-call architecture' vs base 1B."""
+    from sqlalchemy import text
+    ev = {}
+    for label, secs in (("risk_factors", ("ITEM_1A_RISK_FACTORS",)),
+                        ("mda", ("ITEM_7_MDA", "ITEM_2_MDA_10Q"))):
+        row = conn.execute(text("""SELECT content FROM company_docs WHERE symbol=:s AND published_at<=:a
+             AND section = ANY(:secs) ORDER BY published_at DESC, chunk_index ASC LIMIT 1"""),
+            {"s": sym, "a": anchor, "secs": list(secs)}).fetchone()
+        if row and row[0]:
+            ev[label] = row[0][:max_chars]
+    for key, tbl in (("structured_risks", "filing_risk_factors"), ("structured_opportunities", "filing_opportunities")):
+        r = conn.execute(text(f"SELECT * FROM {tbl} WHERE symbol=:s AND as_of<=:a ORDER BY as_of DESC LIMIT 1"),
+                         {"s": sym, "a": anchor}).fetchone()
+        if r:
+            ev[key] = _clean_struct(dict(r._mapping))
+    gs = conn.execute(text("""SELECT quarter_label, forward_guidance FROM earnings_transcript_signals
+         WHERE symbol=:s AND call_date<=:a ORDER BY call_date DESC LIMIT 3"""), {"s": sym, "a": anchor}).fetchall()
+    if gs:
+        ev["guidance_trajectory"] = [{"quarter": r[0], "guidance": r[1]} for r in gs]
+    return ev
+
+
 def _mgcf(j: dict):
     mg = max(0.0, min(1.0, float(j.get("magnitude") if j.get("magnitude") is not None else 0.5)))
     cf = max(0.0, min(1.0, float(j.get("confidence") if j.get("confidence") is not None else 0.5)))
@@ -232,9 +272,11 @@ def _score_variant(rows, fn) -> dict:
 
 
 def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/tmp/ve.sum",
-        use_pack=False, diag_per_anchor=3, **cohort_kw) -> dict:
-    """use_pack=True (Phase B): feed the PIT independent-data evidence pack alongside the filing text."""
+        use_pack=False, use_deep=False, diag_per_anchor=3, **cohort_kw) -> dict:
+    """use_pack=True (Phase B): independent-data pack. use_deep=True (STEP 0): depth-fed evidence
+    (less-truncated filings + structured extractions + multi-quarter guidance) vs the base 1B."""
     from . import evidence_pack as ep
+    ev_fn = _deep_evidence if use_deep else pa.raw_evidence
     eng = get_engine()
     rows, ncalls, diag = [], 0, []
     pack_cov = 0
@@ -243,12 +285,12 @@ def run(*, anchors=ANCHORS, pool="easy_games", h=365, max_names=100, progress="/
             if not pa.cutoff_clean(anchor):
                 continue
             names = eg.cohort(conn, anchor, pool=pool, source="docs", max_names=max_names, **cohort_kw)
-            log.info("anchor %s pool=%s cohort=%d", anchor, pool, len(names))
+            log.info("anchor %s pool=%s cohort=%d deep=%s", anchor, pool, len(names), use_deep)
             for sym in names:
                 imp = pa.implied_for(sym, anchor)
                 if imp is None or imp.get("implied_5y_cagr") is None:
                     continue  # no bar to diverge from -> not a variant-perception candidate
-                ev = pa.raw_evidence(conn, sym, anchor, blind=False)
+                ev = ev_fn(conn, sym, anchor, blind=False)
                 if pa.evidence_richness(ev) == 0:
                     continue
                 rr = pa._fwd_return(conn, sym, anchor, h)
