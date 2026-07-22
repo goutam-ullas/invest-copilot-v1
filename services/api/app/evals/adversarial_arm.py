@@ -201,6 +201,128 @@ def phase0_logprob(anchors=("2024-03-01", "2024-06-01", "2024-09-01"), *, region
     return out
 
 
+# ---------------------------------------------------------------------------
+# PHASE A — the adversarial advocates + the tail-DIFFERENTIATION kill-check.
+# Bear Challenger and Bull Champion argue INDEPENDENTLY (neither sees the other or the single-call packet).
+# The gate: do the adversarial tails genuinely DIFFER from form_assumptions' self-reported g_bull/g_bear, and
+# do they anchor LESS to the market-implied bar (the consensus-convergence fix)? If the tails just reproduce
+# the single-call ones, the adversarial half is dead -> KILL.
+# ---------------------------------------------------------------------------
+
+def _advocate(side: str, ev: dict, imp: dict, sym: str | None, blind: bool, pack: dict | None,
+              model: str) -> dict | None:
+    if not os.getenv("OPENAI_API_KEY"):
+        return None
+    ident = "a company (identity withheld)" if blind else (f"the company {sym}" if sym else "the company below")
+    tail = ("" if blind else " Use your knowledge AS OF YOUR TRAINING CUTOFF plus the fresh evidence; do NOT use "
+            "any knowledge of events after the assessment date.")
+    pack_block = ("\n\nINDEPENDENT MARKET SIGNALS (not from the company):\n" + json.dumps(pack, default=str)[:2000]) if pack else ""
+    if side == "bear":
+        role = ("You are a SHORT-SELLER / skeptical bear analyst. Build the BEAR case ONLY: what specifically in "
+                "the evidence could make this company MISS the market-implied bar? Be genuinely adversarial — find "
+                "the fault lines, ground them in disclosed risks. Give your realistic DOWNSIDE (bad-but-not-"
+                "catastrophic) 5-year revenue CAGR and terminal operating margin.")
+        keys = ('"bear_growth":<float decimal 5y rev CAGR>, "bear_margin":<float decimal>, '
+                '"key_risk":"<the single most important downside driver>", "rationale":"<one line>"')
+    else:
+        role = ("You are a LONG-BIASED bull analyst / champion. Build the BULL case ONLY: what specifically in the "
+                "evidence could make this company BEAT the market-implied bar? Be genuinely constructive — find the "
+                "underappreciated drivers. Give your realistic UPSIDE (good-but-plausible) 5-year revenue CAGR and "
+                "terminal operating margin.")
+        keys = ('"bull_growth":<float decimal 5y rev CAGR>, "bull_margin":<float decimal>, '
+                '"key_driver":"<the single most important upside driver>", "rationale":"<one line>"')
+    prompt = (f"{role}\nYou are assessing {ident}. The market price IMPLIES (derived deterministically, NOT a "
+              f"price): {ve._bar_str(imp)}.\nOutput ONLY compact JSON: {{{keys}}}. Decimals only (0.12 = 12%)."
+              + tail + " Never state the price itself.\n\nEVIDENCE:\n" + json.dumps(ev, default=str)[:6000] + pack_block)
+    try:
+        txt = ve._llm_chat(prompt, model=model, max_tokens=240)
+        if not txt:
+            return None
+        d = json.loads(txt[txt.find("{"): txt.rfind("}") + 1])
+        return d
+    except Exception as e:
+        log.warning("_advocate(%s) failed: %s", side, e)
+        return None
+
+
+def bear_challenge(ev, imp, sym=None, blind=False, pack=None, model=JUDGE_MODEL):
+    return _advocate("bear", ev, imp, sym, blind, pack, model)
+
+
+def bull_champion(ev, imp, sym=None, blind=False, pack=None, model=JUDGE_MODEL):
+    return _advocate("bull", ev, imp, sym, blind, pack, model)
+
+
+def phaseA_tail_diff(anchor="2024-06-01", n_names=5, region="us") -> dict:
+    """KILL-CHECK. For a few names: single-call form_assumptions (g_bull/g_bear) vs INDEPENDENT adversarial
+    bear/bull advocates. Do the adversarial tails DIFFER from the single-call ones, and do they anchor LESS to
+    the implied bar? Cheap (~3 calls/name). Reports a per-name table + aggregate diff stats + a kill verdict."""
+    rows = _load_rows((anchor,))[:n_names * 3]  # over-sample; some will lack kernel/evidence
+    eng = get_engine()
+    recs = []
+    with eng.connect() as conn:
+        for r in rows:
+            if len(recs) >= n_names:
+                break
+            sym = r["sym"]
+            imp = pa.implied_for(sym, anchor)
+            if imp is None or imp.get("implied_5y_cagr") is None:
+                continue
+            ev = pa.raw_evidence(conn, sym, anchor, blind=False)
+            if pa.evidence_richness(ev) == 0:
+                continue
+            pack = ep.build_pack(conn, sym, anchor)
+            single = af.form_assumptions(ev, imp, sym=sym, blind=False, pack=pack)
+            bear = bear_challenge(ev, imp, sym=sym, pack=pack)
+            bull = bull_champion(ev, imp, sym=sym, pack=pack)
+            if not (single and bear and bull):
+                continue
+            imp_c = float(imp.get("implied_5y_cagr") or 0.0)
+            try:
+                sg_bull = float(single.get("g_bull")); sg_bear = float(single.get("g_bear"))
+                ab_bull = float(bull.get("bull_growth")); ab_bear = float(bear.get("bear_growth"))
+            except (TypeError, ValueError):
+                continue
+            # Reject parse/hallucination garbage: a 5y revenue CAGR outside [-50%, +100%] is nonsense (e.g. the
+            # bear that emitted "3.0" = 300%). Skip the name rather than let one outlier corrupt the aggregate.
+            if not all(-0.5 <= x <= 1.0 for x in (sg_bull, sg_bear, ab_bull, ab_bear)):
+                continue
+            single_mid = (sg_bull + sg_bear) / 2.0
+            adv_mid = (ab_bull + ab_bear) / 2.0
+            recs.append({
+                "sym": sym, "implied_cagr": round(imp_c, 3),
+                "single_bear": round(sg_bear, 3), "adv_bear": round(ab_bear, 3),
+                "single_bull": round(sg_bull, 3), "adv_bull": round(ab_bull, 3),
+                "bull_diff": round(ab_bull - sg_bull, 3), "bear_diff": round(ab_bear - sg_bear, 3),
+                "spread_single": round(sg_bull - sg_bear, 3), "spread_adv": round(ab_bull - ab_bear, 3),
+                "bar_dist_single": round(abs(single_mid - imp_c), 3), "bar_dist_adv": round(abs(adv_mid - imp_c), 3),
+                "bear_key_risk": bear.get("key_risk"), "bull_key_driver": bull.get("key_driver"),
+            })
+    if not recs:
+        return {"ok": False, "note": "no_usable_names", "anchor": anchor}
+    import statistics as st
+    mean_bull_diff = st.mean(abs(x["bull_diff"]) for x in recs)
+    mean_bear_diff = st.mean(abs(x["bear_diff"]) for x in recs)
+    mean_spread_single = st.mean(x["spread_single"] for x in recs)
+    mean_spread_adv = st.mean(x["spread_adv"] for x in recs)
+    mean_bardist_single = st.mean(x["bar_dist_single"] for x in recs)
+    mean_bardist_adv = st.mean(x["bar_dist_adv"] for x in recs)
+    # KILL gate: tails must MATERIALLY differ from the single-call ones (>~1.5pp avg on at least one tail).
+    tails_differ = (mean_bull_diff >= 0.015 or mean_bear_diff >= 0.015)
+    return {
+        "test": "phaseA_tail_differentiation", "anchor": anchor, "n": len(recs),
+        "mean_abs_bull_diff": round(mean_bull_diff, 4), "mean_abs_bear_diff": round(mean_bear_diff, 4),
+        "mean_spread_single": round(mean_spread_single, 4), "mean_spread_adv": round(mean_spread_adv, 4),
+        "mean_bar_dist_single": round(mean_bardist_single, 4), "mean_bar_dist_adv": round(mean_bardist_adv, 4),
+        "adv_tails_wider": mean_spread_adv > mean_spread_single,
+        "adv_diverges_from_bar_more": mean_bardist_adv > mean_bardist_single,
+        "KILL_GATE_tails_differ": tails_differ,
+        "verdict": ("PROCEED — adversarial tails differ from single-call" if tails_differ
+                    else "KILL — adversarial tails reproduce the single-call tails"),
+        "per_name": recs,
+    }
+
+
 def _summary0(o: dict) -> str:
     L = [f"PHASE 0 LOGPROB TILT: n={o['n']} calls={o['n_calls']} anchors={len(o['anchors'])}"]
     for k, v in o["signals"].items():
@@ -238,5 +360,9 @@ if __name__ == "__main__":
         res = phase0_logprob(anchors=ancs)
         print(json.dumps(res, indent=2, default=str))
         print("\n" + _summary0(res))
+    elif mode == "phaseA":
+        res = phaseA_tail_diff(anchor=(sys.argv[2] if len(sys.argv) > 2 else "2024-06-01"))
+        print(json.dumps(res, indent=2, default=str))
+        print("\nVERDICT:", res.get("verdict"))
     else:
-        print("modes: smoke | phase0")
+        print("modes: smoke | phase0 | phaseA")
