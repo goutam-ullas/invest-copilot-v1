@@ -494,6 +494,183 @@ def _bootstrap_ci(rows, sigkeys, n_boot=600, diff_pair=None) -> dict:
     return out
 
 
+# ---------------------------------------------------------------------------
+# COMBINED ARCHITECTURE — the 2-layer design: deterministic SPINE (QV + momentum + Layer-A) as the base rank,
+# plus a BOUNDED orthogonal LLM overlay (the af+1B blend). Backtested from the saved per-row signals + PIT
+# momentum/Layer-A (deterministic, FREE — no LLM). Answers: does the LLM overlay add on top of the FULL spine
+# (not just QV), and at what weight does the combined beat the spine floor?
+# ---------------------------------------------------------------------------
+
+def _pit_momentum(conn, sym: str, anchor: str) -> float | None:
+    """PIT 12-1 momentum: total return from (anchor-365d) to (anchor-21d), skipping the last ~month (the
+    standard momentum construction that drops short-term reversal). Prices <= those dates only."""
+    from datetime import datetime, timedelta
+    try:
+        ad = datetime.strptime(anchor, "%Y-%m-%d").date()
+    except Exception:
+        return None
+    p0 = pa._price_asof(conn, sym, (ad - timedelta(days=365)).isoformat())
+    p1 = pa._price_asof(conn, sym, (ad - timedelta(days=21)).isoformat())
+    return (p1 / p0 - 1.0) if (p0 and p1 and p0 > 0) else None
+
+
+def _pit_layer_a(conn, sym: str, anchor: str) -> float | None:
+    """PIT Layer-A macro-factor tilt_z (<= anchor), via the same reader the evidence pack uses."""
+    try:
+        r = ep._layer_a(conn, sym, anchor)
+        return float(r["tilt_z"]) if r and r.get("tilt_z") is not None else None
+    except Exception:
+        conn.rollback()
+        return None
+
+
+def _resid_multi(y, Xcols):
+    """Residualize y on the columns in Xcols (list of equal-length lists) via OLS with intercept. Returns the
+    residual vector. Cross-sectional, called per anchor."""
+    import numpy as np
+    n = len(y)
+    if n < 6 or not Xcols:
+        return list(y)
+    X = np.column_stack([np.ones(n)] + [np.array(c, dtype=float) for c in Xcols])
+    yv = np.array(y, dtype=float)
+    try:
+        beta, *_ = np.linalg.lstsq(X, yv, rcond=None)
+        return list(yv - X @ beta)
+    except Exception:
+        return list(y)
+
+
+def _decile_monotonicity(rows, sigkey, realkey="realized", nq=5):
+    """Per-anchor decile/quantile mean realized return by signal bucket -> pooled monotonicity (Spearman of
+    bucket index vs mean return) + top-minus-bottom. A monotone signal ranks returns across ALL buckets, not
+    just the tails."""
+    import numpy as np
+    by_a: dict = {}
+    for r in rows:
+        by_a.setdefault(r["anchor"], []).append(r)
+    bucket_means = [[] for _ in range(nq)]
+    for a, grp in by_a.items():
+        if len(grp) < nq * 3:
+            continue
+        pairs = sorted(grp, key=lambda g: g[sigkey])
+        m = len(pairs)
+        for qi in range(nq):
+            lo = qi * m // nq; hi = (qi + 1) * m // nq
+            seg = pairs[lo:hi]
+            if seg:
+                bucket_means[qi].append(sum(g[realkey] for g in seg) / len(seg))
+    means = [(sum(b) / len(b) if b else None) for b in bucket_means]
+    valid = [(i, mv) for i, mv in enumerate(means) if mv is not None]
+    if len(valid) < 3:
+        return {"buckets": means, "monotonicity": None}
+    idx = [i for i, _ in valid]; mv = [m for _, m in valid]
+    mono = pa._spearman(idx, mv)
+    return {"buckets": [round(m, 4) if m is not None else None for m in means],
+            "monotonicity": round(mono, 3) if mono is not None else None,
+            "top_minus_bottom": round(mv[-1] - mv[0], 4)}
+
+
+def combined_backtest(rows_path="/tmp/af_def_rows.json", region="us",
+                      lambdas=(0.0, 0.1, 0.2, 0.3, 0.5, 1.0), progress="/tmp/af_comb.sum") -> dict:
+    """Backtest the COMBINED 2-layer architecture from saved per-row LLM signals + PIT momentum/Layer-A.
+    FREE (deterministic, no LLM). For each row augments {val,qual,sig_base,sig_ev_div} with PIT 12-1 momentum
+    + Layer-A tilt, builds the full spine, residualizes the af+1B blend against QV / QV+mom / QV+mom+LayerA
+    (the honest orthogonality progression), then sweeps combined = z(spine) + lambda*z(blend) and measures
+    IC + L/S decile return + decile monotonicity vs the spine floor (lambda=0)."""
+    import numpy as np
+    eng = get_engine()
+    rows = json.load(open(rows_path))
+    # augment with PIT momentum + Layer-A
+    with eng.connect() as conn:
+        for i, r in enumerate(rows):
+            r["mom"] = _pit_momentum(conn, r["sym"], r["anchor"])
+            r["la"] = _pit_layer_a(conn, r["sym"], r["anchor"])
+            if i % 50 == 0:
+                open(progress, "w").write(f"augment {i}/{len(rows)}")
+    # keep rows with the core spine + both LLM signals + return present
+    rows = [r for r in rows if r.get("val") is not None and r.get("qual") is not None
+            and r.get("realized") is not None and r.get("_has_af") and r.get("_has_base")]
+    mom_cov = sum(1 for r in rows if r.get("mom") is not None)
+    la_cov = sum(1 for r in rows if r.get("la") is not None)
+
+    # per-anchor z-scores + spine construction + blend + orthogonalization
+    by_a: dict = {}
+    for r in rows:
+        by_a.setdefault(r["anchor"], []).append(r)
+    for a, grp in by_a.items():
+        zv = pa._z([g["val"] for g in grp]); zq = pa._z([g["qual"] for g in grp])
+        zqv = [0.5 * zv[i] + 0.5 * zq[i] for i in range(len(grp))]
+        # momentum / layer-A: z within anchor; missing -> 0 (neutral)
+        zm = pa._z([(g["mom"] if g.get("mom") is not None else 0.0) for g in grp])
+        zl = pa._z([(g["la"] if g.get("la") is not None else 0.0) for g in grp])
+        zb = pa._z([g["sig_base"] for g in grp]); ze = pa._z([g["sig_ev_div"] for g in grp])
+        blend = [0.5 * ze[i] + 0.5 * zb[i] for i in range(len(grp))]
+        # spine variants
+        spine_qv = list(zqv)
+        spine_qvm = [zqv[i] + zm[i] for i in range(len(grp))]
+        spine_full = [zqv[i] + zm[i] + 0.5 * zl[i] for i in range(len(grp))]
+        # blend residualized against each spine (the honest orthogonal incremental)
+        b_orth_qv = _resid_multi(blend, [zqv])
+        b_orth_qvm = _resid_multi(blend, [zqv, zm])
+        b_orth_full = _resid_multi(blend, [zqv, zm, zl])
+        for i, g in enumerate(grp):
+            g["_zqv"] = zqv[i]; g["_zm"] = zm[i]; g["_zl"] = zl[i]
+            g["_blend"] = blend[i]
+            g["_spine_qv"] = spine_qv[i]; g["_spine_qvm"] = spine_qvm[i]; g["_spine_full"] = spine_full[i]
+            g["_b_orth_qv"] = b_orth_qv[i]; g["_b_orth_qvm"] = b_orth_qvm[i]; g["_b_orth_full"] = b_orth_full[i]
+
+    def ic(key):
+        return round(pa._spearman([r[key] for r in rows], [r["realized"] for r in rows]) or 0, 4)
+
+    out = {
+        "test": "combined_architecture", "n": len(rows), "anchors": len(by_a),
+        "mom_coverage": mom_cov, "la_coverage": la_cov,
+        # the honest orthogonality progression: what does the LLM blend add over each spine layer?
+        "blend_orth_ic": {
+            "vs_QV": ic("_b_orth_qv"),
+            "vs_QV+mom": ic("_b_orth_qvm"),
+            "vs_QV+mom+LayerA": ic("_b_orth_full"),
+        },
+        "component_ic": {
+            "QV": ic("_zqv"), "momentum": ic("_zm"), "layerA": ic("_zl"),
+            "blend_raw": ic("_blend"),
+            "spine_QV": ic("_spine_qv"), "spine_QV+mom": ic("_spine_qvm"), "spine_full": ic("_spine_full"),
+        },
+        "lambda_sweep": {},
+    }
+    # combined = z(spine_full) + lambda * z(blend), per anchor; measure IC + L/S + monotonicity
+    for lam in lambdas:
+        for a, grp in by_a.items():
+            zs = pa._z([g["_spine_full"] for g in grp]); zbl = pa._z([g["_blend"] for g in grp])
+            for i, g in enumerate(grp):
+                g["_comb"] = zs[i] + lam * zbl[i]
+        ls = ve._decile_ls_return(rows, key="_comb")
+        mono = _decile_monotonicity(rows, "_comb")
+        out["lambda_sweep"][f"{lam:.2f}"] = {
+            "ic": ic("_comb"),
+            "ls_return_mean": ls.get("ls_return_mean"), "ls_return_t": ls.get("ls_return_t"),
+            "ls_skew": ls.get("top_decile_skew"),
+            "decile_monotonicity": mono.get("monotonicity"), "buckets": mono.get("buckets"),
+        }
+    return out
+
+
+def _summary_combined(o: dict) -> str:
+    L = [f"COMBINED ARCHITECTURE: n={o.get('n')} anchors={o.get('anchors')} "
+         f"(mom_cov={o.get('mom_coverage')} la_cov={o.get('la_coverage')})"]
+    bo = o.get("blend_orth_ic") or {}
+    L.append(f"  LLM blend orthogonal IC:  vs QV={bo.get('vs_QV')}  vs QV+mom={bo.get('vs_QV+mom')}  "
+             f"vs QV+mom+LayerA={bo.get('vs_QV+mom+LayerA')}  <- the honest incremental over the SPINE")
+    ci = o.get("component_ic") or {}
+    L.append(f"  components: QV={ci.get('QV')} mom={ci.get('momentum')} layerA={ci.get('layerA')} "
+             f"blend_raw={ci.get('blend_raw')} | spine_full={ci.get('spine_full')}")
+    L.append("  lambda-sweep (combined = spine_full + lambda*blend):")
+    for lam, v in (o.get("lambda_sweep") or {}).items():
+        L.append(f"    lam={lam}: IC={v.get('ic')} L/S={v.get('ls_return_mean')} t={v.get('ls_return_t')} "
+                 f"skew={v.get('ls_skew')} monotonicity={v.get('decile_monotonicity')}")
+    return "\n".join(L)
+
+
 def _rand_for(sym: str, anchor: str) -> float:
     """Deterministic pseudo-random control in [-1,1] (no Math.random) — a null signal that MUST score ~0."""
     h = 0
@@ -674,5 +851,10 @@ if __name__ == "__main__":
         res = pilot()
         print(json.dumps(res, indent=2, default=str))
         print("\n" + _summary(res))
+    elif mode == "combined":
+        rp = sys.argv[2] if len(sys.argv) > 2 else "/tmp/af_def_rows.json"
+        res = combined_backtest(rows_path=rp)
+        print(json.dumps(res, indent=2, default=str))
+        print("\n" + _summary_combined(res))
     else:
-        print("modes: audit | smoke | pilot")
+        print("modes: audit | smoke | pilot | combined")
