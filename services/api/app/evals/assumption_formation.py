@@ -410,6 +410,90 @@ def _score(rows, sigkey) -> dict:
     }
 
 
+def _orth_ic(rows, sigkey) -> float | None:
+    """Scalar orthogonal-to-QV IC for a signal column (z within anchor, residualize vs QV, pooled spearman)."""
+    import numpy as np
+    by_a: dict = {}
+    for r in rows:
+        by_a.setdefault(r["anchor"], []).append(r)
+    orth_all, realized_all = [], []
+    for a, grp in by_a.items():
+        zs = pa._z([g[sigkey] for g in grp])
+        zv = pa._z([g["val"] for g in grp]); zq = pa._z([g["qual"] for g in grp])
+        zqv = [0.5 * zv[i] + 0.5 * zq[i] for i in range(len(grp))]
+        b = float(np.polyfit(zqv, zs, 1)[0]) if (len(grp) >= 6 and np.std(zqv) > 0) else 0.0
+        for i, g in enumerate(grp):
+            orth_all.append(zs[i] - b * zqv[i]); realized_all.append(g["realized"])
+    return pa._spearman(orth_all, realized_all) if orth_all else None
+
+
+def _add_blend(rows, kA, kB, wA=0.5, out="sig_blend") -> None:
+    """Add a per-anchor z-blend column: out = wA*z_anchor(kA) + (1-wA)*z_anchor(kB). Mutates rows in place."""
+    by_a: dict = {}
+    for r in rows:
+        by_a.setdefault(r["anchor"], []).append(r)
+    for a, grp in by_a.items():
+        za = pa._z([g[kA] for g in grp]); zb = pa._z([g[kB] for g in grp])
+        for i, g in enumerate(grp):
+            g[out] = wA * za[i] + (1.0 - wA) * zb[i]
+
+
+def _corr_between(rows, kA, kB) -> float | None:
+    """Spearman corr between two signal columns, per-anchor z-scored then pooled (how redundant are they?)."""
+    a_all, b_all = [], []
+    by_a: dict = {}
+    for r in rows:
+        by_a.setdefault(r["anchor"], []).append(r)
+    for a, grp in by_a.items():
+        za = pa._z([g[kA] for g in grp]); zb = pa._z([g[kB] for g in grp])
+        a_all += za; b_all += zb
+    return pa._spearman(a_all, b_all) if a_all else None
+
+
+def _bootstrap_ci(rows, sigkeys, n_boot=600, diff_pair=None) -> dict:
+    """Anchor-block bootstrap: resample the ANCHORS with replacement (the real unit of independence — overlapping
+    365d windows make names within an anchor correlated), recompute each signal's orth-IC per resample, report
+    5/50/95 percentiles. diff_pair=(a,b) also CIs the paired orth-IC difference (a-b) on the SAME resamples.
+    Deterministic RNG (no Math.random): index arithmetic over a fixed anchor list + a linear-congruential seed."""
+    anchors = sorted({r["anchor"] for r in rows})
+    by_a: dict = {a: [r for r in rows if r["anchor"] == a] for a in anchors}
+    na = len(anchors)
+    if na < 3:
+        return {"n_anchors": na, "note": "too_few_anchors"}
+    dists: dict = {k: [] for k in sigkeys}
+    diffs: list = []
+    seed = 1234567
+    for _b in range(n_boot):
+        pick = []
+        for _ in range(na):
+            seed = (1103515245 * seed + 12345) & 0x7FFFFFFF
+            pick.append(anchors[seed % na])
+        sample = []
+        for a in pick:
+            sample.extend(by_a[a])
+        for k in sigkeys:
+            ic = _orth_ic(sample, k)
+            if ic is not None:
+                dists[k].append(ic)
+        if diff_pair:
+            ia = _orth_ic(sample, diff_pair[0]); ib = _orth_ic(sample, diff_pair[1])
+            if ia is not None and ib is not None:
+                diffs.append(ia - ib)
+
+    def _pcts(xs):
+        if not xs:
+            return None
+        s = sorted(xs)
+        return {"p5": round(s[int(0.05 * len(s))], 4), "p50": round(s[len(s) // 2], 4),
+                "p95": round(s[min(len(s) - 1, int(0.95 * len(s)))], 4)}
+    out = {"n_anchors": na, "n_boot": n_boot, "ci": {k: _pcts(v) for k, v in dists.items()}}
+    if diff_pair and diffs:
+        d = _pcts(diffs)
+        d["frac_gt_0"] = round(sum(1 for x in diffs if x > 0) / len(diffs), 3)
+        out["diff_ci"] = {"pair": f"{diff_pair[0]}-{diff_pair[1]}", **d}
+    return out
+
+
 def _rand_for(sym: str, anchor: str) -> float:
     """Deterministic pseudo-random control in [-1,1] (no Math.random) — a null signal that MUST score ~0."""
     h = 0
@@ -419,7 +503,8 @@ def _rand_for(sym: str, anchor: str) -> float:
 
 
 def pilot(*, anchors=ANCHORS_PILOT, pool="easy_games", h=365, max_names=40, use_pack=True,
-          diag_per_anchor=4, progress="/tmp/af_pilot.sum", region="us") -> dict:
+          diag_per_anchor=4, progress="/tmp/af_pilot.sum", region="us",
+          save_rows=None, ci=False, n_boot=600) -> dict:
     """PHASE 2 head-to-head (GATED SPEND). On the SAME (sym, anchor) cohort, for each name make TWO cutoff-clean
     GPT-4o calls — the validated base 1B `judge_variant` (the +0.084 baseline) and the new `form_assumptions`
     (converted to an EV value-divergence by the PIT DCF kernel) — plus a deterministic random control. Score all
@@ -482,9 +567,14 @@ def pilot(*, anchors=ANCHORS_PILOT, pool="easy_games", h=365, max_names=40, use_
 
     af_rows = [r for r in rows if r["_has_af"]]
     base_rows = [r for r in rows if r["_has_base"]]
+    # rows with BOTH signals present — the fair set for the blend / orthogonality test
+    both_rows = [r for r in rows if r["_has_af"] and r["_has_base"]]
+    if both_rows:
+        _add_blend(both_rows, "sig_ev_div", "sig_base", wA=0.5, out="sig_blend")
     out = {
         "test": "assumption_formation_pilot", "pool": pool, "h": h, "n": len(rows),
-        "n_af": len(af_rows), "n_base": len(base_rows), "n_calls": ncalls, "use_pack": use_pack,
+        "n_af": len(af_rows), "n_base": len(base_rows), "n_both": len(both_rows),
+        "n_calls": ncalls, "use_pack": use_pack,
         "pack_fed": pack_cov, "anchors": sorted({r["anchor"] for r in rows}),
         "signals": {
             "base_1B": _score(base_rows, "sig_base") if base_rows else None,
@@ -492,9 +582,25 @@ def pilot(*, anchors=ANCHORS_PILOT, pool="easy_games", h=365, max_names=40, use_
             "af_base_div": _score(af_rows, "sig_base_div") if af_rows else None,
             "af_cagr_gap": _score(af_rows, "sig_cagr_gap") if af_rows else None,
             "af_convexity": _score(af_rows, "sig_convexity") if af_rows else None,
+            "blend_af_base": _score(both_rows, "sig_blend") if both_rows else None,
             "random_control": _score(rows, "sig_rand") if rows else None,
         },
+        # THE orthogonality question: how redundant is af_ev_div with the base 1B?
+        "corr_af_base": round(_corr_between(both_rows, "sig_ev_div", "sig_base") or 0, 4) if both_rows else None,
     }
+    if save_rows:
+        keep = ("sym", "anchor", "realized", "val", "qual", "sig_base", "sig_ev_div", "sig_base_div",
+                "sig_cagr_gap", "sig_convexity", "sig_rand", "_has_af", "_has_base")
+        try:
+            with open(save_rows, "w") as fh:
+                json.dump([{k: r.get(k) for k in keep} for r in rows], fh, default=str)
+        except Exception as e:
+            log.warning("save_rows failed: %s", e)
+    if ci and both_rows:
+        # anchor-block bootstrap: per-signal orth-IC CIs + the paired (af_ev_div - base) difference CI.
+        out["bootstrap"] = _bootstrap_ci(
+            both_rows, ["sig_base", "sig_ev_div", "sig_blend", "sig_rand"],
+            n_boot=n_boot, diff_pair=("sig_ev_div", "sig_base"))
     if diag:
         nm = [d["named"] for d in diag]; bl = [d["blind"] for d in diag]; rz = [d["realized"] for d in diag]
         out["diag"] = {"n": len(diag), "corr_named_blind": round(pa._spearman(nm, bl) or 0, 4),
@@ -513,6 +619,18 @@ def _summary(o: dict) -> str:
         L.append(f"  [{name:14s}] orth-to-QV IC={v.get('ic_orth')} (raw {v.get('ic')}) | "
                  f"L/S q-return mean={ls.get('ls_return_mean')} t={ls.get('ls_return_t')} "
                  f"skew={ls.get('top_decile_skew')}")
+    if o.get("corr_af_base") is not None:
+        L.append(f"  ORTHOGONALITY: corr(af_ev_div, base_1B) = {o.get('corr_af_base')} "
+                 f"(low -> additive; high -> redundant)")
+    bs = o.get("bootstrap")
+    if bs and bs.get("ci"):
+        for k, c in bs["ci"].items():
+            if c:
+                L.append(f"  CI[{k:12s}] orth-IC p5/p50/p95 = {c['p5']}/{c['p50']}/{c['p95']}")
+        if bs.get("diff_ci"):
+            d = bs["diff_ci"]
+            L.append(f"  CI[af-base DIFF] p5/p50/p95 = {d['p5']}/{d['p50']}/{d['p95']} "
+                     f"frac>0={d['frac_gt_0']}")
     if o.get("diag"):
         d = o["diag"]
         L.append(f"  CONTAMINATION (n={d['n']}): corr(named,blind)={d['corr_named_blind']} "
