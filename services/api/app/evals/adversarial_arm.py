@@ -323,6 +323,180 @@ def phaseA_tail_diff(anchor="2024-06-01", n_names=5, region="us") -> dict:
     }
 
 
+def _adv_signals(kernel: dict, bear: dict, bull: dict, p_beat: float | None) -> dict | None:
+    """DCF-reprice the adversarial tails through the PIT kernel and form the candidate signals:
+      adv_fixed  = 0.5*(bull_div + bear_div)              magnitude ASYMMETRY, direction-free
+      adv_logit  = p_beat*bull_div + (1-p_beat)*bear_div  magnitude x DIRECTION (logit-weighted)
+      adv_disagree = bull_div - bear_div                  dispersion / uncertainty
+    Returns None on parse garbage (CAGR outside [-50%,+100%] or margin outside [-50%,90%])."""
+    try:
+        bg = float(bull.get("bull_growth")); bm = float(bull.get("bull_margin"))
+        rg = float(bear.get("bear_growth")); rm = float(bear.get("bear_margin"))
+    except (TypeError, ValueError):
+        return None
+    if not (all(-0.5 <= x <= 1.0 for x in (bg, rg)) and all(-0.5 <= x <= 0.9 for x in (bm, rm))):
+        return None
+    spot = kernel["spot"]
+    def _clip(x, lim=3.0):
+        return max(-lim, min(lim, x))
+    bull_div = _clip(af.reprice_cagr(kernel, bg, bm) / spot - 1.0)
+    bear_div = _clip(af.reprice_cagr(kernel, rg, rm) / spot - 1.0)
+    pb = 0.5 if p_beat is None else max(0.0, min(1.0, p_beat))
+    return {
+        "adv_fixed": _clip(0.5 * (bull_div + bear_div)),
+        "adv_logit": _clip(pb * bull_div + (1.0 - pb) * bear_div),
+        "adv_disagree": _clip(bull_div - bear_div),
+        "bull_div": bull_div, "bear_div": bear_div,
+    }
+
+
+def phaseC_adversarial(anchors=None, *, region="us", diag_per_anchor=3,
+                       progress="/tmp/aa_advC.sum") -> dict:
+    """POWERED. For the 19-anchor easy_games grid (joined to the saved af/1B/QV rows), run bear+bull+logit
+    (3 calls/name), DCF-reprice the adversarial tails, and test whether the adversarial MAGNITUDE signals add
+    over {af, 1B, logit}. Scores orth-to-QV IC + L/S + incremental-over-blend + anchor-block bootstrap CIs +
+    a clean named/blind contamination check on adv_logit and the logit tilt."""
+    from . import variant_expectations as _ve
+    anchors = anchors or _ve.ANCHORS_365_MONTHLY
+    rows_all = _load_rows(anchors)
+    eng = get_engine()
+    ncalls = 0
+    diag = []
+    kept = []
+    with eng.connect() as conn:
+        for r in rows_all:
+            sym, anchor = r["sym"], r["anchor"]
+            try:
+                imp = pa.implied_for(sym, anchor)
+                if imp is None or imp.get("implied_5y_cagr") is None:
+                    continue
+                kernel = af.build_pit_kernel(sym, conn, anchor, region=region)
+                if kernel is None:
+                    continue
+                ev = pa.raw_evidence(conn, sym, anchor, blind=False)
+                if pa.evidence_richness(ev) == 0:
+                    continue
+                pack = ep.build_pack(conn, sym, anchor)
+                bear = bear_challenge(ev, imp, sym=sym, pack=pack); ncalls += 1
+                bull = bull_champion(ev, imp, sym=sym, pack=pack); ncalls += 1
+                lp = logprob_beat_tilt(ev, imp, sym=sym, pack=pack); ncalls += 1
+                if not (bear and bull):
+                    continue
+                p_beat = lp["p_beat"] if lp else None
+                sig = _adv_signals(kernel, bear, bull, p_beat)
+                if sig is None:
+                    continue
+                r["sig_lp_logit"] = lp["logit"] if lp else 0.0
+                r["sig_adv_fixed"] = sig["adv_fixed"]
+                r["sig_adv_logit"] = sig["adv_logit"]
+                r["sig_adv_disagree"] = sig["adv_disagree"]
+                kept.append(r)
+                # clean contamination: blind bear+bull+logit on a per-anchor subset
+                if len([d for d in diag if d["anchor"] == anchor]) < diag_per_anchor:
+                    evb = pa.raw_evidence(conn, sym, anchor, blind=True)
+                    bearb = bear_challenge(evb, imp, blind=True, pack=pack)
+                    bullb = bull_champion(evb, imp, blind=True, pack=pack)
+                    lpb = logprob_beat_tilt(evb, imp, blind=True, pack=pack)
+                    ncalls += 3
+                    if bearb and bullb:
+                        sb = _adv_signals(kernel, bearb, bullb, (lpb["p_beat"] if lpb else None))
+                        if sb:
+                            diag.append({"anchor": anchor, "named_advlogit": sig["adv_logit"],
+                                         "blind_advlogit": sb["adv_logit"],
+                                         "named_logit": (lp["logit"] if lp else 0.0),
+                                         "blind_logit": (lpb["logit"] if lpb else 0.0),
+                                         "realized": r["realized"]})
+            except Exception as e:
+                log.warning("phaseC %s@%s: %s", sym, anchor, e)
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            open(progress, "w").write(f"advC calls={ncalls} kept={len(kept)}")
+
+    rows = kept
+    # blends
+    af._add_blend(rows, "sig_ev_div", "sig_base", 0.5, "sig_afblend")           # af+1B
+    af._add_blend(rows, "sig_lp_logit", "sig_afblend", 0.5, "sig_lp_af")         # +logit
+    # incremental-over-{af,1B,logit}: residualize each adv signal on those three, per anchor, then IC
+    def _incremental_ic(sigkey):
+        import numpy as np
+        by_a: dict = {}
+        for x in rows:
+            by_a.setdefault(x["anchor"], []).append(x)
+        res_all, real_all = [], []
+        for a, grp in by_a.items():
+            if len(grp) < 6:
+                continue
+            y = pa._z([g[sigkey] for g in grp])
+            Xc = [pa._z([g["sig_ev_div"] for g in grp]), pa._z([g["sig_base"] for g in grp]),
+                  pa._z([g["sig_lp_logit"] for g in grp])]
+            resid = af._resid_multi(y, Xc)
+            res_all += resid; real_all += [g["realized"] for g in grp]
+        return round(pa._spearman(res_all, real_all) or 0, 4) if len(res_all) >= 6 else None
+
+    out = {
+        "test": "phaseC_adversarial", "n": len(rows), "n_calls": ncalls,
+        "anchors": sorted({r["anchor"] for r in rows}),
+        "signals": {
+            "af_ev_div": af._score(rows, "sig_ev_div"),
+            "base_1B": af._score(rows, "sig_base"),
+            "logit_tilt": af._score(rows, "sig_lp_logit"),
+            "af1B_blend": af._score(rows, "sig_afblend"),
+            "logit+af1B": af._score(rows, "sig_lp_af"),
+            "adv_fixed": af._score(rows, "sig_adv_fixed"),
+            "adv_logit": af._score(rows, "sig_adv_logit"),
+            "adv_disagree": af._score(rows, "sig_adv_disagree"),
+        },
+        "incremental_over_af_1B_logit": {
+            "adv_fixed": _incremental_ic("sig_adv_fixed"),
+            "adv_logit": _incremental_ic("sig_adv_logit"),
+            "adv_disagree": _incremental_ic("sig_adv_disagree"),
+        },
+        "corr": {
+            "advlogit_af": round(af._corr_between(rows, "sig_adv_logit", "sig_ev_div") or 0, 4),
+            "advlogit_logit": round(af._corr_between(rows, "sig_adv_logit", "sig_lp_logit") or 0, 4),
+            "advfixed_af": round(af._corr_between(rows, "sig_adv_fixed", "sig_ev_div") or 0, 4),
+        },
+        "bootstrap": af._bootstrap_ci(rows, ["sig_ev_div", "sig_lp_logit", "sig_adv_logit", "sig_adv_fixed"],
+                                      n_boot=600, diff_pair=("sig_lp_logit", "sig_ev_div")),
+    }
+    if diag:
+        def _sp(a, b):
+            return round(pa._spearman([d[a] for d in diag], [d[b] for d in diag]) or 0, 4)
+        out["contamination"] = {
+            "n": len(diag),
+            "adv_logit": {"corr_named_blind": _sp("named_advlogit", "blind_advlogit"),
+                          "ic_named": _sp("named_advlogit", "realized"), "ic_blind": _sp("blind_advlogit", "realized")},
+            "logit": {"corr_named_blind": _sp("named_logit", "blind_logit"),
+                      "ic_named": _sp("named_logit", "realized"), "ic_blind": _sp("blind_logit", "realized")},
+        }
+    return out
+
+
+def _summaryC(o: dict) -> str:
+    L = [f"PHASE C ADVERSARIAL: n={o['n']} calls={o['n_calls']} anchors={len(o['anchors'])}"]
+    for k, v in o["signals"].items():
+        if not v:
+            continue
+        ls = v.get("ls") or {}
+        L.append(f"  [{k:12s}] orth-to-QV IC={v.get('ic_orth')} | L/S={ls.get('ls_return_mean')} t={ls.get('ls_return_t')}")
+    L.append(f"  incremental-over-{{af,1B,logit}}: {o.get('incremental_over_af_1B_logit')}")
+    L.append(f"  corr: {o.get('corr')}")
+    bs = o.get("bootstrap") or {}
+    for k, c in (bs.get("ci") or {}).items():
+        if c:
+            L.append(f"  CI[{k:14s}] p5/p50/p95={c['p5']}/{c['p50']}/{c['p95']}")
+    if bs.get("diff_ci"):
+        d = bs["diff_ci"]; L.append(f"  CI[logit-af DIFF] p5/p50/p95={d['p5']}/{d['p50']}/{d['p95']} frac>0={d['frac_gt_0']}")
+    cont = o.get("contamination")
+    if cont:
+        for nm in ("adv_logit", "logit"):
+            c = cont[nm]; L.append(f"  CONTAM[{nm}] n={cont['n']} corr(n,b)={c['corr_named_blind']} "
+                                   f"IC_named={c['ic_named']} IC_blind={c['ic_blind']}")
+    return "\n".join(L)
+
+
 def _summary0(o: dict) -> str:
     L = [f"PHASE 0 LOGPROB TILT: n={o['n']} calls={o['n_calls']} anchors={len(o['anchors'])}"]
     for k, v in o["signals"].items():
@@ -364,5 +538,9 @@ if __name__ == "__main__":
         res = phaseA_tail_diff(anchor=(sys.argv[2] if len(sys.argv) > 2 else "2024-06-01"))
         print(json.dumps(res, indent=2, default=str))
         print("\nVERDICT:", res.get("verdict"))
+    elif mode == "phaseC":
+        res = phaseC_adversarial()
+        print(json.dumps(res, indent=2, default=str))
+        print("\n" + _summaryC(res))
     else:
-        print("modes: smoke | phase0 | phaseA")
+        print("modes: smoke | phase0 | phaseA | phaseC")
