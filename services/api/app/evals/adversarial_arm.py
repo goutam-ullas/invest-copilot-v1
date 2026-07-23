@@ -741,6 +741,71 @@ def _summaryC(o: dict) -> str:
     return "\n".join(L)
 
 
+def frontier_compare(anchor="2026-07-22", n_names=10, frontier="claude-opus-4-8",
+                     weak="openai/gpt-4o", region="us") -> dict:
+    """QUALITATIVE (leak-safe: current anchor, output-quality not prediction). Run form_assumptions + bear + bull
+    with a FRONTIER reasoner (Claude Opus) vs the weak gpt-4o on the SAME current names, and compare the OUTPUTS:
+    tail differentiation (bull-bear growth spread), assumption levels, and the bull/bear rationales. Tests whether
+    a capable model FIXES the weak-LLM execution failures (lazy/garbage tails) the capability ladder implies."""
+    eng = get_engine()
+    out = []
+    with eng.connect() as conn:
+        names = eg.cohort(conn, anchor, pool="easy_games", source="docs", max_names=n_names * 4)
+        for sym in names:
+            if len(out) >= n_names:
+                break
+            try:
+                imp = pa.implied_for(sym, anchor)
+                if imp is None or imp.get("implied_5y_cagr") is None:
+                    continue
+                ev = pa.raw_evidence(conn, sym, anchor, blind=False)
+                if pa.evidence_richness(ev) == 0:
+                    continue
+                pack = ep.build_pack(conn, sym, anchor)
+                rec = {"sym": sym, "implied_cagr": round(float(imp.get("implied_5y_cagr") or 0), 3)}
+                for tag, model in (("weak", weak), ("frontier", frontier)):
+                    ja = af.form_assumptions(ev, imp, sym=sym, blind=False, pack=pack, model=model)
+                    bear = bear_challenge(ev, imp, sym=sym, pack=pack, model=model)
+                    bull = bull_champion(ev, imp, sym=sym, pack=pack, model=model)
+                    d = {}
+                    if ja:
+                        d["g_base"] = ja.get("g_base"); d["g_bull"] = ja.get("g_bull"); d["g_bear"] = ja.get("g_bear")
+                        d["tm"] = ja.get("terminal_margin"); d["kpis"] = ja.get("key_kpis")
+                    if bear and bull:
+                        try:
+                            d["adv_spread"] = round(float(bull.get("bull_growth")) - float(bear.get("bear_growth")), 3)
+                        except (TypeError, ValueError):
+                            d["adv_spread"] = None
+                        d["bear_risk"] = (bear.get("key_risk") or "")[:140]
+                        d["bull_driver"] = (bull.get("key_driver") or "")[:140]
+                    rec[tag] = d
+                out.append(rec)
+            except Exception as e:
+                log.warning("frontier_compare %s: %s", sym, e)
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+    # aggregate: mean adv tail spread + mean assumption dispersion (bull-bear) per model
+    import statistics as st
+    def _mean(tag, key):
+        vals = [r[tag].get(key) for r in out if r.get(tag) and isinstance(r[tag].get(key), (int, float))]
+        return round(st.mean(vals), 4) if vals else None
+    return {
+        "test": "frontier_compare", "anchor": anchor, "frontier": frontier, "weak": weak, "n": len(out),
+        "mean_adv_spread": {"weak": _mean("weak", "adv_spread"), "frontier": _mean("frontier", "adv_spread")},
+        "mean_assumption_spread": {
+            "weak": round(st.mean([r["weak"]["g_bull"] - r["weak"]["g_bear"] for r in out
+                                   if r.get("weak") and isinstance(r["weak"].get("g_bull"), (int, float))
+                                   and isinstance(r["weak"].get("g_bear"), (int, float))]), 4) if out else None,
+            "frontier": round(st.mean([r["frontier"]["g_bull"] - r["frontier"]["g_bear"] for r in out
+                                       if r.get("frontier") and isinstance(r["frontier"].get("g_bull"), (int, float))
+                                       and isinstance(r["frontier"].get("g_bear"), (int, float))]), 4) if out else None,
+        },
+        "per_name": out,
+    }
+
+
 def _orth_ic_h(rows, sigkey, retkey):
     """Orthogonal-to-QV IC of `sigkey` vs the horizon return `retkey` (z + QV-residualize per anchor)."""
     import numpy as np
@@ -988,5 +1053,8 @@ if __name__ == "__main__":
         res = mini_replication()
         print(json.dumps(res, indent=2, default=str))
         print("\n" + _summary_mini(res))
+    elif mode == "frontier":
+        res = frontier_compare(n_names=int(sys.argv[2]) if len(sys.argv) > 2 else 10)
+        print(json.dumps(res, indent=2, default=str))
     else:
-        print("modes: smoke | phase0 | phaseA | phaseC | phaseC2 | arm2 | hsweep | mini")
+        print("modes: smoke | phase0 | phaseA | phaseC | phaseC2 | arm2 | hsweep | mini | frontier")

@@ -43,6 +43,7 @@ from . import variant_expectations as ve
 log = logging.getLogger(__name__)
 
 LEDGER_MODEL_VERSION = "assumption_formation_ledger:v1"
+FRONTIER_LEDGER_MODEL_VERSION = "assumption_formation_ledger:frontier_v1"  # parallel arm, Claude Opus reasoning
 DEFAULT_UNIVERSE = "easy_games"
 
 
@@ -106,9 +107,16 @@ def _today() -> str:
 
 
 def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100, region: str = "us",
-                             universe: str = DEFAULT_UNIVERSE, progress: str = "/tmp/fl_snap.sum") -> dict:
+                             universe: str = DEFAULT_UNIVERSE, progress: str = "/tmp/fl_snap.sum",
+                             reasoning_model: str = "openai/gpt-4o",
+                             model_version: str = LEDGER_MODEL_VERSION) -> dict:
     """GATED LLM spend. For each name in the `universe` cohort at `anchor` (default today), compute the full
-    component set (spine + LLM) and upsert into the ledger. Returns coverage stats. Never raises."""
+    component set (spine + LLM) and upsert into the ledger. Returns coverage stats. Never raises.
+
+    `reasoning_model` routes the LLM-REASONING calls (1B / assumption-formation / bull / bear) — pass a FRONTIER
+    model (e.g. 'claude-opus-4-8') for the frontier ledger arm; `model_version` tags that parallel arm. The logit
+    tilt stays on the OpenAI-direct path (Claude exposes no token logprobs) as the model-general floor. FRONTIER on
+    the ledger is LEAK-SAFE (returns unrealized at anchor=today)."""
     anchor = anchor or _today()
     eng = get_engine()
     persisted = attempted = 0
@@ -132,22 +140,22 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                     continue
                 pack = ep.build_pack(conn, sym, anchor)
                 attempted += 1
-                jb = ve.judge_variant(ev, imp, sym=sym, blind=False, pack=pack)
-                ja = af.form_assumptions(ev, imp, sym=sym, blind=False, pack=pack)
+                jb = ve.judge_variant(ev, imp, sym=sym, blind=False, pack=pack, model=reasoning_model)
+                ja = af.form_assumptions(ev, imp, sym=sym, blind=False, pack=pack, model=reasoning_model)
                 if not jb and not ja:
                     continue
                 v, q = pa._qv_raw(conn, sym, anchor)
                 mom = af._pit_momentum(conn, sym, anchor)
                 la = af._pit_layer_a(conn, sym, anchor)
                 asig = af.assumption_signals(ja, kernel) if ja else {}
-                # Pursued orthogonal threads: logprob log-odds tilt + adversarial bull/bear fair-value spread.
+                # Pursued orthogonal threads: logprob log-odds tilt (OpenAI-only) + adversarial bull/bear (frontier).
                 from . import adversarial_arm as aa
-                lp = aa.logprob_beat_tilt(ev, imp, sym=sym, blind=False, pack=pack)
-                bear = aa.bear_challenge(ev, imp, sym=sym, pack=pack)
-                bull = aa.bull_champion(ev, imp, sym=sym, pack=pack)
+                lp = aa.logprob_beat_tilt(ev, imp, sym=sym, blind=False, pack=pack)  # stays gpt-4o (logprobs)
+                bear = aa.bear_challenge(ev, imp, sym=sym, pack=pack, model=reasoning_model)
+                bull = aa.bull_champion(ev, imp, sym=sym, pack=pack, model=reasoning_model)
                 advsig = aa._adv_signals(kernel, bear, bull, (lp["p_beat"] if lp else None)) if (bear and bull) else None
                 row = {
-                    "sym": sym, "reg": region, "anc": anchor, "mv": LEDGER_MODEL_VERSION, "uni": universe,
+                    "sym": sym, "reg": region, "anc": anchor, "mv": model_version, "uni": universe,
                     "spot": kernel["spot"], "ic5": imp.get("implied_5y_cagr"),
                     "tm": imp.get("terminal_margin"), "wacc": kernel.get("wacc"),
                     "val": v, "qual": q, "mom": mom, "la": la,

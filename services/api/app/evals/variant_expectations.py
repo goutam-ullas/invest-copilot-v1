@@ -45,6 +45,10 @@ def _llm_chat(prompt: str, model: str = JUDGE_MODEL, max_tokens: int = 260, temp
     the SAME gpt-4o with the SAME ~Oct-2023 cutoff -> the cutoff-clean firewall on 2024-25 anchors is preserved.
     Falls back to OpenRouter. (Do NOT substitute a current Claude for the BACKTEST — its 2025+ cutoff would let it
     see the anchor's future = contamination. Claude is for live/forward-ledger + extraction only.)"""
+    # Frontier arm (forward-ledger / qualitative only — NEVER the cutoff-clean backtest): route claude* models
+    # to the Anthropic API. Valid where there's no future to leak (live/qualitative), NOT for 2024-25 backtests.
+    if model.startswith("claude") or model.startswith("anthropic/"):
+        return _anthropic_chat(prompt, model.split("/", 1)[-1], max_tokens)
     oai = os.getenv("OPENAI_API_KEY")
     ork = os.getenv("OPENROUTER_API_KEY")
     is_openai = model.startswith("openai/") or model.startswith("gpt-")
@@ -79,6 +83,36 @@ def _llm_chat(prompt: str, model: str = JUDGE_MODEL, max_tokens: int = 260, temp
                 _time.sleep(2)
                 continue
             raise
+
+
+def _anthropic_chat(prompt: str, model: str, max_tokens: int = 320) -> str | None:
+    """Frontier reasoner via the Anthropic API (Claude). Retry+backoff on transient errors. Returns text or None.
+    ONLY for the forward-ledger / qualitative arms (leak-safe live) — NEVER the cutoff-clean 2024-25 backtest."""
+    key = os.getenv("ANTHROPIC_API_KEY")
+    if not key:
+        return None
+    import time as _time
+    try:
+        import anthropic
+    except Exception:
+        return None
+    client = anthropic.Anthropic(api_key=key)
+    for _attempt in range(5):
+        try:
+            resp = client.messages.create(model=model, max_tokens=max_tokens,
+                                           messages=[{"role": "user", "content": prompt}])
+            return resp.content[0].text if resp.content else None
+        except Exception as e:
+            s = str(e).lower()
+            transient = ("429" in s or "overloaded" in s or "529" in s or "500" in s or "timeout" in s)
+            if _attempt < 4 and transient:
+                _time.sleep(2 ** (_attempt + 1))
+                continue
+            if _attempt < 4:
+                _time.sleep(2)
+                continue
+            log.warning("_anthropic_chat failed: %s", e)
+            return None
 
 
 def _bar_str(imp: dict) -> str:

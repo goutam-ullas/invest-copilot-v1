@@ -1,0 +1,257 @@
+{
+  "test": "frontier_compare",
+  "anchor": "2026-07-22",
+  "frontier": "claude-opus-4-8",
+  "weak": "openai/gpt-4o",
+  "n": 10,
+  "mean_adv_spread": {
+    "weak": 2.2395,
+    "frontier": 0.0977
+  },
+  "mean_assumption_spread": {
+    "weak": 0.048,
+    "frontier": 0.0945
+  },
+  "per_name": [
+    {
+      "sym": "GEN",
+      "implied_cagr": -0.025,
+      "weak": {
+        "g_base": 0.0,
+        "g_bull": 0.02,
+        "g_bear": -0.03,
+        "tm": 0.5,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": 0.1,
+        "bear_risk": "Failure to innovate and integrate new technologies effectively",
+        "bull_driver": "AI-driven product innovation"
+      },
+      "frontier": {
+        "g_base": 0.04,
+        "g_bull": 0.08,
+        "g_bear": 0.0,
+        "tm": 0.55,
+        "kpis": "5y revenue CAGR and terminal operating (EBITDA) margin",
+        "adv_spread": 0.12,
+        "bear_risk": "Post-MoneyLion revenue base is inorganic and organic Cyber Safety is stagnant/declining amid competition and free/bundled OS-native security",
+        "bull_driver": "MoneyLion financial wellness integration cross-selling into Gen's ~500M+ user base plus AI-driven suite upsell"
+      }
+    },
+    {
+      "sym": "MLI",
+      "implied_cagr": -0.036,
+      "weak": {
+        "g_base": -0.02,
+        "g_bull": 0.01,
+        "g_bear": -0.05,
+        "tm": 0.3,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": 5.025,
+        "bear_risk": "Volatility in raw material and energy costs",
+        "bull_driver": "Supply chain optimization and cost pass-through"
+      },
+      "frontier": {
+        "g_base": 0.02,
+        "g_bull": 0.06,
+        "g_bear": -0.04,
+        "tm": 0.2,
+        "kpis": "Revenue growth (copper/brass volumes + commodity price pass-through), operating margin",
+        "adv_spread": 0.12,
+        "bear_risk": "Commodity/tariff-driven margin compression amid cyclical volume decline in copper/brass end-markets",
+        "bull_driver": "Secular demand from data center construction and electrification driving copper/brass product volumes"
+      }
+    },
+    {
+      "sym": "MAS",
+      "implied_cagr": 0.099,
+      "weak": {
+        "g_base": 0.085,
+        "g_bull": 0.105,
+        "g_bear": 0.065,
+        "tm": 0.225,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": 11.455,
+        "bear_risk": "Economic downturn impacting residential repair and remodeling activity.",
+        "bull_driver": "Strategic integration and operational optimization"
+      },
+      "frontier": {
+        "g_base": 0.035,
+        "g_bull": 0.06,
+        "g_bear": 0.01,
+        "tm": 0.185,
+        "kpis": "Residential repair/remodel demand (organic revenue growth) and operating margin from productivity/portfolio actions",
+        "adv_spread": 0.08,
+        "bear_risk": "Prolonged R&R weakness amid high rates and tight credit compressing volumes",
+        "bull_driver": "Repair & remodel demand recovery plus margin expansion from portfolio optimization"
+      }
+    },
+    {
+      "sym": "DECK",
+      "implied_cagr": 0.084,
+      "weak": {
+        "g_base": 0.075,
+        "g_bull": 0.095,
+        "g_bear": 0.055,
+        "tm": 0.195,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": 0.06,
+        "bear_risk": "Rapid changes in consumer preferences and fashion trends.",
+        "bull_driver": "HOKA brand expansion"
+      },
+      "frontier": {
+        "g_base": 0.09,
+        "g_bull": 0.135,
+        "g_bear": 0.03,
+        "tm": 0.21,
+        "kpis": "HOKA revenue growth; consolidated operating margin",
+        "adv_spread": 0.075,
+        "bear_risk": "HOKA growth deceleration amid fashion-cycle risk and rising promotional pressure",
+        "bull_driver": "HOKA international expansion and continued brand momentum driving above-market growth"
+      }
+    },
+    {
+      "sym": "NWSA",
+      "implied_cagr": 0.072,
+      "weak": {
+        "g_base": 0.065,
+        "g_bull": 0.08,
+        "g_bear": 0.05,
+        "tm": 0.34,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": 0.05,
+        "bear_risk": "Decline in traditional media revenue",
+        "bull_driver": "Digital Real Estate Services Expansion"
+      },
+      "frontier": {
+        "g_base": 0.055,
+        "g_bull": 0.085,
+        "g_bear": 0.025,
+        "tm": 0.24,
+        "kpis": "Digital Real Estate Services revenue growth (REA/Move) and Dow Jones professional information services growth",
+        "adv_spread": 0.065,
+        "bear_risk": "Structural decline in news/information services and cyclical weakness in Digital Real Estate (Move/REA)",
+        "bull_driver": "Dow Jones/Digital Real Estate (REA, Move) high-margin B2B and subscription growth accelerating"
+      }
+    },
+    {
+      "sym": "MOD",
+      "implied_cagr": 0.217,
+      "weak": {
+        "g_base": 0.225,
+        "g_bull": 0.26,
+        "g_bear": 0.18,
+        "tm": 0.34,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": 0.115,
+        "bear_risk": "Execution risk in strategic transformation and integration of acquisitions",
+        "bull_driver": "Data Centers Expansion"
+      },
+      "frontier": {
+        "g_base": 0.16,
+        "g_bull": 0.24,
+        "g_bear": 0.07,
+        "tm": 0.2,
+        "kpis": "Data Centers segment revenue growth; terminal operating margin from 80/20 mix-shift + pure-play climate focus post-Gentherm spin",
+        "adv_spread": 0.16,
+        "bear_risk": "Data center demand concentration/cyclicality plus dilution and disruption from the Gentherm RMT spin-off shrinking the revenue base and marg",
+        "bull_driver": "Data Centers segment scaling on AI-driven thermal management demand, amplified by pure-play climate focus post-Gentherm spin-off"
+      }
+    },
+    {
+      "sym": "TRMB",
+      "implied_cagr": 0.098,
+      "weak": {
+        "g_base": 0.085,
+        "g_bull": 0.105,
+        "g_bear": 0.065,
+        "tm": 0.175,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": 0.07,
+        "bear_risk": "Global economic and geopolitical instability",
+        "bull_driver": "Connect & Scale strategy with AI integration"
+      },
+      "frontier": {
+        "g_base": 0.075,
+        "g_bull": 0.11,
+        "g_bear": 0.03,
+        "tm": 0.19,
+        "kpis": "Organic revenue growth (ARR-driven SaaS transition) and terminal operating margin from recurring revenue mix shift",
+        "adv_spread": 0.09,
+        "bear_risk": "Cyclical exposure to construction/transportation markets amid tariff-driven cost inflation and softening demand",
+        "bull_driver": "Connect & Scale ARR transition lifting recurring high-margin software revenue"
+      }
+    },
+    {
+      "sym": "AEIS",
+      "implied_cagr": 0.257,
+      "weak": {
+        "g_base": 0.22,
+        "g_bull": 0.28,
+        "g_bear": 0.18,
+        "tm": 0.18,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": 0.18,
+        "bear_risk": "Cyclical demand fluctuations in key industries",
+        "bull_driver": "AI-driven data center demand"
+      },
+      "frontier": {
+        "g_base": 0.16,
+        "g_bull": 0.24,
+        "g_bear": 0.07,
+        "tm": 0.2,
+        "kpis": "Data Center Computing (AI power) revenue growth; blended operating margin trajectory",
+        "adv_spread": 0.13,
+        "bear_risk": "AI/data center demand normalization exposing cyclical overbuild",
+        "bull_driver": "AI-driven data center power demand accelerating alongside semiconductor cycle recovery"
+      }
+    },
+    {
+      "sym": "PFGC",
+      "implied_cagr": 0.064,
+      "weak": {
+        "g_base": 0.065,
+        "g_bull": 0.075,
+        "g_bear": 0.055,
+        "tm": 0.037,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": -4.115,
+        "bear_risk": "Supply chain disruptions and cost inflation",
+        "bull_driver": "Strategic supplier partnerships and volume leverage"
+      },
+      "frontier": {
+        "g_base": 0.065,
+        "g_bull": 0.085,
+        "g_bear": 0.035,
+        "tm": 0.038,
+        "kpis": "Net sales growth (case volume + price/case inflation); EBITDA margin expansion via independent/GPO mix",
+        "adv_spread": 0.047,
+        "bear_risk": "Foodservice volume softening from consumer discretionary pullback amid inflation/tariff pressure, compressing case growth and margins",
+        "bull_driver": "Independent restaurant case growth plus accretive M&A (Cheney Bros/specialty) and margin mix shift"
+      }
+    },
+    {
+      "sym": "SGI",
+      "implied_cagr": 0.079,
+      "weak": {
+        "g_base": 0.075,
+        "g_bull": 0.085,
+        "g_bear": 0.065,
+        "tm": 0.145,
+        "kpis": "revenue growth, operating margin",
+        "adv_spread": 9.455,
+        "bear_risk": "Supply chain disruptions and increased input costs",
+        "bull_driver": "Global Expansion and Brand Strength"
+      },
+      "frontier": {
+        "g_base": 0.06,
+        "g_bull": 0.1,
+        "g_bear": 0.02,
+        "tm": 0.16,
+        "kpis": "5-yr revenue CAGR (driven by Mattress Firm integration & DTC channel share) and terminal EBITDA margin (vertical integration synergies vs. input-cost inflation)",
+        "adv_spread": 0.09,
+        "bear_risk": "Weak discretionary bedding demand amid a prolonged housing/consumer downturn compressing volumes and margins",
+        "bull_driver": "Mattress Firm acquisition integration unlocking vertical retail synergies and market share gains"
+      }
+    }
+  ]
+}
