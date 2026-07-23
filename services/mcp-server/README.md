@@ -45,7 +45,24 @@ Or without installing: `DAWO_API_KEY=dwo_... uvx --from . dawo-mcp-server`.
 
 - On startup it calls `GET /engines/tools/list` and registers each tool (name + JSON schema) as an MCP tool.
 - On a tool call it `POST`s to `/engines/tools/execute` with `{tool, params}` and your key.
-- `401/403` → your key is invalid/revoked or your plan isn't Pro; `503` → tools API temporarily off.
+- `401/403` → your key is invalid/revoked or your plan isn't Pro; `429` → you hit your daily call
+  cap; `503` → tools API temporarily off.
+
+## Usage + limits
+
+`GET /engines/tools/usage?days=30` (same key) returns your own call history and current quota:
+
+```json
+{
+  "ok": true, "total_calls": 412, "total_errors": 3, "active_days": 11,
+  "by_tool": [{ "tool": "get_verdict", "calls": 180, "errors": 0 }],
+  "by_day": [{ "date": "2026-07-23", "calls": 27 }],
+  "quota": { "allowed": true, "count": 27, "limit": 0, "tier": "pro" }
+}
+```
+
+`limit: 0` means unlimited. Pro is unlimited by default; a non-Pro **dev tier**, where enabled, is
+capped per day and `execute` returns `429 daily_tool_quota_exceeded` once the cap is reached.
 
 No data, secrets, or logic are stored locally beyond the API key you provide via env.
 
