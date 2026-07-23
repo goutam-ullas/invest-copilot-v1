@@ -323,12 +323,18 @@ def phaseA_tail_diff(anchor="2024-06-01", n_names=5, region="us") -> dict:
     }
 
 
-def _adv_signals(kernel: dict, bear: dict, bull: dict, p_beat: float | None) -> dict | None:
+LOGIT_TEMP = 5.0  # pre-registered de-saturation temperature for adv_logit_v2 (NOT tuned on the outcome)
+
+
+def _adv_signals(kernel: dict, bear: dict, bull: dict, p_beat: float | None,
+                 logit: float | None = None) -> dict | None:
     """DCF-reprice the adversarial tails through the PIT kernel and form the candidate signals:
-      adv_fixed  = 0.5*(bull_div + bear_div)              magnitude ASYMMETRY, direction-free
-      adv_logit  = p_beat*bull_div + (1-p_beat)*bear_div  magnitude x DIRECTION (logit-weighted)
-      adv_disagree = bull_div - bear_div                  dispersion / uncertainty
+      adv_fixed    = 0.5*(bull_div + bear_div)              magnitude ASYMMETRY, direction-free
+      adv_logit    = p_beat*bull_div + (1-p_beat)*bear_div  OLD (saturated softmax weight — under-tested)
+      adv_logit_v2 = w*bull_div + (1-w)*bear_div, w=sigmoid(logit/T)  THE FIX (de-saturated log-odds weight)
+      adv_disagree = bull_div - bear_div                    dispersion / uncertainty
     Returns None on parse garbage (CAGR outside [-50%,+100%] or margin outside [-50%,90%])."""
+    import math
     try:
         bg = float(bull.get("bull_growth")); bm = float(bull.get("bull_margin"))
         rg = float(bear.get("bear_growth")); rm = float(bear.get("bear_margin"))
@@ -342,12 +348,57 @@ def _adv_signals(kernel: dict, bear: dict, bull: dict, p_beat: float | None) -> 
     bull_div = _clip(af.reprice_cagr(kernel, bg, bm) / spot - 1.0)
     bear_div = _clip(af.reprice_cagr(kernel, rg, rm) / spot - 1.0)
     pb = 0.5 if p_beat is None else max(0.0, min(1.0, p_beat))
+    w = pb if logit is None else 1.0 / (1.0 + math.exp(-max(-15.0, min(15.0, logit)) / LOGIT_TEMP))
     return {
         "adv_fixed": _clip(0.5 * (bull_div + bear_div)),
         "adv_logit": _clip(pb * bull_div + (1.0 - pb) * bear_div),
+        "adv_logit_v2": _clip(w * bull_div + (1.0 - w) * bear_div),
         "adv_disagree": _clip(bull_div - bear_div),
         "bull_div": bull_div, "bear_div": bear_div,
     }
+
+
+def _incremental_ci(rows, sigkey, ctrl_keys, n_boot=600):
+    """Anchor-block bootstrap of the INCREMENTAL IC: residualize sigkey on ctrl_keys per anchor, then IC to
+    returns. Returns point + p5/p50/p95 + frac>0. Deterministic LCG seed (no Math.random)."""
+    anchors = sorted({r["anchor"] for r in rows})
+    by_a = {a: [r for r in rows if r["anchor"] == a] for a in anchors}
+    na = len(anchors)
+
+    def _inc(sample):
+        grp_by: dict = {}
+        for r in sample:
+            grp_by.setdefault(r["anchor"], []).append(r)
+        res, real = [], []
+        for a, grp in grp_by.items():
+            if len(grp) < 6:
+                continue
+            y = pa._z([g[sigkey] for g in grp])
+            Xc = [pa._z([g[k] for g in grp]) for k in ctrl_keys]
+            res += af._resid_multi(y, Xc); real += [g["realized"] for g in grp]
+        return pa._spearman(res, real) if len(res) >= 6 else None
+
+    point = _inc(rows)
+    seed = 987654
+    dist = []
+    for _b in range(n_boot):
+        pick = []
+        for _ in range(na):
+            seed = (1103515245 * seed + 12345) & 0x7FFFFFFF
+            pick.append(anchors[seed % na])
+        sample = []
+        for a in pick:
+            sample += by_a[a]
+        ic = _inc(sample)
+        if ic is not None:
+            dist.append(ic)
+    if not dist:
+        return {"point": round(point, 4) if point is not None else None}
+    s = sorted(dist)
+    return {"point": round(point, 4) if point is not None else None,
+            "p5": round(s[int(0.05 * len(s))], 4), "p50": round(s[len(s) // 2], 4),
+            "p95": round(s[min(len(s) - 1, int(0.95 * len(s)))], 4),
+            "frac_gt_0": round(sum(1 for x in dist if x > 0) / len(dist), 3)}
 
 
 def phaseC_adversarial(anchors=None, *, region="us", diag_per_anchor=3,
@@ -474,6 +525,101 @@ def phaseC_adversarial(anchors=None, *, region="us", diag_per_anchor=3,
     return out
 
 
+def phaseC2_confirm(anchors=None, *, region="us", save_rows="/tmp/aa_c2_rows.json",
+                    progress="/tmp/aa_c2.sum") -> dict:
+    """CONFIRMATORY (pre-registered). easy_games grid, reuse saved af/1B/QV rows, re-run bear+bull+logit,
+    add the adv_logit_v2 FIX (de-saturated log-odds weight), SAVE rows, and put anchor-block bootstrap CIs on
+    the standalone orth-ICs AND the incremental-over-{af,1B,logit} for adv_fixed/adv_logit_v2/adv_disagree,
+    plus a temporal split-half (2024 vs 2025 anchors)."""
+    from . import variant_expectations as _ve
+    anchors = anchors or _ve.ANCHORS_365_MONTHLY
+    rows_all = _load_rows(anchors)
+    eng = get_engine()
+    ncalls = 0
+    kept = []
+    with eng.connect() as conn:
+        for r in rows_all:
+            sym, anchor = r["sym"], r["anchor"]
+            try:
+                imp = pa.implied_for(sym, anchor)
+                if imp is None or imp.get("implied_5y_cagr") is None:
+                    continue
+                kernel = af.build_pit_kernel(sym, conn, anchor, region=region)
+                if kernel is None:
+                    continue
+                ev = pa.raw_evidence(conn, sym, anchor, blind=False)
+                if pa.evidence_richness(ev) == 0:
+                    continue
+                pack = ep.build_pack(conn, sym, anchor)
+                bear = bear_challenge(ev, imp, sym=sym, pack=pack); ncalls += 1
+                bull = bull_champion(ev, imp, sym=sym, pack=pack); ncalls += 1
+                lp = logprob_beat_tilt(ev, imp, sym=sym, pack=pack); ncalls += 1
+                if not (bear and bull):
+                    continue
+                sig = _adv_signals(kernel, bear, bull, (lp["p_beat"] if lp else None),
+                                   logit=(lp["logit"] if lp else None))
+                if sig is None:
+                    continue
+                r["sig_lp_logit"] = lp["logit"] if lp else 0.0
+                r["sig_adv_fixed"] = sig["adv_fixed"]
+                r["sig_adv_logit"] = sig["adv_logit"]
+                r["sig_adv_logit_v2"] = sig["adv_logit_v2"]
+                r["sig_adv_disagree"] = sig["adv_disagree"]
+                kept.append(r)
+            except Exception as e:
+                log.warning("phaseC2 %s@%s: %s", sym, anchor, e)
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            open(progress, "w").write(f"c2 calls={ncalls} kept={len(kept)}")
+
+    rows = kept
+    if save_rows:
+        keep_cols = ("sym", "anchor", "realized", "val", "qual", "sig_base", "sig_ev_div",
+                     "sig_lp_logit", "sig_adv_fixed", "sig_adv_logit", "sig_adv_logit_v2", "sig_adv_disagree")
+        try:
+            json.dump([{k: r.get(k) for k in keep_cols} for r in rows], open(save_rows, "w"), default=str)
+        except Exception as e:
+            log.warning("save_rows failed: %s", e)
+
+    ctrl = ["sig_ev_div", "sig_base", "sig_lp_logit"]
+    adv_keys = ["sig_adv_fixed", "sig_adv_logit", "sig_adv_logit_v2", "sig_adv_disagree"]
+    y2024 = [r for r in rows if r["anchor"] < "2025-01-01"]
+    y2025 = [r for r in rows if r["anchor"] >= "2025-01-01"]
+
+    def _inc_point(rws, sigkey):
+        return _incremental_ci(rws, sigkey, ctrl, n_boot=1).get("point")
+
+    out = {
+        "test": "phaseC2_confirm", "n": len(rows), "n_calls": ncalls, "anchors": len(set(r["anchor"] for r in rows)),
+        "standalone_orth_ic": {k: af._score(rows, k)["ic_orth"] for k in (["sig_ev_div", "sig_base", "sig_lp_logit"] + adv_keys)},
+        "incremental_ci_over_af_1B_logit": {k: _incremental_ci(rows, k, ctrl, n_boot=600) for k in adv_keys},
+        "split_half_incremental": {
+            k: {"2024": _inc_point(y2024, k), "2025": _inc_point(y2025, k),
+                "same_sign": (lambda a, b: (a is not None and b is not None and (a > 0) == (b > 0)))(
+                    _inc_point(y2024, k), _inc_point(y2025, k))}
+            for k in adv_keys
+        },
+        "n_2024": len(y2024), "n_2025": len(y2025),
+    }
+    return out
+
+
+def _summaryC2(o: dict) -> str:
+    L = [f"PHASE C2 CONFIRM: n={o['n']} (2024={o['n_2024']} 2025={o['n_2025']}) calls={o['n_calls']} anchors={o['anchors']}"]
+    L.append("  standalone orth-to-QV IC:")
+    for k, v in o["standalone_orth_ic"].items():
+        L.append(f"    {k:20s} {v}")
+    L.append("  incremental-over-{af,1B,logit} (anchor-block bootstrap CI):")
+    for k, c in o["incremental_ci_over_af_1B_logit"].items():
+        L.append(f"    {k:20s} point={c.get('point')} CI[{c.get('p5')},{c.get('p95')}] frac>0={c.get('frac_gt_0')}")
+    L.append("  temporal split-half incremental (2024 | 2025 | same-sign):")
+    for k, s in o["split_half_incremental"].items():
+        L.append(f"    {k:20s} {s['2024']} | {s['2025']} | {s['same_sign']}")
+    return "\n".join(L)
+
+
 def _summaryC(o: dict) -> str:
     L = [f"PHASE C ADVERSARIAL: n={o['n']} calls={o['n_calls']} anchors={len(o['anchors'])}"]
     for k, v in o["signals"].items():
@@ -542,5 +688,9 @@ if __name__ == "__main__":
         res = phaseC_adversarial()
         print(json.dumps(res, indent=2, default=str))
         print("\n" + _summaryC(res))
+    elif mode == "phaseC2":
+        res = phaseC2_confirm()
+        print(json.dumps(res, indent=2, default=str))
+        print("\n" + _summaryC2(res))
     else:
-        print("modes: smoke | phase0 | phaseA | phaseC")
+        print("modes: smoke | phase0 | phaseA | phaseC | phaseC2")
