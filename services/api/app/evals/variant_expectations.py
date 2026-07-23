@@ -62,8 +62,23 @@ def _llm_chat(prompt: str, model: str = JUDGE_MODEL, max_tokens: int = 260, temp
                        "temperature": temperature, "max_tokens": max_tokens}).encode()
     req = urllib.request.Request(url, data=body,
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read())["choices"][0]["message"]["content"]
+    # Retry with exponential backoff on transient failures (HTTP 429 rate limits / 5xx). Without this a burst
+    # run gets shredded by 429s (the Arm-2 mega failure). Backoff waits ~2/4/8/16/32s across 5 attempts.
+    import time as _time
+    for _attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return json.loads(r.read())["choices"][0]["message"]["content"]
+        except Exception as e:
+            transient = ("429" in str(e) or "Too Many" in str(e) or "500" in str(e)
+                         or "502" in str(e) or "503" in str(e) or "timed out" in str(e).lower())
+            if _attempt < 4 and transient:
+                _time.sleep(2 ** (_attempt + 1))
+                continue
+            if _attempt < 4:
+                _time.sleep(2)
+                continue
+            raise
 
 
 def _bar_str(imp: dict) -> str:

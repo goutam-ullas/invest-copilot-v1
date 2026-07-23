@@ -30,6 +30,7 @@ import urllib.request
 from ..db import get_engine
 from . import alpha_phase_a as pa
 from . import assumption_formation as af
+from . import easy_games_universe as eg
 from . import evidence_pack as ep
 from . import variant_expectations as ve
 
@@ -54,13 +55,23 @@ def _llm_logprobs(prompt: str, model: str = JUDGE_MODEL, max_tokens: int = 2,
     }).encode()
     req = urllib.request.Request("https://api.openai.com/v1/chat/completions", data=body,
                                  headers={"Authorization": f"Bearer {oai}", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            resp = json.loads(r.read())
-        return (resp["choices"][0].get("logprobs") or {}).get("content")
-    except Exception as e:
-        log.warning("_llm_logprobs failed: %s", e)
-        return None
+    import time as _time
+    for _attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=90) as r:
+                resp = json.loads(r.read())
+            return (resp["choices"][0].get("logprobs") or {}).get("content")
+        except Exception as e:
+            transient = ("429" in str(e) or "Too Many" in str(e) or "500" in str(e)
+                         or "502" in str(e) or "503" in str(e) or "timed out" in str(e).lower())
+            if _attempt < 4 and transient:
+                _time.sleep(2 ** (_attempt + 1))
+                continue
+            if _attempt >= 4:
+                log.warning("_llm_logprobs failed: %s", e)
+                return None
+            _time.sleep(2)
+    return None
 
 
 def _extract_yes_no(content_logprobs: list) -> tuple[float, float] | None:
@@ -606,6 +617,93 @@ def phaseC2_confirm(anchors=None, *, region="us", save_rows="/tmp/aa_c2_rows.jso
     return out
 
 
+def phaseC2_generalize(pool="mega", anchors=None, *, max_names=30, region="us",
+                       save_rows="/tmp/aa_gen_rows.json", progress="/tmp/aa_gen.sum") -> dict:
+    """ARM 2 (pre-registered, conditional). CROSS-UNIVERSE generalization: run the FULL signal set fresh
+    (1B + af + bear + bull + logit = 5 calls/name) on a DIFFERENT universe (default mega-cap) at the same
+    2024-25 anchors. Tests whether adv_disagree / adv_logit_v2 hold their orthogonal incremental over {af,1B,
+    logit} on entirely different NAMES (not just a different time-slice). Bootstrap CI on the incrementals."""
+    from . import variant_expectations as _ve
+    anchors = anchors or _ve.ANCHORS_365_MONTHLY
+    eng = get_engine()
+    ncalls = 0
+    kept = []
+    with eng.connect() as conn:
+        for anchor in anchors:
+            if not pa.cutoff_clean(anchor):
+                continue
+            names = eg.cohort(conn, anchor, pool=pool, source="docs", max_names=max_names)
+            for sym in names:
+                try:
+                    imp = pa.implied_for(sym, anchor)
+                    if imp is None or imp.get("implied_5y_cagr") is None:
+                        continue
+                    kernel = af.build_pit_kernel(sym, conn, anchor, region=region)
+                    if kernel is None:
+                        continue
+                    ev = pa.raw_evidence(conn, sym, anchor, blind=False)
+                    if pa.evidence_richness(ev) == 0:
+                        continue
+                    rr = pa._fwd_return(conn, sym, anchor, 365)
+                    if rr is None:
+                        continue
+                    v, q = pa._qv_raw(conn, sym, anchor)
+                    if v is None or q is None:
+                        continue
+                    pack = ep.build_pack(conn, sym, anchor)
+                    jb = ve.judge_variant(ev, imp, sym=sym, blind=False, pack=pack); ncalls += 1
+                    ja = af.form_assumptions(ev, imp, sym=sym, blind=False, pack=pack); ncalls += 1
+                    bear = bear_challenge(ev, imp, sym=sym, pack=pack); ncalls += 1
+                    bull = bull_champion(ev, imp, sym=sym, pack=pack); ncalls += 1
+                    lp = logprob_beat_tilt(ev, imp, sym=sym, pack=pack); ncalls += 1
+                    if not (bear and bull):
+                        continue
+                    sig = _adv_signals(kernel, bear, bull, (lp["p_beat"] if lp else None),
+                                       logit=(lp["logit"] if lp else None))
+                    if sig is None:
+                        continue
+                    asig = af.assumption_signals(ja, kernel) if ja else {}
+                    kept.append({"sym": sym, "anchor": anchor, "realized": rr, "val": v, "qual": q,
+                                 "sig_base": (ve._signal(jb) if jb else 0.0),
+                                 "sig_ev_div": asig.get("ev_div", 0.0),
+                                 "sig_lp_logit": (lp["logit"] if lp else 0.0),
+                                 "sig_adv_fixed": sig["adv_fixed"], "sig_adv_logit_v2": sig["adv_logit_v2"],
+                                 "sig_adv_disagree": sig["adv_disagree"]})
+                except Exception as e:
+                    log.warning("phaseC2_gen %s@%s: %s", sym, anchor, e)
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                open(progress, "w").write(f"gen[{pool}] calls={ncalls} kept={len(kept)}")
+
+    rows = kept
+    if save_rows:
+        try:
+            json.dump(rows, open(save_rows, "w"), default=str)
+        except Exception:
+            pass
+    ctrl = ["sig_ev_div", "sig_base", "sig_lp_logit"]
+    adv = ["sig_adv_fixed", "sig_adv_logit_v2", "sig_adv_disagree"]
+    return {
+        "test": "phaseC2_generalize", "pool": pool, "n": len(rows), "n_calls": ncalls,
+        "anchors": len(set(r["anchor"] for r in rows)),
+        "standalone_orth_ic": {k: af._score(rows, k)["ic_orth"] for k in (["sig_ev_div", "sig_base", "sig_lp_logit"] + adv)},
+        "incremental_ci_over_af_1B_logit": {k: _incremental_ci(rows, k, ctrl, n_boot=600) for k in adv},
+    }
+
+
+def _summary_gen(o: dict) -> str:
+    L = [f"ARM 2 GENERALIZE [{o['pool']}]: n={o['n']} calls={o['n_calls']} anchors={o['anchors']}"]
+    L.append("  standalone orth-to-QV IC:")
+    for k, v in o["standalone_orth_ic"].items():
+        L.append(f"    {k:20s} {v}")
+    L.append("  incremental-over-{af,1B,logit} (bootstrap CI):")
+    for k, c in o["incremental_ci_over_af_1B_logit"].items():
+        L.append(f"    {k:20s} point={c.get('point')} CI[{c.get('p5')},{c.get('p95')}] frac>0={c.get('frac_gt_0')}")
+    return "\n".join(L)
+
+
 def _summaryC2(o: dict) -> str:
     L = [f"PHASE C2 CONFIRM: n={o['n']} (2024={o['n_2024']} 2025={o['n_2025']}) calls={o['n_calls']} anchors={o['anchors']}"]
     L.append("  standalone orth-to-QV IC:")
@@ -692,5 +790,9 @@ if __name__ == "__main__":
         res = phaseC2_confirm()
         print(json.dumps(res, indent=2, default=str))
         print("\n" + _summaryC2(res))
+    elif mode == "arm2":
+        res = phaseC2_generalize(pool=(sys.argv[2] if len(sys.argv) > 2 else "mega"))
+        print(json.dumps(res, indent=2, default=str))
+        print("\n" + _summary_gen(res))
     else:
-        print("modes: smoke | phase0 | phaseA | phaseC | phaseC2")
+        print("modes: smoke | phase0 | phaseA | phaseC | phaseC2 | arm2")
