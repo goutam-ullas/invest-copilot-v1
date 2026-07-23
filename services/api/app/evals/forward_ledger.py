@@ -26,6 +26,7 @@ OFF so this runs manually/worker-loop). Never raises to the caller.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -199,36 +200,71 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
     return {"ok": True, "anchor": anchor, "universe": universe, "attempted": attempted, "persisted": persisted}
 
 
+def settle(*, horizon: int = 365, model_version: str | None = None) -> dict:
+    """FREE (deterministic). Join the realized forward return onto every ledger row whose horizon has MATURED
+    (anchor_date <= today - horizon) and persist it. This is SETTLEMENT — the step that turns a sealed
+    prediction into a scored one.
+
+    `model_version=None` settles EVERY arm. That default matters: settlement used to happen only as a side
+    effect of scoring the v1 arm, so the Claude-Opus frontier arm accumulated sealed rows that were never
+    settled and could never appear in a published record.
+
+    Returns {ok, horizon, cutoff, arms: {mv: {matured, settled, already}}}. Never raises."""
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=horizon)).isoformat()
+    arms: dict[str, dict] = {}
+    try:
+        with get_engine().connect() as conn:
+            _ensure_table(conn)
+            sql = ("SELECT id, symbol, anchor_date, model_version, realized_365d FROM signal_forward_ledger "
+                   "WHERE anchor_date <= :cut")
+            params: dict = {"cut": cutoff}
+            if model_version:
+                sql += " AND model_version = :mv"
+                params["mv"] = model_version
+            for r in conn.execute(text(sql), params).fetchall():
+                d = dict(r._mapping)
+                a = arms.setdefault(d["model_version"], {"matured": 0, "settled": 0, "already": 0})
+                a["matured"] += 1
+                if d.get("realized_365d") is not None:
+                    a["already"] += 1
+                    continue
+                try:
+                    rr = pa._fwd_return(conn, d["symbol"], d["anchor_date"], horizon)
+                except Exception:
+                    rr = None
+                if rr is None:
+                    continue
+                conn.execute(text(
+                    "UPDATE signal_forward_ledger SET realized_365d=:rr, scored_at=:ts WHERE id=:id"),
+                    {"rr": rr, "ts": datetime.now(timezone.utc).isoformat(), "id": d["id"]})
+                a["settled"] += 1
+            conn.commit()
+    except Exception as e:
+        log.warning("settle failed: %s", e)
+        return {"ok": False, "error": str(e), "horizon": horizon, "cutoff": cutoff, "arms": arms}
+    return {"ok": True, "horizon": horizon, "cutoff": cutoff, "arms": arms}
+
+
 def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
-                  min_names_per_anchor: int = 15) -> dict:
+                  min_names_per_anchor: int = 15,
+                  model_version: str = LEDGER_MODEL_VERSION) -> dict:
     """FREE (deterministic). For ledger anchors whose horizon has MATURED (anchor <= today - horizon), join the
     realized forward return and compute per-component orthogonal-to-QV IC + the combined (spine + lam*blend) IC,
-    per-anchor then pooled. This is the LIVE arbiter of the forward-only signal. Backfills realized_365d."""
+    per-anchor then pooled. This is the LIVE arbiter of the forward-only signal. Settles first, so a caller who
+    only ever runs `score` still gets its rows settled — and `model_version` selects the arm to score."""
     eng = get_engine()
     cutoff = (datetime.now(timezone.utc).date() - timedelta(days=horizon)).isoformat()
+    settle(horizon=horizon, model_version=model_version)
     with eng.connect() as conn:
         _ensure_table(conn)
-        rows = [dict(r._mapping) for r in conn.execute(text(
-            "SELECT * FROM signal_forward_ledger WHERE model_version=:mv AND anchor_date <= :cut"),
-            {"mv": LEDGER_MODEL_VERSION, "cut": cutoff}).fetchall()]
-        # backfill realized returns
-        matured = []
-        for r in rows:
-            rr = r.get("realized_365d")
-            if rr is None:
-                rr = pa._fwd_return(conn, r["symbol"], r["anchor_date"], horizon)
-                if rr is not None:
-                    conn.execute(text(
-                        "UPDATE signal_forward_ledger SET realized_365d=:rr, scored_at=:ts "
-                        "WHERE id=:id"), {"rr": rr, "ts": datetime.now(timezone.utc).isoformat(), "id": r["id"]})
-            if rr is not None:
-                r["realized_365d"] = rr
-                matured.append(r)
-        conn.commit()
+        matured = [dict(r._mapping) for r in conn.execute(text(
+            "SELECT * FROM signal_forward_ledger WHERE model_version=:mv AND anchor_date <= :cut "
+            "AND realized_365d IS NOT NULL"),
+            {"mv": model_version, "cut": cutoff}).fetchall()]
 
     if len(matured) < min_names_per_anchor:
         return {"ok": True, "matured": len(matured), "note": "not_enough_matured_anchors_yet",
-                "horizon": horizon, "as_of_cutoff": cutoff}
+                "horizon": horizon, "as_of_cutoff": cutoff, "model_version": model_version}
 
     # build blend + combined per anchor, score components
     by_a: dict = {}
@@ -281,6 +317,7 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
 
     out = {
         "ok": True, "matured": len(matured), "anchors": len(by_a), "horizon": horizon,
+        "model_version": model_version,
         "ensemble_ic": {"raw": _raw_ic("_ensemble"), "orth_to_qv": _ic(lambda g: g.get("_ensemble", 0.0))},
         "seat_orth_to_qv_ic": {
             "forward_analytical_af": _ic(lambda g: g.get("sig_af_ev") or 0.0),
@@ -321,20 +358,146 @@ def backfill_det_seats(region: str = "us") -> dict:
     return {"ok": True, "backfilled": n}
 
 
-def status(region: str = "us") -> dict:
-    """FREE. Ledger coverage: rows per anchor, matured vs pending, model versions present."""
-    eng = get_engine()
+def status(region: str = "us", model_version: str | None = None) -> dict:
+    """FREE. Ledger coverage: rows per anchor, matured vs pending — for EVERY arm by default (pass
+    `model_version` to narrow). Reporting one hard-coded arm hid the frontier arm entirely."""
     cutoff = (datetime.now(timezone.utc).date() - timedelta(days=365)).isoformat()
-    with eng.connect() as conn:
-        _ensure_table(conn)
-        per_anchor = [dict(r._mapping) for r in conn.execute(text(
-            "SELECT anchor_date, COUNT(*) AS n, "
-            "SUM(CASE WHEN realized_365d IS NOT NULL THEN 1 ELSE 0 END) AS scored "
-            "FROM signal_forward_ledger WHERE model_version=:mv GROUP BY anchor_date ORDER BY anchor_date"),
-            {"mv": LEDGER_MODEL_VERSION}).fetchall()]
-        total = sum(r["n"] for r in per_anchor)
-    return {"ok": True, "model_version": LEDGER_MODEL_VERSION, "total_rows": total,
-            "matured_cutoff": cutoff, "anchors": per_anchor}
+    try:
+        with get_engine().connect() as conn:
+            _ensure_table(conn)
+            sql = ("SELECT model_version, anchor_date, COUNT(*) AS n, "
+                   "SUM(CASE WHEN realized_365d IS NOT NULL THEN 1 ELSE 0 END) AS scored "
+                   "FROM signal_forward_ledger ")
+            params: dict = {}
+            if model_version:
+                sql += "WHERE model_version=:mv "
+                params["mv"] = model_version
+            sql += "GROUP BY model_version, anchor_date ORDER BY model_version, anchor_date"
+            rows = [dict(r._mapping) for r in conn.execute(text(sql), params).fetchall()]
+    except Exception as e:
+        log.warning("status failed: %s", e)
+        return {"ok": False, "error": str(e), "arms": {}}
+
+    arms: dict[str, dict] = {}
+    for r in rows:
+        a = arms.setdefault(r["model_version"], {"model_version": r["model_version"], "total_rows": 0, "anchors": []})
+        a["total_rows"] += int(r["n"] or 0)
+        a["anchors"].append({"anchor_date": r["anchor_date"], "n": int(r["n"] or 0),
+                             "scored": int(r["scored"] or 0)})
+    return {"ok": True, "matured_cutoff": cutoff,
+            "total_rows": sum(a["total_rows"] for a in arms.values()),
+            "arms": list(arms.values())}
+
+
+# ---------------------------------------------------------------------------
+# E1 — the ledger AS a public, auditable record.
+#
+# The credibility claim is "these predictions were sealed before the outcome
+# existed." Publishing an IC number alone asks the reader to take that on faith.
+# `anchor_digest` makes it checkable: it hashes the sealed prediction rows for an
+# anchor, so the digest published at seal time can be recomputed later from the
+# disclosed rows. A changed prediction changes the digest.
+# ---------------------------------------------------------------------------
+
+# Columns covered by the commitment digest — the PREDICTION only. Outcome columns
+# (realized_365d, scored_at) are deliberately excluded so the digest is stable
+# from seal time through settlement.
+_DIGEST_COLUMNS = (
+    "spot", "implied_5y_cagr", "terminal_margin", "wacc", "val", "qual", "mom", "layer_a",
+    "sig_1b", "sig_af_ev", "sig_af_base", "sig_af_convex", "sig_logit",
+    "bull_div", "bear_div", "sig_tornado", "sig_sellside",
+)
+
+
+def anchor_digest(anchor_date: str, model_version: str = LEDGER_MODEL_VERSION) -> dict:
+    """SHA-256 commitment over the sealed predictions for one (anchor, arm).
+
+    Deterministic: symbols sorted, floats fixed to 6dp, outcome columns excluded.
+    Returns {ok, anchor_date, model_version, n, digest}. Never raises."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            _ensure_table(conn)
+            rows = conn.execute(text(
+                "SELECT * FROM signal_forward_ledger WHERE anchor_date=:a AND model_version=:mv "
+                "ORDER BY symbol"), {"a": anchor_date, "mv": model_version}).fetchall()
+    except Exception as e:
+        log.warning("anchor_digest(%s) failed: %s", anchor_date, e)
+        return {"ok": False, "error": str(e), "anchor_date": anchor_date}
+
+    h = hashlib.sha256()
+    n = 0
+    for r in rows:
+        d = dict(r._mapping)
+        parts = [str(d.get("symbol") or ""), str(d.get("region") or ""), anchor_date, model_version]
+        for c in _DIGEST_COLUMNS:
+            v = d.get(c)
+            parts.append("" if v is None else f"{float(v):.6f}")
+        h.update(("|".join(parts) + "\n").encode())
+        n += 1
+    return {"ok": True, "anchor_date": anchor_date, "model_version": model_version,
+            "n": n, "digest": h.hexdigest() if n else None}
+
+
+def public_record(*, horizon: int = 365, model_version: str | None = None) -> dict:
+    """The E1 product object: a publishable, auditable summary of the forward ledger.
+
+    Deliberately honest about maturity — an arm whose anchors have not matured
+    reports `status: "sealed"` with zero performance numbers rather than an
+    in-sample stand-in. Scored numbers appear only once real anchors settle.
+    Never raises; a failure returns ok=False with an empty record."""
+    st = status(model_version=model_version)
+    if not st.get("ok"):
+        return {"ok": False, "error": st.get("error"), "horizon": horizon, "arms": []}
+
+    today = datetime.now(timezone.utc).date()
+    cutoff = (today - timedelta(days=horizon)).isoformat()
+    arms = []
+    for arm in st.get("arms", []):
+        mv = arm["model_version"]
+        anchors = []
+        for a in arm.get("anchors", []):
+            matured = a["anchor_date"] <= cutoff
+            dig = anchor_digest(a["anchor_date"], mv)
+            anchors.append({
+                "anchor_date": a["anchor_date"],
+                "sealed_predictions": a["n"],
+                "settled": a["scored"],
+                "matures_on": (datetime.fromisoformat(a["anchor_date"]).date()
+                               + timedelta(days=horizon)).isoformat(),
+                "status": "settled" if (matured and a["scored"]) else ("matured" if matured else "sealed"),
+                "commitment_digest": dig.get("digest"),
+            })
+        scored = score_forward(horizon=horizon, model_version=mv) if any(
+            x["status"] == "settled" for x in anchors) else None
+        arms.append({
+            "model_version": mv,
+            "reasoning_model": ("claude-opus-4-8" if "frontier" in mv else "gpt-4o-2024-08-06"),
+            "total_sealed": arm["total_rows"],
+            "anchors": anchors,
+            "performance": scored if (scored and scored.get("ensemble_ic")) else None,
+            "performance_note": None if (scored and scored.get("ensemble_ic"))
+            else "No anchor has matured to the scoring horizon yet — no performance is claimed.",
+        })
+
+    return {
+        "ok": True,
+        "horizon_days": horizon,
+        "as_of": today.isoformat(),
+        "maturity_cutoff": cutoff,
+        "universe": DEFAULT_UNIVERSE,
+        "arms": arms,
+        "methodology": {
+            "leak_proof": "Predictions are sealed at the anchor date, when the forward return does not yet "
+                          "exist. No model of any training cutoff can have seen the outcome.",
+            "commitment": "Each anchor publishes a SHA-256 digest over its sealed prediction rows "
+                          "(outcome columns excluded), so the record can be re-derived and checked later.",
+            "metric": "Spearman rank IC of the equal-weight seat ensemble against the realized forward "
+                      "return, orthogonalized to a 50/50 value+quality composite.",
+            "no_survivorship": "The universe is fixed at the anchor date; names are never dropped after "
+                               "the fact.",
+        },
+    }
 
 
 if __name__ == "__main__":
@@ -345,7 +508,14 @@ if __name__ == "__main__":
         anchor = sys.argv[2] if len(sys.argv) > 2 else None
         print(json.dumps(persist_forward_snapshot(anchor=anchor), indent=2, default=str))
     elif mode == "score":
-        print(json.dumps(score_forward(), indent=2, default=str))
+        mv = sys.argv[2] if len(sys.argv) > 2 else LEDGER_MODEL_VERSION
+        print(json.dumps(score_forward(model_version=mv), indent=2, default=str))
+    elif mode == "settle":
+        print(json.dumps(settle(), indent=2, default=str))
+    elif mode == "record":
+        print(json.dumps(public_record(), indent=2, default=str))
+    elif mode == "digest":
+        print(json.dumps(anchor_digest(sys.argv[2]), indent=2, default=str))
     elif mode == "backfill_seats":
         print(json.dumps(backfill_det_seats(), indent=2, default=str))
     else:

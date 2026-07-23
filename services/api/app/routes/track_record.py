@@ -79,6 +79,30 @@ def get_summary(
         }
 
 
+# NOTE: must be declared BEFORE `/{symbol}` — that path param would otherwise
+# swallow this literal segment.
+@router.get("/forward-ledger")
+def get_forward_ledger_record(horizon: int = Query(365, ge=30, le=1095)):
+    """The forward ledger as a public, auditable record (E1).
+
+    Public, like the rest of this router. Predictions are sealed at their anchor
+    date — before the outcome exists — and each anchor carries a SHA-256
+    commitment digest so the record can be re-derived and checked later. Anchors
+    that have not matured report `sealed` and claim NO performance."""
+    key = f"fwdledger:{horizon}"
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+    try:
+        from ..evals.forward_ledger import public_record
+        result = public_record(horizon=horizon)
+        _cache_set(key, result)
+        return result
+    except Exception as e:
+        log.exception("forward ledger record failed: %s", e)
+        return {"ok": False, "horizon_days": horizon, "arms": [], "error": "record_unavailable"}
+
+
 @router.get("/{symbol}")
 def get_symbol_track_record(
     symbol: str,

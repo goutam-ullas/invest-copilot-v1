@@ -3834,6 +3834,49 @@ export async function getTrackRecordSummary(horizon: "3mo" | "6mo" | "12mo" = "1
   );
 }
 
+export type ForwardLedgerAnchor = {
+  anchor_date: string;
+  sealed_predictions: number;
+  settled: number;
+  matures_on: string;
+  status: "sealed" | "matured" | "settled";
+  commitment_digest: string | null;
+};
+
+export type ForwardLedgerArm = {
+  model_version: string;
+  reasoning_model: string;
+  total_sealed: number;
+  anchors: ForwardLedgerAnchor[];
+  performance: { ensemble_ic?: { raw: number | null; orth_to_qv: number | null } } | null;
+  performance_note: string | null;
+};
+
+export type ForwardLedgerRecord = {
+  ok: boolean;
+  horizon_days: number;
+  as_of: string;
+  maturity_cutoff: string;
+  universe: string;
+  arms: ForwardLedgerArm[];
+  methodology?: Record<string, string>;
+  error?: string;
+};
+
+/**
+ * The sealed forward ledger — public, no auth. Predictions are committed at
+ * their anchor date (before the outcome exists) and each anchor carries a
+ * SHA-256 digest so the record can be re-derived and checked later. Anchors
+ * that have not matured report `sealed` and claim no performance.
+ */
+export async function getForwardLedgerRecord(horizon = 365) {
+  return fetchJsonNoAuth<ForwardLedgerRecord>(
+    `/track-record/forward-ledger?horizon=${horizon}`,
+    undefined,
+    { timeoutMs: 30_000 },
+  );
+}
+
 // Phase 7.13 — `opsEvalDataReadiness` + `opsEvalFillGaps` removed (only
 // the retired /evals page consumed them).
 

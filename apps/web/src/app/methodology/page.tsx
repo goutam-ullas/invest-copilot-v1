@@ -34,6 +34,7 @@ import {
 } from "@/lib/client";
 import { HitRateTile, type Bucket } from "@/components/track-record/HitRateTile";
 import { CallsTable, type Call } from "@/components/track-record/CallsTable";
+import { ForwardLedgerPanel } from "@/components/track-record/ForwardLedgerPanel";
 import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
 // Phase 7.42 — predictive-accuracy metric definitions moved from /accuracy.
@@ -708,6 +709,12 @@ export default function TrackRecordPage() {
           </footer>
         </>
       )}
+
+      {/* The sealed forward ledger sits OUTSIDE the track-record gate on
+          purpose: it is an independent record with its own source, so it must
+          render (and self-hide) regardless of whether the hit-rate aggregation
+          loaded. */}
+      <ForwardLedgerPanel />
       </main>
 
       {/* Footer — uses landing page CSS classes for consistency with the
