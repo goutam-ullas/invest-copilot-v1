@@ -1248,6 +1248,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260714_0225",
         module="app.migrations.versions.v20260715_0226_macro_factor_tilt",
     ),
+    Migration(
+        revision="20260723_0227",
+        down_revision="20260715_0226",
+        module="app.migrations.versions.v20260723_0227_tool_api_usage",
+    ),
 ]
 
 

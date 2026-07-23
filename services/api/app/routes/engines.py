@@ -2,6 +2,7 @@ from __future__ import annotations
 # app/routes/engines.py
 import os
 import json
+import time
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Header, Query, Body, UploadFile, File
 from fastapi.responses import JSONResponse
@@ -17,7 +18,7 @@ from ..core.rate_limit import rate_limit
 from ..core.ops_control import DEFAULT_OPS_CONFIG, get_ops_control_config, set_ops_control_config
 from ..core.user_scope import get_authenticated_user_id, get_request_user_id, normalize_user_id, require_plan
 from ..llm.registry import list_llm_configs, set_llm_config
-from ..security.api_key_auth import require_pro_via_key_or_jwt
+from ..security.api_key_auth import require_pro_via_key_or_jwt, require_tools_access
 from ..db import get_engine
 from ..utils.serialize import serialize_row
 from ..data import market_data
@@ -11010,13 +11011,14 @@ class ToolExecuteRequest(BaseModel):
 
 
 @router.get("/tools/list", dependencies=[Depends(rate_limit("60/minute"))])
-def list_executable_tools(user_id: str = Depends(require_pro_via_key_or_jwt)):
+def list_executable_tools(caller: dict = Depends(require_tools_access)):
     """List the copilot tools callable via POST /engines/tools/execute (Pro)."""
     if not TOOLS_API_ENABLED:
         raise HTTPException(status_code=503, detail="Tools API disabled")
     from ..engines.copilot_tools import get_anthropic_tool_definitions
     return {
         "ok": True,
+        "tier": "pro" if caller.get("is_pro") else "dev",
         "tools": [
             {"name": d.get("name"), "description": d.get("description"),
              "input_schema": d.get("input_schema")}
@@ -11026,16 +11028,54 @@ def list_executable_tools(user_id: str = Depends(require_pro_via_key_or_jwt)):
 
 
 @router.post("/tools/execute", dependencies=[Depends(rate_limit("30/minute"))])
-def execute_tool(req: ToolExecuteRequest, user_id: str = Depends(require_pro_via_key_or_jwt)):
+def execute_tool(req: ToolExecuteRequest, caller: dict = Depends(require_tools_access)):
     """Execute a copilot tool by name (Pro). The MCP/CLI substrate — reuses the
-    same run_tool dispatch as the in-app advisor, so behavior is identical."""
+    same run_tool dispatch as the in-app advisor, so behavior is identical.
+
+    Metered + instrumented: a metered dev tier gets a daily call cap, and every
+    call is rolled up per (user, day, tool) so external adoption is measurable.
+    Both are no-ops until their env flags are on."""
     if not TOOLS_API_ENABLED:
         raise HTTPException(status_code=503, detail="Tools API disabled")
     from ..engines.copilot_tools import run_tool, TOOLS
+    from ..engines import tool_api_usage
+
+    user_id = caller["user_id"]
     name = (req.tool or "").strip()
     if name not in {t["name"] for t in TOOLS}:
         raise HTTPException(status_code=404, detail=f"Unknown tool: {name}")
-    return run_tool(name, req.params or {}, user_id=user_id)
+
+    quota = tool_api_usage.check_quota(user_id, is_pro=bool(caller.get("is_pro")))
+    if not quota["allowed"]:
+        raise HTTPException(status_code=429, detail={
+            "detail": "daily_tool_quota_exceeded", "tier": quota["tier"],
+            "limit": quota["limit"], "used": quota["count"],
+        })
+
+    started = time.monotonic()
+    ok = True
+    try:
+        result = run_tool(name, req.params or {}, user_id=user_id)
+        ok = not (isinstance(result, dict) and result.get("error"))
+        return result
+    except Exception:
+        ok = False
+        raise
+    finally:
+        tool_api_usage.record_call(
+            user_id, name, ok=ok,
+            duration_ms=int((time.monotonic() - started) * 1000),
+            auth_mode=str(caller.get("auth_mode") or "unknown"),
+        )
+
+
+@router.get("/tools/usage", dependencies=[Depends(rate_limit("30/minute"))])
+def tool_api_usage_route(days: int = 30, caller: dict = Depends(require_tools_access)):
+    """This caller's own programmatic tool usage — the developer-facing meter."""
+    from ..engines import tool_api_usage
+    summary = tool_api_usage.usage_summary(caller["user_id"], days=days)
+    quota = tool_api_usage.check_quota(caller["user_id"], is_pro=bool(caller.get("is_pro")))
+    return {**summary, "quota": quota}
 
 
 @router.get("/options-flow-sentiment/{symbol}")
