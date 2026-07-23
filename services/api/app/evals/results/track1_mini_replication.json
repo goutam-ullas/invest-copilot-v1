@@ -1,0 +1,1 @@
+{"test":"mini_replication","model":"openai/gpt-4o-mini","n":521,"n_af":521,"n_logit":521,"n_calls":1042,"orth_ic":{"af_mini":-0.0404,"af_4o":0.1231,"logit_mini":0.0321,"logit_4o":0.0873},"corr_mini_vs_4o":{"af":0.3135,"logit":0.6814}}

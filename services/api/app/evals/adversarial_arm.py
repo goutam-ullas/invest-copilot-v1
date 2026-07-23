@@ -837,6 +837,79 @@ def horizon_sweep(rows_path=None, horizons=(60, 90, 180, 270, 365), n_boot=400) 
     return out
 
 
+def mini_replication(anchors=None, *, model="openai/gpt-4o-mini", rows_path=None, region="us",
+                     progress="/tmp/aa_mini.sum") -> dict:
+    """MODEL-REPLICATION (firewall-clean). Re-run af (form_assumptions) + logit on the SAME 2024-25 anchors with
+    gpt-4o-mini (~same Oct-2023 cutoff -> clean, ~15-30x cheaper) and compare orth-to-QV IC + corr vs the saved
+    gpt-4o values. If af replicates on a DIFFERENT model, it's not a gpt-4o-specific quirk. Scored at 365d (the
+    horizon where af works). Reuses saved rows for the gpt-4o comparison + QV + realized(365d)."""
+    from . import variant_expectations as _ve
+    anchors = anchors or _ve.ANCHORS_365_MONTHLY
+    rows_path = rows_path or os.path.join(os.path.dirname(__file__), "results", "aa_c2_rows.json.gz")
+    saved = json.load(gzip.open(rows_path)) if rows_path.endswith(".gz") else json.load(open(rows_path))
+    want = [r for r in saved if r["anchor"] in set(anchors) and r.get("val") is not None
+            and r.get("qual") is not None and r.get("realized") is not None]
+    eng = get_engine()
+    ncalls = 0
+    kept = []
+    with eng.connect() as conn:
+        for r0 in want:
+            sym, anchor = r0["sym"], r0["anchor"]
+            try:
+                imp = pa.implied_for(sym, anchor)
+                if imp is None or imp.get("implied_5y_cagr") is None:
+                    continue
+                kernel = af.build_pit_kernel(sym, conn, anchor, region=region)
+                if kernel is None:
+                    continue
+                ev = pa.raw_evidence(conn, sym, anchor, blind=False)
+                if pa.evidence_richness(ev) == 0:
+                    continue
+                pack = ep.build_pack(conn, sym, anchor)
+                ja = af.form_assumptions(ev, imp, sym=sym, blind=False, pack=pack, model=model); ncalls += 1
+                lp = logprob_beat_tilt(ev, imp, sym=sym, blind=False, pack=pack, model=model); ncalls += 1
+                if not ja and not lp:
+                    continue
+                asig = af.assumption_signals(ja, kernel) if ja else {}
+                kept.append({"sym": sym, "anchor": anchor, "realized": r0["realized"],
+                             "val": r0["val"], "qual": r0["qual"],
+                             "sig_af_mini": asig.get("ev_div"), "sig_logit_mini": (lp["logit"] if lp else None),
+                             "sig_af_4o": r0.get("sig_ev_div"), "sig_logit_4o": r0.get("sig_lp_logit")})
+            except Exception as e:
+                log.warning("mini_repl %s@%s: %s", sym, anchor, e)
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            open(progress, "w").write(f"mini calls={ncalls} kept={len(kept)}")
+
+    af_rows = [r for r in kept if r.get("sig_af_mini") is not None and r.get("sig_af_4o") is not None]
+    lg_rows = [r for r in kept if r.get("sig_logit_mini") is not None and r.get("sig_logit_4o") is not None]
+    return {
+        "test": "mini_replication", "model": model, "n": len(kept),
+        "n_af": len(af_rows), "n_logit": len(lg_rows), "n_calls": ncalls,
+        "orth_ic": {
+            "af_mini": af._score(af_rows, "sig_af_mini")["ic_orth"] if af_rows else None,
+            "af_4o": af._score(af_rows, "sig_af_4o")["ic_orth"] if af_rows else None,
+            "logit_mini": af._score(lg_rows, "sig_logit_mini")["ic_orth"] if lg_rows else None,
+            "logit_4o": af._score(lg_rows, "sig_logit_4o")["ic_orth"] if lg_rows else None,
+        },
+        "corr_mini_vs_4o": {
+            "af": round(af._corr_between(af_rows, "sig_af_mini", "sig_af_4o") or 0, 4) if af_rows else None,
+            "logit": round(af._corr_between(lg_rows, "sig_logit_mini", "sig_logit_4o") or 0, 4) if lg_rows else None,
+        },
+    }
+
+
+def _summary_mini(o: dict) -> str:
+    ic = o["orth_ic"]; c = o["corr_mini_vs_4o"]
+    return "\n".join([
+        f"MINI REPLICATION [{o['model']}]: n={o['n']} (af={o['n_af']} logit={o['n_logit']}) calls={o['n_calls']}",
+        f"  af    orth-IC: mini={ic['af_mini']} vs 4o={ic['af_4o']} | corr(mini,4o)={c['af']}",
+        f"  logit orth-IC: mini={ic['logit_mini']} vs 4o={ic['logit_4o']} | corr(mini,4o)={c['logit']}",
+    ])
+
+
 def _summary_hsweep(o: dict) -> str:
     L = [f"HORIZON SWEEP [{o['rows']}]: n={o['n']} horizons={o['horizons']}",
          f"  n_per_horizon: {o['n_per_horizon']}", "  orth-to-QV IC by horizon:"]
@@ -911,5 +984,9 @@ if __name__ == "__main__":
         res = horizon_sweep(rows_path=(sys.argv[2] if len(sys.argv) > 2 else None))
         print(json.dumps(res, indent=2, default=str))
         print("\n" + _summary_hsweep(res))
+    elif mode == "mini":
+        res = mini_replication()
+        print(json.dumps(res, indent=2, default=str))
+        print("\n" + _summary_mini(res))
     else:
-        print("modes: smoke | phase0 | phaseA | phaseC | phaseC2 | arm2 | hsweep")
+        print("modes: smoke | phase0 | phaseA | phaseC | phaseC2 | arm2 | hsweep | mini")
