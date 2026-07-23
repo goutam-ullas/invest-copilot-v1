@@ -201,6 +201,90 @@ def backtest(anchors=None, n_boot=600, progress="/tmp/det.sum") -> dict:
     return out
 
 
+def ensemble(anchors=None, n_boot=600, progress="/tmp/ens.sum") -> dict:
+    """Test the AGGREGATION thesis on real data: take all measured orthogonal levers (af, 1B, logit, dispersion,
+    adv_logit_v2 from saved rows + tornado, sellside, momentum recomputed), and report:
+      - the cross-lever CORRELATION MATRIX (are they mutually orthogonal, or all the same regime?),
+      - each lever's orth-to-QV IC,
+      - the COMBINED signal (equal-weight z, and IC-weighted) orth-to-QV IC + bootstrap CI, vs af-alone.
+    If aggregation works, combined IC > best single (af ~0.11). If levers collapse onto one regime, it won't."""
+    rows = _load_rows(anchors)
+    eng = get_engine()
+    with eng.connect() as conn:
+        for i, r in enumerate(rows):
+            r["mom"] = af._pit_momentum(conn, r["sym"], r["anchor"])
+            r["sig_tornado"] = tornado_span(conn, r["sym"], r["anchor"])
+            r["sig_sellside"] = sellside_momentum(conn, r["sym"], r["anchor"])
+            if i % 60 == 0:
+                open(progress, "w").write(f"ensemble {i}/{len(rows)}")
+    # lever columns present in saved rows + recomputed
+    levers = {
+        "af": "sig_ev_div", "logit": "sig_lp_logit", "dispersion": "sig_adv_disagree",
+        "adv_logit_v2": "sig_adv_logit_v2", "tornado": "sig_tornado", "sellside": "sig_sellside",
+        "mom": "mom",
+    }
+    # keep rows where ALL levers present (fair combination set)
+    keep = [r for r in rows if all(r.get(k) is not None for k in levers.values())]
+
+    # per-anchor z each lever
+    by_a: dict = {}
+    for r in keep:
+        by_a.setdefault(r["anchor"], []).append(r)
+    for a, grp in by_a.items():
+        for name, col in levers.items():
+            zs = pa._z([g[col] for g in grp])
+            for i, g in enumerate(grp):
+                g[f"z_{name}"] = zs[i]
+
+    names = list(levers)
+    # correlation matrix (pooled over per-anchor z)
+    corr = {}
+    for i, n1 in enumerate(names):
+        for n2 in names[i + 1:]:
+            corr[f"{n1}~{n2}"] = round(pa._spearman([g[f"z_{n1}"] for g in keep],
+                                                     [g[f"z_{n2}"] for g in keep]) or 0, 3)
+    # standalone orth-to-QV IC per lever (reuse _score with the z col as the signal)
+    std_ic = {name: af._score(keep, f"z_{name}")["ic_orth"] for name in names}
+
+    # combined signals: equal-weight z, and IC-weighted (weight by |standalone orth-IC|)
+    for g in keep:
+        g["sig_ens_eq"] = sum(g[f"z_{n}"] for n in names) / len(names)
+        wsum = sum(abs(std_ic[n] or 0) for n in names) or 1.0
+        g["sig_ens_icw"] = sum((std_ic[n] or 0) * g[f"z_{n}"] for n in names) / wsum
+        # LLM-core ensemble (af+logit+dispersion only — the frontier-facing levers)
+        g["sig_ens_llm"] = (g["z_af"] + g["z_logit"] + g["z_dispersion"]) / 3.0
+
+    out = {
+        "test": "ensemble", "n": len(keep), "n_levers": len(names), "levers": names,
+        "standalone_orth_ic": std_ic,
+        "cross_lever_corr": corr,
+        "combined": {
+            "af_alone": af._score(keep, "z_af"),
+            "ensemble_equal": af._score(keep, "sig_ens_eq"),
+            "ensemble_ic_weighted": af._score(keep, "sig_ens_icw"),
+            "ensemble_llm_core": af._score(keep, "sig_ens_llm"),
+        },
+        "boot_ci": {
+            "af_alone": aa._boot_ic_h([{**g, "ret": g["realized"]} for g in keep], "z_af", "ret", n_boot),
+            "ensemble_ic_weighted": aa._boot_ic_h([{**g, "ret": g["realized"]} for g in keep], "sig_ens_icw", "ret", n_boot),
+        },
+    }
+    return out
+
+
+def _summary_ens(o):
+    L = [f"ENSEMBLE: n={o['n']} levers={o['n_levers']}"]
+    L.append("  standalone orth-to-QV IC: " + ", ".join(f"{k}={v}" for k, v in o["standalone_orth_ic"].items()))
+    L.append("  cross-lever corr: " + ", ".join(f"{k}={v}" for k, v in o["cross_lever_corr"].items()))
+    for k, v in o["combined"].items():
+        L.append(f"  [{k:22s}] orth-to-QV IC={v.get('ic_orth')} | L/S={v.get('ls', {}).get('ls_return_mean')}")
+    bc = o.get("boot_ci") or {}
+    for k, c in bc.items():
+        if c:
+            L.append(f"  CI[{k:22s}] [{c['p5']},{c['p95']}] p50={c['p50']} frac>0={c['frac_gt_0']}")
+    return "\n".join(L)
+
+
 def _summary(o):
     L = [f"DET LEVERS: n_rows={o.get('n_rows')}"]
     for k, v in (o.get("levers") or {}).items():
@@ -220,6 +304,10 @@ if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "audit"
     if mode == "audit":
         print(json.dumps(audit(), indent=2, default=str))
+    elif mode == "ensemble":
+        res = ensemble()
+        print(json.dumps(res, indent=2, default=str))
+        print("\n" + _summary_ens(res))
     else:
         res = backtest()
         print(json.dumps(res, indent=2, default=str))
