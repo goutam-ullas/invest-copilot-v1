@@ -81,7 +81,24 @@ def _ensure_table(conn) -> None:
     conn.execute(text(
         "CREATE UNIQUE INDEX IF NOT EXISTS ux_sfl_key "
         "ON signal_forward_ledger(symbol, region, anchor_date, model_version)"))
+    # Additive columns for the pursued orthogonal threads (2026-07-23): the logprob log-odds tilt + the
+    # adversarial bull/bear fair-value divergences (dispersion = bull_div - bear_div is derived at scoring).
+    for col in ("sig_logit REAL", "bull_div REAL", "bear_div REAL"):
+        _safe_add_column(conn, "signal_forward_ledger", col)
     conn.commit()
+
+
+def _safe_add_column(conn, table: str, col_def: str) -> None:
+    """Idempotent ADD COLUMN. Postgres supports IF NOT EXISTS; SQLite errors on a dup -> nested-tx fallback."""
+    try:
+        with conn.begin_nested():
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col_def}"))
+    except Exception:
+        try:
+            with conn.begin_nested():
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_def}"))
+        except Exception:
+            pass
 
 
 def _today() -> str:
@@ -123,6 +140,12 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                 mom = af._pit_momentum(conn, sym, anchor)
                 la = af._pit_layer_a(conn, sym, anchor)
                 asig = af.assumption_signals(ja, kernel) if ja else {}
+                # Pursued orthogonal threads: logprob log-odds tilt + adversarial bull/bear fair-value spread.
+                from . import adversarial_arm as aa
+                lp = aa.logprob_beat_tilt(ev, imp, sym=sym, blind=False, pack=pack)
+                bear = aa.bear_challenge(ev, imp, sym=sym, pack=pack)
+                bull = aa.bull_champion(ev, imp, sym=sym, pack=pack)
+                advsig = aa._adv_signals(kernel, bear, bull, (lp["p_beat"] if lp else None)) if (bear and bull) else None
                 row = {
                     "sym": sym, "reg": region, "anc": anchor, "mv": LEDGER_MODEL_VERSION, "uni": universe,
                     "spot": kernel["spot"], "ic5": imp.get("implied_5y_cagr"),
@@ -130,7 +153,12 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                     "val": v, "qual": q, "mom": mom, "la": la,
                     "s1b": ve._signal(jb) if jb else None,
                     "saev": asig.get("ev_div"), "sabase": asig.get("base_div"), "sacx": asig.get("convexity"),
-                    "pj": json.dumps({"assumptions": ja, "judge_1b": jb, "implied": imp}, default=str),
+                    "slogit": (lp["logit"] if lp else None),
+                    "bulldiv": (advsig["bull_div"] if advsig else None),
+                    "beardiv": (advsig["bear_div"] if advsig else None),
+                    "pj": json.dumps({"assumptions": ja, "judge_1b": jb, "implied": imp,
+                                      "bear": bear, "bull": bull, "p_beat": (lp["p_beat"] if lp else None)},
+                                     default=str),
                 }
                 conn.execute(text(
                     "DELETE FROM signal_forward_ledger WHERE symbol=:sym AND region=:reg "
@@ -141,10 +169,10 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                     INSERT INTO signal_forward_ledger
                       (symbol, region, anchor_date, model_version, universe, spot, implied_5y_cagr,
                        terminal_margin, wacc, val, qual, mom, layer_a, sig_1b, sig_af_ev, sig_af_base,
-                       sig_af_convex, packet_json)
+                       sig_af_convex, sig_logit, bull_div, bear_div, packet_json)
                     VALUES
                       (:sym,:reg,:anc,:mv,:uni,:spot,:ic5,:tm,:wacc,:val,:qual,:mom,:la,:s1b,:saev,
-                       :sabase,:sacx,{pj_expr})"""), row)
+                       :sabase,:sacx,:slogit,:bulldiv,:beardiv,{pj_expr})"""), row)
                 conn.commit()
                 persisted += 1
                 if persisted % 10 == 0:
@@ -209,15 +237,29 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
                 xs.append(zs[i] - b * zqv[i]); ys.append(g["realized_365d"])
         return round(pa._spearman(xs, ys) or 0, 4) if len(xs) >= 6 else None
 
-    def _blend(g):
-        return 0.5 * (g.get("sig_af_ev") or 0.0) + 0.5 * (g.get("sig_1b") or 0.0)
+    def _dispersion(g):
+        bd, rd = g.get("bull_div"), g.get("bear_div")
+        return (bd - rd) if (bd is not None and rd is not None) else 0.0
+
+    # Overlay blend = equal-weight per-anchor z of {af, 1B, logit} (the updated LLM overlay — logit folded in
+    # as the robustly-additive co-signal; +0.014-0.016 blend lift in both powered subsamples).
+    for a, grp in by_a.items():
+        zaf = pa._z([g.get("sig_af_ev") or 0.0 for g in grp])
+        z1b = pa._z([g.get("sig_1b") or 0.0 for g in grp])
+        zlg = pa._z([g.get("sig_logit") or 0.0 for g in grp])
+        for i, g in enumerate(grp):
+            g["_overlay"] = (zaf[i] + z1b[i] + zlg[i]) / 3.0
+            g["_overlay_af1b"] = (zaf[i] + z1b[i]) / 2.0
 
     out = {
         "ok": True, "matured": len(matured), "anchors": len(by_a), "horizon": horizon, "lam": lam,
         "orth_to_qv_ic": {
             "sig_1b": _ic(lambda g: g.get("sig_1b") or 0.0),
             "af_ev": _ic(lambda g: g.get("sig_af_ev") or 0.0),
-            "blend_af_1b": _ic(_blend),
+            "logit": _ic(lambda g: g.get("sig_logit") or 0.0),
+            "dispersion": _ic(_dispersion),
+            "blend_af_1b": _ic(lambda g: g.get("_overlay_af1b", 0.0)),
+            "overlay_af_1b_logit": _ic(lambda g: g.get("_overlay", 0.0)),
             "momentum": _ic(lambda g: g.get("mom") or 0.0),
             "layer_a": _ic(lambda g: g.get("layer_a") or 0.0),
         },
