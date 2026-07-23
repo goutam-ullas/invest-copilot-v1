@@ -196,28 +196,66 @@ def test_build_many_skips_missing(monkeypatch):
 
 @pytest.fixture
 def client(monkeypatch):
-    from app.core.config import settings
+    """Deliberately does NOT rely on ambient `settings.PLAN_GATING_ENABLED`.
+
+    Other modules mutate that global permanently (`object.__setattr__`), so a
+    test that inherits it passes alone and fails in a full run depending on
+    ordering. Each test below patches the plan check it wants instead.
+    """
     from fastapi.testclient import TestClient
     from app.main import app
     from app.core.user_scope import get_request_user_id
 
-    object.__setattr__(settings, "PLAN_GATING_ENABLED", False)
     app.dependency_overrides[get_request_user_id] = lambda: "test-user"
     c = TestClient(app, raise_server_exceptions=False)
     yield c
-    app.dependency_overrides.clear()
+    app.dependency_overrides.pop(get_request_user_id, None)
 
 
-def test_route_serves_the_artifact(client, monkeypatch):
-    monkeypatch.setattr("app.engines.reasoning_artifact.build",
-                        lambda sym, region="us", full=True:
-                        ra.from_row(_row(symbol=sym)) if full else ra.summarize(ra.from_row(_row(symbol=sym))))
+@pytest.fixture
+def plan_gating():
+    """`settings` is a FROZEN dataclass, so monkeypatch.setattr can't touch it —
+    which is why other modules use bare `object.__setattr__` and leak the change
+    into every later test. Same write, but restored on teardown."""
+    from app.core.config import settings
+    old = settings.PLAN_GATING_ENABLED
+    yield lambda value: object.__setattr__(settings, "PLAN_GATING_ENABLED", value)
+    object.__setattr__(settings, "PLAN_GATING_ENABLED", old)
+
+
+def _serve(monkeypatch, plan_gating, *, is_pro: bool):
+    """Gate ON + an explicit plan answer, so depth is pinned by the test."""
+    plan_gating(True)
+    monkeypatch.setattr("app.engines.billing.is_plan_at_least", lambda uid, tier: is_pro)
+    monkeypatch.setattr(
+        "app.engines.reasoning_artifact.build",
+        lambda sym, region="us", full=True: (
+            ra.from_row(_row(symbol=sym)) if full
+            else ra.summarize(ra.from_row(_row(symbol=sym)))),
+    )
+
+
+def test_route_serves_the_full_artifact_to_pro(client, monkeypatch, plan_gating):
+    _serve(monkeypatch, plan_gating, is_pro=True)
     r = client.get("/engines/reasoning-artifact/NVDA")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["schema_version"] == ra.ARTIFACT_SCHEMA_VERSION
     assert body["verdict"]["view"] == "POSITIVE"
     assert body["variant_perception"]          # deep field present at full depth
+    assert body["truncated"] is False
+
+
+def test_route_serves_the_same_shape_truncated_below_pro(client, monkeypatch, plan_gating):
+    """The tier rule, end to end: fewer keys, identical names."""
+    _serve(monkeypatch, plan_gating, is_pro=False)
+    r = client.get("/engines/reasoning-artifact/NVDA")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["truncated"] is True
+    assert body["schema_version"] == ra.ARTIFACT_SCHEMA_VERSION
+    assert body["verdict"]["view"] == "POSITIVE"   # headline survives, same path
+    assert "variant_perception" not in body
 
 
 def test_route_404s_without_a_verdict(client, monkeypatch):

@@ -2717,8 +2717,12 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         with eng.connect() as conn:
             row = conn.execute(
                 text(
-                    "SELECT view, conviction, target_range, checklist_json, "
-                    "thesis_json, run_ts, model_version, upside_pct "
+                    # SELECT * on purpose: `analyst_research` has no CREATE TABLE
+                    # migration, so its column set is whatever each environment
+                    # bootstrapped. Naming columns here makes this hot read fail
+                    # outright anywhere a column is absent; reading by key just
+                    # yields None for it.
+                    "SELECT * "
                     "FROM analyst_research "
                     f"WHERE symbol = :s AND {read_pref.mv_filter()} "
                     f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
@@ -2754,12 +2758,13 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         except Exception:
             return {}
 
-    view = (row[0] or "").upper() or None
-    conviction = row[1]
-    tr = _load_json(row[2])
-    cl = _load_json(row[3])
-    th = _load_json(row[4])
-    run_ts = row[5]
+    _r = dict(row._mapping)
+    view = (_r.get("view") or "").upper() or None
+    conviction = _r.get("conviction")
+    tr = _load_json(_r.get("target_range"))
+    cl = _load_json(_r.get("checklist_json"))
+    th = _load_json(_r.get("thesis_json"))
+    run_ts = _r.get("run_ts")
 
     # Verdict age in days vs today — drives the staleness caveat.
     from datetime import datetime as _dt, timezone as _tz
@@ -2859,8 +2864,10 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         "target_high": tr.get("target_high"),
         "expected_price": cl.get("expected_price"),
         # `upside_pct` is a COLUMN — nothing ever writes it inside target_range,
-        # so reading only there returned None on every call. Prefer the column.
-        "upside_pct": (row[7] if len(row) > 7 and row[7] is not None else tr.get("upside_pct")),
+        # so reading only there returned None on every call. Prefer the column
+        # (stored as a fraction; see reasoning_artifact.py).
+        "upside_pct": (_r.get("upside_pct") if _r.get("upside_pct") is not None
+                       else tr.get("upside_pct")),
         "scenarios": scenarios,
         "base_assumptions": base_assumptions,
         "variant_perception": cl.get("variant_perception"),

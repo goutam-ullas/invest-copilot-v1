@@ -210,9 +210,11 @@ def build(symbol: str, region: str = "us", *, full: bool = True) -> dict | None:
     try:
         with get_engine().connect() as conn:
             row = conn.execute(text(
-                "SELECT symbol, region, run_ts, view, conviction, valuation_rank, thesis, "
-                "       insight, risks, why_now, upside_pct, target_range, price_snapshot, "
-                "       checklist_json, thesis_json, model_version "
+                # SELECT * on purpose: `analyst_research` has no CREATE TABLE
+                # migration, so its columns vary by environment. `from_row`
+                # reads by key, so a missing column degrades to None instead of
+                # failing the whole read.
+                "SELECT * "
                 "FROM analyst_research "
                 f"WHERE symbol = :s AND region = :r AND {read_pref.mv_filter()} "
                 f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
