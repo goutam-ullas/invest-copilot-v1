@@ -83,8 +83,9 @@ def _ensure_table(conn) -> None:
         "CREATE UNIQUE INDEX IF NOT EXISTS ux_sfl_key "
         "ON signal_forward_ledger(symbol, region, anchor_date, model_version)"))
     # Additive columns for the pursued orthogonal threads (2026-07-23): the logprob log-odds tilt + the
-    # adversarial bull/bear fair-value divergences (dispersion = bull_div - bear_div is derived at scoring).
-    for col in ("sig_logit REAL", "bull_div REAL", "bear_div REAL"):
+    # adversarial bull/bear fair-value divergences (dispersion = bull_div - bear_div is derived at scoring)
+    # + the deterministic seats tornado + sell-side (the equal-weight ensemble's remaining seats).
+    for col in ("sig_logit REAL", "bull_div REAL", "bear_div REAL", "sig_tornado REAL", "sig_sellside REAL"):
         _safe_add_column(conn, "signal_forward_ledger", col)
     conn.commit()
 
@@ -147,6 +148,9 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                 v, q = pa._qv_raw(conn, sym, anchor)
                 mom = af._pit_momentum(conn, sym, anchor)
                 la = af._pit_layer_a(conn, sym, anchor)
+                from . import det_levers as dl
+                tor = dl.tornado_span(conn, sym, anchor)
+                sell = dl.sellside_momentum(conn, sym, anchor)
                 asig = af.assumption_signals(ja, kernel) if ja else {}
                 # Pursued orthogonal threads: logprob log-odds tilt (OpenAI-only) + adversarial bull/bear (frontier).
                 from . import adversarial_arm as aa
@@ -164,6 +168,7 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                     "slogit": (lp["logit"] if lp else None),
                     "bulldiv": (advsig["bull_div"] if advsig else None),
                     "beardiv": (advsig["bear_div"] if advsig else None),
+                    "stor": tor, "ssell": sell,
                     "pj": json.dumps({"assumptions": ja, "judge_1b": jb, "implied": imp,
                                       "bear": bear, "bull": bull, "p_beat": (lp["p_beat"] if lp else None)},
                                      default=str),
@@ -177,10 +182,10 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                     INSERT INTO signal_forward_ledger
                       (symbol, region, anchor_date, model_version, universe, spot, implied_5y_cagr,
                        terminal_margin, wacc, val, qual, mom, layer_a, sig_1b, sig_af_ev, sig_af_base,
-                       sig_af_convex, sig_logit, bull_div, bear_div, packet_json)
+                       sig_af_convex, sig_logit, bull_div, bear_div, sig_tornado, sig_sellside, packet_json)
                     VALUES
                       (:sym,:reg,:anc,:mv,:uni,:spot,:ic5,:tm,:wacc,:val,:qual,:mom,:la,:s1b,:saev,
-                       :sabase,:sacx,:slogit,:bulldiv,:beardiv,{pj_expr})"""), row)
+                       :sabase,:sacx,:slogit,:bulldiv,:beardiv,:stor,:ssell,{pj_expr})"""), row)
                 conn.commit()
                 persisted += 1
                 if persisted % 10 == 0:
@@ -249,30 +254,71 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
         bd, rd = g.get("bull_div"), g.get("bear_div")
         return (bd - rd) if (bd is not None and rd is not None) else 0.0
 
-    # Overlay blend = equal-weight per-anchor z of {af, 1B, logit} (the updated LLM overlay — logit folded in
-    # as the robustly-additive co-signal; +0.014-0.016 blend lift in both powered subsamples).
+    # THE deployable object: the EQUAL-WEIGHT ensemble of collapsed orthogonal seats (validated architecture —
+    # equal-weight beat IC/confidence weighting OOS). Seats: QV, momentum, forward-analytical (af⊕logit),
+    # uncertainty (dispersion⊕tornado), street (sellside). Each z per anchor; ensemble = mean of the 5 seats.
     for a, grp in by_a.items():
-        zaf = pa._z([g.get("sig_af_ev") or 0.0 for g in grp])
-        z1b = pa._z([g.get("sig_1b") or 0.0 for g in grp])
-        zlg = pa._z([g.get("sig_logit") or 0.0 for g in grp])
+        zval = pa._z([g.get("val") or 0.0 for g in grp]); zqual = pa._z([g.get("qual") or 0.0 for g in grp])
+        zmom = pa._z([g.get("mom") or 0.0 for g in grp])
+        zaf = pa._z([g.get("sig_af_ev") or 0.0 for g in grp]); zlg = pa._z([g.get("sig_logit") or 0.0 for g in grp])
+        zdisp = pa._z([_dispersion(g) for g in grp]); ztor = pa._z([g.get("sig_tornado") or 0.0 for g in grp])
+        zsell = pa._z([g.get("sig_sellside") or 0.0 for g in grp])
         for i, g in enumerate(grp):
-            g["_overlay"] = (zaf[i] + z1b[i] + zlg[i]) / 3.0
-            g["_overlay_af1b"] = (zaf[i] + z1b[i]) / 2.0
+            seat_qv = 0.5 * zval[i] + 0.5 * zqual[i]
+            seat_mom = zmom[i]
+            seat_fwd = (zaf[i] + zlg[i]) / 2.0
+            seat_unc = (zdisp[i] + ztor[i]) / 2.0
+            seat_street = zsell[i]
+            g["_ensemble"] = (seat_qv + seat_mom + seat_fwd + seat_unc + seat_street) / 5.0
+            g["_overlay"] = (zaf[i] + pa._z([gg.get("sig_1b") or 0.0 for gg in grp])[i] + zlg[i]) / 3.0
+
+    def _raw_ic(key):
+        xs, ys = [], []
+        for a, grp in by_a.items():
+            for g in grp:
+                xs.append(g[key]); ys.append(g["realized_365d"])
+        return round(pa._spearman(xs, ys) or 0, 4) if len(xs) >= 6 else None
 
     out = {
-        "ok": True, "matured": len(matured), "anchors": len(by_a), "horizon": horizon, "lam": lam,
-        "orth_to_qv_ic": {
-            "sig_1b": _ic(lambda g: g.get("sig_1b") or 0.0),
-            "af_ev": _ic(lambda g: g.get("sig_af_ev") or 0.0),
+        "ok": True, "matured": len(matured), "anchors": len(by_a), "horizon": horizon,
+        "ensemble_ic": {"raw": _raw_ic("_ensemble"), "orth_to_qv": _ic(lambda g: g.get("_ensemble", 0.0))},
+        "seat_orth_to_qv_ic": {
+            "forward_analytical_af": _ic(lambda g: g.get("sig_af_ev") or 0.0),
             "logit": _ic(lambda g: g.get("sig_logit") or 0.0),
-            "dispersion": _ic(_dispersion),
-            "blend_af_1b": _ic(lambda g: g.get("_overlay_af1b", 0.0)),
-            "overlay_af_1b_logit": _ic(lambda g: g.get("_overlay", 0.0)),
+            "uncertainty_dispersion": _ic(_dispersion),
+            "uncertainty_tornado": _ic(lambda g: g.get("sig_tornado") or 0.0),
             "momentum": _ic(lambda g: g.get("mom") or 0.0),
+            "street_sellside": _ic(lambda g: g.get("sig_sellside") or 0.0),
+            "sig_1b": _ic(lambda g: g.get("sig_1b") or 0.0),
             "layer_a": _ic(lambda g: g.get("layer_a") or 0.0),
+            "llm_overlay_af1blogit": _ic(lambda g: g.get("_overlay", 0.0)),
         },
     }
     return out
+
+
+def backfill_det_seats(region: str = "us") -> dict:
+    """Cheap DETERMINISTIC backfill of sig_tornado + sig_sellside for existing ledger rows (no LLM) — so the
+    equal-weight ensemble is scoreable once anchors mature. Never raises."""
+    from . import det_levers as dl
+    eng = get_engine()
+    n = 0
+    with eng.connect() as conn:
+        _ensure_table(conn)
+        rows = conn.execute(text(
+            "SELECT id, symbol, anchor_date FROM signal_forward_ledger "
+            "WHERE sig_tornado IS NULL OR sig_sellside IS NULL")).fetchall()
+        for rid, sym, anc in rows:
+            try:
+                tor = dl.tornado_span(conn, sym, anc)
+                sell = dl.sellside_momentum(conn, sym, anc)
+                conn.execute(text("UPDATE signal_forward_ledger SET sig_tornado=:t, sig_sellside=:s WHERE id=:id"),
+                             {"t": tor, "s": sell, "id": rid})
+                n += 1
+            except Exception:
+                conn.rollback()
+        conn.commit()
+    return {"ok": True, "backfilled": n}
 
 
 def status(region: str = "us") -> dict:
@@ -300,5 +346,7 @@ if __name__ == "__main__":
         print(json.dumps(persist_forward_snapshot(anchor=anchor), indent=2, default=str))
     elif mode == "score":
         print(json.dumps(score_forward(), indent=2, default=str))
+    elif mode == "backfill_seats":
+        print(json.dumps(backfill_det_seats(), indent=2, default=str))
     else:
         print(json.dumps(status(), indent=2, default=str))
