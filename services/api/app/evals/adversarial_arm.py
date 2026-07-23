@@ -741,6 +741,119 @@ def _summaryC(o: dict) -> str:
     return "\n".join(L)
 
 
+def _orth_ic_h(rows, sigkey, retkey):
+    """Orthogonal-to-QV IC of `sigkey` vs the horizon return `retkey` (z + QV-residualize per anchor)."""
+    import numpy as np
+    by_a: dict = {}
+    for r in rows:
+        if r.get(retkey) is None:
+            continue
+        by_a.setdefault(r["anchor"], []).append(r)
+    orth, real = [], []
+    for a, grp in by_a.items():
+        if len(grp) < 6:
+            continue
+        zs = pa._z([g[sigkey] for g in grp])
+        zv = pa._z([g["val"] for g in grp]); zq = pa._z([g["qual"] for g in grp])
+        zqv = [0.5 * zv[i] + 0.5 * zq[i] for i in range(len(grp))]
+        b = float(np.polyfit(zqv, zs, 1)[0]) if np.std(zqv) > 0 else 0.0
+        for i, g in enumerate(grp):
+            orth.append(zs[i] - b * zqv[i]); real.append(g[retkey])
+    return round(pa._spearman(orth, real) or 0, 4) if len(orth) >= 6 else None
+
+
+def _boot_ic_h(rows, sigkey, retkey, n_boot=400):
+    """Anchor-block bootstrap CI of the orthogonal IC at one horizon."""
+    anchors = sorted({r["anchor"] for r in rows if r.get(retkey) is not None})
+    by_a = {a: [r for r in rows if r["anchor"] == a and r.get(retkey) is not None] for a in anchors}
+    na = len(anchors)
+    if na < 3:
+        return None
+    seed = 424242
+    dist = []
+    for _b in range(n_boot):
+        pick = []
+        for _ in range(na):
+            seed = (1103515245 * seed + 12345) & 0x7FFFFFFF
+            pick.append(anchors[seed % na])
+        sample = []
+        for a in pick:
+            sample += by_a[a]
+        ic = _orth_ic_h(sample, sigkey, retkey)
+        if ic is not None:
+            dist.append(ic)
+    if not dist:
+        return None
+    s = sorted(dist)
+    return {"p5": round(s[int(0.05 * len(s))], 3), "p50": round(s[len(s) // 2], 3),
+            "p95": round(s[min(len(s) - 1, int(0.95 * len(s)))], 3),
+            "frac_gt_0": round(sum(1 for x in dist if x > 0) / len(dist), 3)}
+
+
+def _add_overlay_blend(rows):
+    """Per-anchor equal-z blend of {af, 1B, logit} -> r['sig_overlay']."""
+    by_a: dict = {}
+    for r in rows:
+        by_a.setdefault(r["anchor"], []).append(r)
+    for a, grp in by_a.items():
+        za = pa._z([g.get("sig_ev_div") or 0.0 for g in grp])
+        zb = pa._z([g.get("sig_base") or 0.0 for g in grp])
+        zl = pa._z([g.get("sig_lp_logit") or 0.0 for g in grp])
+        for i, g in enumerate(grp):
+            g["sig_overlay"] = (za[i] + zb[i] + zl[i]) / 3.0
+
+
+def horizon_sweep(rows_path=None, horizons=(60, 90, 180, 270, 365), n_boot=400) -> dict:
+    """FREE (no LLM). Re-score the SAVED signal rows at multiple forward-return horizons (deterministic price
+    data) to test HORIZON-ROBUSTNESS: is af/logit/overlay a genuine signal across horizons, or a 365d-only
+    fluke? Reports orth-to-QV IC at each horizon + anchor-block bootstrap CIs for the key signals."""
+    rows_path = rows_path or os.path.join(os.path.dirname(__file__), "results", "aa_c2_rows.json.gz")
+    rows = json.load(gzip.open(rows_path)) if rows_path.endswith(".gz") else json.load(open(rows_path))
+    rows = [r for r in rows if r.get("val") is not None and r.get("qual") is not None]
+    has_logit = any(r.get("sig_lp_logit") is not None for r in rows)
+    eng = get_engine()
+    with eng.connect() as conn:
+        for r in rows:
+            for h in horizons:
+                try:
+                    r[f"ret_{h}"] = pa._fwd_return(conn, r["sym"], r["anchor"], h)
+                except Exception:
+                    conn.rollback()
+                    r[f"ret_{h}"] = None
+    if has_logit:
+        _add_overlay_blend(rows)
+    signals = [("af", "sig_ev_div"), ("1B", "sig_base")]
+    if has_logit:
+        signals += [("logit", "sig_lp_logit"), ("overlay_af1Blogit", "sig_overlay"),
+                    ("dispersion", "sig_adv_disagree"), ("adv_logit_v2", "sig_adv_logit_v2")]
+    out = {"test": "horizon_sweep", "rows": os.path.basename(rows_path), "n": len(rows),
+           "horizons": list(horizons),
+           "n_per_horizon": {h: sum(1 for r in rows if r.get(f"ret_{h}") is not None) for h in horizons},
+           "orth_ic": {}, "boot_ci": {}}
+    for name, key in signals:
+        out["orth_ic"][name] = {h: _orth_ic_h(rows, key, f"ret_{h}") for h in horizons}
+    for name, key in [s for s in signals if s[0] in ("af", "logit", "overlay_af1Blogit", "dispersion")]:
+        out["boot_ci"][name] = {h: _boot_ic_h(rows, key, f"ret_{h}", n_boot) for h in horizons}
+    return out
+
+
+def _summary_hsweep(o: dict) -> str:
+    L = [f"HORIZON SWEEP [{o['rows']}]: n={o['n']} horizons={o['horizons']}",
+         f"  n_per_horizon: {o['n_per_horizon']}", "  orth-to-QV IC by horizon:"]
+    hdr = "    " + "signal".ljust(20) + "".join(f"{h}d".rjust(9) for h in o["horizons"])
+    L.append(hdr)
+    for name, byh in o["orth_ic"].items():
+        L.append("    " + name.ljust(20) + "".join(str(byh.get(h)).rjust(9) for h in o["horizons"]))
+    L.append("  bootstrap CI [p5,p95] (frac>0) by horizon:")
+    for name, byh in o["boot_ci"].items():
+        L.append(f"    {name}:")
+        for h in o["horizons"]:
+            c = byh.get(h)
+            if c:
+                L.append(f"      {h}d: [{c['p5']},{c['p95']}] p50={c['p50']} frac>0={c['frac_gt_0']}")
+    return "\n".join(L)
+
+
 def _summary0(o: dict) -> str:
     L = [f"PHASE 0 LOGPROB TILT: n={o['n']} calls={o['n_calls']} anchors={len(o['anchors'])}"]
     for k, v in o["signals"].items():
@@ -794,5 +907,9 @@ if __name__ == "__main__":
         res = phaseC2_generalize(pool=(sys.argv[2] if len(sys.argv) > 2 else "mega"))
         print(json.dumps(res, indent=2, default=str))
         print("\n" + _summary_gen(res))
+    elif mode == "hsweep":
+        res = horizon_sweep(rows_path=(sys.argv[2] if len(sys.argv) > 2 else None))
+        print(json.dumps(res, indent=2, default=str))
+        print("\n" + _summary_hsweep(res))
     else:
-        print("modes: smoke | phase0 | phaseA | phaseC | phaseC2 | arm2")
+        print("modes: smoke | phase0 | phaseA | phaseC | phaseC2 | arm2 | hsweep")
