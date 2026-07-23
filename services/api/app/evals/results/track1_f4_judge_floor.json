@@ -1,0 +1,15 @@
+{
+  "test": "f4_judge_floor",
+  "model": "openai/gpt-4o",
+  "n": 647,
+  "n_calls": 733,
+  "orth_to_qv_ic": -0.0801,
+  "incremental_over_LLM_seats": {
+    "point": -0.0842,
+    "p5": -0.158,
+    "p50": -0.0788,
+    "p95": -0.0051,
+    "frac_gt_0": 0.043
+  },
+  "corr_with_af": -0.004
+}

@@ -275,6 +275,74 @@ def svp_floor_backtest(anchors=None, model=JUDGE_MODEL, region="us", progress="/
     }
 
 
+def _judge_floor_backtest(judge_kind, model=JUDGE_MODEL, progress=None, cache_path=None) -> dict:
+    """Generic capability-FLOOR backtest for an LLM-judge seat (F4 or F5). Runs the judge cutoff-clean on gpt-4o
+    over the 2024-25 grid (saved rows), signal = edge x confidence, and tests the incremental over {af, 1B}.
+    Resumable cache. judge_kind in {'f4','f5'}."""
+    from . import adversarial_arm as aa
+    from . import assumption_formation as af
+    keymap = {"f4": ("mgmt_quality_judge", "execution_edge"), "f5": ("guidance_inflection_judge", "inflection")}
+    fn_name, edge_key = keymap[judge_kind]
+    fn = globals()[fn_name]
+    progress = progress or f"/tmp/{judge_kind}j.sum"
+    cache_path = cache_path or f"/tmp/{judge_kind}j_cache.json"
+    sk = f"sig_{judge_kind}j"
+    rows = aa._load_rows()
+    cache = {}
+    if os.path.exists(cache_path):
+        try:
+            cache = json.load(open(cache_path))
+        except Exception:
+            cache = {}
+    eng = get_engine()
+    ncalls = 0
+    with eng.connect() as conn:
+        for i, r in enumerate(rows):
+            ck = f"{r['sym']}|{r['anchor']}"
+            if ck in cache:
+                r[sk] = cache[ck]
+                continue
+            try:
+                imp = pa.implied_for(r["sym"], r["anchor"])
+                ev = pa.raw_evidence(conn, r["sym"], r["anchor"], blind=False)
+                pack = ep.build_pack(conn, r["sym"], r["anchor"])
+                j = fn(conn, r["sym"], r["anchor"], ev, model=model, pack=pack)
+                ncalls += 1
+                if j and j.get(edge_key) is not None:
+                    ee = float(j.get(edge_key) or 0.0)
+                    cf = float(j.get("confidence") if j.get("confidence") is not None else 0.5)
+                    r[sk] = ee * max(0.0, min(1.0, cf))
+                else:
+                    r[sk] = None
+            except Exception as e:
+                log.warning("%s floor %s@%s: %s", judge_kind, r["sym"], r["anchor"], e)
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                r[sk] = None
+            cache[ck] = r[sk]
+            if i % 25 == 0:
+                open(progress, "w").write(f"{judge_kind}j {ncalls}/{len(rows)}")
+                try:
+                    json.dump(cache, open(cache_path, "w"), default=str)
+                except Exception:
+                    pass
+    try:
+        json.dump(cache, open(cache_path, "w"), default=str)
+    except Exception:
+        pass
+    sub = [r for r in rows if r.get(sk) is not None
+           and all(r.get(k) is not None for k in ("val", "qual", "realized", "sig_ev_div", "sig_base"))]
+    ctrl = [c for c in ("sig_ev_div", "sig_base", "sig_lp_logit") if all(r.get(c) is not None for r in sub)]
+    return {
+        "test": f"{judge_kind}_judge_floor", "model": model, "n": len(sub), "n_calls": ncalls,
+        "orth_to_qv_ic": af._score(sub, sk)["ic_orth"] if len(sub) >= 30 else None,
+        "incremental_over_LLM_seats": aa._incremental_ci(sub, sk, ctrl, n_boot=600) if len(sub) >= 30 else None,
+        "corr_with_af": round(af._corr_between(sub, sk, "sig_ev_div") or 0, 3) if sub else None,
+    }
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     import sys
@@ -283,3 +351,5 @@ if __name__ == "__main__":
         print(json.dumps(qual_screen(), indent=2, default=str))
     elif mode == "svpfloor":
         print(json.dumps(svp_floor_backtest(), indent=2, default=str))
+    elif mode in ("f4floor", "f5floor"):
+        print(json.dumps(_judge_floor_backtest(mode[:2]), indent=2, default=str))
