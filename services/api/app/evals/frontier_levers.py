@@ -203,8 +203,83 @@ def qual_screen(anchor="2026-07-22", n_names=6, model="claude-opus-4-8", region=
             "coverage": cov, "per_name": out}
 
 
+def svp_floor_backtest(anchors=None, model=JUDGE_MODEL, region="us", progress="/tmp/svp.sum") -> dict:
+    """CAPABILITY-FLOOR backtest of the structured-variant-perception seat: run svp cutoff-clean on gpt-4o over
+    the 2024-25 grid (joined to the saved rows' af/1B/logit/dispersion/QV/realized), and test whether it adds an
+    ORTHOGONAL increment over the existing LLM seats. Positive floor (like af's) -> a real new seat; null ->
+    defer to the frontier ledger (capability-limited). Signal = divergence x confidence (EV convention)."""
+    from . import adversarial_arm as aa
+    from . import assumption_formation as af
+    rows = aa._load_rows(anchors)
+    # resumable cache: sig_svp per (sym,anchor) so a scoring crash / re-run never re-spends the LLM
+    cache_path = "/tmp/svp_cache.json"
+    cache = {}
+    if os.path.exists(cache_path):
+        try:
+            cache = json.load(open(cache_path))
+        except Exception:
+            cache = {}
+    eng = get_engine()
+    ncalls = 0
+    with eng.connect() as conn:
+        for i, r in enumerate(rows):
+            ck = f"{r['sym']}|{r['anchor']}"
+            if ck in cache:
+                r["sig_svp"] = cache[ck]
+                continue
+            try:
+                imp = pa.implied_for(r["sym"], r["anchor"])
+                if imp is None or imp.get("implied_5y_cagr") is None:
+                    r["sig_svp"] = None
+                    continue
+                ev = pa.raw_evidence(conn, r["sym"], r["anchor"], blind=False)
+                if pa.evidence_richness(ev) == 0:
+                    r["sig_svp"] = None
+                    continue
+                pack = ep.build_pack(conn, r["sym"], r["anchor"])
+                j = structured_variant_perception(ev, imp, r["sym"], model=model, pack=pack)
+                ncalls += 1
+                if j and j.get("divergence") is not None:
+                    dv = float(j.get("divergence") or 0.0)
+                    cf = float(j.get("confidence") if j.get("confidence") is not None else 0.5)
+                    r["sig_svp"] = dv * max(0.0, min(1.0, cf))
+                else:
+                    r["sig_svp"] = None
+            except Exception as e:
+                log.warning("svp_floor %s@%s: %s", r["sym"], r["anchor"], e)
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                r["sig_svp"] = None
+            cache[ck] = r["sig_svp"]
+            if i % 25 == 0:
+                open(progress, "w").write(f"svp {ncalls}/{len(rows)}")
+                try:
+                    json.dump(cache, open(cache_path, "w"), default=str)
+                except Exception:
+                    pass
+    try:
+        json.dump(cache, open(cache_path, "w"), default=str)
+    except Exception:
+        pass
+    sub = [r for r in rows if r.get("sig_svp") is not None
+           and all(r.get(k) is not None for k in ("val", "qual", "realized", "sig_ev_div", "sig_base"))]
+    ctrl = ["sig_ev_div", "sig_base", "sig_lp_logit", "sig_adv_disagree"]
+    ctrl = [c for c in ctrl if all(r.get(c) is not None for r in sub)]
+    return {
+        "test": "svp_floor", "model": model, "n": len(sub), "n_calls": ncalls,
+        "svp_orth_to_qv_ic": af._score(sub, "sig_svp")["ic_orth"] if len(sub) >= 30 else None,
+        "incremental_over_LLM_seats": aa._incremental_ci(sub, "sig_svp", ctrl, n_boot=600) if len(sub) >= 30 else None,
+        "corr_with_seats": {k: round(af._corr_between(sub, "sig_svp", k) or 0, 3) for k in ctrl},
+    }
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     import sys
-    if (sys.argv[1] if len(sys.argv) > 1 else "qual") == "qual":
+    mode = sys.argv[1] if len(sys.argv) > 1 else "qual"
+    if mode == "qual":
         print(json.dumps(qual_screen(), indent=2, default=str))
+    elif mode == "svpfloor":
+        print(json.dumps(svp_floor_backtest(), indent=2, default=str))

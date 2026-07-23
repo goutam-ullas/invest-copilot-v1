@@ -1,0 +1,18 @@
+{
+  "test": "svp_floor",
+  "model": "openai/gpt-4o",
+  "n": 733,
+  "n_calls": 733,
+  "svp_orth_to_qv_ic": 0.0545,
+  "incremental_over_LLM_seats": {
+    "point": -0.0244,
+    "p5": -0.0663,
+    "p50": -0.0239,
+    "p95": 0.0126,
+    "frac_gt_0": 0.143
+  },
+  "corr_with_seats": {
+    "sig_ev_div": 0.508,
+    "sig_base": 0.181
+  }
+}
