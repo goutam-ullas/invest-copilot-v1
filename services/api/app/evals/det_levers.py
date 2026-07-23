@@ -272,6 +272,103 @@ def ensemble(anchors=None, n_boot=600, progress="/tmp/ens.sum") -> dict:
     return out
 
 
+def principled_ensemble(anchors=None, aug_path="/tmp/ens_aug.json", progress="/tmp/pens.sum") -> dict:
+    """First-principles ensemble: collapse redundant levers into INEFFICIENCY SEATS, then compare weighting
+    schemes (equal / confidence-tiered / naive-IC) both full-sample AND out-of-sample (fit weights on 2024 ->
+    apply to 2025). The claim: confidence-weighting (weight = evidence, NOT in-sample IC) generalizes across the
+    split where naive-IC overfits the 2024 regime-suspect leaders. Caches augmented rows to skip recompute."""
+    rows = _load_rows(anchors)
+    if os.path.exists(aug_path):
+        aug = {(r["sym"], r["anchor"]): r for r in json.load(open(aug_path))}
+        for r in rows:
+            a = aug.get((r["sym"], r["anchor"]))
+            if a:
+                for k in ("mom", "sig_tornado", "sig_sellside"):
+                    r[k] = a.get(k)
+    else:
+        eng = get_engine()
+        with eng.connect() as conn:
+            for i, r in enumerate(rows):
+                r["mom"] = af._pit_momentum(conn, r["sym"], r["anchor"])
+                r["sig_tornado"] = tornado_span(conn, r["sym"], r["anchor"])
+                r["sig_sellside"] = sellside_momentum(conn, r["sym"], r["anchor"])
+                if i % 60 == 0:
+                    open(progress, "w").write(f"aug {i}/{len(rows)}")
+        cols = ("sym", "anchor", "realized", "val", "qual", "mom", "sig_ev_div", "sig_lp_logit",
+                "sig_adv_disagree", "sig_adv_logit_v2", "sig_tornado", "sig_sellside")
+        json.dump([{k: r.get(k) for k in cols} for r in rows], open(aug_path, "w"), default=str)
+
+    need = ["val", "qual", "mom", "sig_ev_div", "sig_lp_logit", "sig_adv_disagree",
+            "sig_adv_logit_v2", "sig_tornado", "sig_sellside", "realized"]
+    keep = [r for r in rows if all(r.get(k) is not None for k in need)]
+    # build collapsed seats (z per anchor)
+    by_a: dict = {}
+    for r in keep:
+        by_a.setdefault(r["anchor"], []).append(r)
+    for a, grp in by_a.items():
+        z = {c: pa._z([g[c] for g in grp]) for c in
+             ("val", "qual", "mom", "sig_ev_div", "sig_lp_logit", "sig_adv_logit_v2",
+              "sig_adv_disagree", "sig_tornado", "sig_sellside")}
+        for i, g in enumerate(grp):
+            g["seat_qv"] = 0.5 * z["val"][i] + 0.5 * z["qual"][i]
+            g["seat_mom"] = z["mom"][i]
+            g["seat_fwd"] = (z["sig_ev_div"][i] + z["sig_lp_logit"][i] + z["sig_adv_logit_v2"][i]) / 3.0
+            g["seat_unc"] = (z["sig_adv_disagree"][i] + z["sig_tornado"][i]) / 2.0
+            g["seat_street"] = z["sig_sellside"][i]
+    seats = ["seat_qv", "seat_mom", "seat_fwd", "seat_unc", "seat_street"]
+    # confidence tiers — PRE-SPECIFIED from the evidence classification, NOT tuned:
+    #   QV multi-regime-validated=1.0; forward-analytical single-regime-clean+capability-scaling=0.6;
+    #   momentum regime-dependent=0.4; uncertainty fragile/regime-suspect=0.3; street weak=0.3
+    conf = {"seat_qv": 1.0, "seat_mom": 0.4, "seat_fwd": 0.6, "seat_unc": 0.3, "seat_street": 0.3}
+
+    def _ic(rws, key):
+        return pa._spearman([r[key] for r in rws], [r["realized"] for r in rws]) if len(rws) >= 6 else None
+
+    seat_ic = {s: round(_ic(keep, s) or 0, 4) for s in seats}
+    y24 = [r for r in keep if r["anchor"] < "2025-01-01"]
+    y25 = [r for r in keep if r["anchor"] >= "2025-01-01"]
+    seat_ic_24 = {s: (_ic(y24, s) or 0.0) for s in seats}
+
+    def _apply(rws, w):
+        for r in rws:
+            r["_c"] = sum(w[s] * r[s] for s in seats)
+
+    schemes = {
+        "equal": {s: 1.0 for s in seats},
+        "confidence": conf,
+        "naive_ic_full": {s: abs(seat_ic[s]) for s in seats},          # fit on FULL sample (in-sample-optimistic)
+        "naive_ic_2024": {s: abs(seat_ic_24[s]) for s in seats},        # fit on 2024 only (for OOS test on 2025)
+    }
+    out = {"test": "principled_ensemble", "n": len(keep), "n_2024": len(y24), "n_2025": len(y25),
+           "seat_standalone_ic_full": seat_ic, "confidence_weights": conf, "schemes": {}}
+    for name, w in schemes.items():
+        _apply(keep, w); full = _ic(keep, "_c")
+        _apply(y24, w); ic24 = _ic(y24, "_c")
+        _apply(y25, w); ic25 = _ic(y25, "_c")
+        _apply(keep, w); orth = af._score(keep, "_c")["ic_orth"]
+        out["schemes"][name] = {"full_ic": round(full or 0, 4), "orth_to_qv_ic": orth,
+                                "ic_2024": round(ic24 or 0, 4), "ic_2025": round(ic25 or 0, 4)}
+    # THE out-of-sample comparison: weights trained on 2024, tested on 2025
+    out["oos_2025_ic"] = {
+        "equal": out["schemes"]["equal"]["ic_2025"],
+        "confidence": out["schemes"]["confidence"]["ic_2025"],
+        "naive_ic_fit2024": out["schemes"]["naive_ic_2024"]["ic_2025"],
+    }
+    return out
+
+
+def _summary_pens(o):
+    L = [f"PRINCIPLED ENSEMBLE: n={o['n']} (2024={o['n_2024']} 2025={o['n_2025']})",
+         "  seat standalone IC (full): " + ", ".join(f"{k.replace('seat_','')}={v}" for k, v in o["seat_standalone_ic_full"].items()),
+         "  confidence weights: " + ", ".join(f"{k.replace('seat_','')}={v}" for k, v in o["confidence_weights"].items()),
+         "  scheme            full_ic  orth-QV  ic2024  ic2025"]
+    for k, v in o["schemes"].items():
+        L.append(f"    {k:16s} {v['full_ic']:>7} {v['orth_to_qv_ic']:>8} {v['ic_2024']:>7} {v['ic_2025']:>7}")
+    o2 = o["oos_2025_ic"]
+    L.append(f"  OOS (fit->2025): equal={o2['equal']} confidence={o2['confidence']} naive_ic_fit2024={o2['naive_ic_fit2024']}")
+    return "\n".join(L)
+
+
 def _summary_ens(o):
     L = [f"ENSEMBLE: n={o['n']} levers={o['n_levers']}"]
     L.append("  standalone orth-to-QV IC: " + ", ".join(f"{k}={v}" for k, v in o["standalone_orth_ic"].items()))
@@ -308,6 +405,10 @@ if __name__ == "__main__":
         res = ensemble()
         print(json.dumps(res, indent=2, default=str))
         print("\n" + _summary_ens(res))
+    elif mode == "principled":
+        res = principled_ensemble()
+        print(json.dumps(res, indent=2, default=str))
+        print("\n" + _summary_pens(res))
     else:
         res = backtest()
         print(json.dumps(res, indent=2, default=str))

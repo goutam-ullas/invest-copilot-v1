@@ -1,0 +1,51 @@
+{
+  "test": "principled_ensemble",
+  "n": 454,
+  "n_2024": 253,
+  "n_2025": 201,
+  "seat_standalone_ic_full": {
+    "seat_qv": -0.0273,
+    "seat_mom": 0.1238,
+    "seat_fwd": 0.0649,
+    "seat_unc": 0.1914,
+    "seat_street": 0.0232
+  },
+  "confidence_weights": {
+    "seat_qv": 1.0,
+    "seat_mom": 0.4,
+    "seat_fwd": 0.6,
+    "seat_unc": 0.3,
+    "seat_street": 0.3
+  },
+  "schemes": {
+    "equal": {
+      "full_ic": 0.1805,
+      "orth_to_qv_ic": 0.2028,
+      "ic_2024": 0.2044,
+      "ic_2025": 0.1927
+    },
+    "confidence": {
+      "full_ic": 0.1287,
+      "orth_to_qv_ic": 0.1884,
+      "ic_2024": 0.2296,
+      "ic_2025": 0.0792
+    },
+    "naive_ic_full": {
+      "full_ic": 0.2342,
+      "orth_to_qv_ic": 0.2296,
+      "ic_2024": 0.2256,
+      "ic_2025": 0.3096
+    },
+    "naive_ic_2024": {
+      "full_ic": 0.1701,
+      "orth_to_qv_ic": 0.2139,
+      "ic_2024": 0.2333,
+      "ic_2025": 0.1526
+    }
+  },
+  "oos_2025_ic": {
+    "equal": 0.1927,
+    "confidence": 0.0792,
+    "naive_ic_fit2024": 0.1526
+  }
+}
