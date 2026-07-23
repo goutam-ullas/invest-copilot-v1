@@ -7094,7 +7094,12 @@ def analyst_research(
                 return {
                     "research": {
                         "symbol": research.get("symbol"),
-                        "analyst_view": research.get("analyst_view"),
+                        # `analyst_research` stores the verdict as `view`;
+                        # `analyst_rankings` calls it `analyst_view`. Reading
+                        # only the latter here blanked the verdict for every
+                        # Starter user. Accept both (see reasoning_artifact.py,
+                        # which fixes this class of bug at the contract level).
+                        "analyst_view": research.get("view") or research.get("analyst_view"),
                         "conviction": research.get("conviction"),
                         "thesis": research.get("thesis"),
                         "run_ts": research.get("run_ts"),
@@ -11067,6 +11072,33 @@ def execute_tool(req: ToolExecuteRequest, caller: dict = Depends(require_tools_a
             duration_ms=int((time.monotonic() - started) * 1000),
             auth_mode=str(caller.get("auth_mode") or "unknown"),
         )
+
+
+@router.get("/reasoning-artifact/{symbol}", dependencies=[Depends(rate_limit("60/minute"))])
+def get_reasoning_artifact(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """The canonical per-symbol reasoning artifact (S2 contract).
+
+    ONE shape for every surface — prosumer feed, tools/MCP, advisor reports —
+    so a field means the same thing everywhere. Below Pro the response is the
+    SAME shape with deep fields removed and `truncated: true`; it is never a
+    differently-named payload."""
+    from ..engines.reasoning_artifact import build
+
+    full = True
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from ..engines.billing import is_plan_at_least
+            full = bool(is_plan_at_least(user_id, "pro"))
+        except Exception:
+            full = False
+    artifact = build(symbol, region=region, full=full)
+    if artifact is None:
+        raise HTTPException(status_code=404, detail=f"No current verdict for {symbol.upper()}")
+    return artifact
 
 
 @router.get("/tools/usage", dependencies=[Depends(rate_limit("30/minute"))])

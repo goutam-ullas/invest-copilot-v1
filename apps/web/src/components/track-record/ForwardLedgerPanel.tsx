@@ -57,7 +57,7 @@ export function ForwardLedgerPanel() {
         </h2>
         <p style={{ marginTop: 8, marginBottom: 0, fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.6 }}>
           A separate, stricter record. On each anchor date we commit a full set of signal values for
-          a fixed universe of {rec.universe.replace(/_/g, " ")} names and publish a hash of them. The{" "}
+          a fixed universe of {(rec.universe ?? "").replace(/_/g, " ")} names and publish a hash of them. The{" "}
           {rec.horizon_days}-day return does not exist yet at that moment, so no model — whatever its
           training cutoff — can have seen it. When an anchor matures we join the realized return and
           score it. Nothing is added, removed, or re-weighted in between.

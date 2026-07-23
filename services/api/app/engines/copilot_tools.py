@@ -2718,7 +2718,7 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
             row = conn.execute(
                 text(
                     "SELECT view, conviction, target_range, checklist_json, "
-                    "thesis_json, run_ts, model_version "
+                    "thesis_json, run_ts, model_version, upside_pct "
                     "FROM analyst_research "
                     f"WHERE symbol = :s AND {read_pref.mv_filter()} "
                     f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
@@ -2858,7 +2858,9 @@ def _get_la_verdict(params: dict, user_id: str | None = None) -> dict:
         "target_base": tr.get("target_base"),
         "target_high": tr.get("target_high"),
         "expected_price": cl.get("expected_price"),
-        "upside_pct": tr.get("upside_pct"),
+        # `upside_pct` is a COLUMN — nothing ever writes it inside target_range,
+        # so reading only there returned None on every call. Prefer the column.
+        "upside_pct": (row[7] if len(row) > 7 and row[7] is not None else tr.get("upside_pct")),
         "scenarios": scenarios,
         "base_assumptions": base_assumptions,
         "variant_perception": cl.get("variant_perception"),
