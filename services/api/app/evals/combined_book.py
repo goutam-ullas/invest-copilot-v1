@@ -175,6 +175,77 @@ def persist_combined_book(anchor: str | None = None, *, model_version=None, pods
             "first_seal": (commit or {}).get("first_seal")}
 
 
+# The multi-strat pod set: (model_version, book_type) pairs spanning DIFFERENT arms — the equity market-neutral
+# fund (an LLM arm) + the sector-rotation crisis hedge (its own deterministic arm). This is the real diversifier
+# pairing (a ~market-neutral equity book + a negatively-correlated stress hedge).
+def default_multistrat_specs():
+    from . import forward_ledger as fl
+    from . import rotation_pod as rp
+    return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"), (rp.ROTATION_MODEL_VERSION, "macro_rotation")]
+
+
+def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: str = "combined_multistrat:v1",
+                            label: str = "multistrat", region: str = "us") -> dict:
+    """CROSS-model-version combined book: equal-capital merge of pods that live under DIFFERENT model_versions
+    (unlike persist_combined_book, which merges book_types within ONE arm). pod_specs = [(model_version,
+    book_type), ...]; reads each pod's sealed weights at `anchor`, equal-capital sums (Goodhart-clean), and
+    persists+seals the merged book under (out_model_version, label). The symbols are disjoint (stocks vs sector
+    ETFs), so the merge is a clean union — a market-neutral equity book + a sector-rotation hedge overlay. Never
+    raises."""
+    from . import forward_ledger as fl
+    from ..db import get_engine
+    from sqlalchemy import text
+    pod_specs = pod_specs or default_multistrat_specs()
+    a_cap = 1.0 / len(pod_specs)
+    try:
+        with get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            merged, sectors = {}, {}
+            for mv, bt in pod_specs:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight, sector FROM paper_book_positions "
+                    "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+                    {"mv": mv, "bt": bt, "a": anchor}).fetchall()
+                if not rows:
+                    return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
+                for sym, wt, sec in rows:
+                    merged[sym] = merged.get(sym, 0.0) + a_cap * float(wt)
+                    sectors[sym] = sec
+            merged = {s: w for s, w in merged.items() if abs(w) > 1e-9}
+            diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
+    except Exception as e:
+        log.warning("persist_multistrat_book failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": out_model_version, "label": label,
+            "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged), "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
+def multistrat_analysis(*, use_db: bool = True) -> dict:
+    """THE PAYOFF: does adding the sector-rotation hedge to the equity market-neutral book reduce risk? Puts the
+    equity book (neutral_ls) and the rotation hedge on the SAME grid (the easy_games anchors), runs analyze() on
+    both, and reports equity-only vs equity+rotation. IN-SAMPLE (2024-25, ~19 anchors -> underpowered; the DEEP
+    corr_to_SPY=-0.16 + crisis-hedge is the powered argument). Never raises."""
+    from . import fund_backtest as fbt
+    from . import rotation_pod as rp
+    bt = fbt.run(use_db=use_db)
+    frs = bt.get("fund_return_series", {})
+    if "neutral_ls" not in frs:
+        return {"ok": False, "error": "no_equity_book"}
+    anchors = sorted(frs["neutral_ls"])
+    rot = rp.rotation_return_series(anchors, horizon_months=12) if use_db else {a: 0.0 for a in anchors}
+    frs2 = {"neutral_ls": frs["neutral_ls"], "macro_rotation": rot}
+    combined = analyze(frs2, pods=["neutral_ls", "macro_rotation"])
+    eq_only = analyze({"neutral_ls": frs["neutral_ls"], "_dup": dict(frs["neutral_ls"])},
+                      pods=["neutral_ls", "_dup"])  # equity-only reference (dup pod -> its own vol, no diversification)
+    return {"ok": True, "n_anchors": len(anchors),
+            "equity_book_vol": (eq_only.get("pod_vol") or {}).get("neutral_ls"),
+            "equity_plus_rotation": combined,
+            "note": "IN-SAMPLE ~19 anchors (underpowered). The powered argument is the DEEP rotation evidence: "
+                    "corr_to_SPY=-0.16 (n=312) + strong in dotcom/GFC/inflation stress. Admission via pod_admission."}
+
+
 def run(*, use_db: bool = True, pods=None) -> dict:
     """Run fund_backtest, then analyze the pod aggregation. Never raises."""
     from . import fund_backtest as fbt

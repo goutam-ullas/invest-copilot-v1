@@ -54,6 +54,15 @@ def _prev_ym(ym: str, n: int = 1) -> str:
     return f"{y}-{m:02d}"
 
 
+def _next_ym(ym: str, n: int = 1) -> str:
+    y, m = (int(x) for x in ym.split("-"))
+    for _ in range(n):
+        m += 1
+        if m == 13:
+            m = 1; y += 1
+    return f"{y}-{m:02d}"
+
+
 def _load_etf_monthly_returns(conn):
     """{etf: {'YYYY-MM': monthly_return}} for the 11 sector SPDRs, from market_price_daily (deep to 1998)."""
     from app.engines.macro_regime_outcomes import (_SECTOR_ETFS, _monthly_closes_from_history,
@@ -229,6 +238,42 @@ def persist_rotation_book(anchor: str | None = None, *, model_version: str = ROT
             "n_positions": len(weights), "diagnostics": diag,
             "commitment_digest": (commit or {}).get("committed_digest"),
             "first_seal": (commit or {}).get("first_seal")}
+
+
+def rotation_return_series(anchors, *, horizon_months: int = 12) -> dict:
+    """{anchor: realized return} — build the rotation book at each anchor's MONTH, hold `horizon_months`, realize
+    the ETF-book return over the hold. Used to place the rotation hedge on the equity book's (365d) grid for the
+    cross-pod diversification analysis. Crisis-month anchors -> 0.0 (flat/cash). Never raises."""
+    from . import book_backtest as bb
+    bb._ensure_env()
+    from ..db import get_engine
+    out = {}
+    try:
+        with get_engine().connect() as conn:
+            mret, sector_of = _load_etf_monthly_returns(conn)
+            months = sorted({m for e in mret for m in mret[e]})
+            labels, crisis = _regime_labels(conn, months)
+    except Exception as e:
+        log.warning("rotation_return_series failed: %s", e)
+        return {}
+    for anchor in anchors:
+        ym = str(anchor)[:7]
+        if ym in crisis:
+            out[anchor] = 0.0
+            continue
+        w = _rotation_weights(sector_scores(ym, mret, sector_of, labels))
+        if not w:
+            continue
+        r = 0.0
+        for e, wt in w.items():
+            acc, k = 1.0, 0
+            for i in range(1, horizon_months + 1):
+                mr = mret[e].get(_next_ym(ym, i))
+                if mr is not None:
+                    acc *= (1.0 + mr); k += 1
+            r += wt * ((acc - 1.0) if k > 0 else 0.0)
+        out[anchor] = r
+    return out
 
 
 def _summary(o) -> str:

@@ -191,6 +191,32 @@ def test_persist_combined_book(eng):
     assert res2["commitment_digest"] == res["commitment_digest"], "committed digest is immutable"
 
 
+def test_persist_multistrat_book_cross_model_version(eng):
+    from app.evals import combined_book as cb
+    anchor = "2026-07-22"
+    with eng.connect() as c:
+        for s, w in (("AAA", 0.5), ("BBB", -0.5)):        # pod 1: stocks under mv1
+            c.execute(text("INSERT INTO paper_book_positions (anchor_date, model_version, book_type, symbol, "
+                           "region, weight, sector) VALUES (:a,'mv1','ls',:s,'us',:w,'Tech')"),
+                      {"a": anchor, "s": s, "w": w})
+        for s, w in (("XLK", 0.5), ("XLU", -0.5)):        # pod 2: ETFs under a DIFFERENT model_version
+            c.execute(text("INSERT INTO paper_book_positions (anchor_date, model_version, book_type, symbol, "
+                           "region, weight, sector) VALUES (:a,'mv2','rot',:s,'us',:w,'Sector')"),
+                      {"a": anchor, "s": s, "w": w})
+        c.commit()
+    r = cb.persist_multistrat_book(anchor, pod_specs=[("mv1", "ls"), ("mv2", "rot")])
+    assert r["ok"], r
+    assert r["n_positions"] == 4, "disjoint union of the two pods (2 stocks + 2 ETFs)"
+    d = r["diagnostics"]
+    assert abs(d["net"]) < 1e-9, "0.5*0 + 0.5*0 = net 0"
+    assert abs(d["gross"] - 1.0) < 1e-9, "0.5*1 + 0.5*1 = gross 1"
+    assert r["first_seal"] is True, "the cross-mv merge is write-once sealed"
+    with eng.connect() as c:
+        n = c.execute(text("SELECT COUNT(*) FROM paper_book_positions WHERE book_type='multistrat'"),
+                      ).scalar()
+    assert n == 4
+
+
 def test_ensemble_scores_regression():
     # a name strong on every seat should outrank one weak on every seat
     rows = []
