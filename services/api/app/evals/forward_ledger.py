@@ -122,6 +122,7 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
     anchor = anchor or _today()
     eng = get_engine()
     persisted = attempted = 0
+    commit = None
     with eng.connect() as conn:
         _ensure_table(conn)
         try:
@@ -197,7 +198,21 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                     conn.rollback()
                 except Exception:
                     pass
-    return {"ok": True, "anchor": anchor, "universe": universe, "attempted": attempted, "persisted": persisted}
+        # Seal the anchor: capture the digest WRITE-ONCE so the published commitment
+        # is immutable and any later drift of these rows is detectable. Only on a run
+        # that actually persisted rows (a crashed partial run leaves it uncommitted so
+        # the completing re-run seals the full set).
+        if persisted > 0:
+            try:
+                _dig, _n = _compute_signal_digest(conn, anchor, model_version)
+                commit = _record_commitment(conn, _COMMIT_LEDGER_SIGNAL, anchor, model_version, "", _dig, _n)
+            except Exception as _ce:
+                log.warning("commitment seal failed @%s: %s", anchor, _ce)
+    out = {"ok": True, "anchor": anchor, "universe": universe, "attempted": attempted, "persisted": persisted}
+    if commit:
+        out["commitment"] = {"digest": commit.get("committed_digest"),
+                             "first_seal": commit.get("first_seal"), "verified": commit.get("verified")}
+    return out
 
 
 def settle(*, horizon: int = 365, model_version: str | None = None) -> dict:
@@ -507,6 +522,7 @@ def persist_book_snapshot(anchor: str | None = None, *, model_version: str = LED
     from . import book_construction as bc
     from . import qv_capacity as qc
     eng = get_engine()
+    commit = None
     try:
         with eng.connect() as conn:
             _ensure_table(conn)
@@ -543,11 +559,18 @@ def persist_book_snapshot(anchor: str | None = None, *, model_version: str = LED
                      "w": float(w), "sec": sectors.get(sym)})
             conn.commit()
             diag = bc.book_diagnostics(weights, sectors)
+            # Seal the book's positions WRITE-ONCE (see _record_commitment).
+            _bdig = _book_anchor_digest(conn, anchor, model_version, book_type)
+            commit = _record_commitment(conn, _COMMIT_LEDGER_BOOK, anchor, model_version, book_type, _bdig, len(weights))
     except Exception as e:
         log.warning("persist_book_snapshot failed: %s", e)
         return {"ok": False, "error": str(e)}
-    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
-            "n_positions": len(weights), "diagnostics": diag}
+    out = {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+           "n_positions": len(weights), "diagnostics": diag}
+    if commit:
+        out["commitment"] = {"digest": commit.get("committed_digest"),
+                             "first_seal": commit.get("first_seal"), "verified": commit.get("verified")}
+    return out
 
 
 def persist_fund_snapshot(anchor: str | None = None, *, model_version: str = LEDGER_MODEL_VERSION,
@@ -561,6 +584,7 @@ def persist_fund_snapshot(anchor: str | None = None, *, model_version: str = LED
     if spec is None:
         return {"ok": False, "error": "no_spec"}
     eng = get_engine()
+    commit = None
     try:
         with eng.connect() as conn:
             _ensure_table(conn)
@@ -599,11 +623,17 @@ def persist_fund_snapshot(anchor: str | None = None, *, model_version: str = LED
                      "w": float(w), "sec": sectors.get(sym)})
             conn.commit()
             diag = bc.book_diagnostics(weights, sectors)
+            _bdig = _book_anchor_digest(conn, anchor, model_version, spec.label)
+            commit = _record_commitment(conn, _COMMIT_LEDGER_BOOK, anchor, model_version, spec.label, _bdig, len(weights))
     except Exception as e:
         log.warning("persist_fund_snapshot(%s) failed: %s", getattr(spec, "label", "?"), e)
         return {"ok": False, "error": str(e)}
-    return {"ok": True, "anchor": anchor, "model_version": model_version, "fund": spec.label,
-            "shape": spec.shape, "n_positions": len(weights), "diagnostics": diag}
+    out = {"ok": True, "anchor": anchor, "model_version": model_version, "fund": spec.label,
+           "shape": spec.shape, "n_positions": len(weights), "diagnostics": diag}
+    if commit:
+        out["commitment"] = {"digest": commit.get("committed_digest"),
+                             "first_seal": commit.get("first_seal"), "verified": commit.get("verified")}
+    return out
 
 
 def settle_book(*, horizon: int = 365, model_version: str | None = None, book_type: str | None = None) -> dict:
@@ -688,13 +718,19 @@ def book_public_record(*, horizon: int = 365, model_version: str | None = None) 
                 b = books.setdefault(key, {"anchors": [], "returns": []})
                 matured = r["anchor_date"] <= cutoff
                 fully_settled = matured and r["scored"] == r["n"]
+                current = _book_anchor_digest(conn, r["anchor_date"], r["model_version"], r["book_type"])
+                comm = _get_commitment(conn, _COMMIT_LEDGER_BOOK, r["anchor_date"], r["model_version"], r["book_type"])
+                committed = (comm or {}).get("committed_digest")
                 b["anchors"].append({
                     "anchor_date": r["anchor_date"], "n_positions": int(r["n"] or 0),
                     "settled_positions": int(r["scored"] or 0),
                     "matures_on": (datetime.fromisoformat(r["anchor_date"]).date()
                                    + timedelta(days=horizon)).isoformat(),
                     "status": "settled" if fully_settled else ("matured" if matured else "sealed"),
-                    "commitment_digest": _book_anchor_digest(conn, r["anchor_date"], r["model_version"], r["book_type"]),
+                    "commitment_digest": committed or current,      # immutable write-once seal (legacy: current)
+                    "current_digest": current,
+                    "commitment_verified": (committed == current) if committed else None,
+                    "committed_at": (comm or {}).get("committed_at"),
                     "book_return_365d": (round(float(r["book_ret"]), 5) if fully_settled else None),
                 })
                 if fully_settled and r["book_ret"] is not None:
@@ -757,9 +793,17 @@ def status(region: str = "us", model_version: str | None = None) -> dict:
 #
 # The credibility claim is "these predictions were sealed before the outcome
 # existed." Publishing an IC number alone asks the reader to take that on faith.
-# `anchor_digest` makes it checkable: it hashes the sealed prediction rows for an
-# anchor, so the digest published at seal time can be recomputed later from the
-# disclosed rows. A changed prediction changes the digest.
+# The SHA-256 digest makes it checkable: it hashes the sealed prediction rows for
+# an anchor (outcome columns excluded), so the published digest can be re-derived
+# later from the disclosed rows and a changed prediction changes the digest.
+#
+# BUT a digest recomputed from the CURRENT rows only proves the current content —
+# it does not, by itself, prove the rows were not changed after sealing (persist
+# does DELETE-then-INSERT). So the digest is CAPTURED WRITE-ONCE at first seal in
+# `ledger_seal_commitments` and republished from there. The published commitment
+# is therefore immutable, and any later drift of the underlying rows is DETECTABLE
+# (recomputed digest != committed digest -> `commitment_verified: false`). That is
+# the actual commitment: you cannot un-commit, you can only be caught changing.
 # ---------------------------------------------------------------------------
 
 # Columns covered by the commitment digest — the PREDICTION only. Outcome columns
@@ -771,23 +815,150 @@ _DIGEST_COLUMNS = (
     "bull_div", "bear_div", "sig_tornado", "sig_sellside",
 )
 
+_COMMIT_LEDGER_SIGNAL = "signal"
+_COMMIT_LEDGER_BOOK = "paper_book"
 
-def anchor_digest(anchor_date: str, model_version: str = LEDGER_MODEL_VERSION) -> dict:
-    """SHA-256 commitment over the sealed predictions for one (anchor, arm).
 
-    Deterministic: symbols sorted, floats fixed to 6dp, outcome columns excluded.
-    Returns {ok, anchor_date, model_version, n, digest}. Never raises."""
+def _ensure_commitments_table(conn) -> None:
+    """Write-once seal commitments for BOTH ledgers (signal + paper-book). One row per
+    (ledger, anchor, model_version, scope) — scope is '' for the signal ledger and the
+    book_type for the paper book. Self-bootstrapping (no migration), like the ledgers."""
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    ts_type = "TEXT" if is_sqlite else "TIMESTAMPTZ"
+    now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+    conn.execute(text(f"""
+        CREATE TABLE IF NOT EXISTS ledger_seal_commitments (
+          ledger          TEXT NOT NULL,
+          anchor_date     TEXT NOT NULL,
+          model_version   TEXT NOT NULL,
+          scope           TEXT NOT NULL DEFAULT '',
+          committed_digest TEXT NOT NULL,
+          n_rows          INTEGER,
+          committed_at    {ts_type} DEFAULT {now_expr},
+          PRIMARY KEY (ledger, anchor_date, model_version, scope)
+        )
+    """))
+    conn.commit()
+
+
+def _record_commitment(conn, ledger: str, anchor: str, model_version: str, scope: str,
+                       digest: str | None, n: int) -> dict:
+    """Capture the seal digest WRITE-ONCE. On first seal, insert it. On a later seal,
+    do NOT overwrite — return the ORIGINAL commitment and whether the new digest still
+    matches it (`verified`). Returns {committed_digest, committed_at, first_seal, verified,
+    n_rows}. Never raises; the sealing write must not fail if the commitment write does."""
+    if not digest:
+        return {"committed_digest": None, "first_seal": False, "verified": None}
     try:
-        eng = get_engine()
-        with eng.connect() as conn:
-            _ensure_table(conn)
-            rows = conn.execute(text(
-                "SELECT * FROM signal_forward_ledger WHERE anchor_date=:a AND model_version=:mv "
-                "ORDER BY symbol"), {"a": anchor_date, "mv": model_version}).fetchall()
+        _ensure_commitments_table(conn)
+        row = conn.execute(text(
+            "SELECT committed_digest, committed_at, n_rows FROM ledger_seal_commitments "
+            "WHERE ledger=:l AND anchor_date=:a AND model_version=:mv AND scope=:sc"),
+            {"l": ledger, "a": anchor, "mv": model_version, "sc": scope}).fetchone()
+        if row is None:
+            conn.execute(text(
+                "INSERT INTO ledger_seal_commitments (ledger, anchor_date, model_version, scope, "
+                "committed_digest, n_rows, committed_at) VALUES (:l,:a,:mv,:sc,:d,:n,:ts)"),
+                {"l": ledger, "a": anchor, "mv": model_version, "sc": scope, "d": digest, "n": n,
+                 "ts": datetime.now(timezone.utc).isoformat()})
+            conn.commit()
+            return {"committed_digest": digest, "committed_at": None, "first_seal": True,
+                    "verified": True, "n_rows": n}
+        committed = row[0]
+        verified = (committed == digest)
+        if not verified:
+            log.warning("SEAL VIOLATION: %s ledger anchor %s/%s/%s digest changed after commitment "
+                        "(committed=%s current=%s) — commitment PRESERVED, drift is now public.",
+                        ledger, anchor, model_version, scope, committed[:12], digest[:12])
+        return {"committed_digest": committed, "committed_at": row[1], "first_seal": False,
+                "verified": verified, "n_rows": row[2]}
     except Exception as e:
-        log.warning("anchor_digest(%s) failed: %s", anchor_date, e)
-        return {"ok": False, "error": str(e), "anchor_date": anchor_date}
+        log.warning("_record_commitment(%s/%s) failed softly: %s", ledger, anchor, e)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {"committed_digest": None, "first_seal": False, "verified": None, "error": str(e)}
 
+
+def _get_commitment(conn, ledger: str, anchor: str, model_version: str, scope: str = "") -> dict | None:
+    """Read the write-once commitment for one (ledger, anchor, mv, scope), or None if the
+    anchor was sealed before commitments existed (legacy) or never committed."""
+    try:
+        _ensure_commitments_table(conn)
+        row = conn.execute(text(
+            "SELECT committed_digest, committed_at, n_rows FROM ledger_seal_commitments "
+            "WHERE ledger=:l AND anchor_date=:a AND model_version=:mv AND scope=:sc"),
+            {"l": ledger, "a": anchor, "mv": model_version, "sc": scope}).fetchone()
+        if not row:
+            return None
+        return {"committed_digest": row[0], "committed_at": row[1], "n_rows": row[2]}
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def backfill_commitments() -> dict:
+    """One-time, DELIBERATE (never auto): record a commitment NOW for every already-sealed
+    anchor that lacks one — the signal ledger's (anchor, mv) and each paper book's
+    (anchor, mv, book_type). `committed_at` is the backfill time, NOT the original seal date
+    (an honest limitation: rows sealed before commitments existed can only be locked from now
+    forward). Idempotent — skips anchors that already have a commitment. Never raises."""
+    counts = {"signal": 0, "book": 0, "skipped": 0}
+    try:
+        with get_engine().connect() as conn:
+            _ensure_commitments_table(conn)
+            try:
+                _ensure_table(conn)
+                sig = conn.execute(text(
+                    "SELECT DISTINCT anchor_date, model_version FROM signal_forward_ledger")).fetchall()
+            except Exception:
+                conn.rollback(); sig = []
+            for anc, mv in sig:
+                if _get_commitment(conn, _COMMIT_LEDGER_SIGNAL, anc, mv, "") is not None:
+                    counts["skipped"] += 1; continue
+                dig, n = _compute_signal_digest(conn, anc, mv)
+                r = _record_commitment(conn, _COMMIT_LEDGER_SIGNAL, anc, mv, "", dig, n)
+                counts["signal"] += 1 if r.get("first_seal") else 0
+            try:
+                _ensure_book_table(conn)
+                bk = conn.execute(text(
+                    "SELECT DISTINCT anchor_date, model_version, book_type FROM paper_book_positions")).fetchall()
+            except Exception:
+                conn.rollback(); bk = []
+            for anc, mv, bt in bk:
+                if _get_commitment(conn, _COMMIT_LEDGER_BOOK, anc, mv, bt) is not None:
+                    counts["skipped"] += 1; continue
+                dig = _book_anchor_digest(conn, anc, mv, bt)
+                n = conn.execute(text("SELECT COUNT(*) FROM paper_book_positions "
+                                      "WHERE anchor_date=:a AND model_version=:mv AND book_type=:bt"),
+                                 {"a": anc, "mv": mv, "bt": bt}).scalar() or 0
+                r = _record_commitment(conn, _COMMIT_LEDGER_BOOK, anc, mv, bt, dig, n)
+                counts["book"] += 1 if r.get("first_seal") else 0
+    except Exception as e:
+        log.warning("backfill_commitments failed: %s", e)
+        return {"ok": False, "error": str(e), **counts}
+    return {"ok": True, **counts}
+
+
+def _get_commitment_open(ledger: str, anchor: str, model_version: str, scope: str = "") -> dict | None:
+    """_get_commitment with its own short-lived connection (for the read-path records)."""
+    try:
+        with get_engine().connect() as conn:
+            return _get_commitment(conn, ledger, anchor, model_version, scope)
+    except Exception:
+        return None
+
+
+def _compute_signal_digest(conn, anchor_date: str, model_version: str) -> tuple[str | None, int]:
+    """(digest, n) over the signal ledger's sealed prediction columns for one (anchor, arm).
+    Shared by anchor_digest (read) and the seal-time commitment (write)."""
+    rows = conn.execute(text(
+        "SELECT * FROM signal_forward_ledger WHERE anchor_date=:a AND model_version=:mv "
+        "ORDER BY symbol"), {"a": anchor_date, "mv": model_version}).fetchall()
     h = hashlib.sha256()
     n = 0
     for r in rows:
@@ -798,8 +969,26 @@ def anchor_digest(anchor_date: str, model_version: str = LEDGER_MODEL_VERSION) -
             parts.append("" if v is None else f"{float(v):.6f}")
         h.update(("|".join(parts) + "\n").encode())
         n += 1
+    return (h.hexdigest() if n else None), n
+
+
+def anchor_digest(anchor_date: str, model_version: str = LEDGER_MODEL_VERSION) -> dict:
+    """SHA-256 over the CURRENT sealed predictions for one (anchor, arm) — the re-derivable
+    digest. For the immutable published commitment + a tamper check, see public_record's
+    `commitment_digest` / `commitment_verified` (which reads the write-once record).
+
+    Deterministic: symbols sorted, floats fixed to 6dp, outcome columns excluded.
+    Returns {ok, anchor_date, model_version, n, digest}. Never raises."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            _ensure_table(conn)
+            digest, n = _compute_signal_digest(conn, anchor_date, model_version)
+    except Exception as e:
+        log.warning("anchor_digest(%s) failed: %s", anchor_date, e)
+        return {"ok": False, "error": str(e), "anchor_date": anchor_date}
     return {"ok": True, "anchor_date": anchor_date, "model_version": model_version,
-            "n": n, "digest": h.hexdigest() if n else None}
+            "n": n, "digest": digest}
 
 
 def public_record(*, horizon: int = 365, model_version: str | None = None) -> dict:
@@ -821,7 +1010,9 @@ def public_record(*, horizon: int = 365, model_version: str | None = None) -> di
         anchors = []
         for a in arm.get("anchors", []):
             matured = a["anchor_date"] <= cutoff
-            dig = anchor_digest(a["anchor_date"], mv)
+            current = anchor_digest(a["anchor_date"], mv).get("digest")
+            comm = _get_commitment_open(_COMMIT_LEDGER_SIGNAL, a["anchor_date"], mv, "")
+            committed = (comm or {}).get("committed_digest")
             anchors.append({
                 "anchor_date": a["anchor_date"],
                 "sealed_predictions": a["n"],
@@ -829,7 +1020,13 @@ def public_record(*, horizon: int = 365, model_version: str | None = None) -> di
                 "matures_on": (datetime.fromisoformat(a["anchor_date"]).date()
                                + timedelta(days=horizon)).isoformat(),
                 "status": "settled" if (matured and a["scored"]) else ("matured" if matured else "sealed"),
-                "commitment_digest": dig.get("digest"),
+                # The immutable write-once commitment (falls back to the current digest for
+                # anchors sealed before commitments existed). `commitment_verified` is the
+                # tamper check: current rows still hash to the committed digest.
+                "commitment_digest": committed or current,
+                "current_digest": current,
+                "commitment_verified": (committed == current) if committed else None,
+                "committed_at": (comm or {}).get("committed_at"),
             })
         scored = score_forward(horizon=horizon, model_version=mv) if any(
             x["status"] == "settled" for x in anchors) else None
@@ -853,8 +1050,9 @@ def public_record(*, horizon: int = 365, model_version: str | None = None) -> di
         "methodology": {
             "leak_proof": "Predictions are sealed at the anchor date, when the forward return does not yet "
                           "exist. No model of any training cutoff can have seen the outcome.",
-            "commitment": "Each anchor publishes a SHA-256 digest over its sealed prediction rows "
-                          "(outcome columns excluded), so the record can be re-derived and checked later.",
+            "commitment": "Each anchor's SHA-256 digest (over its sealed prediction rows, outcome columns "
+                          "excluded) is captured WRITE-ONCE at seal time; the published commitment is "
+                          "immutable and `commitment_verified` re-checks that the current rows still hash to it.",
             "metric": "Spearman rank IC of the equal-weight seat ensemble against the realized forward "
                       "return, orthogonalized to a 50/50 value+quality composite.",
             "no_survivorship": "The universe is fixed at the anchor date; names are never dropped after "
@@ -881,6 +1079,8 @@ if __name__ == "__main__":
         print(json.dumps(anchor_digest(sys.argv[2]), indent=2, default=str))
     elif mode == "backfill_seats":
         print(json.dumps(backfill_det_seats(), indent=2, default=str))
+    elif mode == "backfill_commitments":
+        print(json.dumps(backfill_commitments(), indent=2, default=str))
     elif mode == "book_snapshot":
         # book_snapshot [model_version] [book_type]  -> construct+persist the paper book at the latest anchor
         mv = sys.argv[2] if len(sys.argv) > 2 else LEDGER_MODEL_VERSION
