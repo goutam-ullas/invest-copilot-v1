@@ -130,11 +130,13 @@ def _ledger_shape(r) -> dict:
     """Map a saved backtest row onto the ledger component shape ensemble_scores/spine_scores expect. Dispersion
     in the saved rows is the scalar `sig_adv_disagree` -> feed it as bull_div with bear_div 0 so the uncertainty
     seat = sig_adv_disagree (identical to how det_levers uses it)."""
-    return {"symbol": r["sym"], "val": r.get("val"), "qual": r.get("qual"), "mom": r.get("mom"),
-            "sig_af_ev": r.get("sig_ev_div"), "sig_logit": r.get("sig_lp_logit"),
-            "bull_div": r.get("sig_adv_disagree"), "bear_div": 0.0,
-            "sig_tornado": r.get("sig_tornado"), "sig_sellside": r.get("sig_sellside"),
-            "sig_1b": r.get("sig_base"), "layer_a": r.get("layer_a")}
+    # OUTPUT keys = the renamed ledger-component names (what ensemble_scores/fund_scores read); INPUT r.get(...)
+    # keys stay as the frozen saved-row / augment names (aa_c2_rows.json.gz + book_backtest._augment).
+    return {"symbol": r["sym"], "value": r.get("val"), "quality": r.get("qual"), "momentum": r.get("mom"),
+            "assumption_value_gap": r.get("sig_ev_div"), "beat_logodds": r.get("sig_lp_logit"),
+            "bull_case_gap": r.get("sig_adv_disagree"), "bear_case_gap": 0.0,
+            "dcf_sensitivity_span": r.get("sig_tornado"), "sellside_revision_momentum": r.get("sig_sellside"),
+            "llm_holistic_read": r.get("sig_base"), "macro_regime_tilt": r.get("layer_a")}
 
 
 def _winsor_realized(grp):

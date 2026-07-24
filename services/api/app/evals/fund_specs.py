@@ -13,19 +13,19 @@ factor loadings, correlation) — legitimate — never alpha.
 
 Seats (exposed per-row by forward_ledger.ensemble_scores as g["_seat_*"]):
   qv      — value+quality (mispriced backward fundamentals; the defensive anchor)
-  mom     — 12-1 momentum (price underreaction)
+  momentum     — 12-1 momentum (price underreaction)
   fwd     — forward-analytical (LLM differentiated growth/margin vs the priced bar: af ⊕ logit)
   unc     — uncertainty/dispersion (bull/bear divergence ⊕ tornado)
   street  — sell-side revision momentum (slow analyst-revision diffusion)
 
-extra_cols — raw ledger columns z-scored and added equal-weight alongside the seats (e.g. "layer_a" = the macro
+extra_cols — raw ledger columns z-scored and added equal-weight alongside the seats (e.g. "macro_regime_tilt" = the macro
 cross-sector shock-hedge tilt; a defensive overlay).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-SEATS = ("qv", "mom", "fwd", "unc", "street")
+SEATS = ("qv", "momentum", "fwd", "unc", "street")
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ class FundSpec:
     label: str                      # stored book_type label in paper_book_positions (free-text)
     shape: str                      # construction shape passed to book_construction.book_weights: "ls" | "long_only"
     seats: tuple                    # subset of SEATS, combined equal-weight
-    extra_cols: tuple = ()          # extra raw ledger columns z-scored + added equal-weight (e.g. ("layer_a",))
+    extra_cols: tuple = ()          # extra raw ledger columns z-scored + added equal-weight (e.g. ("macro_regime_tilt",))
     name_cap: float = 0.05
     sector_cap: float = 0.25
     turnover_budget: float = 0.35
@@ -57,11 +57,11 @@ FUNDS: list[FundSpec] = [
         name="Balanced Core", label="balanced_lo", shape="long_only", seats=SEATS,
         thesis="Full 5-seat ensemble, long-only tilt — market beta plus the whole engine's read."),
     FundSpec(
-        name="High-Growth", label="growth_lo", shape="long_only", seats=("mom", "fwd"), name_cap=0.08,
+        name="High-Growth", label="growth_lo", shape="long_only", seats=("momentum", "fwd"), name_cap=0.08,
         thesis="Momentum + forward-analytical seats, long-only, looser caps — a deliberate growth/momentum "
                "style mandate (not an alpha claim)."),
     FundSpec(
-        name="Defensive", label="defensive_lo", shape="long_only", seats=("qv",), extra_cols=("layer_a",),
+        name="Defensive", label="defensive_lo", shape="long_only", seats=("qv",), extra_cols=("macro_regime_tilt",),
         name_cap=0.03,
         thesis="Quality-value core + the macro shock-hedge overlay, long-only, tight caps — lower vol, "
                "drawdown-managed."),

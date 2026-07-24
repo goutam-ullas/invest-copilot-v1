@@ -10,7 +10,7 @@ overlapping anchors); the sealed forward ledger is the only performance arbiter.
   - Defensive: lower vol + shallower maxDD.
   - Market-Neutral: ~0 market beta + low/negative correlation to the market.
 
-    python -m app.evals.fund_backtest            # full scorecard (needs DB for the seat/layer_a/ADV recompute)
+    python -m app.evals.fund_backtest            # full scorecard (needs DB for seat/macro_regime_tilt/ADV recompute)
     python -m app.evals.fund_backtest --no-db    # smoke on saved seats only (degraded; pipeline check)
 """
 from __future__ import annotations

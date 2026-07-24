@@ -13,8 +13,8 @@ from sqlalchemy import create_engine, text
 
 from app.evals import forward_ledger as fl
 
-_COMP_COLS = ("val", "qual", "mom", "sig_af_ev", "sig_logit", "bull_div", "bear_div",
-              "sig_tornado", "sig_sellside", "sig_1b")
+_COMP_COLS = ("value", "quality", "momentum", "assumption_value_gap", "beat_logodds", "bull_case_gap", "bear_case_gap",
+              "dcf_sensitivity_span", "sellside_revision_momentum", "llm_holistic_read")
 
 
 def _seed_ledger(conn, anchor, n=14, mv=fl.LEDGER_MODEL_VERSION):
@@ -142,7 +142,7 @@ def test_signal_public_record_reports_commitment_and_tamper(eng):
 
     # Tamper a prediction column → verified flips false, published commitment unchanged.
     with eng.connect() as c:
-        c.execute(text("UPDATE signal_forward_ledger SET val = val + 1.0 WHERE symbol='SYM0' AND anchor_date=:a"),
+        c.execute(text("UPDATE signal_forward_ledger SET value = value + 1.0 WHERE symbol='SYM0' AND anchor_date=:a"),
                   {"a": anchor})
         c.commit()
     rec2 = fl.public_record()

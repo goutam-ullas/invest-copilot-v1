@@ -8,7 +8,7 @@ arbiter is not more backtest bites (p-hacking) but a live ledger: persist the PR
 score them at 365d as the anchors mature over 2026-27.
 
 DESIGN (confirmed with founder 2026-07-22):
-  - Persist ALL COMPONENTS per (symbol, anchor) — QV(val,qual) + momentum + Layer-A (deterministic spine) AND
+  - Persist ALL COMPONENTS per (symbol, anchor) — QV(value,quality) + momentum + Layer-A (deterministic spine) AND
     1B + af_ev/af_base/af_convex (LLM overlay) + the implied bar + spot + the LLM assumption packet. lambda is
     NEVER baked in -> any blend/weighting can be scored forward as the regime evolves.
   - Universe = easy_games (the same under-covered mid-cap $1-15B invertible cohort the backtest used) -> the
@@ -66,14 +66,14 @@ def _ensure_table(conn) -> None:
           implied_5y_cagr   REAL,
           terminal_margin   REAL,
           wacc          REAL,
-          val           REAL,
-          qual          REAL,
-          mom           REAL,
-          layer_a       REAL,
-          sig_1b        REAL,
-          sig_af_ev     REAL,
-          sig_af_base   REAL,
-          sig_af_convex REAL,
+          value           REAL,
+          quality          REAL,
+          momentum           REAL,
+          macro_regime_tilt       REAL,
+          llm_holistic_read        REAL,
+          assumption_value_gap     REAL,
+          assumption_value_gap_base   REAL,
+          assumption_convexity REAL,
           packet_json   {json_type},
           realized_365d REAL,
           scored_at     {ts_type},
@@ -83,10 +83,11 @@ def _ensure_table(conn) -> None:
     conn.execute(text(
         "CREATE UNIQUE INDEX IF NOT EXISTS ux_sfl_key "
         "ON signal_forward_ledger(symbol, region, anchor_date, model_version)"))
+    _rename_legacy_columns(conn)  # self-heal old cryptic names -> descriptive names (BEFORE the additive loop)
     # Additive columns for the pursued orthogonal threads (2026-07-23): the logprob log-odds tilt + the
-    # adversarial bull/bear fair-value divergences (dispersion = bull_div - bear_div is derived at scoring)
+    # adversarial bull/bear fair-value divergences (dispersion = bull_case_gap - bear_case_gap is derived at scoring)
     # + the deterministic seats tornado + sell-side (the equal-weight ensemble's remaining seats).
-    for col in ("sig_logit REAL", "bull_div REAL", "bear_div REAL", "sig_tornado REAL", "sig_sellside REAL"):
+    for col in ("beat_logodds REAL", "bull_case_gap REAL", "bear_case_gap REAL", "dcf_sensitivity_span REAL", "sellside_revision_momentum REAL"):
         _safe_add_column(conn, "signal_forward_ledger", col)
     conn.commit()
 
@@ -102,6 +103,52 @@ def _safe_add_column(conn, table: str, col_def: str) -> None:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_def}"))
         except Exception:
             pass
+
+
+# Legacy cryptic column name -> descriptive name (2026-07-24). The rename is VALUE-preserving, so the write-once
+# seal commitments still verify (anchor_digest hashes VALUES in a fixed order, not column names).
+_COLUMN_RENAMES = (
+    ("val", "value"), ("qual", "quality"), ("mom", "momentum"),
+    ("layer_a", "macro_regime_tilt"), ("sig_1b", "llm_holistic_read"),
+    ("sig_af_ev", "assumption_value_gap"), ("sig_af_base", "assumption_value_gap_base"),
+    ("sig_af_convex", "assumption_convexity"), ("sig_logit", "beat_logodds"),
+    ("bull_div", "bull_case_gap"), ("bear_div", "bear_case_gap"),
+    ("sig_tornado", "dcf_sensitivity_span"), ("sig_sellside", "sellside_revision_momentum"),
+)
+
+
+def _existing_columns(conn, table: str) -> set:
+    """Current column names of `table` (dialect-branched). Empty set if the table doesn't exist yet."""
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    try:
+        if is_sqlite:
+            return {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()}
+        return {r[0] for r in conn.execute(text(
+            "SELECT column_name FROM information_schema.columns WHERE table_name=:t"), {"t": table}).fetchall()}
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return set()
+
+
+def _rename_legacy_columns(conn) -> None:
+    """Idempotent, self-healing rename of the legacy cryptic ledger columns to descriptive names. Only ALTERs when
+    the OLD column exists AND the NEW one does not — so it applies ONCE on an existing (prod) table and is a no-op
+    on a fresh table already created with the new names. Must run BEFORE the additive-column loop (else the new
+    additive names get created empty and block the rename). Value-preserving -> sealed digests still verify."""
+    cols = _existing_columns(conn, "signal_forward_ledger")
+    if not cols:
+        return
+    for old, new in _COLUMN_RENAMES:
+        if old in cols and new not in cols:
+            try:
+                with conn.begin_nested():
+                    conn.execute(text(f"ALTER TABLE signal_forward_ledger RENAME COLUMN {old} TO {new}"))
+            except Exception:
+                pass
+    conn.commit()
 
 
 def _today() -> str:
@@ -148,7 +195,7 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                 if not jb and not ja:
                     continue
                 v, q = pa._qv_raw(conn, sym, anchor)
-                mom = af._pit_momentum(conn, sym, anchor)
+                momentum = af._pit_momentum(conn, sym, anchor)
                 la = af._pit_layer_a(conn, sym, anchor)
                 from . import det_levers as dl
                 tor = dl.tornado_span(conn, sym, anchor)
@@ -164,12 +211,12 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                     "sym": sym, "reg": region, "anc": anchor, "mv": model_version, "uni": universe,
                     "spot": kernel["spot"], "ic5": imp.get("implied_5y_cagr"),
                     "tm": imp.get("terminal_margin"), "wacc": kernel.get("wacc"),
-                    "val": v, "qual": q, "mom": mom, "la": la,
+                    "value": v, "quality": q, "momentum": momentum, "la": la,
                     "s1b": ve._signal(jb) if jb else None,
                     "saev": asig.get("ev_div"), "sabase": asig.get("base_div"), "sacx": asig.get("convexity"),
                     "slogit": (lp["logit"] if lp else None),
-                    "bulldiv": (advsig["bull_div"] if advsig else None),
-                    "beardiv": (advsig["bear_div"] if advsig else None),
+                    "bulldiv": (advsig["bull_case_gap"] if advsig else None),
+                    "beardiv": (advsig["bear_case_gap"] if advsig else None),
                     "stor": tor, "ssell": sell,
                     "pj": json.dumps({"assumptions": ja, "judge_1b": jb, "implied": imp,
                                       "bear": bear, "bull": bull, "p_beat": (lp["p_beat"] if lp else None)},
@@ -183,10 +230,10 @@ def persist_forward_snapshot(anchor: str | None = None, *, max_names: int = 100,
                 conn.execute(text(f"""
                     INSERT INTO signal_forward_ledger
                       (symbol, region, anchor_date, model_version, universe, spot, implied_5y_cagr,
-                       terminal_margin, wacc, val, qual, mom, layer_a, sig_1b, sig_af_ev, sig_af_base,
-                       sig_af_convex, sig_logit, bull_div, bear_div, sig_tornado, sig_sellside, packet_json)
+                       terminal_margin, wacc, value, quality, momentum, macro_regime_tilt, llm_holistic_read, assumption_value_gap, assumption_value_gap_base,
+                       assumption_convexity, beat_logodds, bull_case_gap, bear_case_gap, dcf_sensitivity_span, sellside_revision_momentum, packet_json)
                     VALUES
-                      (:sym,:reg,:anc,:mv,:uni,:spot,:ic5,:tm,:wacc,:val,:qual,:mom,:la,:s1b,:saev,
+                      (:sym,:reg,:anc,:mv,:uni,:spot,:ic5,:tm,:wacc,:value,:quality,:momentum,:la,:s1b,:saev,
                        :sabase,:sacx,:slogit,:bulldiv,:beardiv,:stor,:ssell,{pj_expr})"""), row)
                 conn.commit()
                 persisted += 1
@@ -261,17 +308,17 @@ def settle(*, horizon: int = 365, model_version: str | None = None) -> dict:
 
 
 def _seat_dispersion(g) -> float:
-    """Uncertainty seat's dispersion component = bull_div - bear_div (0.0 when either advocate parse-failed)."""
-    bd, rd = g.get("bull_div"), g.get("bear_div")
+    """Uncertainty seat's dispersion component = bull_case_gap - bear_case_gap (0.0 when either advocate parse-failed)."""
+    bd, rd = g.get("bull_case_gap"), g.get("bear_case_gap")
     return (bd - rd) if (bd is not None and rd is not None) else 0.0
 
 
 def ensemble_scores(rows, *, annotate: bool = True) -> dict:
     """THE deployable object: the EQUAL-WEIGHT 5-seat ensemble score for ONE anchor's cross-section.
 
-    `rows` = ledger-shaped component dicts (val, qual, mom, sig_af_ev, sig_logit, bull_div, bear_div,
-    sig_tornado, sig_sellside, symbol), ALL from the SAME anchor. Seats are z-scored WITHIN the group, so a
-    score only exists relative to the other names at that anchor. Seats = {QV (0.5·val+0.5·qual), momentum,
+    `rows` = ledger-shaped component dicts (value, quality, momentum, assumption_value_gap, beat_logodds, bull_case_gap, bear_case_gap,
+    dcf_sensitivity_span, sellside_revision_momentum, symbol), ALL from the SAME anchor. Seats are z-scored WITHIN the group, so a
+    score only exists relative to the other names at that anchor. Seats = {QV (0.5·value+0.5·quality), momentum,
     forward-analytical (af⊕logit), uncertainty (dispersion⊕tornado), street (sellside)}, combined 1/N.
 
     EQUAL-WEIGHT (1/N) is FROZEN — it beat IC/confidence weighting out-of-sample (DeMiguel). Do NOT reintroduce
@@ -280,12 +327,12 @@ def ensemble_scores(rows, *, annotate: bool = True) -> dict:
     """
     if not rows:
         return {}
-    zval = pa._z([g.get("val") or 0.0 for g in rows]); zqual = pa._z([g.get("qual") or 0.0 for g in rows])
-    zmom = pa._z([g.get("mom") or 0.0 for g in rows])
-    zaf = pa._z([g.get("sig_af_ev") or 0.0 for g in rows]); zlg = pa._z([g.get("sig_logit") or 0.0 for g in rows])
-    zdisp = pa._z([_seat_dispersion(g) for g in rows]); ztor = pa._z([g.get("sig_tornado") or 0.0 for g in rows])
-    zsell = pa._z([g.get("sig_sellside") or 0.0 for g in rows])
-    z1b = pa._z([g.get("sig_1b") or 0.0 for g in rows])
+    zval = pa._z([g.get("value") or 0.0 for g in rows]); zqual = pa._z([g.get("quality") or 0.0 for g in rows])
+    zmom = pa._z([g.get("momentum") or 0.0 for g in rows])
+    zaf = pa._z([g.get("assumption_value_gap") or 0.0 for g in rows]); zlg = pa._z([g.get("beat_logodds") or 0.0 for g in rows])
+    zdisp = pa._z([_seat_dispersion(g) for g in rows]); ztor = pa._z([g.get("dcf_sensitivity_span") or 0.0 for g in rows])
+    zsell = pa._z([g.get("sellside_revision_momentum") or 0.0 for g in rows])
+    z1b = pa._z([g.get("llm_holistic_read") or 0.0 for g in rows])
     out = {}
     for i, g in enumerate(rows):
         seat_qv = 0.5 * zval[i] + 0.5 * zqual[i]
@@ -308,8 +355,8 @@ def spine_scores(rows, *, annotate: bool = True) -> dict:
     Equal-weight the two spine seats per anchor; writes g["_spine"] when `annotate`. Same z-within-anchor rule."""
     if not rows:
         return {}
-    zval = pa._z([g.get("val") or 0.0 for g in rows]); zqual = pa._z([g.get("qual") or 0.0 for g in rows])
-    zmom = pa._z([g.get("mom") or 0.0 for g in rows])
+    zval = pa._z([g.get("value") or 0.0 for g in rows]); zqual = pa._z([g.get("quality") or 0.0 for g in rows])
+    zmom = pa._z([g.get("momentum") or 0.0 for g in rows])
     out = {}
     for i, g in enumerate(rows):
         sp = (0.5 * zval[i] + 0.5 * zqual[i] + zmom[i]) / 2.0
@@ -319,12 +366,12 @@ def spine_scores(rows, *, annotate: bool = True) -> dict:
     return out
 
 
-_SEAT_KEY = {"qv": "_seat_qv", "mom": "_seat_mom", "fwd": "_seat_fwd", "unc": "_seat_unc", "street": "_seat_street"}
+_SEAT_KEY = {"qv": "_seat_qv", "momentum": "_seat_mom", "fwd": "_seat_fwd", "unc": "_seat_unc", "street": "_seat_street"}
 
 
 def fund_scores(rows, spec, *, annotate: bool = True) -> dict:
     """Score a FUND's cross-section: recombine the EXPOSED ensemble seats for the fund's declared subset
-    (equal-weight) + any extra raw ledger columns (z-scored within the anchor, e.g. `layer_a`), per a
+    (equal-weight) + any extra raw ledger columns (z-scored within the anchor, e.g. `macro_regime_tilt`), per a
     fund_specs.FundSpec. Reuses `ensemble_scores`' per-seat annotation — NO rescore, NO refit; the equal-weight
     within the declared subset is the (frozen) rule, the SUBSET is the transparent style mandate. Returns
     {symbol: score}. `rows` must all be from the SAME anchor."""
@@ -377,7 +424,7 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
                 continue
             vals = [key_or_fn(g) for g in grp]
             zs = pa._z(vals)
-            zv = pa._z([g["val"] for g in grp]); zq = pa._z([g["qual"] for g in grp])
+            zv = pa._z([g["value"] for g in grp]); zq = pa._z([g["quality"] for g in grp])
             zqv = [0.5 * zv[i] + 0.5 * zq[i] for i in range(len(grp))]
             import numpy as np
             b = float(np.polyfit(zqv, zs, 1)[0]) if (len(grp) >= 6 and np.std(zqv) > 0) else 0.0
@@ -407,14 +454,14 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
         "model_version": model_version,
         "ensemble_ic": {"raw": _raw_ic("_ensemble"), "orth_to_qv": _ic(lambda g: g.get("_ensemble", 0.0))},
         "seat_orth_to_qv_ic": {
-            "forward_analytical_af": _ic(lambda g: g.get("sig_af_ev") or 0.0),
-            "logit": _ic(lambda g: g.get("sig_logit") or 0.0),
+            "forward_analytical_af": _ic(lambda g: g.get("assumption_value_gap") or 0.0),
+            "logit": _ic(lambda g: g.get("beat_logodds") or 0.0),
             "uncertainty_dispersion": _ic(_dispersion),
-            "uncertainty_tornado": _ic(lambda g: g.get("sig_tornado") or 0.0),
-            "momentum": _ic(lambda g: g.get("mom") or 0.0),
-            "street_sellside": _ic(lambda g: g.get("sig_sellside") or 0.0),
-            "sig_1b": _ic(lambda g: g.get("sig_1b") or 0.0),
-            "layer_a": _ic(lambda g: g.get("layer_a") or 0.0),
+            "uncertainty_tornado": _ic(lambda g: g.get("dcf_sensitivity_span") or 0.0),
+            "momentum": _ic(lambda g: g.get("momentum") or 0.0),
+            "street_sellside": _ic(lambda g: g.get("sellside_revision_momentum") or 0.0),
+            "llm_holistic_read": _ic(lambda g: g.get("llm_holistic_read") or 0.0),
+            "macro_regime_tilt": _ic(lambda g: g.get("macro_regime_tilt") or 0.0),
             "llm_overlay_af1blogit": _ic(lambda g: g.get("_overlay", 0.0)),
         },
     }
@@ -422,7 +469,7 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
 
 
 def backfill_det_seats(region: str = "us") -> dict:
-    """Cheap DETERMINISTIC backfill of sig_tornado + sig_sellside for existing ledger rows (no LLM) — so the
+    """Cheap DETERMINISTIC backfill of dcf_sensitivity_span + sellside_revision_momentum for existing ledger rows (no LLM) — so the
     equal-weight ensemble is scoreable once anchors mature. Never raises."""
     from . import det_levers as dl
     eng = get_engine()
@@ -431,12 +478,12 @@ def backfill_det_seats(region: str = "us") -> dict:
         _ensure_table(conn)
         rows = conn.execute(text(
             "SELECT id, symbol, anchor_date FROM signal_forward_ledger "
-            "WHERE sig_tornado IS NULL OR sig_sellside IS NULL")).fetchall()
+            "WHERE dcf_sensitivity_span IS NULL OR sellside_revision_momentum IS NULL")).fetchall()
         for rid, sym, anc in rows:
             try:
                 tor = dl.tornado_span(conn, sym, anc)
                 sell = dl.sellside_momentum(conn, sym, anc)
-                conn.execute(text("UPDATE signal_forward_ledger SET sig_tornado=:t, sig_sellside=:s WHERE id=:id"),
+                conn.execute(text("UPDATE signal_forward_ledger SET dcf_sensitivity_span=:t, sellside_revision_momentum=:s WHERE id=:id"),
                              {"t": tor, "s": sell, "id": rid})
                 n += 1
             except Exception:
@@ -817,9 +864,9 @@ def status(region: str = "us", model_version: str | None = None) -> dict:
 # (realized_365d, scored_at) are deliberately excluded so the digest is stable
 # from seal time through settlement.
 _DIGEST_COLUMNS = (
-    "spot", "implied_5y_cagr", "terminal_margin", "wacc", "val", "qual", "mom", "layer_a",
-    "sig_1b", "sig_af_ev", "sig_af_base", "sig_af_convex", "sig_logit",
-    "bull_div", "bear_div", "sig_tornado", "sig_sellside",
+    "spot", "implied_5y_cagr", "terminal_margin", "wacc", "value", "quality", "momentum", "macro_regime_tilt",
+    "llm_holistic_read", "assumption_value_gap", "assumption_value_gap_base", "assumption_convexity", "beat_logodds",
+    "bull_case_gap", "bear_case_gap", "dcf_sensitivity_span", "sellside_revision_momentum",
 )
 
 _COMMIT_LEDGER_SIGNAL = "signal"

@@ -5,8 +5,8 @@ import random
 from app.evals import forward_ledger as fl
 from app.evals import fund_specs as fs
 
-_COLS = ["val", "qual", "mom", "sig_af_ev", "sig_logit", "bull_div", "bear_div",
-         "sig_tornado", "sig_sellside", "sig_1b", "layer_a"]
+_COLS = ["value", "quality", "momentum", "assumption_value_gap", "beat_logodds", "bull_case_gap", "bear_case_gap",
+         "dcf_sensitivity_span", "sellside_revision_momentum", "llm_holistic_read", "macro_regime_tilt"]
 
 
 def _mk(n, seed=0):
@@ -53,7 +53,7 @@ def test_defensive_uses_qv_seat_plus_layer_a():
     ann = [dict(r) for r in rows]
     fl.ensemble_scores(ann)
     from app.evals import alpha_phase_a as pa
-    la_z = pa._z([g.get("layer_a") or 0.0 for g in ann])
+    la_z = pa._z([g.get("macro_regime_tilt") or 0.0 for g in ann])
     sc = fl.fund_scores([dict(r) for r in rows], fs.get_fund("defensive_lo"))
     for i, g in enumerate(ann):
         expected = (g["_seat_qv"] + la_z[i]) / 2.0

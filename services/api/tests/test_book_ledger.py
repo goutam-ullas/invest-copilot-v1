@@ -9,8 +9,8 @@ from sqlalchemy import create_engine, text
 
 from app.evals import forward_ledger as fl
 
-_COMP_COLS = ("val", "qual", "mom", "sig_af_ev", "sig_logit", "bull_div", "bear_div",
-              "sig_tornado", "sig_sellside", "sig_1b")
+_COMP_COLS = ("value", "quality", "momentum", "assumption_value_gap", "beat_logodds", "bull_case_gap", "bear_case_gap",
+              "dcf_sensitivity_span", "sellside_revision_momentum", "llm_holistic_read")
 
 
 def _seed_ledger(conn, anchor, n=14, mv=fl.LEDGER_MODEL_VERSION):
@@ -196,8 +196,8 @@ def test_ensemble_scores_regression():
     rows = []
     for i in range(8):
         v = 1.0 if i == 0 else (-1.0 if i == 1 else 0.0)
-        rows.append({"symbol": f"S{i}", "val": v, "qual": v, "mom": v, "sig_af_ev": v, "sig_logit": v,
-                     "bull_div": v, "bear_div": 0.0, "sig_tornado": v, "sig_sellside": v, "sig_1b": v})
+        rows.append({"symbol": f"S{i}", "value": v, "quality": v, "momentum": v, "assumption_value_gap": v, "beat_logodds": v,
+                     "bull_case_gap": v, "bear_case_gap": 0.0, "dcf_sensitivity_span": v, "sellside_revision_momentum": v, "llm_holistic_read": v})
     sc = fl.ensemble_scores(rows)
     assert sc["S0"] > sc["S1"], "strong-on-all-seats outranks weak-on-all-seats"
     assert rows[0]["_ensemble"] == sc["S0"], "annotation matches returned score"

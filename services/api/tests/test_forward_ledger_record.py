@@ -28,7 +28,7 @@ def _seed(eng, symbol, anchor, mv, *, spot=100.0, af=0.2, realized=None):
         conn.execute(text("""
             INSERT INTO signal_forward_ledger
               (symbol, region, anchor_date, model_version, universe, spot,
-               val, qual, mom, sig_af_ev, sig_logit, sig_tornado, sig_sellside, realized_365d)
+               value, quality, momentum, assumption_value_gap, beat_logodds, dcf_sensitivity_span, sellside_revision_momentum, realized_365d)
             VALUES (:s, 'us', :a, :mv, 'easy_games', :spot,
                     0.1, 0.2, 0.3, :af, 0.05, 0.06, 0.07, :rr)
         """), {"s": symbol, "a": anchor, "mv": mv, "spot": spot, "af": af, "rr": realized})
@@ -111,7 +111,7 @@ def test_digest_changes_when_a_prediction_changes(wired):
     _seed(wired, "AAA", "2024-01-01", fl.LEDGER_MODEL_VERSION, af=0.2)
     before = fl.anchor_digest("2024-01-01")["digest"]
     with wired.begin() as conn:
-        conn.execute(text("UPDATE signal_forward_ledger SET sig_af_ev = 0.9 WHERE symbol='AAA'"))
+        conn.execute(text("UPDATE signal_forward_ledger SET assumption_value_gap = 0.9 WHERE symbol='AAA'"))
     assert fl.anchor_digest("2024-01-01")["digest"] != before
 
 
