@@ -57,9 +57,16 @@ spreads blow out) at the portfolio-oversight level — a manual risk-off overlay
 
 ## Cadence
 
-Monthly, matching the ledger snapshot cadence (the prod scheduler is OFF — this is a manual/worker-loop step).
-Each month: sealed ensemble snapshot → `persist_book_snapshot` (target weights) → a human reviews and, for the
-own-capital book, places orders → next month, `settle_book` fills realized returns as anchors mature.
+Monthly, matching the ledger snapshot cadence (the prod scheduler is OFF — this runs as a local scheduled task,
+not a Fly cron). Each month: sealed ensemble snapshot → `persist_book_snapshot` (target weights) → a human
+reviews and, for the own-capital book, places orders → next month, `settle_book` fills realized returns as
+anchors mature.
+
+**Automated:** `scripts/monthly_forward_book_run.sh --go` (cost-guarded; both arms, ~150 names, ~$40/run) is
+wired to a monthly scheduled task (`dawo-monthly-prop-book`, the 22nd at 09:00 local, first fire 2026-08-22). It
+persists snapshots + books + settles; a human still reviews before deploying any real capital. **Dependency:**
+the Claude-Opus frontier arm needs Anthropic API credits (found exhausted 2026-07-24) — top up or that arm
+no-ops. **Durability:** the schedule points at the code path; keep the A1 branch merged/available or it can't run.
 
 ## Execution — who does what
 
