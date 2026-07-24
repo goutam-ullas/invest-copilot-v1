@@ -41,7 +41,8 @@ fi
 echo "── A1 prop-book monthly run ─────────────────────────────────────"
 echo "Arms     : ${ARMS}   (gpt-4o v1 + Claude-Opus frontier)"
 echo "Breadth  : max_names=${MAX_NAMES}${SMOKE:+  [SMOKE]}"
-echo "Steps    : snapshot(both arms) → settle → book(both×{ls,long_only}) → settle_book"
+echo "Steps    : snapshot(both arms) → settle → fund suite {neutral_ls,balanced_lo,growth_lo,defensive_lo}"
+echo "           + combined capstone (per arm) → settle_book"
 echo "Est. cost: ${EST} of LLM spend on your billing"
 echo "Safety   : target weights + sealed predictions only — NO trade, NO money movement"
 echo "─────────────────────────────────────────────────────────────────"
@@ -55,4 +56,4 @@ fi
 
 echo "Running…"
 PYTHONPATH="${PYTHONPATH:-.}" "$PYBIN" scripts/run_monthly_forward_book.py --max-names "$MAX_NAMES" --arms "$ARMS" $SMOKE
-echo "Done. Verify: python -m app.evals.forward_ledger book_record  (new anchor sealed for both arms × both books)."
+echo "Done. Verify: python -m app.evals.forward_ledger book_record  (new anchor sealed for every arm × fund + combined)."

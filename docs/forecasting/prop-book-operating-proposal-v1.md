@@ -29,18 +29,24 @@ own-capital ("prop") book is the cheapest way to **manufacture that record** and
 the names that have a sealed ensemble snapshot in `signal_forward_ledger`. ~48 names/anchor today (one arm), growing
 as monthly snapshots accrue and (optionally, later) as snapshot breadth is expanded.
 
-## Book shape
+## Book shapes → the fund suite (as built)
 
-Two are constructed and tracked in parallel (`book_construction.book_weights`, `book_type` = `ls` / `long_only`):
+The two base construction shapes are:
 
-- **L/S market-neutral** — the honest **validation** book. Sector-neutral, dollar-neutral, gross 1. Matches the
-  frozen spine's construction, isolates the signal from market beta, and is the shape the forward ledger scores for
-  a clean "is there alpha" read. Requires shorting/borrow to *run*.
-- **Long-only tilt** — the **recommended shape to actually run own capital.** Equal-weight base + score tilt, no
-  borrow/short infrastructure, simplest to execute manually. It carries market beta (so its raw return mixes the
-  equity premium with the tilt) — acceptable for a bootstrap; the L/S book remains the clean alpha read alongside it.
+- **L/S market-neutral** — the honest **validation** shape. Sector-neutral, dollar-neutral, gross 1. Matches the
+  frozen spine's construction, isolates the signal from market beta, the clean "is there alpha" read. Needs shorting.
+- **Long-only tilt** — the shape to **run own capital.** No borrow/short infra, simplest to execute manually;
+  carries market beta.
 
-**Recommendation: run the LONG-ONLY book with own capital; keep the L/S book as a paper/validation track.**
+These are now realized as a **4-fund STYLE/RISK suite + a combined capstone** (`fund_specs.FUNDS` →
+`forward_ledger.fund_scores` → `book_construction.book_weights`; each stored under its own free-text `book_type`
+label, tracked in parallel on `paper_book_positions`):
+`neutral_ls` (L/S, all 5 seats — the market-neutral validation/diversifier), `balanced_lo` (long-only, all seats),
+`growth_lo` (long-only, momentum+forward seats), `defensive_lo` (long-only, QV seat + Layer-A overlay), and
+`combined` (the multi-strat capstone — equal-capital pod aggregation of `neutral_ls` + `balanced_lo`). The monthly
+cadence persists and seals all of them (`run_monthly_forward_book.py` loops `fund_specs.FUNDS` + `persist_combined_book`).
+
+**Recommendation for own capital: run the LONG-ONLY funds; keep `neutral_ls` + `combined` as paper/validation tracks.**
 
 ## Position sizing & risk limits (all env-gated, `book_construction`)
 

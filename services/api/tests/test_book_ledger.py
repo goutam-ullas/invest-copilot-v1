@@ -183,6 +183,12 @@ def test_persist_combined_book(eng):
     # combined = 0.5*neutral(sum 0) + 0.5*balanced(sum 1) -> net ~0.5, gross <= 1
     d = res["diagnostics"]
     assert 0.3 < d["net"] < 0.7, f"combined net ~0.5 (core + MN overlay), got {d['net']}"
+    # the combined capstone SEALS a write-once commitment like the funds/signal ledger
+    assert res["commitment_digest"] and res["first_seal"] is True, "first persist seals the commitment"
+    res2 = cb.persist_combined_book(anchor=anchor, pods=("neutral_ls", "balanced_lo"))
+    assert res2["first_seal"] is False and res2["commitment_verified"] is True, \
+        "re-persist does NOT re-seal; the write-once digest still verifies"
+    assert res2["commitment_digest"] == res["commitment_digest"], "committed digest is immutable"
 
 
 def test_ensemble_scores_regression():

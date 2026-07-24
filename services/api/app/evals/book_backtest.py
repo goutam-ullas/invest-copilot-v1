@@ -247,7 +247,8 @@ def run(*, use_db: bool = True, name_cap=None, sector_cap=None, turnover_budget=
            "score_ic": score_ic, "books": {}, "capacity_aum_sweep": {}, "ensemble_minus_spine": {},
            "caveats": ["IN-SAMPLE 2024-25 single-regime; NOT a performance claim (forward ledger is the arbiter).",
                        "Monthly anchors x 365d hold => heavily overlapping => t-stats inflated; see bootstrap CI + MDE.",
-                       "Market proxy = equal-weight cohort (easy_games), not the literal S&P (ETFs absent from sharadar_sep)."]}
+                       "Market proxy = equal-weight cohort (easy_games), not the literal S&P (ETFs absent from sharadar_sep).",
+                       "Sectors are static (current), not PIT — a mild pipeline-wide leak; GICS reassignments are rare."]}
 
     detail_cache = {}
     for book_type in ("ls", "long_only"):

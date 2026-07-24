@@ -9,15 +9,18 @@ def _series(vals):
     return {f"2025-{i+1:02d}-01": v for i, v in enumerate(vals)}
 
 
-def test_inverse_vol_weights_sum_to_one_and_favor_low_vol():
-    # pod A low vol, pod B high vol -> A should get MORE capital
+def test_sealed_is_equal_capital_and_inverse_vol_favors_low_vol():
+    # pod A low vol, pod B high vol
     frs = {"A": _series([0.01, -0.01, 0.01, -0.01, 0.01, -0.01]),
            "B": _series([0.10, -0.10, 0.10, -0.10, 0.10, -0.10])}
     r = cb.analyze(frs, pods=["A", "B"])
     assert r["ok"], r
-    w = r["capital_weights_inverse_vol"]
-    assert abs(sum(w.values()) - 1.0) < 1e-6, "capital weights sum to 1"
-    assert w["A"] > w["B"], "inverse-vol gives the low-vol pod more capital"
+    assert r["sealed_scheme"] == "equal_capital", "the LIVE sealed book is equal-capital (Goodhart-clean)"
+    eq = r["schemes"]["equal_capital"]["capital_weights"]
+    assert abs(eq["A"] - 0.5) < 1e-9 and abs(eq["B"] - 0.5) < 1e-9, "equal capital = 1/N"
+    iv = r["schemes"]["inverse_vol"]["capital_weights"]
+    assert abs(sum(iv.values()) - 1.0) < 1e-6
+    assert iv["A"] > iv["B"], "inverse-vol (illustrative) gives the low-vol pod more capital"
 
 
 def test_decorrelation_ratio_below_one_for_anticorrelated_pods():
@@ -26,9 +29,10 @@ def test_decorrelation_ratio_below_one_for_anticorrelated_pods():
            "B": _series([-0.05, 0.05, -0.05, 0.05, -0.05, 0.05])}
     r = cb.analyze(frs, pods=["A", "B"])
     assert r["ok"]
-    assert r["decorrelation_ratio"] is not None and r["decorrelation_ratio"] < 1.0, \
+    eq = r["schemes"]["equal_capital"]
+    assert eq["decorrelation_ratio"] is not None and eq["decorrelation_ratio"] < 1.0, \
         "anti-correlated pods diversify (combined vol < weighted-avg pod vol)"
-    assert r["combined"]["ann_vol"] < max(r["pod_vol"].values())
+    assert eq["ann_vol"] < max(r["pod_vol"].values())
 
 
 def test_correlated_pods_no_diversification():
@@ -37,7 +41,7 @@ def test_correlated_pods_no_diversification():
     frs = {"A": s, "B": dict(s)}
     r = cb.analyze(frs, pods=["A", "B"])
     assert r["ok"]
-    assert abs(r["decorrelation_ratio"] - 1.0) < 1e-6
+    assert abs(r["schemes"]["equal_capital"]["decorrelation_ratio"] - 1.0) < 1e-6
     assert "orthogonal strategy" in r["decorrelation_note"]
 
 
@@ -46,10 +50,10 @@ def test_vol_target_leverage_computed():
            "B": _series([-0.01, 0.02, -0.02, 0.03, -0.01, 0.01])}
     r = cb.analyze(frs, pods=["A", "B"], vol_target=0.10)
     assert r["ok"]
-    lev = r["vol_target_leverage"]
+    eq = r["schemes"]["equal_capital"]
+    lev = eq["vol_target_leverage"]
     assert lev is not None and lev > 0
-    # leverage x combined vol ~= target vol
-    assert abs(lev * r["combined"]["ann_vol"] - 0.10) < 1e-2
+    assert abs(lev * eq["ann_vol"] - 0.10) < 1e-2  # leverage x combined vol ~= target vol
 
 
 def test_needs_two_pods():

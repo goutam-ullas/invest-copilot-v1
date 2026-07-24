@@ -482,7 +482,14 @@ def _ensure_book_table(conn) -> None:
 
 
 def _fetch_sectors(conn, syms: list[str]) -> dict:
-    """{symbol: sector} from sharadar_tickers (the QV panel's sector source). None on miss. Read-only."""
+    """{symbol: sector} from sharadar_tickers. None on miss. Read-only.
+
+    KNOWN NON-PIT (mild): sharadar_tickers.sector is a CURRENT/static label — there is no dated sector column in
+    the Sharadar tables (sharadar_sf1 has none), so a backtest anchor uses today's sector. This is a pipeline-wide
+    property, not specific to the book: the whole factor stack (deep_backbone._sectors, factor_library's
+    within-(anchor,sector) z) reads the same static source. GICS sector reassignments are rare (a handful/year
+    across thousands of names), so the leak into sector-neutral construction is negligible; there is no PIT sector
+    source to switch to. Flagged for honesty, not fixable with current data."""
     out: dict = {}
     for s in syms:
         try:

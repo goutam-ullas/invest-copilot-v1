@@ -72,6 +72,7 @@ def main() -> None:
 
     # Construct + persist the FUND SUITE for every arm (free — reconstructs from the just-written components).
     from app.evals import fund_specs as fs
+    from app.evals import combined_book as cb
     for rm, mv in arms:
         for spec in fs.FUNDS:
             b = fl.persist_fund_snapshot(model_version=mv, spec=spec)
@@ -79,6 +80,12 @@ def main() -> None:
                    **{k: b.get(k) for k in ("ok", "anchor", "n_positions", "error")}}
             out["books"].append(rec)
             print("BOOK " + json.dumps(rec, default=str), flush=True)
+        # the multi-strat capstone — equal-capital pod aggregation (sealed like the funds, its own live track).
+        cbk = cb.persist_combined_book(model_version=mv, pods=cb.DEFAULT_PODS)
+        rec = {"arm": mv, "fund": "combined",
+               **{k: cbk.get(k) for k in ("ok", "anchor", "n_positions", "error")}}
+        out["books"].append(rec)
+        print("BOOK " + json.dumps(rec, default=str), flush=True)
 
     out["settle_book"] = fl.settle_book()
     print("SETTLE_BOOK " + json.dumps(out["settle_book"], default=str), flush=True)

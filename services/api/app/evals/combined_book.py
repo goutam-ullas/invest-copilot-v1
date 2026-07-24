@@ -61,34 +61,50 @@ def analyze(fund_return_series: dict, pods=None, *, vol_target: float = VOL_TARG
         return {"ok": False, "error": "too_few_common_anchors", "n": len(common)}
     series = {p: [fund_return_series[p][a] for a in common] for p in pods}
     vols = {p: _std(series[p]) for p in pods}
+    n = len(pods)
     inv = {p: (1.0 / vols[p] if vols[p] > 0 else 0.0) for p in pods}
     tot = sum(inv.values()) or 1.0
-    w = {p: inv[p] / tot for p in pods}                             # inverse-vol (risk-parity) capital weights
-    combined = [sum(w[p] * series[p][i] for p in pods) for i in range(len(common))]
+    weight_schemes = {
+        # THE LIVE SEALED book uses EQUAL-CAPITAL (1/N) — Goodhart-clean, no fitted/backtest-derived weights.
+        "equal_capital": {p: 1.0 / n for p in pods},
+        # inverse-vol (risk-parity) is an ILLUSTRATIVE analysis only — it uses in-sample vols, so it is NOT
+        # sealed or forward-tracked (that would bake a backtest-fitted weighting into the live book).
+        "inverse_vol": {p: inv[p] / tot for p in pods},
+    }
     corr = {}
     for i, a in enumerate(pods):
         for b in pods[i + 1:]:
             corr[f"{a}~{b}"] = (round(_pearson(series[a], series[b]), 3)
                                 if _pearson(series[a], series[b]) is not None else None)
-    combined_vol = _std(combined)
-    wavg_vol = sum(w[p] * vols[p] for p in pods)                    # what vol would be with perfect correlation
-    perf = pm._perf(combined, 1.0)
+
+    def _combine(w):
+        combined = [sum(w[p] * series[p][i] for p in pods) for i in range(len(common))]
+        cvol = _std(combined)
+        wavg = sum(w[p] * vols[p] for p in pods)                   # vol if pods were perfectly correlated
+        perf = pm._perf(combined, 1.0)
+        return {"capital_weights": {p: round(w[p], 3) for p in pods},
+                "sharpe": round((perf or {}).get("sharpe") or 0, 3),
+                "ann_vol": round(cvol, 4),
+                "max_drawdown": round((perf or {}).get("max_drawdown") or 0, 3),
+                "ann_return": round((perf or {}).get("ann_return") or 0, 4),
+                "decorrelation_ratio": (round(cvol / wavg, 3) if wavg > 0 else None),
+                "vol_target_leverage": (round(vol_target / cvol, 2) if cvol > 0 else None)}
+
+    schemes = {name: _combine(w) for name, w in weight_schemes.items()}
+    sealed_ratio = schemes["equal_capital"]["decorrelation_ratio"]
     return {
         "ok": True, "pods": pods, "n_anchors": len(common),
-        "capital_weights_inverse_vol": {p: round(w[p], 3) for p in pods},
         "pod_vol": {p: round(vols[p], 4) for p in pods},
         "pod_corr_matrix": corr,
-        "combined": {"sharpe": round((perf or {}).get("sharpe") or 0, 3),
-                     "ann_vol": round(combined_vol, 4),
-                     "max_drawdown": round((perf or {}).get("max_drawdown") or 0, 3),
-                     "ann_return": round((perf or {}).get("ann_return") or 0, 4)},
-        "decorrelation_ratio": (round(combined_vol / wavg_vol, 3) if wavg_vol > 0 else None),
-        "decorrelation_note": ("combined vol < weighted-avg pod vol => diversification is adding value"
-                               if (wavg_vol > 0 and combined_vol < wavg_vol)
-                               else "pods too correlated on this universe/horizon — need orthogonal strategy TYPES"),
+        "sealed_scheme": "equal_capital",
+        "schemes": schemes,
         "vol_target": vol_target,
-        "vol_target_leverage": (round(vol_target / combined_vol, 2) if combined_vol > 0 else None),
-        "leverage_note": "Sharpe-invariant — leverage scales return to the target vol, it does not add alpha.",
+        "decorrelation_note": ("combined vol < weighted-avg pod vol => diversification is adding value"
+                               if (sealed_ratio is not None and sealed_ratio < 1.0)
+                               else "pods too correlated on this universe/horizon — need orthogonal strategy TYPES"),
+        "note": "The LIVE SEALED combined book uses EQUAL-CAPITAL (1/N — Goodhart-clean, no fitted weights). "
+                "'inverse_vol' is an illustrative risk-parity analysis only, NOT what is sealed/forward-tracked. "
+                "Leverage-to-vol is Sharpe-invariant (scales return to the target vol, adds no alpha).",
     }
 
 
@@ -136,14 +152,22 @@ def persist_combined_book(anchor: str | None = None, *, model_version=None, pods
                     {"a": anchor, "mv": model_version, "bt": label, "s": sym, "reg": region,
                      "w": float(w), "sec": sectors.get(sym)})
             conn.commit()
+            # Seal the combined book's commitment WRITE-ONCE (same mechanism as the funds/signal ledger) so the
+            # capstone has a real, checkable seal — not a read-time recompute of mutable rows.
+            _dig = fl._book_anchor_digest(conn, anchor, model_version, label)
+            commit = fl._record_commitment(conn, fl._COMMIT_LEDGER_BOOK, anchor, model_version, label,
+                                           _dig, len(merged))
             from . import book_construction as bc
             diag = bc.book_diagnostics(merged, sectors)
     except Exception as e:
         log.warning("persist_combined_book failed: %s", e)
         return {"ok": False, "error": str(e)}
     return {"ok": True, "anchor": anchor, "model_version": model_version, "label": label,
-            "pods": list(pods), "capital_each": round(1.0 / len(pods), 3),
-            "n_positions": len(merged), "diagnostics": diag}
+            "pods": list(pods), "capital_each": round(1.0 / len(pods), 3), "alloc": "equal_capital",
+            "n_positions": len(merged), "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "commitment_verified": (commit or {}).get("verified"),
+            "first_seal": (commit or {}).get("first_seal")}
 
 
 def run(*, use_db: bool = True, pods=None) -> dict:
@@ -164,13 +188,15 @@ def _summary(o) -> str:
         d = o.get(key) or {}
         if not d.get("ok"):
             L.append(f"  [{key}] {d.get('error')}"); continue
-        c = d["combined"]
-        L.append(f"  [{key}] pods={d['pods']}")
-        L.append(f"      capital(inv-vol)={d['capital_weights_inverse_vol']} pod_vol={d['pod_vol']}")
+        L.append(f"  [{key}] pods={d['pods']} pod_vol={d['pod_vol']}")
         L.append(f"      corr={d['pod_corr_matrix']}")
-        L.append(f"      COMBINED Sharpe={c['sharpe']} vol={c['ann_vol']} maxDD={c['max_drawdown']} | "
-                 f"decorr_ratio={d['decorrelation_ratio']} ({d['decorrelation_note']})")
-        L.append(f"      vol-target {d['vol_target']} -> leverage x{d['vol_target_leverage']} ({d['leverage_note']})")
+        for name, s in d["schemes"].items():
+            tag = "  [SEALED LIVE]" if name == d["sealed_scheme"] else "  [illustrative]"
+            L.append(f"      {name:14s}{tag} Sharpe={s['sharpe']} vol={s['ann_vol']} maxDD={s['max_drawdown']} "
+                     f"decorr={s['decorrelation_ratio']} lev@{d['vol_target']}=x{s['vol_target_leverage']}")
+        L.append(f"      -> {d['decorrelation_note']}")
+    L.append("  NOTE: the sealed/forward-tracked combined book is EQUAL-CAPITAL (Goodhart-clean); inverse-vol is "
+             "analysis only.")
     for c in o.get("caveats", []):
         L.append(f"    - {c}")
     return "\n".join(L)
