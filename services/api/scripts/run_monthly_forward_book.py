@@ -87,8 +87,19 @@ def main() -> None:
         out["books"].append(rec)
         print("BOOK " + json.dumps(rec, default=str), flush=True)
 
-    out["settle_book"] = fl.settle_book()
+    # DETERMINISTIC pods (arm-independent, own model_version) — persist ONCE, settled at their own horizon.
+    from app.evals import event_pod as evp
+    ev = evp.persist_event_book()
+    out["books"].append({"arm": evp.EVENT_POD_MODEL_VERSION, "fund": "event_pead",
+                         **{k: ev.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+    print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+
+    out["settle_book"] = fl.settle_book()   # LLM books settle at 365d
     print("SETTLE_BOOK " + json.dumps(out["settle_book"], default=str), flush=True)
+    # the event pod is PEAD -> settle at ~90d (its natural drift horizon), NOT 365d.
+    out["settle_event"] = fl.settle_book(horizon=evp.EVENT_POD_HORIZON_DAYS,
+                                         model_version=evp.EVENT_POD_MODEL_VERSION)
+    print("SETTLE_EVENT " + json.dumps(out["settle_event"], default=str), flush=True)
 
     persisted = sum(int(s.get("persisted") or 0) for s in out["snapshots"])
     books_ok = sum(1 for b in out["books"] if b.get("ok"))

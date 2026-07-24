@@ -568,6 +568,27 @@ def _prev_book(conn, anchor: str, model_version: str, book_type: str) -> dict:
         return {}
 
 
+def _persist_book(conn, anchor: str, model_version: str, book_type: str, weights: dict, sectors: dict,
+                  region: str = "us"):
+    """Shared persistence tail for EVERY paper book (funds, event/deterministic pods, combined): replace the
+    (anchor, model_version, book_type) positions, commit, then WRITE-ONCE seal the commitment. Callers own the
+    scoring -> weights; this is the ONE persist+seal code path. Returns (diagnostics, commit_dict)."""
+    from . import book_construction as bc
+    conn.execute(text("DELETE FROM paper_book_positions WHERE anchor_date=:a AND model_version=:mv "
+                      "AND book_type=:bt"), {"a": anchor, "mv": model_version, "bt": book_type})
+    for sym, w in weights.items():
+        conn.execute(text(
+            "INSERT INTO paper_book_positions (anchor_date, model_version, book_type, symbol, region, "
+            "weight, sector) VALUES (:a,:mv,:bt,:s,:reg,:w,:sec)"),
+            {"a": anchor, "mv": model_version, "bt": book_type, "s": sym, "reg": region,
+             "w": float(w), "sec": sectors.get(sym)})
+    conn.commit()
+    diag = bc.book_diagnostics(weights, sectors)
+    dig = _book_anchor_digest(conn, anchor, model_version, book_type)
+    commit = _record_commitment(conn, _COMMIT_LEDGER_BOOK, anchor, model_version, book_type, dig, len(weights))
+    return diag, commit
+
+
 def persist_book_snapshot(anchor: str | None = None, *, model_version: str = LEDGER_MODEL_VERSION,
                           book_type: str = "ls", region: str = "us", **book_kwargs) -> dict:
     """FREE (no LLM — reads existing ledger rows). Construct the paper book at `anchor` (default: the arm's LATEST
@@ -603,19 +624,7 @@ def persist_book_snapshot(anchor: str | None = None, *, model_version: str = LED
             weights = bc.book_weights(scores, sectors, adv=adv, prev=prev, book_type=book_type, **book_kwargs)
             if not weights:
                 return {"ok": False, "error": "degenerate_book", "anchor": anchor}
-            conn.execute(text("DELETE FROM paper_book_positions WHERE anchor_date=:a AND model_version=:mv "
-                              "AND book_type=:bt"), {"a": anchor, "mv": model_version, "bt": book_type})
-            for sym, w in weights.items():
-                conn.execute(text(
-                    "INSERT INTO paper_book_positions (anchor_date, model_version, book_type, symbol, region, "
-                    "weight, sector) VALUES (:a,:mv,:bt,:s,:reg,:w,:sec)"),
-                    {"a": anchor, "mv": model_version, "bt": book_type, "s": sym, "reg": region,
-                     "w": float(w), "sec": sectors.get(sym)})
-            conn.commit()
-            diag = bc.book_diagnostics(weights, sectors)
-            # Seal the book's positions WRITE-ONCE (see _record_commitment).
-            _bdig = _book_anchor_digest(conn, anchor, model_version, book_type)
-            commit = _record_commitment(conn, _COMMIT_LEDGER_BOOK, anchor, model_version, book_type, _bdig, len(weights))
+            diag, commit = _persist_book(conn, anchor, model_version, book_type, weights, sectors, region)
     except Exception as e:
         log.warning("persist_book_snapshot failed: %s", e)
         return {"ok": False, "error": str(e)}
@@ -667,18 +676,7 @@ def persist_fund_snapshot(anchor: str | None = None, *, model_version: str = LED
                                       turnover_budget=spec.turnover_budget, capacity_frac=spec.capacity_frac)
             if not weights:
                 return {"ok": False, "error": "degenerate_book", "anchor": anchor, "fund": spec.label}
-            conn.execute(text("DELETE FROM paper_book_positions WHERE anchor_date=:a AND model_version=:mv "
-                              "AND book_type=:bt"), {"a": anchor, "mv": model_version, "bt": spec.label})
-            for sym, w in weights.items():
-                conn.execute(text(
-                    "INSERT INTO paper_book_positions (anchor_date, model_version, book_type, symbol, region, "
-                    "weight, sector) VALUES (:a,:mv,:bt,:s,:reg,:w,:sec)"),
-                    {"a": anchor, "mv": model_version, "bt": spec.label, "s": sym, "reg": region,
-                     "w": float(w), "sec": sectors.get(sym)})
-            conn.commit()
-            diag = bc.book_diagnostics(weights, sectors)
-            _bdig = _book_anchor_digest(conn, anchor, model_version, spec.label)
-            commit = _record_commitment(conn, _COMMIT_LEDGER_BOOK, anchor, model_version, spec.label, _bdig, len(weights))
+            diag, commit = _persist_book(conn, anchor, model_version, spec.label, weights, sectors, region)
     except Exception as e:
         log.warning("persist_fund_snapshot(%s) failed: %s", getattr(spec, "label", "?"), e)
         return {"ok": False, "error": str(e)}

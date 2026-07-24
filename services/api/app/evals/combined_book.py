@@ -143,22 +143,8 @@ def persist_combined_book(anchor: str | None = None, *, model_version=None, pods
                     merged[sym] = merged.get(sym, 0.0) + a_cap * float(wt)
                     sectors[sym] = sec
             merged = {s: w for s, w in merged.items() if abs(w) > 1e-9}
-            conn.execute(text("DELETE FROM paper_book_positions WHERE anchor_date=:a AND model_version=:mv "
-                              "AND book_type=:bt"), {"a": anchor, "mv": model_version, "bt": label})
-            for sym, w in merged.items():
-                conn.execute(text(
-                    "INSERT INTO paper_book_positions (anchor_date, model_version, book_type, symbol, region, "
-                    "weight, sector) VALUES (:a,:mv,:bt,:s,:reg,:w,:sec)"),
-                    {"a": anchor, "mv": model_version, "bt": label, "s": sym, "reg": region,
-                     "w": float(w), "sec": sectors.get(sym)})
-            conn.commit()
-            # Seal the combined book's commitment WRITE-ONCE (same mechanism as the funds/signal ledger) so the
-            # capstone has a real, checkable seal — not a read-time recompute of mutable rows.
-            _dig = fl._book_anchor_digest(conn, anchor, model_version, label)
-            commit = fl._record_commitment(conn, fl._COMMIT_LEDGER_BOOK, anchor, model_version, label,
-                                           _dig, len(merged))
-            from . import book_construction as bc
-            diag = bc.book_diagnostics(merged, sectors)
+            # Shared persist+seal tail (WRITE-ONCE commitment) — the same code path as the funds/pods.
+            diag, commit = fl._persist_book(conn, anchor, model_version, label, merged, sectors, region)
     except Exception as e:
         log.warning("persist_combined_book failed: %s", e)
         return {"ok": False, "error": str(e)}

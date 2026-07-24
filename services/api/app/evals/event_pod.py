@@ -32,6 +32,10 @@ log = logging.getLogger(__name__)
 
 DRIFT_WINDOW_DAYS = 90
 SURPRISE_CAP = 50.0  # percent — winsorize huge small-EPS surprises before the cross-sectional z
+# The event pod is DETERMINISTIC (arm-independent) -> it gets its OWN model_version, NOT the LLM arms'
+# (persisting identical deterministic books under each LLM arm was a bug). PEAD's natural horizon is ~90d.
+EVENT_POD_MODEL_VERSION = "event_pead:v1"
+EVENT_POD_HORIZON_DAYS = 90
 
 
 def event_score(conn, sym: str, anchor: str, *, drift_window_days: int = DRIFT_WINDOW_DAYS,
@@ -258,15 +262,16 @@ def backtest(*, use_db: bool = True, name_cap: float = 0.05) -> dict:
 def persist_event_book(anchor: str | None = None, *, universe: str = "easy_games",
                        model_version: str | None = None, book_type: str = "event_pead", region: str = "us",
                        names=None, **book_kwargs) -> dict:
-    """FREE. Build + persist + SEAL the event (PEAD) book at `anchor`. Deterministic (reads earnings_actuals), so
-    it does not depend on an LLM arm — but it is stored under a `model_version` so combined_book can aggregate it
-    with that arm's funds (default = the v1 arm). `names` overrides the universe (else easy_games cohort). Book is
-    L/S market-neutral by default. Sealed write-once like the funds. Never raises."""
+    """FREE. Build + persist + SEAL the event (PEAD) book at `anchor`. DETERMINISTIC (reads earnings_actuals) and
+    arm-INDEPENDENT, so it is stored under its OWN model_version (`event_pead:v1`), NOT the LLM arms (storing
+    identical deterministic books under each LLM arm was a bug). `names` overrides the universe (else easy_games
+    cohort). L/S market-neutral by default. Write-once sealed. Settled at ~90d (PEAD's horizon), not 365d — via
+    the shared settle_book(horizon=90, model_version=EVENT_POD_MODEL_VERSION). Never raises."""
     from . import forward_ledger as fl
     from . import book_construction as bc
     from . import qv_capacity as qc
     from . import easy_games_universe as eg
-    model_version = model_version or fl.LEDGER_MODEL_VERSION
+    model_version = model_version or EVENT_POD_MODEL_VERSION
     anchor = anchor or date.today().isoformat()
     try:
         with fl.get_engine().connect() as conn:
@@ -291,19 +296,7 @@ def persist_event_book(anchor: str | None = None, *, universe: str = "easy_games
                                       book_type=book_kwargs.pop("shape", "ls"), **book_kwargs)
             if not weights:
                 return {"ok": False, "error": "degenerate_book", "anchor": anchor}
-            conn.execute(text("DELETE FROM paper_book_positions WHERE anchor_date=:a AND model_version=:mv "
-                              "AND book_type=:bt"), {"a": anchor, "mv": model_version, "bt": book_type})
-            for sym, w in weights.items():
-                conn.execute(text(
-                    "INSERT INTO paper_book_positions (anchor_date, model_version, book_type, symbol, region, "
-                    "weight, sector) VALUES (:a,:mv,:bt,:s,:reg,:w,:sec)"),
-                    {"a": anchor, "mv": model_version, "bt": book_type, "s": sym, "reg": region,
-                     "w": float(w), "sec": sectors.get(sym)})
-            conn.commit()
-            dig = fl._book_anchor_digest(conn, anchor, model_version, book_type)
-            commit = fl._record_commitment(conn, fl._COMMIT_LEDGER_BOOK, anchor, model_version, book_type,
-                                           dig, len(weights))
-            diag = bc.book_diagnostics(weights, sectors)
+            diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights, sectors, region)
     except Exception as e:
         log.warning("persist_event_book failed: %s", e)
         return {"ok": False, "error": str(e)}
