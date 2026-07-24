@@ -1253,6 +1253,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260715_0226",
         module="app.migrations.versions.v20260723_0227_tool_api_usage",
     ),
+    Migration(
+        revision="20260724_0228",
+        down_revision="20260723_0227",
+        module="app.migrations.versions.v20260724_0228_analyst_tables_ddl",
+    ),
 ]
 
 
