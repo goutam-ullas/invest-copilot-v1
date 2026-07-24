@@ -12,9 +12,16 @@ def conn():
     c = e.connect()
     c.execute(text("CREATE TABLE earnings_actuals (symbol TEXT, period_end TEXT, surprise_pct REAL, "
                    "actual_eps REAL, estimated_eps REAL, reported_at TEXT)"))
+    c.execute(text("CREATE TABLE sharadar_sep (ticker TEXT, date TEXT, closeadj REAL)"))  # for _price_asof
     c.commit()
     yield c
     c.close()
+
+
+def _price(c, sym, d, px):
+    c.execute(text("INSERT INTO sharadar_sep (ticker, date, closeadj) VALUES (:t,:d,:p)"),
+              {"t": sym, "d": d, "p": px})
+    c.commit()
 
 
 def _add(c, sym, reported_at, surprise_pct=None, actual=None, est=None, period_end="2026-06-30"):
@@ -66,6 +73,28 @@ def test_surprise_capped(conn):
     _add(conn, "GGG", "2026-07-22", surprise_pct=500.0)       # tiny-EPS blowout, reported same day (decay~1)
     v = ep.event_score(conn, "GGG", "2026-07-22", surprise_cap=50.0)
     assert v is not None and v <= 50.0 + 1e-9, "huge surprises winsorized to the cap"
+
+
+def test_reaction_positive_jump(conn):
+    _add(conn, "AAA", "2026-07-05", surprise_pct=5.0)   # reported 2026-07-05
+    _price(conn, "AAA", "2026-07-04", 100.0)            # close before
+    _price(conn, "AAA", "2026-07-07", 110.0)            # close report+2 -> +10% jump
+    v = ep.announcement_reaction(conn, "AAA", "2026-07-22", pre_days=1, post_days=2)
+    assert v is not None and v > 0, "a positive announcement jump drifts up"
+    assert abs(v - 0.10 * (1 - 17 / 90)) < 1e-6         # +10% reaction, 17d decay
+
+
+def test_reaction_pit_guard_drops_unobserved_window(conn):
+    _add(conn, "BBB", "2026-07-20", surprise_pct=5.0)   # reported 2 days before the anchor
+    _price(conn, "BBB", "2026-07-19", 100.0)
+    _price(conn, "BBB", "2026-07-25", 120.0)            # report+2 = 2026-07-22 == anchor? guard is strict >
+    # anchor 2026-07-21 -> report(07-20)+2 = 07-22 > 07-21 -> window not fully observed -> None (no look-ahead)
+    assert ep.announcement_reaction(conn, "BBB", "2026-07-21", post_days=2) is None
+
+
+def test_reaction_none_when_no_prices(conn):
+    _add(conn, "CCC", "2026-07-05", surprise_pct=5.0)   # earnings but no price rows
+    assert ep.announcement_reaction(conn, "CCC", "2026-07-22") is None
 
 
 def test_event_scores_drops_none(conn):

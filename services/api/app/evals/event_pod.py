@@ -104,6 +104,48 @@ def event_score(conn, sym: str, anchor: str, *, drift_window_days: int = DRIFT_W
     return s * decay
 
 
+def announcement_reaction(conn, sym: str, anchor: str, *, drift_window_days: int = DRIFT_WINDOW_DAYS,
+                          pre_days: int = 1, post_days: int = 2, cap: float = 0.30) -> float | None:
+    """RETURN-based earnings signal: the stock's price REACTION around its most-recent earnings report within the
+    drift window — return from close(report - pre_days) to close(report + post_days), decayed. The market's
+    reaction to the print is often a stronger drift predictor than the accounting surprise itself.
+
+    STRICT PIT: returns None if the reaction window extends past the anchor (report + post_days > anchor) — using
+    post-report prices that don't exist yet at the anchor would be look-ahead. None also when no earnings in the
+    window or prices missing. Never raises."""
+    from . import alpha_phase_a as pa
+    ad = date.fromisoformat(anchor)
+    lo = (ad - timedelta(days=drift_window_days)).isoformat()
+    try:
+        row = conn.execute(text("""
+            SELECT CAST(reported_at AS text) AS rat FROM earnings_actuals
+             WHERE symbol=:s AND reported_at IS NOT NULL
+               AND CAST(reported_at AS text) <= :a AND CAST(reported_at AS text) >= :lo
+             ORDER BY reported_at DESC LIMIT 1"""),
+            {"s": sym.upper(), "a": anchor, "lo": lo}).fetchone()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+    if not row:
+        return None
+    try:
+        rd = date.fromisoformat(str(row[0])[:10])
+    except Exception:
+        return None
+    if (rd + timedelta(days=post_days)) > ad:            # reaction not fully observed at the anchor -> PIT drop
+        return None
+    p_pre = pa._price_asof(conn, sym, (rd - timedelta(days=pre_days)).isoformat())
+    p_post = pa._price_asof(conn, sym, (rd + timedelta(days=post_days)).isoformat())
+    if not (p_pre and p_post and p_pre > 0):
+        return None
+    reaction = max(-cap, min(cap, p_post / p_pre - 1.0))
+    decay = max(0.0, 1.0 - (ad - rd).days / float(drift_window_days))
+    return reaction * decay
+
+
 def event_scores(conn, anchor: str, syms, **kw) -> dict:
     """Cross-section {symbol: event_score} for `syms` at `anchor` (drops names with no active drift)."""
     out = {}
@@ -276,16 +318,22 @@ def horizon_probe(horizons=(90, 365), *, winsor_p: float = 0.02) -> dict:
     raw AND SUE, on the saved easy_games grid. Recomputes forward returns at each horizon via _fwd_return, so it
     answers 'is PEAD's edge at its NATURAL ~90d horizon, and does SUE help?' directly. IN-SAMPLE; never raises.
 
-    RESULT (2026-07-24, easy_games 2024-25, 18 anchors): weak-to-null everywhere — 90d gives a modestly better
-    L/S Sharpe (~0.2 vs ~0.13 at 365d, confirming the shorter horizon) but ICs are all within +/-0.025 and SUE
-    does NOT beat raw. The EPS-surprise signal itself is weak on this window; the earnings-RETURN reaction /
-    guidance-direction are the stronger levers (see the memo). Kept as a reproducible in-code check."""
+    RESULT (2026-07-24/25, easy_games 2024-25, 18 anchors): NULL-to-weak across ALL 8 configs {surprise raw, SUE,
+    return-reaction, combo} x {90d, 365d}. 90d gives a modestly better L/S Sharpe for surprise (~0.2 vs ~0.13) but
+    all ICs are within +/-0.035; SUE does NOT beat raw; and the RETURN-REACTION (hypothesized to beat accounting
+    surprise) is actually WORSE (Sharpe -0.32 @90d, IC -0.028 @365d). The one positive Sharpe (combo @365d +0.31)
+    has a NEGATIVE rank-IC -> non-monotonic noise at n=18. FALSIFIED: the event-driven signal shows no clean edge
+    on this window/universe in any tested form (2024-25 was a momentum/growth regime where PEAD underreaction is
+    weak; 18 anchors underpowered; PEAD is decayed and only attention/ML-conditioned forms survive). The pod is a
+    real DIVERSIFIER (corr 0.04 to the ensemble) but ~0 alpha here -> does not lift the combined book. Kept sealed
+    + forward-tracked (the live 90d ledger is the arbiter); do NOT keep engineering event variants without a
+    deeper panel or the attention/ML form. Reproducible in-code check."""
     import gzip
     import json as _json
     import math
     from . import book_backtest as bb
+    bb._ensure_env()  # BEFORE importing alpha_phase_a / db (config caches NEON at class-def)
     from . import alpha_phase_a as pa
-    bb._ensure_env()
     from ..db import get_engine
     try:
         rows = _json.load(gzip.open(bb._ROWS_GZ))
@@ -296,6 +344,7 @@ def horizon_probe(horizons=(90, 365), *, winsor_p: float = 0.02) -> dict:
         for r in rows:
             r["_e_raw"] = event_score(conn, r["sym"], r["anchor"], standardize=False)
             r["_e_sue"] = event_score(conn, r["sym"], r["anchor"], standardize=True)
+            r["_react"] = announcement_reaction(conn, r["sym"], r["anchor"])
             for h in horizons:
                 r[f"_r{h}"] = pa._fwd_return(conn, r["sym"], r["anchor"], h)
             by_a.setdefault(r["anchor"], []).append(r)
@@ -307,10 +356,11 @@ def horizon_probe(horizons=(90, 365), *, winsor_p: float = 0.02) -> dict:
         lo, hi = s[int(winsor_p * n)], s[min(n - 1, int((1 - winsor_p) * n))]
         return [min(hi, max(lo, v)) for v in vals]
 
-    def _score(ekey, h):
+    def _score(sig_of, h):
+        """sig_of(row) -> signal value or None. Per-anchor z + tercile L/S at horizon h."""
         xs, ys, ls = [], [], []
         for grp in by_a.values():
-            ev = [(r[ekey], r[f"_r{h}"]) for r in grp if r.get(ekey) is not None and r.get(f"_r{h}") is not None]
+            ev = [(sig_of(r), r[f"_r{h}"]) for r in grp if sig_of(r) is not None and r.get(f"_r{h}") is not None]
             if len(ev) < 8:
                 continue
             rets = _winsor([x[1] for x in ev]); ze = pa._z([x[0] for x in ev])
@@ -325,9 +375,19 @@ def horizon_probe(horizons=(90, 365), *, winsor_p: float = 0.02) -> dict:
             sh = (m * ppy) / (sd * math.sqrt(ppy)) if sd > 0 else 0.0
         return {"ic": round(ic or 0, 4), "ls_sharpe": round(sh or 0, 3), "n_anchors": len(ls)}
 
+    # per-anchor combo = equal-z(surprise, reaction) over names having BOTH (attach as _combo)
+    for grp in by_a.values():
+        both = [r for r in grp if r.get("_e_raw") is not None and r.get("_react") is not None]
+        if len(both) >= 3:
+            zs = pa._z([r["_e_raw"] for r in both]); zr = pa._z([r["_react"] for r in both])
+            for i, r in enumerate(both):
+                r["_combo"] = (zs[i] + zr[i]) / 2.0
+
+    signals = {"surprise_raw": lambda r: r.get("_e_raw"), "surprise_sue": lambda r: r.get("_e_sue"),
+               "return_reaction": lambda r: r.get("_react"), "combo_surprise+reaction": lambda r: r.get("_combo")}
     out = {"ok": True, "test": "pead_horizon_probe", "grid": {}}
     for h in horizons:
-        out["grid"][f"{h}d"] = {"raw": _score("_e_raw", h), "sue": _score("_e_sue", h)}
+        out["grid"][f"{h}d"] = {name: _score(fn, h) for name, fn in signals.items()}
     return out
 
 
