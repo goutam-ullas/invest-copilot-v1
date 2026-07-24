@@ -1445,6 +1445,7 @@ def run_lead_analyst(
     db_engine: Any = None,
     model_override: str | None = None,
     evidence_ledger: dict | None = None,
+    engine_anchor: dict | None = None,
 ) -> dict[str, Any]:
     """
     Run the Lead Analyst agentic loop for a single symbol.
@@ -1517,6 +1518,24 @@ def run_lead_analyst(
                 )
     except Exception as _re_e:
         log.warning("run_lead_analyst(%s): researcher failed softly: %s", symbol, _re_e)
+
+    # ── Hybrid: engine-anchored valuation ──────────────────────────────────
+    # When an `engine_anchor` is supplied (the hybrid path — a symbol surfaced
+    # in depth), steer LA's DCF toward the expectations engine's fair value by
+    # seeding its overrides, and lock the valuation in the prompt so the loop
+    # narrates AROUND the number instead of authoring a competing one. The
+    # caller (run_hybrid_analyst) hard-anchors the final targets/view/conviction
+    # after this returns. No-op when engine_anchor is None.
+    engine_anchor_section = ""
+    if engine_anchor:
+        try:
+            from .hybrid_valuation import anchor_to_overrides, anchor_prompt_section
+            _preloaded_overrides = {**_preloaded_overrides, **anchor_to_overrides(engine_anchor)}
+            engine_anchor_section = anchor_prompt_section(engine_anchor)
+            log.info("run_lead_analyst(%s): engine anchor applied (p50=%s)",
+                     symbol, engine_anchor.get("p50"))
+        except Exception as _ea_e:
+            log.warning("run_lead_analyst(%s): engine anchor failed softly: %s", symbol, _ea_e)
 
     # Build system prompt
     system = _build_system_prompt(
@@ -1763,6 +1782,7 @@ def run_lead_analyst(
         f"## QUANT BRIEFING\n{quant_briefing_text}\n\n"
         f"{top_down_section}"
         f"{macro_context_section}"
+        f"{engine_anchor_section}"
         f"{scenario_prior_section}"
         f"## EVIDENCE (SEC Filings & Other Sources)\n"
         f"{evidence_context or 'No filing evidence available.'}\n"

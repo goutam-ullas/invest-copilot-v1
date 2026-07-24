@@ -49,6 +49,12 @@ import os
 
 LA_MV = "lead_analyst:v1"
 ENGINE_MV = "expectations_engine:v1"
+# Hybrid: an LA-shaped RICH row (rooted on the engine's valuation) written on
+# demand when a symbol is surfaced in depth. When XE_READ_PREFER_HYBRID is ON it
+# outranks BOTH the thin engine row and the legacy LA row per symbol, so a
+# surfaced symbol serves full depth while every other covered symbol still
+# serves the thin engine row.
+HYBRID_MV = "hybrid:v1"
 
 
 def prefer_engine() -> bool:
@@ -57,25 +63,40 @@ def prefer_engine() -> bool:
     return os.getenv("XE_READ_PREFER_ENGINE", "0").lower() in ("1", "true", "yes")
 
 
+def prefer_hybrid() -> bool:
+    """True when the hybrid rich-row read switch is ON (default OFF → byte-identical
+    to the engine-only behavior). Read per call for a no-redeploy flip."""
+    return os.getenv("XE_READ_PREFER_HYBRID", "0").lower() in ("1", "true", "yes")
+
+
 def mv_filter(col: str = "model_version") -> str:
     """WHERE-clause boolean fragment for an ALLOWLIST reader.
 
     OFF → ``model_version = 'lead_analyst:v1'`` (unchanged).
-    ON  → ``model_version IN ('lead_analyst:v1', 'expectations_engine:v1')``.
+    engine ON → ``... IN ('lead_analyst:v1', 'expectations_engine:v1')``.
+    hybrid ON → adds ``'hybrid:v1'`` to the allowlist.
     """
+    allow = [LA_MV]
     if prefer_engine():
-        return f"{col} IN ('{LA_MV}', '{ENGINE_MV}')"
-    return f"{col} = '{LA_MV}'"
+        allow.append(ENGINE_MV)
+    if prefer_hybrid():
+        allow.append(HYBRID_MV)
+    if len(allow) == 1:
+        return f"{col} = '{LA_MV}'"
+    return f"{col} IN ({', '.join(chr(39) + m + chr(39) for m in allow)})"
 
 
 def mv_prefer_order(col: str = "model_version") -> str:
-    """Ordering PREFIX that makes the engine row win the per-symbol pick.
+    """Ordering PREFIX that makes the preferred row win the per-symbol pick.
 
     Insert immediately BEFORE the reader's existing ``run_ts DESC``. Empty when
-    OFF, so the reader's ordering is byte-identical in the ship-dark state. When
-    ON, returns ``"(model_version = 'expectations_engine:v1') DESC, "`` which sorts
-    the engine row ahead of the LA row for the same symbol on both PG and SQLite.
+    all switches are OFF (byte-identical ship-dark). engine-ON keeps the original
+    boolean prefix. hybrid-ON uses a portable CASE (hybrid > engine > else) that
+    sorts a rich hybrid row ahead of the thin engine row on both PG and SQLite.
     """
+    if prefer_hybrid():
+        return (f"CASE {col} WHEN '{HYBRID_MV}' THEN 2 "
+                f"WHEN '{ENGINE_MV}' THEN 1 ELSE 0 END DESC, ")
     if prefer_engine():
         return f"({col} = '{ENGINE_MV}') DESC, "
     return ""
@@ -91,6 +112,6 @@ def denylist_filter(col: str = "model_version") -> str:
     ON  → ``1 = 1`` — no exclusion; engine rows are included and, combined with
           ``mv_prefer_order()`` in the reader's ORDER BY, preferred per symbol.
     """
-    if prefer_engine():
+    if prefer_engine() or prefer_hybrid():
         return "1 = 1"
     return f"({col} IS NULL OR {col} <> '{ENGINE_MV}')"

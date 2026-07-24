@@ -1,0 +1,160 @@
+"""Hybrid research — pure valuation glue (no DB/LLM)."""
+import json
+import os
+
+import pytest
+
+from app.engines import hybrid_valuation as hv
+
+
+def _engine_row(**over):
+    row = {
+        "symbol": "NVDA", "region": "us", "run_ts": "2026-07-24T00:00:00+00:00",
+        "model_version": "expectations_engine:v1", "view": "POSITIVE", "conviction": 62,
+        "thesis": "market underprices networking attach",
+        "target_range": json.dumps({"low": 90.0, "base": 120.0, "high": 160.0}),
+        "checklist_json": json.dumps({
+            "variant_perception": "Street underrates the attach rate.",
+            "p_beat_sector_pct": 70.0,
+            "stress_summary": {"fair_value_p10": 90.0, "fair_value_p50": 120.0, "fair_value_p90": 160.0},
+            "driver_posteriors": {"g0": 0.18, "mstar": 0.32, "wacc": 0.09},
+        }),
+    }
+    row.update(over)
+    return row
+
+
+# ── anchor extraction ────────────────────────────────────────────────────────
+
+def test_anchor_from_row_full():
+    a = hv.engine_anchor_from_row(_engine_row())
+    assert a["p10"] == 90.0 and a["p50"] == 120.0 and a["p90"] == 160.0
+    assert a["p_beat_sector_pct"] == 70.0
+    assert a["view"] == "POSITIVE" and a["conviction"] == 62.0
+    assert a["implied_growth"] == 0.18 and a["terminal_margin"] == 0.32 and a["wacc"] == 0.09
+    assert a["variant_perception"].startswith("Street")
+
+
+def test_anchor_from_row_reads_dict_columns():
+    row = _engine_row()
+    row["target_range"] = json.loads(row["target_range"])       # PG JSONB dict
+    row["checklist_json"] = json.loads(row["checklist_json"])
+    a = hv.engine_anchor_from_row(row)
+    assert a["p50"] == 120.0 and a["p_beat_sector_pct"] == 70.0
+
+
+def test_anchor_falls_back_to_stress_summary_when_no_target_range():
+    row = _engine_row(target_range=None)
+    a = hv.engine_anchor_from_row(row)
+    assert a["p50"] == 120.0 and a["p10"] == 90.0     # from stress_summary
+
+
+def test_anchor_none_without_central_fair_value():
+    row = _engine_row(target_range=json.dumps({}), checklist_json=json.dumps({}))
+    assert hv.engine_anchor_from_row(row) is None
+
+
+# ── p_beat -> probs ──────────────────────────────────────────────────────────
+
+def test_scenario_probs_sum_to_one_and_lean_bull_when_pbeat_high():
+    p = hv.p_beat_to_scenario_probs(70.0)
+    assert abs(p["bull"] + p["base"] + p["bear"] - 1.0) < 1e-6
+    assert p["bull"] > p["bear"]
+
+
+def test_scenario_probs_symmetric_on_none():
+    p = hv.p_beat_to_scenario_probs(None)
+    assert p["bull"] == p["bear"]
+    assert abs(sum(p.values()) - 1.0) < 1e-6
+
+
+def test_scenario_probs_clamped():
+    p = hv.p_beat_to_scenario_probs(200.0)   # out of range -> clamped, still valid
+    assert abs(sum(p.values()) - 1.0) < 1e-6 and p["bull"] > p["bear"]
+
+
+# ── quantiles -> target_range (the key-shape fix) ────────────────────────────
+
+def test_target_range_has_frontend_keys():
+    a = hv.engine_anchor_from_row(_engine_row())
+    tr = hv.quantiles_to_target_range(a)
+    assert set(tr) == {"target_base", "target_low", "target_high", "expected", "probabilities"}
+    assert tr["target_base"] == 120.0 and tr["target_low"] == 90.0 and tr["target_high"] == 160.0
+    # expected is the prob-weighted blend of the ladder, between low and high.
+    assert 90.0 <= tr["expected"] <= 160.0
+    assert abs(sum(tr["probabilities"].values()) - 1.0) < 1e-6
+
+
+def test_expected_equals_weighted_blend():
+    a = hv.engine_anchor_from_row(_engine_row())
+    tr = hv.quantiles_to_target_range(a)
+    p = tr["probabilities"]
+    manual = round(p["bull"] * 160.0 + p["base"] * 120.0 + p["bear"] * 90.0, 4)
+    assert tr["expected"] == manual
+
+
+# ── overrides for the LA loop ────────────────────────────────────────────────
+
+def test_anchor_to_overrides_shape():
+    a = hv.engine_anchor_from_row(_engine_row())
+    ov = hv.anchor_to_overrides(a)
+    assert ov["growth_base"]["value"] == 0.18
+    assert ov["margin_y5"]["value"] == 0.32
+    assert ov["scenario_probabilities"]["value"] == hv.p_beat_to_scenario_probs(70.0)
+    assert ov["growth_base"]["source"] == "engine_anchor"
+
+
+def test_anchor_prompt_section_locks_valuation():
+    a = hv.engine_anchor_from_row(_engine_row())
+    s = hv.anchor_prompt_section(a)
+    assert "FIXED BY THE EXPECTATIONS ENGINE" in s
+    assert "$120.00" in s and "$90.00" in s and "$160.00" in s
+    assert "Street underrates" in s
+
+
+def test_anchor_prompt_empty_without_p50():
+    assert hv.anchor_prompt_section({"p50": None}) == ""
+
+
+# ── hard-anchor the verdict ──────────────────────────────────────────────────
+
+def test_hard_anchor_overwrites_targets_and_headline():
+    a = hv.engine_anchor_from_row(_engine_row())
+    verdict = {
+        "view": "NEGATIVE", "conviction_score": 30,          # LA drifted — must be overwritten
+        "target_base": 80.0, "target_low": 60.0, "target_high": 100.0,
+        "expected_price": 82.0,
+        "bull_cases": ["a"], "scorecard": {"valuation": "NEGATIVE"},  # narrative survives
+    }
+    out = hv.hard_anchor_verdict(verdict, a)
+    assert out["target_base"] == 120.0 and out["target_low"] == 90.0 and out["target_high"] == 160.0
+    assert out["view"] == "POSITIVE" and out["analyst_view"] == "POSITIVE"
+    assert out["conviction_score"] == 62.0 and out["conviction"] == 62.0
+    assert out["bull_cases"] == ["a"] and out["scorecard"] == {"valuation": "NEGATIVE"}  # untouched
+    assert out["_hybrid"] is True
+    assert out["_hybrid_engine_anchor_run_ts"] == a["run_ts"]
+    assert 90.0 <= out["expected_price"] <= 160.0
+
+
+def test_hard_anchor_noop_without_anchor():
+    v = {"target_base": 80.0}
+    assert hv.hard_anchor_verdict(v, None) == {"target_base": 80.0}
+
+
+# ── read_pref ordering (foundational) ────────────────────────────────────────
+
+def test_read_pref_off_is_byte_identical(monkeypatch):
+    from app.engines.expectations import read_pref as rp
+    monkeypatch.delenv("XE_READ_PREFER_ENGINE", raising=False)
+    monkeypatch.delenv("XE_READ_PREFER_HYBRID", raising=False)
+    assert rp.mv_filter() == "model_version = 'lead_analyst:v1'"
+    assert rp.mv_prefer_order() == ""
+
+
+def test_read_pref_hybrid_ranks_top(monkeypatch):
+    from app.engines.expectations import read_pref as rp
+    monkeypatch.setenv("XE_READ_PREFER_ENGINE", "1")
+    monkeypatch.setenv("XE_READ_PREFER_HYBRID", "1")
+    assert "hybrid:v1" in rp.mv_filter()
+    order = rp.mv_prefer_order()
+    assert "WHEN 'hybrid:v1' THEN 2" in order and "WHEN 'expectations_engine:v1' THEN 1" in order
