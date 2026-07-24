@@ -35,14 +35,18 @@ SURPRISE_CAP = 50.0  # percent — winsorize huge small-EPS surprises before the
 
 
 def event_score(conn, sym: str, anchor: str, *, drift_window_days: int = DRIFT_WINDOW_DAYS,
-                surprise_cap: float = SURPRISE_CAP) -> float | None:
+                surprise_cap: float = SURPRISE_CAP, standardize: bool = False, n_hist: int = 8) -> float | None:
     """PEAD signal: signed, linearly-decayed most-recent earnings surprise reported in
-    [anchor - drift_window, anchor]. PIT via reported_at <= anchor. None when no earnings fell in the window
-    (no active drift). Never raises."""
+    [anchor - drift_window, anchor]. PIT via reported_at <= anchor. None when no earnings fell in the window.
+
+    standardize=True -> SUE: divide the surprise by the name's OWN trailing surprise volatility (std of the prior
+    `n_hist` quarters' surprises, reported before this one). The documented-robust PEAD form — it normalizes for
+    the fact that a 5% surprise means very different things for a stable vs a volatile earner. Falls back to raw
+    when <3 prior surprises. Never raises."""
     lo = (date.fromisoformat(anchor) - timedelta(days=drift_window_days)).isoformat()
     try:
         row = conn.execute(text("""
-            SELECT surprise_pct, actual_eps, estimated_eps, CAST(reported_at AS text) AS rat
+            SELECT surprise_pct, actual_eps, estimated_eps, CAST(reported_at AS text) AS rat, period_end
               FROM earnings_actuals
              WHERE symbol = :s AND reported_at IS NOT NULL
                AND CAST(reported_at AS text) <= :a AND CAST(reported_at AS text) >= :lo
@@ -56,22 +60,41 @@ def event_score(conn, sym: str, anchor: str, *, drift_window_days: int = DRIFT_W
         return None
     if not row:
         return None
-    sp, ae, ee, rat = row
-    s = None
-    if sp is not None:
-        try:
-            s = float(sp)
-        except (TypeError, ValueError):
-            s = None
-    if s is None and ae is not None and ee is not None:  # derive if surprise_pct missing
-        try:
-            ee_f = float(ee)
-            if ee_f != 0:
-                s = (float(ae) - ee_f) / abs(ee_f) * 100.0
-        except (TypeError, ValueError):
-            s = None
+    sp, ae, ee, rat, pe = row
+
+    def _surprise(sp_, ae_, ee_):
+        if sp_ is not None:
+            try:
+                return float(sp_)
+            except (TypeError, ValueError):
+                pass
+        if ae_ is not None and ee_ is not None:
+            try:
+                ee_f = float(ee_)
+                return (float(ae_) - ee_f) / abs(ee_f) * 100.0 if ee_f != 0 else None
+            except (TypeError, ValueError):
+                pass
+        return None
+
+    s = _surprise(sp, ae, ee)
     if s is None:
         return None
+    if standardize:                                    # SUE: normalize by the name's own trailing surprise vol
+        try:
+            hist = conn.execute(text("""
+                SELECT surprise_pct, actual_eps, estimated_eps FROM earnings_actuals
+                 WHERE symbol=:s AND period_end < :pe AND reported_at IS NOT NULL
+                 ORDER BY period_end DESC LIMIT :n"""),
+                {"s": sym.upper(), "pe": pe, "n": n_hist}).fetchall()
+        except Exception:
+            conn.rollback(); hist = []
+        vals = [x for x in (_surprise(h[0], h[1], h[2]) for h in hist) if x is not None]
+        if len(vals) >= 3:
+            mu = sum(vals) / len(vals)
+            sd = (sum((x - mu) ** 2 for x in vals) / len(vals)) ** 0.5
+            if sd > 1e-6:
+                s = (s - mu) / sd                       # standardized surprise (SUE); leave raw if degenerate
+                surprise_cap = 5.0                       # SUE is in std units -> tighter winsor
     s = max(-surprise_cap, min(surprise_cap, s))       # winsorize
     try:
         days = (date.fromisoformat(anchor) - date.fromisoformat(str(rat)[:10])).days
@@ -248,6 +271,66 @@ def persist_event_book(anchor: str | None = None, *, universe: str = "easy_games
             "first_seal": (commit or {}).get("first_seal")}
 
 
+def horizon_probe(horizons=(90, 365), *, winsor_p: float = 0.02) -> dict:
+    """FAST standalone probe (no ensemble augmentation): PEAD signal IC + tercile-L/S Sharpe at each horizon, for
+    raw AND SUE, on the saved easy_games grid. Recomputes forward returns at each horizon via _fwd_return, so it
+    answers 'is PEAD's edge at its NATURAL ~90d horizon, and does SUE help?' directly. IN-SAMPLE; never raises.
+
+    RESULT (2026-07-24, easy_games 2024-25, 18 anchors): weak-to-null everywhere — 90d gives a modestly better
+    L/S Sharpe (~0.2 vs ~0.13 at 365d, confirming the shorter horizon) but ICs are all within +/-0.025 and SUE
+    does NOT beat raw. The EPS-surprise signal itself is weak on this window; the earnings-RETURN reaction /
+    guidance-direction are the stronger levers (see the memo). Kept as a reproducible in-code check."""
+    import gzip
+    import json as _json
+    import math
+    from . import book_backtest as bb
+    from . import alpha_phase_a as pa
+    bb._ensure_env()
+    from ..db import get_engine
+    try:
+        rows = _json.load(gzip.open(bb._ROWS_GZ))
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    by_a: dict = {}
+    with get_engine().connect() as conn:
+        for r in rows:
+            r["_e_raw"] = event_score(conn, r["sym"], r["anchor"], standardize=False)
+            r["_e_sue"] = event_score(conn, r["sym"], r["anchor"], standardize=True)
+            for h in horizons:
+                r[f"_r{h}"] = pa._fwd_return(conn, r["sym"], r["anchor"], h)
+            by_a.setdefault(r["anchor"], []).append(r)
+
+    def _winsor(vals):
+        s = sorted(vals); n = len(s)
+        if n < 5:
+            return vals
+        lo, hi = s[int(winsor_p * n)], s[min(n - 1, int((1 - winsor_p) * n))]
+        return [min(hi, max(lo, v)) for v in vals]
+
+    def _score(ekey, h):
+        xs, ys, ls = [], [], []
+        for grp in by_a.values():
+            ev = [(r[ekey], r[f"_r{h}"]) for r in grp if r.get(ekey) is not None and r.get(f"_r{h}") is not None]
+            if len(ev) < 8:
+                continue
+            rets = _winsor([x[1] for x in ev]); ze = pa._z([x[0] for x in ev])
+            xs += ze; ys += rets
+            order = sorted(range(len(ze)), key=lambda i: ze[i]); k = max(1, len(ze) // 3)
+            ls.append(sum(rets[i] for i in order[-k:]) / k - sum(rets[i] for i in order[:k]) / k)
+        ic = pa._spearman(xs, ys)
+        sh = None
+        if len(ls) >= 3:
+            m = sum(ls) / len(ls); sd = (sum((x - m) ** 2 for x in ls) / (len(ls) - 1)) ** 0.5
+            ppy = 365.0 / h
+            sh = (m * ppy) / (sd * math.sqrt(ppy)) if sd > 0 else 0.0
+        return {"ic": round(ic or 0, 4), "ls_sharpe": round(sh or 0, 3), "n_anchors": len(ls)}
+
+    out = {"ok": True, "test": "pead_horizon_probe", "grid": {}}
+    for h in horizons:
+        out["grid"][f"{h}d"] = {"raw": _score("_e_raw", h), "sue": _score("_e_sue", h)}
+    return out
+
+
 def _summary(o) -> str:
     if o.get("note"):
         return f"EVENT POD: {o['note']} (coverage {o.get('signal_coverage')})"
@@ -273,6 +356,8 @@ if __name__ == "__main__":
         bb._ensure_env()
         mv = sys.argv[2] if len(sys.argv) > 2 else None
         print(json.dumps(persist_event_book(model_version=mv), indent=2, default=str))
+    elif mode == "probe":
+        print(json.dumps(horizon_probe(), indent=2, default=str))
     else:
         res = backtest(use_db="--no-db" not in sys.argv)
         print(json.dumps(res, indent=2, default=str))
