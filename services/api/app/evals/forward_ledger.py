@@ -245,6 +245,65 @@ def settle(*, horizon: int = 365, model_version: str | None = None) -> dict:
     return {"ok": True, "horizon": horizon, "cutoff": cutoff, "arms": arms}
 
 
+def _seat_dispersion(g) -> float:
+    """Uncertainty seat's dispersion component = bull_div - bear_div (0.0 when either advocate parse-failed)."""
+    bd, rd = g.get("bull_div"), g.get("bear_div")
+    return (bd - rd) if (bd is not None and rd is not None) else 0.0
+
+
+def ensemble_scores(rows, *, annotate: bool = True) -> dict:
+    """THE deployable object: the EQUAL-WEIGHT 5-seat ensemble score for ONE anchor's cross-section.
+
+    `rows` = ledger-shaped component dicts (val, qual, mom, sig_af_ev, sig_logit, bull_div, bear_div,
+    sig_tornado, sig_sellside, symbol), ALL from the SAME anchor. Seats are z-scored WITHIN the group, so a
+    score only exists relative to the other names at that anchor. Seats = {QV (0.5·val+0.5·qual), momentum,
+    forward-analytical (af⊕logit), uncertainty (dispersion⊕tornado), street (sellside)}, combined 1/N.
+
+    EQUAL-WEIGHT (1/N) is FROZEN — it beat IC/confidence weighting out-of-sample (DeMiguel). Do NOT reintroduce
+    fitted seat weights here. Returns {symbol: ensemble_score}. When `annotate`, also writes g["_ensemble"],
+    g["_overlay"], and per-seat g["_seat_*"] onto each row (the score_forward + book paths rely on that).
+    """
+    if not rows:
+        return {}
+    zval = pa._z([g.get("val") or 0.0 for g in rows]); zqual = pa._z([g.get("qual") or 0.0 for g in rows])
+    zmom = pa._z([g.get("mom") or 0.0 for g in rows])
+    zaf = pa._z([g.get("sig_af_ev") or 0.0 for g in rows]); zlg = pa._z([g.get("sig_logit") or 0.0 for g in rows])
+    zdisp = pa._z([_seat_dispersion(g) for g in rows]); ztor = pa._z([g.get("sig_tornado") or 0.0 for g in rows])
+    zsell = pa._z([g.get("sig_sellside") or 0.0 for g in rows])
+    z1b = pa._z([g.get("sig_1b") or 0.0 for g in rows])
+    out = {}
+    for i, g in enumerate(rows):
+        seat_qv = 0.5 * zval[i] + 0.5 * zqual[i]
+        seat_mom = zmom[i]
+        seat_fwd = (zaf[i] + zlg[i]) / 2.0
+        seat_unc = (zdisp[i] + ztor[i]) / 2.0
+        seat_street = zsell[i]
+        ens = (seat_qv + seat_mom + seat_fwd + seat_unc + seat_street) / 5.0
+        if annotate:
+            g["_ensemble"] = ens
+            g["_overlay"] = (zaf[i] + z1b[i] + zlg[i]) / 3.0
+            g["_seat_qv"] = seat_qv; g["_seat_mom"] = seat_mom; g["_seat_fwd"] = seat_fwd
+            g["_seat_unc"] = seat_unc; g["_seat_street"] = seat_street
+        out[g.get("symbol")] = ens
+    return out
+
+
+def spine_scores(rows, *, annotate: bool = True) -> dict:
+    """The QV+momentum spine sub-book (2 of the 5 ensemble seats) — the baseline the alpha seats must beat.
+    Equal-weight the two spine seats per anchor; writes g["_spine"] when `annotate`. Same z-within-anchor rule."""
+    if not rows:
+        return {}
+    zval = pa._z([g.get("val") or 0.0 for g in rows]); zqual = pa._z([g.get("qual") or 0.0 for g in rows])
+    zmom = pa._z([g.get("mom") or 0.0 for g in rows])
+    out = {}
+    for i, g in enumerate(rows):
+        sp = (0.5 * zval[i] + 0.5 * zqual[i] + zmom[i]) / 2.0
+        if annotate:
+            g["_spine"] = sp
+        out[g.get("symbol")] = sp
+    return out
+
+
 def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
                   min_names_per_anchor: int = 15,
                   model_version: str = LEDGER_MODEL_VERSION) -> dict:
@@ -286,27 +345,15 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
                 xs.append(zs[i] - b * zqv[i]); ys.append(g["realized_365d"])
         return round(pa._spearman(xs, ys) or 0, 4) if len(xs) >= 6 else None
 
-    def _dispersion(g):
-        bd, rd = g.get("bull_div"), g.get("bear_div")
-        return (bd - rd) if (bd is not None and rd is not None) else 0.0
+    _dispersion = _seat_dispersion
 
     # THE deployable object: the EQUAL-WEIGHT ensemble of collapsed orthogonal seats (validated architecture —
     # equal-weight beat IC/confidence weighting OOS). Seats: QV, momentum, forward-analytical (af⊕logit),
     # uncertainty (dispersion⊕tornado), street (sellside). Each z per anchor; ensemble = mean of the 5 seats.
+    # Computed by the shared `ensemble_scores` helper so the backtest, live paper book, and this scorer all use
+    # ONE code path (no divergence). It annotates g["_ensemble"] + g["_overlay"] on each row in place.
     for a, grp in by_a.items():
-        zval = pa._z([g.get("val") or 0.0 for g in grp]); zqual = pa._z([g.get("qual") or 0.0 for g in grp])
-        zmom = pa._z([g.get("mom") or 0.0 for g in grp])
-        zaf = pa._z([g.get("sig_af_ev") or 0.0 for g in grp]); zlg = pa._z([g.get("sig_logit") or 0.0 for g in grp])
-        zdisp = pa._z([_dispersion(g) for g in grp]); ztor = pa._z([g.get("sig_tornado") or 0.0 for g in grp])
-        zsell = pa._z([g.get("sig_sellside") or 0.0 for g in grp])
-        for i, g in enumerate(grp):
-            seat_qv = 0.5 * zval[i] + 0.5 * zqual[i]
-            seat_mom = zmom[i]
-            seat_fwd = (zaf[i] + zlg[i]) / 2.0
-            seat_unc = (zdisp[i] + ztor[i]) / 2.0
-            seat_street = zsell[i]
-            g["_ensemble"] = (seat_qv + seat_mom + seat_fwd + seat_unc + seat_street) / 5.0
-            g["_overlay"] = (zaf[i] + pa._z([gg.get("sig_1b") or 0.0 for gg in grp])[i] + zlg[i]) / 3.0
+        ensemble_scores(grp)
 
     def _raw_ic(key):
         xs, ys = [], []
@@ -356,6 +403,241 @@ def backfill_det_seats(region: str = "us") -> dict:
                 conn.rollback()
         conn.commit()
     return {"ok": True, "backfilled": n}
+
+
+# ===========================================================================
+# PAPER / PROP BOOK — the A1 bootstrap: read the ledger components -> construct an investable book (weights) ->
+# persist -> settle -> a sealed, auditable live track record. NEVER trades or moves money; a human executes any
+# real capital. The book is a READ-AND-CONSTRUCT layer on top of signal_forward_ledger (which keeps the RAW
+# components, no baked-in weights); construction lives in book_construction (winsor + capacity + caps + turnover).
+# ===========================================================================
+
+BOOK_TYPES = ("ls", "long_only")
+
+
+def _ensure_book_table(conn) -> None:
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    pk = "INTEGER PRIMARY KEY AUTOINCREMENT" if is_sqlite else "INTEGER PRIMARY KEY GENERATED ALWAYS AS IDENTITY"
+    ts_type = "TEXT" if is_sqlite else "TIMESTAMPTZ"
+    now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+    conn.execute(text(f"""
+        CREATE TABLE IF NOT EXISTS paper_book_positions (
+          id            {pk},
+          anchor_date   TEXT NOT NULL,
+          model_version TEXT NOT NULL,
+          book_type     TEXT NOT NULL,
+          symbol        TEXT NOT NULL,
+          region        TEXT NOT NULL DEFAULT 'us',
+          weight        REAL,
+          sector        TEXT,
+          realized_365d REAL,
+          scored_at     {ts_type},
+          created_at    {ts_type} DEFAULT {now_expr}
+        )
+    """))
+    conn.execute(text(
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_pbp_key "
+        "ON paper_book_positions(anchor_date, model_version, book_type, symbol)"))
+    conn.commit()
+
+
+def _fetch_sectors(conn, syms: list[str]) -> dict:
+    """{symbol: sector} from sharadar_tickers (the QV panel's sector source). None on miss. Read-only."""
+    out: dict = {}
+    for s in syms:
+        try:
+            r = conn.execute(text("SELECT sector FROM sharadar_tickers WHERE ticker=:t AND sector IS NOT NULL "
+                                  "LIMIT 1"), {"t": s}).fetchone()
+            out[s] = (r[0] if r else None)
+        except Exception:
+            conn.rollback()
+            out[s] = None
+    return out
+
+
+def _prev_book(conn, anchor: str, model_version: str, book_type: str) -> dict:
+    """The most recent PRIOR book (for turnover control) for the same arm+type. {symbol: weight} or {}."""
+    try:
+        prev_anchor = conn.execute(text(
+            "SELECT MAX(anchor_date) FROM paper_book_positions "
+            "WHERE model_version=:mv AND book_type=:bt AND anchor_date < :a"),
+            {"mv": model_version, "bt": book_type, "a": anchor}).scalar()
+        if not prev_anchor:
+            return {}
+        rows = conn.execute(text(
+            "SELECT symbol, weight FROM paper_book_positions "
+            "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+            {"mv": model_version, "bt": book_type, "a": prev_anchor}).fetchall()
+        return {s: float(w) for s, w in rows if w is not None}
+    except Exception:
+        conn.rollback()
+        return {}
+
+
+def persist_book_snapshot(anchor: str | None = None, *, model_version: str = LEDGER_MODEL_VERSION,
+                          book_type: str = "ls", region: str = "us", **book_kwargs) -> dict:
+    """FREE (no LLM — reads existing ledger rows). Construct the paper book at `anchor` (default: the arm's LATEST
+    ledger anchor) from the persisted ensemble components, and upsert its target weights. `book_kwargs` pass
+    through to book_construction.book_weights (name_cap/sector_cap/turnover_budget/capacity_frac). Never raises."""
+    from . import book_construction as bc
+    from . import qv_capacity as qc
+    eng = get_engine()
+    try:
+        with eng.connect() as conn:
+            _ensure_table(conn)
+            _ensure_book_table(conn)
+            if anchor is None:
+                anchor = conn.execute(text(
+                    "SELECT MAX(anchor_date) FROM signal_forward_ledger WHERE model_version=:mv"),
+                    {"mv": model_version}).scalar()
+            if not anchor:
+                return {"ok": False, "error": "no_ledger_rows", "model_version": model_version}
+            rows = [dict(r._mapping) for r in conn.execute(text(
+                "SELECT * FROM signal_forward_ledger WHERE model_version=:mv AND anchor_date=:a"),
+                {"mv": model_version, "a": anchor}).fetchall()]
+            if len(rows) < 4:
+                return {"ok": False, "error": "too_few_ledger_names", "n": len(rows), "anchor": anchor}
+            scores = ensemble_scores(rows)                       # ONE scoring code path (shared with score_forward)
+            syms = [r["symbol"] for r in rows]
+            sectors = _fetch_sectors(conn, syms)
+            try:
+                adv = qc._adv(conn, anchor)
+            except Exception:
+                conn.rollback(); adv = {}
+            prev = _prev_book(conn, anchor, model_version, book_type)
+            weights = bc.book_weights(scores, sectors, adv=adv, prev=prev, book_type=book_type, **book_kwargs)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            conn.execute(text("DELETE FROM paper_book_positions WHERE anchor_date=:a AND model_version=:mv "
+                              "AND book_type=:bt"), {"a": anchor, "mv": model_version, "bt": book_type})
+            for sym, w in weights.items():
+                conn.execute(text(
+                    "INSERT INTO paper_book_positions (anchor_date, model_version, book_type, symbol, region, "
+                    "weight, sector) VALUES (:a,:mv,:bt,:s,:reg,:w,:sec)"),
+                    {"a": anchor, "mv": model_version, "bt": book_type, "s": sym, "reg": region,
+                     "w": float(w), "sec": sectors.get(sym)})
+            conn.commit()
+            diag = bc.book_diagnostics(weights, sectors)
+    except Exception as e:
+        log.warning("persist_book_snapshot failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "n_positions": len(weights), "diagnostics": diag}
+
+
+def settle_book(*, horizon: int = 365, model_version: str | None = None, book_type: str | None = None) -> dict:
+    """FREE (deterministic). Join the realized forward return onto every matured book position (anchor <= today -
+    horizon). Book-level return per anchor = sum(weight * realized) is computed at read time from these. Settles
+    EVERY arm/type by default. Leak-proof: the 365d return was unrealized when the book was sealed. Never raises."""
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=horizon)).isoformat()
+    settled = matured = 0
+    try:
+        with get_engine().connect() as conn:
+            _ensure_book_table(conn)
+            sql = "SELECT id, symbol, anchor_date, realized_365d FROM paper_book_positions WHERE anchor_date <= :c"
+            params: dict = {"c": cutoff}
+            if model_version:
+                sql += " AND model_version=:mv"; params["mv"] = model_version
+            if book_type:
+                sql += " AND book_type=:bt"; params["bt"] = book_type
+            for r in conn.execute(text(sql), params).fetchall():
+                d = dict(r._mapping); matured += 1
+                if d.get("realized_365d") is not None:
+                    continue
+                try:
+                    rr = pa._fwd_return(conn, d["symbol"], d["anchor_date"], horizon)
+                except Exception:
+                    rr = None
+                if rr is None:
+                    continue
+                conn.execute(text("UPDATE paper_book_positions SET realized_365d=:rr, scored_at=:ts WHERE id=:id"),
+                             {"rr": rr, "ts": datetime.now(timezone.utc).isoformat(), "id": d["id"]})
+                settled += 1
+            conn.commit()
+    except Exception as e:
+        log.warning("settle_book failed: %s", e)
+        return {"ok": False, "error": str(e), "cutoff": cutoff}
+    return {"ok": True, "horizon": horizon, "cutoff": cutoff, "matured_positions": matured, "settled": settled}
+
+
+def _book_anchor_digest(conn, anchor: str, model_version: str, book_type: str) -> str | None:
+    """SHA-256 over the sealed (symbol, weight) rows of one book — the same commitment mechanism as the signal
+    ledger's anchor_digest, so a book published at seal time can be re-derived and checked later. Weight only;
+    realized/scored excluded so the digest is stable through settlement."""
+    try:
+        rows = conn.execute(text(
+            "SELECT symbol, region, weight FROM paper_book_positions "
+            "WHERE anchor_date=:a AND model_version=:mv AND book_type=:bt ORDER BY symbol"),
+            {"a": anchor, "mv": model_version, "bt": book_type}).fetchall()
+    except Exception:
+        conn.rollback(); return None
+    if not rows:
+        return None
+    h = hashlib.sha256()
+    for s, reg, w in rows:
+        h.update((f"{s}|{reg or ''}|{anchor}|{model_version}|{book_type}|"
+                  f"{'' if w is None else f'{float(w):.6f}'}\n").encode())
+    return h.hexdigest()
+
+
+def book_public_record(*, horizon: int = 365, model_version: str | None = None) -> dict:
+    """The E1 book-level product object: a publishable, auditable summary of the paper book. HONEST about
+    maturity — reports `status: sealed` with the commitment digest and NO performance until anchors settle
+    (first reads 90d ~2026-10, 365d ~2027-07). Book-level performance appears only with >= 2 settled anchors.
+    Never raises."""
+    from . import portfolio_metrics as pm
+    settle_book(horizon=horizon, model_version=model_version)
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=horizon)).isoformat()
+    try:
+        with get_engine().connect() as conn:
+            _ensure_book_table(conn)
+            sql = ("SELECT model_version, book_type, anchor_date, COUNT(*) n, "
+                   "SUM(CASE WHEN realized_365d IS NOT NULL THEN 1 ELSE 0 END) scored, "
+                   "SUM(weight * COALESCE(realized_365d,0)) book_ret, "
+                   "SUM(CASE WHEN realized_365d IS NOT NULL THEN 1 ELSE 0 END) settled_names "
+                   "FROM paper_book_positions ")
+            params: dict = {}
+            if model_version:
+                sql += "WHERE model_version=:mv "; params["mv"] = model_version
+            sql += "GROUP BY model_version, book_type, anchor_date ORDER BY model_version, book_type, anchor_date"
+            rows = [dict(r._mapping) for r in conn.execute(text(sql), params).fetchall()]
+            books: dict = {}
+            for r in rows:
+                key = (r["model_version"], r["book_type"])
+                b = books.setdefault(key, {"anchors": [], "returns": []})
+                matured = r["anchor_date"] <= cutoff
+                fully_settled = matured and r["scored"] == r["n"]
+                b["anchors"].append({
+                    "anchor_date": r["anchor_date"], "n_positions": int(r["n"] or 0),
+                    "settled_positions": int(r["scored"] or 0),
+                    "matures_on": (datetime.fromisoformat(r["anchor_date"]).date()
+                                   + timedelta(days=horizon)).isoformat(),
+                    "status": "settled" if fully_settled else ("matured" if matured else "sealed"),
+                    "commitment_digest": _book_anchor_digest(conn, r["anchor_date"], r["model_version"], r["book_type"]),
+                    "book_return_365d": (round(float(r["book_ret"]), 5) if fully_settled else None),
+                })
+                if fully_settled and r["book_ret"] is not None:
+                    b["returns"].append(float(r["book_ret"]))
+    except Exception as e:
+        log.warning("book_public_record failed: %s", e)
+        return {"ok": False, "error": str(e), "books": []}
+
+    out_books = []
+    for (mv, bt), b in books.items():
+        perf = pm._perf(b["returns"], 1.0) if len(b["returns"]) >= 2 else None
+        out_books.append({
+            "model_version": mv, "book_type": bt,
+            "reasoning_model": ("claude-opus-4-8" if "frontier" in mv else "gpt-4o-2024-08-06"),
+            "n_anchors": len(b["anchors"]), "anchors": b["anchors"],
+            "performance": perf,
+            "performance_note": None if perf else
+            "Fewer than 2 anchors have settled to the horizon — no book performance is claimed yet.",
+        })
+    return {"ok": True, "horizon_days": horizon,
+            "as_of": datetime.now(timezone.utc).date().isoformat(), "maturity_cutoff": cutoff,
+            "universe": DEFAULT_UNIVERSE, "books": out_books,
+            "disclaimer": "Paper/prop book — target weights only. No trade was placed and no capital moved. "
+                          "IN-SAMPLE construction; the sealed forward record is the only performance arbiter."}
 
 
 def status(region: str = "us", model_version: str | None = None) -> dict:
@@ -518,5 +800,14 @@ if __name__ == "__main__":
         print(json.dumps(anchor_digest(sys.argv[2]), indent=2, default=str))
     elif mode == "backfill_seats":
         print(json.dumps(backfill_det_seats(), indent=2, default=str))
+    elif mode == "book_snapshot":
+        # book_snapshot [model_version] [book_type]  -> construct+persist the paper book at the latest anchor
+        mv = sys.argv[2] if len(sys.argv) > 2 else LEDGER_MODEL_VERSION
+        bt = sys.argv[3] if len(sys.argv) > 3 else "ls"
+        print(json.dumps(persist_book_snapshot(model_version=mv, book_type=bt), indent=2, default=str))
+    elif mode == "settle_book":
+        print(json.dumps(settle_book(), indent=2, default=str))
+    elif mode == "book_record":
+        print(json.dumps(book_public_record(), indent=2, default=str))
     else:
         print(json.dumps(status(), indent=2, default=str))
