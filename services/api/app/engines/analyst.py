@@ -4029,6 +4029,53 @@ def _write_rankings(
 # -------------------------
 # Public engine functions (called by routes)
 # -------------------------
+def run_hybrid_analyst(symbol: str, user_id: str | None = None, region: str = "us") -> dict[str, Any]:
+    """Hybrid depth pass for a symbol surfaced in depth (2026-07-24).
+
+    Reads the thin ``expectations_engine:v1`` row, builds the engine anchor, and
+    runs the Lead Analyst narrative loop RE-ROOTED on the engine's valuation —
+    persisting a rich ``hybrid:v1`` row (LA-grade cases/scorecard/scenarios with
+    the engine's number + calibrated conviction as the headline). Falls back to a
+    plain LA run when the symbol has no engine coverage. Never raises."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {"ok": False, "error": "no_symbol"}
+    try:
+        from sqlalchemy import text
+        from ..db import get_engine
+        from .hybrid_valuation import engine_anchor_from_row
+        from .expectations.read_pref import ENGINE_MV
+
+        anchor = None
+        try:
+            with get_engine().connect() as conn:
+                row = conn.execute(text(
+                    "SELECT symbol, region, run_ts, view, conviction, thesis, target_range, "
+                    "checklist_json, thesis_json, model_version FROM analyst_research "
+                    "WHERE symbol = :s AND model_version = :mv "
+                    "ORDER BY run_ts DESC LIMIT 1"
+                ), {"s": sym, "mv": ENGINE_MV}).fetchone()
+            if row:
+                anchor = engine_anchor_from_row(dict(row._mapping))
+        except Exception as _re:
+            log.warning("run_hybrid_analyst(%s): engine-row read failed: %s", sym, _re)
+
+        if anchor:
+            log.info("run_hybrid_analyst(%s): engine anchor found (p50=%s) — hybrid depth run",
+                     sym, anchor.get("p50"))
+            return run_analyst_latest(
+                symbols_override=[sym], user_id=user_id, region=region,
+                engine_anchor_by_symbol={sym: anchor},
+                model_version_override="hybrid:v1",
+            )
+        # No engine coverage → uncovered names still get full depth via plain LA.
+        log.info("run_hybrid_analyst(%s): no engine row — plain LA depth run", sym)
+        return run_analyst_latest(symbols_override=[sym], user_id=user_id, region=region)
+    except Exception as e:
+        log.exception("run_hybrid_analyst(%s) failed: %s", sym, e)
+        return {"ok": False, "error": str(e)}
+
+
 def run_analyst_latest(
     top_n: int | None = None,
     process_limit: int | None = None,
@@ -4037,6 +4084,8 @@ def run_analyst_latest(
     valuation_methodology: str | None = None,
     symbols_override: list[str] | None = None,
     model_override: str | None = None,
+    engine_anchor_by_symbol: dict | None = None,
+    model_version_override: str | None = None,
 ) -> dict[str, Any]:
     """
     Analyst v3 (dual-channel):
@@ -5050,6 +5099,7 @@ def run_analyst_latest(
                             _pft = (prepared.get("price_for_targets") or {}) if isinstance(prepared, dict) else {}
                             _la_price = _safe_float(_ps.get("price")) or _safe_float(_pft.get("price"))
                             _la_market_cap = _safe_float(_ps.get("market_cap")) if isinstance(_ps, dict) else None
+                            _hybrid_anchor = (engine_anchor_by_symbol or {}).get(sym)
                             _la_verdict = run_lead_analyst(
                                 symbol=sym,
                                 quant_briefing_text=_quant_ctx,
@@ -5063,8 +5113,19 @@ def run_analyst_latest(
                                 conn=None,  # tools manage their own connections
                                 model_override=model_override,
                                 evidence_ledger=_evidence_ledger,
+                                engine_anchor=_hybrid_anchor,
                             )
                             if _la_verdict.get("ok") is not False:
+                                # Hybrid: lock the valuation + calibrated headline to the
+                                # engine's BEFORE mapping/target-extraction, so the mapped
+                                # view/conviction and the extracted target_range are the
+                                # engine's. No-op when not a hybrid run.
+                                if _hybrid_anchor:
+                                    try:
+                                        from .hybrid_valuation import hard_anchor_verdict
+                                        hard_anchor_verdict(_la_verdict, _hybrid_anchor)
+                                    except Exception as _ha_e:
+                                        log.warning("hybrid hard-anchor failed for %s: %s", sym, _ha_e)
                                 _verdict = map_verdict_to_debate_format(_la_verdict)
                                 _used_lead_analyst = True
                                 # Phase 7.23k/K2 — replace QUANT pre-analysis
@@ -5378,7 +5439,9 @@ def run_analyst_latest(
                 # Canonical Lead Analyst version stamp. Legacy fallback paths
                 # (debate-only, single-pass narrative) no longer write rows;
                 # they're skipped above and counted as failures instead.
-                model_version=_LA_MODEL_VERSION,
+                # Hybrid: a hybrid run stamps `hybrid:v1` so read_pref ranks the
+                # rich engine-anchored row above the thin engine row.
+                model_version=(model_version_override or _LA_MODEL_VERSION),
                 insight=explanation_short,
             )
 

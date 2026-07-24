@@ -1,0 +1,105 @@
+"""Hybrid research — trigger + handler wiring.
+
+The core behavior: with HYBRID_RESEARCH_ENABLED, a deep-dive open on a name whose
+winning row is a THIN engine row must ENQUEUE a hybrid depth pass (not treat it as
+a cache hit); with the flag off, the click path is byte-identical to today.
+"""
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+
+from app.engines import analysis_eligibility as ae
+
+
+# ── _is_deep_row predicate ───────────────────────────────────────────────────
+
+def test_thin_engine_row_is_not_deep():
+    assert ae._is_deep_row({"model_version": "expectations_engine:v1", "checklist_json": {}}) is False
+
+
+def test_engine_row_with_narrative_is_deep():
+    assert ae._is_deep_row({"model_version": "expectations_engine:v1",
+                            "checklist_json": {"bull_cases": ["x"]}}) is True
+
+
+def test_hybrid_and_la_rows_are_deep():
+    assert ae._is_deep_row({"model_version": "hybrid:v1", "checklist_json": {}}) is True
+    assert ae._is_deep_row({"model_version": "lead_analyst:v1", "checklist_json": {}}) is True
+
+
+def test_is_deep_row_handles_json_string_and_nondict():
+    import json
+    assert ae._is_deep_row({"model_version": "expectations_engine:v1",
+                            "checklist_json": json.dumps({"scorecard": {"v": 1}})}) is True
+    assert ae._is_deep_row("not a dict") is True   # unknown shape → don't over-trigger
+
+
+# ── handler registration + dispatch ──────────────────────────────────────────
+
+def test_hybrid_handler_registered_and_dispatches():
+    from app.workers.runner import _payload_handlers
+    handlers = _payload_handlers()
+    assert "analyst.hybrid" in handlers
+    captured = {}
+
+    def fake_hybrid(*, symbol=None, user_id=None, region=None, **kw):
+        captured.update(symbol=symbol, user_id=user_id, region=region)
+        return {"ok": True}
+
+    with patch("app.engines.analyst.run_hybrid_analyst", fake_hybrid):
+        out = handlers["analyst.hybrid"]({"symbol": "nvda", "user_id": "u1", "region": "us"})
+    assert out["ok"] is True and captured["symbol"] == "NVDA"
+
+
+def test_hybrid_handler_missing_symbol():
+    from app.workers.runner import _payload_handlers
+    out = _payload_handlers()["analyst.hybrid"]({"user_id": "u1"})
+    assert out["ok"] is False and out["error"] == "missing_symbol"
+
+
+# ── trigger: thin engine row → enqueue hybrid (flag on) ──────────────────────
+
+def _patch_common(monkeypatch, cached, is_pro=True):
+    monkeypatch.setattr("app.engines.analyst.get_research", lambda **kw: cached, raising=False)
+    monkeypatch.setattr(ae, "_is_ipo_symbol", lambda s, r: False)
+    monkeypatch.setenv("LEAD_ANALYST_ENABLED", "1")
+    monkeypatch.setattr("app.engines.billing.is_plan_at_least", lambda u, t: is_pro, raising=False)
+
+
+def test_thin_row_enqueues_hybrid_when_flag_on(monkeypatch):
+    _patch_common(monkeypatch, {"model_version": "expectations_engine:v1", "checklist_json": {}})
+    monkeypatch.setattr(ae, "HYBRID_RESEARCH_ENABLED", True)
+
+    submitted = {}
+
+    class _State:
+        run_id = "r1"
+
+    def fake_submit(*, job_name, fn, payload, max_attempts, idempotency_key):
+        submitted.update(job_name=job_name, idem=idempotency_key, payload=payload)
+        return _State()
+
+    monkeypatch.setattr("app.workers.durable_jobs.queue.submit", fake_submit)
+    monkeypatch.setattr("app.engines.analysis_eligibility.upsert_recently_researched",
+                        lambda *a, **k: None, raising=False)
+
+    out = ae.ensure_analysis_for_click("u1", "NVDA", "us")
+    assert out["status"] == "pending"
+    assert submitted["job_name"] == "analyst.hybrid"
+    assert submitted["idem"].startswith("hybrid:u1:NVDA")
+
+
+def test_thin_row_is_ready_when_flag_off(monkeypatch):
+    _patch_common(monkeypatch, {"model_version": "expectations_engine:v1", "checklist_json": {}})
+    monkeypatch.setattr(ae, "HYBRID_RESEARCH_ENABLED", False)
+    out = ae.ensure_analysis_for_click("u1", "NVDA", "us")
+    assert out == {"status": "ready", "cached": True}
+
+
+def test_deep_row_is_ready_even_with_flag_on(monkeypatch):
+    _patch_common(monkeypatch, {"model_version": "hybrid:v1", "checklist_json": {"scorecard": {"v": 1}}})
+    monkeypatch.setattr(ae, "HYBRID_RESEARCH_ENABLED", True)
+    out = ae.ensure_analysis_for_click("u1", "NVDA", "us")
+    assert out == {"status": "ready", "cached": True}

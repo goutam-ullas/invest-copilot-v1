@@ -122,6 +122,38 @@ def _ensure_ipo_analysis(
         return {"status": "blocked", "reason": "ipo_analyst_error", "is_ipo": True}
 
 
+# Hybrid research (2026-07-24): when ON, a deep-dive open on a name whose winning
+# row is a THIN engine row triggers a hybrid depth pass (LA narrative re-rooted on
+# the engine's valuation) instead of being treated as an already-satisfied cache
+# hit. Default OFF → the click path behaves byte-identically to today.
+HYBRID_RESEARCH_ENABLED = os.getenv("HYBRID_RESEARCH_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
+def _is_deep_row(cached: Any) -> bool:
+    """True unless the cached research is a THIN engine row lacking narrative depth.
+
+    A row is 'deep' if its model_version is anything other than the thin
+    expectations engine (hybrid:v1 / lead_analyst:v1 / etf_verdict / legacy), OR
+    it actually carries LA-grade narrative (bull_cases / scorecard). Only a bare
+    expectations_engine:v1 row without those is 'thin'."""
+    from .expectations.read_pref import ENGINE_MV
+    if not isinstance(cached, dict):
+        return True
+    mv = cached.get("model_version")
+    if mv and mv != ENGINE_MV:
+        return True
+    cl = cached.get("checklist_json")
+    if isinstance(cl, str):
+        try:
+            import json as _json
+            cl = _json.loads(cl)
+        except Exception:
+            cl = {}
+    if not isinstance(cl, dict):
+        cl = {}
+    return bool(cl.get("bull_cases") or cl.get("scorecard"))
+
+
 def ensure_analysis_for_click(
     user_id: str,
     symbol: str,
@@ -162,8 +194,13 @@ def ensure_analysis_for_click(
         log.debug("ensure_analysis_for_click: cache check failed for %s: %s", sym, e)
         cached = None
 
+    # Hybrid: a thin engine row is NOT "deep-ready" — fall through to enqueue a
+    # hybrid depth pass. Without hybrid, any cached row = ready (unchanged).
+    _needs_hybrid = False
     if cached:
-        return {"status": "ready", "cached": True}
+        if not HYBRID_RESEARCH_ENABLED or _is_deep_row(cached):
+            return {"status": "ready", "cached": True}
+        _needs_hybrid = True
 
     # 1b. Lead Analyst paused (e.g. beta cost-control window) — short-circuit
     #     before quota/wallet so users see a graceful "refreshing daily"
@@ -220,15 +257,27 @@ def ensure_analysis_for_click(
     try:
         from datetime import datetime as _dt, timezone as _tz
         from ..workers.durable_jobs import queue as _queue
-        from .analyst import run_analyst_latest as _run_latest
 
-        def _run():
-            return _run_latest(symbols_override=[sym], user_id=user_id, region=region)
+        # Hybrid depth pass when a thin engine row is cached; else the plain LA run.
+        if _needs_hybrid:
+            from .analyst import run_hybrid_analyst as _run_hybrid
+
+            def _run():
+                return _run_hybrid(symbol=sym, user_id=user_id, region=region)
+            _job_name = "analyst.hybrid"
+            _idem_kind = "hybrid"
+        else:
+            from .analyst import run_analyst_latest as _run_latest
+
+            def _run():
+                return _run_latest(symbols_override=[sym], user_id=user_id, region=region)
+            _job_name = "analyst.click"
+            _idem_kind = "click"
 
         today_str = _dt.now(_tz.utc).strftime("%Y%m%d")
-        idem = f"click:{user_id}:{sym}:{region}:{today_str}"
+        idem = f"{_idem_kind}:{user_id}:{sym}:{region}:{today_str}"
         state = _queue.submit(
-            job_name="analyst.click",
+            job_name=_job_name,
             fn=_run,
             payload={"user_id": user_id, "symbol": sym, "region": region},
             max_attempts=2,

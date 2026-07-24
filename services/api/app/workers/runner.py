@@ -110,6 +110,23 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             region=str(payload.get("region") or "us"),
         )
 
+    def _analyst_hybrid(payload: dict[str, Any]) -> Any:
+        """Hybrid depth run for a symbol surfaced in depth (2026-07-24).
+
+        Enqueued by ensure_analysis_for_click when HYBRID_RESEARCH_ENABLED and the
+        winning row is a THIN engine row lacking narrative depth. Delegates to
+        run_hybrid_analyst, which re-roots the LA narrative on the engine's
+        valuation and persists a rich `hybrid:v1` row."""
+        from ..engines.analyst import run_hybrid_analyst as _run_hybrid
+        sym = str(payload.get("symbol") or "").strip().upper()
+        if not sym:
+            return {"ok": False, "error": "missing_symbol"}
+        return _run_hybrid(
+            symbol=sym,
+            user_id=str(payload.get("user_id") or settings.DEFAULT_USER_ID),
+            region=str(payload.get("region") or "us"),
+        )
+
     def _analyst_pipeline(payload: dict[str, Any]) -> Any:
         def _pick_step(agent_out: dict[str, Any], tool_name: str) -> dict[str, Any] | None:
             steps = agent_out.get("steps") if isinstance(agent_out, dict) else None
@@ -526,6 +543,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "docloader.object_store_backfill": _doc_object_store_backfill,
         "analyst.batched": _analyst_batched,
         "analyst.click": _analyst_click,
+        "analyst.hybrid": _analyst_hybrid,
         "analyst.pipeline": _analyst_pipeline,
         "analyst.run_with_ideas": _analyst_pipeline,
         "analyst.scheduled": _analyst_pipeline,
