@@ -89,17 +89,25 @@ def main() -> None:
 
     # DETERMINISTIC pods (arm-independent, own model_version) — persist ONCE, settled at their own horizon.
     from app.evals import event_pod as evp
+    from app.evals import rotation_pod as rp
     ev = evp.persist_event_book()
     out["books"].append({"arm": evp.EVENT_POD_MODEL_VERSION, "fund": "event_pead",
                          **{k: ev.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
     print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+    ro = rp.persist_rotation_book()
+    out["books"].append({"arm": rp.ROTATION_MODEL_VERSION, "fund": "macro_rotation",
+                         **{k: ro.get(k) for k in ("ok", "anchor", "n_positions", "flat", "error")}})
+    print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
 
     out["settle_book"] = fl.settle_book()   # LLM books settle at 365d
     print("SETTLE_BOOK " + json.dumps(out["settle_book"], default=str), flush=True)
-    # the event pod is PEAD -> settle at ~90d (its natural drift horizon), NOT 365d.
+    # the deterministic pods settle at their OWN horizons (PEAD ~90d, rotation ~90d), NOT 365d.
     out["settle_event"] = fl.settle_book(horizon=evp.EVENT_POD_HORIZON_DAYS,
                                          model_version=evp.EVENT_POD_MODEL_VERSION)
-    print("SETTLE_EVENT " + json.dumps(out["settle_event"], default=str), flush=True)
+    out["settle_rotation"] = fl.settle_book(horizon=rp.ROTATION_HORIZON_DAYS,
+                                            model_version=rp.ROTATION_MODEL_VERSION)
+    print("SETTLE_PODS " + json.dumps({"event": out["settle_event"], "rotation": out["settle_rotation"]},
+                                      default=str), flush=True)
 
     persisted = sum(int(s.get("persisted") or 0) for s in out["snapshots"])
     books_ok = sum(1 for b in out["books"] if b.get("ok"))

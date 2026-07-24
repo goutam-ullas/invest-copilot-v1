@@ -108,6 +108,25 @@ def analyze(fund_return_series: dict, pods=None, *, vol_target: float = VOL_TARG
     }
 
 
+def pod_admission(*, corr_to_book: float | None, standalone_sharpe: float | None,
+                  crisis_hedge: bool = False, corr_max: float = 0.30, min_sharpe: float = 0.20) -> dict:
+    """Principled gate for admitting a pod into the combined book (the review flagged that this was decided by
+    eyeball). Diversification only pays with LOW correlation to the book AND (positive standalone alpha OR a
+    crisis hedge). A zero-alpha, zero-correlation pod is REJECTED — it just dilutes the combined Sharpe. Returns
+    {admit, reason}.
+
+    Examples: sector-rotation pod (corr ~-0.16, crisis-hedge) -> ADMIT; event/PEAD pod (corr ~0.04 but ~zero
+    alpha, not a hedge) -> REJECT."""
+    if corr_to_book is not None and abs(corr_to_book) > corr_max:
+        return {"admit": False, "reason": f"corr {corr_to_book} to the book > {corr_max} — not a diversifier"}
+    has_edge = (standalone_sharpe is not None and standalone_sharpe > min_sharpe) or crisis_hedge
+    if not has_edge:
+        return {"admit": False,
+                "reason": "low correlation but ~zero standalone alpha and not a crisis hedge -> dilutes, no lift"}
+    return {"admit": True,
+            "reason": "crisis-hedge diversifier" if crisis_hedge else "additive low-correlation alpha"}
+
+
 def persist_combined_book(anchor: str | None = None, *, model_version=None, pods=DEFAULT_PODS,
                           region: str = "us", label: str = "combined") -> dict:
     """FREE. Build the LIVE combined book = equal-CAPITAL sum of the pod books' name weights (read from
