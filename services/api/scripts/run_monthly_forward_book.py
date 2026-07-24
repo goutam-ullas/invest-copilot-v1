@@ -70,10 +70,12 @@ def main() -> None:
     out["settle"] = fl.settle()
     print("SETTLE " + json.dumps(out["settle"], default=str), flush=True)
 
+    # Construct + persist the FUND SUITE for every arm (free — reconstructs from the just-written components).
+    from app.evals import fund_specs as fs
     for rm, mv in arms:
-        for bt in ("ls", "long_only"):
-            b = fl.persist_book_snapshot(model_version=mv, book_type=bt)
-            rec = {"arm": mv, "book_type": bt,
+        for spec in fs.FUNDS:
+            b = fl.persist_fund_snapshot(model_version=mv, spec=spec)
+            rec = {"arm": mv, "fund": spec.label,
                    **{k: b.get(k) for k in ("ok", "anchor", "n_positions", "error")}}
             out["books"].append(rec)
             print("BOOK " + json.dumps(rec, default=str), flush=True)

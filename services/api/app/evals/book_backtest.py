@@ -77,11 +77,11 @@ def _augment(rows, *, use_db: bool) -> dict:
         for r in rows:
             a = aug.get((r["sym"], r["anchor"]))
             if a:
-                r.update({k: a.get(k) for k in ("mom", "sig_tornado", "sig_sellside", "sector")})
+                r.update({k: a.get(k) for k in ("mom", "sig_tornado", "sig_sellside", "layer_a", "sector")})
         return {a: dict(m) for a, m in cache["adv"].items()}
     if not use_db:
         for i, r in enumerate(rows):
-            r["mom"] = 0.0; r["sig_tornado"] = 0.0; r["sig_sellside"] = 0.0
+            r["mom"] = 0.0; r["sig_tornado"] = 0.0; r["sig_sellside"] = 0.0; r["layer_a"] = 0.0
             r["sector"] = f"SEC{i % 8}"
         return {}
     _ensure_env()  # NEON_CONN_STR (never printed); no-op if already set
@@ -112,14 +112,16 @@ def _augment(rows, *, use_db: bool) -> dict:
                 r["mom"] = af._pit_momentum(conn, r["sym"], r["anchor"])
                 r["sig_tornado"] = dl.tornado_span(conn, r["sym"], r["anchor"])
                 r["sig_sellside"] = dl.sellside_momentum(conn, r["sym"], r["anchor"])
+                r["layer_a"] = af._pit_layer_a(conn, r["sym"], r["anchor"])  # macro overlay (Defensive fund)
             except Exception:
                 conn.rollback()
-                r["mom"] = r.get("mom"); r["sig_tornado"] = r.get("sig_tornado"); r["sig_sellside"] = r.get("sig_sellside")
+                for k in ("mom", "sig_tornado", "sig_sellside", "layer_a"):
+                    r[k] = r.get(k)
             r["sector"] = sectors.get(r["sym"])
             if i % 50 == 0:
                 open("/tmp/book_bt.sum", "w").write(f"augment {i}/{len(rows)}")
-    json.dump({"rows": [{k: r.get(k) for k in ("sym", "anchor", "mom", "sig_tornado", "sig_sellside", "sector")}
-                        for r in rows],
+    json.dump({"rows": [{k: r.get(k) for k in ("sym", "anchor", "mom", "sig_tornado", "sig_sellside",
+                                               "layer_a", "sector")} for r in rows],
                "adv": adv_by_anchor}, open(_AUG_CACHE, "w"), default=str)
     return adv_by_anchor
 
@@ -131,7 +133,8 @@ def _ledger_shape(r) -> dict:
     return {"symbol": r["sym"], "val": r.get("val"), "qual": r.get("qual"), "mom": r.get("mom"),
             "sig_af_ev": r.get("sig_ev_div"), "sig_logit": r.get("sig_lp_logit"),
             "bull_div": r.get("sig_adv_disagree"), "bear_div": 0.0,
-            "sig_tornado": r.get("sig_tornado"), "sig_sellside": r.get("sig_sellside"), "sig_1b": r.get("sig_base")}
+            "sig_tornado": r.get("sig_tornado"), "sig_sellside": r.get("sig_sellside"),
+            "sig_1b": r.get("sig_base"), "layer_a": r.get("layer_a")}
 
 
 def _winsor_realized(grp):

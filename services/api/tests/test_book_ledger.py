@@ -38,6 +38,7 @@ def eng(monkeypatch):
     os.close(fd)
     e = create_engine(f"sqlite:///{path}")
     monkeypatch.setattr(fl, "get_engine", lambda: e)
+    monkeypatch.setattr("app.db.get_engine", lambda: e)  # combined_book imports get_engine lazily from app.db
     # sectors come from a DB the temp SQLite doesn't have -> inject a real map so we can exercise sector caps
     monkeypatch.setattr(fl, "_fetch_sectors",
                         lambda conn, syms: {s: ("Tech" if int(s[3:]) % 2 == 0 else "Health") for s in syms})
@@ -132,6 +133,56 @@ def test_settle_and_digest_stable_across_settlement(eng, monkeypatch):
                                 "AND realized_365d IS NOT NULL"), {"a": old}).scalar()
     assert scored > 0, "positions settled"
     assert dig_before == dig_after, "commitment digest excludes outcome cols -> stable through settlement"
+
+
+def test_persist_fund_snapshot(eng):
+    from app.evals import fund_specs as fs
+    anchor = "2026-07-22"
+    with eng.connect() as c:
+        _seed_ledger(c, anchor, n=20)
+        c.commit()
+    for spec in fs.FUNDS:
+        res = fl.persist_fund_snapshot(anchor=anchor, model_version=fl.LEDGER_MODEL_VERSION, spec=spec)
+        assert res["ok"], (spec.label, res)
+        assert res["fund"] == spec.label
+        with eng.connect() as c:
+            rows = c.execute(text("SELECT symbol, weight FROM paper_book_positions WHERE anchor_date=:a "
+                                  "AND book_type=:bt"), {"a": anchor, "bt": spec.label}).fetchall()
+        w = {s: float(x) for s, x in rows}
+        assert w, f"{spec.label} persisted positions"
+        assert abs(sum(abs(x) for x in w.values()) - 1.0) < 1e-6, f"{spec.label} gross 1"
+        # name cap holds, OR (for a tight cap infeasible at this small-test breadth) the leg falls back to
+        # ~equal-weight (the max-diversification fallback — correct; the intended 'defensive' behavior at low
+        # breadth). Robust check: cap respected, or no dangerous concentration (no name > 2x the average).
+        mags = [abs(x) for x in w.values()]
+        avg = 1.0 / max(1, len([x for x in mags if x > 1e-9]))
+        assert max(mags) <= spec.name_cap + 1e-6 or max(mags) <= 2.0 * avg, f"{spec.label} name cap / no-concentration"
+        if spec.shape == "ls":
+            assert abs(sum(w.values())) < 1e-6, f"{spec.label} dollar-neutral"
+        else:
+            assert all(x >= -1e-12 for x in w.values()), f"{spec.label} long-only"
+
+
+def test_persist_combined_book(eng):
+    from app.evals import fund_specs as fs
+    from app.evals import combined_book as cb
+    anchor = "2026-07-22"
+    with eng.connect() as c:
+        _seed_ledger(c, anchor, n=20)
+        c.commit()
+    # persist the two pods first
+    fl.persist_fund_snapshot(anchor=anchor, spec=fs.get_fund("neutral_ls"))
+    fl.persist_fund_snapshot(anchor=anchor, spec=fs.get_fund("balanced_lo"))
+    res = cb.persist_combined_book(anchor=anchor, pods=("neutral_ls", "balanced_lo"))
+    assert res["ok"], res
+    assert res["n_positions"] > 0
+    with eng.connect() as c:
+        n = c.execute(text("SELECT COUNT(*) FROM paper_book_positions WHERE anchor_date=:a AND book_type='combined'"),
+                      {"a": anchor}).scalar()
+    assert n == res["n_positions"]
+    # combined = 0.5*neutral(sum 0) + 0.5*balanced(sum 1) -> net ~0.5, gross <= 1
+    d = res["diagnostics"]
+    assert 0.3 < d["net"] < 0.7, f"combined net ~0.5 (core + MN overlay), got {d['net']}"
 
 
 def test_ensemble_scores_regression():

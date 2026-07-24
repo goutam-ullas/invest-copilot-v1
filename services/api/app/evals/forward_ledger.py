@@ -304,6 +304,31 @@ def spine_scores(rows, *, annotate: bool = True) -> dict:
     return out
 
 
+_SEAT_KEY = {"qv": "_seat_qv", "mom": "_seat_mom", "fwd": "_seat_fwd", "unc": "_seat_unc", "street": "_seat_street"}
+
+
+def fund_scores(rows, spec, *, annotate: bool = True) -> dict:
+    """Score a FUND's cross-section: recombine the EXPOSED ensemble seats for the fund's declared subset
+    (equal-weight) + any extra raw ledger columns (z-scored within the anchor, e.g. `layer_a`), per a
+    fund_specs.FundSpec. Reuses `ensemble_scores`' per-seat annotation — NO rescore, NO refit; the equal-weight
+    within the declared subset is the (frozen) rule, the SUBSET is the transparent style mandate. Returns
+    {symbol: score}. `rows` must all be from the SAME anchor."""
+    if not rows:
+        return {}
+    ensemble_scores(rows, annotate=True)  # populates g["_seat_qv"] ... g["_seat_street"]
+    extra_z = {c: pa._z([g.get(c) or 0.0 for g in rows]) for c in spec.extra_cols}
+    keys = [_SEAT_KEY[s] for s in spec.seats]
+    n = len(spec.seats) + len(spec.extra_cols)
+    out = {}
+    for i, g in enumerate(rows):
+        parts = [g[k] for k in keys] + [extra_z[c][i] for c in spec.extra_cols]
+        sc = (sum(parts) / n) if n else 0.0
+        if annotate:
+            g["_fund_score"] = sc
+        out[g.get("symbol")] = sc
+    return out
+
+
 def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
                   min_names_per_anchor: int = 15,
                   model_version: str = LEDGER_MODEL_VERSION) -> dict:
@@ -523,6 +548,62 @@ def persist_book_snapshot(anchor: str | None = None, *, model_version: str = LED
         return {"ok": False, "error": str(e)}
     return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
             "n_positions": len(weights), "diagnostics": diag}
+
+
+def persist_fund_snapshot(anchor: str | None = None, *, model_version: str = LEDGER_MODEL_VERSION,
+                          spec=None, region: str = "us") -> dict:
+    """FREE (no LLM — reads existing ledger rows). Construct + persist a FUND's paper book at `anchor` per its
+    `fund_specs.FundSpec` (declared seat subset + construction shape + risk knobs), stored under
+    book_type=spec.label. settle_book / book_public_record group by book_type generically, so a fund settles and
+    records with no further change. Never raises."""
+    from . import book_construction as bc
+    from . import qv_capacity as qc
+    if spec is None:
+        return {"ok": False, "error": "no_spec"}
+    eng = get_engine()
+    try:
+        with eng.connect() as conn:
+            _ensure_table(conn)
+            _ensure_book_table(conn)
+            if anchor is None:
+                anchor = conn.execute(text(
+                    "SELECT MAX(anchor_date) FROM signal_forward_ledger WHERE model_version=:mv"),
+                    {"mv": model_version}).scalar()
+            if not anchor:
+                return {"ok": False, "error": "no_ledger_rows", "model_version": model_version}
+            rows = [dict(r._mapping) for r in conn.execute(text(
+                "SELECT * FROM signal_forward_ledger WHERE model_version=:mv AND anchor_date=:a"),
+                {"mv": model_version, "a": anchor}).fetchall()]
+            if len(rows) < 4:
+                return {"ok": False, "error": "too_few_ledger_names", "n": len(rows), "anchor": anchor}
+            scores = fund_scores(rows, spec)                     # seat-subset style mandate (equal-weight within)
+            syms = [r["symbol"] for r in rows]
+            sectors = _fetch_sectors(conn, syms)
+            try:
+                adv = qc._adv(conn, anchor)
+            except Exception:
+                conn.rollback(); adv = {}
+            prev = _prev_book(conn, anchor, model_version, spec.label)
+            weights = bc.book_weights(scores, sectors, adv=adv, prev=prev, book_type=spec.shape,
+                                      name_cap=spec.name_cap, sector_cap=spec.sector_cap,
+                                      turnover_budget=spec.turnover_budget, capacity_frac=spec.capacity_frac)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor, "fund": spec.label}
+            conn.execute(text("DELETE FROM paper_book_positions WHERE anchor_date=:a AND model_version=:mv "
+                              "AND book_type=:bt"), {"a": anchor, "mv": model_version, "bt": spec.label})
+            for sym, w in weights.items():
+                conn.execute(text(
+                    "INSERT INTO paper_book_positions (anchor_date, model_version, book_type, symbol, region, "
+                    "weight, sector) VALUES (:a,:mv,:bt,:s,:reg,:w,:sec)"),
+                    {"a": anchor, "mv": model_version, "bt": spec.label, "s": sym, "reg": region,
+                     "w": float(w), "sec": sectors.get(sym)})
+            conn.commit()
+            diag = bc.book_diagnostics(weights, sectors)
+    except Exception as e:
+        log.warning("persist_fund_snapshot(%s) failed: %s", getattr(spec, "label", "?"), e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "fund": spec.label,
+            "shape": spec.shape, "n_positions": len(weights), "diagnostics": diag}
 
 
 def settle_book(*, horizon: int = 365, model_version: str | None = None, book_type: str | None = None) -> dict:
