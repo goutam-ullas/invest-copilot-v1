@@ -1166,6 +1166,11 @@ export function SymbolHero({
           symbol={symbol}
           triggerProvenance="pull"
           groundedSignals={groundedSignals}
+          // C1 "front door -> capture": a name the user does NOT hold is a
+          // research candidate -> the Would-buy/Watching/Pass vocabulary, not
+          // Hold/Add/Trim/Exit. `holding` is the real position, so there is no
+          // mislabel risk.
+          captureMode={holding ? "held" : "candidate"}
         />
       )}
 

@@ -8,8 +8,12 @@
  * cannot fake. Expander reveals hit rate / reached-target / median return /
  * beat-S&P, scored against the published calibration methodology.
  *
- * Honest empty state: when there are no completed (evaluated) calls yet, it
- * says "track record: building" rather than inventing a hit-rate.
+ * Honest empty state (S3): a young feed has no matured per-symbol calls yet
+ * (predictions must age to their horizon before scoring), so instead of a dead
+ * "building" line — or, worse, a fabricated hit-rate — the empty state anchors
+ * trust on the PROCESS: a link to the public /methodology record, where the
+ * sealed, leak-proof forward ledger (E1) lives. No per-card network fetch is
+ * added for this (the feed can mount ~50 of these), so it's a plain link.
  *
  * Color is allowed here — the hit-rate is a genuine quality signal (good /
  * caution / bad), consistent with the design system's "color for real signal".
@@ -45,11 +49,21 @@ export function VerdictTrustLine({ symbol }: { symbol: string }) {
   const n = tr.evaluated_count ?? 0;
   const hr = tr.hit_rate;
 
-  // Honest empty state — no completed calls scored yet.
+  // Honest empty state (S3) — no matured calls on this name yet, so anchor
+  // trust on the public process rather than a number that doesn't exist.
   if (!n || hr == null) {
     return (
       <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 6 }}>
-        Track record: building — no completed {symbol} calls to score yet.
+        No scored {symbol} calls yet ·{" "}
+        <a
+          href="/methodology"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: "var(--text-2)", textDecoration: "underline" }}
+          title="Every Dawo call is sealed before the outcome exists and scored publicly"
+        >
+          how Dawo is scored →
+        </a>
       </div>
     );
   }

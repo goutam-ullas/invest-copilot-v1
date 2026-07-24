@@ -32,6 +32,7 @@ import { ChannelBadge } from "./ChannelBadge";
 import { CompanyHoverCard } from "@/components/shared/CompanyHoverCard";
 import { ScenarioDistribution } from "./ScenarioDistribution";
 import { convictionColor, convictionLabel, streetRatingLabel } from "@/lib/signals";
+import { VerdictTrustLine } from "@/components/symbol/shared/VerdictTrustLine";
 
 export type ResearchContext = {
   source: "opportunity" | "holding" | "search" | "copilot" | "onboarding";
@@ -738,6 +739,9 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
           "Open Board →" button is the explicit open from here. */}
       {expanded && (
         <div onClick={(e) => e.stopPropagation()} style={{ marginTop: 12, borderTop: "1px solid var(--border-soft, var(--border))", paddingTop: 12 }}>
+          {/* S3 — the trust anchor. Shows Dawo's matured calls on this name, or
+              (young feed) an honest link to the public methodology/ledger. */}
+          <VerdictTrustLine symbol={o.symbol} />
           {o.thesis && (
             <div style={{ marginBottom: 10 }}>
               <div className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>Thesis</div>
@@ -759,12 +763,16 @@ export function OpportunityCard({ opportunity: o, onOpenResearch, compareSelecte
             </div>
           )}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+            {/* C1 "front door -> capture": the terminal act on an idea is to
+                author YOUR view, not to buy. Opens the brief, where the
+                candidate-mode capture form ("Would buy / Watching / Pass,
+                because ->") lives for a name you don't own. */}
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onOpenResearch(o.symbol, buildContext(o)); }}
               style={{ padding: "4px 12px", borderRadius: 6, fontSize: "0.72rem", fontWeight: 600, border: "1px solid var(--accent)", background: "var(--accent-bg)", color: "var(--accent)", cursor: "pointer", fontFamily: "inherit" }}
             >
-              Open Board →
+              Author your view →
             </button>
             {onAskDawo && (
               <button

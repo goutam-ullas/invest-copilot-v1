@@ -31,13 +31,26 @@ import { isXeBriefOn } from "@/lib/useXeBrief";
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { ExaminedConviction } from "@/lib/types";
 
-type StanceAction = "hold" | "add" | "trim" | "exit";
+type HeldStanceAction = "hold" | "add" | "trim" | "exit";
+type CandidateStanceAction = "conviction_buy" | "watching" | "pass";
+type StanceAction = HeldStanceAction | CandidateStanceAction;
 
-const ACTIONS: { id: StanceAction; label: string }[] = [
+// Held-position vocabulary (the ACC path — a name you own).
+const HELD_ACTIONS: { id: HeldStanceAction; label: string }[] = [
   { id: "hold", label: "Hold" },
   { id: "add", label: "Add" },
   { id: "trim", label: "Trim" },
   { id: "exit", label: "Exit" },
+];
+
+// Candidate vocabulary (C1 "front door -> capture" — a name from the research
+// feed you do NOT own). A candidate conviction still compounds the calibration
+// record but does not enter ACC (measured over held positions). The verbs are
+// deliberately not buy/sell recommendations — they record YOUR read.
+const CANDIDATE_ACTIONS: { id: CandidateStanceAction; label: string }[] = [
+  { id: "conviction_buy", label: "Would buy" },
+  { id: "watching", label: "Watching" },
+  { id: "pass", label: "Pass" },
 ];
 
 const REVISIT_TEMPLATE = "hold unless FCF margin <22% at the next print";
@@ -63,9 +76,17 @@ export function ConvictionCapture({
   groundedSignals = 0,
   region = "us",
   sourceArtifact = "stance",
+  mode = "held",
   onSaved,
 }: {
   symbol: string;
+  /**
+   * "held" (default) = the Hold/Add/Trim/Exit ACC vocabulary for a name the
+   * user owns — byte-identical to the original form. "candidate" = the
+   * Would-buy/Watching/Pass vocabulary for a non-held research-feed idea (C1).
+   * Default preserves every existing mount unchanged.
+   */
+  mode?: "held" | "candidate";
   /**
    * How the user arrived at this decision moment. `'price'` if the Brief was
    * opened from a "what moved it" / price-move surface, `'filing'|'guidance'|
@@ -89,6 +110,8 @@ export function ConvictionCapture({
    */
   onSaved?: () => void;
 }) {
+  const isCandidate = mode === "candidate";
+  const actions = isCandidate ? CANDIDATE_ACTIONS : HELD_ACTIONS;
   const [action, setAction] = useState<StanceAction | null>(null);
   const [reason, setReason] = useState("");
   const [showRevisit, setShowRevisit] = useState(false);
@@ -151,8 +174,9 @@ export function ConvictionCapture({
 
   // The price-triggered-trim nudge: only when the user arrived via a price
   // move AND is about to record a noise-trim. Non-blocking — submit stays live.
+  // Held-mode only (candidate stances have no price-trim semantics).
   const showPriceTrimNudge =
-    triggerProvenance === "price" && (action === "trim" || action === "exit");
+    !isCandidate && triggerProvenance === "price" && (action === "trim" || action === "exit");
 
   const canSubmit = !!action && reason.trim().length > 0 && !submitting;
 
@@ -252,7 +276,7 @@ export function ConvictionCapture({
             Logged — Dawo will tell you if the facts change.
           </div>
           <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginTop: 2 }}>
-            Your call on {symbol} is on the record. Reasoned, not reactive — that&apos;s the point.
+            Your {isCandidate ? "read" : "call"} on {symbol} is on the record. Reasoned, not reactive — that&apos;s the point.
           </div>
         </div>
       </div>
@@ -275,17 +299,18 @@ export function ConvictionCapture({
       {/* Prompt — the decision belongs to the user. Dawo documented the evidence. */}
       <div>
         <div className="rd-display" style={{ fontSize: "1rem", color: "var(--text)" }}>
-          So — what&apos;s your call?
+          {isCandidate ? "So — what's your read?" : "So — what's your call?"}
         </div>
         <div style={{ fontSize: "0.74rem", color: "var(--muted)", marginTop: 3, lineHeight: 1.5 }}>
-          You&apos;ve seen Dawo&apos;s evidence. Author the call — Dawo keeps the record and
-          tells you if the facts change.
+          {isCandidate
+            ? "You've seen Dawo's evidence on a name you don't own. Author your read — Dawo keeps the record and tells you if the facts change."
+            : "You've seen Dawo's evidence. Author the call — Dawo keeps the record and tells you if the facts change."}
         </div>
       </div>
 
-      {/* Action chips — Hold · Add · Trim · Exit */}
+      {/* Action chips — held: Hold·Add·Trim·Exit / candidate: Would buy·Watching·Pass */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-        {ACTIONS.map((a) => {
+        {actions.map((a) => {
           const active = action === a.id;
           return (
             <button
@@ -509,7 +534,7 @@ export function ConvictionCapture({
                 fontFamily: "inherit",
               }}
             >
-              {submitting ? "Logging…" : "Log my call"}
+              {submitting ? "Logging…" : isCandidate ? "Log my read" : "Log my call"}
             </button>
             <span style={{ fontSize: "0.72rem", color: "var(--muted)", flex: "1 1 180px", minWidth: 0 }}>
               This is your record, not advice — Dawo just keeps it and watches the facts.

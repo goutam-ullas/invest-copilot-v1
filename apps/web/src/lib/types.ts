@@ -2195,7 +2195,7 @@ export type IpoWatchlistEntry = {
 // POST /engines/thesis/examined-conviction body (`reason` required server-side).
 export type ExaminedConviction = {
   symbol: string;
-  stance_action: "hold" | "add" | "trim" | "exit";
+  stance_action: "hold" | "add" | "trim" | "exit" | "conviction_buy" | "watching" | "pass";
   /** The "because →" — required (server 400s on empty). */
   reason: string;
   stance?: "bullish" | "neutral" | "bearish";
@@ -2247,7 +2247,7 @@ export type ACCSummary = {
 export type ExaminedConvictionRow = {
   id: number | string;
   stance?: "bullish" | "neutral" | "bearish" | null;
-  stance_action: "hold" | "add" | "trim" | "exit";
+  stance_action: "hold" | "add" | "trim" | "exit" | "conviction_buy" | "watching" | "pass";
   conviction?: number | null;
   reason: string;
   revisit_condition?: string | null;

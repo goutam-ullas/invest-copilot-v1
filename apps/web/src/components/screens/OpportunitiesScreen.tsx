@@ -64,6 +64,9 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
   }, [lastNavigate, consumeNavigate]);
   const [opps, setOpps] = useState<UnifiedOpportunity[]>([]);
   const [meta, setMeta] = useState<OpportunitiesResponse["meta"]>({});
+  // C1.4 — the server trims the feed + sets `gated` for Starter; surface it as
+  // an inline upgrade nudge (show-don't-hide) instead of silently ignoring it.
+  const [feedGated, setFeedGated] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Ideas · Saved · Market backdrop — one segmented view. Saved + Market
@@ -125,6 +128,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
         if (cancelled) return;
         setOpps((r?.opportunities || []) as UnifiedOpportunity[]);
         setMeta(r?.meta || {});
+        setFeedGated(!!r?.gated);
       })
       .catch(() => { if (!cancelled) setOpps([]); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -279,6 +283,19 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {/* ── Ideas feed (filters + compare + grid) ────────────────── */}
       {view === "ideas" && (opps.length > 0 ? (
         <section style={{ marginTop: 12 }}>
+          {feedGated && (
+            <div style={{
+              marginBottom: 10, padding: "9px 13px", borderRadius: 8,
+              background: "var(--accent-bg)", border: "1px solid var(--accent-border)",
+              fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.5,
+              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap",
+            }}>
+              <span>You&apos;re seeing a preview of Dawo&apos;s research. Pro unlocks the full ranked feed with unlimited depth.</span>
+              <a href="#settings/billing" style={{ fontWeight: 600, color: "var(--accent-text, var(--accent))", whiteSpace: "nowrap" }}>
+                See Pro →
+              </a>
+            </div>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <h2 className="rd-display" style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", margin: 0 }}>
               Ideas <span className="rd-num" style={{ color: "var(--muted)", fontWeight: 500 }}>({filteredOpps.length})</span>

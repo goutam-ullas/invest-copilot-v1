@@ -32,7 +32,16 @@ ACC_WINDOW_DAYS = int(os.getenv("ACC_WINDOW_DAYS", "90"))
 
 _HOLD_ACTIONS = ("hold", "add")
 _PROVENANCE = ("price", "filing", "guidance", "rating", "pull")
+# Held-position stances (the ACC vocabulary — Hold/Add/Trim/Exit).
 _ACTIONS = ("hold", "add", "trim", "exit")
+# Candidate stances for a NON-HELD name authored off the research feed (C1
+# "front door -> capture"). These are additive and deliberately kept OUT of the
+# _ACTIONS held-vocabulary: ACC is measured over portfolio_positions (see
+# _IS_EXAMINED_SQL / compute_acc), so a candidate conviction on a name the user
+# does not hold never enters the ACC numerator or denominator — it still
+# compounds the per-user calibration record, which is the whole point.
+_CANDIDATE_ACTIONS = ("conviction_buy", "watching", "pass")
+_ALL_ACTIONS = _ACTIONS + _CANDIDATE_ACTIONS
 
 # The single "examined" predicate — the price-trigger gate + the valuation_edits
 # union, both bound to the trailing ACC window. compute_acc and open_questions
@@ -85,7 +94,7 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
             return {"ok": False, "error": "missing_user_or_symbol"}
         if not reason:                                  # anti-hollow guard (brake B at source)
             return {"ok": False, "error": "reason_required"}
-        if stance_action not in _ACTIONS:
+        if stance_action not in _ALL_ACTIONS:
             return {"ok": False, "error": "bad_stance_action"}
         prov = trigger_provenance if trigger_provenance in _PROVENANCE else "pull"
         try:

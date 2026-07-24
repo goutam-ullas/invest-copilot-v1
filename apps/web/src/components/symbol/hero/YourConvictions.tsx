@@ -83,11 +83,15 @@ export function YourConvictions({
   triggerProvenance = "pull",
   groundedSignals = 0,
   region = "us",
+  captureMode = "held",
 }: {
   symbol: string;
   triggerProvenance?: ExaminedConviction["trigger_provenance"];
   groundedSignals?: number;
   region?: string;
+  /** Pass-through to ConvictionCapture. "candidate" for a non-held research
+   *  idea (C1); "held" (default) preserves the existing ACC capture. */
+  captureMode?: "held" | "candidate";
 }) {
   const [rows, setRows] = useState<ExaminedConvictionRow[] | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -387,6 +391,7 @@ export function YourConvictions({
           triggerProvenance={triggerProvenance}
           groundedSignals={groundedSignals}
           region={region}
+          mode={captureMode}
           onSaved={handleSaved}
         />
       )}

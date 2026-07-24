@@ -79,6 +79,24 @@ def test_bad_stance_action_rejected(db):
     assert res["ok"] is False and res["error"] == "bad_stance_action"
 
 
+# --- C1 candidate stances (capture-from-idea on a NON-held name) ------------
+
+@pytest.mark.parametrize("action", ["conviction_buy", "watching", "pass"])
+def test_candidate_stances_accepted(db, action):
+    res = ec.record_examined_conviction(
+        "u1", "COIN", stance_action=action, reason="cheap vs the take-rate durability")
+    assert res["ok"] is True
+
+
+def test_candidate_stance_on_unheld_name_does_not_touch_acc(db):
+    """A candidate conviction on a name the user does NOT hold compounds the
+    record but must never move ACC (denominator = held positions)."""
+    ec.record_examined_conviction(
+        "u1", "COIN", stance_action="conviction_buy", reason="undervalued on the base case")
+    acc = ec.compute_acc("u1")
+    assert acc["ok"] and acc["held_positions"] == 0 and acc["acc_weight_pct"] == 0.0
+
+
 def test_acc_empty_portfolio_zero(db):
     acc = ec.compute_acc("nobody")
     assert acc["ok"] and acc["acc_weight_pct"] == 0.0 and acc["held_positions"] == 0

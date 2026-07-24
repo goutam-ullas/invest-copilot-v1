@@ -827,6 +827,28 @@ export function AppLayout() {
     }
   }, [screen, isDemoSession]);
 
+  // C1 — personalized center-stage landing. A user with NO real connected
+  // portfolio is a prosumer researcher: land them on the Research feed (the
+  // front door) instead of Today. A connected user keeps Today/Portfolio (the
+  // ACC wedge). "Connected" = has real, non-sample holdings, so a demo/sample
+  // session is treated as unconnected and also lands on Research.
+  // Guardrails: only on a BARE-hash landing (no explicit destination), only
+  // once, only before the user navigates, and only after portfolio data loads.
+  // Kill-switch: NEXT_PUBLIC_C1_RESEARCH_LANDING=0.
+  const c1LandingDoneRef = useRef(false);
+  const c1BareHashRef = useRef(_noInitialHash);
+  useEffect(() => {
+    if (c1LandingDoneRef.current) return;
+    if (process.env.NEXT_PUBLIC_C1_RESEARCH_LANDING === "0") return;
+    if (!actionsDataLoaded) return;            // wait for the portfolio load
+    if (!c1BareHashRef.current) return;        // only bare-hash landings
+    if (screen !== "updates" || boardSymbol) return;  // user hasn't navigated
+    c1LandingDoneRef.current = true;
+    const hasReal =
+      (analysisData.positions?.length ?? 0) > 0 && !isSampleHoldings(enrichedHoldings);
+    if (!hasReal) navigate("opportunities");
+  }, [actionsDataLoaded, analysisData.positions, enrichedHoldings, screen, boardSymbol, navigate]);
+
   // Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME): open the conversation
   // overlay as the landing surface, starting a fresh session. Used by the
   // hamburger menu's "New chat" + the brand wordmark on mobile.
