@@ -95,6 +95,7 @@ def main() -> None:
     from app.evals import event_pod as evp
     from app.evals import rotation_pod as rp
     from app.evals import trend_pod as tp
+    from app.evals import carry_pod as cp
     from app.evals import revision_pod as rv
     from app.evals import forensic_pod as frp
     from app.evals import insider_pod as ip
@@ -109,6 +110,8 @@ def main() -> None:
          lambda a: rp.persist_rotation_book(anchor=a)),
         ("trend_tsmom", tp.TREND_MODEL_VERSION, tp.TREND_HORIZON_DAYS,
          lambda a: tp.persist_trend_book(anchor=a)),
+        ("carry_curve", cp.CARRY_MODEL_VERSION, cp.CARRY_HORIZON_DAYS,
+         lambda a: cp.persist_carry_book(anchor=a)),
         ("rating_drift", rv.REVISION_MODEL_VERSION, rv.REVISION_HORIZON_DAYS,
          lambda a: rv.persist_revision_book(anchor=a)),
         ("forensic_quality", frp.FORENSIC_MODEL_VERSION, frp.FORENSIC_HORIZON_DAYS,

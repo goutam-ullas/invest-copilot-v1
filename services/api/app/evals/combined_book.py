@@ -185,15 +185,18 @@ def persist_combined_book(anchor: str | None = None, *, model_version=None, pods
 # fund (an LLM arm) + the sector-rotation crisis hedge (its own deterministic arm). This is the real diversifier
 # pairing (a ~market-neutral equity book + a negatively-correlated stress hedge).
 def default_multistrat_specs():
-    """The pods merged into the multistrat book: the market-neutral equity book + the deterministic crisis-hedge
-    pods (sector rotation + cross-asset trend). ADMISSION (pod_admission) is enforced by the cadence before a pod
-    is actually merged — this is the candidate set."""
+    """The ADMITTED pods merged into the multistrat book: the market-neutral equity book + the deterministic
+    diversifier pods that cleared pod_admission — sector rotation + cross-asset trend + curve-carry duration
+    (admitted 2026-07-25: standalone Sharpe 0.29, corr 0.25 to the rotation+trend hedge sleeve, -0.19 to SPY).
+    Equity-SELECTION pods (rating_drift/forensic/assumption) are NOT here — EXTENSION 3 proved them redundant."""
     from . import forward_ledger as fl
     from . import rotation_pod as rp
     from . import trend_pod as tp
+    from . import carry_pod as cp
     return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
-            (tp.TREND_MODEL_VERSION, "trend_tsmom")]
+            (tp.TREND_MODEL_VERSION, "trend_tsmom"),
+            (cp.CARRY_MODEL_VERSION, "carry_curve")]
 
 
 # ---------------------------------------------------------------------------
@@ -219,6 +222,9 @@ def _pod_net_series(book_type: str):
     if book_type == "trend_tsmom":
         from . import trend_pod as tp
         return tp.net_return_series()
+    if book_type == "carry_curve":
+        from . import carry_pod as cp
+        return cp.net_return_series()
     return None
 
 
