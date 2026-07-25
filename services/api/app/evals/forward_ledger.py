@@ -366,6 +366,26 @@ def spine_scores(rows, *, annotate: bool = True) -> dict:
     return out
 
 
+def ensemble_scores_plus(rows, extra_key: str, *, annotate: bool = False) -> dict:
+    """A 6-SEAT 1/N ensemble = the 5 FROZEN seats + one EXTRA candidate signal (`extra_key`, a column already on
+    each row), z-scored WITHIN the anchor and averaged at EQUAL weight (/6). Used ONLY to TEST whether an
+    additive seat would improve the ensemble (the `ensemble:v2` evaluation) — the live 5-seat `ensemble_scores`
+    is never changed by this. STILL 1/N (no fitted weights — the 6th seat enters at 1/6, honoring the frozen-
+    weights rule). Returns {symbol: 6-seat score}. Never raises on empty."""
+    if not rows:
+        return {}
+    ensemble_scores(rows, annotate=True)                       # populate the five _seat_* on each row
+    zextra = pa._z([g.get(extra_key) or 0.0 for g in rows])
+    out = {}
+    for i, g in enumerate(rows):
+        six = (g["_seat_qv"] + g["_seat_mom"] + g["_seat_fwd"] + g["_seat_unc"] + g["_seat_street"]
+               + zextra[i]) / 6.0
+        if annotate:
+            g["_ensemble_v2"] = six
+        out[g.get("symbol")] = six
+    return out
+
+
 _SEAT_KEY = {"qv": "_seat_qv", "momentum": "_seat_mom", "fwd": "_seat_fwd", "unc": "_seat_unc", "street": "_seat_street"}
 
 

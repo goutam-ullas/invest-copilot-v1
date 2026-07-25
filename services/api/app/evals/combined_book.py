@@ -116,9 +116,15 @@ def pod_admission(*, corr_to_book: float | None, standalone_sharpe: float | None
     {admit, reason}.
 
     Examples: sector-rotation pod (corr ~-0.16, crisis-hedge) -> ADMIT; event/PEAD pod (corr ~0.04 but ~zero
-    alpha, not a hedge) -> REJECT."""
-    if corr_to_book is not None and abs(corr_to_book) > corr_max:
-        return {"admit": False, "reason": f"corr {corr_to_book} to the book > {corr_max} — not a diversifier"}
+    alpha, not a hedge) -> REJECT.
+
+    DIRECTIONAL corr gate: only a HIGH POSITIVE correlation is disqualifying (the pod just re-bets the book, so
+    it can't diversify). A NEGATIVE correlation is diversifying by definition — it passes the corr gate and is
+    judged on edge (a negatively-correlated pod with no alpha and no hedge value still dilutes; e.g. an accruals
+    book that is -0.6 to the ensemble but loses money standalone -> REJECT on edge, not on corr)."""
+    if corr_to_book is not None and corr_to_book > corr_max:
+        return {"admit": False,
+                "reason": f"corr {corr_to_book} to the book > {corr_max} — re-bets the book, not a diversifier"}
     has_edge = (standalone_sharpe is not None and standalone_sharpe > min_sharpe) or crisis_hedge
     if not has_edge:
         return {"admit": False,
