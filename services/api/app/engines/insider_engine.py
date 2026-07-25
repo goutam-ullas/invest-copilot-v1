@@ -50,8 +50,15 @@ def _fetch_submission_json(cik: str) -> dict:
 
 
 def _fetch_form4_xml(cik: str, accession_nodash: str, primary_doc: str) -> str:
-    """Fetch Form 4 XML document from SEC archives."""
-    url = f"{ARCHIVES_BASE}/{int(cik)}/{accession_nodash}/{primary_doc}"
+    """Fetch Form 4 XML document from SEC archives.
+
+    NOTE: `primaryDocument` in the submissions JSON is the XSL-RENDERED path (e.g. 'xslF345X06/form4.xml'),
+    which serves human-readable HTML — not parseable as XML. The RAW XML is the same basename at the accession
+    root ('form4.xml'), so strip an 'xsl...' rendering prefix to get the machine-readable document."""
+    doc = primary_doc
+    if "/" in doc and doc.split("/")[0].lower().startswith("xsl"):
+        doc = doc.split("/")[-1]
+    url = f"{ARCHIVES_BASE}/{int(cik)}/{accession_nodash}/{doc}"
     time.sleep(_SEC_SLEEP)
     r = requests.get(url, headers=_DATA_HEADERS, timeout=30)
     r.raise_for_status()
