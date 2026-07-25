@@ -176,6 +176,39 @@ def _fwd_return(conn, sym, anchor, h):
     return (p1 / p0 - 1.0) if (p0 and p1 and p0 > 0) else None
 
 
+def _batch_price_asof(conn, syms, d):
+    """{ticker: closeadj} = the latest close <= d for each ticker, in ONE query (Postgres DISTINCT ON). Avoids
+    the per-symbol round-trip that makes cross-sectional backtests intractable over a high-latency DB."""
+    if not syms:
+        return {}
+    rows = conn.execute(text(
+        "SELECT DISTINCT ON (ticker) ticker, closeadj FROM sharadar_sep "
+        "WHERE ticker = ANY(:t) AND date <= :d AND closeadj > 0 ORDER BY ticker, date DESC"),
+        {"t": list(syms), "d": d}).fetchall()
+    return {r[0]: float(r[1]) for r in rows if r[1] is not None}
+
+
+def _batch_fwd_returns(conn, syms, anchor, h):
+    """{ticker: h-day forward return} for a whole cross-section in 2 queries (vs 2N). Never raises."""
+    from datetime import datetime, timedelta
+    try:
+        ad = datetime.strptime(anchor, "%Y-%m-%d").date()
+        p0 = _batch_price_asof(conn, syms, anchor)
+        p1 = _batch_price_asof(conn, syms, (ad + timedelta(days=h)).isoformat())
+        out = {}
+        for s in syms:
+            a, b = p0.get(s), p1.get(s)
+            if a and b and a > 0:
+                out[s] = b / a - 1.0
+        return out
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {}
+
+
 def _qv_raw(conn, sym, anchor):
     from .factor_library import _value_composite, _quality_composite
     r = conn.execute(text("SELECT gp,assets,roe,roic,ebitda,ev,fcf,marketcap,ps,pe FROM sharadar_sf1 "

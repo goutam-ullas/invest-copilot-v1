@@ -121,6 +121,7 @@ def backtest(*, use_db: bool = True, start_year: int = 2010, end_year: int = 202
         from . import book_backtest as bb
         bb._ensure_env()
     from . import alpha_phase_a as pa
+    from . import forward_ledger as fl
     from .factor_confirm import _sharpe, _dd_calmar_sortino
     from .combined_book import _pearson
     from ..db import get_engine
@@ -133,11 +134,7 @@ def backtest(*, use_db: bool = True, start_year: int = 2010, end_year: int = 202
             scores = forensic_scores(conn, a, universe)
             if len(scores) < 20:
                 continue
-            rets = {}
-            for sym in scores:
-                fr = pa._fwd_return(conn, sym, a, h)
-                if fr is not None:
-                    rets[sym] = fr
+            rets = pa._batch_fwd_returns(conn, list(scores), a, h)   # 2 queries vs 2N
             common = [s for s in scores if s in rets]
             if len(common) < 20:
                 continue
@@ -147,7 +144,7 @@ def backtest(*, use_db: bool = True, start_year: int = 2010, end_year: int = 202
                 ics.append(ic)
             order = sorted(range(len(common)), key=lambda j: xs[j]); k = max(1, len(common) // 3)
             ls_series.append(sum(ys[j] for j in order[-k:]) / k - sum(ys[j] for j in order[:k]) / k)
-            spy_series.append(pa._fwd_return(conn, "SPY", a, h))
+            spy_series.append(fl._fwd_return_any(conn, "SPY", a, h))   # SPY is an ETF -> market_price_daily
             dates.append(a[:4])
     if len(ls_series) < 5:
         return {"test": "forensic_pod", "ok": False, "error": "too_few_anchors", "n": len(ls_series)}

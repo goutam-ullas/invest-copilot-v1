@@ -134,11 +134,7 @@ def backtest(*, use_db: bool = True) -> dict:
             if len(scores) < 12:
                 continue
             anchor = f"{t}-28"
-            rets = {}
-            for sym, sc in scores.items():
-                fr = pa._fwd_return(conn, sym, anchor, h)
-                if fr is not None:
-                    rets[sym] = fr
+            rets = pa._batch_fwd_returns(conn, list(scores), anchor, h)   # 2 queries vs 2N
             common = [s for s in scores if s in rets]
             if len(common) < 12:
                 continue
