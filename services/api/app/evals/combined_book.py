@@ -179,9 +179,180 @@ def persist_combined_book(anchor: str | None = None, *, model_version=None, pods
 # fund (an LLM arm) + the sector-rotation crisis hedge (its own deterministic arm). This is the real diversifier
 # pairing (a ~market-neutral equity book + a negatively-correlated stress hedge).
 def default_multistrat_specs():
+    """The pods merged into the multistrat book: the market-neutral equity book + the deterministic crisis-hedge
+    pods (sector rotation + cross-asset trend). ADMISSION (pod_admission) is enforced by the cadence before a pod
+    is actually merged — this is the candidate set."""
     from . import forward_ledger as fl
     from . import rotation_pod as rp
-    return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"), (rp.ROTATION_MODEL_VERSION, "macro_rotation")]
+    from . import trend_pod as tp
+    return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
+            (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
+            (tp.TREND_MODEL_VERSION, "trend_tsmom")]
+
+
+# ---------------------------------------------------------------------------
+# D5 — MATURE RISK-ALLOCATION layer: PIT-trailing risk-parity + vol-target + crisis/drawdown de-risk.
+# Sealed as a PARALLEL track (book_type 'multistrat_rp'), never replacing the equal-capital 'multistrat' book —
+# the forward ledger picks the winner. The Goodhart line: risk-ALLOCATION from PIT-trailing vols is legitimate
+# (it is not fitting SIGNAL weights, and uses only data available before the anchor).
+# ---------------------------------------------------------------------------
+
+MAX_LEVERAGE = 3.0
+DD_FLOOR = -0.10        # trailing drawdown at/below which the de-risk scaler hits its floor
+MIN_DERISK = 0.5        # never cut gross below 50%
+RP_TRAILING_M = 36      # trailing window (months) for PIT vol / combined-vol / drawdown estimation
+RP_MIN_OBS = 12
+
+
+def _pod_net_series(book_type: str):
+    """Deterministic pods expose a deep monthly net-return string for PIT vol estimation; equity funds do not
+    (their return series is the thin in-sample fund-backtest grid). Returns {ym: net} or None."""
+    if book_type == "macro_rotation":
+        from . import rotation_pod as rp
+        return rp.net_return_series()
+    if book_type == "trend_tsmom":
+        from . import trend_pod as tp
+        return tp.net_return_series()
+    return None
+
+
+def _pit_vol(book_type: str, anchor: str, *, window_m: int = RP_TRAILING_M, min_obs: int = RP_MIN_OBS):
+    """Annualized PIT trailing vol of a deterministic pod using ONLY months strictly before the anchor (walk-
+    forward — no look-ahead, so it is sealable, unlike analyze()'s in-sample vols). None if not estimable."""
+    s = _pod_net_series(book_type)
+    if not s:
+        return None
+    ym = str(anchor)[:7]
+    months = sorted(m for m in s if m < ym)
+    window = months[-window_m:] if window_m else months
+    if len(window) < min_obs:
+        return None
+    v = _std([s[m] for m in window])
+    return (v * math.sqrt(12.0)) if v > 0 else None      # monthly -> annualized
+
+
+def _median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    if n == 0:
+        return None
+    return xs[n // 2] if n % 2 else 0.5 * (xs[n // 2 - 1] + xs[n // 2])
+
+
+def riskparity_weights(pod_specs, anchor: str) -> tuple[dict, dict]:
+    """PIT risk-parity capital weights across pods: inverse of each pod's PIT-trailing vol, normalized. Pods
+    without a deterministic vol estimate (the equity fund) get the MEDIAN of the available vols (a neutral
+    stand-in). If NO pod is estimable, fall back to equal-capital (logged). Returns (weights, diag). Never
+    raises."""
+    vols = {spec: _pit_vol(spec[1], anchor) for spec in pod_specs}
+    present = [v for v in vols.values() if v and v > 0]
+    if not present:
+        n = len(pod_specs)
+        return ({spec: 1.0 / n for spec in pod_specs},
+                {"scheme": "equal_capital_fallback", "reason": "no PIT vol estimable at anchor"})
+    med = _median(present)
+    filled = {spec: (v if (v and v > 0) else med) for spec, v in vols.items()}
+    inv = {spec: 1.0 / filled[spec] for spec in pod_specs}
+    tot = sum(inv.values()) or 1.0
+    w = {spec: inv[spec] / tot for spec in pod_specs}
+    return (w, {"scheme": "risk_parity_pit",
+                "pod_vol_pit": {f"{mv}/{bt}": round(filled[(mv, bt)], 4) for mv, bt in pod_specs},
+                "vol_estimated": {f"{mv}/{bt}": (vols[(mv, bt)] is not None) for mv, bt in pod_specs}})
+
+
+def _combined_trailing_stats(pod_specs, w: dict, anchor: str, *, window_m: int = RP_TRAILING_M):
+    """(annualized combined trailing vol, trailing drawdown) of the risk-parity-weighted DETERMINISTIC pods over
+    the common trailing window strictly before the anchor. Used for the vol-target leverage + drawdown guard.
+    (None, None) if too little history. Never raises."""
+    series = {}
+    for spec in pod_specs:
+        s = _pod_net_series(spec[1])
+        if s:
+            series[spec] = s
+    if not series:
+        return None, None
+    ym = str(anchor)[:7]
+    month_sets = [set(m for m in s if m < ym) for s in series.values()]
+    months = sorted(set.intersection(*month_sets)) if month_sets else []
+    window = months[-window_m:]
+    if len(window) < 6:
+        return None, None
+    wsub = {spec: abs(w.get(spec, 0.0)) for spec in series}
+    tot = sum(wsub.values()) or 1.0
+    wsub = {spec: v / tot for spec, v in wsub.items()}
+    combined = [sum(wsub[spec] * series[spec][m] for spec in series) for m in window]
+    cvol = _std(combined) * math.sqrt(12.0)
+    eq, peak, dd = 1.0, 1.0, 0.0
+    for r in combined:
+        eq *= (1.0 + r); peak = max(peak, eq); dd = min(dd, eq / peak - 1.0)
+    return (cvol if cvol > 0 else None), dd
+
+
+def _derisk_factor(crisis: bool, drawdown, *, dd_floor: float = DD_FLOOR, min_g: float = MIN_DERISK) -> float:
+    """Gross-exposure scaler in [min_g, 1.0]: cut to 0.6 in a credit crisis, and scale linearly toward min_g as
+    the trailing drawdown approaches dd_floor. Take the more conservative (lower) of the two."""
+    g = 1.0
+    if crisis:
+        g = min(g, 0.6)
+    if drawdown is not None and drawdown < 0:
+        frac = min(1.0, abs(drawdown) / abs(dd_floor))
+        g = min(g, 1.0 - frac * (1.0 - min_g))
+    return round(max(min_g, g), 3)
+
+
+def _anchor_crisis(conn, anchor: str) -> bool:
+    try:
+        from .regime_qv_engine import _regime_state
+        ym = str(anchor)[:7]
+        st = _regime_state(conn, [f"{ym}-28"])
+        return bool(st.get(f"{ym}-28", {}).get("crisis"))
+    except Exception:
+        return False
+
+
+def persist_multistrat_riskparity(anchor: str, *, pod_specs=None, target_vol: float = VOL_TARGET,
+                                  max_leverage: float = MAX_LEVERAGE,
+                                  out_model_version: str = "combined_multistrat:v1",
+                                  label: str = "multistrat_rp", region: str = "us") -> dict:
+    """The MATURE risk-allocation book, sealed as a PARALLEL track to the equal-capital multistrat book: PIT
+    risk-parity capital weights x vol-target leverage (from PIT-trailing combined vol) x crisis/drawdown de-risk,
+    applied to the pods' name weights, then unioned and sealed write-once. NEVER trades or moves money. Never
+    raises."""
+    from . import forward_ledger as fl
+    from sqlalchemy import text
+    pod_specs = pod_specs or default_multistrat_specs()
+    w, wdiag = riskparity_weights(pod_specs, anchor)
+    try:
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            cvol, ddown = _combined_trailing_stats(pod_specs, w, anchor)
+            lev = min(max_leverage, target_vol / cvol) if (cvol and cvol > 0) else 1.0
+            crisis = _anchor_crisis(conn, anchor)
+            g = _derisk_factor(crisis, ddown)
+            scale = {spec: w[spec] * lev * g for spec in pod_specs}
+            merged, sectors = {}, {}
+            for (mv, bt) in pod_specs:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight, sector FROM paper_book_positions "
+                    "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+                    {"mv": mv, "bt": bt, "a": anchor}).fetchall()
+                if not rows:
+                    return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
+                for sym, wt, sec in rows:
+                    merged[sym] = merged.get(sym, 0.0) + scale[(mv, bt)] * float(wt)
+                    sectors[sym] = sec
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
+    except Exception as e:
+        log.warning("persist_multistrat_riskparity failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
+            "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
+            "risk_parity": wdiag, "leverage": round(lev, 2), "derisk_factor": g,
+            "crisis": crisis, "trailing_vol_ann": (round(cvol, 4) if cvol else None),
+            "trailing_drawdown": (round(ddown, 4) if ddown is not None else None),
+            "diagnostics": diag, "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
 
 
 def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: str = "combined_multistrat:v1",
@@ -223,27 +394,35 @@ def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: s
 
 
 def multistrat_analysis(*, use_db: bool = True) -> dict:
-    """THE PAYOFF: does adding the sector-rotation hedge to the equity market-neutral book reduce risk? Puts the
-    equity book (neutral_ls) and the rotation hedge on the SAME grid (the easy_games anchors), runs analyze() on
-    both, and reports equity-only vs equity+rotation. IN-SAMPLE (2024-25, ~19 anchors -> underpowered; the DEEP
-    corr_to_SPY=-0.16 + crisis-hedge is the powered argument). Never raises."""
+    """THE PAYOFF: does adding each ORTHOGONAL hedge pod to the equity market-neutral book reduce risk further?
+    Puts the equity book (neutral_ls) and the deterministic hedge pods (sector-rotation + cross-asset trend) on
+    the SAME grid (the easy_games anchors) and reports equity-only vs equity+rotation vs equity+rotation+trend —
+    the decorrelation_ratio should DROP as each decorrelated pod is added. IN-SAMPLE (2024-25, ~19 anchors ->
+    underpowered; the powered argument is each pod's DEEP standalone backtest + its low cross-correlation:
+    corr(trend,rotation)=0.10 (n=285), corr_to_SPY -0.16/-0.17). Never raises."""
     from . import fund_backtest as fbt
     from . import rotation_pod as rp
+    from . import trend_pod as tp
     bt = fbt.run(use_db=use_db)
     frs = bt.get("fund_return_series", {})
     if "neutral_ls" not in frs:
         return {"ok": False, "error": "no_equity_book"}
     anchors = sorted(frs["neutral_ls"])
+    eq = frs["neutral_ls"]
     rot = rp.rotation_return_series(anchors, horizon_months=12) if use_db else {a: 0.0 for a in anchors}
-    frs2 = {"neutral_ls": frs["neutral_ls"], "macro_rotation": rot}
-    combined = analyze(frs2, pods=["neutral_ls", "macro_rotation"])
-    eq_only = analyze({"neutral_ls": frs["neutral_ls"], "_dup": dict(frs["neutral_ls"])},
+    trd = tp.trend_return_series(anchors, horizon_months=12) if use_db else {a: 0.0 for a in anchors}
+    two = analyze({"neutral_ls": eq, "macro_rotation": rot}, pods=["neutral_ls", "macro_rotation"])
+    three = analyze({"neutral_ls": eq, "macro_rotation": rot, "trend_tsmom": trd},
+                    pods=["neutral_ls", "macro_rotation", "trend_tsmom"])
+    eq_only = analyze({"neutral_ls": eq, "_dup": dict(eq)},
                       pods=["neutral_ls", "_dup"])  # equity-only reference (dup pod -> its own vol, no diversification)
     return {"ok": True, "n_anchors": len(anchors),
             "equity_book_vol": (eq_only.get("pod_vol") or {}).get("neutral_ls"),
-            "equity_plus_rotation": combined,
-            "note": "IN-SAMPLE ~19 anchors (underpowered). The powered argument is the DEEP rotation evidence: "
-                    "corr_to_SPY=-0.16 (n=312) + strong in dotcom/GFC/inflation stress. Admission via pod_admission."}
+            "equity_plus_rotation": two,
+            "equity_plus_rotation_plus_trend": three,
+            "note": "IN-SAMPLE ~19 anchors (underpowered). The powered argument is each pod's DEEP standalone "
+                    "backtest + LOW cross-correlation: corr(trend,rotation)=0.10 (n=285), corr_to_SPY -0.16/-0.17. "
+                    "Admission via pod_admission (both hedges pass the crisis-hedge branch)."}
 
 
 def run(*, use_db: bool = True, pods=None) -> dict:

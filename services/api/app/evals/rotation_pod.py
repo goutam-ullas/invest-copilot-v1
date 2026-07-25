@@ -276,6 +276,32 @@ def rotation_return_series(anchors, *, horizon_months: int = 12) -> dict:
     return out
 
 
+def net_return_series() -> dict:
+    """{ 'YYYY-MM': net monthly return } of the deterministic rotation backtest (same walk-forward as backtest()),
+    for PIT trailing-vol estimation in the combined risk-allocation layer. Deterministic + PIT. Never raises."""
+    from . import book_backtest as bb
+    bb._ensure_env()
+    from ..db import get_engine
+    out: dict = {}
+    try:
+        with get_engine().connect() as conn:
+            mret, sector_of = _load_etf_monthly_returns(conn)
+            all_months = sorted({m for e in mret for m in mret[e]})
+            labels, crisis = _regime_labels(conn, all_months)
+        prev: dict = {}
+        for i in range(MOM_LOOKBACK_M + 6, len(all_months) - 1):
+            t = all_months[i]; nxt = all_months[i + 1]
+            w = {} if t in crisis else _rotation_weights(sector_scores(t, mret, sector_of, labels))
+            r = sum(wt * (mret[e].get(nxt) or 0.0) for e, wt in w.items()) if w else 0.0
+            turn = 0.5 * sum(abs(w.get(k, 0.0) - prev.get(k, 0.0)) for k in set(w) | set(prev))
+            out[nxt] = r - COST_BPS / 10000.0 * turn
+            prev = w
+    except Exception as e:
+        log.warning("rotation net_return_series failed: %s", e)
+        return {}
+    return out
+
+
 def _summary(o) -> str:
     L = [f"ROTATION POD (sector-ETF L/S): months={o['n_months']} span={o['span']} crisis_flat={o['crisis_months']}",
          f"  Sharpe gross={o['sharpe_gross']} net10bps={o['sharpe_net10bps']} maxDD={o['max_drawdown']} "
