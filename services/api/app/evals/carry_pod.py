@@ -214,6 +214,156 @@ def persist_carry_book(anchor: str | None = None, *, model_version: str = CARRY_
             "first_seal": (commit or {}).get("first_seal")}
 
 
+# ---------------------------------------------------------------------------
+# v2 — CROSS-ASSET carry (duration + credit + USD), cross-sectional L/S. More market-neutral than the single-asset
+# duration timer -> aims to LOWER the trend-pod overlap (v1 was 0.38 to trend from shared TLT exposure).
+#
+# RESULT (2026-07-26, 2014-2026): v2 is DRAMATICALLY more orthogonal (corr to trend 0.019 vs v1's 0.38, corr_to_SPY
+# -0.004, net exposure ~0) BUT much weaker (Sharpe 0.128 vs v1's 0.293) -> pod_admission REJECTS (below the 0.20
+# alpha bar, "dilutes, no lift"). FINDING: v1's edge is the DIRECTIONAL duration timing (curve predicting bond
+# price), not cross-sectional carry — demeaning it away trades too much alpha for orthogonality. KEEP v1 as the
+# admitted carry pod; v2 is the documented negative (not admitted/sealed/in specs).
+# ---------------------------------------------------------------------------
+
+XASSET_MODEL_VERSION = "carry_xasset:v2"
+XASSET_HORIZON_DAYS = 90
+# asset -> (carry-proxy label). Direction: HIGH proxy -> the asset's price tends to rally -> LONG.
+#   TLT: curve slope (steep -> duration roll-down). HYG: credit spread (wide -> credit cheap, contrarian carry).
+#   UUP: fed funds level (high US rate -> USD carry).
+XASSET = {"TLT": "slope", "HYG": "baa", "UUP": "ff"}
+XASSET_TRAIL_M = 60      # trailing window for the carry z-score (PIT, expanding-capped)
+
+
+def _carry_proxies(conn) -> dict:
+    """{asset: {ym: carry proxy}} — the per-asset carry signal (curve slope / credit spread / fed funds). Gaps in
+    the monthly FRED series are handled by the `<= ym` fallback in xasset_weights (PIT latest-known value)."""
+    return {"TLT": _slope_series(conn),
+            "HYG": _fred_monthly(conn, "BAA10Y"),
+            "UUP": _fred_monthly(conn, "FEDFUNDS")}
+
+
+def _zc(vals):
+    v = [x for x in vals if x is not None]
+    if len(v) < 6:
+        return None
+    mu = sum(v) / len(v); sd = (sum((x - mu) ** 2 for x in v) / len(v)) ** 0.5
+    return (mu, sd or 1.0)
+
+
+def xasset_weights(ym: str, proxies: dict, *, trail: int = XASSET_TRAIL_M) -> dict:
+    """Cross-sectional carry L/S at month `ym`: each asset's carry z-scored vs its OWN trailing history (PIT),
+    then cross-sectionally DEMEANED (long relatively-high-carry / short relatively-low-carry) and gross-normalized
+    to 1. Net ~0. Assets without enough history are dropped."""
+    zc = {}
+    for asset, series in proxies.items():
+        hist = [series[m] for m in sorted(series) if m < ym][-trail:]
+        cur = series.get(ym) or (series.get(max((m for m in series if m <= ym), default=None)))
+        st = _zc(hist)
+        if cur is None or st is None:
+            continue
+        mu, sd = st
+        zc[asset] = (cur - mu) / sd
+    if len(zc) < 2:
+        return {}
+    mean_z = sum(zc.values()) / len(zc)
+    raw = {a: (z - mean_z) for a, z in zc.items()}          # cross-sectional demean -> L/S
+    gross = sum(abs(w) for w in raw.values())
+    if gross <= 0:
+        return {}
+    return {a: w / gross for a, w in raw.items()}
+
+
+def backtest_xasset(*, use_db: bool = True) -> dict:
+    """Deep monthly walk-forward for the cross-asset carry L/S. Same reporting as backtest(). Never raises."""
+    if use_db:
+        from . import book_backtest as bb
+        bb._ensure_env()
+    from ..db import get_engine
+    from .factor_confirm import _sharpe, _dd_calmar_sortino
+    from .deep_backbone import _regime
+    from .combined_book import _pearson
+    from app.engines.macro_regime_outcomes import (_monthly_closes_from_history, _monthly_returns_from_closes)
+    with get_engine().connect() as conn:
+        proxies = _carry_proxies(conn)
+        rets = {}
+        for a in XASSET:
+            rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
+                                     "AND close IS NOT NULL ORDER BY ts"), {"s": a}).fetchall()
+            rets[a] = _monthly_returns_from_closes(_monthly_closes_from_history(
+                [{"ts": str(r[0]), "close": r[1]} for r in rows]))
+        spy_rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol='SPY' "
+                                     "AND region='us' AND close IS NOT NULL ORDER BY ts")).fetchall()
+        spy = _monthly_returns_from_closes(_monthly_closes_from_history(
+            [{"ts": str(r[0]), "close": r[1]} for r in spy_rows]))
+    months = sorted(m for m in proxies["TLT"] if all(_next_ym(m) in rets[a] for a in XASSET))
+    if len(months) < 24:
+        return {"test": "carry_xasset", "ok": False, "error": "insufficient_history", "n_months": len(months)}
+    net, gross_r, turns, prev, dates, net_exp = [], [], [], {}, [], []
+    reg_ret = defaultdict(list)
+    for i in range(len(months) - 1):
+        t = months[i]; nxt = _next_ym(t)
+        w = xasset_weights(t, proxies)
+        if not w:
+            continue
+        r = sum(wt * (rets[a].get(nxt) or 0.0) for a, wt in w.items())
+        turn = 0.5 * sum(abs(w.get(k, 0.0) - prev.get(k, 0.0)) for k in set(w) | set(prev))
+        gross_r.append(r); net.append(r - COST_BPS / 10000.0 * turn); turns.append(turn); prev = w
+        net_exp.append(sum(w.values())); dates.append(nxt)
+        reg_ret[_regime(f"{nxt}-15")].append(r - COST_BPS / 10000.0 * turn)
+    ppy = 12.0
+    _, _, sh_g = _sharpe(gross_r, ppy); _, _, sh_n = _sharpe(net, ppy)
+    mdd, calmar, _ = _dd_calmar_sortino(net)
+    per_regime = {reg: {"n": len(v), "sharpe": (round(_sharpe(v, ppy)[2], 3) if len(v) >= 6 else None)}
+                  for reg, v in reg_ret.items()}
+    aligned = [(net[i], spy.get(dates[i])) for i in range(len(net)) if spy.get(dates[i]) is not None]
+    corr_spy = _pearson([a for a, _ in aligned], [b for _, b in aligned]) if len(aligned) >= 12 else None
+    return {"test": "carry_xasset", "ok": True, "n_months": len(net),
+            "span": f"{dates[0]}..{dates[-1]}" if dates else None,
+            "avg_turnover": round(sum(turns) / len(turns), 3) if turns else None,
+            "avg_net_exposure": round(sum(net_exp) / len(net_exp), 3) if net_exp else None,
+            "sharpe_gross": round(sh_g or 0, 3), "sharpe_net10bps": round(sh_n or 0, 3),
+            "max_drawdown": round(mdd or 0, 3), "calmar": round(calmar or 0, 3),
+            "corr_to_spy": (round(corr_spy, 3) if corr_spy is not None else None),
+            "per_regime_net": per_regime,
+            "caveats": ["Cross-asset carry L/S {TLT curve, HYG credit-spread, UUP fed-funds} — cross-sectionally "
+                        "demeaned (market-neutral-ish) to REDUCE the single-asset trend overlap.",
+                        "2014+ (curve/fed-funds FRED depth). Split-adj prices -> the signal predicts PRICE returns "
+                        "(not coupon income), same as v1.",
+                        "Monthly rebalance; net of 10bps x turnover."]}
+
+
+def xasset_net_return_series() -> dict:
+    """{ym: net monthly return} of the cross-asset carry backtest — for cross-pod corr + risk-parity vols."""
+    from . import book_backtest as bb
+    bb._ensure_env()
+    from ..db import get_engine
+    from app.engines.macro_regime_outcomes import (_monthly_closes_from_history, _monthly_returns_from_closes)
+    out: dict = {}
+    try:
+        with get_engine().connect() as conn:
+            proxies = _carry_proxies(conn)
+            rets = {}
+            for a in XASSET:
+                rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
+                                         "AND close IS NOT NULL ORDER BY ts"), {"s": a}).fetchall()
+                rets[a] = _monthly_returns_from_closes(_monthly_closes_from_history(
+                    [{"ts": str(r[0]), "close": r[1]} for r in rows]))
+        months = sorted(m for m in proxies["TLT"] if all(_next_ym(m) in rets[a] for a in XASSET))
+        prev = {}
+        for t in months:
+            nxt = _next_ym(t)
+            w = xasset_weights(t, proxies)
+            if not w:
+                continue
+            r = sum(wt * (rets[a].get(nxt) or 0.0) for a, wt in w.items())
+            turn = 0.5 * sum(abs(w.get(k, 0.0) - prev.get(k, 0.0)) for k in set(w) | set(prev))
+            out[nxt] = r - COST_BPS / 10000.0 * turn; prev = w
+    except Exception as e:
+        log.warning("xasset_net_return_series failed: %s", e)
+        return {}
+    return out
+
+
 def _summary(o) -> str:
     if not o.get("ok"):
         return f"CARRY POD: {o.get('error')} (n_months={o.get('n_months')})"
