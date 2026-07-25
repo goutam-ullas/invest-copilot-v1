@@ -688,6 +688,39 @@ def persist_fund_snapshot(anchor: str | None = None, *, model_version: str = LED
     return out
 
 
+def _fwd_return_any(conn, sym: str, anchor: str, h: int):
+    """Forward return that works for BOTH equities (sharadar_sep, split+div-adjusted) AND ETFs/other symbols
+    (market_price_daily fallback, split-adjusted only). The sector-rotation + multistrat books hold sector ETFs
+    that are NOT in sharadar_sep, so settlement must fall back to market_price_daily or their legs never settle.
+    Never raises. (Caveat: market_price_daily ETF closes are not dividend-adjusted -> ETF total return is slightly
+    understated; consistent with the rotation backtest, which uses the same source.)"""
+    try:
+        r = pa._fwd_return(conn, sym, anchor, h)
+        if r is not None:
+            return r
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+    try:
+        ad = datetime.strptime(str(anchor)[:10], "%Y-%m-%d").date()
+
+        def _mpd(d):
+            row = conn.execute(text("SELECT close FROM market_price_daily WHERE symbol=:s "
+                                    "AND substr(CAST(ts AS text),1,10) <= :d AND close IS NOT NULL "
+                                    "ORDER BY ts DESC LIMIT 1"), {"s": sym, "d": d}).fetchone()
+            return float(row[0]) if row else None
+        p0 = _mpd(str(anchor)[:10]); p1 = _mpd((ad + timedelta(days=h)).isoformat())
+        return (p1 / p0 - 1.0) if (p0 and p1 and p0 > 0) else None
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
 def settle_book(*, horizon: int = 365, model_version: str | None = None, book_type: str | None = None) -> dict:
     """FREE (deterministic). Join the realized forward return onto every matured book position (anchor <= today -
     horizon). Book-level return per anchor = sum(weight * realized) is computed at read time from these. Settles
@@ -708,7 +741,7 @@ def settle_book(*, horizon: int = 365, model_version: str | None = None, book_ty
                 if d.get("realized_365d") is not None:
                     continue
                 try:
-                    rr = pa._fwd_return(conn, d["symbol"], d["anchor_date"], horizon)
+                    rr = _fwd_return_any(conn, d["symbol"], d["anchor_date"], horizon)  # equities + ETFs
                 except Exception:
                     rr = None
                 if rr is None:

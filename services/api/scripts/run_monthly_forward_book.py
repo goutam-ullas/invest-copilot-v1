@@ -87,27 +87,38 @@ def main() -> None:
         out["books"].append(rec)
         print("BOOK " + json.dumps(rec, default=str), flush=True)
 
-    # DETERMINISTIC pods (arm-independent, own model_version) — persist ONCE, settled at their own horizon.
+    # DETERMINISTIC pods (arm-independent, own model_version) — persist ONCE at the SAME anchor as the funds so
+    # the cross-model-version multistrat merge can align them.
     from app.evals import event_pod as evp
     from app.evals import rotation_pod as rp
-    ev = evp.persist_event_book()
+    book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
+    ev = evp.persist_event_book(anchor=book_anchor)
     out["books"].append({"arm": evp.EVENT_POD_MODEL_VERSION, "fund": "event_pead",
                          **{k: ev.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
     print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
-    ro = rp.persist_rotation_book()
+    ro = rp.persist_rotation_book(anchor=book_anchor)
     out["books"].append({"arm": rp.ROTATION_MODEL_VERSION, "fund": "macro_rotation",
                          **{k: ro.get(k) for k in ("ok", "anchor", "n_positions", "flat", "error")}})
     print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+    # the MULTI-STRAT merge: equity market-neutral book + the rotation crisis hedge (cross-model-version).
+    if book_anchor:
+        ms = cb.persist_multistrat_book(book_anchor)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat",
+                             **{k: ms.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
 
-    out["settle_book"] = fl.settle_book()   # LLM books settle at 365d
-    print("SETTLE_BOOK " + json.dumps(out["settle_book"], default=str), flush=True)
-    # the deterministic pods settle at their OWN horizons (PEAD ~90d, rotation ~90d), NOT 365d.
+    # Settle the DETERMINISTIC pods at their OWN 90d horizon FIRST, so the 365d default below doesn't mis-settle
+    # them (a 90d-matured anchor gets its realized set here; the 365d pass then skips it).
     out["settle_event"] = fl.settle_book(horizon=evp.EVENT_POD_HORIZON_DAYS,
                                          model_version=evp.EVENT_POD_MODEL_VERSION)
     out["settle_rotation"] = fl.settle_book(horizon=rp.ROTATION_HORIZON_DAYS,
                                             model_version=rp.ROTATION_MODEL_VERSION)
     print("SETTLE_PODS " + json.dumps({"event": out["settle_event"], "rotation": out["settle_rotation"]},
                                       default=str), flush=True)
+    # Then the 365d books: the LLM funds, the within-arm combined, and the cross-arm multistrat merge (its equity
+    # legs dominate the horizon; ETF legs price via the market_price_daily fallback in _fwd_return_any).
+    out["settle_book"] = fl.settle_book()
+    print("SETTLE_BOOK " + json.dumps(out["settle_book"], default=str), flush=True)
 
     persisted = sum(int(s.get("persisted") or 0) for s in out["snapshots"])
     books_ok = sum(1 for b in out["books"] if b.get("ok"))
