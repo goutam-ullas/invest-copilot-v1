@@ -97,7 +97,11 @@ def main() -> None:
     from app.evals import trend_pod as tp
     from app.evals import revision_pod as rv
     from app.evals import forensic_pod as frp
+    from app.evals import insider_pod as ip
+    from app.evals import assumption_pod as apd
     book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
+    # Every pod persists its OWN sealed track (deterministic pods + the LLM assumption pod). insider no-ops until
+    # the Form-4 crawl runs; assumption reads existing packets (no LLM). All return {ok:False} gracefully on no-data.
     pod_persisters = [
         ("event_pead", evp.EVENT_POD_MODEL_VERSION, evp.EVENT_POD_HORIZON_DAYS,
          lambda a: evp.persist_event_book(anchor=a)),
@@ -109,6 +113,10 @@ def main() -> None:
          lambda a: rv.persist_revision_book(anchor=a)),
         ("forensic_quality", frp.FORENSIC_MODEL_VERSION, frp.FORENSIC_HORIZON_DAYS,
          lambda a: frp.persist_forensic_book(anchor=a)),
+        ("insider_flow", ip.INSIDER_MODEL_VERSION, ip.INSIDER_HORIZON_DAYS,
+         lambda a: ip.persist_insider_book(anchor=a)),
+        ("assumption_value_gap", apd.ASSUMPTION_MODEL_VERSION, apd.ASSUMPTION_HORIZON_DAYS,
+         lambda a: apd.persist_assumption_book(anchor=a)),
     ]
     for label, mv, _hz, fn in pod_persisters:
         r = fn(book_anchor)
