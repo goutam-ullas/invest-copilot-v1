@@ -131,8 +131,10 @@ def main() -> None:
     if book_anchor:
         specs = cb.default_multistrat_specs()
         print("MULTISTRAT_ADMITTED " + json.dumps([f"{mv}/{bt}" for mv, bt in specs]), flush=True)
-        ec = cb.persist_multistrat_book(book_anchor, pod_specs=specs)
-        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat",
+        # Canonical 3-pod dual-track book_types (multistrat_ec / multistrat_rp), consistent across all anchors.
+        # The legacy 2-pod 'multistrat' (sealed 2026-07-24, pre-trend) is frozen history, not written here.
+        ec = cb.persist_multistrat_book(book_anchor, pod_specs=specs, label="multistrat_ec")
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_ec",
                              **{k: ec.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
         print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
         rpk = cb.persist_multistrat_riskparity(book_anchor, pod_specs=specs)
