@@ -87,35 +87,59 @@ def main() -> None:
         out["books"].append(rec)
         print("BOOK " + json.dumps(rec, default=str), flush=True)
 
-    # DETERMINISTIC pods (arm-independent, own model_version) — persist ONCE at the SAME anchor as the funds so
-    # the cross-model-version multistrat merge can align them.
+    # DETERMINISTIC pods (arm-independent, own model_version) — persist ONCE at the funds' anchor so the
+    # cross-model-version multistrat merge can align them. EACH pod also accrues its OWN sealed forward track,
+    # whether or not it is admitted to the combined book (admission is a corr/crisis-hedge decision, not a
+    # reason to stop tracking a pod). The equity hedges (rating_drift/forensic) are tracked here; whether they
+    # join the multistrat is governed by default_multistrat_specs (the admitted set).
     from app.evals import event_pod as evp
     from app.evals import rotation_pod as rp
+    from app.evals import trend_pod as tp
+    from app.evals import revision_pod as rv
+    from app.evals import forensic_pod as frp
     book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
-    ev = evp.persist_event_book(anchor=book_anchor)
-    out["books"].append({"arm": evp.EVENT_POD_MODEL_VERSION, "fund": "event_pead",
-                         **{k: ev.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
-    print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
-    ro = rp.persist_rotation_book(anchor=book_anchor)
-    out["books"].append({"arm": rp.ROTATION_MODEL_VERSION, "fund": "macro_rotation",
-                         **{k: ro.get(k) for k in ("ok", "anchor", "n_positions", "flat", "error")}})
-    print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
-    # the MULTI-STRAT merge: equity market-neutral book + the rotation crisis hedge (cross-model-version).
-    if book_anchor:
-        ms = cb.persist_multistrat_book(book_anchor)
-        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat",
-                             **{k: ms.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+    pod_persisters = [
+        ("event_pead", evp.EVENT_POD_MODEL_VERSION, evp.EVENT_POD_HORIZON_DAYS,
+         lambda a: evp.persist_event_book(anchor=a)),
+        ("macro_rotation", rp.ROTATION_MODEL_VERSION, rp.ROTATION_HORIZON_DAYS,
+         lambda a: rp.persist_rotation_book(anchor=a)),
+        ("trend_tsmom", tp.TREND_MODEL_VERSION, tp.TREND_HORIZON_DAYS,
+         lambda a: tp.persist_trend_book(anchor=a)),
+        ("rating_drift", rv.REVISION_MODEL_VERSION, rv.REVISION_HORIZON_DAYS,
+         lambda a: rv.persist_revision_book(anchor=a)),
+        ("forensic_quality", frp.FORENSIC_MODEL_VERSION, frp.FORENSIC_HORIZON_DAYS,
+         lambda a: frp.persist_forensic_book(anchor=a)),
+    ]
+    for label, mv, _hz, fn in pod_persisters:
+        r = fn(book_anchor)
+        out["books"].append({"arm": mv, "fund": label,
+                             **{k: r.get(k) for k in ("ok", "anchor", "n_positions", "flat", "error")}})
         print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
 
-    # Settle the DETERMINISTIC pods at their OWN 90d horizon FIRST, so the 365d default below doesn't mis-settle
-    # them (a 90d-matured anchor gets its realized set here; the 365d pass then skips it).
-    out["settle_event"] = fl.settle_book(horizon=evp.EVENT_POD_HORIZON_DAYS,
-                                         model_version=evp.EVENT_POD_MODEL_VERSION)
-    out["settle_rotation"] = fl.settle_book(horizon=rp.ROTATION_HORIZON_DAYS,
-                                            model_version=rp.ROTATION_MODEL_VERSION)
-    print("SETTLE_PODS " + json.dumps({"event": out["settle_event"], "rotation": out["settle_rotation"]},
-                                      default=str), flush=True)
-    # Then the 365d books: the LLM funds, the within-arm combined, and the cross-arm multistrat merge (its equity
+    # The MULTI-STRAT DUAL-TRACK: equal-capital + PIT risk-parity, over the ADMITTED pods only
+    # (default_multistrat_specs = the admitted set; admission by pod_admission on measured correlation/crisis-hedge).
+    # Both schemes are sealed as parallel tracks so the forward ledger picks the winner. FRESH anchor each run —
+    # never retrofit a sealed anchor with a changed composition (that trips the write-once seal).
+    if book_anchor:
+        specs = cb.default_multistrat_specs()
+        print("MULTISTRAT_ADMITTED " + json.dumps([f"{mv}/{bt}" for mv, bt in specs]), flush=True)
+        ec = cb.persist_multistrat_book(book_anchor, pod_specs=specs)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat",
+                             **{k: ec.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        rpk = cb.persist_multistrat_riskparity(book_anchor, pod_specs=specs)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_rp",
+                             **{k: rpk.get(k) for k in ("ok", "anchor", "n_positions", "leverage",
+                                                        "derisk_factor", "crisis", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+
+    # Settle each DETERMINISTIC pod at its OWN horizon FIRST (90d for the fast pods, ~252d for forensic), so the
+    # 365d default pass below doesn't mis-settle a matured pod at the wrong horizon.
+    out["settle_pods"] = {}
+    for label, mv, hz, _fn in pod_persisters:
+        out["settle_pods"][label] = fl.settle_book(horizon=hz, model_version=mv)
+    print("SETTLE_PODS " + json.dumps(out["settle_pods"], default=str), flush=True)
+    # Then the 365d books: the LLM funds, the within-arm combined, and the cross-arm multistrat merges (equity
     # legs dominate the horizon; ETF legs price via the market_price_daily fallback in _fwd_return_any).
     out["settle_book"] = fl.settle_book()
     print("SETTLE_BOOK " + json.dumps(out["settle_book"], default=str), flush=True)
