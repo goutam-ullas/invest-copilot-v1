@@ -34,6 +34,16 @@ RESULT (2026-07-26, 2011-02..2026-06, 185 months): the hedge property is REAL bu
      reducer to be a crisis hedge, and it is redundant with the cheaper existing hedge. Even the one candidate
      designed for the crisis-hedge branch fails -> the pod frontier on THIS data is effectively closed.
 
+E7-3 UNLOCK (2026-07-26, `midterm_overlay` — the adversarial review's data-gap fix): the failure was the
+INSTRUMENT (front-month VIXY's ~99% contango bleed), NOT the concept. Rebuilt on MID-TERM vol VIXM (2011+,
+4-7mo futures, far lower bleed; yfinance-backfilled) — SPY overlay @10% alloc:
+  VIXY_timed dd_cut 0.96% (FAILED the 1% bar) | VIXM_timed dd_cut 2.26% + LESS return drag (11.16% vs VIXY 10.32%),
+  Sharpe 0.833->0.908 | VIXM_always_on dd_cut 3.73%.
+  -> VIXM_timed CLEARS the crisis-hedge bar (2.26% > 1%) that front-month VIXY failed, AND improves risk-adjusted
+     return (SPY Sharpe up 0.833->0.908). The review's data-gap diagnosis was RIGHT. (Admission into the COMBINED
+     book still needs the combined-overlay test — E5-2 showed VIXY hurt the existing hedge sleeve; re-run w/ VIXM.)
+     SECOND E7 reject to flip on revisit, after universe_breadth.
+
     python -m app.evals.tailhedge_pod backtest     # standalone + corr_to_SPY + per-regime + the drawdown-overlay test
     python -m app.evals.tailhedge_pod snapshot        # persist + seal today's tail book (free)
 """
@@ -248,7 +258,60 @@ def persist_tail_book(anchor: str | None = None, *, model_version: str = TAIL_MO
             "first_seal": (commit or {}).get("first_seal")}
 
 
+VOL_ETF_MIDTERM = "VIXM"          # E7-3: mid-term (4-7mo) VIX futures — far lower contango bleed than VIXY
+
+
+def _sym_monthly_returns(conn, sym: str) -> dict:
+    from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
+    rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
+                             "AND close IS NOT NULL ORDER BY ts"), {"s": sym}).fetchall()
+    return _monthly_returns_from_closes(_monthly_closes_from_history(
+        [{"ts": str(r[0]), "close": r[1]} for r in rows]))
+
+
+def midterm_overlay(*, use_db: bool = True) -> dict:
+    """E7-3: does a MID-TERM-vol (VIXM, low bleed) overlay on SPY reduce drawdown where front-month VIXY couldn't?
+    Compares {VIXY, VIXM} x {timed (VIX-momentum), always-on} SPY overlays at a 10% alloc. Never raises."""
+    if use_db:
+        from . import book_backtest as bb
+        bb._ensure_env()
+    from ..db import get_engine
+    with get_engine().connect() as conn:
+        vix = _vix_monthly(conn); ma = _vix_ma_series(vix)
+        spy = _sym_monthly_returns(conn, BENCHMARK)
+        rets = {s: _sym_monthly_returns(conn, s) for s in (VOL_ETF, VOL_ETF_MIDTERM)}
+    out = {}
+    for inst in (VOL_ETF, VOL_ETF_MIDTERM):
+        vr = rets[inst]
+        for mode in ("timed", "always_on"):
+            months = sorted(m for m in ma if _next_ym(m) in vr and _next_ym(m) in spy)
+            tail_net, spy_al = [], []
+            for i in range(len(months) - 1):
+                t = months[i]; nxt = _next_ym(t)
+                w = tail_weight(vix[t], ma.get(t)) if mode == "timed" else 1.0
+                tail_net.append(w * vr[nxt] - COST_BPS / 10000.0 * abs(w))   # rough cost
+                spy_al.append(spy.get(nxt))
+            if len(tail_net) >= 24:
+                out[f"{inst}_{mode}"] = _overlay_test(tail_net, spy_al, alloc=TAIL_ALLOC)
+    # baseline SPY drawdown for context
+    return {"test": "tailhedge_midterm", "ok": True, "alloc": TAIL_ALLOC,
+            "overlays": out,
+            "read": "VIXM (mid-term, low bleed) clears the bar if its maxdd_reduction > VIXY's AND its overlay_ann_ret "
+                    "drag is small; always_on tests whether low enough bleed to hold without timing.",
+            "caveats": ["VIXM 2011+ (mid-term 4-7mo VIX futures) vs VIXY front-month (heavy contango bleed).",
+                        "10% SPY overlay; maxdd_reduction>0 = shallower drawdown; also watch overlay_ann_ret drag."]}
+
+
 def _summary(o) -> str:
+    if o.get("test") == "tailhedge_midterm":
+        L = [f"TAIL HEDGE — MID-TERM vol overlay on SPY (alloc {o['alloc']}):",
+             f"  {'variant':>18} {'base_dd':>8} {'ov_dd':>8} {'dd_cut':>7} {'base_ret':>8} {'ov_ret':>8} {'base_Sh':>7} {'ov_Sh':>6}"]
+        for k, v in o["overlays"].items():
+            if not v.get("ok"):
+                L.append(f"  {k:>18}  (n={v.get('n')})"); continue
+            L.append(f"  {k:>18} {v['base_maxdd']:>8} {v['overlay_maxdd']:>8} {v['maxdd_reduction']:>7} "
+                     f"{v['base_ann_ret']:>8} {v['overlay_ann_ret']:>8} {v['base_sharpe']:>7} {v['overlay_sharpe']:>6}")
+        return "\n".join(L + ["  " + o["read"]])
     if not o.get("ok"):
         return f"TAIL-HEDGE POD: {o.get('error')} (n_months={o.get('n_months')})"
     ov = o.get("overlay_vs_spy") or {}
