@@ -44,6 +44,14 @@ INSTRUMENT (front-month VIXY's ~99% contango bleed), NOT the concept. Rebuilt on
      book still needs the combined-overlay test — E5-2 showed VIXY hurt the existing hedge sleeve; re-run w/ VIXM.)
      SECOND E7 reject to flip on revisit, after universe_breadth.
 
+E7-3b COMBINED-OVERLAY (2026-07-26 — resolves the E5-2 concern; VIXM is ADMITTABLE): VIXM_timed @10% overlaid on
+  the hedge sleeve (rotation+trend+carry) AND a combined SPY+sleeve book:
+    hedge_sleeve: VIXY dd_cut -10.4% (HURT, Sharpe 0.04->-0.11) vs VIXM dd_cut +2.0% (HELPS, Sharpe ~flat).
+    SPY+sleeve:   VIXY dd_cut -1.0% (hurt) vs VIXM dd_cut +3.2% (HELPS, maxDD -11.4%->-8.2%, Sharpe 0.86->0.99).
+  -> Mid-term VIXM HELPS the actual combined book on BOTH drawdown and Sharpe, exactly where front-month VIXY
+     HURT it (E5-2). The tail hedge is a CONFIRMED admittable crisis-hedge diversifier. Next: productionize the
+     VIXM tail pod + seal it into the multistrat.
+
     python -m app.evals.tailhedge_pod backtest     # standalone + corr_to_SPY + per-regime + the drawdown-overlay test
     python -m app.evals.tailhedge_pod snapshot        # persist + seal today's tail book (free)
 """
