@@ -193,10 +193,14 @@ def default_multistrat_specs():
     from . import rotation_pod as rp
     from . import trend_pod as tp
     from . import carry_pod as cp
+    from . import tailhedge_pod as th
     return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
             (tp.TREND_MODEL_VERSION, "trend_tsmom"),
-            (cp.CARRY_MODEL_VERSION, "carry_curve")]
+            (cp.CARRY_MODEL_VERSION, "carry_curve"),
+            # E7-3b: the MID-TERM (VIXM) long-vol CRISIS-HEDGE sleeve — admitted via the combined-overlay test
+            # (helps the combined book: maxDD -11.4%->-8.2%, Sharpe 0.86->0.99; front-month VIXY hurt it).
+            (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt")]
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +229,9 @@ def _pod_net_series(book_type: str):
     if book_type == "carry_curve":
         from . import carry_pod as cp
         return cp.net_return_series()
+    if book_type == "long_vol_tail_mt":
+        from . import tailhedge_pod as th
+        return th.net_return_series()      # defaults to mid-term VIXM
     return None
 
 

@@ -70,6 +70,7 @@ log = logging.getLogger(__name__)
 TAIL_MODEL_VERSION = "long_vol_tail:v1"
 TAIL_HORIZON_DAYS = 90
 VOL_ETF = "VIXY"           # the long-vol vehicle (2011+); VIXCLS (FRED, 1990) is the signal
+VOL_ETF_MIDTERM = "VIXM"   # E7-3: mid-term (4-7mo) VIX futures — far lower contango bleed; the ADMITTED instrument
 VIX_SERIES = "VIXCLS"
 BENCHMARK = "SPY"
 MA_MONTHS = 6             # trailing window for the VIX moving average
@@ -214,21 +215,22 @@ def _overlay_test(tail_net: list, hedged: list, *, alloc: float = TAIL_ALLOC) ->
             "base_ann_ret": round(ann_b, 4), "overlay_ann_ret": round(ann_c, 4)}
 
 
-def net_return_series() -> dict:
-    """{ym: net monthly return} of the tail backtest — for cross-pod corr + the risk-allocation overlay."""
+def net_return_series(instrument: str = VOL_ETF_MIDTERM) -> dict:
+    """{ym: net monthly return} of the tail sleeve — for cross-pod corr + the risk-allocation overlay. Defaults to
+    MID-TERM VIXM (the admittable instrument per E7-3b; front-month VIXY hurt the combined book)."""
     from . import book_backtest as bb
     bb._ensure_env()
     from ..db import get_engine
     out: dict = {}
     try:
         with get_engine().connect() as conn:
-            vix = _vix_monthly(conn); vixy = _vixy_monthly_returns(conn)
+            vix = _vix_monthly(conn); vr = _sym_monthly_returns(conn, instrument)
         ma = _vix_ma_series(vix)
-        months = sorted(m for m in ma if _next_ym(m) in vixy)
+        months = sorted(m for m in ma if _next_ym(m) in vr)
         prev = 0.0
         for t in months:
             nxt = _next_ym(t)
-            w = tail_weight(vix[t], ma.get(t)); r = w * vixy[nxt]
+            w = tail_weight(vix[t], ma.get(t)); r = w * vr[nxt]
             out[nxt] = r - COST_BPS / 10000.0 * abs(w - prev); prev = w
     except Exception as e:
         log.warning("tailhedge net_return_series failed: %s", e)
@@ -236,10 +238,15 @@ def net_return_series() -> dict:
     return out
 
 
-def persist_tail_book(anchor: str | None = None, *, model_version: str = TAIL_MODEL_VERSION,
-                      book_type: str = "long_vol_tail", region: str = "us") -> dict:
-    """FREE. Build + persist + SEAL the long-vol tail book at `anchor`. DETERMINISTIC -> own model_version.
-    Write-once sealed via the shared _persist_book. Never raises."""
+TAIL_MT_MODEL_VERSION = "long_vol_tail_mt:v1"    # productionized MID-TERM (VIXM) crisis-hedge sleeve (E7-3b)
+
+
+def persist_tail_book(anchor: str | None = None, *, model_version: str = TAIL_MT_MODEL_VERSION,
+                      book_type: str = "long_vol_tail_mt", instrument: str = VOL_ETF_MIDTERM,
+                      region: str = "us") -> dict:
+    """FREE. Build + persist + SEAL the long-vol tail book at `anchor`. Defaults to the MID-TERM VIXM crisis-hedge
+    sleeve (E7-3b: the admittable instrument; front-month VIXY hurt the combined book). DETERMINISTIC -> own
+    model_version. Write-once sealed via the shared _persist_book. Never raises."""
     from . import forward_ledger as fl
     from datetime import date as _date
     anchor = anchor or _date.today().isoformat()
@@ -254,9 +261,9 @@ def persist_tail_book(anchor: str | None = None, *, model_version: str = TAIL_MO
             if v is None or m is None:
                 return {"ok": False, "error": "no_vix_data", "anchor": anchor}
             w = tail_weight(v, m)
-            weights = {VOL_ETF: w}          # w may be 0 (flat) — a legitimate PIT state; seal it
+            weights = {instrument: w}        # w may be 0 (flat) — a legitimate PIT state; seal it
             diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights,
-                                            {VOL_ETF: "long_vol"}, region)
+                                            {instrument: "long_vol"}, region)
     except Exception as e:
         log.warning("persist_tail_book failed: %s", e)
         return {"ok": False, "error": str(e)}
@@ -264,9 +271,6 @@ def persist_tail_book(anchor: str | None = None, *, model_version: str = TAIL_MO
             "vix": round(v, 2), "vix_ma": round(m, 2), "weight": round(w, 3), "diagnostics": diag,
             "commitment_digest": (commit or {}).get("committed_digest"),
             "first_seal": (commit or {}).get("first_seal")}
-
-
-VOL_ETF_MIDTERM = "VIXM"          # E7-3: mid-term (4-7mo) VIX futures — far lower contango bleed than VIXY
 
 
 def _sym_monthly_returns(conn, sym: str) -> dict:
