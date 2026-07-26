@@ -41,8 +41,23 @@ net-spec z, net-exposure allowed) instead of the dollar-neutral cross-sectional 
   per-market geometry RECOVERED a stable positive orthogonal signal -> THIRD confirmation of "dollar-neutral
   demean strips directional alpha" (after carry v1-vs-v2 and value E7-4).
   -> BUT +0.067 Sharpe is below the 0.20 standalone-admit bar. A weak-but-STABLE, orthogonal diversifier (an
-     upgrade from E6-3's "no robust edge"), not a clean admit. The disaggregated managed-money COT-INDEX
-     percentile (the other review lever) is the next strengthening step; the 250k-row backfill supports it.
+     upgrade from E6-3's "no robust edge"), not a clean admit.
+
+E7-5b/c (2026-07-26 — the remaining review levers; COT strengthening EXHAUSTED):
+  * COT-INDEX percentile (min/max over trailing 36mo) per-market momentum: +0.126 full BUT H1 -0.016 (less
+    stable than the z-score). BLEND (z + COT-index)/2 momentum: +0.095 full, +0.031 H1 / +0.133 H2 (STABLE
+    again), corr_to_SPY -0.028. Combined-overlay @15%: modestly helps (SPY+sleeve maxDD -26.5%->-22.6%, Sharpe
+    ~flat 0.607->0.609; hedge_sleeve Sharpe 0.206->0.213). Hurts at >=30% (its weak edge drags).
+  * DISAGGREGATED managed-money / leveraged-funds (`scripts/backfill_cot_managed_money.py`, cot_managed_money,
+    186k rows 2013-2026): managed-money MOMENTUM is stably NEGATIVE (-0.18 both halves) -> the hedge-fund/CTA
+    crowd is CONTRARIAN (fade them, don't follow). Managed-money FADE blend = +0.092 (SAME level as legacy
+    non-commercial's +0.095) BUT less orthogonal (corr +0.15 vs -0.03) and HURTS the combined book
+    (Sharpe 0.848->0.819) where legacy was flat-to-helpful. => the disaggregated report did NOT strengthen COT.
+  FINAL VERDICT: the BEST COT is the LEGACY non-commercial PER-MARKET BLEND MOMENTUM (+0.095 stable, corr -0.03,
+  modestly helps the combined book at ~15% weight). The reformulations recovered COT from "dead" (E6-3) to a
+  weak-but-stable orthogonal diversifier, but it stays BELOW the clean 0.20 admit bar — a low-weight forward-
+  trackable diversifier at best, not a multistrat sleeve. The strengthening lever is EXHAUSTED (per-market timing
+  + COT-index + disaggregated all tested); the axis is real+orthogonal but the edge is just weak.
 """
 from __future__ import annotations
 
