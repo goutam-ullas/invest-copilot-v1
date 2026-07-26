@@ -65,7 +65,16 @@ REIT yield. **A CONTRARIAN construction** → structurally decorrelated from the
 2008/2015/2018/2020/2022). GATE on corr-to-ensemble + corr_to_SPY + per-regime. Clone `rotation_pod` structure.
 Zero new data.
 
-### 2. Long-vol / tail-hedge pod (fills the explicit gap)
+> **BUILT + FALSIFIED 2026-07-26 (`evals/tailhedge_pod.py`, commit aa005059):** the hedge property is REAL
+> (corr_to_SPY −0.615, invested only 35% of the time so the VIXY bleed is contained) but it does NOT clear the
+> bar. Overlay vs SPY (10%): maxDD −24.8%→−23.9% (only 0.9% shallower, under the 1% crisis-hedge bar), Sharpe
+> 0.83→0.93 (a real vol-DAMPENER) but annual return 12.5%→10.3%. Overlay vs the existing hedge sleeve: maxDD
+> −12%→−22.5%, Sharpe 0.04→−0.12 — it HURTS. The book ALREADY has crisis protection (trend/rotation/carry) that
+> hedges WITHOUT the VIXY carry bleed, so a long-vol overlay is redundant and harmful to it. `pod_admission`
+> REJECTS. **Even the one candidate designed for the crisis-hedge branch fails → the pod frontier on this data
+> is effectively closed.**
+
+### 2. Long-vol / tail-hedge pod (BUILT — REJECTED: real hedge, but redundant with the existing sleeve)
 `evals/tailhedge_pod.py`, `long_vol_tail:v1`. The book has NO fast-crash hedge — trend is a SLOW crisis hedge
 (catches sustained selloffs, misses gaps like Feb-2018 / Mar-2020). A risk-managed long-vol sleeve (small long
 VIXY, sized by VIX term-structure/momentum from VIXCLS so it is only held when vol is cheap AND a regime signal
