@@ -30,6 +30,18 @@ RESULT (2026-07-26, 2010-11..2026-06, 188 months): the pod is BEAUTIFULLY DECORR
      but that cannot be banked in-sample; the forward ledger is the only arbiter if ever revisited. Same failure
      mode as forensic / carry-v2 / insider: decorrelation is plentiful on this data, decorrelated-WITH-EDGE is not.
 
+E7-4 (2026-07-26, adversarial-review fixes tested on TOTAL-RETURN data via yfinance Adj Close): the fixes
+IMPROVED but did NOT rescue value.
+  * total-return + raw cross-sectional RANK (drop z-vs-own-history): net Sharpe -0.45 (coupon-blindness was NOT
+    the main issue).
+  * PER-MARKET TIMING geometry (z-vs-own-history -> directional, net-exposure allowed = the carry-v1 geometry):
+    net Sharpe -0.05 (up from the demeaned -0.33). -> the per-market geometry RECOVERED most of the demean-lost
+    alpha (~0.28 of Sharpe), CONFIRMING the systematic "dollar-neutral demean strips directional alpha" finding.
+  -> but value stays EDGE-LESS (-0.05, still negative) on the 2005-2026 sample (value-hostile decade). NOT a
+     rescue (unlike E7-2 universe_breadth / E7-3 tail-hedge which flipped to wins). The review was right about the
+     MECHANISM (geometry matters) but value itself has no edge here; pre-2008 index-proxy history is the only
+     remaining lever. IMPLICATION: the per-market-timing recovery makes E7-5 (COT per-market timing) higher-prior.
+
     python -m app.evals.value_gtaa_pod backtest     # deep monthly walk-forward + per-regime + corr_to_SPY
     python -m app.evals.value_gtaa_pod snapshot        # persist + seal today's value book (free)
 """
