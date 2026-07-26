@@ -84,7 +84,13 @@ rejection was SHORT vol (wrong sign, −92% tail); this is the OPPOSITE, a hedge
 carry-bleed and the crash-regime payoff explicitly; the risk is a persistent drag if the timing adds no value.
 Backtest 2011+ (VIXY) across every vol spike.
 
-### 3. Overnight-return premium pod (highest raw orthogonality — measure cost-survival)
+> **BUILT + FALSIFIED 2026-07-26 (`evals/overnight_pod.py`, commit 19bdea82):** the premium is REAL but
+> UNCAPTURABLE. Gross Sharpe 1.10, annRet 7.45%, mean IC +0.052 (a genuine, orthogonal, cross-sectionally
+> predictable overnight premium) — but breakeven is **1.49 bps/trade** and the book round-trips DAILY, so at
+> realistic ~2-5 bps costs it is net-negative (net Sharpe 1bps 0.36 / 3bps −1.13 / 5bps −2.64). Killed on costs.
+> The LAST axis reachable with data in hand → the pod frontier on this data is definitively closed.
+
+### 3. Overnight-return premium pod (BUILT — REJECTED: real gross signal, uncapturable net of daily costs)
 `evals/overnight_pod.py`, `overnight_premium:v1`. Historically ~all of equity's return accrues OVERNIGHT
 (close→open); intraday (open→close) is ~flat. A cross-sectional pod ranking names by their overnight-vs-intraday
 spread is **structurally orthogonal to EVERY daily-close-to-close pod we have** (different return WINDOW, not a
@@ -100,13 +106,19 @@ crowded-short signal MIGHT be a distinct microstructure driver OR might be book-
 It's an equity signal so the prior is redundant, but the measurement is nearly free (score on the easy_games
 grid → `pod_orthogonality`). Run it before committing to a build.
 
-## Honest meta-finding
-After 4–5 pods, genuinely-decorrelated breadth on THIS data/universe is SCARCE. The three above exhaust the
-distinct axes reachable with data in hand — a different construction (value), a different payoff (tail), a
-different return-window (overnight). **Beyond them, new breadth requires new data**: options IV (skew/gamma/
-dispersion — the expensive Databento/ORATS decision), a deals feed (merger-arb), FX/TIPS ETF backfills, or
-open-price-based intraday data. That circles back to the standing data-cost calls. The forward ledger remains the
-sole arbiter; these are conviction/falsification builds, not performance claims.
+## Honest meta-finding — the pod frontier on this data is CLOSED (all 3 built + falsified 2026-07-26)
+The three distinct axes reachable with data in hand were built and ALL rejected, exhausting three failure modes:
+- **No edge** (value; and earlier forensic/carry-v2/insider): decorrelation is plentiful, decorrelated-WITH-edge is not.
+- **Redundant with the existing hedge** (tail): the book already has crisis protection (trend/rotation/carry)
+  that hedges without the VIXY carry bleed; a long-vol overlay dilutes it.
+- **Real but uncapturable** (overnight): gross Sharpe 1.10 / IC +0.052, but breakeven 1.49 bps/trade on a
+  daily-round-trip book -> net-negative at realistic costs.
+
+**Beyond these, new breadth requires new data**: options IV (skew/gamma/dispersion — the Databento/ORATS
+decision), a deals feed (merger-arb), or FX/TIPS/short-interest backfills. The build-more-pods lever is spent.
+The load-bearing next step is the **forward ledger** (sole arbiter; first 90d reads ~2026-10, 365d ~2027-07) —
+not another pod. The admitted book stands at 4 decorrelated streams (equity ensemble / rotation / trend / carry)
++ options-flow forward-tracked.
 
 ## Discipline (unchanged)
 Every pod gated by `pod_orthogonality` corr-to-ensemble + `pod_admission`. Backtest to FALSIFY (walk-forward,
