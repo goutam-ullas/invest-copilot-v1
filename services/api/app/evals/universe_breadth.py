@@ -27,6 +27,18 @@ wide deterministic core is BELOW the narrow ensemble.
   -> NOT a Sharpe upgrade. The wide book's real value is CAPACITY (2,000 names @ $5.6B median absorbs ~20x+ the
      AUM of an 89-name mid-cap book) + ZERO LLM cost -> a legitimate high-capacity COMPLEMENT to the narrow
      high-Sharpe/low-capacity ensemble, not a replacement. Deploy decision = capacity-vs-Sharpe tradeoff.
+
+E7-2 CORRECTION (2026-07-26, `sweep_constructed`): the raw-tercile 0.31 above UNDERSTATED it — the adversarial
+review flagged that sweep() used a raw manual tercile while the 0.57 ensemble runs through
+book_construction.book_weights (winsor + name/sector caps + proper weighting). LIKE-FOR-LIKE via book_weights:
+  N1000 L/S 0.23 | N2000 L/S 0.44 | N3000 L/S 0.40   (market-neutral, IC scales 0.0035->0.0204 with N)
+  N1000 LONG-ONLY 0.625 | N2000 LO 0.572 | N3000 LO 0.542
+  * The market-neutral L/S constructed book hits 0.44 (vs raw 0.31; approaching the ensemble's 0.57).
+  * The LONG-ONLY book at N=1000 hits net Sharpe 0.625 — a deployable 786-name, ZERO-LLM-cost, no-short-infra,
+    HIGH-CAPACITY deterministic book. HONEST CAVEAT: long-only carries market beta so 0.625 is NOT apples-to-
+    apples with the market-neutral 0.57 ensemble; but as a standalone product it's genuinely strong.
+  -> VERDICT UPGRADED: universe_breadth is a DEPLOYABLE high-capacity deterministic book (long-only for own
+     capital, L/S for the market-neutral sleeve), not merely a "capacity-not-Sharpe" also-ran. The review was right.
 """
 from __future__ import annotations
 
@@ -189,7 +201,70 @@ def sweep(*, Ns=DEFAULT_NS, horizon: int = HORIZON, anchors=None, use_db: bool =
                         "Survivorship-free + PIT; quarterly rebalance @90d; net of 10bps x turnover; sector-z tercile L/S."]}
 
 
+def sweep_constructed(*, Ns=(1000, 2000, 3000), horizon: int = HORIZON, anchors=None, use_db: bool = True) -> dict:
+    """E7-2 like-for-like fix: build the wide book via `book_construction.book_weights` (winsor + name/sector caps
+    + proper weighting) — L/S AND long_only — instead of the raw manual tercile, so the wide deterministic book's
+    Sharpe is comparable to the constructed 5-seat ensemble (~0.57), not understated. Never raises."""
+    if use_db:
+        from . import book_backtest as bb
+        bb._ensure_env()
+    from .factor_confirm import _sharpe, _dd_calmar_sortino
+    from . import alpha_phase_a as pa
+    from .book_construction import book_weights
+    anchors = anchors or quarterly_anchors(start="2015-01-02", end="2026-04-01")
+    cells = build_wide(anchors, horizon=horizon)
+    ppy = 365.0 / horizon
+    results = {}
+    for N in Ns:
+        for shape in ("ls", "long_only"):
+            rets, turns, ics, prev, n_names = [], [], [], {}, []
+            for a in sorted(cells):
+                rows = cells[a]
+                ranked = sorted([r for r in rows if r.get("mcap")], key=lambda r: -r["mcap"])[:N]
+                if len(ranked) < MIN_NAMES:
+                    continue
+                scores = _composite_scores(ranked)
+                sectors = {r["ticker"]: r["sector"] for r in ranked}
+                fwd = {r["ticker"]: r["realized"] for r in ranked if r["realized"] is not None}
+                sc = {s: scores[s] for s in scores if s in fwd}
+                if len(sc) < MIN_NAMES:
+                    continue
+                w = book_weights(sc, sectors, prev=prev.get(shape), book_type=shape)
+                if not w:
+                    continue
+                rets.append(sum(wt * fwd.get(s, 0.0) for s, wt in w.items()))
+                turns.append(0.5 * sum(abs(w.get(k, 0.0) - prev.get(shape, {}).get(k, 0.0))
+                                       for k in set(w) | set(prev.get(shape, {}))))
+                prev[shape] = w
+                ic = pa._spearman([sc[s] for s in sc], [fwd[s] for s in sc])
+                if ic is not None:
+                    ics.append(ic)
+                n_names.append(len(w))
+            if len(rets) < 8:
+                results[f"N{N}_{shape}"] = {"ok": False, "n": len(rets)}
+                continue
+            net = [rets[i] - COST_BPS / 10000.0 * turns[i] for i in range(len(rets))]
+            _, _, shg = _sharpe(rets, ppy); _, _, shn = _sharpe(net, ppy)
+            mdd, _, _ = _dd_calmar_sortino(net)
+            results[f"N{N}_{shape}"] = {"ok": True, "n_anchors": len(rets), "avg_names": round(sum(n_names)/len(n_names)),
+                                        "mean_ic": round(sum(ics)/len(ics), 4) if ics else None,
+                                        "sharpe_gross": round(shg or 0, 3), "sharpe_net10bps": round(shn or 0, 3),
+                                        "max_drawdown": round(mdd or 0, 3), "avg_turnover": round(sum(turns)/len(turns), 3)}
+    return {"test": "universe_breadth_constructed", "horizon": horizon, "by_book": results,
+            "note": "constructed via book_construction.book_weights (winsor+caps) — the like-for-like vs the "
+                    "0.57 ensemble; contrast the raw-tercile sweep()."}
+
+
 def _summary(o) -> str:
+    if o.get("test") == "universe_breadth_constructed":
+        L = [f"UNIVERSE BREADTH — CONSTRUCTED book ({o['horizon']}d):",
+             f"  {'book':>16} {'anchors':>7} {'names':>6} {'IC':>7} {'Sh_gross':>8} {'Sh_net':>7} {'turn':>6}"]
+        for k, r in o["by_book"].items():
+            if not r.get("ok"):
+                L.append(f"  {k:>16}  (too few: {r.get('n')})"); continue
+            L.append(f"  {k:>16} {r['n_anchors']:>7} {r['avg_names']:>6} {r['mean_ic']:>7} "
+                     f"{r['sharpe_gross']:>8} {r['sharpe_net10bps']:>7} {r['avg_turnover']:>6}")
+        return "\n".join(L + ["  " + o["note"]])
     L = [f"UNIVERSE BREADTH sweep ({o['horizon']}d, {o['span']}):",
          f"  {'N':>5} {'avg_names':>9} {'med_mcap$B':>10} {'IC':>7} {'Sharpe_gross':>12} {'Sharpe_net':>10} {'turnover':>8}"]
     for N, r in o["by_N"].items():
@@ -203,6 +278,9 @@ def _summary(o) -> str:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     import sys
-    res = sweep(use_db="--no-db" not in sys.argv)
+    if "constructed" in sys.argv:
+        res = sweep_constructed(use_db="--no-db" not in sys.argv)
+    else:
+        res = sweep(use_db="--no-db" not in sys.argv)
     print(json.dumps(res, indent=2, default=str))
     print("\n" + _summary(res))
