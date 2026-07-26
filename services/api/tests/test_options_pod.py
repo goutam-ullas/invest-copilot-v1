@@ -7,6 +7,7 @@ from app.evals import options_pod as op
 
 @pytest.fixture
 def conn():
+    op._PANEL_CACHE.clear()          # module-level panel cache -> reset per test for isolation
     eng = create_engine("sqlite:///:memory:")
     c = eng.connect()
     c.execute(text("CREATE TABLE options_day_signals (underlying TEXT, ts TEXT, call_volume INTEGER, "

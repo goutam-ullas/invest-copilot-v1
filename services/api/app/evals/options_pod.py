@@ -15,6 +15,18 @@ intensity) is a documented add-on once equity volume is joined.
 Plugs into the pod harness: {symbol: score} -> book_construction.book_weights -> paper_book_positions
 (book_type='options_flow', model_version 'options_flow:v1') -> sealed -> combined_book. NEVER trades.
 
+RESULT (2026-07-26, panel 2024-08..2026-07, 496 days / 7,724 underlyings / 2.15M rows): the FRONTIER axis
+DELIVERED ON ORTHOGONALITY but is not a clean admit yet.
+  * corr-to-ENSEMBLE = 0.105 (via pod_orthogonality on the easy_games grid) -> GENUINELY ORTHOGONAL to the equity
+    engine — the FIRST equity-universe signal that is (rating_drift was +0.635, forensic -0.60). Positioning is
+    real different information.
+  * Broad-universe (top-750 liquid) tercile Sharpe 1.57, mean-IC 0.017 (long call-heavy = flow-following wins in
+    sample) — BUT corr_to_SPY +0.47 (the raw book carries market beta) and the mid-cap-ensemble-subset alpha is
+    weak (0.098). Data is THIN (2yr / 22 anchors) -> underpowered, ACCUMULATES forward.
+  -> SEALED as a market-neutral forward track (750 names, net 0, @2026-07-22 digest 8ab9523f) so the accruing
+     panel + ledger arbitrate. NOT yet in default_multistrat_specs — admission needs the beta-neutral edge to
+     hold on the broad universe + more data. The most promising equity-universe candidate to date.
+
     python -m app.evals.options_pod backtest    # monthly walk-forward (2024-08+) + IC + corr_to_SPY
     python -m app.evals.options_pod snapshot      # persist + seal today's options-flow book
 """
@@ -32,6 +44,7 @@ log = logging.getLogger(__name__)
 OPTIONS_MODEL_VERSION = "options_flow:v1"
 OPTIONS_HORIZON_DAYS = 63          # ~1 quarter; positioning flow is a medium-term signal
 MIN_MONTH_VOLUME = 500             # ignore illiquid-options underlyings
+MAX_UNIVERSE = 750                 # keep the top-N by options volume each month (the liquid, tradeable names)
 MIN_NAMES = 20
 
 
@@ -44,9 +57,16 @@ def _next_ym(ym: str, n: int = 1) -> str:
     return f"{y}-{m:02d}"
 
 
-def _load_pc_panel(conn) -> dict:
+_PANEL_CACHE: dict = {}
+
+
+def _load_pc_panel(conn, *, use_cache: bool = True) -> dict:
     """{ym: {underlying: put_call_ratio}} — monthly put/call from options_day_signals (Σ over the month's days).
-    Names with < MIN_MONTH_VOLUME total contracts that month are dropped (illiquid options). Never raises."""
+    Names with < MIN_MONTH_VOLUME total contracts that month are dropped (illiquid options). CACHED at module
+    level (the panel is static within a run; a full re-query of the ~2M-row GROUP BY per anchor was the
+    bottleneck). Never raises."""
+    if use_cache and _PANEL_CACHE.get("panel") is not None:
+        return _PANEL_CACHE["panel"]
     try:
         rows = conn.execute(text(
             "SELECT substr(CAST(ts AS text),1,7) ym, underlying, SUM(call_volume) c, SUM(put_volume) p "
@@ -57,12 +77,17 @@ def _load_pc_panel(conn) -> dict:
         except Exception:
             pass
         return {}
-    panel: dict = defaultdict(dict)
+    by_month: dict = defaultdict(list)
     for ym, und, c, p in rows:
         c = float(c or 0); p = float(p or 0)
         if c + p < MIN_MONTH_VOLUME or c <= 0:
             continue
-        panel[ym][und] = p / c              # put/call ratio (high = put-heavy)
+        by_month[ym].append((und, p / c, c + p))     # (underlying, put/call, total_volume)
+    panel: dict = {}
+    for ym, items in by_month.items():
+        items.sort(key=lambda x: x[2], reverse=True)  # keep the most-liquid MAX_UNIVERSE names (tradeable)
+        panel[ym] = {und: pc for und, pc, _v in items[:MAX_UNIVERSE]}
+    _PANEL_CACHE["panel"] = panel
     return panel
 
 
