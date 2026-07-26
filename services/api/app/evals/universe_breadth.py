@@ -255,6 +255,41 @@ def sweep_constructed(*, Ns=(1000, 2000, 3000), horizon: int = HORIZON, anchors=
                     "0.57 ensemble; contrast the raw-tercile sweep()."}
 
 
+UNIV_MODEL_VERSION = "univ_breadth:v1"
+
+
+def persist_universe_book(anchor: str | None = None, *, N: int = 1000, shape: str = "long_only",
+                          model_version: str = UNIV_MODEL_VERSION, book_type: str = "univ_breadth_lo",
+                          region: str = "us") -> dict:
+    """E7-2 DEPLOY: build + persist + SEAL the wide deterministic (value+quality+momentum) book at `anchor` — the
+    high-capacity, zero-LLM-cost complement (long_only default). Single-anchor build (lean). Never raises."""
+    from . import forward_ledger as fl
+    from .book_construction import book_weights
+    from datetime import date as _date
+    anchor = anchor or _date.today().isoformat()
+    try:
+        cells = build_wide([anchor])
+        rows = cells.get(anchor, [])
+        ranked = sorted([r for r in rows if r.get("mcap")], key=lambda r: -r["mcap"])[:N]
+        if len(ranked) < MIN_NAMES:
+            return {"ok": False, "error": "too_few_names", "n": len(ranked), "anchor": anchor}
+        scores = _composite_scores(ranked)
+        sectors = {r["ticker"]: r["sector"] for r in ranked}
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            weights = book_weights(scores, sectors, book_type=shape)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights, sectors, region)
+    except Exception as e:
+        log.warning("persist_universe_book failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "shape": shape, "N": N, "n_positions": len(weights), "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
 def _summary(o) -> str:
     if o.get("test") == "universe_breadth_constructed":
         L = [f"UNIVERSE BREADTH — CONSTRUCTED book ({o['horizon']}d):",
