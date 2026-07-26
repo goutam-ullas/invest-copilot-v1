@@ -46,6 +46,47 @@ _TOL = 1e-12
 
 # ---- small pure helpers ---------------------------------------------------------------------------
 
+def _finite(x) -> bool:
+    try:
+        return x is not None and x == x and abs(float(x)) != float("inf")
+    except Exception:
+        return False
+
+
+def beta_neutralize(weights: dict, betas: dict) -> dict:
+    """Residualize a dollar-neutral L/S book against [intercept, market beta] cross-sectionally, so the returned
+    book is BOTH dollar-neutral (Σw = 0) AND market-beta-neutral (Σ w·β = 0).
+
+    Sector-neutral ≠ beta-neutral: the L/S book demeans scores WITHIN each sector (net-0 dollar), but the long
+    leg can still carry systematically higher market beta than the short leg — that residual net beta is exactly
+    what leaks market (SPY) correlation into a supposedly market-neutral book. OLS residual of the weights on
+    [1, β] is orthogonal to BOTH regressors by the normal equations, so it removes that net-beta tilt with the
+    minimal weight change (2-parameter regression — no numpy needed).
+
+    Names with a missing/non-finite β are filled with the cross-sectional MEAN β (a neutral placeholder — they
+    neither add nor remove net beta). Returns the residual weights (NOT gross-normalized — the caller re-projects
+    via `_project_ls` to restore gross 1 + name caps). Never raises; returns the input unchanged if < 3 usable
+    betas or degenerate β dispersion."""
+    if not weights:
+        return {}
+    syms = list(weights.keys())
+    known = [float(betas[s]) for s in syms if _finite(betas.get(s))]
+    if len(known) < 3:
+        return dict(weights)
+    bmean = sum(known) / len(known)
+    b = {s: (float(betas[s]) if _finite(betas.get(s)) else bmean) for s in syms}
+    n = len(syms)
+    mw = sum(weights[s] for s in syms) / n
+    mb = sum(b[s] for s in syms) / n
+    var = sum((b[s] - mb) ** 2 for s in syms)
+    if var <= _TOL:
+        return dict(weights)
+    cov = sum((weights[s] - mw) * (b[s] - mb) for s in syms)
+    slope = cov / var
+    intercept = mw - slope * mb
+    return {s: weights[s] - (intercept + slope * b[s]) for s in syms}
+
+
 def _winsorize(vals: list[float], p: float) -> list[float]:
     """Clip a list to its [p, 1-p] percentiles (reuses factor_confirm._pctl — the same winsor the L/S engines
     use). p<=0 is a no-op."""
@@ -236,12 +277,15 @@ def _turnover_blend(target: dict, prev: dict | None, budget: float) -> dict:
 def book_weights(scores: dict, sectors: dict, *, adv: dict | None = None, prev: dict | None = None,
                  book_type: str = "ls", name_cap: float = NAME_CAP, sector_cap: float = SECTOR_CAP,
                  turnover_budget: float = TURNOVER_BUDGET, capacity_frac: float = CAPACITY_FRAC,
-                 score_winsor: float = SCORE_WINSOR) -> dict:
+                 score_winsor: float = SCORE_WINSOR, betas: dict | None = None,
+                 beta_neutral: bool = False) -> dict:
     """Cross-sectional ensemble `scores` {symbol: score} for ONE anchor -> target weights {symbol: weight}.
 
     book_type: "ls" (dollar-neutral, sector-neutral, gross 1, sum ~0) or "long_only" (sums to 1, all >= 0).
     `sectors` {symbol: sector}; `adv` {symbol: avg daily $ volume} (optional capacity tilt); `prev` prior book
-    (turnover control). Never raises — returns {} on empty/degenerate input."""
+    (turnover control). `betas` {symbol: market beta} + `beta_neutral=True` additionally residualizes the L/S
+    book against [1, β] so it is market-beta-neutral, not just sector-neutral (ignored for long_only, which is
+    long-biased by design). Never raises — returns {} on empty/degenerate input."""
     scores = {s: v for s, v in (scores or {}).items() if v is not None}
     if len(scores) < 4:
         return {}
@@ -253,6 +297,14 @@ def book_weights(scores: dict, sectors: dict, *, adv: dict | None = None, prev: 
         target = _long_only_book(wsc, sectors, capmul, name_cap, sector_cap)
     else:
         target = _ls_book(wsc, sectors, capmul, name_cap)
+        if beta_neutral and betas and target:
+            # residualize against beta, then re-project onto gross-1 + caps; a couple of passes since the
+            # sign-split water-fill can nudge net beta back — converges fast.
+            for _ in range(3):
+                neutralized = _project_ls(beta_neutralize(target, betas), name_cap)
+                if not neutralized:
+                    break
+                target = neutralized
     if not target:
         return {}
     blended = _turnover_blend(target, prev, turnover_budget)
@@ -264,9 +316,10 @@ def book_weights(scores: dict, sectors: dict, *, adv: dict | None = None, prev: 
         else _project_ls(blended, name_cap)
 
 
-def book_diagnostics(weights: dict, sectors: dict) -> dict:
+def book_diagnostics(weights: dict, sectors: dict, betas: dict | None = None) -> dict:
     """FREE. Sanity/构成 summary of a book: gross, net, #long/#short, max |name|, max |sector net|, top holdings.
-    Used by the backtest + the paper-book status; never raises."""
+    If `betas` is passed, also reports `net_beta` (Σ w·β) — the residual market exposure a beta-neutral book
+    should drive to ~0. Used by the backtest + the paper-book status; never raises."""
     if not weights:
         return {"n": 0}
     gross = sum(abs(w) for w in weights.values())
@@ -276,10 +329,13 @@ def book_diagnostics(weights: dict, sectors: dict) -> dict:
         sec_net[sectors.get(s) or "_UNK_"] += w
     longs = {s: w for s, w in weights.items() if w > 0}
     shorts = {s: w for s, w in weights.items() if w < 0}
-    return {
+    out = {
         "n": len(weights), "gross": round(gross, 6), "net": round(net, 6),
         "n_long": len(longs), "n_short": len(shorts),
         "max_abs_name": round(max((abs(w) for w in weights.values()), default=0.0), 6),
         "max_abs_sector_net": round(max((abs(v) for v in sec_net.values()), default=0.0), 6),
         "top_holdings": sorted(weights.items(), key=lambda kv: -abs(kv[1]))[:8],
     }
+    if betas:
+        out["net_beta"] = round(sum(w * float(betas[s]) for s, w in weights.items() if _finite(betas.get(s))), 6)
+    return out

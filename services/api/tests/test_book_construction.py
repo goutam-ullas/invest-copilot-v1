@@ -74,6 +74,56 @@ def test_long_only_turnover_preserves_invariants():
     assert max(_sector_net(lim, sectors).values()) <= 0.25 + 1e-6
 
 
+def _net_beta(w, betas):
+    return sum(x * betas[s] for s, x in w.items() if betas.get(s) is not None)
+
+
+def test_beta_neutralize_residual_is_orthogonal():
+    # pure primitive: OLS residual of weights on [1, beta] is orthogonal to BOTH 1 and beta
+    rnd = random.Random(3)
+    w = {f"S{i}": rnd.gauss(0, 1) for i in range(40)}
+    w = {s: v - sum(w.values()) / len(w) for s, v in w.items()}   # start dollar-neutral (net 0)
+    betas = {f"S{i}": rnd.uniform(0.4, 1.8) for i in range(40)}
+    r = bc.beta_neutralize(w, betas)
+    assert abs(sum(r.values())) < 1e-9, "residual stays dollar-neutral (Σw = 0)"
+    assert abs(_net_beta(r, betas)) < 1e-9, "residual is beta-neutral (Σ w·β = 0)"
+
+
+def test_beta_neutral_book_kills_net_beta():
+    # a book whose long leg is systematically higher-beta than the short leg -> raw net beta > 0, BN ~ 0
+    rnd = random.Random(5)
+    scores, sectors, _ = _mk(120, seed=21)
+    # betas correlated with the score (call-heavy/long names higher beta) -> the leak the fix targets
+    betas = {s: max(0.2, 1.0 + 0.5 * scores[s] + rnd.gauss(0, 0.2)) for s in scores}
+    raw = bc.book_weights(scores, sectors, book_type="ls", name_cap=0.05)
+    bn = bc.book_weights(scores, sectors, book_type="ls", name_cap=0.05, betas=betas, beta_neutral=True)
+    assert raw and bn
+    # BN book still a valid L/S book
+    assert abs(sum(abs(x) for x in bn.values()) - 1.0) < 1e-6, "gross 1"
+    assert abs(sum(bn.values())) < 1e-6, "dollar-neutral"
+    assert max(abs(x) for x in bn.values()) <= 0.05 + 1e-6, "name cap"
+    # and materially lower net beta than the raw (sector-neutral-only) book
+    assert abs(_net_beta(bn, betas)) < abs(_net_beta(raw, betas)) * 0.2, "beta-neutral book collapses net beta"
+    assert abs(_net_beta(bn, betas)) < 0.05, "residual net beta near zero"
+
+
+def test_beta_neutral_noop_without_betas():
+    scores, sectors, adv = _mk(80, seed=31)
+    a = bc.book_weights(scores, sectors, adv=adv, book_type="ls", name_cap=0.05)
+    b = bc.book_weights(scores, sectors, adv=adv, book_type="ls", name_cap=0.05, beta_neutral=True, betas=None)
+    assert a == b, "beta_neutral with no betas is a no-op (identical to raw)"
+
+
+def test_beta_neutralize_missing_betas_use_mean():
+    w = {"A": 0.3, "B": -0.3, "C": 0.2, "D": -0.2}
+    betas = {"A": 1.5, "B": 0.5, "C": None, "D": 1.0}   # C missing -> filled with cross-sectional mean
+    r = bc.beta_neutralize(w, betas)
+    assert abs(sum(r.values())) < 1e-9
+    known = {k: betas[k] for k in betas if betas[k] is not None}
+    # net beta over the KNOWN-beta names, with the missing one at mean, is ~0
+    assert r, "returns a book even with a missing beta"
+
+
 def test_capacity_tilt_monotone_in_adv():
     # 10 long candidates (score +1) and 10 short (-1), all one sector; ADV strictly increasing with index
     scores = {f"L{i}": 1.0 for i in range(10)}

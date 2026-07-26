@@ -61,11 +61,13 @@ def _realized_at_horizon(conn, grp, anchor: str, horizon):
 
 
 def analyze_pod(pod_key: str, pod_scores_fn, *, horizon_days=None, use_db: bool = True,
-                name_cap: float = NAME_CAP, n_boot: int = 800) -> dict:
+                name_cap: float = NAME_CAP, n_boot: int = 800, beta_neutral: bool = False, betas_fn=None) -> dict:
     """Run BOTH measurements for one equity pod. `pod_scores_fn(conn, anchor, syms) -> {sym: signal}`. Returns
     corr-to-ensemble (A), incremental IC over the ensemble + over QV+mom (B1), the pod book's standalone perf,
     the pod_admission verdict (using the REAL corr-to-ensemble), and the per-row `_scored` list (for the 6-seat
-    test). Never raises."""
+    test). If `beta_neutral=True` and `betas_fn(conn, anchor, syms) -> {sym: β}` is given, the pod BOOK is
+    additionally residualized on [1, β] (the ensemble book is left as-is) — measures corr-to-ensemble for the
+    market-neutral construction. Never raises."""
     from . import book_backtest as bb
     if use_db:
         bb._ensure_env()
@@ -100,8 +102,15 @@ def analyze_pod(pod_key: str, pod_scores_fn, *, horizon_days=None, use_db: bool 
                     scored.append({"sym": s, "anchor": a, "_podsig": podsc[s], "_ensemble": ens.get(s),
                                    "val": r.get("val"), "qual": r.get("qual"), "mom": r.get("mom"),
                                    "realized": realized[s]})
+                betas = None
+                if beta_neutral and betas_fn is not None:
+                    try:
+                        betas = betas_fn(conn, a, syms) or None
+                    except Exception:
+                        betas = None
                 pod_w = book_weights({s: podsc[s] for s in podsc if s in realized}, sectors,
-                                     adv=adv_by_anchor.get(a), book_type="ls", name_cap=name_cap)
+                                     adv=adv_by_anchor.get(a), book_type="ls", name_cap=name_cap,
+                                     betas=betas, beta_neutral=bool(beta_neutral and betas))
                 ens_w = book_weights({s: ens[s] for s in ens if s in realized}, sectors,
                                      adv=adv_by_anchor.get(a), book_type="ls", name_cap=name_cap)
                 if pod_w:
