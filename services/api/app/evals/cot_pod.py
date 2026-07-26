@@ -32,6 +32,17 @@ net-spec construction has NO robust edge.
      The 250k-row cot_positioning backfill (2000-2026, free, `scripts/backfill_cot.py`) is a reusable asset for a
      future pre-registered/held-out reformulation (COT-index percentile, disaggregated managed-money vs
      commercials, per-market timing) or forward-tracking. This construction: falsified.
+
+E7-5 (2026-07-26, adversarial-review geometry fix): PER-MARKET TIMING (each market directional on its OWN
+net-spec z, net-exposure allowed) instead of the dollar-neutral cross-sectional demean. RESULT:
+  FADE(-z) per-market: -0.157 full, neg BOTH halves (robustly wrong — consistent).
+  MOMENTUM(+z, follow specs) per-market: +0.067 full, +0.042 H1, +0.084 H2 -> POSITIVE in BOTH halves (STABLE!),
+  corr_to_SPY ~-0.1 (orthogonal). The demeaned momentum SIGN-FLIPPED across halves (E6-3 "no robust edge"); the
+  per-market geometry RECOVERED a stable positive orthogonal signal -> THIRD confirmation of "dollar-neutral
+  demean strips directional alpha" (after carry v1-vs-v2 and value E7-4).
+  -> BUT +0.067 Sharpe is below the 0.20 standalone-admit bar. A weak-but-STABLE, orthogonal diversifier (an
+     upgrade from E6-3's "no robust edge"), not a clean admit. The disaggregated managed-money COT-INDEX
+     percentile (the other review lever) is the next strengthening step; the 250k-row backfill supports it.
 """
 from __future__ import annotations
 
