@@ -3213,6 +3213,20 @@ def job_expectations_monitors():
         log.exception("scheduler: expectations_monitors failed: %s", e)
 
 
+def job_options_archive():
+    """Top up the OPRA options put/call panel (options_day_signals) with the last few weeks of Polygon flat-file
+    day-aggs, so the options-flow pod's forward track keeps accumulating at ZERO cost (Databento deep history is
+    ~$600/GB -> not worth it; the free flat-file window slides forward, so we archive new days before they age
+    out). Idempotent + resumable. Runs on the worker (holds the POLYGON_S3 creds)."""
+    log.info("scheduler: starting options_archive")
+    try:
+        from app.evals.options_flatfile import archive_recent
+        result = archive_recent(days_back=20)
+        log.info("scheduler: options_archive done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: options_archive failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -3315,6 +3329,18 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+    )
+
+    # Weekly: top up the OPRA options put/call panel so the options-flow pod's forward track keeps accruing
+    # (zero-cost — Polygon flat-file window slides forward; Databento deep history is ~$600/GB, not worth it).
+    sched.add_job(
+        job_options_archive,
+        CronTrigger(day_of_week="sun", hour=5, minute=30),
+        id="options_archive",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
     )
 
     # --- Eval backfill pipeline (Option 1) ---
