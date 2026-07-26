@@ -23,7 +23,9 @@ crisis-hedge branch) — admit only if genuinely decorrelated WITH edge, or a cr
 - **Equity OHLC:** `sharadar_sep` has **open/high/low/close** deep (2000s+) → the **overnight-return premium is
   backtestable with data in hand**.
 - **Microstructure:** `finra_short_interest`, `finra_daily_short_volume`, `sec_fails_to_deliver`, `stock_splits`
-  tables all exist (depth unverified — a cheap next check).
+  tables exist BUT are **single-snapshot only** (VERIFIED 2026-07-26: finra_short_interest = just 2026-06-15,
+  sec_fails_to_deliver = just 2026-05-29) — NO history, so a short-interest pod is **backfill-gated like insider**,
+  not the "near-free" check first assumed. FINRA/SEC publish these historically → a bounded crawl could deepen them.
 
 **Shallow / missing (a backfill gates these):** single-currency FX ETFs (FXE/FXY/FXB/FXF/FXC/FXA/CEW — only
 2024-09+), TIPS ETFs (TIP/SCHP MISSING), mid-term vol (VXZ/VIXM MISSING), most 2nd-tier commodity ETFs
@@ -45,7 +47,16 @@ crisis-hedge branch) — admit only if genuinely decorrelated WITH edge, or a cr
 
 ## The three worth building (cheapest-falsification-first)
 
-### 1. Cross-asset VALUE / GTAA pod (BUILD FIRST — cheapest robust win)
+> **BUILT + FALSIFIED 2026-07-26 (`evals/value_gtaa_pod.py`, commit pending):** the value pod is beautifully
+> DECORRELATED (corr −0.30 to the hedge sleeve; −0.29 trend, −0.22 rotation, −0.12 carry, +0.21 SPY) but has
+> NO EDGE in-sample (net Sharpe **−0.33**, maxDD −0.53, 2010-2026). `pod_admission` REJECTS — a decorrelated
+> money-loser dilutes. The negative Sharpe is a regime story (2010s were a momentum decade; cross-asset value
+> had a historic drawdown). **Same failure mode as forensic/carry-v2/insider: decorrelation is plentiful on this
+> data; decorrelated-WITH-EDGE is exhausted.** Kept as code (forward-trackable) but NOT admitted/sealed. → This
+> makes **#2 (long-vol tail hedge) the most promising remaining candidate**, because its admission goes through
+> the crisis-hedge branch and does NOT require standalone alpha — exactly the wall every rejected pod hit.
+
+### 1. Cross-asset VALUE / GTAA pod (BUILT — REJECTED: decorrelated but no edge)
 `evals/value_gtaa_pod.py`, `xasset_value:v1`. A relative-value tilt ACROSS asset classes (equities SPY, bonds
 TLT/IEF, commodities DBC/GLD, REITs VNQ), long the cheap asset class / short the rich, by a valuation z-score:
 equity earnings-yield vs the 10y (Fed-model gap), bond real-yield, commodity vs its own trailing-real-price,
