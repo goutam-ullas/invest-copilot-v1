@@ -100,6 +100,10 @@ def main() -> None:
     from app.evals import forensic_pod as frp
     from app.evals import insider_pod as ip
     from app.evals import assumption_pod as apd
+    from app.evals import futures_pod as fp          # E7/10x-plan 2A — futures TSMOM (upgrades trend)
+    from app.evals import tailhedge_pod as th        # E7-3 — VIXM crisis-hedge sleeve
+    from app.evals import options_pod as op          # E4-4 — options-flow positioning
+    from app.evals import universe_breadth as ub     # E6-2/E7-2 — high-capacity deterministic book
     book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
     # Every pod persists its OWN sealed track (deterministic pods + the LLM assumption pod). insider no-ops until
     # the Form-4 crawl runs; assumption reads existing packets (no LLM). All return {ok:False} gracefully on no-data.
@@ -120,6 +124,15 @@ def main() -> None:
          lambda a: ip.persist_insider_book(anchor=a)),
         ("assumption_value_gap", apd.ASSUMPTION_MODEL_VERSION, apd.ASSUMPTION_HORIZON_DAYS,
          lambda a: apd.persist_assumption_book(anchor=a)),
+        # E7/10x-plan — the four previously-orphaned books (hand-seeded at one anchor; now accumulate each run):
+        ("futures_tsmom", fp.FUTURES_MODEL_VERSION, fp.FUTURES_HORIZON_DAYS,
+         lambda a: fp.persist_futures_book(anchor=a)),
+        ("long_vol_tail_mt", th.TAIL_MT_MODEL_VERSION, th.TAIL_HORIZON_DAYS,
+         lambda a: th.persist_tail_book(anchor=a)),           # defaults to mid-term VIXM
+        ("options_flow", op.OPTIONS_MODEL_VERSION, op.OPTIONS_HORIZON_DAYS,
+         lambda a: op.persist_options_book(anchor=a)),
+        ("univ_breadth_lo", ub.UNIV_MODEL_VERSION, 90,
+         lambda a: ub.persist_universe_book(anchor=a)),       # long-only, N=1000
     ]
     for label, mv, _hz, fn in pod_persisters:
         r = fn(book_anchor)

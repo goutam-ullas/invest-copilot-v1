@@ -191,12 +191,14 @@ def default_multistrat_specs():
     Equity-SELECTION pods (rating_drift/forensic/assumption) are NOT here — EXTENSION 3 proved them redundant."""
     from . import forward_ledger as fl
     from . import rotation_pod as rp
-    from . import trend_pod as tp
+    from . import futures_pod as fp
     from . import carry_pod as cp
     from . import tailhedge_pod as th
     return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
-            (tp.TREND_MODEL_VERSION, "trend_tsmom"),
+            # E7/10x-plan 2A: futures TSMOM (Sharpe 0.332) REPLACES the ETF trend_tsmom (~0.02) — same trend family,
+            # real contracts, 16x the sleeve Sharpe, same corr_to_SPY -0.02. Swapped at a FRESH anchor (write-once).
+            (fp.FUTURES_MODEL_VERSION, "futures_trend"),
             (cp.CARRY_MODEL_VERSION, "carry_curve"),
             # E7-3b: the MID-TERM (VIXM) long-vol CRISIS-HEDGE sleeve — admitted via the combined-overlay test
             # (helps the combined book: maxDD -11.4%->-8.2%, Sharpe 0.86->0.99; front-month VIXY hurt it).
@@ -226,6 +228,9 @@ def _pod_net_series(book_type: str):
     if book_type == "trend_tsmom":
         from . import trend_pod as tp
         return tp.net_return_series()
+    if book_type == "futures_trend":
+        from . import futures_pod as fp
+        return fp.net_return_series()
     if book_type == "carry_curve":
         from . import carry_pod as cp
         return cp.net_return_series()
