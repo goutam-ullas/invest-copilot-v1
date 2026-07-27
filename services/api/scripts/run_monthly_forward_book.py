@@ -49,6 +49,18 @@ def main() -> None:
     args = ap.parse_args()
 
     _ensure_env()
+
+    # Keep pod INSTRUMENT prices fresh (sector/country/vol ETFs — yfinance-sourced, NOT in the Polygon pipeline;
+    # prod scheduler is off) so the deterministic ETF pods can seal at the CURRENT month. Best-effort — never
+    # blocks the cadence. (Futures @SYM have their own scripts/backfill_futures.py.)
+    try:
+        from scripts.refresh_pod_instruments import refresh as _refresh_pod_prices
+        _rp = _refresh_pod_prices()
+        print("REFRESH_PODS " + json.dumps({k: _rp.get(k) for k in ("ok", "n_instruments", "total_rows", "error")}),
+              flush=True)
+    except Exception as _e:
+        print("REFRESH_PODS skipped: " + str(_e), flush=True)
+
     from app.evals import forward_ledger as fl
 
     max_names = 4 if args.smoke else args.max_names
