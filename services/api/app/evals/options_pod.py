@@ -41,8 +41,11 @@ from sqlalchemy import text
 
 log = logging.getLogger(__name__)
 
-OPTIONS_MODEL_VERSION = "options_flow:v1"
-OPTIONS_BN_MODEL_VERSION = "options_flow_bn:v1"   # the beta-neutral construction variant
+# v2 = the LOOKAHEAD-FIXED (point-in-time) signal. v1 is FROZEN + CONTAMINATED: its impressive numbers (net Sharpe
+# 2.23, IC t=3.9) were a lookahead artifact (the month-aggregated put/call overlapped the forward-return window;
+# see options_scores). PIT the signal has NO demonstrable edge (IC 0.013, t=0.61) -> DE-ADMITTED from the book.
+OPTIONS_MODEL_VERSION = "options_flow:v2"
+OPTIONS_BN_MODEL_VERSION = "options_flow_bn:v2"   # the beta-neutral construction variant
 # RE-HORIZONED 2026-07-27 (was 63): the multi-horizon cross-sectional IC test (14k name-months) showed the
 # put/call signal PEAKS at ~10-21d (IC 0.093 t-stat 3.9 @10d, 0.070 @21d) and DECAYS to insignificance by 63d
 # (IC 0.033 t-stat 1.34). 63d was the WEAKEST hold. Net-of-cost @21d monthly (turnover ~47%): net Sharpe 2.23 @10bps
@@ -191,11 +194,17 @@ def _betas_at(conn, anchor: str, syms) -> dict:
 
 def options_scores(conn, anchor: str, syms=None) -> dict:
     """{symbol: score} at `anchor` — score = -z(put/call ratio) so CALL-heavy (bullish flow) ranks HIGH. Optional
-    `syms` filter (else all underlyings with a signal that month). PIT: uses the month's completed flow. Never
-    raises."""
+    `syms` filter. Uses the last COMPLETE month STRICTLY BEFORE the anchor month (PIT). Never raises.
+
+    LOOKAHEAD FIX (2026-07-27): the prior code used the anchor's OWN month (panel.get(ym)). With a mid-month anchor
+    and forward returns measured from that date, the month-aggregated put/call included flow from days that OVERLAP
+    the forward-return window -> lookahead. It inflated the IC to a mirage (0.085 t=3.55 @10d) and the pod's net
+    Sharpe to 2.23; the CLEAN point-in-time IC is 0.013 (t=0.61 -> ~zero, negative at 21/63d). The pod has NO
+    demonstrable edge PIT and was DE-ADMITTED from the multistrat book on this finding. Kept as a tracked null."""
     ym = str(anchor)[:7]
     panel = _load_pc_panel(conn)
-    row = panel.get(ym) or (panel.get(max((m for m in panel if m <= ym), default="")) or {})
+    prev = max((m for m in panel if m < ym), default=None)     # last COMPLETE month before the anchor (no overlap)
+    row = panel.get(prev) or {}
     if syms is not None:
         row = {s: v for s, v in row.items() if s in set(syms)}
     if len(row) < 3:

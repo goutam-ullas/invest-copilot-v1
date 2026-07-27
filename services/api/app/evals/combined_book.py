@@ -194,8 +194,9 @@ def default_multistrat_specs():
     from . import futures_pod as fp
     from . import carry_pod as cp
     from . import tailhedge_pod as th
-    from . import options_pod as op
     from . import country_rotation_pod as crp
+    # NOTE: options-flow was admitted 2026-07-27 then DE-ADMITTED same day — its edge was a LOOKAHEAD artifact
+    # (month-aggregated put/call overlapped the forward-return window; PIT IC 0.013 t=0.61 ~zero). See options_pod.
     return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
             # E7/10x-plan 2A: futures TSMOM (Sharpe 0.332) REPLACES the ETF trend_tsmom (~0.02) — same trend family,
@@ -205,9 +206,6 @@ def default_multistrat_specs():
             # E7-3b: the MID-TERM (VIXM) long-vol CRISIS-HEDGE sleeve — admitted via the combined-overlay test
             # (helps the combined book: maxDD -11.4%->-8.2%, Sharpe 0.86->0.99; front-month VIXY hurt it).
             (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt"),
-            # 1B: options-flow positioning sleeve — ADMITTED 2026-07-27 (corr -0.05 to the combined book, +0.10 to
-            # SPY; pod_admission "additive low-correlation alpha"). Thin panel (2024-08+) → size modest, accumulate.
-            (op.OPTIONS_MODEL_VERSION, "options_flow"),
             # 1G: country/regional-equity rotation — crisis-hedge diversifier (corr +0.065 to the US-sector pod →
             # not redundant; positive dotcom/GFC/COVID). See deterministic_multistrat_specs.
             (crp.COUNTRY_MODEL_VERSION, "country_rotation")]
@@ -226,16 +224,13 @@ def deterministic_multistrat_specs():
     from . import futures_pod as fp
     from . import carry_pod as cp
     from . import tailhedge_pod as th
-    from . import options_pod as op
     from . import country_rotation_pod as crp
+    # NOTE: options-flow (1B) was DE-ADMITTED 2026-07-27 — lookahead artifact, PIT edge ~zero (see options_pod).
     return [(qp.QV_MODEL_VERSION, "qv_factor"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
             (fp.FUTURES_MODEL_VERSION, "futures_trend"),
             (cp.CARRY_MODEL_VERSION, "carry_curve"),
             (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt"),
-            # 1B: options-flow positioning sleeve — ADMITTED 2026-07-27 (corr -0.05 to the combined book, +0.10 to
-            # SPY; pod_admission "additive low-correlation alpha"). Thin panel (2024-08+) → MV sizes it small.
-            (op.OPTIONS_MODEL_VERSION, "options_flow"),
             # 1G: country/regional-equity rotation — ADMITTED 2026-07-27 as a crisis-hedge diversifier (net Sharpe
             # 0.19, corr +0.09 to SPY, -0.07 to the book, and only +0.065 to the US-SECTOR rotation pod → NOT
             # redundant; positive in dotcom/GFC/COVID). Deep 1997+ international ETF panel.
