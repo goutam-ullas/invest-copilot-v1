@@ -206,5 +206,25 @@ on the live book (SPY-proxy equity leg + the 4 deterministic diversifier pods: r
 it comes entirely from decorrelated-book count (√N) + the new-instrument families in Phase 2, with equal-capital
 allocation + modest (~2×) leverage. The risk-engineering multiplier the report leaned on is smaller than assumed.
 
+**1C EXECUTED — insider powered to a NULL (not the #1 false-null the report hoped).** The durable `--skip-covered`
+crawl deepened to 66+ names pre-2010 (180 names / 113k rows, 2008+). The powered quarterly test (76 anchors,
+2008-2026, 90d) = mean IC 0.0006, Sharpe −0.06 (~zero), SIGN-FLIPS across halves (H1 +0.255 → H2 −0.391),
+corr_to_SPY −0.086. NOT a false-null — a genuine NON-STATIONARY null (post-2017 decay/reversal of the
+Cohen-Malloy-Pomorski anomaly). NOT admittable. (Of the review's 3 flagged false-nulls: universe-breadth +
+tail-hedge flipped to real wins; insider is a genuine null on powering.)
+
+**1E EXECUTED — dead.** `estimate_revisions` = 148 rows / 2026-only (13 ingest dates), no history. Not
+backtestable without a deep dated FMP vintage backfill (the vintage-bias trap). Skipped.
+
+**2A EXECUTED — futures unlocked for FREE (not $270/yr) and it's a 16× UPGRADE to the trend sleeve.** yfinance
+carries deep (2005+) front-month continuous futures for all asset classes → the Norgate spend is unnecessary for
+the trend family. Backfilled 14 contracts (`scripts/backfill_futures.py`); built `futures_pod.py`
+(`futures_tsmom:v1`, sealed @2026-06-30). RESULT (245 months): Sharpe **0.332**, corr_to_SPY **−0.02** (orthogonal
+crisis-diversifier) — but corr **0.62** to the existing ETF `trend_tsmom` (~0.02 Sharpe). So NOT a new decorrelated
+book (report's warning holds), but real contracts give **16× the ETF trend pod's Sharpe on the same family** →
+REPLACE `trend_tsmom` with the futures version at the next fresh cadence anchor. Futures CARRY (the genuinely-NEW
+family) still needs the historical term structure — Norgate ($270/yr) or Databento — since yfinance front-month
+continuous can't express curve-roll.
+
 ### Discipline carried through every recommendation
 Backtest to **falsify, not optimize** (walk-forward, anchor-block bootstrap + MDE, per-regime, net-of-cost, no Goodhart). **PIT everywhere** (the FMP estimate-vintage trap is the sharpest edge of this). The **forward ledger is the sole performance arbiter** — nothing above is a claim until anchors mature. Build cross-asset pods **per-market/directional**, never dollar-neutral-demean (confirmed 4×). **Never place a trade or move money** — construction + tracking only; a human executes. No `fly deploy` from this track.
