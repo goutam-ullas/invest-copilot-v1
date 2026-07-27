@@ -353,6 +353,62 @@ def meanvar_weights(pod_specs, anchor: str, *, max_weight: float = MV_MAX_WEIGHT
     return w, diag
 
 
+# --- 1A-b: mechanical per-pod DRAWDOWN STOPS -----------------------------------------------------------------
+# The plan's "single most portable piece of the desks' edge, zero infra": pre-committed, non-discretionary
+# stops that de-risk a pod as its OWN trailing drawdown deepens. PIT (trailing data only) → sealable. Applied as
+# an overlay ON TOP of any base weighting; freed capital redistributes to healthy pods. Sealed as a parallel
+# track so the ledger tests whether mechanical stops rescue equal-capital (the worst OOS scheme). NOTE:
+# mean-variance already self-de-risks (a drawdown pod has negative trailing edge → ~0 weight), so stops add most
+# to EQUAL-CAPITAL, which does not.
+DD_STOP_SOFT = -0.08     # begin de-risking a pod at -8% trailing drawdown
+DD_STOP_HARD = -0.20     # fully cut to the floor at -20%
+DD_STOP_FLOOR = 0.30     # never cut a pod below 30% of its base weight (avoid whipsaw-to-zero)
+
+
+def _pit_drawdown(book_type: str, anchor: str, *, window_m: int = MV_TRAILING_M, min_obs: int = MV_MIN_OBS):
+    """PIT trailing max drawdown (<=0) of a pod's cumulative net return over months strictly before the anchor.
+    None if not estimable. Walk-forward → no look-ahead."""
+    s = _pod_net_series(book_type)
+    if not s:
+        return None
+    ym = str(anchor)[:7]
+    months = sorted(m for m in s if m < ym)
+    window = months[-window_m:] if window_m else months
+    if len(window) < min_obs:
+        return None
+    eq = 1.0
+    pk = 1.0
+    dd = 0.0
+    for m in window:
+        eq *= (1.0 + s[m])
+        pk = max(pk, eq)
+        dd = min(dd, eq / pk - 1.0)
+    return dd
+
+
+def _dd_scaler(dd, *, soft: float = DD_STOP_SOFT, hard: float = DD_STOP_HARD, floor: float = DD_STOP_FLOOR) -> float:
+    """Mechanical stop: 1.0 above `soft`, linear down to `floor` between soft and hard, `floor` below hard."""
+    if dd is None or dd >= soft:
+        return 1.0
+    if dd <= hard:
+        return floor
+    frac = (soft - dd) / (soft - hard)     # 0..1 as dd goes soft..hard
+    return round(1.0 - frac * (1.0 - floor), 3)
+
+
+def drawdown_stop_weights(base_weights: dict, pod_specs, anchor: str, **kw) -> tuple[dict, dict]:
+    """Apply mechanical per-pod drawdown stops to a base capital-weight dict, renormalized to preserve gross
+    (freed capital → healthy pods). PIT → sealable. Returns (weights, diag). Never raises."""
+    scal = {sp: _dd_scaler(_pit_drawdown(sp[1], anchor), **kw) for sp in pod_specs}
+    w = {sp: base_weights.get(sp, 0.0) * scal[sp] for sp in pod_specs}
+    tot = sum(w.values()) or 1.0
+    w = {sp: v / tot for sp, v in w.items()}
+    diag = {"scheme": "drawdown_stops", "soft": DD_STOP_SOFT, "hard": DD_STOP_HARD, "floor": DD_STOP_FLOOR,
+            "scalers": {f"{m}/{b}": scal[(m, b)] for (m, b) in pod_specs},
+            "weights": {f"{m}/{b}": round(w[(m, b)], 3) for (m, b) in pod_specs}}
+    return w, diag
+
+
 def _median(xs):
     xs = sorted(xs)
     n = len(xs)
@@ -478,7 +534,7 @@ def persist_multistrat_riskparity(anchor: str, *, pod_specs=None, target_vol: fl
 
 
 def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: str = "combined_multistrat:v1",
-                            label: str = "multistrat", region: str = "us") -> dict:
+                            label: str = "multistrat", drawdown_stops: bool = False, region: str = "us") -> dict:
     """CROSS-model-version combined book: equal-capital merge of pods that live under DIFFERENT model_versions
     (unlike persist_combined_book, which merges book_types within ONE arm). pod_specs = [(model_version,
     book_type), ...]; reads each pod's sealed weights at `anchor`, equal-capital sums (Goodhart-clean), and
@@ -489,7 +545,11 @@ def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: s
     from ..db import get_engine
     from sqlalchemy import text
     pod_specs = pod_specs or default_multistrat_specs()
-    a_cap = 1.0 / len(pod_specs)
+    # base = equal-capital (1/N, Goodhart-clean). Optional 1A-b overlay: mechanical per-pod drawdown stops.
+    w = {spec: 1.0 / len(pod_specs) for spec in pod_specs}
+    ddiag = None
+    if drawdown_stops:
+        w, ddiag = drawdown_stop_weights(w, pod_specs, anchor)
     try:
         with get_engine().connect() as conn:
             fl._ensure_book_table(conn)
@@ -502,15 +562,16 @@ def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: s
                 if not rows:
                     return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
                 for sym, wt, sec in rows:
-                    merged[sym] = merged.get(sym, 0.0) + a_cap * float(wt)
+                    merged[sym] = merged.get(sym, 0.0) + w[(mv, bt)] * float(wt)
                     sectors[sym] = sec
-            merged = {s: w for s, w in merged.items() if abs(w) > 1e-9}
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
             diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
     except Exception as e:
         log.warning("persist_multistrat_book failed: %s", e)
         return {"ok": False, "error": str(e)}
     return {"ok": True, "anchor": anchor, "model_version": out_model_version, "label": label,
             "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged), "diagnostics": diag,
+            "drawdown_stops": ddiag,
             "commitment_digest": (commit or {}).get("committed_digest"),
             "first_seal": (commit or {}).get("first_seal")}
 

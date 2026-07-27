@@ -51,3 +51,33 @@ def test_pit_meanvar_is_walk_forward(monkeypatch):
 def test_qv_monthly_anchors():
     a = qp._monthly_anchors("2005-01", "2005-04")
     assert a == ["2005-01-02", "2005-02-02", "2005-03-02", "2005-04-02"]
+
+
+# --- 1A-b drawdown stops ---
+
+def test_dd_scaler_thresholds():
+    assert cb._dd_scaler(-0.05) == 1.0                    # above soft -> full
+    assert cb._dd_scaler(None) == 1.0                     # unestimable -> full
+    assert cb._dd_scaler(-0.25) == cb.DD_STOP_FLOOR       # below hard -> floor
+    mid = cb._dd_scaler(-0.14)                            # between soft/hard -> partial
+    assert cb.DD_STOP_FLOOR < mid < 1.0
+
+
+def _dd_series(first_half, second_half):
+    out = {}
+    for i in range(24):                                   # 24 months 2022-01..2023-12 (>= min_obs)
+        y, m = 2022 + i // 12, i % 12 + 1
+        out[f"{y}-{m:02d}"] = first_half if i < 12 else second_half
+    return out
+
+
+def test_drawdown_stop_weights_cuts_the_drawdown_pod(monkeypatch):
+    # pod A rises then falls (deep trailing drawdown); pod B steady
+    def series(bt):
+        return _dd_series(0.02, -0.05) if bt == "A" else _dd_series(0.01, 0.01)
+    monkeypatch.setattr(cb, "_pod_net_series", series)
+    specs = [("a:v1", "A"), ("b:v1", "B")]
+    w, diag = cb.drawdown_stop_weights({s: 0.5 for s in specs}, specs, "2024-06")
+    assert abs(sum(w.values()) - 1.0) < 1e-9              # renormalized to preserve gross
+    assert w[("a:v1", "A")] < 0.5 < w[("b:v1", "B")]      # drawdown pod cut, capital → healthy pod
+    assert diag["scalers"]["a:v1/A"] == cb.DD_STOP_FLOOR  # A past the hard stop → floor

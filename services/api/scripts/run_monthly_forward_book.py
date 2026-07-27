@@ -178,6 +178,12 @@ def main() -> None:
         out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mv",
                              **{k: dmv.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
         print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        # 1A-b: equal-capital + mechanical per-pod DRAWDOWN STOPS — the parallel track that tests whether stops
+        # rescue equal-capital (the worst OOS scheme). MV already self-de-risks, so stops matter most for EC.
+        dds = cb.persist_multistrat_book(book_anchor, pod_specs=det, label="multistrat_det_ec_ds", drawdown_stops=True)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_det_ec_ds",
+                             **{k: dds.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
 
     # Settle each DETERMINISTIC pod at its OWN horizon FIRST (90d for the fast pods, ~252d for forensic), so the
     # 365d default pass below doesn't mis-settle a matured pod at the wrong horizon.
