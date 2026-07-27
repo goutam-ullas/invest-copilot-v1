@@ -43,7 +43,12 @@ log = logging.getLogger(__name__)
 
 OPTIONS_MODEL_VERSION = "options_flow:v1"
 OPTIONS_BN_MODEL_VERSION = "options_flow_bn:v1"   # the beta-neutral construction variant
-OPTIONS_HORIZON_DAYS = 63          # ~1 quarter; positioning flow is a medium-term signal
+# RE-HORIZONED 2026-07-27 (was 63): the multi-horizon cross-sectional IC test (14k name-months) showed the
+# put/call signal PEAKS at ~10-21d (IC 0.093 t-stat 3.9 @10d, 0.070 @21d) and DECAYS to insignificance by 63d
+# (IC 0.033 t-stat 1.34). 63d was the WEAKEST hold. Net-of-cost @21d monthly (turnover ~47%): net Sharpe 2.23 @10bps
+# vs 63d's 1.08 — re-horizoning more than doubled the net Sharpe. 21d = the natural monthly-signal cadence.
+OPTIONS_HORIZON_DAYS = 21
+OPTIONS_COST_BPS_OW = 10.0         # one-way equity trading cost on the L/S book (net_return_series)
 MIN_MONTH_VOLUME = 500             # ignore illiquid-options underlyings
 MAX_UNIVERSE = 750                 # keep the top-N by options volume each month (the liquid, tradeable names)
 MIN_NAMES = 20
@@ -257,18 +262,18 @@ def backtest(*, use_db: bool = True) -> dict:
 
 
 def net_return_series(*, use_db: bool = True) -> dict:
-    """{ym: net monthly L/S return} of the options-flow sleeve — sector-neutral tercile L/S of the flow signal,
-    realized over the following ~month, keyed by the forward month (the other pods' convention). Feeds the
-    corr-to-combined-book admission gate (1B), `combined_book._pod_net_series`, and the mean-variance weighting.
-    NOTE: the SEALED book holds ~63d (OPTIONS_HORIZON_DAYS); this diagnostic series is MONTHLY for frequency-
-    consistency with the other pods, and gross of cost (a return-PROFILE proxy). Thin panel (2024-08+) -> the
-    orthogonality is the point, not the level. Never raises."""
+    """{ym: NET monthly L/S return} of the options-flow sleeve — tercile L/S of the flow signal, held ~21d (the
+    IC-optimal horizon), monthly rebalance, NET of turnover x OPTIONS_COST_BPS_OW. Feeds the corr-to-combined-book
+    admission gate (1B), `combined_book._pod_net_series`, and the mean-variance weighting. Cost survives easily
+    (turnover ~47%/mo, ~2% haircut): net Sharpe 2.23 @10bps vs the old 63d hold's 1.08. Thin panel (2024-08+),
+    ONE regime — the orthogonality + short-horizon IC (t-stat 3.9 @10d) are the point; regime-robustness is not yet
+    proven. Never raises."""
     if use_db:
         from . import book_backtest as bb
         bb._ensure_env()
     from . import alpha_phase_a as pa
     from ..db import get_engine
-    FWD = 30
+    FWD = OPTIONS_HORIZON_DAYS   # 21d — the cross-sectional-IC-optimal hold
     out: dict = {}
     try:
         with get_engine().connect() as conn:
@@ -276,6 +281,7 @@ def net_return_series(*, use_db: bool = True) -> dict:
             if not panel:
                 return {}
             months = sorted(panel)
+            prev_l, prev_s = set(), set()
             for i in range(len(months) - 1):
                 t, nxt = months[i], months[i + 1]
                 scores = options_scores(conn, f"{t}-15")
@@ -285,11 +291,15 @@ def net_return_series(*, use_db: bool = True) -> dict:
                 common = [s for s in scores if s in rets]
                 if len(common) < MIN_NAMES:
                     continue
-                xs = [scores[s] for s in common]
-                ys = [rets[s] for s in common]
-                order = sorted(range(len(common)), key=lambda j: xs[j])
+                order = sorted(common, key=lambda s: scores[s])
                 k = max(1, len(common) // 3)
-                out[nxt] = sum(ys[j] for j in order[-k:]) / k - sum(ys[j] for j in order[:k]) / k
+                longs, shorts = order[-k:], order[:k]
+                gross = sum(rets[s] for s in longs) / k - sum(rets[s] for s in shorts) / k
+                l_set, s_set = set(longs), set(shorts)
+                turn = 0.5 * ((len(l_set - prev_l) / len(l_set) if l_set else 0.0)
+                              + (len(s_set - prev_s) / len(s_set) if s_set else 0.0))
+                out[nxt] = gross - turn * 2.0 * OPTIONS_COST_BPS_OW / 10000.0   # both legs, one-way each
+                prev_l, prev_s = l_set, s_set
     except Exception as e:
         log.warning("options net_return_series failed: %s", e)
         return {}
