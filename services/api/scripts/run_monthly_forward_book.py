@@ -104,6 +104,7 @@ def main() -> None:
     from app.evals import tailhedge_pod as th        # E7-3 — VIXM crisis-hedge sleeve
     from app.evals import options_pod as op          # E4-4 — options-flow positioning
     from app.evals import universe_breadth as ub     # E6-2/E7-2 — high-capacity deterministic book
+    from app.evals import qv_pod as qp                # deterministic QV equity book — separate track + MV-multistrat leg
     book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
     # Every pod persists its OWN sealed track (deterministic pods + the LLM assumption pod). insider no-ops until
     # the Form-4 crawl runs; assumption reads existing packets (no LLM). All return {ok:False} gracefully on no-data.
@@ -133,6 +134,10 @@ def main() -> None:
          lambda a: op.persist_options_book(anchor=a)),
         ("univ_breadth_lo", ub.UNIV_MODEL_VERSION, 90,
          lambda a: ub.persist_universe_book(anchor=a)),       # long-only, N=1000
+        # DETERMINISTIC QV factor book — sealed SEPARATELY from the LLM neutral_ls so the forward ledger can
+        # answer "is the LLM equity book worth its cost vs a free factor book?" (its own qv_factor:v1 track).
+        ("qv_factor", qp.QV_MODEL_VERSION, qp.QV_HORIZON_DAYS,
+         lambda a: qp.persist_qv_book(anchor=a)),
     ]
     for label, mv, _hz, fn in pod_persisters:
         r = fn(book_anchor)
@@ -157,6 +162,21 @@ def main() -> None:
         out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_rp",
                              **{k: rpk.get(k) for k in ("ok", "anchor", "n_positions", "leverage",
                                                         "derisk_factor", "crisis", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+
+        # FULLY-DETERMINISTIC multistrat (QV factor equity leg + 4 deterministic pods) — needs NO LLM arm, so it
+        # seals FREE every run. Dual EC vs MV tracks so the forward ledger arbitrates equal-capital vs the
+        # walk-forward-validated edge-weighting (mean-variance) live. All-deterministic legs => MV can PIT-estimate
+        # every pod's edge (impossible with the LLM neutral_ls leg, which has no net series).
+        det = cb.deterministic_multistrat_specs()
+        print("MULTISTRAT_DETERMINISTIC " + json.dumps([f"{mv}/{bt}" for mv, bt in det]), flush=True)
+        dec = cb.persist_multistrat_book(book_anchor, pod_specs=det, label="multistrat_det_ec")
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_det_ec",
+                             **{k: dec.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        dmv = cb.persist_multistrat_mv(book_anchor, pod_specs=det)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mv",
+                             **{k: dmv.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
         print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
 
     # Settle each DETERMINISTIC pod at its OWN horizon FIRST (90d for the fast pods, ~252d for forensic), so the

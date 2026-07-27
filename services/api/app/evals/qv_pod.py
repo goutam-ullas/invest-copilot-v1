@@ -1,0 +1,254 @@
+# app/evals/qv_pod.py
+"""DETERMINISTIC QUALITY+VALUE factor pod — the zero-LLM equity book, sealed as its OWN forward track.
+
+Why this exists (2026-07-27): the sealed multi-strat's equity leg is the LLM ensemble (`neutral_ls`). The powered
+monthly backtest showed a deterministic QUALITY+VALUE factor book is what actually carries the combined Sharpe
+(standalone ~1.70 in-sample / ~1.64 WALK-FORWARD OOS). We must forward-ledger the deterministic QV SEPARATELY, in
+addition to the LLM book, because it is:
+  (a) the natural CONTROL — "is the LLM equity book actually beating a free deterministic factor book, forward?"
+  (b) the equity leg that makes a FULLY-DETERMINISTIC multistrat possible, so mean-variance weighting can estimate
+      EVERY pod's edge from a real net series (the LLM fund exposes none — it has only the thin fund-backtest grid).
+
+SIGNAL: within-sector z of the QV blend (quality 0.50 + value 0.50) on the SURVIVORSHIP-FREE Sharadar panel (PIT:
+SF1 datekey <= anchor; delisted names included for the dates they traded). -> book_construction.book_weights
+(dollar-neutral, sector-neutral L/S, gross 1). Monthly rebalance, held ~90d for the forward ledger.
+
+Two surfaces (both FREE, deterministic, NEVER trade or move money):
+  * persist_qv_book(anchor)  -> build + persist + SEAL the QV L/S book (book_type='qv_factor', model_version
+    'qv_factor:v1'), write-once, settled ~90d. Single-anchor build (fast).
+  * net_return_series()      -> cached deep MONTHLY net-return series (table `factor_pod_series`) for the
+    mean-variance multistrat weighting + cross-pod correlation/analysis. rebuild_series() populates it (the
+    ~11-min chunked Sharadar build — run nightly/manually, NOT inside the per-anchor cadence).
+
+    python -m app.evals.qv_pod rebuild      # (re)build the monthly net series into factor_pod_series
+    python -m app.evals.qv_pod snapshot     # seal today's QV book
+    python -m app.evals.qv_pod backtest     # Sharpe/corr from the cached series
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import date
+
+from sqlalchemy import text
+
+log = logging.getLogger(__name__)
+
+QV_MODEL_VERSION = "qv_factor:v1"
+QV_BOOK_TYPE = "qv_factor"
+QV_HORIZON_DAYS = 90
+QV_SIG = "qv"                 # quality 0.5 + value 0.5 blend (factor_blend.BLENDS['qv'])
+FWD_DAYS = 30                 # ~monthly forward return for the net series
+COST_BPS = 10.0
+WINSOR = 0.02
+TERCILE = 1.0 / 3.0
+BENCHMARK = "SPY"
+
+
+def _ensure_series_table(conn) -> None:
+    """CREATE TABLE IF NOT EXISTS for the cached monthly net-return series (self-bootstrapping, like
+    forward_ledger._ensure_book_table — no migration-runner dependency). SQLite + Postgres compatible."""
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    ts = "TEXT" if is_sqlite else "TIMESTAMPTZ"
+    now = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+    conn.execute(text(f"""
+        CREATE TABLE IF NOT EXISTS factor_pod_series (
+          model_version TEXT NOT NULL,
+          region        TEXT NOT NULL DEFAULT 'us',
+          ym            TEXT NOT NULL,
+          net_return    DOUBLE PRECISION,
+          created_at    {ts} DEFAULT {now},
+          PRIMARY KEY (model_version, region, ym)
+        )
+    """))
+    conn.commit()
+
+
+# ---- QV scores at a single anchor (for the sealed book) -----------------------------------------
+
+def _qv_scores_at(anchor: str) -> tuple[dict, dict]:
+    """({ticker: z_qv}, {ticker: sector}) at `anchor` from the Sharadar factor panel. PIT. Never raises."""
+    from . import factor_library as flib
+    from .factor_library import build, _score_factors
+    from .factor_blend import _add_blends
+    try:
+        cells = build([anchor], with_vol=False)   # scores are horizon-independent (realized unused here)
+        _score_factors(cells)
+        _add_blends(cells)
+        rows = cells.get(anchor, [])
+        scores = {r["ticker"]: r.get(f"_z_{QV_SIG}") for r in rows if r.get(f"_z_{QV_SIG}") is not None}
+        sectors = {r["ticker"]: r.get("sector") for r in rows if r.get(f"_z_{QV_SIG}") is not None}
+        return scores, sectors
+    except Exception as e:
+        log.warning("qv_scores_at(%s) failed: %s", anchor, e)
+        return {}, {}
+
+
+def persist_qv_book(anchor: str | None = None, *, model_version: str = QV_MODEL_VERSION,
+                    book_type: str = QV_BOOK_TYPE, region: str = "us", **book_kwargs) -> dict:
+    """FREE. Build + persist + SEAL the deterministic QV L/S book at `anchor`. Write-once sealed, settled ~90d.
+    DETERMINISTIC -> own model_version 'qv_factor:v1'. Never raises."""
+    from . import forward_ledger as fl
+    from . import book_construction as bc
+    anchor = anchor or date.today().isoformat()
+    try:
+        scores, sectors = _qv_scores_at(anchor)
+        if len(scores) < 20:
+            return {"ok": False, "error": "too_few_names", "n": len(scores), "anchor": anchor}
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            prev = fl._prev_book(conn, anchor, model_version, book_type)
+            weights = bc.book_weights(scores, sectors, prev=prev,
+                                      book_type=book_kwargs.pop("shape", "ls"), **book_kwargs)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights, sectors, region)
+    except Exception as e:
+        log.warning("persist_qv_book failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "n_names": len(scores), "n_positions": len(weights), "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
+# ---- cached monthly net-return series (for the MV multistrat weighting + analysis) ---------------
+
+def net_return_series(*, model_version: str = QV_MODEL_VERSION, region: str = "us") -> dict:
+    """{ym: net monthly return} read from the cached `factor_pod_series` table (populated by rebuild_series).
+    Deterministic pods elsewhere recompute from prices each call; the QV series needs the ~11-min Sharadar build,
+    so it is CACHED. Returns {} if the table is empty/absent. Never raises."""
+    from . import book_backtest as bb
+    bb._ensure_env()
+    from ..db import get_engine
+    try:
+        with get_engine().connect() as conn:
+            _ensure_series_table(conn)
+            rows = conn.execute(text(
+                "SELECT ym, net_return FROM factor_pod_series WHERE model_version=:mv AND region=:r ORDER BY ym"),
+                {"mv": model_version, "r": region}).fetchall()
+        return {str(r[0]): float(r[1]) for r in rows if r[1] is not None}
+    except Exception as e:
+        log.warning("qv net_return_series failed: %s", e)
+        return {}
+
+
+def _monthly_anchors(lo: str, hi: str) -> list[str]:
+    out = []
+    y, m = int(lo[:4]), int(lo[5:7])
+    while f"{y}-{m:02d}" <= hi:
+        out.append(f"{y}-{m:02d}-02")
+        m += 1
+        if m > 12:
+            m, y = 1, y + 1
+    return out
+
+
+def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = "us",
+                   model_version: str = QV_MODEL_VERSION) -> dict:
+    """(Re)build the deep MONTHLY net L/S return series and upsert into factor_pod_series. Chunked (12 anchors/
+    chunk, discard cells) so it does NOT OOM the worker. ~11 min. FREE. Never raises."""
+    from . import factor_library as flib
+    from .factor_library import build, _score_factors
+    from .factor_blend import _add_blends, _pctl
+    from .deep_backbone import _finite
+    from ..db import get_engine
+    from collections import defaultdict
+    hi = hi or date.today().isoformat()[:7]
+    flib.HORIZONS = (FWD_DAYS,)      # force ~monthly forward return
+    try:
+        anchors = _monthly_anchors(lo, hi)
+        detail: dict = {}
+        CH = 12
+        for i in range(0, len(anchors), CH):
+            cells = build(anchors[i:i + CH], with_vol=False)
+            _score_factors(cells)
+            _add_blends(cells)
+            for a in anchors[i:i + CH]:
+                bysec = defaultdict(list)
+                for r in cells.get(a, []):
+                    v, rr = r.get(f"_z_{QV_SIG}"), r["realized"].get(FWD_DAYS)
+                    if _finite(v) and rr is not None:
+                        bysec[r["sector"]].append((v, rr, r["ticker"]))
+                sec_ls, L, S = [], set(), set()
+                for _s, arr in bysec.items():
+                    if len(arr) < 12:
+                        continue
+                    rets = sorted(x[1] for x in arr)
+                    loq, hiq = _pctl(rets, WINSOR), _pctl(rets, 1 - WINSOR)
+                    arr = [(v, min(hiq, max(loq, rr)), sym) for v, rr, sym in arr]
+                    arr.sort(key=lambda x: x[0])
+                    k = max(1, int(len(arr) * TERCILE))
+                    longs, shorts = arr[-k:], arr[:k]
+                    sec_ls.append(sum(x[1] for x in longs) / k - sum(x[1] for x in shorts) / k)
+                    L.update(x[2] for x in longs)
+                    S.update(x[2] for x in shorts)
+                if sec_ls:
+                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S}
+            del cells
+        anc = sorted(detail)
+        series: dict = {}
+        for j, a in enumerate(anc):
+            c = 0.0
+            if j > 0:
+                p, cur = detail[anc[j - 1]], detail[a]
+                fl_ = len(cur["long"] - p["long"]) / len(cur["long"]) if cur["long"] else 0
+                fsh = len(cur["short"] - p["short"]) / len(cur["short"]) if cur["short"] else 0
+                c = (fl_ + fsh) * COST_BPS / 10000.0
+            series[a[:7]] = detail[a]["ls"] - c
+        with get_engine().connect() as conn:
+            _ensure_series_table(conn)
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            for ym, v in series.items():
+                if is_sqlite:
+                    conn.execute(text("INSERT OR REPLACE INTO factor_pod_series(model_version,region,ym,net_return) "
+                                      "VALUES(:mv,:r,:ym,:v)"), {"mv": model_version, "r": region, "ym": ym, "v": v})
+                else:
+                    conn.execute(text(
+                        "INSERT INTO factor_pod_series(model_version,region,ym,net_return) VALUES(:mv,:r,:ym,:v) "
+                        "ON CONFLICT (model_version,region,ym) DO UPDATE SET net_return=EXCLUDED.net_return"),
+                        {"mv": model_version, "r": region, "ym": ym, "v": v})
+            conn.commit()
+        return {"ok": True, "n_months": len(series), "span": f"{anc[0][:7]}..{anc[-1][:7]}" if anc else None}
+    except Exception as e:
+        log.warning("rebuild_series failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def backtest() -> dict:
+    """Sharpe/maxDD/corr_to_SPY from the cached monthly series. Never raises."""
+    from .combined_book import _pearson
+    from . import tailhedge_pod as th
+    from ..db import get_engine
+    s = net_return_series()
+    if len(s) < 24:
+        return {"test": "qv_pod", "ok": False, "error": "series_empty_run_rebuild", "n": len(s)}
+    v = [s[k] for k in sorted(s)]
+    mu = sum(v) / len(v)
+    sd = (sum((x - mu) ** 2 for x in v) / len(v)) ** 0.5 or 1e-9
+    eq = pk = 1.0
+    mdd = 0.0
+    for r in v:
+        eq *= (1 + r); pk = max(pk, eq); mdd = min(mdd, eq / pk - 1)
+    with get_engine().connect() as conn:
+        spy = th._sym_monthly_returns(conn, BENCHMARK)
+    ms = sorted(set(s) & set(spy))
+    corr = round(_pearson([s[m] for m in ms], [float(spy[m]) for m in ms]), 3) if len(ms) >= 12 else None
+    dates = sorted(s)
+    return {"test": "qv_pod", "ok": True, "n_months": len(v), "span": f"{dates[0]}..{dates[-1]}",
+            "sharpe_ann": round(mu / sd * (12 ** 0.5), 3), "vol_ann": round(sd * (12 ** 0.5), 4),
+            "max_drawdown": round(mdd, 3), "corr_to_spy": corr}
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    import sys
+    from . import book_backtest as bb
+    bb._ensure_env()
+    mode = sys.argv[1] if len(sys.argv) > 1 else "backtest"
+    if mode == "rebuild":
+        print(json.dumps(rebuild_series(), indent=2, default=str))
+    elif mode == "snapshot":
+        print(json.dumps(persist_qv_book(), indent=2, default=str))
+    else:
+        print(json.dumps(backtest(), indent=2, default=str))

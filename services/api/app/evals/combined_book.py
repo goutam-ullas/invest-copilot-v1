@@ -205,6 +205,26 @@ def default_multistrat_specs():
             (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt")]
 
 
+def deterministic_multistrat_specs():
+    """FULLY-DETERMINISTIC multistrat pod set: the deterministic QV factor book as the equity leg (in place of
+    the LLM `neutral_ls`) + the four deterministic diversifier pods. Every leg exposes a deep monthly
+    net_return_series, so (a) it seals FREE every cadence run (no gated LLM arm needed) and (b) mean-variance
+    weighting can estimate EVERY pod's edge PIT — impossible with the LLM fund, which has no net series. Sealed as
+    parallel EC + MV tracks so the forward ledger arbitrates equal-capital vs edge-weighting live. See
+    [[powered-monthly-book-validation]]: walk-forward OOS showed edge-weighting (mean-var) held ~QV's Sharpe with
+    ~20% less vol / shallower maxDD, while equal-capital was the WORST scheme."""
+    from . import qv_pod as qp
+    from . import rotation_pod as rp
+    from . import futures_pod as fp
+    from . import carry_pod as cp
+    from . import tailhedge_pod as th
+    return [(qp.QV_MODEL_VERSION, "qv_factor"),
+            (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
+            (fp.FUTURES_MODEL_VERSION, "futures_trend"),
+            (cp.CARRY_MODEL_VERSION, "carry_curve"),
+            (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt")]
+
+
 # ---------------------------------------------------------------------------
 # D5 — MATURE RISK-ALLOCATION layer: PIT-trailing risk-parity + vol-target + crisis/drawdown de-risk.
 # Sealed as a PARALLEL track (book_type 'multistrat_rp'), never replacing the equal-capital 'multistrat' book —
@@ -237,6 +257,9 @@ def _pod_net_series(book_type: str):
     if book_type == "long_vol_tail_mt":
         from . import tailhedge_pod as th
         return th.net_return_series()      # defaults to mid-term VIXM
+    if book_type == "qv_factor":
+        from . import qv_pod as qp
+        return qp.net_return_series()      # cached deterministic QV monthly series (factor_pod_series table)
     return None
 
 
@@ -253,6 +276,70 @@ def _pit_vol(book_type: str, anchor: str, *, window_m: int = RP_TRAILING_M, min_
         return None
     v = _std([s[m] for m in window])
     return (v * math.sqrt(12.0)) if v > 0 else None      # monthly -> annualized
+
+
+# --- MV (edge-aware) capital weighting — the walk-forward-validated alternative to equal-capital ---------------
+# Walk-forward OOS (2026-07-27, [[powered-monthly-book-validation]]) showed equal-capital is the WORST scheme
+# (it over-allocates to weak pods; catastrophic once the 22.7%-vol tail is 1/N), inverse-vol rewards LOW VOL not
+# EDGE, and mean-variance (proportional to trailing mean/variance, capped) held ~the strong pod's Sharpe with
+# ~20% less vol / shallower maxDD — and the concentration did NOT overfit (it survived walk-forward). This is that
+# scheme, PIT (trailing data only), capped for robustness, so it is Goodhart-defensible and sealable.
+MV_MAX_WEIGHT = 0.60     # cap any single pod's capital (robustness — avoid all-in the top pod)
+MV_TRAILING_M = 36
+MV_MIN_OBS = 18
+
+
+def _pit_meanvar(book_type: str, anchor: str, *, window_m: int = MV_TRAILING_M, min_obs: int = MV_MIN_OBS):
+    """PIT trailing edge-per-risk (mean / variance) of a deterministic pod using ONLY months strictly before the
+    anchor (walk-forward). Clipped at 0 (a pod with negative trailing mean gets no capital). None if not
+    estimable."""
+    s = _pod_net_series(book_type)
+    if not s:
+        return None
+    ym = str(anchor)[:7]
+    months = sorted(m for m in s if m < ym)
+    window = months[-window_m:] if window_m else months
+    if len(window) < min_obs:
+        return None
+    xs = [s[m] for m in window]
+    mu = sum(xs) / len(xs)
+    var = _std(xs) ** 2
+    if var <= 0:
+        return None
+    return max(0.0, mu / var)
+
+
+def meanvar_weights(pod_specs, anchor: str, *, max_weight: float = MV_MAX_WEIGHT) -> tuple[dict, dict]:
+    """PIT mean-variance capital weights across pods: proportional to max(0, trailing mean/variance), capped at
+    max_weight and renormalized (iterative water-fill). Walk-forward — no look-ahead, so it is sealable. Pods
+    without a net series (the LLM fund) get the MEDIAN of the estimable raw scores as a neutral stand-in; if NO
+    pod is estimable, falls back to equal-capital. Returns (weights, diag). Never raises."""
+    raw = {spec: _pit_meanvar(spec[1], anchor) for spec in pod_specs}
+    present = [v for v in raw.values() if v is not None]
+    n = len(pod_specs)
+    if not present:
+        return ({spec: 1.0 / n for spec in pod_specs}, {"scheme": "meanvar", "fallback": "equal_capital"})
+    med = _median(present)
+    score = {spec: (raw[spec] if raw[spec] is not None else med) for spec in pod_specs}
+    tot = sum(score.values()) or 1.0
+    w = {spec: score[spec] / tot for spec in pod_specs}
+    if max_weight and max_weight < 1.0:
+        for _ in range(8):
+            over = {s: v for s, v in w.items() if v > max_weight + 1e-12}
+            if not over:
+                break
+            for s in over:
+                w[s] = max_weight
+            rem = max(0.0, 1.0 - max_weight * len(over))
+            under = {s: w[s] for s in w if s not in over}
+            utot = sum(under.values()) or 1.0
+            for s in under:
+                w[s] = rem * under[s] / utot
+    diag = {"scheme": "meanvar", "max_weight": max_weight,
+            "raw_edge": {f"{m}/{b}": (round(raw[(m, b)], 4) if raw[(m, b)] is not None else None)
+                         for (m, b) in pod_specs},
+            "weights": {f"{m}/{b}": round(w[(m, b)], 3) for (m, b) in pod_specs}}
+    return w, diag
 
 
 def _median(xs):
@@ -413,6 +500,44 @@ def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: s
         return {"ok": False, "error": str(e)}
     return {"ok": True, "anchor": anchor, "model_version": out_model_version, "label": label,
             "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged), "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
+def persist_multistrat_mv(anchor: str, *, pod_specs=None, max_weight: float = MV_MAX_WEIGHT,
+                          out_model_version: str = "combined_multistrat:v1",
+                          label: str = "multistrat_mv", region: str = "us") -> dict:
+    """MEAN-VARIANCE (edge-aware) combined book, sealed as a PARALLEL track to equal-capital + risk-parity — the
+    forward ledger arbitrates all three. PIT-trailing mean/variance capital weights (capped, walk-forward — the
+    scheme that won the OOS horse-race, [[powered-monthly-book-validation]]) applied to each pod's sealed name
+    weights, unioned and sealed write-once. Requires every leg to expose a net series (use
+    deterministic_multistrat_specs). NEVER trades or moves money. Never raises."""
+    from . import forward_ledger as fl
+    from sqlalchemy import text
+    pod_specs = pod_specs or deterministic_multistrat_specs()
+    w, wdiag = meanvar_weights(pod_specs, anchor, max_weight=max_weight)
+    try:
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            merged, sectors = {}, {}
+            for (mv, bt) in pod_specs:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight, sector FROM paper_book_positions "
+                    "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+                    {"mv": mv, "bt": bt, "a": anchor}).fetchall()
+                if not rows:
+                    return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
+                for sym, wt, sec in rows:
+                    merged[sym] = merged.get(sym, 0.0) + w[(mv, bt)] * float(wt)
+                    sectors[sym] = sec
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
+    except Exception as e:
+        log.warning("persist_multistrat_mv failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
+            "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
+            "meanvar": wdiag, "diagnostics": diag,
             "commitment_digest": (commit or {}).get("committed_digest"),
             "first_seal": (commit or {}).get("first_seal")}
 
