@@ -256,6 +256,46 @@ def backtest(*, use_db: bool = True) -> dict:
                         "POSITIONING information is actually orthogonal to the price/fundamental ensemble."]}
 
 
+def net_return_series(*, use_db: bool = True) -> dict:
+    """{ym: net monthly L/S return} of the options-flow sleeve — sector-neutral tercile L/S of the flow signal,
+    realized over the following ~month, keyed by the forward month (the other pods' convention). Feeds the
+    corr-to-combined-book admission gate (1B), `combined_book._pod_net_series`, and the mean-variance weighting.
+    NOTE: the SEALED book holds ~63d (OPTIONS_HORIZON_DAYS); this diagnostic series is MONTHLY for frequency-
+    consistency with the other pods, and gross of cost (a return-PROFILE proxy). Thin panel (2024-08+) -> the
+    orthogonality is the point, not the level. Never raises."""
+    if use_db:
+        from . import book_backtest as bb
+        bb._ensure_env()
+    from . import alpha_phase_a as pa
+    from ..db import get_engine
+    FWD = 30
+    out: dict = {}
+    try:
+        with get_engine().connect() as conn:
+            panel = _load_pc_panel(conn)
+            if not panel:
+                return {}
+            months = sorted(panel)
+            for i in range(len(months) - 1):
+                t, nxt = months[i], months[i + 1]
+                scores = options_scores(conn, f"{t}-15")
+                if len(scores) < MIN_NAMES:
+                    continue
+                rets = pa._batch_fwd_returns(conn, list(scores), f"{t}-15", FWD)
+                common = [s for s in scores if s in rets]
+                if len(common) < MIN_NAMES:
+                    continue
+                xs = [scores[s] for s in common]
+                ys = [rets[s] for s in common]
+                order = sorted(range(len(common)), key=lambda j: xs[j])
+                k = max(1, len(common) // 3)
+                out[nxt] = sum(ys[j] for j in order[-k:]) / k - sum(ys[j] for j in order[:k]) / k
+    except Exception as e:
+        log.warning("options net_return_series failed: %s", e)
+        return {}
+    return out
+
+
 def backtest_beta_neutral(*, use_db: bool = True) -> dict:
     """Does the options-flow edge SURVIVE stripping market beta? Builds the SAME sector-neutral L/S book two ways
     each month — RAW (sector-neutral only) and BETA-NEUTRAL (additionally residualized on [1, β]) — via the

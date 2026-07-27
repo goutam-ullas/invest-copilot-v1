@@ -194,6 +194,7 @@ def default_multistrat_specs():
     from . import futures_pod as fp
     from . import carry_pod as cp
     from . import tailhedge_pod as th
+    from . import options_pod as op
     return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
             # E7/10x-plan 2A: futures TSMOM (Sharpe 0.332) REPLACES the ETF trend_tsmom (~0.02) — same trend family,
@@ -202,7 +203,10 @@ def default_multistrat_specs():
             (cp.CARRY_MODEL_VERSION, "carry_curve"),
             # E7-3b: the MID-TERM (VIXM) long-vol CRISIS-HEDGE sleeve — admitted via the combined-overlay test
             # (helps the combined book: maxDD -11.4%->-8.2%, Sharpe 0.86->0.99; front-month VIXY hurt it).
-            (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt")]
+            (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt"),
+            # 1B: options-flow positioning sleeve — ADMITTED 2026-07-27 (corr -0.05 to the combined book, +0.10 to
+            # SPY; pod_admission "additive low-correlation alpha"). Thin panel (2024-08+) → size modest, accumulate.
+            (op.OPTIONS_MODEL_VERSION, "options_flow")]
 
 
 def deterministic_multistrat_specs():
@@ -218,11 +222,15 @@ def deterministic_multistrat_specs():
     from . import futures_pod as fp
     from . import carry_pod as cp
     from . import tailhedge_pod as th
+    from . import options_pod as op
     return [(qp.QV_MODEL_VERSION, "qv_factor"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
             (fp.FUTURES_MODEL_VERSION, "futures_trend"),
             (cp.CARRY_MODEL_VERSION, "carry_curve"),
-            (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt")]
+            (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt"),
+            # 1B: options-flow positioning sleeve — ADMITTED 2026-07-27 (corr -0.05 to the combined book, +0.10 to
+            # SPY; pod_admission "additive low-correlation alpha"). Thin panel (2024-08+) → MV sizes it small.
+            (op.OPTIONS_MODEL_VERSION, "options_flow")]
 
 
 # ---------------------------------------------------------------------------
@@ -260,6 +268,9 @@ def _pod_net_series(book_type: str):
     if book_type == "qv_factor":
         from . import qv_pod as qp
         return qp.net_return_series()      # cached deterministic QV monthly series (factor_pod_series table)
+    if book_type == "options_flow":
+        from . import options_pod as op
+        return op.net_return_series()      # thin (~2yr) options positioning-flow monthly L/S
     return None
 
 
