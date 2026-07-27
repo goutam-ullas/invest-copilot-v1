@@ -183,5 +183,28 @@ Ranked by **alpha potential × orthogonality × (1/cost) × feasibility** for a 
 
 ---
 
+## Execution log (2026-07-27)
+
+**1A EXECUTED — risk-allocation lift FALSIFIED (the falsify-not-optimize check bit).** Ran `combined_book.analyze`
+on the live book (SPY-proxy equity leg + the 4 deterministic diversifier pods: rotation/trend/carry/VIXM-tail),
+150 monthly anchors:
+- **Decorrelation is ALREADY excellent**: decorr ratio **0.39** (combined vol = 39% of weighted-avg pod vol);
+  pairwise ρ mostly <0.4; every diversifier NEGATIVELY correlated to equity (tail −0.57, rotation −0.22, carry
+  −0.19, trend −0.13). The pods are genuinely orthogonal — the √N benefit is real and captured by equal-capital.
+- **Inverse-vol risk-parity does NOT beat equal-capital**: Sharpe 0.142 < 0.169 (per-month; ~0.585 vs 0.49
+  annualized). Inverse-vol down-weights the high-Sharpe equity leg → hurts. Equal-capital 1/N is already
+  near-optimal AND Goodhart-clean. (Caveat: the SPY equity proxy overstates equity vol; the true market-neutral
+  book is lower-vol, so the sign could shift — but the finding that re-weighting is not a free lift stands.)
+- **Vol-target leverage is Sharpe-NEUTRAL**: the diversified book's vol is so low (~4.4% ann) that hitting a 10%
+  target implies **~7.8× leverage** — unreachable at retail (~2× cap), and leverage scales RETURN not IR.
+- **CORRECTION to §1A/§2.5:** the "ERC/vol-target adds 30–60% IR" claim was OVERSTATED. On our pods, the
+  risk-RE-WEIGHTING lever is largely spent (1/N is near-optimal). The reachable IR gain is **adding more
+  decorrelated books** (Phase 1C insider, Phase 2 futures/options/merger-arb), exactly as the √N math implies —
+  NOT re-weighting the existing 5. Leverage remains a return-scaler (retail-capped), not a Sharpe lever.
+
+**Net-effect on the plan:** the honest ceiling (§2.5, ~2–3 net Sharpe) still holds, but its SOURCE is corrected —
+it comes entirely from decorrelated-book count (√N) + the new-instrument families in Phase 2, with equal-capital
+allocation + modest (~2×) leverage. The risk-engineering multiplier the report leaned on is smaller than assumed.
+
 ### Discipline carried through every recommendation
 Backtest to **falsify, not optimize** (walk-forward, anchor-block bootstrap + MDE, per-regime, net-of-cost, no Goodhart). **PIT everywhere** (the FMP estimate-vintage trap is the sharpest edge of this). The **forward ledger is the sole performance arbiter** — nothing above is a claim until anchors mature. Build cross-asset pods **per-market/directional**, never dollar-neutral-demean (confirmed 4×). **Never place a trade or move money** — construction + tracking only; a human executes. No `fly deploy` from this track.
