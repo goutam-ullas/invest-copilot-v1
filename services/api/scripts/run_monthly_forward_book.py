@@ -118,6 +118,7 @@ def main() -> None:
     from app.evals import universe_breadth as ub     # E6-2/E7-2 — high-capacity deterministic book
     from app.evals import qv_pod as qp                # deterministic QV equity book — separate track + MV-multistrat leg
     from app.evals import country_rotation_pod as crp # 1G — cross-country ETF rotation (crisis-hedge diversifier)
+    from app.evals import cot_pod as ctp              # breadth Tier-1 #1 — COT positioning (fade crowded specs)
     book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
     # Every pod persists its OWN sealed track (deterministic pods + the LLM assumption pod). insider no-ops until
     # the Form-4 crawl runs; assumption reads existing packets (no LLM). All return {ok:False} gracefully on no-data.
@@ -155,6 +156,9 @@ def main() -> None:
         # redundant). Flat in a credit crisis (guard reused from rotation_pod).
         ("country_rotation", crp.COUNTRY_MODEL_VERSION, crp.COUNTRY_HORIZON_DAYS,
          lambda a: crp.persist_country_book(anchor=a)),
+        # breadth Tier-1 #1 — COT positioning (fade crowded-spec extremes on 14 futures; admitted 2026-07-28).
+        ("cot_positioning", ctp.COT_MODEL_VERSION, ctp.COT_HORIZON_DAYS,
+         lambda a: ctp.persist_cot_book(anchor=a)),
     ]
     for label, mv, _hz, fn in pod_persisters:
         r = fn(book_anchor)

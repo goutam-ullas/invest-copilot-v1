@@ -195,6 +195,7 @@ def default_multistrat_specs():
     from . import carry_pod as cp
     from . import tailhedge_pod as th
     from . import country_rotation_pod as crp
+    from . import cot_pod as ctp
     # NOTE: options-flow was admitted 2026-07-27 then DE-ADMITTED same day — its edge was a LOOKAHEAD artifact
     # (month-aggregated put/call overlapped the forward-return window; PIT IC 0.013 t=0.61 ~zero). See options_pod.
     return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
@@ -208,7 +209,8 @@ def default_multistrat_specs():
             (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt"),
             # 1G: country/regional-equity rotation — crisis-hedge diversifier (corr +0.065 to the US-sector pod →
             # not redundant; positive dotcom/GFC/COVID). See deterministic_multistrat_specs.
-            (crp.COUNTRY_MODEL_VERSION, "country_rotation")]
+            (crp.COUNTRY_MODEL_VERSION, "country_rotation"),
+            (ctp.COT_MODEL_VERSION, "cot_positioning")]  # breadth Tier-1 #1 — see deterministic_multistrat_specs
 
 
 def deterministic_multistrat_specs():
@@ -225,6 +227,7 @@ def deterministic_multistrat_specs():
     from . import carry_pod as cp
     from . import tailhedge_pod as th
     from . import country_rotation_pod as crp
+    from . import cot_pod as ctp
     # NOTE: options-flow (1B) was DE-ADMITTED 2026-07-27 — lookahead artifact, PIT edge ~zero (see options_pod).
     return [(qp.QV_MODEL_VERSION, "qv_factor"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
@@ -234,7 +237,10 @@ def deterministic_multistrat_specs():
             # 1G: country/regional-equity rotation — ADMITTED 2026-07-27 as a crisis-hedge diversifier (net Sharpe
             # 0.19, corr +0.09 to SPY, -0.07 to the book, and only +0.065 to the US-SECTOR rotation pod → NOT
             # redundant; positive in dotcom/GFC/COVID). Deep 1997+ international ETF panel.
-            (crp.COUNTRY_MODEL_VERSION, "country_rotation")]
+            (crp.COUNTRY_MODEL_VERSION, "country_rotation"),
+            # Breadth Tier-1 #1: COT positioning (fade crowded-spec extremes on 14 futures) — ADMITTED 2026-07-28
+            # (net Sharpe 0.29, H1 0.28/H2 0.35 robust OOS, corr -0.166 to the book, -0.14 to the trend pod).
+            (ctp.COT_MODEL_VERSION, "cot_positioning")]
 
 
 # ---------------------------------------------------------------------------
@@ -278,6 +284,9 @@ def _pod_net_series(book_type: str):
     if book_type == "country_rotation":
         from . import country_rotation_pod as crp
         return crp.net_return_series()     # 1G — cross-country ETF rotation (deep 1997+), crisis-hedge
+    if book_type == "cot_positioning":
+        from . import cot_pod as ctp
+        return ctp.net_return_series()     # breadth Tier-1 #1 — COT positioning fade-extreme (14 futures)
     return None
 
 
