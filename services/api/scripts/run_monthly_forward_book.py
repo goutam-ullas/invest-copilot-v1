@@ -224,6 +224,12 @@ def main() -> None:
         out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mvf",
                              **{k: dmvf.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
         print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        # VOL-TARGETED floored-MV — the investable-PRODUCT track: the best Sharpe allocator scaled (notional/gross,
+        # PIT vol-target, retail-2x cap) so the ~3%-vol book delivers a competitive absolute RETURN. 5th allocator.
+        dvt = cb.persist_multistrat_mvf_vt(book_anchor, pod_specs=det)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mvf_vt",
+                             **{k: dvt.get(k) for k in ("ok", "anchor", "n_positions", "leverage", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
         # 1A-b: equal-capital + mechanical per-pod DRAWDOWN STOPS — the parallel track that tests whether stops
         # rescue equal-capital (the worst OOS scheme). MV already self-de-risks, so stops matter most for EC.
         dds = cb.persist_multistrat_book(book_anchor, pod_specs=det, label="multistrat_det_ec_ds", drawdown_stops=True)

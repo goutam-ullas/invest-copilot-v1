@@ -728,6 +728,60 @@ def persist_multistrat_mvf(anchor: str, *, pod_specs=None, floor: float = EQUITY
             "first_seal": (commit or {}).get("first_seal")}
 
 
+# Vol-targeting for the INVESTABLE-PRODUCT track. The floored-MV book is the best Sharpe allocator (~1.54) but
+# runs only ~3% annual vol -> ~5% return, because it's a market-neutral equity leg + futures/FX pods. Investors
+# buy RETURN, not Sharpe. Scaling the book to a vol target (notional/gross leverage at ~rf — NOT retail cash
+# margin, which carry would destroy) is Sharpe-NEUTRAL but ~doubles the absolute return at the retail-realistic 2x
+# cap. This is the single most product-relevant lever the structural-innovations research surfaced.
+MVF_VT_TARGET_VOL = 0.10        # 10% annual vol target
+MVF_VT_MAX_LEVERAGE = 2.0      # retail-realistic cap (the book wants ~3.3x; the cap binds)
+MVF_VT_MIN_LEVERAGE = 0.5
+
+
+def persist_multistrat_mvf_vt(anchor: str, *, pod_specs=None, floor: float = EQUITY_FLOOR,
+                              target_vol: float = MVF_VT_TARGET_VOL, max_leverage: float = MVF_VT_MAX_LEVERAGE,
+                              out_model_version: str = "combined_multistrat:v1",
+                              label: str = "multistrat_mvf_vt", region: str = "us") -> dict:
+    """VOL-TARGETED floored-mean-var book — the investable-PRODUCT track. Takes the floored-MV allocation (best
+    Sharpe) and scales it by a PIT vol-target leverage (target_vol / trailing book vol, clamped to
+    [MIN,MAX]_LEVERAGE) so the ~3%-vol book delivers a competitive absolute RETURN. Leverage is notional/gross
+    (the equity leg is L/S gross; futures/carry/FX embed financing at ~rf) — NOT cash margin. Sharpe-neutral vs
+    the mvf track; the forward ledger records the levered return. A 5th parallel allocator track. NEVER trades."""
+    from . import forward_ledger as fl
+    from sqlalchemy import text
+    pod_specs = pod_specs or deterministic_multistrat_specs()
+    w, wdiag = meanvar_floored_weights(pod_specs, anchor, floor=floor)
+    cvol, dd = _combined_trailing_stats(pod_specs, w, anchor)
+    lev = min(max_leverage, max(MVF_VT_MIN_LEVERAGE, target_vol / cvol)) if (cvol and cvol > 0) else 1.0
+    lev = round(lev, 3)
+    ws = {spec: w[spec] * lev for spec in w}
+    try:
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            merged, sectors = {}, {}
+            for (mv, bt) in pod_specs:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight, sector FROM paper_book_positions "
+                    "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+                    {"mv": mv, "bt": bt, "a": anchor}).fetchall()
+                if not rows:
+                    return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
+                for sym, wt, sec in rows:
+                    merged[sym] = merged.get(sym, 0.0) + ws[(mv, bt)] * float(wt)
+                    sectors[sym] = sec
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
+    except Exception as e:
+        log.warning("persist_multistrat_mvf_vt failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
+            "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
+            "leverage": lev, "trailing_vol": round(cvol, 4) if cvol else None, "target_vol": target_vol,
+            "meanvar_floored": wdiag, "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
 def multistrat_analysis(*, use_db: bool = True) -> dict:
     """THE PAYOFF: does adding each ORTHOGONAL hedge pod to the equity market-neutral book reduce risk further?
     Puts the equity book (neutral_ls) and the deterministic hedge pods (sector-rotation + cross-asset trend) on
