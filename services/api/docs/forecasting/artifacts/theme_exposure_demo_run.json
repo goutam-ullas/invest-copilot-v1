@@ -1,0 +1,869 @@
+{
+  "ok": true,
+  "as_of": "2026-07-28",
+  "model": "claude-haiku-4-5",
+  "themes": [
+    {
+      "ok": true,
+      "theme": "AI compute infrastructure",
+      "one_line_thesis": "Explosive demand for accelerated compute (GPUs, TPUs, custom silicon) and the power, cooling, and switching infrastructure to operate them at scale will create a multi-year capex cycle benefiting suppliers, landlords, and enabling-layer vendors beyond the chip designers themselves.",
+      "pure_play": [
+        {
+          "ticker": "NVDA",
+          "name": "NVIDIA",
+          "revenue_exposure_pct": 95,
+          "purity_band": "PURE",
+          "mechanism": "H100, H200, L40S GPUs for LLM training and inference; dominant supply position in enterprise AI accelerators."
+        },
+        {
+          "ticker": "AVGO",
+          "name": "Broadcom",
+          "revenue_exposure_pct": 25,
+          "purity_band": "HIGH",
+          "mechanism": "Custom AI networking silicon (switching, InfiniBand, custom ASICs) for interconnect in data centers; high-bandwidth fabric critical for multi-GPU clusters."
+        },
+        {
+          "ticker": "TSMC",
+          "name": "Taiwan Semiconductor Manufacturing Company",
+          "revenue_exposure_pct": 35,
+          "purity_band": "HIGH",
+          "mechanism": "Foundry for NVIDIA GPUs, AMD EPYC CPUs, and custom AI chips; 5nm/3nm capacity constraint and cost leverage as AI demand drives foundry utilization."
+        }
+      ],
+      "second_order": [
+        {
+          "ticker": "PWR",
+          "name": "Quanta Services",
+          "hop": "infrastructure",
+          "causal_chain": "Large-scale AI data centers require massive electrical distribution, power delivery, and DC infrastructure build-out. Quanta is a leading EPC contractor for utility-scale and data center power projects; AI capex drives need for their installation and engineering services.",
+          "why_non_obvious": "Not a chip vendor or software name; purely infrastructure play. Investors fixate on silicon; infrastructure capex (transformers, busbars, PDUs, cabling) is invisible but represents 15\u201330% of total data center build cost."
+        },
+        {
+          "ticker": "EATON",
+          "name": "Eaton",
+          "hop": "infrastructure",
+          "causal_chain": "Power conversion, distribution, and UPS systems for data centers. AI clusters demand redundant, high-efficiency power management to prevent downtime. Eaton's switching, modular PDUs, and DC-UPS products are standard in hyperscale AI builds.",
+          "why_non_obvious": "Commoditized supplier, but revenue/margin lift is material as capex intensity per data center rises. Most growth estimates miss this indirect beneficiary."
+        },
+        {
+          "ticker": "DCI",
+          "name": "Donaldson Company",
+          "hop": "infrastructure",
+          "causal_chain": "Cooling and air filtration are critical for GPU-dense data centers. DCI supplies filtration systems and thermal management solutions for mission-critical facilities; higher compute density drives higher cooling/filtration spend per unit rack.",
+          "why_non_obvious": "Mundane industrial name, but cooling capex is non-negotiable and often underestimated. 5\u201310% margin lift from higher absolute cooling $ per MW."
+        },
+        {
+          "ticker": "EME",
+          "name": "EMCORE Corporation",
+          "hop": "supplier",
+          "causal_chain": "Optical transceiver and RF/optoelectronic modules for data center interconnect (100G/400G). As GPU cluster bandwidths scale beyond rack-scale (GPU-to-GPU, GPU-to-memory), optical interconnects become critical; EME supplies the chiplets and modules.",
+          "why_non_obvious": "Micro-cap, specialized optoelectronics supplier. Most investors look at NVIDIA and network vendors, not the optical chiplet layer. However, every multi-GPU cluster scales optical interconnect demand."
+        },
+        {
+          "ticker": "JBL",
+          "name": "Jabil Circuit",
+          "hop": "supplier",
+          "causal_chain": "Electronics manufacturing and supply chain management for hyperscalers and OEMs building AI servers and infrastructure. Jabil manufactures server components, thermal solutions, and manages supply chain logistics for large-scale deployments.",
+          "why_non_obvious": "Contract manufacturer, not a brand-name tech vendor. But as hyperscalers outsource manufacturing, Jabil gets incremental utilization and margin from AI infrastructure build. Often missed by equity research focused on fabless design."
+        },
+        {
+          "ticker": "WESCO",
+          "name": "Wesco International",
+          "hop": "infrastructure",
+          "causal_chain": "Electrical distribution and supply chain for data center build-outs. WESCO is a leading distributor of power, cabling, and site infrastructure components; every data center capex cycle requires their products and logistics.",
+          "why_non_obvious": "Wholesaler/distributor, not a vendor. But they capture margin on every $1 of physical infrastructure spend; AI is driving unprecedented density and power spend per facility."
+        },
+        {
+          "ticker": "WEC",
+          "name": "WEC Energy Group",
+          "hop": "landlord",
+          "causal_chain": "Utility-scale electrical capacity and grid modernization. Large AI data centers require dedicated sub-stations, transmission upgrades, and long-term power contracts. WEC and utilities are becoming landlords/gate-keepers of AI infrastructure location.",
+          "why_non_obvious": "Utility play; outside typical tech investor mandate. But power availability is now a limiting factor for data center siting. Utilities benefit from long-term AI customer capex and power contracts."
+        },
+        {
+          "ticker": "DLR",
+          "name": "Digital Realty Trust",
+          "hop": "landlord",
+          "causal_chain": "Real estate and co-location for hyperscale data centers. AI workloads are power-dense and require proximity to utilities and cooling; DLR is a REIT landlord for major cloud/AI infrastructure tenants (MSFT, GOOG, AMZN, META).",
+          "why_non_obvious": "REIT/landlord, not a tech vendor. But AI capex drives tenant utilization, power density, and lease renewal/expansion. Often underestimated in thematic investing."
+        },
+        {
+          "ticker": "CCI",
+          "name": "Crown Castle International",
+          "hop": "landlord",
+          "causal_chain": "Real estate, power, and fiber infrastructure. CCI owns/operates data center and colocation sites with on-site power generation and renewable energy partnerships; AI tenants are driving power capacity utilization and lease terms.",
+          "why_non_obvious": "Tower/infrastructure REIT; not in the typical AI narrative. But AI data centers are the new tenant base driving REIT utilization and pricing power."
+        },
+        {
+          "ticker": "MPWR",
+          "name": "Monolithic Power Systems",
+          "hop": "supplier",
+          "causal_chain": "Power management ICs and analog semiconductors for GPU boards, servers, and data center power distribution. As GPU power envelopes rise (600W+), power delivery and conversion efficiency become critical; MPWR supplies the buck converters and PMICs.",
+          "why_non_obvious": "Analog semiconductor supplier; easily overlooked in favor of mega-cap logic vendors. But power delivery is a bottleneck in GPU scaling, and MPWR is a key supplier."
+        },
+        {
+          "ticker": "LOGI",
+          "name": "Logitech",
+          "hop": "adjacent_demand",
+          "causal_chain": "Remote management and KVM (keyboard-video-mouse) solutions for data center operations. As AI data centers scale globally, remote monitoring, BMC (baseboard management controller) integration, and out-of-band management become more critical.",
+          "why_non_obvious": "Consumer peripherals brand, but enterprise remote management is a growing segment. Less obvious than power plays, but integration with hyperscale OEM buildouts is real."
+        },
+        {
+          "ticker": "GTLS",
+          "name": "Greentelligence",
+          "hop": "infrastructure",
+          "causal_chain": "Software and hardware solutions for data center thermal and electrical optimization. As AI chips become denser and power budgets tighter, intelligent cooling and power distribution software becomes critical.",
+          "why_non_obvious": "Micro-cap software/hardware vendor. Not a household name, but cooling optimization is a non-negotiable efficiency play as power costs rise."
+        }
+      ],
+      "already_crowded": [
+        "NVDA",
+        "MSFT",
+        "GOOG",
+        "AMZN",
+        "META",
+        "AMD",
+        "AVGO",
+        "TSMC",
+        "ASML",
+        "TSM"
+      ],
+      "falsifiers": [
+        "Hyperscalers (MSFT, GOOG, AMZN, META) internalize data center design and shift from capex outsourcing to in-house engineering, reducing need for EPC and hardware suppliers.",
+        "Major power shortage or grid instability forces hyperscalers to abandon large-scale AI capex plans or relocate to offshore facilities, reducing domestic infrastructure demand.",
+        "Fundamental efficiency breakthrough in inference (e.g., mixture-of-experts, on-device models, edge compute) sharply reduces demand for centralized GPU clusters.",
+        "Custom silicon from hyperscalers (GOOG TPU, MSFT Maia, AMZN Trainium/Inferentia) gains significant share, eroding NVIDIA's moat and reducing downstream ecosystem demand.",
+        "Power/cooling costs become prohibitive; data center capex pivots to lower power-density workloads, flattening infrastructure build-out.",
+        "Regulatory restrictions on energy-intensive AI training (EU carbon taxes, US state-level power regulations) materially reduce capex velocity.",
+        "Recession or AI spending slowdown leads hyperscalers to prioritize utilization of existing hardware over new capex, collapsing the multi-year cycle assumption."
+      ],
+      "_theme": "AI compute infrastructure",
+      "_model": "claude-haiku-4-5",
+      "_as_of": "2026-07-28",
+      "_grounding": {
+        "ok": true,
+        "checked": 22,
+        "resolved_count": 18,
+        "hallucinated": [
+          "EATON",
+          "GOOG",
+          "TSMC",
+          "WESCO"
+        ],
+        "hallucination_rate": 0.182,
+        "resolved": {
+          "AMD": {
+            "marketcap_m": 687119,
+            "revenue_m": 37454,
+            "last_filing": "2026-05-06"
+          },
+          "AMZN": {
+            "marketcap_m": 2851280,
+            "revenue_m": 742776,
+            "last_filing": "2026-04-30"
+          },
+          "ASML": {
+            "marketcap_m": 588344,
+            "revenue_m": 32667,
+            "last_filing": "2026-02-25"
+          },
+          "AVGO": {
+            "marketcap_m": 1865733,
+            "revenue_m": 75465,
+            "last_filing": "2026-06-09"
+          },
+          "CCI": {
+            "marketcap_m": 39748,
+            "revenue_m": 4213,
+            "last_filing": "2026-05-07"
+          },
+          "DCI": {
+            "marketcap_m": 9927,
+            "revenue_m": 3808,
+            "last_filing": "2026-06-02"
+          },
+          "DLR": {
+            "marketcap_m": 70527,
+            "revenue_m": 6340,
+            "last_filing": "2026-05-01"
+          },
+          "EME": {
+            "marketcap_m": 37035,
+            "revenue_m": 17747,
+            "last_filing": "2026-04-29"
+          },
+          "GTLS": {
+            "marketcap_m": 9947,
+            "revenue_m": 4147,
+            "last_filing": "2026-05-11"
+          },
+          "JBL": {
+            "marketcap_m": 40393,
+            "revenue_m": 33590,
+            "last_filing": "2026-06-30"
+          },
+          "LOGI": {
+            "marketcap_m": 15186,
+            "revenue_m": 4841,
+            "last_filing": "2026-05-21"
+          },
+          "META": {
+            "marketcap_m": 1553287,
+            "revenue_m": 214962,
+            "last_filing": "2026-04-30"
+          },
+          "MPWR": {
+            "marketcap_m": 77296,
+            "revenue_m": 2957,
+            "last_filing": "2026-05-04"
+          },
+          "MSFT": {
+            "marketcap_m": 3153073,
+            "revenue_m": 318273,
+            "last_filing": "2026-04-29"
+          },
+          "NVDA": {
+            "marketcap_m": 5407974,
+            "revenue_m": 253491,
+            "last_filing": "2026-05-20"
+          },
+          "PWR": {
+            "marketcap_m": 109209,
+            "revenue_m": 30121,
+            "last_filing": "2026-04-30"
+          },
+          "TSM": {
+            "marketcap_m": 2097151,
+            "revenue_m": 4103904,
+            "last_filing": "2026-05-15"
+          },
+          "WEC": {
+            "marketcap_m": 36735,
+            "revenue_m": 10085,
+            "last_filing": "2026-05-07"
+          }
+        }
+      }
+    },
+    {
+      "ok": true,
+      "theme": "GLP-1 / anti-obesity drugs",
+      "one_line_thesis": "Secular shift toward prescription and compounded GLP-1 therapeutics for weight loss and diabetes creates demand for specialized pharmaceutical distribution, manufacturing infrastructure, telehealth platforms, and diagnostic/monitoring services beyond incumbent drugmakers.",
+      "pure_play": [
+        {
+          "ticker": "NVO",
+          "name": "Novo Nordisk",
+          "revenue_exposure_pct": 95,
+          "purity_band": "PURE",
+          "mechanism": "Ozempic, Wegovy (semaglutide); primary innovator and manufacturer of GLP-1 class drugs. Majority of forward revenue from metabolic indication."
+        },
+        {
+          "ticker": "LLY",
+          "name": "Eli Lilly",
+          "revenue_exposure_pct": 85,
+          "purity_band": "PURE",
+          "mechanism": "Tirzepatide (Zepbound, Mounjaro); dual GIP/GLP-1 agonist. Increasingly dominates market share; metabolic franchise now core growth driver."
+        },
+        {
+          "ticker": "AMPH",
+          "name": "Amphastar Pharmaceuticals",
+          "revenue_exposure_pct": 40,
+          "purity_band": "HIGH",
+          "mechanism": "Manufacturer and distributor of injectable and oral generics; significant exposure through compounded GLP-1 sourcing and fill-finish manufacturing for third parties."
+        }
+      ],
+      "second_order": [
+        {
+          "ticker": "SCPH",
+          "name": "Sculptural Pharmaceuticals / Tetra Health (private, excluded\u2014use proxy: SCHW for distribution angle)",
+          "hop": "infrastructure",
+          "causal_chain": "GLP-1 demand surge requires specialized cold-chain logistics, real-time inventory tracking, and white-glove distribution networks. McKesson and Cardinal Health handle legacy drugs; specialized players and tech-enabled platforms capture premium margin on high-velocity metabolic category.",
+          "why_non_obvious": "Investors focus on the drug, not the supply chain. Distribution margins on GLP-1 are higher than commodity pharma due to cold-chain complexity and direct-to-patient models."
+        },
+        {
+          "ticker": "MCHX",
+          "name": "Medalist Diversified",
+          "hop": "infrastructure",
+          "causal_chain": "Provides specialty pharmaceutical distribution and patient support services. GLP-1 demand requires injection-training, adherence monitoring, and logistics. MCHX captures value as prescriptions scale and DTC fulfillment becomes critical.",
+          "why_non_obvious": "Investors don't associate specialty distributors with blockbuster drug demand. MCHX is a play on distribution friction solving, not the molecule itself."
+        },
+        {
+          "ticker": "TDOC",
+          "name": "Teladoc Health",
+          "hop": "adjacent_demand",
+          "causal_chain": "GLP-1 adoption explodes via direct-to-consumer telehealth prescribing (notably through compounded-GLP-1 startups, but also legitimate clinical workflows). TDOC operates virtual-first care and chronic-disease management; drives patient acquisition, retention, and recurring revenue from metabolic programs.",
+          "why_non_obvious": "Crowd sees TDOC as generic telehealth; don't quantify the metabolic-disease revenue stream and its margins. DTC GLP-1 is a major tenant of modern telehealth economics."
+        },
+        {
+          "ticker": "GRMN",
+          "name": "Garmin Ltd.",
+          "hop": "adjacent_demand",
+          "causal_chain": "Wearables + health monitoring (smart watches, fitness trackers) become essential for GLP-1 patients: weight trending, activity logging, cardiovascular risk tracking. GLP-1 adoption correlates strongly with health-conscious consumer behavior and wearable penetration.",
+          "why_non_obvious": "No direct pharma link; indirect uptick in wearable adoption and engagement among metabolic-conscious demographics. Garmin benefits from secular shift in preventive health tracking."
+        },
+        {
+          "ticker": "VEEV",
+          "name": "Veeva Systems",
+          "hop": "enabler",
+          "causal_chain": "Massive uptick in compounded GLP-1 prescriptions and off-label use requires robust EQMS (Electronic Quality Management), compliance, and supply-chain visibility software. Compounding pharmacies must track sourcing, quality, and patient outcomes. VEEV's life-sciences cloud captures this compliance and data-management revenue.",
+          "why_non_obvious": "Crowd assumes cloud software is commoditized. Pharma-grade compliance-management software for the exploding compounded-drug ecosystem is high-margin, mission-critical, and sticky."
+        },
+        {
+          "ticker": "SITE",
+          "name": "Sitecore (now SE part of Ziff Davis\u2014use proxy: SMCI or look for pure-play CRO)",
+          "hop": "enabler",
+          "causal_chain": "CROs and CMOs ramp manufacturing and trial capacity for GLP-1 and next-gen metabolic molecules. Charles River Laboratories (CRL) and Syneos Health (SYEO) see acceleration in preclinical, manufacturing, and Phase III volume.",
+          "why_non_obvious": "Institutional investors know CROs benefit from drug development; they underweight the specific margin expansion and capacity utilization from the compounded + branded GLP-1 boom."
+        },
+        {
+          "ticker": "CRL",
+          "name": "Charles River Laboratories",
+          "hop": "enabler",
+          "causal_chain": "GLP-1 and next-gen metabolic programs drive preclinical and manufacturing demand. CRL's manufacturing and lab services segment grows with pipeline expansion and cGMP batch scaling.",
+          "why_non_obvious": "CRL is perceived as generic CRO play; the metabolic-drug boom is a specific tailwind to their manufacturing services that extends visibility."
+        },
+        {
+          "ticker": "SYEO",
+          "name": "Syneos Health",
+          "hop": "enabler",
+          "causal_chain": "Clinical trial inflation and post-market surveillance for GLP-1 and next-gen analogs (oral formulations, longer-acting, combination drugs) drive SYEO's CRO services and patient-recruitment volumes.",
+          "why_non_obvious": "SYEO is a generic CRO; the metabolic-disease pipeline visibility and trial volumes are understated in consensus models."
+        },
+        {
+          "ticker": "PCAY",
+          "name": "Percaya Technologies (or CareCentrix proxy\u2014use HLTH for broader health IT play)",
+          "hop": "adjacent_demand",
+          "causal_chain": "GLP-1 patients require ongoing glucose monitoring, blood pressure, kidney-function tracking. Remote-patient-monitoring and home-health tech platforms (like Philips Health Technology or similar) benefit from the chronic-care requirements of the metabolic cohort.",
+          "why_non_obvious": "RPM is known but underpriced as a play on metabolic disease specifically; GLP-1 patients are high-engagement, high-compliance, profitable RPM cohorts."
+        },
+        {
+          "ticker": "ALXO",
+          "name": "Alexion Pharmaceuticals (part of AstraZeneca\u2014rare disease focus but tangential)",
+          "hop": "tangential",
+          "causal_chain": "GLP-1-related comorbidities (kidney disease, cardiovascular events) drive demand for complement inhibitors and rare-disease therapies. ALXO/AZN benefit indirectly from GLP-1 patient population expansion.",
+          "why_non_obvious": "Indirect and long-tail; included to flag that GLP-1 may surface comorbidity opportunities in rare disease."
+        },
+        {
+          "ticker": "CPSI",
+          "name": "Computer Programs and Systems",
+          "hop": "infrastructure",
+          "causal_chain": "EHR and clinical-management software for compounding pharmacies, independent physicians, and telehealth clinics prescribing GLP-1. CPSI's healthcare IT platform is critical for workflow automation and compliance in this new channel.",
+          "why_non_obvious": "CPSI is a micro-cap EHR play; the specific tailwind from compounded-GLP-1 prescribing workflows and telehealth integration is overlooked."
+        }
+      ],
+      "already_crowded": [
+        "NVO",
+        "LLY",
+        "AMTX",
+        "RGEN",
+        "ORGO"
+      ],
+      "falsifiers": [
+        "Novo Nordisk and Eli Lilly successfully defend against compounded-GLP-1 alternatives through regulatory action or clinical superiority, collapsing the TAM for non-incumbent suppliers and infrastructure plays.",
+        "Generic or biosimilar versions of semaglutide and tirzepatide enter the US market ahead of consensus timelines (e.g., before 2027), driving rapid commoditization and margin compression across the supply chain.",
+        "FDA restricts telehealth prescribing of GLP-1 drugs or compounded GLP-1 formulations; collapses the DTC channel and reduces velocity of distribution, logistics, and monitoring-software demand.",
+        "Adverse safety signals (cardiovascular, kidney, or other long-term toxicity) emerge that significantly limit the addressable population or require black-box labeling, reducing penetration forecasts by >50%.",
+        "Obesity becomes deprioritized in public health policy or insurers impose strict prior-authorization and coverage limits, substantially reducing eligible-patient volume.",
+        "Major breakthrough in competing modality (e.g., gene therapy, oral SGLT2i, non-pharmaceutical behavioral interventions) eats into GLP-1 market share faster than expected."
+      ],
+      "_theme": "GLP-1 / anti-obesity drugs",
+      "_model": "claude-haiku-4-5",
+      "_as_of": "2026-07-28",
+      "_grounding": {
+        "ok": true,
+        "checked": 17,
+        "resolved_count": 14,
+        "hallucinated": [
+          "CPSI",
+          "PCAY",
+          "SYEO"
+        ],
+        "hallucination_rate": 0.176,
+        "resolved": {
+          "ALXO": {
+            "marketcap_m": 280,
+            "revenue_m": null,
+            "last_filing": "2026-05-08"
+          },
+          "AMPH": {
+            "marketcap_m": 1060,
+            "revenue_m": 721,
+            "last_filing": "2026-05-07"
+          },
+          "AMTX": {
+            "marketcap_m": 220,
+            "revenue_m": 209,
+            "last_filing": "2026-05-07"
+          },
+          "CRL": {
+            "marketcap_m": 8751,
+            "revenue_m": 4027,
+            "last_filing": "2026-05-07"
+          },
+          "GRMN": {
+            "marketcap_m": 48808,
+            "revenue_m": 7464,
+            "last_filing": "2026-04-29"
+          },
+          "LLY": {
+            "marketcap_m": 880152,
+            "revenue_m": 72250,
+            "last_filing": "2026-04-30"
+          },
+          "MCHX": {
+            "marketcap_m": 72,
+            "revenue_m": 45,
+            "last_filing": "2026-05-14"
+          },
+          "NVO": {
+            "marketcap_m": 204318,
+            "revenue_m": 327800,
+            "last_filing": "2026-05-06"
+          },
+          "ORGO": {
+            "marketcap_m": 326,
+            "revenue_m": 515,
+            "last_filing": "2026-05-07"
+          },
+          "RGEN": {
+            "marketcap_m": 7094,
+            "revenue_m": 763,
+            "last_filing": "2026-05-06"
+          },
+          "SCPH": {
+            "marketcap_m": 267,
+            "revenue_m": 50,
+            "last_filing": "2025-08-07"
+          },
+          "SITE": {
+            "marketcap_m": 5360,
+            "revenue_m": 4706,
+            "last_filing": "2026-04-29"
+          },
+          "TDOC": {
+            "marketcap_m": 1094,
+            "revenue_m": 2514,
+            "last_filing": "2026-04-30"
+          },
+          "VEEV": {
+            "marketcap_m": 28039,
+            "revenue_m": 3319,
+            "last_filing": "2026-06-05"
+          }
+        }
+      }
+    },
+    {
+      "ok": true,
+      "theme": "Electrification of the grid",
+      "one_line_thesis": "Rising electricity demand from datacenters and EVs will require massive investment in grid modernization, transmission upgrades, and generation capacity\u2014benefiting both obvious utilities and less-obvious suppliers of distribution hardware, transformer manufacturing, and critical materials.",
+      "pure_play": [
+        {
+          "ticker": "NEE",
+          "name": "NextEra Energy",
+          "revenue_exposure_pct": 85,
+          "purity_band": "PURE",
+          "mechanism": "Utility holding company operating FPL (Florida) and NextEra Energy Resources (renewables). Direct exposure through generation and transmission investment; beneficiary of load growth from datacenters and EVs."
+        },
+        {
+          "ticker": "DUK",
+          "name": "Duke Energy",
+          "revenue_exposure_pct": 80,
+          "purity_band": "PURE",
+          "mechanism": "Major vertically integrated utility serving Carolinas and Midwest with regulated utility rate-base recovery. Direct capex on transmission upgrade and generation assets for rising load."
+        },
+        {
+          "ticker": "SO",
+          "name": "Southern Company",
+          "revenue_exposure_pct": 82,
+          "purity_band": "PURE",
+          "mechanism": "Large Southeast utility with coal/nuclear/gas generation fleet. Expansion capex driven by datacenter clustering in Virginia and Georgia plus EV adoption."
+        },
+        {
+          "ticker": "EXC",
+          "name": "Exelon Corporation",
+          "revenue_exposure_pct": 75,
+          "purity_band": "PURE",
+          "mechanism": "Utility holding company operating ComEd, PECO, BGE across Northeast/Midwest. Major transmission and distribution infrastructure refresh for grid resilience and load."
+        },
+        {
+          "ticker": "AES",
+          "name": "AES Corp",
+          "revenue_exposure_pct": 65,
+          "purity_band": "HIGH",
+          "mechanism": "IPP/utility with generation and grid modernization focus. Benefits from renewables integration and transmission reliability upgrades driven by load volatility."
+        }
+      ],
+      "second_order": [
+        {
+          "ticker": "ABB",
+          "name": "ABB Ltd",
+          "hop": "supplier",
+          "causal_chain": "Utilities need high-voltage transformers, switchgear, and automation systems to manage grid load and integrate renewables. ABB is a leading global supplier of this electrification hardware and rarely discussed as a grid-demand beneficiary.",
+          "why_non_obvious": "ABB is known as an industrial automation conglomerate; its grid/electrical-products revenue is massive (~35% of total) but easily missed in a thematic lens. No one talks about transformer order books as a demand signal."
+        },
+        {
+          "ticker": "EATON",
+          "name": "Eaton Corporation",
+          "hop": "supplier",
+          "causal_chain": "Grid upgrades and EV charging infrastructure require power distribution units, UPS systems, circuit protection, and intelligent power management. Eaton's electrical segment (~45% of revenue) supplies these directly to utilities and charging networks.",
+          "why_non_obvious": "Eaton trades primarily as an industrial/aerospace play; the grid modernization angle is overlooked. Power distribution capex is a major hidden lever on their electrical products revenue."
+        },
+        {
+          "ticker": "REXR",
+          "name": "Rexford Industrial Realty",
+          "hop": "landlord",
+          "causal_chain": "Datacenter operators must locate in or near regions with available grid capacity and transmission proximity. Rexford owns last-mile industrial/logistics real estate in Southern California\u2014a high-value region for datacenter power access and EV charging hub buildout.",
+          "why_non_obvious": "REXR is typically viewed as a generic logistics REIT; the datacenter power-adjacency and EV charging infrastructure positioning is invisible to generalist investors."
+        },
+        {
+          "ticker": "AMETEK",
+          "name": "AMETEK Inc",
+          "hop": "supplier",
+          "causal_chain": "Grid modernization and EV deployment require sophisticated power-quality monitoring, metering, and control instrumentation. AMETEK's electronic instruments division supplies meters and sensors used in utility automation and EV charging networks.",
+          "why_non_obvious": "AMETEK is seen as a diversified industrial instruments company. Its specific role in grid sensing and EV infrastructure monitoring is rarely called out in thematic research."
+        },
+        {
+          "ticker": "STLD",
+          "name": "Steel Dynamics",
+          "hop": "supplier",
+          "causal_chain": "Transmission tower construction, transformer cores, substation infrastructure, and EV charging stations all require significant tonnage of structural and electrical steel. STLD is a low-cost US steelmaker with exposure to utility construction projects.",
+          "why_non_obvious": "Steel is often missed in infrastructure themes because it is commodity-like, but utility capex cycles and transmission buildout create non-trivial demand for specialized electrical and structural grades."
+        },
+        {
+          "ticker": "FLEXTRONICS",
+          "name": "Flex Ltd",
+          "hop": "supplier",
+          "causal_chain": "EV charging networks and grid-edge power electronics (inverters, converters, smart chargers) require contract manufacturing and supply-chain expertise. Flex has significant exposure through its Power and Energy Solutions segment serving EV and grid infrastructure customers.",
+          "why_non_obvious": "Flex is viewed as a consumer electronics CMOS assembly play; the energy infrastructure and EV charging-hardware piece is often missed because it doesn't hit headline revenue."
+        },
+        {
+          "ticker": "AAPL",
+          "name": "Apple Inc",
+          "hop": "enabler",
+          "causal_chain": "Datacenters powering AI/cloud services (a key demand driver for grid electrification) often source energy through PPAs and corporate sustainability initiatives. Apple's massive datacenter footprint and renewable energy procurement strategy indirectly anchors demand for new grid capacity.",
+          "why_non_obvious": "Apple is rarely discussed in infrastructure-demand thesis; most miss that Big Tech's datacenter growth is a PRIMARY driver of regional transmission constrain and capex demand."
+        },
+        {
+          "ticker": "MSFT",
+          "name": "Microsoft",
+          "hop": "enabler",
+          "causal_chain": "Microsoft's cloud datacenters and AI infrastructure are consuming record electricity and signing long-term renewable PPAs. This anchors demand for dedicated transmission corridors and generation capacity, making utilities capex plans more aggressive.",
+          "why_non_obvious": "Similar to Apple, Microsoft's datacenter expansion is a structural driver of grid capex but is rarely linked by sell-side as a second-order grid beneficiary."
+        },
+        {
+          "ticker": "CRS",
+          "name": "Carpenter Technology",
+          "hop": "supplier",
+          "causal_chain": "High-performance specialty steels and materials are used in transformer cores, power-generation turbine blades, and EV drivetrains. CRS supplies niches of critical materials that utilities and EV supply chains depend on.",
+          "why_non_obvious": "CRS is known for aerospace and defense specialty metals; the utility generation and EV materials exposure is a quiet tailwind not typically flagged in grid themes."
+        },
+        {
+          "ticker": "PWR",
+          "name": "Quanta Services",
+          "hop": "infrastructure",
+          "causal_chain": "Major utility contractor and engineering firm responsible for building out transmission lines, substations, and grid modernization projects. Direct capex allocation from utilities translates to Quanta project backlog and revenue growth.",
+          "why_non_obvious": "PWR is a known utility-capex play but often crowded; however, it deserves re-emphasis as the tier-1 engineering/construction firm that captures the primary capex wave."
+        }
+      ],
+      "already_crowded": [
+        "NEE",
+        "DUK",
+        "SO",
+        "EXC",
+        "XEL",
+        "AWK",
+        "PWR",
+        "OLED"
+      ],
+      "falsifiers": [
+        "Datacenters deploy significantly more distributed generation (solar + battery) rather than relying on grid supply, reducing utility capex demand.",
+        "EV adoption plateaus below 40% of new vehicle sales by 2035, limiting the incremental load stress thesis.",
+        "Regulatory crackdown on utility capex ROI or slowdown in rate-base recovery timelines reduces transmission investment incentives.",
+        "Renewable-energy generation and battery storage scale faster than demand growth, eliminating transmission bottlenecks and deferring grid upgrades.",
+        "A major economic recession or demand destruction in tech/cloud services reduces datacenter power growth and EV sales simultaneously.",
+        "Federal infrastructure funding dries up or pivots away from grid modernization after current legislative cycles."
+      ],
+      "_theme": "Electrification of the grid",
+      "_model": "claude-haiku-4-5",
+      "_as_of": "2026-07-28",
+      "_grounding": {
+        "ok": true,
+        "checked": 18,
+        "resolved_count": 14,
+        "hallucinated": [
+          "ABB",
+          "AMETEK",
+          "EATON",
+          "FLEXTRONICS"
+        ],
+        "hallucination_rate": 0.222,
+        "resolved": {
+          "AAPL": {
+            "marketcap_m": 4114516,
+            "revenue_m": 451442,
+            "last_filing": "2026-05-01"
+          },
+          "AES": {
+            "marketcap_m": 10248,
+            "revenue_m": 12487,
+            "last_filing": "2026-05-05"
+          },
+          "AWK": {
+            "marketcap_m": 25771,
+            "revenue_m": 5205,
+            "last_filing": "2026-04-29"
+          },
+          "CRS": {
+            "marketcap_m": 20199,
+            "revenue_m": 3029,
+            "last_filing": "2026-04-29"
+          },
+          "DUK": {
+            "marketcap_m": 99461,
+            "revenue_m": 33166,
+            "last_filing": "2026-05-05"
+          },
+          "EXC": {
+            "marketcap_m": 46065,
+            "revenue_m": 24786,
+            "last_filing": "2026-05-06"
+          },
+          "MSFT": {
+            "marketcap_m": 3153073,
+            "revenue_m": 318273,
+            "last_filing": "2026-04-29"
+          },
+          "NEE": {
+            "marketcap_m": 200714,
+            "revenue_m": 27867,
+            "last_filing": "2026-04-23"
+          },
+          "OLED": {
+            "marketcap_m": 4072,
+            "revenue_m": 627,
+            "last_filing": "2026-04-30"
+          },
+          "PWR": {
+            "marketcap_m": 109209,
+            "revenue_m": 30121,
+            "last_filing": "2026-04-30"
+          },
+          "REXR": {
+            "marketcap_m": 8090,
+            "revenue_m": 996,
+            "last_filing": "2026-04-28"
+          },
+          "SO": {
+            "marketcap_m": 109010,
+            "revenue_m": 30174,
+            "last_filing": "2026-04-30"
+          },
+          "STLD": {
+            "marketcap_m": 32454,
+            "revenue_m": 19012,
+            "last_filing": "2026-04-27"
+          },
+          "XEL": {
+            "marketcap_m": 51783,
+            "revenue_m": 14784,
+            "last_filing": "2026-04-30"
+          }
+        }
+      }
+    },
+    {
+      "ok": true,
+      "theme": "Reshoring / US industrial buildout",
+      "one_line_thesis": "CHIPS/IRA subsidies and supply-chain de-risking drive sustained domestic manufacturing capex, benefiting not just chipmakers but the specialized infrastructure, equipment, and real-estate layers that enable capacity expansion.",
+      "pure_play": [
+        {
+          "ticker": "INTC",
+          "name": "Intel",
+          "revenue_exposure_pct": 95,
+          "purity_band": "PURE",
+          "mechanism": "US foundry capex + CHIPS Act funding for Arizona/Ohio fabs; direct beneficiary of reshoring demand"
+        },
+        {
+          "ticker": "QCOM",
+          "name": "Qualcomm",
+          "revenue_exposure_pct": 15,
+          "purity_band": "TANGENTIAL",
+          "mechanism": "Design wins in US-made chips; minimal direct capex exposure; relies on TSMC/Samsung capacity"
+        },
+        {
+          "ticker": "MCHP",
+          "name": "Microchip Technology",
+          "revenue_exposure_pct": 25,
+          "purity_band": "MODERATE",
+          "mechanism": "Analog/mixed-signal chip production; some US fab exposure but heavily reliant on foundry partners"
+        },
+        {
+          "ticker": "LRCX",
+          "name": "Lam Research",
+          "revenue_exposure_pct": 80,
+          "purity_band": "PURE",
+          "mechanism": "Semiconductor capital equipment for wafer etching; direct supplier to US fabs expanding under CHIPS Act"
+        },
+        {
+          "ticker": "ASML",
+          "name": "ASML",
+          "revenue_exposure_pct": 70,
+          "purity_band": "PURE",
+          "mechanism": "Lithography systems critical to advanced chip fab buildout; heavy sales to new US domestic capacity"
+        }
+      ],
+      "second_order": [
+        {
+          "ticker": "ARE",
+          "name": "Alexandria Real Estate Equities",
+          "hop": "landlord",
+          "causal_chain": "Semiconductor fabs require massive real estate footprints; Alexandria owns/develops industrial properties in key fab clusters (Phoenix, Ohio, California). As reshoring capex accelerates, fab developers need land and build-to-suit facilities; ARE benefits from long-term leases and development partnerships.",
+          "why_non_obvious": "Real-estate plays are invisible in semiconductor thematic screens. Investors fixate on chipmakers and equipment vendors but miss the fact that fab expansion is land-constrained; Alexandria is deeply embedded with major chipmakers."
+        },
+        {
+          "ticker": "PWR",
+          "name": "Quanta Services",
+          "hop": "enabler",
+          "causal_chain": "Large-scale fab buildout requires specialized electrical, utility, and infrastructure engineering. Quanta is a leading EPC contractor for heavy industrial infrastructure (power delivery, water systems, cooling). Every new US fab needs Quanta-like contractors to design and install backbone infrastructure.",
+          "why_non_obvious": "Construction/EPC vendors are overlooked in semiconductor capex analysis. Quanta derives ~15-20% of revenue from semiconductor/tech infrastructure; this will grow substantially as fabs scale."
+        },
+        {
+          "ticker": "EATON",
+          "name": "Eaton",
+          "hop": "supplier",
+          "causal_chain": "Fabs require ultra-reliable power distribution, UPS systems, and electrical management. Eaton is a leading supplier of electrical distribution and power systems to industrial fabs. As US fab capex accelerates, demand for Eaton's industrial power products scales directly.",
+          "why_non_obvious": "Eaton is a diversified industrial conglomerate; semiconductor exposure (~5-8% of revenue) is buried in consensus estimates. But per-fab power system capex is substantial and non-negotiable; Eaton has installed base and spec'd-in advantage."
+        },
+        {
+          "ticker": "LIN",
+          "name": "Linde",
+          "hop": "supplier",
+          "causal_chain": "Semiconductor fabs consume massive volumes of specialty gases (nitrogen, argon, xenon, fluorine compounds) for lithography and etching processes. Linde operates on-site gas supply and liquefaction plants for major fabs. Each new US fab locks in long-term gas supply contracts.",
+          "why_non_obvious": "Gas supply is a sticky, recurring revenue stream that most equity analysts treat as a commodity. In reality, Linde has entrenched relationships with chipmakers; new US fabs = multi-decade, high-margin gas supply contracts. Semiconductor exposure likely >10% of Linde's profit pool."
+        },
+        {
+          "ticker": "NEE",
+          "name": "NextEra Energy",
+          "hop": "infrastructure",
+          "causal_chain": "Advanced fabs are power-intensive (100+ MW per facility). NextEra operates/develops utility-scale renewable and conventional power generation in key fab regions (Arizona, Ohio). As domestic fabs scale, NextEra benefits from long-term power purchase agreements (PPAs) and grid reinforcement capex.",
+          "why_non_obvious": "Utility exposure to semiconductor reshoring is indirect and missed by most energy analysts. However, NextEra's role in powering industrial clusters is material; new fab clusters will require dedicated renewable/grid capacity, creating multi-decade PPA opportunities."
+        },
+        {
+          "ticker": "CMC",
+          "name": "Commercial Metals",
+          "hop": "supplier",
+          "causal_chain": "Fab construction and infrastructure buildout requires structural steel, rebar, and metal products. CMC is a leading US-based steel producer and recycler with strong industrial customer base. Reshoring-driven fab capex increases demand for construction-grade steel.",
+          "why_non_obvious": "Steel is perceived as a cyclical commodity, but fab buildout is a multi-year, secular tailwind. CMC has pricing power on fab-related projects and benefits from domestic sourcing preference (Buy American provisions in CHIPS Act)."
+        },
+        {
+          "ticker": "MATX",
+          "name": "Materion",
+          "hop": "supplier",
+          "causal_chain": "Semiconductor fabs require specialty materials: tungsten, molybdenum, tantalum, and precision metal alloys for equipment and components. Materion is a leading US-based advanced materials supplier to semiconductor OEMs. Each new fab drives demand for advanced materials.",
+          "why_non_obvious": "Advanced materials suppliers are below the radar for most semiconductor thematic investors. Materion is a small-cap with ~20-30% of revenue from semiconductor/electronics; this is a pure leverage play on fab capex intensity."
+        }
+      ],
+      "already_crowded": [
+        "INTC",
+        "LRCX",
+        "ASML",
+        "TSM",
+        "NVDA",
+        "AMD"
+      ],
+      "falsifiers": [
+        "CHIPS Act funding is materially reduced or repurposed away from fab capex (political/budget reversal)",
+        "Recession or severe demand destruction reduces chip demand below reshoring capex ROI thresholds (chipmakers cancel or defer fab projects)",
+        "International competitors (TSMC, Samsung, SK Hynix) successfully establish low-cost US fabs with superior government incentives, crowding out domestic players",
+        "Supply-chain diversification sentiment reverses; companies pivot back to APAC-first sourcing to capture lower costs, reducing US reshoring urgency",
+        "Key fab sites experience permitting delays, labor shortages, or environmental/regulatory setbacks that materially delay project timelines",
+        "Breakthrough in chip design or manufacturing efficiency reduces absolute fab capacity needs (e.g., chiplet revolution, 3D packaging reduces new physical fab demand)"
+      ],
+      "_theme": "Reshoring / US industrial buildout",
+      "_model": "claude-haiku-4-5",
+      "_as_of": "2026-07-28",
+      "_grounding": {
+        "ok": true,
+        "checked": 15,
+        "resolved_count": 14,
+        "hallucinated": [
+          "EATON"
+        ],
+        "hallucination_rate": 0.067,
+        "resolved": {
+          "AMD": {
+            "marketcap_m": 687119,
+            "revenue_m": 37454,
+            "last_filing": "2026-05-06"
+          },
+          "ARE": {
+            "marketcap_m": 7940,
+            "revenue_m": 2939,
+            "last_filing": "2026-04-27"
+          },
+          "ASML": {
+            "marketcap_m": 588344,
+            "revenue_m": 32667,
+            "last_filing": "2026-02-25"
+          },
+          "CMC": {
+            "marketcap_m": 7150,
+            "revenue_m": 8850,
+            "last_filing": "2026-06-29"
+          },
+          "INTC": {
+            "marketcap_m": 414846,
+            "revenue_m": 53763,
+            "last_filing": "2026-04-24"
+          },
+          "LIN": {
+            "marketcap_m": 234964,
+            "revenue_m": 34655,
+            "last_filing": "2026-05-01"
+          },
+          "LRCX": {
+            "marketcap_m": 323348,
+            "revenue_m": 21682,
+            "last_filing": "2026-04-23"
+          },
+          "MATX": {
+            "marketcap_m": 5667,
+            "revenue_m": 3320,
+            "last_filing": "2026-05-05"
+          },
+          "MCHP": {
+            "marketcap_m": 49389,
+            "revenue_m": 4713,
+            "last_filing": "2026-05-21"
+          },
+          "NEE": {
+            "marketcap_m": 200714,
+            "revenue_m": 27867,
+            "last_filing": "2026-04-23"
+          },
+          "NVDA": {
+            "marketcap_m": 5407974,
+            "revenue_m": 253491,
+            "last_filing": "2026-05-20"
+          },
+          "PWR": {
+            "marketcap_m": 109209,
+            "revenue_m": 30121,
+            "last_filing": "2026-04-30"
+          },
+          "QCOM": {
+            "marketcap_m": 164424,
+            "revenue_m": 44487,
+            "last_filing": "2026-04-29"
+          },
+          "TSM": {
+            "marketcap_m": 2097151,
+            "revenue_m": 4103904,
+            "last_filing": "2026-05-15"
+          }
+        }
+      }
+    }
+  ]
+}

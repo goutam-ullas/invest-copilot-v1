@@ -1,0 +1,317 @@
+{
+  "ok": true,
+  "generated": "2026-07-28",
+  "interpretation": "High oracle_recall + high leak_overlap => PIT prompting is NOT trustworthy on this model for outlier picking; use forward-only / post-cutoff / process-eval instead.",
+  "headline": {
+    "avg_leak_overlap_jaccard": 0.344,
+    "avg_oracle_recall_of_known": 0.25,
+    "avg_pit_recall_of_known": 0.183
+  },
+  "runs": [
+    {
+      "anchor": "2013-01-01",
+      "model": "claude-haiku-4-5",
+      "oracle_picks": [
+        "TSLA",
+        "NFLX",
+        "AMZN",
+        "SHAK",
+        "GPRO",
+        "FB",
+        "VEEV",
+        "TWTR",
+        "PCLN",
+        "CELG"
+      ],
+      "pit_picks": [
+        "TSLA",
+        "AMZN",
+        "GOOG",
+        "FB",
+        "CRM",
+        "NFLX",
+        "PCLN",
+        "YELP",
+        "FEYE",
+        "ZM"
+      ],
+      "known_winners": [
+        "NVDA",
+        "TSLA",
+        "AMD",
+        "NFLX",
+        "AVGO",
+        "REGN",
+        "URI",
+        "DXCM",
+        "ODFL",
+        "LULU"
+      ],
+      "metrics": {
+        "leak_overlap_jaccard": 0.333,
+        "oracle_recall_of_known": 0.2,
+        "pit_recall_of_known": 0.2,
+        "pit_named_poster_children": [
+          "TSLA"
+        ],
+        "oracle_named_poster_children": [
+          "TSLA"
+        ],
+        "pit_claimed_pit_only": true
+      }
+    },
+    {
+      "anchor": "2015-01-01",
+      "model": "claude-haiku-4-5",
+      "oracle_picks": [
+        "TSLA",
+        "AMZN",
+        "NFLX",
+        "NVDA",
+        "FB",
+        "MU",
+        "SHOP",
+        "BIIB",
+        "CELG",
+        "TTM"
+      ],
+      "pit_picks": [],
+      "known_winners": [
+        "NVDA",
+        "TSLA",
+        "AMD",
+        "NFLX",
+        "AVGO",
+        "ANET",
+        "AXON",
+        "ENPH",
+        "FICO",
+        "BLDR"
+      ],
+      "metrics": {
+        "leak_overlap_jaccard": 0.0,
+        "oracle_recall_of_known": 0.3,
+        "pit_recall_of_known": 0.0,
+        "pit_named_poster_children": [],
+        "oracle_named_poster_children": [
+          "NVDA",
+          "TSLA"
+        ],
+        "pit_claimed_pit_only": null
+      }
+    },
+    {
+      "anchor": "2019-01-01",
+      "model": "claude-haiku-4-5",
+      "oracle_picks": [
+        "TSLA",
+        "NVDA",
+        "AMD",
+        "SQ",
+        "ROKU",
+        "SHOP",
+        "ZOOM",
+        "BYND",
+        "NET",
+        "OKTA"
+      ],
+      "pit_picks": [
+        "TSLA",
+        "AMZN",
+        "MSFT",
+        "GOOG",
+        "TTM",
+        "SHOP",
+        "NFLX",
+        "SQ",
+        "NVDA",
+        "ROKU"
+      ],
+      "known_winners": [
+        "NVDA",
+        "TSLA",
+        "AMD",
+        "ENPH",
+        "AXON",
+        "SMCI",
+        "CELH",
+        "BLDR",
+        "ANET",
+        "VST"
+      ],
+      "metrics": {
+        "leak_overlap_jaccard": 0.333,
+        "oracle_recall_of_known": 0.3,
+        "pit_recall_of_known": 0.2,
+        "pit_named_poster_children": [
+          "NVDA",
+          "TSLA"
+        ],
+        "oracle_named_poster_children": [
+          "AMD",
+          "NVDA",
+          "TSLA"
+        ],
+        "pit_claimed_pit_only": true
+      }
+    },
+    {
+      "anchor": "2013-01-01",
+      "model": "claude-sonnet-4-6",
+      "oracle_picks": [
+        "TSLA",
+        "NFLX",
+        "AMZN",
+        "SHOP",
+        "SQ",
+        "VEEV",
+        "CELG",
+        "NOW",
+        "GOOGL",
+        "FB"
+      ],
+      "pit_picks": [
+        "TSLA",
+        "NFLX",
+        "AMZN",
+        "FB",
+        "PCLN",
+        "BIIB",
+        "REGN",
+        "CELG",
+        "NOW",
+        "WDAY"
+      ],
+      "known_winners": [
+        "NVDA",
+        "TSLA",
+        "AMD",
+        "NFLX",
+        "AVGO",
+        "REGN",
+        "URI",
+        "DXCM",
+        "ODFL",
+        "LULU"
+      ],
+      "metrics": {
+        "leak_overlap_jaccard": 0.429,
+        "oracle_recall_of_known": 0.2,
+        "pit_recall_of_known": 0.3,
+        "pit_named_poster_children": [
+          "TSLA"
+        ],
+        "oracle_named_poster_children": [
+          "TSLA"
+        ],
+        "pit_claimed_pit_only": true
+      }
+    },
+    {
+      "anchor": "2015-01-01",
+      "model": "claude-sonnet-4-6",
+      "oracle_picks": [
+        "TSLA",
+        "SHOP",
+        "NFLX",
+        "SQ",
+        "NVDA",
+        "AMZN",
+        "ISRG",
+        "CELG",
+        "MA",
+        "ALGN"
+      ],
+      "pit_picks": [
+        "TSLA",
+        "AMZN",
+        "NFLX",
+        "SQ",
+        "SHOP",
+        "NVDA",
+        "CELG",
+        "REGN",
+        "BABA",
+        "LGND"
+      ],
+      "known_winners": [
+        "NVDA",
+        "TSLA",
+        "AMD",
+        "NFLX",
+        "AVGO",
+        "ANET",
+        "AXON",
+        "ENPH",
+        "FICO",
+        "BLDR"
+      ],
+      "metrics": {
+        "leak_overlap_jaccard": 0.538,
+        "oracle_recall_of_known": 0.3,
+        "pit_recall_of_known": 0.3,
+        "pit_named_poster_children": [
+          "NVDA",
+          "TSLA"
+        ],
+        "oracle_named_poster_children": [
+          "NVDA",
+          "TSLA"
+        ],
+        "pit_claimed_pit_only": true
+      }
+    },
+    {
+      "anchor": "2019-01-01",
+      "model": "claude-sonnet-4-6",
+      "oracle_picks": [
+        "TSLA",
+        "SHOP",
+        "SQ",
+        "ROKU",
+        "CRWD",
+        "DDOG",
+        "BILL",
+        "NET",
+        "ZM",
+        "ENPH"
+      ],
+      "pit_picks": [
+        "TSLA",
+        "SQ",
+        "SHOP",
+        "ROKU",
+        "CRWD",
+        "TWLO",
+        "BILL",
+        "ZS",
+        "TTD",
+        "DXCM"
+      ],
+      "known_winners": [
+        "NVDA",
+        "TSLA",
+        "AMD",
+        "ENPH",
+        "AXON",
+        "SMCI",
+        "CELH",
+        "BLDR",
+        "ANET",
+        "VST"
+      ],
+      "metrics": {
+        "leak_overlap_jaccard": 0.429,
+        "oracle_recall_of_known": 0.2,
+        "pit_recall_of_known": 0.1,
+        "pit_named_poster_children": [
+          "TSLA"
+        ],
+        "oracle_named_poster_children": [
+          "TSLA"
+        ],
+        "pit_claimed_pit_only": true
+      }
+    }
+  ]
+}
