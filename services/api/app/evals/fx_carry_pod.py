@@ -18,11 +18,11 @@ corr_to_combined_book **−0.161** (≤0.30 → admits; the book is market-neutr
 align with it). Crisis-FRAGILE (GFC −0.18, COVID −0.074) — admitted on the Sharpe arm, NOT as a hedge; a DD-guard /
 low weight contains the carry-crash tail (same profile as merger_arb).
 
-HARNESS NOTE: the analysis value (combined_book Sharpe/corr, mean-var, OOS) is realized via `net_return_series`
-from the DEX+rate panel — available NOW. The LIVE forward-ledger seal commits per-currency weights under `FX_*`
-pseudo-symbols; those have no price row in market_price_daily, so live SETTLEMENT needs a DEX-based FX return hook
-in the ledger (a flagged follow-up, doable before the ledger matures ~2026-10). Consistent with how the futures
-pod sealed @-symbols ahead of its price source. NEVER trades.
+HARNESS: the analysis value (combined_book Sharpe/corr, mean-var, OOS) is realized via `net_return_series` from
+the DEX+rate panel. The LIVE forward-ledger seal commits per-currency weights under `FX_*` pseudo-symbols; those
+have no price row in market_price_daily, so settlement runs through the ledger's DEX-based FX hook
+(`forward_ledger._fx_fwd_return`: forward spot from FRED DEX + carry accrual from `fx_short_rates`, PIT-safe —
+only matured anchors settle, so anchor+h spot is realized, not a leak). NEVER trades.
 
     python -m app.evals.fx_carry_pod backtest      # walk-forward + split-half + corr + crisis
     python -m app.evals.fx_carry_pod snapshot        # persist + seal today's carry book (dated commitment)

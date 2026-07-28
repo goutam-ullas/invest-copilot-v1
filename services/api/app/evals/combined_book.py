@@ -251,7 +251,7 @@ def deterministic_multistrat_specs():
             # Breadth: G10 FX carry (LS top/bottom-3 by rate differential) — ADMITTED 2026-07-28. A NEW asset class
             # (currencies): net Sharpe 0.389, H1 0.53/H2 0.25 both +, corr_book -0.161 (<0.30, admits on the Sharpe
             # arm). Risk-ON / crisis-fragile (GFC -0.18) → NOT a hedge; DD-guard/low-weight contains the tail.
-            # Analysis value via net_return_series now; live-seal settlement pending a DEX-based FX return hook.
+            # Analysis via net_return_series; live seal settles through forward_ledger._fx_fwd_return (DEX+rate hook).
             (fxp.FX_MODEL_VERSION, "fx_carry")]
 
 
