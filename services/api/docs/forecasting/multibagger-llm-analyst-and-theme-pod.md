@@ -1,6 +1,12 @@
 # Finding Multibaggers with LLMs — and the Theme-Research Pod
 
 **Status:** research memo + working prototypes. RESEARCH-not-advice; nothing here trades or sizes a position.
+**UPDATE 2026-07-28:** the §7 forward test is now BUILT + SEALED — a pre-registered, forward-only, LLM-INDEPENDENT-
+control ledger over 10 durable themes: `app/research/theme_forward_ledger.py`, spec
+`docs/forecasting/theme-forward-ledger-preregistration.md`, sealed artifact
+`docs/forecasting/artifacts/theme_forward_ledger_v1_2026-07-28.json` (+ Neon table `theme_forward_ledger`). The
+clock is running (18mo → 2028-01-27, verdict 3–5y). No performance claim — the deliverable is the running,
+pre-registered clock.
 **Date:** 2026-07-28
 **Track:** deliberately SEPARATE from the market-neutral fund (`claude/zen-haslett-8db032`) and from the
 per-symbol valuation analyst. This is right-tail / convexity discovery tooling.
