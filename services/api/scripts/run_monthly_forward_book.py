@@ -154,6 +154,10 @@ def main() -> None:
         # answer "is the LLM equity book worth its cost vs a free factor book?" (its own qv_factor:v1 track).
         ("qv_factor", qp.QV_MODEL_VERSION, qp.QV_HORIZON_DAYS,
          lambda a: qp.persist_qv_book(anchor=a)),
+        # v2 (QV + net-share-issuance seat) — sealed as a PARALLEL track each cadence so the forward ledger can
+        # arbitrate v1 vs v2 before any swap of the live multistrat equity leg (Lever-2, commit cae47a91).
+        ("qv_factor_v2", qp.QV2_MODEL_VERSION, qp.QV_HORIZON_DAYS,
+         lambda a: qp.persist_qv2_book(anchor=a)),
         # 1G — country/regional-equity rotation (crisis-hedge diversifier; corr +0.065 to the US-sector pod, not
         # redundant). Flat in a credit crisis (guard reused from rotation_pod).
         ("country_rotation", crp.COUNTRY_MODEL_VERSION, crp.COUNTRY_HORIZON_DAYS,
