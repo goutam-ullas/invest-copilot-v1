@@ -121,6 +121,7 @@ def main() -> None:
     from app.evals import cot_pod as ctp              # breadth Tier-1 #1 — COT positioning (fade crowded specs)
     from app.evals import credit_pod as cdp           # breadth Tier-1 #2 — IG credit carry (LQD-vs-IEF, Baa spread)
     from app.evals import fx_carry_pod as fxp          # breadth — G10 FX carry (new asset class; DEX+rate panel)
+    from app.evals import merger_pod as mgp            # 2C — merger-arb (deal-completion premium; rescued 2026-07-28)
     book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
     # Every pod persists its OWN sealed track (deterministic pods + the LLM assumption pod). insider no-ops until
     # the Form-4 crawl runs; assumption reads existing packets (no LLM). All return {ok:False} gracefully on no-data.
@@ -172,6 +173,10 @@ def main() -> None:
         # pseudo-symbols as a dated commitment; live settlement pending a DEX-based FX return hook in the ledger.
         ("fx_carry", fxp.FX_MODEL_VERSION, fxp.FX_HORIZON_DAYS,
          lambda a: fxp.persist_fx_book(anchor=a)),
+        # 2C — merger-arb (deal-completion premium; admitted, rescued from an orphaned branch 2026-07-28). Reads the
+        # merger_arb_deals snapshot (EDGAR cash deals 2001+); re-crawl periodically so the snapshot doesn't decay.
+        ("merger_arb", mgp.MERGER_MODEL_VERSION, mgp.MERGER_HORIZON_DAYS,
+         lambda a: mgp.persist_merger_book(anchor=a)),
     ]
     for label, mv, _hz, fn in pod_persisters:
         r = fn(book_anchor)

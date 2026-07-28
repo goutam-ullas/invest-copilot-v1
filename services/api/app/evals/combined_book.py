@@ -230,6 +230,7 @@ def deterministic_multistrat_specs():
     from . import cot_pod as ctp
     from . import credit_pod as cdp
     from . import fx_carry_pod as fxp
+    from . import merger_pod as mgp
     # NOTE: options-flow (1B) was DE-ADMITTED 2026-07-27 — lookahead artifact, PIT edge ~zero (see options_pod).
     return [(qp.QV_MODEL_VERSION, "qv_factor"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
@@ -252,7 +253,12 @@ def deterministic_multistrat_specs():
             # (currencies): net Sharpe 0.389, H1 0.53/H2 0.25 both +, corr_book -0.161 (<0.30, admits on the Sharpe
             # arm). Risk-ON / crisis-fragile (GFC -0.18) → NOT a hedge; DD-guard/low-weight contains the tail.
             # Analysis via net_return_series; live seal settles through forward_ledger._fx_fwd_return (DEX+rate hook).
-            (fxp.FX_MODEL_VERSION, "fx_carry")]
+            (fxp.FX_MODEL_VERSION, "fx_carry"),
+            # 2C: merger-arb (deal-completion premium, EDGAR cash deals 2001+) — ADMITTED (net Sharpe 0.42, corr
+            # -0.13 to the hedge sleeve). Was built + admitted but ORPHANED on an unmerged branch; rescued 2026-07-28.
+            # CRISIS-FRAGILE (GFC -1.09, maxDD -57%) — a decorrelated return stream, NOT drawdown insurance; the
+            # drawdown-stop / risk-parity tracks contain its tail.
+            (mgp.MERGER_MODEL_VERSION, "merger_arb")]
 
 
 # ---------------------------------------------------------------------------
@@ -305,6 +311,9 @@ def _pod_net_series(book_type: str):
     if book_type == "fx_carry":
         from . import fx_carry_pod as fxp
         return fxp.net_return_series()     # breadth — G10 FX carry (new asset class; DEX+rate panel)
+    if book_type == "merger_arb":
+        from . import merger_pod as mgp
+        return mgp.net_return_series()     # 2C — deal-completion premium (EDGAR cash deals 2001+)
     return None
 
 
