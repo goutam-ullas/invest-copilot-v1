@@ -141,3 +141,25 @@ Market-making / liquidity provision (the biggest `s` driver), fast intraday stat
 - **Expected outcome:** ensemble net Sharpe from ~1 toward **~1.8–2.4** — a real doubling — *confirmed by the forward ledger, not in-sample*.
 - **Past ~20 orthogonal books, stop adding books** (diminishing returns are hard, not soft) and switch the lever to `s`: universe breadth and signal quality.
 - **The moat is not out-Sharpe-ing the platforms** (we can't — that's execution infra). It's the two things a platform structurally can't show a client: a **verifiable, leak-proof calibration record** and **reasoning at breadth**. The fund book compounds quietly as proof-of-skill; being *right about what's real* (the discipline that killed the options pod) is the actual product.
+
+---
+
+## 9. Execution status (2026-07-28) + the SECOND lever
+
+**Sprint 1-2 results — 1 admit, 5 rejected/blocked, and a sharpened map:**
+- ✅ **COT positioning (book #8, `cot_positioning:v2`)** — the one clean $0 orthogonal admit (net 0.29, H1 0.28/H2 0.35, corr −0.166 to book). Worked *because* it's a new instrument + driver (positioning on futures).
+- ❌ **credit-spread** (regime-dependent: H1 −0.05/H2 +0.57), **breakeven-inflation** (weak 0.07 + corr_book 0.35 re-bets the rates complex), **rates-curvature** (blocked: DGS5 missing), **seasonality** (real but decayed spread 0.13 + intra-month harness-incompatible), **momentum** (strong net 0.94 but corr_book 0.375 → REDUNDANT).
+- **THE HARD-CONFIRMED LESSON: the equity-factor axis is CLOSED for pods.** Value/quality/momentum/forensic/rating-drift/insider/options-flow are all redundant-or-null as standalone books (they share the equity-factor block the QV leg carries). And the rates complex is crowded by carry_curve + futures. → New *books* require new instruments/data (COT ✓; curvature/short-interest/FX-carry pending backfills).
+
+**This splits the program into TWO complementary levers** (both in the §1 math — ensemble ≈ √(Σsⁱ²)):
+- **Lever 1 — BREADTH (√N / more decorrelated books).** §5 backlog. Now gated on new instruments/data: the spawned backfills (curvature/short-interest/FX-carry) + the salvage session + spend (Norgate/ORATS). COT deepening (below) is the one free breadth-adjacent move left.
+- **Lever 2 — raise the equity-leg `s`.** Since the ensemble Sharpe is DOMINATED by the equity leg (√Σs², qv anchors it), improving that leg's own Sharpe raises the whole ceiling — and this is where the "redundant" equity signals (momentum) actually pay, as ENSEMBLE SEATS not pods.
+
+**Lever-2 backlog (equity-leg enhancement — NOT breadth):**
+1. **QVM — add momentum to the QV leg.** Momentum is redundant as a pod (corr_book 0.375) but strong standalone (net 0.94, cost-robust, 18% turnover). Its right home is a SEAT: blend into the deterministic equity leg (QV = quality0.5+value0.5 → QVM ≈ quality0.4+value0.35+momentum0.25, per `factor_blend.BLENDS['qvm']`). **MEASURE QVM vs QV** (standalone net Sharpe + OOS split-half + the multistrat with the better leg) and adopt QVM iff it beats QV net + out-of-sample. (Caveat: `factor_confirm` found QV-core best on winsorized semi-annual — momentum added turnover; re-test at monthly + net-of-cost.)
+2. **Additional fundamental factors (research — SPAWNED session).** We currently use quality + value (+ momentum candidate). Research the other durable factor premia — GROWTH, low-RISK/low-vol/BAB, profitability, investment/asset-growth, size — for which are real + survivorship-free on the Sharadar panel, and whether each belongs as an equity-leg SEAT (raises `s`) or is redundant. Deliverable: a proposed enhanced equity-leg factor set + the seat-vs-redundant verdict per factor.
+
+**Free breadth-adjacent move (Lever 1):**
+3. **COT deepening.** The COT pod trades 14 priced futures but `cot_positioning` has 1,173 markets. Backfill ~15 more liquid futures (softs: SB/KC/CC/CT; ags: ZW/ZS/ZL/LE/HE; metals: PL/PA; FX: 6A/6C/6S/6M; rates: UB/ZQ) via yfinance → the COT book trades more of its markets → likely a stronger, more-robust admitted book (more breadth *within* the one win). $0, harness-clean.
+
+**In-flight (spawned sessions):** (a) salvage credit/breakeven/curvature/seasonality [task_32bf17d9]; (b) targeted backfills DGS5 + SEC-FTD + FX foreign-rates [task_c6c5d556].
