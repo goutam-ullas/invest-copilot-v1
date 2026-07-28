@@ -58,6 +58,11 @@ MARKET_PATTERNS = {
     "@6E": "EURO FX - CHICAGO MERCANTILE%", "@6J": "JAPANESE YEN - CHICAGO MERCANTILE%",
     "@6B": "BRITISH POUND - CHICAGO MERCANTILE%", "@ES": "E-MINI S&P 500 - CHICAGO MERCANTILE%",
     "@NQ": "%NASDAQ-100%MINI%",
+    # COT DEEPENING REJECTED (2026-07-28): naively widening to 39 markets DEGRADED the pod (net 0.295 -> -0.056);
+    # even a curated financial/energy/metal-only 27-market subset fell to 0.069 (H1 -0.05). The fade-crowded-spec
+    # edge does NOT generalize beyond these 14 — the marginal markets add noise not signal (and it flags that the
+    # 14-market 0.295 may be partly selection-favourable). Kept at 14; the +25 =F price legs remain backfilled in
+    # prod (harmless; @ZF now unblocks the rates-curvature pod). See breadth-gap-closure-plan memory.
 }
 
 

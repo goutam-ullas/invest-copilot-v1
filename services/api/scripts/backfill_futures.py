@@ -1,7 +1,11 @@
 """Backfill front-month continuous futures (free, yfinance) into market_price_daily as '@SYM'. E7/10x-plan 2A."""
 import sys; sys.path.insert(0,"/app")
 FUT = {"CL=F":"@CL","GC=F":"@GC","SI=F":"@SI","NG=F":"@NG","HG=F":"@HG","ZC=F":"@ZC",
-       "ZN=F":"@ZN","ZB=F":"@ZB","ZT=F":"@ZT","6E=F":"@6E","6J=F":"@6J","6B=F":"@6B","ES=F":"@ES","NQ=F":"@NQ"}
+       "ZN=F":"@ZN","ZB=F":"@ZB","ZT=F":"@ZT","6E=F":"@6E","6J=F":"@6J","6B=F":"@6B","ES=F":"@ES","NQ=F":"@NQ",
+       # @ZF (5y note) kept for the rates-CURVATURE pod (DV01-neutral @ZT/@ZF/@ZN butterfly). NOTE: the wider COT
+       # deepening was tried (14->39 markets) and REJECTED (degraded the pod 0.295->-0.056); those +24 =F legs
+       # remain backfilled in prod but are dropped from the maintained refresh here since cot_pod stays at 14.
+       "ZF=F":"@ZF"}
 from datetime import date
 from app.data.market_data import _upsert_history_rows
 from app.db import get_engine
