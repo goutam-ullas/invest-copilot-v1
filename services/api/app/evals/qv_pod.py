@@ -38,6 +38,14 @@ QV_MODEL_VERSION = "qv_factor:v1"
 QV_BOOK_TYPE = "qv_factor"
 QV_HORIZON_DAYS = 90
 QV_SIG = "qv"                 # quality 0.5 + value 0.5 blend (factor_blend.BLENDS['qv'])
+# --- v2 (Lever-2): add NET-SHARE-ISSUANCE as a seat. The equity-factor-expansion research (docs/forecasting/
+# equity-factor-expansion-v1.md) found NSI (=-YoY sharesbas growth: buyback>0/issuance<0) is the ONE factor that
+# clears all three seat gates (real premium + incremental over QV/QVM + LIFTS the leg net Sharpe, both OOS halves
+# up). Sealed as a PARALLEL track to v1 (the control) so the forward ledger arbitrates v1 vs v2 before any swap of
+# the live multistrat equity leg. Reuses the research module's PIT NSI source (equity_factor_expansion).
+QV2_MODEL_VERSION = "qv_factor:v2"
+QV2_BOOK_TYPE = "qv_factor_v2"
+QV2_WEIGHTS = (("quality", 0.425), ("value", 0.425), ("nsi", 0.15))
 FWD_DAYS = 30                 # ~monthly forward return for the net series
 COST_BPS = 10.0
 WINSOR = 0.02
@@ -215,14 +223,173 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
         return {"ok": False, "error": str(e)}
 
 
-def backtest() -> dict:
+# ---- v2 signal: QV + net-share-issuance seat (reuses equity_factor_expansion's PIT NSI) -----------
+
+def _blend_z(r: dict, weights) -> float | None:
+    """Weighted avg of a row's component z-scores, renormalized over the finite ones (matches the research
+    harness's blend). None if no component is finite."""
+    num = wsum = 0.0
+    for f, w in weights:
+        z = r.get(f"_z_{f}")
+        if z is not None and z == z and z not in (float("inf"), float("-inf")):
+            num += w * z
+            wsum += w
+    return (num / wsum) if wsum > 0 else None
+
+
+def _annotate_nsi(cells) -> None:
+    """Attach within-(anchor,sector) z of net-share-issuance to every cell row, in place. PIT — reuses
+    equity_factor_expansion._sf1_growth_asof (current vs prior-year ART sharesbas, datekey-gated). Never raises."""
+    from . import equity_factor_expansion as efe
+    from .deep_backbone import _finite, _z
+    from ..db import get_engine
+    from collections import defaultdict
+    try:
+        with get_engine().connect() as conn:
+            for a, rows in cells.items():
+                g = efe._sf1_growth_asof(conn, a)                 # {ticker: {"nsi": -YoY sharesbas growth, ...}}
+                for r in rows:
+                    r["nsi"] = (g.get(r["ticker"]) or {}).get("nsi")
+        for a, rows in cells.items():
+            bysec = defaultdict(list)
+            for r in rows:
+                bysec[r["sector"]].append(r)
+            for _s, grp in bysec.items():
+                z = _z({r["ticker"]: r["nsi"] for r in grp if _finite(r.get("nsi"))})
+                for r in grp:
+                    r["_z_nsi"] = z.get(r["ticker"])
+    except Exception as e:
+        log.warning("_annotate_nsi failed: %s", e)
+
+
+def _qv2_scores_at(anchor: str) -> tuple[dict, dict]:
+    """({ticker: z_qv2}, {ticker: sector}) at `anchor` — QV + NSI seat (0.425/0.425/0.15). PIT. Never raises."""
+    from .factor_library import build, _score_factors
+    try:
+        cells = build([anchor], with_vol=False)
+        _score_factors(cells)          # -> _z_quality, _z_value (+ the other library factors)
+        _annotate_nsi(cells)           # -> _z_nsi (PIT)
+        rows = cells.get(anchor, [])
+        scores, sectors = {}, {}
+        for r in rows:
+            z = _blend_z(r, QV2_WEIGHTS)
+            if z is not None:
+                scores[r["ticker"]] = z
+                sectors[r["ticker"]] = r.get("sector")
+        return scores, sectors
+    except Exception as e:
+        log.warning("qv2_scores_at(%s) failed: %s", anchor, e)
+        return {}, {}
+
+
+def persist_qv2_book(anchor: str | None = None, *, model_version: str = QV2_MODEL_VERSION,
+                     book_type: str = QV2_BOOK_TYPE, region: str = "us", **book_kwargs) -> dict:
+    """FREE. Build + persist + SEAL the QV+NSI (v2) L/S book at `anchor`. Parallel track to v1 (write-once, ~90d).
+    Never raises."""
+    from . import forward_ledger as fl
+    from . import book_construction as bc
+    anchor = anchor or date.today().isoformat()
+    try:
+        scores, sectors = _qv2_scores_at(anchor)
+        if len(scores) < 20:
+            return {"ok": False, "error": "too_few_names", "n": len(scores), "anchor": anchor}
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            prev = fl._prev_book(conn, anchor, model_version, book_type)
+            weights = bc.book_weights(scores, sectors, prev=prev,
+                                      book_type=book_kwargs.pop("shape", "ls"), **book_kwargs)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights, sectors, region)
+    except Exception as e:
+        log.warning("persist_qv2_book failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "n_names": len(scores), "n_positions": len(weights), "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
+def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str = "us",
+                      model_version: str = QV2_MODEL_VERSION) -> dict:
+    """(Re)build the deep MONTHLY net L/S series for the v2 (QV+NSI) leg into factor_pod_series. Mirrors
+    rebuild_series but blends in the NSI seat. Chunked (12/chunk) so it doesn't OOM. FREE. Never raises."""
+    from . import factor_library as flib
+    from .factor_library import build, _score_factors
+    from .factor_blend import _pctl
+    from .deep_backbone import _finite
+    from ..db import get_engine
+    from collections import defaultdict
+    hi = hi or date.today().isoformat()[:7]
+    flib.HORIZONS = (FWD_DAYS,)
+    try:
+        anchors = _monthly_anchors(lo, hi)
+        detail: dict = {}
+        CH = 12
+        for i in range(0, len(anchors), CH):
+            cells = build(anchors[i:i + CH], with_vol=False)
+            _score_factors(cells)
+            _annotate_nsi(cells)
+            for a in anchors[i:i + CH]:
+                bysec = defaultdict(list)
+                for r in cells.get(a, []):
+                    v, rr = _blend_z(r, QV2_WEIGHTS), r["realized"].get(FWD_DAYS)
+                    if _finite(v) and rr is not None:
+                        bysec[r["sector"]].append((v, rr, r["ticker"]))
+                sec_ls, L, S = [], set(), set()
+                for _s, arr in bysec.items():
+                    if len(arr) < 12:
+                        continue
+                    rets = sorted(x[1] for x in arr)
+                    loq, hiq = _pctl(rets, WINSOR), _pctl(rets, 1 - WINSOR)
+                    arr = [(v, min(hiq, max(loq, rr)), sym) for v, rr, sym in arr]
+                    arr.sort(key=lambda x: x[0])
+                    k = max(1, int(len(arr) * TERCILE))
+                    longs, shorts = arr[-k:], arr[:k]
+                    sec_ls.append(sum(x[1] for x in longs) / k - sum(x[1] for x in shorts) / k)
+                    L.update(x[2] for x in longs)
+                    S.update(x[2] for x in shorts)
+                if sec_ls:
+                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S}
+            del cells
+        anc = sorted(detail)
+        series: dict = {}
+        for j, a in enumerate(anc):
+            c = 0.0
+            if j > 0:
+                p, cur = detail[anc[j - 1]], detail[a]
+                fl_ = len(cur["long"] - p["long"]) / len(cur["long"]) if cur["long"] else 0
+                fsh = len(cur["short"] - p["short"]) / len(cur["short"]) if cur["short"] else 0
+                c = (fl_ + fsh) * COST_BPS / 10000.0
+            series[a[:7]] = detail[a]["ls"] - c
+        with get_engine().connect() as conn:
+            _ensure_series_table(conn)
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            for ym, v in series.items():
+                if is_sqlite:
+                    conn.execute(text("INSERT OR REPLACE INTO factor_pod_series(model_version,region,ym,net_return) "
+                                      "VALUES(:mv,:r,:ym,:v)"), {"mv": model_version, "r": region, "ym": ym, "v": v})
+                else:
+                    conn.execute(text(
+                        "INSERT INTO factor_pod_series(model_version,region,ym,net_return) VALUES(:mv,:r,:ym,:v) "
+                        "ON CONFLICT (model_version,region,ym) DO UPDATE SET net_return=EXCLUDED.net_return"),
+                        {"mv": model_version, "r": region, "ym": ym, "v": v})
+            conn.commit()
+        return {"ok": True, "n_months": len(series), "span": f"{anc[0][:7]}..{anc[-1][:7]}" if anc else None}
+    except Exception as e:
+        log.warning("rebuild_series_v2 failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def backtest(*, model_version: str = QV_MODEL_VERSION) -> dict:
     """Sharpe/maxDD/corr_to_SPY from the cached monthly series. Never raises."""
     from .combined_book import _pearson
     from . import tailhedge_pod as th
     from ..db import get_engine
-    s = net_return_series()
+    s = net_return_series(model_version=model_version)
     if len(s) < 24:
-        return {"test": "qv_pod", "ok": False, "error": "series_empty_run_rebuild", "n": len(s)}
+        return {"test": "qv_pod", "ok": False, "error": "series_empty_run_rebuild", "n": len(s),
+                "model_version": model_version}
     v = [s[k] for k in sorted(s)]
     mu = sum(v) / len(v)
     sd = (sum((x - mu) ** 2 for x in v) / len(v)) ** 0.5 or 1e-9
@@ -248,7 +415,13 @@ if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "backtest"
     if mode == "rebuild":
         print(json.dumps(rebuild_series(), indent=2, default=str))
+    elif mode == "rebuild_v2":
+        print(json.dumps(rebuild_series_v2(), indent=2, default=str))
     elif mode == "snapshot":
         print(json.dumps(persist_qv_book(), indent=2, default=str))
+    elif mode == "snapshot_v2":
+        print(json.dumps(persist_qv2_book(), indent=2, default=str))
+    elif mode == "backtest_v2":
+        print(json.dumps(backtest(model_version=QV2_MODEL_VERSION), indent=2, default=str))
     else:
         print(json.dumps(backtest(), indent=2, default=str))
