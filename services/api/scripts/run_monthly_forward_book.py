@@ -208,6 +208,13 @@ def main() -> None:
         out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mv",
                              **{k: dmv.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
         print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        # CONCENTRATION-FLOORED mean-var: pins the equity leg at a floor and edge-weights the rest. Fixes the
+        # score-proportional dilution that made adding proven pods LOOK like it degraded OOS Sharpe (9-pod
+        # score-prop ~1.01 vs floored ~1.54). Fourth allocator track for the ledger to arbitrate.
+        dmvf = cb.persist_multistrat_mvf(book_anchor, pod_specs=det)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mvf",
+                             **{k: dmvf.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
         # 1A-b: equal-capital + mechanical per-pod DRAWDOWN STOPS — the parallel track that tests whether stops
         # rescue equal-capital (the worst OOS scheme). MV already self-de-risks, so stops matter most for EC.
         dds = cb.persist_multistrat_book(book_anchor, pod_specs=det, label="multistrat_det_ec_ds", drawdown_stops=True)

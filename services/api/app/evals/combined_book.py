@@ -332,6 +332,13 @@ def _pit_vol(book_type: str, anchor: str, *, window_m: int = RP_TRAILING_M, min_
 MV_MAX_WEIGHT = 0.60     # cap any single pod's capital (robustness — avoid all-in the top pod)
 MV_TRAILING_M = 36
 MV_MIN_OBS = 18
+# Concentration floor for the dominant EQUITY leg (the meanvar_floored track). Plain score-proportional mean-var
+# DILUTES the efficient equity leg as pods are added (its share falls 60%->38% going 3->9 pods, and the blend
+# Sharpe tracks it down 1.39->1.01 — the "adding proven pods degraded OOS" artifact). Pinning the equity leg at a
+# floor and edge-weighting the REST fixes it: the 9-pod OOS recovers to ~1.54 and the added diversifiers help
+# (validated 2013-26, floor 0.55/0.60/0.65 -> 1.52/1.54/1.55). Floored at MV_MAX_WEIGHT for symmetry with the cap.
+EQUITY_LEG_BOOK = "qv_factor"
+EQUITY_FLOOR = 0.60
 
 
 def _pit_meanvar(book_type: str, anchor: str, *, window_m: int = MV_TRAILING_M, min_obs: int = MV_MIN_OBS):
@@ -383,6 +390,31 @@ def meanvar_weights(pod_specs, anchor: str, *, max_weight: float = MV_MAX_WEIGHT
     diag = {"scheme": "meanvar", "max_weight": max_weight,
             "raw_edge": {f"{m}/{b}": (round(raw[(m, b)], 4) if raw[(m, b)] is not None else None)
                          for (m, b) in pod_specs},
+            "weights": {f"{m}/{b}": round(w[(m, b)], 3) for (m, b) in pod_specs}}
+    return w, diag
+
+
+def meanvar_floored_weights(pod_specs, anchor: str, *, equity_leg: str = EQUITY_LEG_BOOK,
+                            floor: float = EQUITY_FLOOR, max_weight: float = MV_MAX_WEIGHT) -> tuple[dict, dict]:
+    """CONCENTRATION-FLOORED mean-variance: pin the dominant EQUITY leg at `floor` capital, distribute the
+    remaining (1-floor) across the OTHER pods by their PIT mean-variance score. A robust stand-in for
+    covariance-aware Markowitz (which would keep the efficient leg dominant on its own) that avoids PIT
+    covariance-inversion blow-ups. Fixes the score-proportional failure where adding more positive-edge pods
+    enlarges the denominator and cannibalizes the equity leg's share (60%->38% going 3->9 pods) — which made the
+    blend Sharpe fall as proven pods were added. With the floor, the diversifier pods improve the non-equity
+    sleeve instead of stealing equity weight. PIT/walk-forward (floor is a fixed constant; the rest uses trailing
+    mean/var) -> sealable. Falls back to plain mean-var if the equity leg or the others are absent. Returns
+    (weights, diag). Never raises."""
+    others = [sp for sp in pod_specs if sp[1] != equity_leg]
+    eq = [sp for sp in pod_specs if sp[1] == equity_leg]
+    if not eq or not others:
+        return meanvar_weights(pod_specs, anchor, max_weight=max_weight)
+    ow, _ = meanvar_weights(others, anchor, max_weight=1.0)   # edge-weight the diversifier sleeve (uncapped within)
+    otot = sum(ow.values()) or 1.0
+    w = {eq[0]: floor}
+    for sp in others:
+        w[sp] = (1.0 - floor) * ow[sp] / otot
+    diag = {"scheme": "meanvar_floored", "equity_leg": equity_leg, "equity_floor": floor,
             "weights": {f"{m}/{b}": round(w[(m, b)], 3) for (m, b) in pod_specs}}
     return w, diag
 
@@ -644,6 +676,45 @@ def persist_multistrat_mv(anchor: str, *, pod_specs=None, max_weight: float = MV
     return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
             "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
             "meanvar": wdiag, "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
+def persist_multistrat_mvf(anchor: str, *, pod_specs=None, floor: float = EQUITY_FLOOR,
+                           equity_leg: str = EQUITY_LEG_BOOK, out_model_version: str = "combined_multistrat:v1",
+                           label: str = "multistrat_mvf", region: str = "us") -> dict:
+    """CONCENTRATION-FLOORED mean-variance combined book — a FOURTH parallel track alongside equal-capital (label
+    'multistrat'), score-proportional mean-var ('multistrat_mv'), and risk-parity ('multistrat_riskparity'). Pins
+    the equity leg at `floor` and edge-weights the rest, fixing the score-proportional dilution that made adding
+    proven pods LOOK like it degraded OOS Sharpe (9-pod score-prop ~1.01 vs floored ~1.54). The forward ledger
+    arbitrates all four allocators head-to-head. Requires every leg to expose a net series (use
+    deterministic_multistrat_specs). NEVER trades or moves money. Never raises."""
+    from . import forward_ledger as fl
+    from sqlalchemy import text
+    pod_specs = pod_specs or deterministic_multistrat_specs()
+    w, wdiag = meanvar_floored_weights(pod_specs, anchor, equity_leg=equity_leg, floor=floor)
+    try:
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            merged, sectors = {}, {}
+            for (mv, bt) in pod_specs:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight, sector FROM paper_book_positions "
+                    "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+                    {"mv": mv, "bt": bt, "a": anchor}).fetchall()
+                if not rows:
+                    return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
+                for sym, wt, sec in rows:
+                    merged[sym] = merged.get(sym, 0.0) + w[(mv, bt)] * float(wt)
+                    sectors[sym] = sec
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
+    except Exception as e:
+        log.warning("persist_multistrat_mvf failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
+            "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
+            "meanvar_floored": wdiag, "diagnostics": diag,
             "commitment_digest": (commit or {}).get("committed_digest"),
             "first_seal": (commit or {}).get("first_seal")}
 
