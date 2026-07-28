@@ -120,6 +120,7 @@ def main() -> None:
     from app.evals import country_rotation_pod as crp # 1G — cross-country ETF rotation (crisis-hedge diversifier)
     from app.evals import cot_pod as ctp              # breadth Tier-1 #1 — COT positioning (fade crowded specs)
     from app.evals import credit_pod as cdp           # breadth Tier-1 #2 — IG credit carry (LQD-vs-IEF, Baa spread)
+    from app.evals import fx_carry_pod as fxp          # breadth — G10 FX carry (new asset class; DEX+rate panel)
     book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
     # Every pod persists its OWN sealed track (deterministic pods + the LLM assumption pod). insider no-ops until
     # the Form-4 crawl runs; assumption reads existing packets (no LLM). All return {ok:False} gracefully on no-data.
@@ -163,6 +164,10 @@ def main() -> None:
         # breadth Tier-1 #2 — IG credit carry (LQD-vs-IEF duration-hedged, Baa spread level-z; admitted 2026-07-28).
         ("credit_carry", cdp.CREDIT_MODEL_VERSION, cdp.CREDIT_HORIZON_DAYS,
          lambda a: cdp.persist_credit_book(anchor=a)),
+        # breadth — G10 FX carry (LS top/bottom-3 by rate differential; admitted 2026-07-28). Seals FX_<CCY>
+        # pseudo-symbols as a dated commitment; live settlement pending a DEX-based FX return hook in the ledger.
+        ("fx_carry", fxp.FX_MODEL_VERSION, fxp.FX_HORIZON_DAYS,
+         lambda a: fxp.persist_fx_book(anchor=a)),
     ]
     for label, mv, _hz, fn in pod_persisters:
         r = fn(book_anchor)

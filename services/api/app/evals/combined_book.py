@@ -229,6 +229,7 @@ def deterministic_multistrat_specs():
     from . import country_rotation_pod as crp
     from . import cot_pod as ctp
     from . import credit_pod as cdp
+    from . import fx_carry_pod as fxp
     # NOTE: options-flow (1B) was DE-ADMITTED 2026-07-27 — lookahead artifact, PIT edge ~zero (see options_pod).
     return [(qp.QV_MODEL_VERSION, "qv_factor"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
@@ -246,7 +247,12 @@ def deterministic_multistrat_specs():
             # ADMITTED 2026-07-28. The Sprint-1 HYG reject was a signal/instrument mismatch; matching the Baa (IG)
             # signal to LQD (IG) + a deep 1990+ z-window flips it: net 0.24, H1 0.11/H2 0.52 (both +), corr_book
             # 0.195 (<0.30), corr_carry_curve -0.13 (a distinct credit axis, not the duration pod). Low-weight.
-            (cdp.CREDIT_MODEL_VERSION, "credit_carry")]
+            (cdp.CREDIT_MODEL_VERSION, "credit_carry"),
+            # Breadth: G10 FX carry (LS top/bottom-3 by rate differential) — ADMITTED 2026-07-28. A NEW asset class
+            # (currencies): net Sharpe 0.389, H1 0.53/H2 0.25 both +, corr_book -0.161 (<0.30, admits on the Sharpe
+            # arm). Risk-ON / crisis-fragile (GFC -0.18) → NOT a hedge; DD-guard/low-weight contains the tail.
+            # Analysis value via net_return_series now; live-seal settlement pending a DEX-based FX return hook.
+            (fxp.FX_MODEL_VERSION, "fx_carry")]
 
 
 # ---------------------------------------------------------------------------
@@ -296,6 +302,9 @@ def _pod_net_series(book_type: str):
     if book_type == "credit_carry":
         from . import credit_pod as cdp
         return cdp.net_return_series()     # salvaged — IG credit carry (LQD-vs-IEF, Baa spread)
+    if book_type == "fx_carry":
+        from . import fx_carry_pod as fxp
+        return fxp.net_return_series()     # breadth — G10 FX carry (new asset class; DEX+rate panel)
     return None
 
 
