@@ -228,6 +228,7 @@ def deterministic_multistrat_specs():
     from . import tailhedge_pod as th
     from . import country_rotation_pod as crp
     from . import cot_pod as ctp
+    from . import credit_pod as cdp
     # NOTE: options-flow (1B) was DE-ADMITTED 2026-07-27 — lookahead artifact, PIT edge ~zero (see options_pod).
     return [(qp.QV_MODEL_VERSION, "qv_factor"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
@@ -240,7 +241,12 @@ def deterministic_multistrat_specs():
             (crp.COUNTRY_MODEL_VERSION, "country_rotation"),
             # Breadth Tier-1 #1: COT positioning (fade crowded-spec extremes on 14 futures) — ADMITTED 2026-07-28
             # (net Sharpe 0.29, H1 0.28/H2 0.35 robust OOS, corr -0.166 to the book, -0.14 to the trend pod).
-            (ctp.COT_MODEL_VERSION, "cot_positioning")]
+            (ctp.COT_MODEL_VERSION, "cot_positioning"),
+            # Breadth Tier-1 #2 (SALVAGED): IG credit carry (LQD-vs-IEF duration-hedged, Baa spread level-z) —
+            # ADMITTED 2026-07-28. The Sprint-1 HYG reject was a signal/instrument mismatch; matching the Baa (IG)
+            # signal to LQD (IG) + a deep 1990+ z-window flips it: net 0.24, H1 0.11/H2 0.52 (both +), corr_book
+            # 0.195 (<0.30), corr_carry_curve -0.13 (a distinct credit axis, not the duration pod). Low-weight.
+            (cdp.CREDIT_MODEL_VERSION, "credit_carry")]
 
 
 # ---------------------------------------------------------------------------
@@ -287,6 +293,9 @@ def _pod_net_series(book_type: str):
     if book_type == "cot_positioning":
         from . import cot_pod as ctp
         return ctp.net_return_series()     # breadth Tier-1 #1 — COT positioning fade-extreme (14 futures)
+    if book_type == "credit_carry":
+        from . import credit_pod as cdp
+        return cdp.net_return_series()     # salvaged — IG credit carry (LQD-vs-IEF, Baa spread)
     return None
 
 
