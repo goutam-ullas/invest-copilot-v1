@@ -237,6 +237,18 @@ def main() -> None:
     out["settle_book"] = fl.settle_book()
     print("SETTLE_BOOK " + json.dumps(out["settle_book"], default=str), flush=True)
 
+    # FORWARD paper VOL-RISK-PREMIUM track ($0) — seal the current cycle's delta-neutral short strangle + settle
+    # any matured cycle. Keeps the options question open at zero cost, accumulating a clean cross-regime VRP read
+    # (the standalone verdict was under-powered, not settled). Best-effort: the seal needs the S3 flat files
+    # (worker-only creds), so it no-ops gracefully off-worker. NEVER trades.
+    try:
+        from app.evals import options_vrp_track as vrp
+        out["vrp_seal"] = vrp.seal_month()
+        out["vrp_settle"] = vrp.settle()
+        print("VRP " + json.dumps({"seal": out["vrp_seal"], "settle": out["vrp_settle"]}, default=str), flush=True)
+    except Exception as e:
+        print("VRP skipped: " + str(e), flush=True)
+
     persisted = sum(int(s.get("persisted") or 0) for s in out["snapshots"])
     books_ok = sum(1 for b in out["books"] if b.get("ok"))
     print("SUMMARY " + json.dumps({
