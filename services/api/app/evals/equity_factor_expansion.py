@@ -46,8 +46,11 @@ from .factor_blend import _sharpe
 
 log = logging.getLogger(__name__)
 
-# the three factors MISSING from factor_library, added here (sign-aligned: higher = higher expected return)
-NEW_FACTORS = ("growth", "str", "nsi")
+# factors MISSING from factor_library, added here (sign-aligned: higher = higher expected return).
+# Round 2 (2026-07-28): grossprof (Novy-Marx gross profitability gp/assets — a DIFFERENT income-statement level
+# than the library's quality=RMW operating profitability) + ocfassets (cash-based operating quality ncfo/assets,
+# orthogonal to accrual-based quality). The genuinely-untested candidates after NSI.
+NEW_FACTORS = ("growth", "str", "nsi", "grossprof", "ocfassets")
 # full pre-registered set, existing-library + new. quality==RMW/profitability, lowvol==BAB/low-risk, size==SMB.
 ALL_FACTORS = ("value", "quality", "momentum", "investment", "accruals", "lowvol", "size") + NEW_FACTORS
 EXISTING_SEATS_QV = ("quality", "value")
@@ -67,7 +70,7 @@ def _sf1_growth_asof(conn, anchor: str) -> dict[str, dict]:
     current: latest ART datekey<=anchor;  prior: latest ART datekey<=anchor-300d (knowable ~1yr earlier)."""
     d_prior = (datetime.strptime(anchor, "%Y-%m-%d").date() - timedelta(days=300)).isoformat()
     cur = conn.execute(text("""
-        SELECT DISTINCT ON (ticker) ticker, revenue, gp, sharesbas
+        SELECT DISTINCT ON (ticker) ticker, revenue, gp, sharesbas, assets, ncfo
           FROM sharadar_sf1 WHERE dimension='ART' AND datekey <= :a
          ORDER BY ticker, datekey DESC"""), {"a": anchor}).fetchall()
     pri = conn.execute(text("""
@@ -95,7 +98,12 @@ def _sf1_growth_asof(conn, anchor: str) -> dict[str, dict]:
         nsi = None
         if sh is not None and sh0 and sh0 > 0:
             nsi = -(sh / sh0 - 1.0)                          # -share-count growth: buyback>0, issuance<0
-        out[t] = {"growth_c": (comps or None), "nsi": nsi}
+        # current-period quality ratios (no prior year needed): gross profitability + operating-cash-flow quality
+        assets = float(rc[4]) if rc[4] is not None else None
+        ncfo = float(rc[5]) if rc[5] is not None else None
+        grossprof = (gp / assets) if (gp is not None and assets and assets > 0) else None
+        ocfassets = (ncfo / assets) if (ncfo is not None and assets and assets > 0) else None
+        out[t] = {"growth_c": (comps or None), "nsi": nsi, "grossprof": grossprof, "ocfassets": ocfassets}
     return out
 
 
@@ -113,6 +121,8 @@ def _augment(cells: dict[str, list[dict]]) -> None:
                 gd = g.get(t) or {}
                 r["growth_c"] = gd.get("growth_c")
                 r["nsi"] = gd.get("nsi")
+                r["grossprof"] = gd.get("grossprof")
+                r["ocfassets"] = gd.get("ocfassets")
                 p0, p1 = px_prev.get(t), px_now.get(t)
                 # short-term reversal = -(most-recent ~1m return), strictly BEFORE the forward window
                 r["str"] = (-(p1 / p0 - 1.0)) if (p0 and p1 and p0 > 0) else None
@@ -126,7 +136,7 @@ def _score_new(cells: dict[str, list[dict]]) -> None:
         for r in rows:
             bysec[r["sector"]].append(r)
         for s, grp in bysec.items():
-            for fac in ("str", "nsi"):
+            for fac in ("str", "nsi", "grossprof", "ocfassets"):
                 z = _z({r["ticker"]: r[fac] for r in grp if _finite(r.get(fac))})
                 for r in grp:
                     r[f"_z_{fac}"] = z.get(r["ticker"])
@@ -153,7 +163,7 @@ def build_and_cache(anchors=None, path=CACHE) -> dict:
             s = r.get("size")
             r["logmc"] = (-s) if _finite(s) else None
             for k in ("value_c", "quality_c", "momentum", "investment", "accruals", "lowvol", "size",
-                      "growth_c", "nsi", "str"):
+                      "growth_c", "nsi", "str", "grossprof", "ocfassets"):
                 r.pop(k, None)
     with open(path, "wb") as f:
         pickle.dump({"anchors": anchors, "cells": cells}, f)
@@ -261,6 +271,10 @@ def _add_candidate_blends(cells):
         # candidate SEAT additions ON TOP OF QV (the real test — does the seat lift the QV leg net?)
         "qv_nsi10":    {"quality": 0.45, "value": 0.45, "nsi": 0.10},
         "qv_nsi15":    {"quality": 0.425, "value": 0.425, "nsi": 0.15},
+        # round-2 candidate seats (2026-07-28): gross profitability + operating-cash-flow quality
+        "qv_gp15":     {"quality": 0.425, "value": 0.425, "grossprof": 0.15},
+        "qv_ocf15":    {"quality": 0.425, "value": 0.425, "ocfassets": 0.15},
+        "qv_nsi_gp":   {"quality": 0.40, "value": 0.40, "nsi": 0.10, "grossprof": 0.10},
         "qv_lowvol10": {"quality": 0.45, "value": 0.45, "lowvol": 0.10},
         "qv_lowvol15": {"quality": 0.425, "value": 0.425, "lowvol": 0.15},
         "qv_nsi_lv":   {"quality": 0.40, "value": 0.40, "nsi": 0.10, "lowvol": 0.10},
