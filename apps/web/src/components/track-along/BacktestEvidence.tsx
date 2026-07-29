@@ -181,13 +181,27 @@ export function BacktestEvidence() {
             </tbody>
           </table>
         </div>
-        <p style={{ ...sub, marginTop: 14, fontSize: "0.76rem" }}>
-          <strong>What&apos;s deliberately not here.</strong> The quality-value (QV) equity factor engine is the book&apos;s
-          core sleeve (pinned at ~60% of capital), but its standalone Sharpe is computed at run time and not committed as
-          a fixed figure in the eval code, so we do not print a specific number for it — its realistic range is the
-          equity-leg row of the haircut table above (~1.3 in-sample proxy → ~0.6 realistic). We omit any figure we can&apos;t
-          transcribe verbatim from the versioned eval suite rather than quote it from memory.
-        </p>
+        <div style={{ marginTop: 16, padding: "14px 16px", background: "var(--card2)", border: "1px solid var(--border-soft)", borderRadius: 8 }}>
+          <div style={{ fontWeight: 800, fontSize: "0.84rem", marginBottom: 4 }}>
+            The equity core — quality-value factor engine (<code style={{ fontSize: "0.78rem" }}>qv_factor:v1</code>)
+          </div>
+          <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.6 }}>
+            The book&apos;s core sleeve (~60% of capital) is a sector-neutral, market-neutral long/short book of the
+            quality (0.5) + value (0.5) factors. Its in-sample, net-of-cost Sharpe over the full monthly series is{" "}
+            <strong style={{ color: "var(--tone-good)" }}>1.69</strong>{" "}
+            <span style={{ color: "var(--muted)" }}>
+              (259 months, 2005–2026; ~5% annualised volatility; first half 2.07 / second half 1.50)
+            </span>. This is the deepest, most-powered cut; a coarser semi-annual gross measure runs lower (~1.3). It is
+            market-neutral by construction, so it carries ≈0 S&amp;P beta.
+          </p>
+          <p style={{ margin: "8px 0 0", fontSize: "0.76rem", color: "var(--muted)", lineHeight: 1.55 }}>
+            This is the <em>most optimistic</em> figure on the page — in-sample, fit on its own history. Apply the haircut
+            above before forming any live expectation, and note (Tier 2 below) that even 1.69 only <em>matches</em> the
+            diversified book on Sharpe. Recomputed 2026-07-29 on production data from the sealed{" "}
+            <code style={{ fontSize: "0.72rem" }}>factor_pod_series</code> via{" "}
+            <code style={{ fontSize: "0.72rem" }}>qv_pod.net_return_series</code>.
+          </p>
+        </div>
       </div>
 
       {/* ---------- TIER 2 — out-of-sample ---------- */}
@@ -255,6 +269,42 @@ export function BacktestEvidence() {
               volatility for ~5% return.
             </li>
           </ul>
+          <div style={{ marginTop: 14, padding: "14px 16px", background: "var(--card2)", border: "1px solid var(--border-soft)", borderRadius: 8 }}>
+            <div style={{ fontWeight: 800, fontSize: "0.82rem", marginBottom: 8 }}>
+              Recomputed head-to-head — equal-capital multistrat vs QV-only (net, out-of-sample)
+            </div>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem", minWidth: 480 }}>
+                <thead>
+                  <tr style={{ color: "var(--muted)", textAlign: "left" }}>
+                    <th style={{ ...th, paddingLeft: 0 }}>Window</th>
+                    <th style={th}>Equal-capital multistrat</th>
+                    <th style={{ ...th, paddingRight: 0 }}>QV-only</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ borderTop: "1px solid var(--border-soft)" }}>
+                    <td style={{ ...td, paddingLeft: 0, fontWeight: 700, color: "var(--text)" }}>2009–2026 · 211 mo</td>
+                    <td style={{ ...td, fontWeight: 800, color: sharpeColor(0.61) }}>0.61</td>
+                    <td style={{ ...td, paddingRight: 0, fontWeight: 800, color: sharpeColor(1.59) }}>1.59</td>
+                  </tr>
+                  <tr style={{ borderTop: "1px solid var(--border-soft)" }}>
+                    <td style={{ ...td, paddingLeft: 0, fontWeight: 700, color: "var(--text)" }}>2005–2026 · 259 mo</td>
+                    <td style={{ ...td, fontWeight: 800, color: sharpeColor(0.66) }}>0.66</td>
+                    <td style={{ ...td, paddingRight: 0, fontWeight: 800, color: sharpeColor(1.69) }}>1.69</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p style={{ margin: "10px 0 0", fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.55 }}>
+              The naive <strong>equal-capital</strong> book (the deliberately Goodhart-clean sealed scheme, ~10 admitted
+              deterministic pods) lands at <strong>0.61</strong> over the ~209-month window — well below QV-only&apos;s{" "}
+              <strong>1.59</strong>, because the weak and hedge pods dilute it at 1/N. That is the whole point:
+              equal-capital is the worst allocator, and the edge-sized floored book above is what recovers it to ~1.54.
+              Recomputed 2026-07-29 on production data from the committed{" "}
+              <code style={{ fontSize: "0.72rem" }}>combined_book</code> pod net-return series.
+            </p>
+          </div>
           <p style={{ ...sub, marginTop: 10, fontSize: "0.8rem" }}>
             The one promise this supports is <strong>diversification, not out-performance</strong>: the pods are
             drawdown / regime insurance, not Sharpe boosters. In a rising market a plain index fund will usually win.
