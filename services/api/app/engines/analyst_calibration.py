@@ -164,13 +164,19 @@ def run_calibration_update(region: str = "us") -> dict:
         eng = get_engine()
         with eng.connect() as conn:
             updated = _fill_actual_prices(conn, region)
+            # Benchmark returns are filled before aggregation so the relative
+            # metrics see the rows resolved in this same pass.
+            benchmarks = _fill_benchmark_returns(conn, region)
             accuracy = _compute_methodology_accuracy(conn)
+            conviction = _compute_conviction_calibration(conn, region)
             conn.commit()
 
         return {
             "ok": True,
             "predictions_updated": updated,
+            "benchmark_returns_filled": benchmarks,
             "accuracy_records": accuracy,
+            "conviction_buckets": conviction,
         }
     except Exception as e:
         log.exception("run_calibration_update failed: %s", e)
@@ -301,6 +307,18 @@ def _get_price_at_offset(
 # (aligned with verdict_outcomes' NEUTRAL definition).
 _HOLD_HIT_BAND = 0.05
 
+# --- Benchmark-relative scoring -------------------------------------------
+# The absolute hit definition above inherits the tape: in a quarter where the
+# average name moved +4% to +9%, NEUTRAL calls fail for structural reasons and
+# directional calls are graded on beta. Scoring the same call against a
+# benchmark isolates the part that is attributable to the analysis. Both are
+# computed and stored; neither replaces the other.
+BENCHMARK_RELATIVE_ENABLED = os.getenv("CALIBRATION_BENCHMARK_RELATIVE", "1").lower() in ("1", "true", "yes")
+_BENCHMARK_SYMBOL = os.getenv("CALIBRATION_BENCHMARK_SYMBOL", "SPY")
+# Conviction buckets for the calibration curve (lo inclusive, hi exclusive;
+# the last bucket is closed so conviction == 100 lands somewhere).
+_CONVICTION_BUCKETS = ((0, 20), (20, 40), (40, 60), (60, 80), (80, 101))
+
 
 def _entry_price_at(conn, symbol: str, run_ts: Any, region: str) -> float | None:
     """Close on or before the prediction's run_ts — the entry price the
@@ -323,6 +341,184 @@ def _entry_price_at(conn, symbol: str, run_ts: Any, region: str) -> float | None
     return None
 
 
+def _benchmark_return(
+    conn, run_ts: Any, trading_days: int, region: str,
+    cache: dict | None = None,
+) -> float | None:
+    """The benchmark's own return over exactly this prediction's window.
+
+    Same entry rule and same horizon lookup as the name, so the two returns are
+    measured over an identical span and the difference is meaningful. Keyed by
+    (date, horizon) — every prediction made on a given day shares one benchmark
+    return, so this collapses to a handful of lookups per run.
+    """
+    anchor = _as_naive_utc(run_ts)
+    if anchor is None:
+        return None
+    key = (anchor.strftime("%Y-%m-%d"), trading_days, region)
+    if cache is not None and key in cache:
+        return cache[key]
+
+    result = None
+    entry = _entry_price_at(conn, _BENCHMARK_SYMBOL, run_ts, region)
+    if entry:
+        later = _get_price_at_offset(conn, _BENCHMARK_SYMBOL, run_ts, trading_days, region)
+        if later:
+            result = (later / entry) - 1.0
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
+def _is_hit(view: str | None, move: float) -> bool:
+    """Directional hit for a realized move. `move` is absolute (vs entry) for the
+    absolute scorer and excess (vs benchmark) for the relative one — the
+    predicate is identical, only the input changes."""
+    pred_dir = _DIRECTION_MAP.get(view, 0)
+    if pred_dir == 0:            # HOLD / NEUTRAL — "no material divergence"
+        return abs(move) < _HOLD_HIT_BAND
+    if pred_dir > 0:
+        return move > 0
+    return move < 0
+
+
+def _brier(conviction: Any, hit: bool) -> float | None:
+    """Squared error of the stated confidence against the outcome.
+
+    Conviction is the analyst's own confidence in the call, so reading it as
+    P(hit) is the natural interpretation: a 90-conviction miss is punished far
+    harder than a 55-conviction miss. Lower is better; 0.25 is what you get by
+    always saying 50%.
+    """
+    c = _coerce_int_defensive(conviction)
+    if c is None:
+        return None
+    p = min(1.0, max(0.0, c / 100.0))
+    return (p - (1.0 if hit else 0.0)) ** 2
+
+
+def _fill_benchmark_returns(conn, region: str) -> int:
+    """Backfill benchmark + excess return for predictions whose actual price is
+    already resolved. Separate from _fill_actual_prices so it can run over rows
+    resolved before this column existed."""
+    if not BENCHMARK_RELATIVE_ENABLED:
+        return 0
+    updated = 0
+    bench_cache: dict = {}
+    entry_cache: dict = {}
+
+    for horizon_label, trading_days in _HORIZON_DAYS.items():
+        col_actual = f"actual_price_{horizon_label}"
+        col_bench = f"benchmark_return_{horizon_label}"
+        col_excess = f"excess_return_{horizon_label}"
+        try:
+            rows = conn.execute(text(f"""
+                SELECT id, symbol, run_ts, {col_actual}
+                FROM analyst_predictions
+                WHERE region = :reg
+                  AND {col_actual} IS NOT NULL
+                  AND {col_bench} IS NULL
+                LIMIT 2000
+            """), {"reg": region}).fetchall()
+        except Exception as e:
+            log.warning("benchmark backfill skipped for %s: %s", horizon_label, e)
+            continue
+
+        for pred_id, symbol, run_ts, actual in rows:
+            bench = _benchmark_return(conn, run_ts, trading_days, region, bench_cache)
+            if bench is None:
+                continue
+            ekey = (str(symbol), str(run_ts))
+            if ekey not in entry_cache:
+                entry_cache[ekey] = _entry_price_at(conn, str(symbol), run_ts, region)
+            entry = entry_cache[ekey]
+            if not entry or actual is None:
+                continue
+            try:
+                realized = (float(actual) / entry) - 1.0
+            except (TypeError, ValueError, ZeroDivisionError):
+                continue
+            conn.execute(text(f"""
+                UPDATE analyst_predictions
+                SET {col_bench} = :b, {col_excess} = :x
+                WHERE id = :id
+            """), {"b": bench, "x": realized - bench, "id": pred_id})
+            updated += 1
+
+    return updated
+
+
+def _compute_conviction_calibration(conn, region: str = "us") -> int:
+    """Realized benchmark-relative hit rate per conviction bucket.
+
+    This is the check that makes a conviction number mean something: if calls
+    stamped 80-100 land no more often than calls stamped 20-40, the conviction
+    scale is decoration.
+    """
+    if not BENCHMARK_RELATIVE_ENABLED:
+        return 0
+
+    written = 0
+    now_ts = datetime.now(timezone.utc).isoformat()
+    for horizon_label, trading_days in _HORIZON_DAYS.items():
+        col_excess = f"excess_return_{horizon_label}"
+        try:
+            rows = conn.execute(text(f"""
+                SELECT conviction, predicted_view, {col_excess}
+                FROM analyst_predictions
+                WHERE region = :reg AND {col_excess} IS NOT NULL
+                  AND conviction IS NOT NULL
+            """), {"reg": region}).fetchall()
+        except Exception as e:
+            log.warning("conviction calibration skipped for %s: %s", horizon_label, e)
+            continue
+        if not rows:
+            continue
+
+        for lo, hi in _CONVICTION_BUCKETS:
+            bucket = []
+            for conviction, view, excess in rows:
+                c = _coerce_int_defensive(conviction)
+                if c is None or not (lo <= c < hi):
+                    continue
+                try:
+                    x = float(excess)
+                except (TypeError, ValueError):
+                    continue
+                bucket.append((c, _is_hit(view, x), x))
+            if len(bucket) < _MIN_SAMPLE_SIZE:
+                continue
+
+            n = len(bucket)
+            hit_rate = sum(1 for _, h, _ in bucket if h) / n
+            mean_conv = sum(c for c, _, _ in bucket) / n
+            avg_excess = sum(x for _, _, x in bucket) / n
+            briers = [_brier(c, h) for c, h, _ in bucket]
+            briers = [b for b in briers if b is not None]
+            brier = sum(briers) / len(briers) if briers else None
+
+            conn.execute(text("""
+                INSERT INTO conviction_calibration
+                    (bucket_lo, bucket_hi, time_horizon_days, region, sample_size,
+                     mean_conviction, hit_rate_vs_benchmark, brier_score,
+                     avg_excess_return, updated_at)
+                VALUES (:lo, :hi, :days, :reg, :n, :mc, :hr, :br, :ax, :ts)
+                ON CONFLICT (bucket_lo, time_horizon_days, region)
+                DO UPDATE SET
+                    bucket_hi = :hi, sample_size = :n, mean_conviction = :mc,
+                    hit_rate_vs_benchmark = :hr, brier_score = :br,
+                    avg_excess_return = :ax, updated_at = :ts
+            """), {
+                "lo": lo, "hi": hi, "days": trading_days, "reg": region, "n": n,
+                "mc": round(mean_conv, 2), "hr": round(hit_rate, 4),
+                "br": round(brier, 4) if brier is not None else None,
+                "ax": round(avg_excess, 4), "ts": now_ts,
+            })
+            written += 1
+
+    return written
+
+
 def _compute_methodology_accuracy(conn) -> int:
     """Aggregate prediction results into methodology_accuracy table.
 
@@ -342,13 +538,27 @@ def _compute_methodology_accuracy(conn) -> int:
         col_actual = f"actual_price_{horizon_label}"
         col_error = f"error_{horizon_label}"
 
-        # Get all predictions with filled actuals for this horizon
-        rows = conn.execute(text(f"""
-            SELECT methodology_used, sector, predicted_view, predicted_target,
-                   {col_actual}, {col_error}, symbol, run_ts, region
-            FROM analyst_predictions
-            WHERE {col_actual} IS NOT NULL AND {col_error} IS NOT NULL
-        """)).fetchall()
+        # Get all predictions with filled actuals for this horizon. conviction +
+        # excess_return drive the benchmark-relative metrics; if the columns are
+        # not present yet (migration not applied) fall back to the original
+        # projection so the absolute metrics still compute.
+        col_excess = f"excess_return_{horizon_label}"
+        try:
+            rows = conn.execute(text(f"""
+                SELECT methodology_used, sector, predicted_view, predicted_target,
+                       {col_actual}, {col_error}, symbol, run_ts, region,
+                       conviction, {col_excess}
+                FROM analyst_predictions
+                WHERE {col_actual} IS NOT NULL AND {col_error} IS NOT NULL
+            """)).fetchall()
+        except Exception as e:
+            log.warning("benchmark columns unavailable (%s); absolute metrics only", e)
+            rows = conn.execute(text(f"""
+                SELECT methodology_used, sector, predicted_view, predicted_target,
+                       {col_actual}, {col_error}, symbol, run_ts, region
+                FROM analyst_predictions
+                WHERE {col_actual} IS NOT NULL AND {col_error} IS NOT NULL
+            """)).fetchall()
 
         if not rows:
             continue
@@ -370,6 +580,9 @@ def _compute_methodology_accuracy(conn) -> int:
             if not methods:
                 methods = ["unknown"]
 
+            conviction = row[9] if len(row) > 9 else None
+            excess = row[10] if len(row) > 10 else None
+
             # Each methodology gets credit for this prediction
             for method in methods:
                 groups[(method, sector)].append({
@@ -380,6 +593,8 @@ def _compute_methodology_accuracy(conn) -> int:
                     "symbol": symbol,
                     "run_ts": run_ts,
                     "region": region,
+                    "conviction": conviction,
+                    "excess": excess,
                 })
 
         # Compute accuracy per group
@@ -392,9 +607,31 @@ def _compute_methodology_accuracy(conn) -> int:
             hits = 0
             dir_evaluable = 0
             abs_errors = []
+            # Benchmark-relative counterparts. Separate denominator on purpose:
+            # a prediction can be absolute-judgeable while lacking benchmark
+            # prices, and folding those into one N would overstate coverage.
+            bench_hits = 0
+            bench_evaluable = 0
+            briers: list[float] = []
+            excesses: list[float] = []
             for p in preds:
                 if p["error"] is not None:
                     abs_errors.append(abs(p["error"]))
+
+                if p.get("excess") is not None:
+                    try:
+                        excess = float(p["excess"])
+                    except (TypeError, ValueError):
+                        excess = None
+                    if excess is not None:
+                        bench_evaluable += 1
+                        excesses.append(excess)
+                        hit_rel = _is_hit(p["view"], excess)
+                        if hit_rel:
+                            bench_hits += 1
+                        b = _brier(p.get("conviction"), hit_rel)
+                        if b is not None:
+                            briers.append(b)
 
                 pred_dir = _DIRECTION_MAP.get(p["view"], 0)
                 if not p["actual"] or not p["symbol"]:
@@ -425,19 +662,11 @@ def _compute_methodology_accuracy(conn) -> int:
             hit_rate = hits / dir_evaluable
             mape = sum(abs_errors) / len(abs_errors) if abs_errors else None
 
-            # Upsert into methodology_accuracy
-            conn.execute(text("""
-                INSERT INTO methodology_accuracy
-                    (methodology, sector, time_horizon_days, hit_rate, mape, sample_size, updated_at)
-                VALUES
-                    (:method, :sector, :days, :hit, :mape, :n, :ts)
-                ON CONFLICT (methodology, sector, time_horizon_days)
-                DO UPDATE SET
-                    hit_rate = :hit,
-                    mape = :mape,
-                    sample_size = :n,
-                    updated_at = :ts
-            """), {
+            bench_hit_rate = (bench_hits / bench_evaluable) if bench_evaluable else None
+            brier = (sum(briers) / len(briers)) if briers else None
+            avg_excess = (sum(excesses) / len(excesses)) if excesses else None
+
+            params = {
                 "method": method,
                 "sector": sector,
                 "days": trading_days,
@@ -445,7 +674,48 @@ def _compute_methodology_accuracy(conn) -> int:
                 "mape": round(mape, 4) if mape is not None else None,
                 "n": dir_evaluable,
                 "ts": now_ts,
-            })
+                "bhit": round(bench_hit_rate, 4) if bench_hit_rate is not None else None,
+                "brier": round(brier, 4) if brier is not None else None,
+                "aex": round(avg_excess, 4) if avg_excess is not None else None,
+                "bn": bench_evaluable or None,
+            }
+
+            # Upsert into methodology_accuracy. The benchmark columns arrive with
+            # migration 20260730_0230; fall back to the original shape if this
+            # runs against an older schema.
+            try:
+                with conn.begin_nested():
+                    conn.execute(text("""
+                        INSERT INTO methodology_accuracy
+                            (methodology, sector, time_horizon_days, hit_rate, mape, sample_size,
+                             updated_at, hit_rate_vs_benchmark, brier_score, avg_excess_return,
+                             sample_size_benchmark)
+                        VALUES
+                            (:method, :sector, :days, :hit, :mape, :n, :ts, :bhit, :brier, :aex, :bn)
+                        ON CONFLICT (methodology, sector, time_horizon_days)
+                        DO UPDATE SET
+                            hit_rate = :hit,
+                            mape = :mape,
+                            sample_size = :n,
+                            updated_at = :ts,
+                            hit_rate_vs_benchmark = :bhit,
+                            brier_score = :brier,
+                            avg_excess_return = :aex,
+                            sample_size_benchmark = :bn
+                    """), params)
+            except Exception:
+                conn.execute(text("""
+                    INSERT INTO methodology_accuracy
+                        (methodology, sector, time_horizon_days, hit_rate, mape, sample_size, updated_at)
+                    VALUES
+                        (:method, :sector, :days, :hit, :mape, :n, :ts)
+                    ON CONFLICT (methodology, sector, time_horizon_days)
+                    DO UPDATE SET
+                        hit_rate = :hit,
+                        mape = :mape,
+                        sample_size = :n,
+                        updated_at = :ts
+                """), params)
             records_written += 1
 
     return records_written

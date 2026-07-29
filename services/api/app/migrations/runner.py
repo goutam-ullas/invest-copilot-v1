@@ -1263,6 +1263,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260724_0228",
         module="app.migrations.versions.v20260729_0229_theme_exposure",
     ),
+    Migration(
+        revision="20260730_0230",
+        down_revision="20260729_0229",
+        module="app.migrations.versions.v20260730_0230_calibration_benchmark_relative",
+    ),
 ]
 
 

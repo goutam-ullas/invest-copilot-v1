@@ -328,6 +328,136 @@ def test_get_price_at_offset_handles_unparseable_run_ts(db_engine):
 
 
 # ---------------------------------------------------------------------------
+# Benchmark-relative scoring + conviction Brier
+# ---------------------------------------------------------------------------
+
+def test_is_hit_absolute_and_relative_semantics():
+    """The predicate is shared; only the input differs (absolute vs excess)."""
+    from app.engines.analyst_calibration import _is_hit
+
+    assert _is_hit("POSITIVE", 0.08) is True
+    assert _is_hit("POSITIVE", -0.02) is False
+    assert _is_hit("NEGATIVE", -0.06) is True
+    assert _is_hit("SELL", 0.06) is False
+    # NEUTRAL/HOLD == "no material divergence"
+    assert _is_hit("NEUTRAL", 0.01) is True
+    assert _is_hit("HOLD", 0.09) is False
+
+
+def test_benchmark_relative_neutralizes_the_tape():
+    """The point of R6: in a rising market a NEUTRAL name that merely tracked the
+    index is a HIT relative to the benchmark, though the absolute scorer counts
+    it a miss; and a POSITIVE call that rose less than the index is a MISS."""
+    from app.engines.analyst_calibration import _is_hit
+
+    benchmark = 0.08          # index +8% over the window
+    tracked = 0.075           # name +7.5% — tracked the tape
+    lagged = 0.03             # name +3% — rose, but lagged badly
+
+    # absolute view: "moved 7.5%" busts the +-5% NEUTRAL band -> miss
+    assert _is_hit("NEUTRAL", tracked) is False
+    # relative view: excess is -0.5% -> inside the band -> hit
+    assert _is_hit("NEUTRAL", tracked - benchmark) is True
+
+    # a POSITIVE call is "up" absolutely but lost to the index
+    assert _is_hit("POSITIVE", lagged) is True
+    assert _is_hit("POSITIVE", lagged - benchmark) is False
+
+
+def test_brier_punishes_confident_misses():
+    from app.engines.analyst_calibration import _brier
+
+    assert _brier(90, True) == pytest.approx(0.01)     # confident and right
+    assert _brier(90, False) == pytest.approx(0.81)    # confident and wrong
+    assert _brier(50, True) == pytest.approx(0.25)     # coin flip
+    assert _brier(50, False) == pytest.approx(0.25)
+    assert _brier(None, True) is None                  # unscoreable
+    # out-of-range conviction is clamped, not crashed
+    assert _brier(150, True) == pytest.approx(0.0)
+
+
+def test_fill_benchmark_returns_computes_excess(db_engine, monkeypatch):
+    """benchmark_return/excess_return are filled for resolved predictions, using
+    the benchmark's return over the same window."""
+    monkeypatch.setattr("app.engines.analyst_calibration.get_engine", lambda: db_engine)
+    from app.engines.analyst_calibration import _fill_benchmark_returns
+
+    run_dt = datetime.now(timezone.utc) - timedelta(days=120)
+    target_date = run_dt + timedelta(days=91)
+
+    with db_engine.connect() as conn:
+        # name: 100 -> 120 (+20%)
+        _seed_price(conn, "AAPL", run_dt, 100.0)
+        _seed_price(conn, "AAPL", target_date, 120.0)
+        # benchmark: 400 -> 440 (+10%)
+        _seed_price(conn, "SPY", run_dt, 400.0)
+        _seed_price(conn, "SPY", target_date, 440.0)
+        conn.execute(text(
+            "INSERT INTO analyst_predictions "
+            "(symbol, region, run_ts, predicted_target, predicted_view, methodology_used, "
+            " conviction, sector, actual_price_3m, error_3m) "
+            "VALUES ('AAPL','us',:ts,130.0,'POSITIVE','[\"revenue_dcf\"]',80,'Technology',120.0,-0.077)"
+        ), {"ts": run_dt.isoformat()})
+        conn.commit()
+
+        n = _fill_benchmark_returns(conn, "us")
+        conn.commit()
+
+        row = conn.execute(text(
+            "SELECT benchmark_return_3m, excess_return_3m FROM analyst_predictions WHERE symbol='AAPL'"
+        )).fetchone()
+
+    assert n == 1
+    assert row[0] == pytest.approx(0.10, abs=1e-6)   # benchmark +10%
+    assert row[1] == pytest.approx(0.10, abs=1e-6)   # 20% - 10% excess
+
+
+def test_conviction_calibration_persists_buckets(db_engine, monkeypatch):
+    """Conviction buckets get a realized hit rate + Brier, so a stated
+    conviction can be checked against outcomes."""
+    monkeypatch.setattr("app.engines.analyst_calibration.get_engine", lambda: db_engine)
+    from app.engines.analyst_calibration import _compute_conviction_calibration
+
+    run_dt = datetime.now(timezone.utc) - timedelta(days=120)
+    with db_engine.connect() as conn:
+        # 6 high-conviction POSITIVE calls, all with positive excess -> hit rate 1.0
+        for i in range(6):
+            conn.execute(text(
+                "INSERT INTO analyst_predictions "
+                "(symbol, region, run_ts, predicted_target, predicted_view, methodology_used, "
+                " conviction, sector, actual_price_3m, error_3m, benchmark_return_3m, excess_return_3m) "
+                "VALUES (:s,'us',:ts,100.0,'POSITIVE','[\"revenue_dcf\"]',85,'Technology',110.0,0.1,0.02,0.08)"
+            ), {"s": f"SYM{i}", "ts": run_dt.isoformat()})
+        conn.commit()
+        written = _compute_conviction_calibration(conn, "us")
+        conn.commit()
+
+        row = conn.execute(text(
+            "SELECT bucket_lo, sample_size, hit_rate_vs_benchmark, brier_score, mean_conviction "
+            "FROM conviction_calibration WHERE time_horizon_days = 63"
+        )).fetchone()
+
+    assert written >= 1
+    assert row[0] == 80                      # 80-101 bucket
+    assert row[1] == 6
+    assert row[2] == pytest.approx(1.0)
+    assert row[3] == pytest.approx((0.85 - 1.0) ** 2, abs=1e-4)
+    assert row[4] == pytest.approx(85.0)
+
+
+def test_run_calibration_update_reports_new_metrics(db_engine, monkeypatch):
+    """The entry point surfaces the new counters without breaking the old ones."""
+    monkeypatch.setattr("app.engines.analyst_calibration.get_engine", lambda: db_engine)
+    from app.engines.analyst_calibration import run_calibration_update
+
+    result = run_calibration_update(region="us")
+    assert result["ok"] is True
+    assert "predictions_updated" in result
+    assert "benchmark_returns_filled" in result
+    assert "conviction_buckets" in result
+
+
+# ---------------------------------------------------------------------------
 # _compute_methodology_accuracy
 # ---------------------------------------------------------------------------
 
