@@ -33,6 +33,13 @@ from sqlalchemy import text
 log = logging.getLogger(__name__)
 
 INSIDER_MODEL_VERSION = "insider_flow:v1"
+POWERED VERDICT (E7/10x-plan 1C, 2026-07-27): NOT a false-null — a genuine non-stationary NULL. After the durable
+--skip-covered crawl deepened coverage to 66+ names pre-2010 (180 names / 113k rows, 2008+), the powered quarterly
+test (76 anchors, 2008-2026, 90d) shows mean_IC 0.0006, L/S Sharpe -0.06 (~zero) and SIGN-FLIPS across halves:
+H1(08-17) +0.255 -> H2(17-27) -0.391. Orthogonal (corr_to_SPY -0.086) but NO stationary edge = textbook
+post-publication decay/reversal of the Cohen-Malloy-Pomorski insider anomaly (arbitraged away after ~2017, and
+weakest in our rated large/mid-cap universe). NOT admittable. The crawl data is a permanent reusable asset.
+
 INSIDER_HORIZON_DAYS = 90
 WINDOW_DAYS = 180        # trailing window over which insider buying is accumulated
 MIN_DOLLAR = 1e4         # ignore trivial transactions

@@ -809,12 +809,72 @@ def persist_fund_snapshot(anchor: str | None = None, *, model_version: str = LED
     return out
 
 
+# FX carry settlement hook — the fx_carry:v1 pod seals FX_<CCY> pseudo-symbols (G10 FX has no market_price_daily
+# rows), so their forward return is computed from the FRED DEX spot series + the fx_short_rates panel. Mirrors
+# fx_carry_pod.CCY_SPOT (ccy -> FRED DEX series, is_usd_per_ccy); kept inline to avoid an import cycle on the
+# settlement hot path (fx_carry_pod -> combined_book -> forward_ledger).
+_FX_SPOT_SETTLE = {
+    "EUR": ("DEXUSEU", True), "GBP": ("DEXUSUK", True), "AUD": ("DEXUSAL", True),
+    "NZD": ("DEXUSNZ", True), "JPY": ("DEXJPUS", False), "CAD": ("DEXCAUS", False),
+    "CHF": ("DEXSZUS", False), "SEK": ("DEXSDUS", False), "NOK": ("DEXNOUS", False),
+}
+
+
+def _fx_fwd_return(conn, ccy: str, anchor: str, h: int):
+    """Forward TOTAL return (spot appreciation + carry accrual) of a LONG-CCY-vs-USD position over the horizon,
+    from the FRED DEX spot series + the fx_short_rates panel. Position SIGN is applied by the caller via `weight`
+    (a short leg gets the negative automatically). PIT-safe at settlement: settle_book only calls this once the
+    anchor has matured (anchor <= today - horizon), so the anchor+h spot is a realized price, not a leak. The rate
+    differential is the one KNOWN at the anchor (the carry locked in), held flat over the period — matches the
+    pod's net_return_series construction. Never raises. Returns None (leg simply defers) if data is missing."""
+    try:
+        m = _FX_SPOT_SETTLE.get(ccy)
+        if not m:
+            return None
+        ser, usd_per = m
+        ad = datetime.strptime(str(anchor)[:10], "%Y-%m-%d").date()
+
+        def _spot(d):
+            row = conn.execute(text("SELECT value FROM macro_fred_series WHERE series_id=:s AND value IS NOT NULL "
+                                    "AND CAST(date AS text) <= :d ORDER BY date DESC LIMIT 1"),
+                               {"s": ser, "d": d}).fetchone()
+            if not row or float(row[0]) == 0:
+                return None
+            v = float(row[0])
+            return v if usd_per else 1.0 / v
+
+        def _rate(cc, d):
+            row = conn.execute(text("SELECT rate_pct FROM fx_short_rates WHERE currency=:c AND rate_pct IS NOT NULL "
+                                    "AND CAST(date AS text) <= :d ORDER BY date DESC LIMIT 1"),
+                               {"c": cc, "d": d}).fetchone()
+            return float(row[0]) if row else None
+
+        d0 = str(anchor)[:10]
+        p0 = _spot(d0)
+        p1 = _spot((ad + timedelta(days=h)).isoformat())
+        if not (p0 and p1 and p0 > 0):
+            return None
+        spot_ret = p1 / p0 - 1.0
+        r_ccy, r_usd = _rate(ccy, d0), _rate("USD", d0)
+        carry = ((r_ccy - r_usd) / 100.0) * (h / 365.0) if (r_ccy is not None and r_usd is not None) else 0.0
+        return spot_ret + carry
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
 def _fwd_return_any(conn, sym: str, anchor: str, h: int):
     """Forward return that works for BOTH equities (sharadar_sep, split+div-adjusted) AND ETFs/other symbols
     (market_price_daily fallback, split-adjusted only). The sector-rotation + multistrat books hold sector ETFs
     that are NOT in sharadar_sep, so settlement must fall back to market_price_daily or their legs never settle.
-    Never raises. (Caveat: market_price_daily ETF closes are not dividend-adjusted -> ETF total return is slightly
-    understated; consistent with the rotation backtest, which uses the same source.)"""
+    FX_<CCY> pseudo-symbols (the fx_carry pod) settle via the DEX-based FX hook. Never raises. (Caveat:
+    market_price_daily ETF closes are not dividend-adjusted -> ETF total return is slightly understated;
+    consistent with the rotation backtest, which uses the same source.)"""
+    if sym.startswith("FX_"):
+        return _fx_fwd_return(conn, sym[3:], anchor, h)
     try:
         r = pa._fwd_return(conn, sym, anchor, h)
         if r is not None:

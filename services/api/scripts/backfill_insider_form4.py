@@ -95,11 +95,15 @@ def main() -> None:
     ap.add_argument("--symbols", default=None, help="comma-separated (else the rated universe)")
     ap.add_argument("--limit", type=int, default=500)
     ap.add_argument("--since", default="2003-01-01")
+    ap.add_argument("--skip-covered", action="store_true",
+                    help="RESUMABLE: skip symbols already deep (>=5 txns with transaction_date <= since+400d). "
+                         "Makes re-invocations monotonic — safe to re-kick after a kill without redundant fetches.")
     args = ap.parse_args()
     _ensure_env()
     from app.engines import insider_engine as ie
     from app.db import get_engine
     from sqlalchemy import text
+    from datetime import date, timedelta
 
     with get_engine().connect() as conn:
         if args.symbols:
@@ -107,6 +111,14 @@ def main() -> None:
         else:
             syms = [r[0] for r in conn.execute(text(
                 "SELECT DISTINCT symbol FROM sell_side_ratings LIMIT :n"), {"n": args.limit}).fetchall()]
+        if args.skip_covered:
+            cutoff = (date.fromisoformat(args.since) + timedelta(days=400)).isoformat()
+            covered = {r[0] for r in conn.execute(text(
+                "SELECT symbol FROM insider_transactions WHERE transaction_date <= :c "
+                "GROUP BY symbol HAVING count(*) >= 5"), {"c": cutoff}).fetchall()}
+            before = len(syms)
+            syms = [s for s in syms if s not in covered]
+            print(f"skip-covered: {before - len(syms)} already deep, {len(syms)} remaining", flush=True)
         print(f"backfilling Form 4 for {len(syms)} symbols since {args.since}", flush=True)
         total = 0
         for i, sym in enumerate(syms):

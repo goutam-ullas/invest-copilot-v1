@@ -49,6 +49,18 @@ def main() -> None:
     args = ap.parse_args()
 
     _ensure_env()
+
+    # Keep pod INSTRUMENT prices fresh (sector/country/vol ETFs — yfinance-sourced, NOT in the Polygon pipeline;
+    # prod scheduler is off) so the deterministic ETF pods can seal at the CURRENT month. Best-effort — never
+    # blocks the cadence. (Futures @SYM have their own scripts/backfill_futures.py.)
+    try:
+        from scripts.refresh_pod_instruments import refresh as _refresh_pod_prices
+        _rp = _refresh_pod_prices()
+        print("REFRESH_PODS " + json.dumps({k: _rp.get(k) for k in ("ok", "n_instruments", "total_rows", "error")}),
+              flush=True)
+    except Exception as _e:
+        print("REFRESH_PODS skipped: " + str(_e), flush=True)
+
     from app.evals import forward_ledger as fl
 
     max_names = 4 if args.smoke else args.max_names
@@ -100,6 +112,16 @@ def main() -> None:
     from app.evals import forensic_pod as frp
     from app.evals import insider_pod as ip
     from app.evals import assumption_pod as apd
+    from app.evals import futures_pod as fp          # E7/10x-plan 2A — futures TSMOM (upgrades trend)
+    from app.evals import tailhedge_pod as th        # E7-3 — VIXM crisis-hedge sleeve
+    from app.evals import options_pod as op          # E4-4 — options-flow positioning
+    from app.evals import universe_breadth as ub     # E6-2/E7-2 — high-capacity deterministic book
+    from app.evals import qv_pod as qp                # deterministic QV equity book — separate track + MV-multistrat leg
+    from app.evals import country_rotation_pod as crp # 1G — cross-country ETF rotation (crisis-hedge diversifier)
+    from app.evals import cot_pod as ctp              # breadth Tier-1 #1 — COT positioning (fade crowded specs)
+    from app.evals import credit_pod as cdp           # breadth Tier-1 #2 — IG credit carry (LQD-vs-IEF, Baa spread)
+    from app.evals import fx_carry_pod as fxp          # breadth — G10 FX carry (new asset class; DEX+rate panel)
+    from app.evals import merger_pod as mgp            # 2C — merger-arb (deal-completion premium; rescued 2026-07-28)
     book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
     # Every pod persists its OWN sealed track (deterministic pods + the LLM assumption pod). insider no-ops until
     # the Form-4 crawl runs; assumption reads existing packets (no LLM). All return {ok:False} gracefully on no-data.
@@ -120,6 +142,41 @@ def main() -> None:
          lambda a: ip.persist_insider_book(anchor=a)),
         ("assumption_value_gap", apd.ASSUMPTION_MODEL_VERSION, apd.ASSUMPTION_HORIZON_DAYS,
          lambda a: apd.persist_assumption_book(anchor=a)),
+        # E7/10x-plan — the four previously-orphaned books (hand-seeded at one anchor; now accumulate each run):
+        ("futures_tsmom", fp.FUTURES_MODEL_VERSION, fp.FUTURES_HORIZON_DAYS,
+         lambda a: fp.persist_futures_book(anchor=a)),
+        ("long_vol_tail_mt", th.TAIL_MT_MODEL_VERSION, th.TAIL_HORIZON_DAYS,
+         lambda a: th.persist_tail_book(anchor=a)),           # defaults to mid-term VIXM
+        ("options_flow", op.OPTIONS_MODEL_VERSION, op.OPTIONS_HORIZON_DAYS,
+         lambda a: op.persist_options_book(anchor=a)),
+        ("univ_breadth_lo", ub.UNIV_MODEL_VERSION, 90,
+         lambda a: ub.persist_universe_book(anchor=a)),       # long-only, N=1000
+        # DETERMINISTIC QV factor book — sealed SEPARATELY from the LLM neutral_ls so the forward ledger can
+        # answer "is the LLM equity book worth its cost vs a free factor book?" (its own qv_factor:v1 track).
+        ("qv_factor", qp.QV_MODEL_VERSION, qp.QV_HORIZON_DAYS,
+         lambda a: qp.persist_qv_book(anchor=a)),
+        # v2 (QV + net-share-issuance seat) — sealed as a PARALLEL track each cadence so the forward ledger can
+        # arbitrate v1 vs v2 before any swap of the live multistrat equity leg (Lever-2, commit cae47a91).
+        ("qv_factor_v2", qp.QV2_MODEL_VERSION, qp.QV_HORIZON_DAYS,
+         lambda a: qp.persist_qv2_book(anchor=a)),
+        # 1G — country/regional-equity rotation (crisis-hedge diversifier; corr +0.065 to the US-sector pod, not
+        # redundant). Flat in a credit crisis (guard reused from rotation_pod).
+        ("country_rotation", crp.COUNTRY_MODEL_VERSION, crp.COUNTRY_HORIZON_DAYS,
+         lambda a: crp.persist_country_book(anchor=a)),
+        # breadth Tier-1 #1 — COT positioning (fade crowded-spec extremes on 14 futures; admitted 2026-07-28).
+        ("cot_positioning", ctp.COT_MODEL_VERSION, ctp.COT_HORIZON_DAYS,
+         lambda a: ctp.persist_cot_book(anchor=a)),
+        # breadth Tier-1 #2 — IG credit carry (LQD-vs-IEF duration-hedged, Baa spread level-z; admitted 2026-07-28).
+        ("credit_carry", cdp.CREDIT_MODEL_VERSION, cdp.CREDIT_HORIZON_DAYS,
+         lambda a: cdp.persist_credit_book(anchor=a)),
+        # breadth — G10 FX carry (LS top/bottom-3 by rate differential; admitted 2026-07-28). Seals FX_<CCY>
+        # pseudo-symbols as a dated commitment; live settlement pending a DEX-based FX return hook in the ledger.
+        ("fx_carry", fxp.FX_MODEL_VERSION, fxp.FX_HORIZON_DAYS,
+         lambda a: fxp.persist_fx_book(anchor=a)),
+        # 2C — merger-arb (deal-completion premium; admitted, rescued from an orphaned branch 2026-07-28). Reads the
+        # merger_arb_deals snapshot (EDGAR cash deals 2001+); re-crawl periodically so the snapshot doesn't decay.
+        ("merger_arb", mgp.MERGER_MODEL_VERSION, mgp.MERGER_HORIZON_DAYS,
+         lambda a: mgp.persist_merger_book(anchor=a)),
     ]
     for label, mv, _hz, fn in pod_persisters:
         r = fn(book_anchor)
@@ -146,6 +203,40 @@ def main() -> None:
                                                         "derisk_factor", "crisis", "error")}})
         print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
 
+        # FULLY-DETERMINISTIC multistrat (QV factor equity leg + 4 deterministic pods) — needs NO LLM arm, so it
+        # seals FREE every run. Dual EC vs MV tracks so the forward ledger arbitrates equal-capital vs the
+        # walk-forward-validated edge-weighting (mean-variance) live. All-deterministic legs => MV can PIT-estimate
+        # every pod's edge (impossible with the LLM neutral_ls leg, which has no net series).
+        det = cb.deterministic_multistrat_specs()
+        print("MULTISTRAT_DETERMINISTIC " + json.dumps([f"{mv}/{bt}" for mv, bt in det]), flush=True)
+        dec = cb.persist_multistrat_book(book_anchor, pod_specs=det, label="multistrat_det_ec")
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_det_ec",
+                             **{k: dec.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        dmv = cb.persist_multistrat_mv(book_anchor, pod_specs=det)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mv",
+                             **{k: dmv.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        # CONCENTRATION-FLOORED mean-var: pins the equity leg at a floor and edge-weights the rest. Fixes the
+        # score-proportional dilution that made adding proven pods LOOK like it degraded OOS Sharpe (9-pod
+        # score-prop ~1.01 vs floored ~1.54). Fourth allocator track for the ledger to arbitrate.
+        dmvf = cb.persist_multistrat_mvf(book_anchor, pod_specs=det)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mvf",
+                             **{k: dmvf.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        # VOL-TARGETED floored-MV — the investable-PRODUCT track: the best Sharpe allocator scaled (notional/gross,
+        # PIT vol-target, retail-2x cap) so the ~3%-vol book delivers a competitive absolute RETURN. 5th allocator.
+        dvt = cb.persist_multistrat_mvf_vt(book_anchor, pod_specs=det)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mvf_vt",
+                             **{k: dvt.get(k) for k in ("ok", "anchor", "n_positions", "leverage", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        # 1A-b: equal-capital + mechanical per-pod DRAWDOWN STOPS — the parallel track that tests whether stops
+        # rescue equal-capital (the worst OOS scheme). MV already self-de-risks, so stops matter most for EC.
+        dds = cb.persist_multistrat_book(book_anchor, pod_specs=det, label="multistrat_det_ec_ds", drawdown_stops=True)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_det_ec_ds",
+                             **{k: dds.get(k) for k in ("ok", "anchor", "n_positions", "error")}})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+
     # Settle each DETERMINISTIC pod at its OWN horizon FIRST (90d for the fast pods, ~252d for forensic), so the
     # 365d default pass below doesn't mis-settle a matured pod at the wrong horizon.
     out["settle_pods"] = {}
@@ -156,6 +247,18 @@ def main() -> None:
     # legs dominate the horizon; ETF legs price via the market_price_daily fallback in _fwd_return_any).
     out["settle_book"] = fl.settle_book()
     print("SETTLE_BOOK " + json.dumps(out["settle_book"], default=str), flush=True)
+
+    # FORWARD paper VOL-RISK-PREMIUM track ($0) — seal the current cycle's delta-neutral short strangle + settle
+    # any matured cycle. Keeps the options question open at zero cost, accumulating a clean cross-regime VRP read
+    # (the standalone verdict was under-powered, not settled). Best-effort: the seal needs the S3 flat files
+    # (worker-only creds), so it no-ops gracefully off-worker. NEVER trades.
+    try:
+        from app.evals import options_vrp_track as vrp
+        out["vrp_seal"] = vrp.seal_month()
+        out["vrp_settle"] = vrp.settle()
+        print("VRP " + json.dumps({"seal": out["vrp_seal"], "settle": out["vrp_settle"]}, default=str), flush=True)
+    except Exception as e:
+        print("VRP skipped: " + str(e), flush=True)
 
     persisted = sum(int(s.get("persisted") or 0) for s in out["snapshots"])
     books_ok = sum(1 for b in out["books"] if b.get("ok"))

@@ -16,7 +16,10 @@ from __future__ import annotations
 import os
 
 # (yfinance ticker, storage symbol)
-VOL_INSTRUMENTS = [("VIXY", "VIXY"), ("SVXY", "SVXY"), ("^VIX", "VIX")]
+#  VXZ / VIXM = MID-TERM (4-7mo) VIX futures ETNs/ETFs — FAR lower contango roll-bleed than front-month VIXY,
+#  while still rising (less, but positively) in crashes → the tail-hedge instrument (E7-3) that front-month VIXY
+#  can't express. VXZ 2009+, VIXM 2011+.
+VOL_INSTRUMENTS = [("VIXY", "VIXY"), ("SVXY", "SVXY"), ("^VIX", "VIX"), ("VXZ", "VXZ"), ("VIXM", "VIXM")]
 START = "2004-01-01"
 
 

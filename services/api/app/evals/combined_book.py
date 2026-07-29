@@ -191,12 +191,74 @@ def default_multistrat_specs():
     Equity-SELECTION pods (rating_drift/forensic/assumption) are NOT here — EXTENSION 3 proved them redundant."""
     from . import forward_ledger as fl
     from . import rotation_pod as rp
-    from . import trend_pod as tp
+    from . import futures_pod as fp
     from . import carry_pod as cp
+    from . import tailhedge_pod as th
+    from . import country_rotation_pod as crp
+    from . import cot_pod as ctp
+    # NOTE: options-flow was admitted 2026-07-27 then DE-ADMITTED same day — its edge was a LOOKAHEAD artifact
+    # (month-aggregated put/call overlapped the forward-return window; PIT IC 0.013 t=0.61 ~zero). See options_pod.
     return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
-            (tp.TREND_MODEL_VERSION, "trend_tsmom"),
-            (cp.CARRY_MODEL_VERSION, "carry_curve")]
+            # E7/10x-plan 2A: futures TSMOM (Sharpe 0.332) REPLACES the ETF trend_tsmom (~0.02) — same trend family,
+            # real contracts, 16x the sleeve Sharpe, same corr_to_SPY -0.02. Swapped at a FRESH anchor (write-once).
+            (fp.FUTURES_MODEL_VERSION, "futures_trend"),
+            (cp.CARRY_MODEL_VERSION, "carry_curve"),
+            # E7-3b: the MID-TERM (VIXM) long-vol CRISIS-HEDGE sleeve — admitted via the combined-overlay test
+            # (helps the combined book: maxDD -11.4%->-8.2%, Sharpe 0.86->0.99; front-month VIXY hurt it).
+            (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt"),
+            # 1G: country/regional-equity rotation — crisis-hedge diversifier (corr +0.065 to the US-sector pod →
+            # not redundant; positive dotcom/GFC/COVID). See deterministic_multistrat_specs.
+            (crp.COUNTRY_MODEL_VERSION, "country_rotation"),
+            (ctp.COT_MODEL_VERSION, "cot_positioning")]  # breadth Tier-1 #1 — see deterministic_multistrat_specs
+
+
+def deterministic_multistrat_specs():
+    """FULLY-DETERMINISTIC multistrat pod set: the deterministic QV factor book as the equity leg (in place of
+    the LLM `neutral_ls`) + the four deterministic diversifier pods. Every leg exposes a deep monthly
+    net_return_series, so (a) it seals FREE every cadence run (no gated LLM arm needed) and (b) mean-variance
+    weighting can estimate EVERY pod's edge PIT — impossible with the LLM fund, which has no net series. Sealed as
+    parallel EC + MV tracks so the forward ledger arbitrates equal-capital vs edge-weighting live. See
+    [[powered-monthly-book-validation]]: walk-forward OOS showed edge-weighting (mean-var) held ~QV's Sharpe with
+    ~20% less vol / shallower maxDD, while equal-capital was the WORST scheme."""
+    from . import qv_pod as qp
+    from . import rotation_pod as rp
+    from . import futures_pod as fp
+    from . import carry_pod as cp
+    from . import tailhedge_pod as th
+    from . import country_rotation_pod as crp
+    from . import cot_pod as ctp
+    from . import credit_pod as cdp
+    from . import fx_carry_pod as fxp
+    from . import merger_pod as mgp
+    # NOTE: options-flow (1B) was DE-ADMITTED 2026-07-27 — lookahead artifact, PIT edge ~zero (see options_pod).
+    return [(qp.QV_MODEL_VERSION, "qv_factor"),
+            (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
+            (fp.FUTURES_MODEL_VERSION, "futures_trend"),
+            (cp.CARRY_MODEL_VERSION, "carry_curve"),
+            (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt"),
+            # 1G: country/regional-equity rotation — ADMITTED 2026-07-27 as a crisis-hedge diversifier (net Sharpe
+            # 0.19, corr +0.09 to SPY, -0.07 to the book, and only +0.065 to the US-SECTOR rotation pod → NOT
+            # redundant; positive in dotcom/GFC/COVID). Deep 1997+ international ETF panel.
+            (crp.COUNTRY_MODEL_VERSION, "country_rotation"),
+            # Breadth Tier-1 #1: COT positioning (fade crowded-spec extremes on 14 futures) — ADMITTED 2026-07-28
+            # (net Sharpe 0.29, H1 0.28/H2 0.35 robust OOS, corr -0.166 to the book, -0.14 to the trend pod).
+            (ctp.COT_MODEL_VERSION, "cot_positioning"),
+            # Breadth Tier-1 #2 (SALVAGED): IG credit carry (LQD-vs-IEF duration-hedged, Baa spread level-z) —
+            # ADMITTED 2026-07-28. The Sprint-1 HYG reject was a signal/instrument mismatch; matching the Baa (IG)
+            # signal to LQD (IG) + a deep 1990+ z-window flips it: net 0.24, H1 0.11/H2 0.52 (both +), corr_book
+            # 0.195 (<0.30), corr_carry_curve -0.13 (a distinct credit axis, not the duration pod). Low-weight.
+            (cdp.CREDIT_MODEL_VERSION, "credit_carry"),
+            # Breadth: G10 FX carry (LS top/bottom-3 by rate differential) — ADMITTED 2026-07-28. A NEW asset class
+            # (currencies): net Sharpe 0.389, H1 0.53/H2 0.25 both +, corr_book -0.161 (<0.30, admits on the Sharpe
+            # arm). Risk-ON / crisis-fragile (GFC -0.18) → NOT a hedge; DD-guard/low-weight contains the tail.
+            # Analysis via net_return_series; live seal settles through forward_ledger._fx_fwd_return (DEX+rate hook).
+            (fxp.FX_MODEL_VERSION, "fx_carry"),
+            # 2C: merger-arb (deal-completion premium, EDGAR cash deals 2001+) — ADMITTED (net Sharpe 0.42, corr
+            # -0.13 to the hedge sleeve). Was built + admitted but ORPHANED on an unmerged branch; rescued 2026-07-28.
+            # CRISIS-FRAGILE (GFC -1.09, maxDD -57%) — a decorrelated return stream, NOT drawdown insurance; the
+            # drawdown-stop / risk-parity tracks contain its tail.
+            (mgp.MERGER_MODEL_VERSION, "merger_arb")]
 
 
 # ---------------------------------------------------------------------------
@@ -222,9 +284,36 @@ def _pod_net_series(book_type: str):
     if book_type == "trend_tsmom":
         from . import trend_pod as tp
         return tp.net_return_series()
+    if book_type == "futures_trend":
+        from . import futures_pod as fp
+        return fp.net_return_series()
     if book_type == "carry_curve":
         from . import carry_pod as cp
         return cp.net_return_series()
+    if book_type == "long_vol_tail_mt":
+        from . import tailhedge_pod as th
+        return th.net_return_series()      # defaults to mid-term VIXM
+    if book_type == "qv_factor":
+        from . import qv_pod as qp
+        return qp.net_return_series()      # cached deterministic QV monthly series (factor_pod_series table)
+    if book_type == "options_flow":
+        from . import options_pod as op
+        return op.net_return_series()      # thin (~2yr) options positioning-flow monthly L/S
+    if book_type == "country_rotation":
+        from . import country_rotation_pod as crp
+        return crp.net_return_series()     # 1G — cross-country ETF rotation (deep 1997+), crisis-hedge
+    if book_type == "cot_positioning":
+        from . import cot_pod as ctp
+        return ctp.net_return_series()     # breadth Tier-1 #1 — COT positioning fade-extreme (14 futures)
+    if book_type == "credit_carry":
+        from . import credit_pod as cdp
+        return cdp.net_return_series()     # salvaged — IG credit carry (LQD-vs-IEF, Baa spread)
+    if book_type == "fx_carry":
+        from . import fx_carry_pod as fxp
+        return fxp.net_return_series()     # breadth — G10 FX carry (new asset class; DEX+rate panel)
+    if book_type == "merger_arb":
+        from . import merger_pod as mgp
+        return mgp.net_return_series()     # 2C — deal-completion premium (EDGAR cash deals 2001+)
     return None
 
 
@@ -241,6 +330,158 @@ def _pit_vol(book_type: str, anchor: str, *, window_m: int = RP_TRAILING_M, min_
         return None
     v = _std([s[m] for m in window])
     return (v * math.sqrt(12.0)) if v > 0 else None      # monthly -> annualized
+
+
+# --- MV (edge-aware) capital weighting — the walk-forward-validated alternative to equal-capital ---------------
+# Walk-forward OOS (2026-07-27, [[powered-monthly-book-validation]]) showed equal-capital is the WORST scheme
+# (it over-allocates to weak pods; catastrophic once the 22.7%-vol tail is 1/N), inverse-vol rewards LOW VOL not
+# EDGE, and mean-variance (proportional to trailing mean/variance, capped) held ~the strong pod's Sharpe with
+# ~20% less vol / shallower maxDD — and the concentration did NOT overfit (it survived walk-forward). This is that
+# scheme, PIT (trailing data only), capped for robustness, so it is Goodhart-defensible and sealable.
+MV_MAX_WEIGHT = 0.60     # cap any single pod's capital (robustness — avoid all-in the top pod)
+MV_TRAILING_M = 36
+MV_MIN_OBS = 18
+# Concentration floor for the dominant EQUITY leg (the meanvar_floored track). Plain score-proportional mean-var
+# DILUTES the efficient equity leg as pods are added (its share falls 60%->38% going 3->9 pods, and the blend
+# Sharpe tracks it down 1.39->1.01 — the "adding proven pods degraded OOS" artifact). Pinning the equity leg at a
+# floor and edge-weighting the REST fixes it: the 9-pod OOS recovers to ~1.54 and the added diversifiers help
+# (validated 2013-26, floor 0.55/0.60/0.65 -> 1.52/1.54/1.55). Floored at MV_MAX_WEIGHT for symmetry with the cap.
+EQUITY_LEG_BOOK = "qv_factor"
+EQUITY_FLOOR = 0.60
+
+
+def _pit_meanvar(book_type: str, anchor: str, *, window_m: int = MV_TRAILING_M, min_obs: int = MV_MIN_OBS):
+    """PIT trailing edge-per-risk (mean / variance) of a deterministic pod using ONLY months strictly before the
+    anchor (walk-forward). Clipped at 0 (a pod with negative trailing mean gets no capital). None if not
+    estimable."""
+    s = _pod_net_series(book_type)
+    if not s:
+        return None
+    ym = str(anchor)[:7]
+    months = sorted(m for m in s if m < ym)
+    window = months[-window_m:] if window_m else months
+    if len(window) < min_obs:
+        return None
+    xs = [s[m] for m in window]
+    mu = sum(xs) / len(xs)
+    var = _std(xs) ** 2
+    if var <= 0:
+        return None
+    return max(0.0, mu / var)
+
+
+def meanvar_weights(pod_specs, anchor: str, *, max_weight: float = MV_MAX_WEIGHT) -> tuple[dict, dict]:
+    """PIT mean-variance capital weights across pods: proportional to max(0, trailing mean/variance), capped at
+    max_weight and renormalized (iterative water-fill). Walk-forward — no look-ahead, so it is sealable. Pods
+    without a net series (the LLM fund) get the MEDIAN of the estimable raw scores as a neutral stand-in; if NO
+    pod is estimable, falls back to equal-capital. Returns (weights, diag). Never raises."""
+    raw = {spec: _pit_meanvar(spec[1], anchor) for spec in pod_specs}
+    present = [v for v in raw.values() if v is not None]
+    n = len(pod_specs)
+    if not present:
+        return ({spec: 1.0 / n for spec in pod_specs}, {"scheme": "meanvar", "fallback": "equal_capital"})
+    med = _median(present)
+    score = {spec: (raw[spec] if raw[spec] is not None else med) for spec in pod_specs}
+    tot = sum(score.values()) or 1.0
+    w = {spec: score[spec] / tot for spec in pod_specs}
+    if max_weight and max_weight < 1.0:
+        for _ in range(8):
+            over = {s: v for s, v in w.items() if v > max_weight + 1e-12}
+            if not over:
+                break
+            for s in over:
+                w[s] = max_weight
+            rem = max(0.0, 1.0 - max_weight * len(over))
+            under = {s: w[s] for s in w if s not in over}
+            utot = sum(under.values()) or 1.0
+            for s in under:
+                w[s] = rem * under[s] / utot
+    diag = {"scheme": "meanvar", "max_weight": max_weight,
+            "raw_edge": {f"{m}/{b}": (round(raw[(m, b)], 4) if raw[(m, b)] is not None else None)
+                         for (m, b) in pod_specs},
+            "weights": {f"{m}/{b}": round(w[(m, b)], 3) for (m, b) in pod_specs}}
+    return w, diag
+
+
+def meanvar_floored_weights(pod_specs, anchor: str, *, equity_leg: str = EQUITY_LEG_BOOK,
+                            floor: float = EQUITY_FLOOR, max_weight: float = MV_MAX_WEIGHT) -> tuple[dict, dict]:
+    """CONCENTRATION-FLOORED mean-variance: pin the dominant EQUITY leg at `floor` capital, distribute the
+    remaining (1-floor) across the OTHER pods by their PIT mean-variance score. A robust stand-in for
+    covariance-aware Markowitz (which would keep the efficient leg dominant on its own) that avoids PIT
+    covariance-inversion blow-ups. Fixes the score-proportional failure where adding more positive-edge pods
+    enlarges the denominator and cannibalizes the equity leg's share (60%->38% going 3->9 pods) — which made the
+    blend Sharpe fall as proven pods were added. With the floor, the diversifier pods improve the non-equity
+    sleeve instead of stealing equity weight. PIT/walk-forward (floor is a fixed constant; the rest uses trailing
+    mean/var) -> sealable. Falls back to plain mean-var if the equity leg or the others are absent. Returns
+    (weights, diag). Never raises."""
+    others = [sp for sp in pod_specs if sp[1] != equity_leg]
+    eq = [sp for sp in pod_specs if sp[1] == equity_leg]
+    if not eq or not others:
+        return meanvar_weights(pod_specs, anchor, max_weight=max_weight)
+    ow, _ = meanvar_weights(others, anchor, max_weight=1.0)   # edge-weight the diversifier sleeve (uncapped within)
+    otot = sum(ow.values()) or 1.0
+    w = {eq[0]: floor}
+    for sp in others:
+        w[sp] = (1.0 - floor) * ow[sp] / otot
+    diag = {"scheme": "meanvar_floored", "equity_leg": equity_leg, "equity_floor": floor,
+            "weights": {f"{m}/{b}": round(w[(m, b)], 3) for (m, b) in pod_specs}}
+    return w, diag
+
+
+# --- 1A-b: mechanical per-pod DRAWDOWN STOPS -----------------------------------------------------------------
+# The plan's "single most portable piece of the desks' edge, zero infra": pre-committed, non-discretionary
+# stops that de-risk a pod as its OWN trailing drawdown deepens. PIT (trailing data only) → sealable. Applied as
+# an overlay ON TOP of any base weighting; freed capital redistributes to healthy pods. Sealed as a parallel
+# track so the ledger tests whether mechanical stops rescue equal-capital (the worst OOS scheme). NOTE:
+# mean-variance already self-de-risks (a drawdown pod has negative trailing edge → ~0 weight), so stops add most
+# to EQUAL-CAPITAL, which does not.
+DD_STOP_SOFT = -0.08     # begin de-risking a pod at -8% trailing drawdown
+DD_STOP_HARD = -0.20     # fully cut to the floor at -20%
+DD_STOP_FLOOR = 0.30     # never cut a pod below 30% of its base weight (avoid whipsaw-to-zero)
+
+
+def _pit_drawdown(book_type: str, anchor: str, *, window_m: int = MV_TRAILING_M, min_obs: int = MV_MIN_OBS):
+    """PIT trailing max drawdown (<=0) of a pod's cumulative net return over months strictly before the anchor.
+    None if not estimable. Walk-forward → no look-ahead."""
+    s = _pod_net_series(book_type)
+    if not s:
+        return None
+    ym = str(anchor)[:7]
+    months = sorted(m for m in s if m < ym)
+    window = months[-window_m:] if window_m else months
+    if len(window) < min_obs:
+        return None
+    eq = 1.0
+    pk = 1.0
+    dd = 0.0
+    for m in window:
+        eq *= (1.0 + s[m])
+        pk = max(pk, eq)
+        dd = min(dd, eq / pk - 1.0)
+    return dd
+
+
+def _dd_scaler(dd, *, soft: float = DD_STOP_SOFT, hard: float = DD_STOP_HARD, floor: float = DD_STOP_FLOOR) -> float:
+    """Mechanical stop: 1.0 above `soft`, linear down to `floor` between soft and hard, `floor` below hard."""
+    if dd is None or dd >= soft:
+        return 1.0
+    if dd <= hard:
+        return floor
+    frac = (soft - dd) / (soft - hard)     # 0..1 as dd goes soft..hard
+    return round(1.0 - frac * (1.0 - floor), 3)
+
+
+def drawdown_stop_weights(base_weights: dict, pod_specs, anchor: str, **kw) -> tuple[dict, dict]:
+    """Apply mechanical per-pod drawdown stops to a base capital-weight dict, renormalized to preserve gross
+    (freed capital → healthy pods). PIT → sealable. Returns (weights, diag). Never raises."""
+    scal = {sp: _dd_scaler(_pit_drawdown(sp[1], anchor), **kw) for sp in pod_specs}
+    w = {sp: base_weights.get(sp, 0.0) * scal[sp] for sp in pod_specs}
+    tot = sum(w.values()) or 1.0
+    w = {sp: v / tot for sp, v in w.items()}
+    diag = {"scheme": "drawdown_stops", "soft": DD_STOP_SOFT, "hard": DD_STOP_HARD, "floor": DD_STOP_FLOOR,
+            "scalers": {f"{m}/{b}": scal[(m, b)] for (m, b) in pod_specs},
+            "weights": {f"{m}/{b}": round(w[(m, b)], 3) for (m, b) in pod_specs}}
+    return w, diag
 
 
 def _median(xs):
@@ -368,7 +609,7 @@ def persist_multistrat_riskparity(anchor: str, *, pod_specs=None, target_vol: fl
 
 
 def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: str = "combined_multistrat:v1",
-                            label: str = "multistrat", region: str = "us") -> dict:
+                            label: str = "multistrat", drawdown_stops: bool = False, region: str = "us") -> dict:
     """CROSS-model-version combined book: equal-capital merge of pods that live under DIFFERENT model_versions
     (unlike persist_combined_book, which merges book_types within ONE arm). pod_specs = [(model_version,
     book_type), ...]; reads each pod's sealed weights at `anchor`, equal-capital sums (Goodhart-clean), and
@@ -379,7 +620,11 @@ def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: s
     from ..db import get_engine
     from sqlalchemy import text
     pod_specs = pod_specs or default_multistrat_specs()
-    a_cap = 1.0 / len(pod_specs)
+    # base = equal-capital (1/N, Goodhart-clean). Optional 1A-b overlay: mechanical per-pod drawdown stops.
+    w = {spec: 1.0 / len(pod_specs) for spec in pod_specs}
+    ddiag = None
+    if drawdown_stops:
+        w, ddiag = drawdown_stop_weights(w, pod_specs, anchor)
     try:
         with get_engine().connect() as conn:
             fl._ensure_book_table(conn)
@@ -392,15 +637,147 @@ def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: s
                 if not rows:
                     return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
                 for sym, wt, sec in rows:
-                    merged[sym] = merged.get(sym, 0.0) + a_cap * float(wt)
+                    merged[sym] = merged.get(sym, 0.0) + w[(mv, bt)] * float(wt)
                     sectors[sym] = sec
-            merged = {s: w for s, w in merged.items() if abs(w) > 1e-9}
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
             diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
     except Exception as e:
         log.warning("persist_multistrat_book failed: %s", e)
         return {"ok": False, "error": str(e)}
     return {"ok": True, "anchor": anchor, "model_version": out_model_version, "label": label,
             "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged), "diagnostics": diag,
+            "drawdown_stops": ddiag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
+def persist_multistrat_mv(anchor: str, *, pod_specs=None, max_weight: float = MV_MAX_WEIGHT,
+                          out_model_version: str = "combined_multistrat:v1",
+                          label: str = "multistrat_mv", region: str = "us") -> dict:
+    """MEAN-VARIANCE (edge-aware) combined book, sealed as a PARALLEL track to equal-capital + risk-parity — the
+    forward ledger arbitrates all three. PIT-trailing mean/variance capital weights (capped, walk-forward — the
+    scheme that won the OOS horse-race, [[powered-monthly-book-validation]]) applied to each pod's sealed name
+    weights, unioned and sealed write-once. Requires every leg to expose a net series (use
+    deterministic_multistrat_specs). NEVER trades or moves money. Never raises."""
+    from . import forward_ledger as fl
+    from sqlalchemy import text
+    pod_specs = pod_specs or deterministic_multistrat_specs()
+    w, wdiag = meanvar_weights(pod_specs, anchor, max_weight=max_weight)
+    try:
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            merged, sectors = {}, {}
+            for (mv, bt) in pod_specs:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight, sector FROM paper_book_positions "
+                    "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+                    {"mv": mv, "bt": bt, "a": anchor}).fetchall()
+                if not rows:
+                    return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
+                for sym, wt, sec in rows:
+                    merged[sym] = merged.get(sym, 0.0) + w[(mv, bt)] * float(wt)
+                    sectors[sym] = sec
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
+    except Exception as e:
+        log.warning("persist_multistrat_mv failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
+            "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
+            "meanvar": wdiag, "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
+def persist_multistrat_mvf(anchor: str, *, pod_specs=None, floor: float = EQUITY_FLOOR,
+                           equity_leg: str = EQUITY_LEG_BOOK, out_model_version: str = "combined_multistrat:v1",
+                           label: str = "multistrat_mvf", region: str = "us") -> dict:
+    """CONCENTRATION-FLOORED mean-variance combined book — a FOURTH parallel track alongside equal-capital (label
+    'multistrat'), score-proportional mean-var ('multistrat_mv'), and risk-parity ('multistrat_riskparity'). Pins
+    the equity leg at `floor` and edge-weights the rest, fixing the score-proportional dilution that made adding
+    proven pods LOOK like it degraded OOS Sharpe (9-pod score-prop ~1.01 vs floored ~1.54). The forward ledger
+    arbitrates all four allocators head-to-head. Requires every leg to expose a net series (use
+    deterministic_multistrat_specs). NEVER trades or moves money. Never raises."""
+    from . import forward_ledger as fl
+    from sqlalchemy import text
+    pod_specs = pod_specs or deterministic_multistrat_specs()
+    w, wdiag = meanvar_floored_weights(pod_specs, anchor, equity_leg=equity_leg, floor=floor)
+    try:
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            merged, sectors = {}, {}
+            for (mv, bt) in pod_specs:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight, sector FROM paper_book_positions "
+                    "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+                    {"mv": mv, "bt": bt, "a": anchor}).fetchall()
+                if not rows:
+                    return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
+                for sym, wt, sec in rows:
+                    merged[sym] = merged.get(sym, 0.0) + w[(mv, bt)] * float(wt)
+                    sectors[sym] = sec
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
+    except Exception as e:
+        log.warning("persist_multistrat_mvf failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
+            "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
+            "meanvar_floored": wdiag, "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
+# Vol-targeting for the INVESTABLE-PRODUCT track. The floored-MV book is the best Sharpe allocator (~1.54) but
+# runs only ~3% annual vol -> ~5% return, because it's a market-neutral equity leg + futures/FX pods. Investors
+# buy RETURN, not Sharpe. Scaling the book to a vol target (notional/gross leverage at ~rf — NOT retail cash
+# margin, which carry would destroy) is Sharpe-NEUTRAL but ~doubles the absolute return at the retail-realistic 2x
+# cap. This is the single most product-relevant lever the structural-innovations research surfaced.
+MVF_VT_TARGET_VOL = 0.10        # 10% annual vol target
+MVF_VT_MAX_LEVERAGE = 2.0      # retail-realistic cap (the book wants ~3.3x; the cap binds)
+MVF_VT_MIN_LEVERAGE = 0.5
+
+
+def persist_multistrat_mvf_vt(anchor: str, *, pod_specs=None, floor: float = EQUITY_FLOOR,
+                              target_vol: float = MVF_VT_TARGET_VOL, max_leverage: float = MVF_VT_MAX_LEVERAGE,
+                              out_model_version: str = "combined_multistrat:v1",
+                              label: str = "multistrat_mvf_vt", region: str = "us") -> dict:
+    """VOL-TARGETED floored-mean-var book — the investable-PRODUCT track. Takes the floored-MV allocation (best
+    Sharpe) and scales it by a PIT vol-target leverage (target_vol / trailing book vol, clamped to
+    [MIN,MAX]_LEVERAGE) so the ~3%-vol book delivers a competitive absolute RETURN. Leverage is notional/gross
+    (the equity leg is L/S gross; futures/carry/FX embed financing at ~rf) — NOT cash margin. Sharpe-neutral vs
+    the mvf track; the forward ledger records the levered return. A 5th parallel allocator track. NEVER trades."""
+    from . import forward_ledger as fl
+    from sqlalchemy import text
+    pod_specs = pod_specs or deterministic_multistrat_specs()
+    w, wdiag = meanvar_floored_weights(pod_specs, anchor, floor=floor)
+    cvol, dd = _combined_trailing_stats(pod_specs, w, anchor)
+    lev = min(max_leverage, max(MVF_VT_MIN_LEVERAGE, target_vol / cvol)) if (cvol and cvol > 0) else 1.0
+    lev = round(lev, 3)
+    ws = {spec: w[spec] * lev for spec in w}
+    try:
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            merged, sectors = {}, {}
+            for (mv, bt) in pod_specs:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight, sector FROM paper_book_positions "
+                    "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+                    {"mv": mv, "bt": bt, "a": anchor}).fetchall()
+                if not rows:
+                    return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
+                for sym, wt, sec in rows:
+                    merged[sym] = merged.get(sym, 0.0) + ws[(mv, bt)] * float(wt)
+                    sectors[sym] = sec
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
+    except Exception as e:
+        log.warning("persist_multistrat_mvf_vt failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
+            "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
+            "leverage": lev, "trailing_vol": round(cvol, 4) if cvol else None, "target_vol": target_vol,
+            "meanvar_floored": wdiag, "diagnostics": diag,
             "commitment_digest": (commit or {}).get("committed_digest"),
             "first_seal": (commit or {}).get("first_seal")}
 
