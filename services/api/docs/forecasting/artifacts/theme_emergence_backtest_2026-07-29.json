@@ -1,0 +1,1008 @@
+{
+  "ok": true,
+  "generated_note": "deterministic; no LLM in loop => cutoff-safe by construction",
+  "params": {
+    "anchors": [
+      "2022-12-31",
+      "2023-06-30",
+      "2023-12-31"
+    ],
+    "horizons_days": [
+      548,
+      1095
+    ],
+    "min_filers": 30,
+    "lookback_days": 730
+  },
+  "aggregate_excess_over_broad": {
+    "548": {
+      "rising_themes_excess_vs_broad_mean": 0.0196,
+      "n_rising_obs": 18,
+      "not_rising_themes_excess_vs_broad_mean": 0.1706,
+      "n_not_rising_obs": 8,
+      "rising_minus_not_rising": -0.151
+    },
+    "1095": {
+      "rising_themes_excess_vs_broad_mean": 0.1216,
+      "n_rising_obs": 18,
+      "not_rising_themes_excess_vs_broad_mean": 0.4913,
+      "n_not_rising_obs": 8,
+      "rising_minus_not_rising": -0.3697
+    }
+  },
+  "adequacy": "Corpus is broad only from ~2022 (pre-2022 ITEM_1_BUSINESS coverage is 1-40 filers/yr), so the emergence SLOPE is measured over a short, mostly-2022+ window and the forward horizons barely mature. Treat any excess-return signal as SUGGESTIVE, not a verdict \u2014 the honest state is forward-only until the bulk EDGAR ingest deepens pre-2022 breadth (then re-run with earlier anchors).",
+  "per_anchor": [
+    {
+      "anchor": "2022-12-31",
+      "broad_universe_n": 416,
+      "broad_forward": {
+        "548": {
+          "n_named": 416,
+          "n_measured": 413,
+          "dropped_no_entry": 3,
+          "dropped_no_exit": 0,
+          "mean_ret": 0.4107,
+          "median_ret": 0.2225
+        },
+        "1095": {
+          "n_named": 416,
+          "n_measured": 413,
+          "dropped_no_entry": 3,
+          "dropped_no_exit": 0,
+          "mean_ret": 1.1623,
+          "median_ret": 0.4571
+        }
+      },
+      "themes": [
+        {
+          "theme": "AI compute infrastructure",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": 0.02485,
+            "latest_fraction": 0.1759,
+            "ratio_recent_prior": 1.022,
+            "rising": true
+          },
+          "n_exposed": 75,
+          "forward": {
+            "548": {
+              "n_named": 75,
+              "n_measured": 74,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.4412,
+              "median_ret": 0.2942
+            },
+            "1095": {
+              "n_named": 75,
+              "n_measured": 74,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.3086,
+              "median_ret": 0.5636
+            }
+          }
+        },
+        {
+          "theme": "GLP-1 / anti-obesity drugs",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": 0.0,
+            "latest_fraction": 0.0,
+            "ratio_recent_prior": null,
+            "rising": false
+          },
+          "n_exposed": 0,
+          "forward": {
+            "548": {
+              "n_named": 0,
+              "n_measured": 0,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": null,
+              "median_ret": null
+            },
+            "1095": {
+              "n_named": 0,
+              "n_measured": 0,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": null,
+              "median_ret": null
+            }
+          }
+        },
+        {
+          "theme": "Electrification of the grid",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": 0.01722,
+            "latest_fraction": 0.0843,
+            "ratio_recent_prior": 3.413,
+            "rising": true
+          },
+          "n_exposed": 35,
+          "forward": {
+            "548": {
+              "n_named": 35,
+              "n_measured": 35,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.4556,
+              "median_ret": 0.1872
+            },
+            "1095": {
+              "n_named": 35,
+              "n_measured": 35,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.4831,
+              "median_ret": 0.3696
+            }
+          }
+        },
+        {
+          "theme": "Reshoring / US industrial buildout",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": 0.00216,
+            "latest_fraction": 0.0072,
+            "ratio_recent_prior": null,
+            "rising": true
+          },
+          "n_exposed": 3,
+          "forward": {
+            "548": {
+              "n_named": 3,
+              "n_measured": 3,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.48,
+              "median_ret": 0.5282
+            },
+            "1095": {
+              "n_named": 3,
+              "n_measured": 3,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.3028,
+              "median_ret": 1.3064
+            }
+          }
+        },
+        {
+          "theme": "Cybersecurity",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": 0.00977,
+            "latest_fraction": 0.1133,
+            "ratio_recent_prior": 1.528,
+            "rising": true
+          },
+          "n_exposed": 48,
+          "forward": {
+            "548": {
+              "n_named": 48,
+              "n_measured": 48,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.44,
+              "median_ret": 0.2289
+            },
+            "1095": {
+              "n_named": 48,
+              "n_measured": 48,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.1346,
+              "median_ret": 0.3459
+            }
+          }
+        },
+        {
+          "theme": "Nuclear & SMR power for datacenters",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": -0.00084,
+            "latest_fraction": 0.0241,
+            "ratio_recent_prior": 0.976,
+            "rising": false
+          },
+          "n_exposed": 10,
+          "forward": {
+            "548": {
+              "n_named": 10,
+              "n_measured": 10,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.8956,
+              "median_ret": 0.5754
+            },
+            "1095": {
+              "n_named": 10,
+              "n_measured": 10,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.4144,
+              "median_ret": 1.7281
+            }
+          }
+        },
+        {
+          "theme": "Defense & Western rearmament",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": -0.02203,
+            "latest_fraction": 0.0337,
+            "ratio_recent_prior": 0.454,
+            "rising": false
+          },
+          "n_exposed": 15,
+          "forward": {
+            "548": {
+              "n_named": 15,
+              "n_measured": 15,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.5501,
+              "median_ret": 0.6051
+            },
+            "1095": {
+              "n_named": 15,
+              "n_measured": 15,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.8657,
+              "median_ret": 1.6936
+            }
+          }
+        },
+        {
+          "theme": "Commercial space economy",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": -0.00294,
+            "latest_fraction": 0.0795,
+            "ratio_recent_prior": 0.914,
+            "rising": false
+          },
+          "n_exposed": 33,
+          "forward": {
+            "548": {
+              "n_named": 33,
+              "n_measured": 33,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.2216,
+              "median_ret": 0.2058
+            },
+            "1095": {
+              "n_named": 33,
+              "n_measured": 33,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.3109,
+              "median_ret": 0.7932
+            }
+          }
+        },
+        {
+          "theme": "Water infrastructure & scarcity",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": 0.02448,
+            "latest_fraction": 0.1012,
+            "ratio_recent_prior": 1.65,
+            "rising": true
+          },
+          "n_exposed": 43,
+          "forward": {
+            "548": {
+              "n_named": 43,
+              "n_measured": 43,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.3834,
+              "median_ret": 0.2942
+            },
+            "1095": {
+              "n_named": 43,
+              "n_measured": 43,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.7985,
+              "median_ret": 0.3459
+            }
+          }
+        },
+        {
+          "theme": "Aging demographics & longevity care",
+          "signal": {
+            "n_years": 4,
+            "min_filers": 30,
+            "slope": 0.00783,
+            "latest_fraction": 0.053,
+            "ratio_recent_prior": 2.146,
+            "rising": true
+          },
+          "n_exposed": 23,
+          "forward": {
+            "548": {
+              "n_named": 23,
+              "n_measured": 23,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.5502,
+              "median_ret": 0.3354
+            },
+            "1095": {
+              "n_named": 23,
+              "n_measured": 23,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.301,
+              "median_ret": 0.4731
+            }
+          }
+        }
+      ]
+    },
+    {
+      "anchor": "2023-06-30",
+      "broad_universe_n": 423,
+      "broad_forward": {
+        "548": {
+          "n_named": 423,
+          "n_measured": 419,
+          "dropped_no_entry": 4,
+          "dropped_no_exit": 0,
+          "mean_ret": 0.4471,
+          "median_ret": 0.2379
+        },
+        "1095": {
+          "n_named": 423,
+          "n_measured": 419,
+          "dropped_no_entry": 4,
+          "dropped_no_exit": 0,
+          "mean_ret": 1.085,
+          "median_ret": 0.4499
+        }
+      },
+      "themes": [
+        {
+          "theme": "AI compute infrastructure",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.01521,
+            "latest_fraction": 0.1703,
+            "ratio_recent_prior": 0.93,
+            "rising": false
+          },
+          "n_exposed": 81,
+          "forward": {
+            "548": {
+              "n_named": 81,
+              "n_measured": 80,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.5878,
+              "median_ret": 0.2043
+            },
+            "1095": {
+              "n_named": 81,
+              "n_measured": 80,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.0083,
+              "median_ret": 0.2977
+            }
+          }
+        },
+        {
+          "theme": "GLP-1 / anti-obesity drugs",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.00054,
+            "latest_fraction": 0.0027,
+            "ratio_recent_prior": null,
+            "rising": true
+          },
+          "n_exposed": 1,
+          "forward": {
+            "548": {
+              "n_named": 1,
+              "n_measured": 1,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.3555,
+              "median_ret": 0.3555
+            },
+            "1095": {
+              "n_named": 1,
+              "n_measured": 1,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.2826,
+              "median_ret": 1.2826
+            }
+          }
+        },
+        {
+          "theme": "Electrification of the grid",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.02007,
+            "latest_fraction": 0.0973,
+            "ratio_recent_prior": 1.8,
+            "rising": true
+          },
+          "n_exposed": 44,
+          "forward": {
+            "548": {
+              "n_named": 44,
+              "n_measured": 43,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.2579,
+              "median_ret": 0.1152
+            },
+            "1095": {
+              "n_named": 44,
+              "n_measured": 43,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.5402,
+              "median_ret": 0.5585
+            }
+          }
+        },
+        {
+          "theme": "Reshoring / US industrial buildout",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.0045,
+            "latest_fraction": 0.0189,
+            "ratio_recent_prior": 5.25,
+            "rising": true
+          },
+          "n_exposed": 8,
+          "forward": {
+            "548": {
+              "n_named": 8,
+              "n_measured": 8,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.4932,
+              "median_ret": 0.687
+            },
+            "1095": {
+              "n_named": 8,
+              "n_measured": 8,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.519,
+              "median_ret": 1.3593
+            }
+          }
+        },
+        {
+          "theme": "Cybersecurity",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.0138,
+            "latest_fraction": 0.1297,
+            "ratio_recent_prior": 1.404,
+            "rising": true
+          },
+          "n_exposed": 58,
+          "forward": {
+            "548": {
+              "n_named": 58,
+              "n_measured": 57,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.4066,
+              "median_ret": 0.2269
+            },
+            "1095": {
+              "n_named": 58,
+              "n_measured": 57,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.0173,
+              "median_ret": 0.3409
+            }
+          }
+        },
+        {
+          "theme": "Nuclear & SMR power for datacenters",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.00107,
+            "latest_fraction": 0.0324,
+            "ratio_recent_prior": 1.353,
+            "rising": true
+          },
+          "n_exposed": 13,
+          "forward": {
+            "548": {
+              "n_named": 13,
+              "n_measured": 13,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.6626,
+              "median_ret": 0.5966
+            },
+            "1095": {
+              "n_named": 13,
+              "n_measured": 13,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 2.0038,
+              "median_ret": 0.8152
+            }
+          }
+        },
+        {
+          "theme": "Defense & Western rearmament",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": -0.01782,
+            "latest_fraction": 0.0378,
+            "ratio_recent_prior": 0.719,
+            "rising": false
+          },
+          "n_exposed": 17,
+          "forward": {
+            "548": {
+              "n_named": 17,
+              "n_measured": 17,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.5358,
+              "median_ret": 0.5966
+            },
+            "1095": {
+              "n_named": 17,
+              "n_measured": 17,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 2.0375,
+              "median_ret": 0.8662
+            }
+          }
+        },
+        {
+          "theme": "Commercial space economy",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": -0.00189,
+            "latest_fraction": 0.0811,
+            "ratio_recent_prior": 1.076,
+            "rising": false
+          },
+          "n_exposed": 39,
+          "forward": {
+            "548": {
+              "n_named": 39,
+              "n_measured": 39,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.7075,
+              "median_ret": 0.2379
+            },
+            "1095": {
+              "n_named": 39,
+              "n_measured": 39,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.9997,
+              "median_ret": 0.8662
+            }
+          }
+        },
+        {
+          "theme": "Water infrastructure & scarcity",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.02187,
+            "latest_fraction": 0.1108,
+            "ratio_recent_prior": 1.285,
+            "rising": true
+          },
+          "n_exposed": 46,
+          "forward": {
+            "548": {
+              "n_named": 46,
+              "n_measured": 46,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.2659,
+              "median_ret": 0.1754
+            },
+            "1095": {
+              "n_named": 46,
+              "n_measured": 46,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.1384,
+              "median_ret": 0.3072
+            }
+          }
+        },
+        {
+          "theme": "Aging demographics & longevity care",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.00775,
+            "latest_fraction": 0.0514,
+            "ratio_recent_prior": 1.34,
+            "rising": true
+          },
+          "n_exposed": 25,
+          "forward": {
+            "548": {
+              "n_named": 25,
+              "n_measured": 25,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.3156,
+              "median_ret": 0.2537
+            },
+            "1095": {
+              "n_named": 25,
+              "n_measured": 25,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.7763,
+              "median_ret": 0.6653
+            }
+          }
+        }
+      ]
+    },
+    {
+      "anchor": "2023-12-31",
+      "broad_universe_n": 425,
+      "broad_forward": {
+        "548": {
+          "n_named": 425,
+          "n_measured": 421,
+          "dropped_no_entry": 4,
+          "dropped_no_exit": 0,
+          "mean_ret": 0.4093,
+          "median_ret": 0.1639
+        },
+        "1095": {
+          "n_named": 425,
+          "n_measured": 421,
+          "dropped_no_entry": 4,
+          "dropped_no_exit": 0,
+          "mean_ret": 0.8413,
+          "median_ret": 0.3373
+        }
+      },
+      "themes": [
+        {
+          "theme": "AI compute infrastructure",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.01795,
+            "latest_fraction": 0.1842,
+            "ratio_recent_prior": 1.007,
+            "rising": true
+          },
+          "n_exposed": 88,
+          "forward": {
+            "548": {
+              "n_named": 88,
+              "n_measured": 87,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.5796,
+              "median_ret": 0.1542
+            },
+            "1095": {
+              "n_named": 88,
+              "n_measured": 87,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.0639,
+              "median_ret": 0.1282
+            }
+          }
+        },
+        {
+          "theme": "GLP-1 / anti-obesity drugs",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.00048,
+            "latest_fraction": 0.0024,
+            "ratio_recent_prior": null,
+            "rising": true
+          },
+          "n_exposed": 1,
+          "forward": {
+            "548": {
+              "n_named": 1,
+              "n_measured": 1,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.2973,
+              "median_ret": 0.2973
+            },
+            "1095": {
+              "n_named": 1,
+              "n_measured": 1,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.3921,
+              "median_ret": 1.3921
+            }
+          }
+        },
+        {
+          "theme": "Electrification of the grid",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.02213,
+            "latest_fraction": 0.1077,
+            "ratio_recent_prior": 2.006,
+            "rising": true
+          },
+          "n_exposed": 48,
+          "forward": {
+            "548": {
+              "n_named": 48,
+              "n_measured": 46,
+              "dropped_no_entry": 2,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.4721,
+              "median_ret": 0.2277
+            },
+            "1095": {
+              "n_named": 48,
+              "n_measured": 46,
+              "dropped_no_entry": 2,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.0787,
+              "median_ret": 0.5609
+            }
+          }
+        },
+        {
+          "theme": "Reshoring / US industrial buildout",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.00454,
+            "latest_fraction": 0.0191,
+            "ratio_recent_prior": 5.306,
+            "rising": true
+          },
+          "n_exposed": 8,
+          "forward": {
+            "548": {
+              "n_named": 8,
+              "n_measured": 8,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.1979,
+              "median_ret": 0.4174
+            },
+            "1095": {
+              "n_named": 8,
+              "n_measured": 8,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.0998,
+              "median_ret": 0.9833
+            }
+          }
+        },
+        {
+          "theme": "Cybersecurity",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.01367,
+            "latest_fraction": 0.1292,
+            "ratio_recent_prior": 1.414,
+            "rising": true
+          },
+          "n_exposed": 60,
+          "forward": {
+            "548": {
+              "n_named": 60,
+              "n_measured": 59,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.4492,
+              "median_ret": 0.1359
+            },
+            "1095": {
+              "n_named": 60,
+              "n_measured": 59,
+              "dropped_no_entry": 1,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.6525,
+              "median_ret": 0.3124
+            }
+          }
+        },
+        {
+          "theme": "Nuclear & SMR power for datacenters",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.0008,
+            "latest_fraction": 0.0311,
+            "ratio_recent_prior": 1.315,
+            "rising": true
+          },
+          "n_exposed": 13,
+          "forward": {
+            "548": {
+              "n_named": 13,
+              "n_measured": 13,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.1313,
+              "median_ret": 0.349
+            },
+            "1095": {
+              "n_named": 13,
+              "n_measured": 13,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.1832,
+              "median_ret": 0.558
+            }
+          }
+        },
+        {
+          "theme": "Defense & Western rearmament",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": -0.01724,
+            "latest_fraction": 0.0407,
+            "ratio_recent_prior": 0.786,
+            "rising": false
+          },
+          "n_exposed": 17,
+          "forward": {
+            "548": {
+              "n_named": 17,
+              "n_measured": 17,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.5852,
+              "median_ret": 0.478
+            },
+            "1095": {
+              "n_named": 17,
+              "n_measured": 17,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.2398,
+              "median_ret": 0.4252
+            }
+          }
+        },
+        {
+          "theme": "Commercial space economy",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": -0.00137,
+            "latest_fraction": 0.0837,
+            "ratio_recent_prior": 1.123,
+            "rising": false
+          },
+          "n_exposed": 40,
+          "forward": {
+            "548": {
+              "n_named": 40,
+              "n_measured": 40,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.6733,
+              "median_ret": 0.3389
+            },
+            "1095": {
+              "n_named": 40,
+              "n_measured": 40,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 1.4784,
+              "median_ret": 0.558
+            }
+          }
+        },
+        {
+          "theme": "Water infrastructure & scarcity",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.02219,
+            "latest_fraction": 0.1124,
+            "ratio_recent_prior": 1.316,
+            "rising": true
+          },
+          "n_exposed": 48,
+          "forward": {
+            "548": {
+              "n_named": 48,
+              "n_measured": 48,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.1707,
+              "median_ret": 0.1296
+            },
+            "1095": {
+              "n_named": 48,
+              "n_measured": 48,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.775,
+              "median_ret": 0.1195
+            }
+          }
+        },
+        {
+          "theme": "Aging demographics & longevity care",
+          "signal": {
+            "n_years": 5,
+            "min_filers": 30,
+            "slope": 0.00657,
+            "latest_fraction": 0.0455,
+            "ratio_recent_prior": 1.194,
+            "rising": true
+          },
+          "n_exposed": 25,
+          "forward": {
+            "548": {
+              "n_named": 25,
+              "n_measured": 25,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.281,
+              "median_ret": 0.1639
+            },
+            "1095": {
+              "n_named": 25,
+              "n_measured": 25,
+              "dropped_no_entry": 0,
+              "dropped_no_exit": 0,
+              "mean_ret": 0.5256,
+              "median_ret": 0.4657
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

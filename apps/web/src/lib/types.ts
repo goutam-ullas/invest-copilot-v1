@@ -562,6 +562,94 @@ export type OpportunitiesResponse = {
   error?: string | null;
 };
 
+// ── Themes: comprehension discovery surface (research-not-advice) ──────────
+// A durable secular theme mapped to its value chain: exposed pure-plays, NON-OBVIOUS
+// second-order "picks & shovels", the crowded/priced-in DOWN-rank, mechanism + falsifiers,
+// behind a verification gate (symbol-resolution + mechanism fact-check). Companies to
+// EXAMINE — never recommendations to buy.
+export type ThemeCompany = {
+  ticker?: string | null;        // original ticker as named by the scorer (pre-resolution)
+  input_ticker?: string;
+  resolved_ticker: string | null;
+  ticker_corrected?: boolean;
+  name?: string | null;
+  sector?: string | null;
+  industry?: string | null;
+  marketcap_m?: number | null;
+  revenue_m?: number | null;
+  revenue_exposure_pct?: number | null; // pure_play — honest % of revenue levered to the theme
+  purity_band?: string | null;          // pure_play — PURE|HIGH|MODERATE|TANGENTIAL
+  hop?: string | null;                   // second_order — supplier|enabler|infrastructure|landlord|adjacent_demand
+  mechanism?: string | null;             // pure_play
+  causal_chain?: string | null;          // second_order — X needs Y; Y wins if theme scales
+  why_non_obvious?: string | null;       // second_order — why the crowd overlooks this name
+  mechanism_verdict?: "OK" | "WRONG" | "UNSURE" | string;
+  mechanism_note?: string | null;
+  surfaced?: boolean;                    // false => hidden by the gate (unresolved or WRONG mechanism)
+  verification?: {
+    resolved?: boolean;
+    resolution?: string | null;
+    mechanism_verdict?: string;
+    reason?: string;
+  };
+};
+
+export type ThemeCrowded = {
+  ticker: string;
+  name?: string | null;
+  sector?: string | null;
+  industry?: string | null;
+};
+
+export type ThemeVerification = {
+  checked: number;
+  surfaced: number;
+  dropped_unresolved: number;
+  mechanism_wrong: number;
+  hallucination_rate: number;
+  mechanism_wrong_rate: number;
+  gate?: string;
+  dropped?: Array<{ ticker?: string; name?: string; reason?: string }>;
+};
+
+export type ThemeCatalogItem = {
+  slug: string;
+  theme: string;
+  description: string;
+  cached?: boolean;
+  as_of?: string;
+  last_run?: string;
+};
+
+export type ThemesResponse = {
+  ok: boolean;
+  themes?: ThemeCatalogItem[];
+  disclaimer?: string;
+  skipped?: boolean;
+  error?: string | null;
+};
+
+export type ThemeDetail = {
+  ok: boolean;
+  slug?: string;
+  theme?: string;
+  description?: string;
+  one_line_thesis?: string | null;
+  pure_play?: ThemeCompany[];
+  second_order?: ThemeCompany[];
+  second_order_total?: number; // total surfaced second-order names (when Starter-gated to a preview)
+  already_crowded?: ThemeCrowded[];
+  falsifiers?: string[];
+  verification?: ThemeVerification;
+  disclaimer?: string;
+  gated?: boolean;
+  upgrade_feature?: string;
+  model?: string;
+  cached?: boolean;
+  as_of?: string;
+  error?: string | null;
+};
+
 // Doc Loader
 export type DocLoaderLatestMeta = {
   run_ts?: string | null;

@@ -4628,6 +4628,45 @@ export async function getMarketRead(
   );
 }
 
+// ── Themes: comprehension discovery surface (research-not-advice) ──────────
+// The `NEXT_PUBLIC_THEME_DEV_SAMPLE=1` flag (default off, dev-only) serves a bundled
+// sample when the backend route is absent (e.g. previewing against a backend that hasn't
+// deployed the theme engine yet) so the surface can be built/verified offline. It NEVER
+// activates in prod (flag defaults off) and only fills in when the real call returns null.
+const THEME_DEV_SAMPLE = process.env.NEXT_PUBLIC_THEME_DEV_SAMPLE === "1";
+
+/** Curated catalog of durable secular themes + per-theme freshness. Research, not advice. */
+export async function getThemes(): Promise<import("./types").ThemesResponse> {
+  const r = await fetchJson<import("./types").ThemesResponse>(
+    `/engines/themes`,
+    undefined,
+    { directBackend: true, timeoutMs: 10_000, soft404: true },
+  );
+  if ((!r || !r.ok) && THEME_DEV_SAMPLE) {
+    const { THEME_SAMPLE_CATALOG } = await import("./themeDevSample");
+    return { ok: true, themes: THEME_SAMPLE_CATALOG, disclaimer: THEME_SAMPLE_DISCLAIMER };
+  }
+  return r || { ok: false, themes: [] };
+}
+
+/** Full verified analysis for one catalog theme (value-chain map + exposed + second-order
+ *  + crowded down-rank + mechanism + falsifiers). `soft404 → null` for unknown/undeployed. */
+export async function getThemeDetail(slug: string): Promise<import("./types").ThemeDetail | null> {
+  const r = await fetchJson<import("./types").ThemeDetail>(
+    `/engines/themes/${encodeURIComponent(slug)}`,
+    undefined,
+    { directBackend: true, timeoutMs: 20_000, soft404: true },
+  );
+  if ((!r || !r.ok) && THEME_DEV_SAMPLE) {
+    const { THEME_SAMPLE_DETAIL } = await import("./themeDevSample");
+    return THEME_SAMPLE_DETAIL[slug] || null;
+  }
+  return r;
+}
+
+const THEME_SAMPLE_DISCLAIMER =
+  "Research, not advice. Themes and companies to EXAMINE — not recommendations to buy. Baskets, not single names. A human forms the conviction.";
+
 /** A2 — queue a mid-stream steering redirect for a running agentic analysis,
  *  targeting the stream's nonce (from the 'stream_id' meta event). Fire-and-
  *  forget; the loop folds it in at the next iteration. */

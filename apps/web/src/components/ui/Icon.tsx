@@ -66,6 +66,7 @@ import {
   Shuffle,
   ShieldCheck,
   Compass,
+  Layers,
 } from "lucide-react";
 
 /** Semantic glyph names used across the nav/chrome. Intent-named, not icon-named. */
@@ -78,6 +79,7 @@ export const ICON_MAP = {
   ipo: Rocket,
   markets: ChartColumn,
   sectors: PieChart,
+  themes: Layers,
   macro: Activity,
   saved: Bookmark,
   deploy: Compass,

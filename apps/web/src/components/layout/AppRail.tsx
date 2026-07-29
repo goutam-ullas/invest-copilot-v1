@@ -55,6 +55,7 @@ const ICON = {
   portfolio: "portfolio",
   positions: "positions",
   ideas: "ideas",
+  themes: "themes",
   ipo: "ipo",
   markets: "markets",
   saved: "saved",
@@ -97,6 +98,12 @@ const DEPLOY_NAV: NavItem = { label: VIEW_TITLES.deploy, view: "deploy", screen:
 // SIMPLE_NAV "More" popover (IPOs + Sectors) byte-identical.
 const IPO_NAV: NavItem = { label: VIEW_TITLES.ipo, view: "ipo", icon: ICON.ipo };
 
+// Themes — the comprehension DISCOVERY surface (research-not-advice). Its own
+// working-surface view (no `screen`), sitting beside Ideas: browse durable secular
+// themes → value chain → non-obvious second-order "picks & shovels", crowded down-rank,
+// mechanism + falsifiers, all behind a verification gate. Routes via onChangeView.
+const THEMES_NAV: NavItem = { label: VIEW_TITLES.themes, view: "themes", icon: ICON.themes };
+
 function RailIcon({ name }: { name: IconName }) {
   return <Icon name={name} size={19} />;
 }
@@ -116,8 +123,8 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const rdCore = PRIMARY_NAV.filter((n) => n.view !== "ideas"); // Today, Portfolio, Positions
   const rdIdeas = PRIMARY_NAV.filter((n) => n.view === "ideas"); // [Ideas]
   const railItems: NavItem[] = SIMPLE_NAV
-    ? (rd ? [...rdCore, DEPLOY_NAV, ...rdIdeas, IPO_NAV, MARKETS_NAV] : PRIMARY_NAV)
-    : (rd ? [...NAV_ITEMS.filter((n) => n.view !== "sectors"), DEPLOY_NAV, MARKETS_NAV] : NAV_ITEMS);
+    ? (rd ? [...rdCore, DEPLOY_NAV, ...rdIdeas, THEMES_NAV, IPO_NAV, MARKETS_NAV] : [...PRIMARY_NAV, THEMES_NAV])
+    : (rd ? [...NAV_ITEMS.filter((n) => n.view !== "sectors"), THEMES_NAV, DEPLOY_NAV, MARKETS_NAV] : [...NAV_ITEMS, THEMES_NAV]);
   const moreItems: NavItem[] = SIMPLE_NAV && !rd ? MORE_NAV : [];
 
   useEffect(() => {

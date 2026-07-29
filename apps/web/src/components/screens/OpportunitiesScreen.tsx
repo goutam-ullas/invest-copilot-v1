@@ -30,9 +30,10 @@ import { CompareTable } from "@/components/shared/CompareTable";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
+import { ThemesSection } from "@/components/themes/ThemesSection";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 
-export type OppView = "ideas" | "saved" | "sectors" | "macro" | "ipo";
+export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -57,6 +58,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
     consumeNavigate();
     const section = (lastNavigate as any).section;
     if (section === "sectors") setView("sectors");
+    else if (section === "themes") setView("themes");
     else if (section === "saved") setView("saved");
     else if (section === "macro") setView("macro");
     else if (section === "ipo") setView("ipo");
@@ -224,9 +226,9 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
           item there, so the in-view tab row would be redundant. */}
       {!hideTabs && (
         <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4, flexWrap: "wrap" }}>
-          {(["ideas", "ipo", "saved", "sectors", "macro"] as OppView[]).map((v) => (
+          {(["ideas", "themes", "ipo", "saved", "sectors", "macro"] as OppView[]).map((v) => (
             <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
-              {v === "ideas" ? "Ideas" : v === "ipo" ? "IPOs" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
+              {v === "ideas" ? "Ideas" : v === "themes" ? "Themes" : v === "ipo" ? "IPOs" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
             </button>
           ))}
         </div>
@@ -262,6 +264,9 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
           )}
         </div>
       )}
+
+      {/* ── Themes (comprehension discovery — research-not-advice) ── */}
+      {view === "themes" && <ThemesSection onOpenResearch={onOpenResearch} />}
 
       {/* ── Market backdrop (macro) ──────────────────────────────── */}
       {view === "macro" && (

@@ -11628,3 +11628,67 @@ def record_allocation_conviction_route(
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("error", "failed"))
     return res
+
+
+# ── Themes: comprehension discovery surface (research-not-advice) ───────────
+# Maps durable secular themes -> value chain -> exposed + NON-OBVIOUS second-order
+# "picks & shovels" names, sized, with the crowded/priced-in DOWN-rank + falsifiers,
+# behind a mandatory verification gate (symbol-resolution + mechanism fact-check).
+# The surface presents a LIST TO EXAMINE, never a recommendation. Baskets, not single
+# names. See docs/forecasting/multibagger-llm-analyst-and-theme-pod.md.
+
+@router.get("/themes")
+def get_themes(user_id: str = Depends(get_request_user_id)):
+    """Curated catalog of durable themes + per-theme freshness. Research, not advice."""
+    from app.engines.theme_engine import list_themes
+    return list_themes()
+
+
+def _theme_is_pro(user_id: str) -> bool:
+    if not settings.PLAN_GATING_ENABLED:
+        return True
+    try:
+        from app.engines.billing import is_plan_at_least
+        return is_plan_at_least(user_id, "pro")
+    except Exception:
+        return False
+
+
+@router.get("/themes/{slug}")
+def get_theme_detail(slug: str, user_id: str = Depends(get_request_user_id)):
+    """Full verified analysis for one CATALOG theme (value-chain map + exposed +
+    second-order + crowded down-rank + mechanism + falsifiers).
+
+    Catalog-only (bounds LLM cost — cheap Haiku, cached by month). Serves the persisted
+    analysis; generates once on a cache miss. Show-don't-hide: Starter gets pure-play +
+    a preview of the second-order names with `gated: true`; Pro gets the full basket.
+    """
+    from app.engines.theme_engine import curated_themes, run_theme_analysis, _slug
+
+    match = next(((t, d) for (t, d) in curated_themes() if _slug(t) == slug), None)
+    if match is None:
+        raise HTTPException(status_code=404, detail=f"Unknown theme '{slug}'")
+    theme, desc = match
+    result = run_theme_analysis(theme, desc)
+    if not result.get("ok"):
+        raise HTTPException(status_code=503, detail=result.get("error") or "theme analysis unavailable")
+
+    result["slug"] = slug
+    result["description"] = desc
+    result["disclaimer"] = (
+        "Research, not advice. Companies to EXAMINE — not recommendations to buy. Crowded/priced-in "
+        "names are down-ranked; exposure %s are estimates; verify before acting. A human forms the conviction."
+    )
+
+    is_pro = _theme_is_pro(user_id)
+    if not is_pro:
+        # Show-don't-hide: surface pure-plays + a 2-name preview of the non-obvious
+        # second-order picks (the Pro value-add), flagged gated for the upgrade CTA.
+        full_second = [x for x in (result.get("second_order") or []) if x.get("surfaced")]
+        result["second_order_total"] = len(full_second)
+        result["second_order"] = full_second[:2]
+        result["gated"] = True
+        result["upgrade_feature"] = "theme_second_order"
+    else:
+        result["gated"] = False
+    return result

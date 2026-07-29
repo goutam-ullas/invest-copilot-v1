@@ -35,7 +35,7 @@ import { convictionColor, convictionLabel, streetRatingLabel } from "@/lib/signa
 import { VerdictTrustLine } from "@/components/symbol/shared/VerdictTrustLine";
 
 export type ResearchContext = {
-  source: "opportunity" | "holding" | "search" | "copilot" | "onboarding";
+  source: "opportunity" | "holding" | "search" | "copilot" | "onboarding" | "theme";
   channel?: string;
   channel_reason?: string;
   portfolio_tags?: string[];
