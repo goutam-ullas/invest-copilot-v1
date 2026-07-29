@@ -13,6 +13,7 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
 import { OpportunitiesScreen, type OppView } from "@/components/screens/OpportunitiesScreen";
 import { ThemesSection } from "@/components/themes/ThemesSection";
+import { TrackAlongDashboard } from "@/components/track-along/TrackAlongDashboard";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { CanvasPanel } from "@/components/canvas/CanvasPanel";
@@ -1236,7 +1237,7 @@ export function AppLayout() {
                 Under the redesign, the Idea Studio (ideas/sectors/saved) brings
                 its own market-pulse header, so suppress the plain title there —
                 IPOs keep theirs (still a separate tab in this phase). */}
-            {(rightView === "ipo" || rightView === "themes" || (!rd && (rightView === "ideas" || rightView === "sectors" || rightView === "saved"))) && (
+            {(rightView === "ipo" || rightView === "themes" || rightView === "trackAlong" || (!rd && (rightView === "ideas" || rightView === "sectors" || rightView === "saved"))) && (
               <ViewHeader title={viewTitle(rightView, boardSymbol)} />
             )}
             {/* Themes — comprehension discovery surface (research-not-advice). Its own
@@ -1244,6 +1245,14 @@ export function AppLayout() {
             {rightView === "themes" && (
               <div style={{ padding: "0 16px 16px" }}>
                 <ThemesSection onOpenResearch={openBoard} />
+              </div>
+            )}
+            {/* Track-Along — the quant-book verifiability + replication surface
+                (research-not-advice). Shared <TrackAlongDashboard/> also renders the
+                standalone /track-along page, so both stay identical. */}
+            {rightView === "trackAlong" && (
+              <div style={{ padding: "0 16px 16px" }}>
+                <TrackAlongDashboard />
               </div>
             )}
             {/* Idea Studio (Flow A) — one steerable field replacing the

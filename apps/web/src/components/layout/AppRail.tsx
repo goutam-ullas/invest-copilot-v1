@@ -56,6 +56,7 @@ const ICON = {
   positions: "positions",
   ideas: "ideas",
   themes: "themes",
+  trackAlong: "trackAlong",
   ipo: "ipo",
   markets: "markets",
   saved: "saved",
@@ -104,6 +105,11 @@ const IPO_NAV: NavItem = { label: VIEW_TITLES.ipo, view: "ipo", icon: ICON.ipo }
 // mechanism + falsifiers, all behind a verification gate. Routes via onChangeView.
 const THEMES_NAV: NavItem = { label: VIEW_TITLES.themes, view: "themes", icon: ICON.themes };
 
+// Track-Along — the quant-book verifiability + replication surface (research-not-advice). Its own
+// working-surface view (no `screen`), sitting beside Themes: the model's current pod weights, monthly
+// rebalance diffs with reasoning, and the retail ETF-proxy kit. Routes via onChangeView.
+const TRACKALONG_NAV: NavItem = { label: VIEW_TITLES.trackAlong, view: "trackAlong", icon: ICON.trackAlong };
+
 function RailIcon({ name }: { name: IconName }) {
   return <Icon name={name} size={19} />;
 }
@@ -123,8 +129,8 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const rdCore = PRIMARY_NAV.filter((n) => n.view !== "ideas"); // Today, Portfolio, Positions
   const rdIdeas = PRIMARY_NAV.filter((n) => n.view === "ideas"); // [Ideas]
   const railItems: NavItem[] = SIMPLE_NAV
-    ? (rd ? [...rdCore, DEPLOY_NAV, ...rdIdeas, THEMES_NAV, IPO_NAV, MARKETS_NAV] : [...PRIMARY_NAV, THEMES_NAV])
-    : (rd ? [...NAV_ITEMS.filter((n) => n.view !== "sectors"), THEMES_NAV, DEPLOY_NAV, MARKETS_NAV] : [...NAV_ITEMS, THEMES_NAV]);
+    ? (rd ? [...rdCore, DEPLOY_NAV, ...rdIdeas, THEMES_NAV, TRACKALONG_NAV, IPO_NAV, MARKETS_NAV] : [...PRIMARY_NAV, THEMES_NAV, TRACKALONG_NAV])
+    : (rd ? [...NAV_ITEMS.filter((n) => n.view !== "sectors"), THEMES_NAV, TRACKALONG_NAV, DEPLOY_NAV, MARKETS_NAV] : [...NAV_ITEMS, THEMES_NAV, TRACKALONG_NAV]);
   const moreItems: NavItem[] = SIMPLE_NAV && !rd ? MORE_NAV : [];
 
   useEffect(() => {

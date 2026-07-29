@@ -250,6 +250,19 @@ export default function TrackRecordPage() {
       <BacktestEvidence />
       <TrackAlongTeaser />
 
+      {/* Thread A — research-VERDICT accuracy. A SEPARATE, not-yet-live product from the quant book
+          above (scored accuracy of POSITIVE/NEUTRAL/NEGATIVE stock verdicts). Collapsed so the two
+          threads don't interleave; first metrics Q3–Q4 2026. */}
+      <details style={{ marginTop: 44, background: "var(--card2)", border: "1px solid var(--border)", borderRadius: 12, padding: "16px 18px" }}>
+        <summary style={{ cursor: "pointer", fontSize: "1.05rem", fontWeight: 800, color: "var(--text)" }}>
+          Research-verdict accuracy — coming Q3–Q4 2026
+        </summary>
+        <p style={{ margin: "10px 0 20px", fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.55 }}>
+          A separate track from the quant book above: the scored accuracy of Dawo&apos;s POSITIVE / NEUTRAL /
+          NEGATIVE stock verdicts — hit rate, information coefficient, calibration. No data is published yet; the
+          first metrics appear in Q3–Q4 2026 as views reach their 3/6/12-month horizons.
+        </p>
+
       {/* Horizon selector */}
       <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
         {(["3mo", "6mo", "12mo"] as const).map((h) => (
@@ -701,6 +714,7 @@ export default function TrackRecordPage() {
           </footer>
         </>
       )}
+      </details>
 
       </main>
 

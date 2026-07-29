@@ -67,6 +67,7 @@ import {
   ShieldCheck,
   Compass,
   Layers,
+  Route,
 } from "lucide-react";
 
 /** Semantic glyph names used across the nav/chrome. Intent-named, not icon-named. */
@@ -80,6 +81,7 @@ export const ICON_MAP = {
   markets: ChartColumn,
   sectors: PieChart,
   themes: Layers,
+  trackAlong: Route,
   macro: Activity,
   saved: Bookmark,
   deploy: Compass,
