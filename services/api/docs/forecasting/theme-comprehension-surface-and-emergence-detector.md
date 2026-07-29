@@ -115,6 +115,16 @@ numbers). The detector's *diffusion* signal is real and cutoff-safe; its value a
 unproven and, in this thin window, unsupported. Re-run with pre-2022 anchors once B1 deepens the corpus, and
 prefer the forward-only `theme_forward_ledger` for the selection claim.
 
+**Hardened after the first run** (so a thin number can't be mistaken for a verdict): the backtest now has
+(1) a **corpus-depth gate** (`--min-corpus`, default 500) that *refuses to run* until pre-2022
+ITEM_1_BUSINESS coverage is deep enough — the thin-corpus 2022–23 run above is only reproducible with
+`--min-corpus=0`; and (2) a `--universe=picks` mode that uses `theme_engine`'s **verified surfaced picks**
+(fixing the empty term-match baskets for GLP-1/Reshoring) — the returns stay strictly PIT + survivorship-free
+and the emergence signal stays cutoff-safe; only basket *composition* carries a documented present-tense
+lookahead, which is why the honest selection arbiter remains the forward-only ledger, not this backtest. The
+fair re-run fires automatically once B1 clears the gate:
+`THEME_ENGINE_ENABLED=1 python scripts/backtest_theme_emergence.py --universe=picks --anchors=2016-12-31,2018-12-31,2020-12-31,2022-12-31`.
+
 ---
 
 ## What ships vs stays research
