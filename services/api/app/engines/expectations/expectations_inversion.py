@@ -98,6 +98,32 @@ XE_INVERSION_EXIT_MULTIPLE_ENABLED = os.getenv(
 _TV_GORDON_WEIGHT_HIGH_GROWTH = float(os.getenv("XE_INVERSION_TV_GORDON_W_HG", "0.3"))
 _TV_GORDON_WEIGHT_MATURE = float(os.getenv("XE_INVERSION_TV_GORDON_W_MATURE", "0.5"))
 
+# --- Quality / duration exit-multiple premium (fix #2b: the terminal-multiple ---
+# MAGNITUDE lever, for the staple residual fix #3's discount-rate channel can't
+# close). The prod validation showed KO/PG-type defensive names still print a 19%+
+# implied CAGR after the buyback + exit-multiple + WACC channels, because the
+# SECTOR-DEFAULT exit multiple (Consumer Staples 13x) sits well BELOW the ~18-20x
+# EV/EBITDA these durable, bond-like franchises actually and persistently trade at.
+# When the terminal multiple is too low, the solver makes up the missing terminal
+# value with implausible revenue growth. So (gated) we lift the exit multiple by a
+# bounded quality/duration premium — but ONLY for defensive/bond-proxy sectors,
+# where the sector default is demonstrably below the durable trading multiple.
+# Growth sectors (Technology 18x etc.) already carry a generous base, so they are
+# deliberately EXCLUDED to avoid over-deflating mature-tech names (CSCO/TXN), whose
+# residual is an FCF-conversion issue, not a terminal-multiple one. Composes on top
+# of fix #2 (requires the exit-multiple channel on). Default OFF → premium 1.0 →
+# byte-identical.
+XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED = os.getenv(
+    "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", "0").lower() in ("1", "true", "yes")
+_QEXIT_MAX_PREMIUM = float(os.getenv("XE_INVERSION_QEXIT_MAX_PREMIUM", "0.45"))
+_QEXIT_BASE_PREMIUM = float(os.getenv("XE_INVERSION_QEXIT_BASE_PREMIUM", "0.25"))
+_QEXIT_HIGH_ROIC_BONUS = float(os.getenv("XE_INVERSION_QEXIT_HIGH_ROIC_BONUS", "0.15"))
+# Durable-demand / bond-proxy sectors whose sector-default exit multiple sits
+# below their persistent trading multiple (match forward_model sector strings).
+_QEXIT_DEFENSIVE_SECTORS = {
+    "Consumer Staples", "Consumer Defensive", "Utilities",
+}
+
 # --- Quality / bond-proxy discount-rate compression (fix #3: the WACC/ERP -----
 # channel, for the mature-low-growth-PREMIUM residual the buyback + exit-multiple
 # channels leave behind — KO/CSCO-type names still print a 20%+ implied CAGR).
@@ -261,8 +287,35 @@ def exit_multiple_ctx_params(historical: dict, sector: str | None) -> tuple[floa
     roic = historical.get("hist_roic")
     is_high_growth = (historical.get("rev_cagr_5y") or 0.0) > 0.15
     exit_mult = _sector_exit_multiple(sector, roic, is_high_growth)
+    exit_mult *= quality_exit_premium(historical, sector, roic, is_high_growth)
     w = _TV_GORDON_WEIGHT_HIGH_GROWTH if is_high_growth else _TV_GORDON_WEIGHT_MATURE
     return exit_mult, w
+
+
+def quality_exit_premium(historical: dict, sector: str | None, roic: float | None,
+                         is_high_growth: bool) -> float:
+    """Multiplier (≥ 1.0) on the terminal exit multiple for durable, defensive,
+    low-growth franchises (fix #2b), or 1.0 when disabled / not applicable.
+
+    Targets the staple residual: a Consumer-Staples name's sector-default 13x
+    EV/EBITDA sits below the ~18-20x it persistently trades at, so the solver
+    inflates growth to reach the price. Lifts the terminal toward that durable
+    multiple. GATED to mature (trailing growth < 12%), quality (ROIC > 0.12),
+    DEFENSIVE-sector names only — growth / cyclical / already-generous-multiple
+    (tech) names get 1.0, so AMZN/NVDA and mature-tech (CSCO/TXN) are untouched.
+    Bounded by _QEXIT_MAX_PREMIUM. Requires the exit-multiple channel to be on
+    (it modifies that channel's multiple)."""
+    if not XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED or is_high_growth:
+        return 1.0
+    g = historical.get("rev_cagr_5y")
+    if g is None or g >= 0.12 or roic is None or roic <= 0.12:
+        return 1.0
+    if (sector or "").strip() not in _QEXIT_DEFENSIVE_SECTORS:
+        return 1.0
+    prem = _QEXIT_BASE_PREMIUM
+    if roic > 0.25:
+        prem += _QEXIT_HIGH_ROIC_BONUS
+    return 1.0 + min(prem, _QEXIT_MAX_PREMIUM)
 
 
 def quality_wacc_compression(beta: float | None, sector: str | None,

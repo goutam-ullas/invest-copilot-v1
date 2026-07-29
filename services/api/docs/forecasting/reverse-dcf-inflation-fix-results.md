@@ -58,12 +58,54 @@ their bars stay ~19–22% — same unresolved cohort as the prod validation. (Pr
 overstates the forward base for growth names (GOOGL/NVDA) and corporate-action distortions (MMM
 spinoff → 41%); the researcher mode avoids both and is the higher-fidelity confirmation.)
 
+## Fix #2b — quality/duration exit-multiple premium (the staple-residual v2)
+`XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED` (default OFF). Lifts the terminal exit multiple by a
+bounded premium (+25% base, +15% for ROIC>0.25, cap +45%) for mature, quality, **defensive-sector**
+names only — because a Consumer-Staples name's sector-default 13× EV/EBITDA sits below the ~18-20×
+it persistently trades at, so the solver inflates growth to reach the price. Growth / cyclical /
+already-generous-multiple (tech) sectors are deliberately excluded, so mature-tech (CSCO/TXN) is not
+over-deflated. Prod (artifact `reverse_dcf_fix2b_*`): KO 18.9→17.4, GIS 20.0→10.1, PG/PEP/CL/MNST
+deflate ~1-2pp; every non-defensive name (AAPL/AMZN/NVDA/CSCO/TXN) and every gate-excluded name
+(KMB high-growth, MDLZ/DUK/SO low-ROIC) is exactly untouched (Δ=0.0).
+
+**But #2b exposes the honest ceiling of this whole line.** It only moves KO ~1.6pp (still 17% vs
+~2-4% "realistic"), and it starts OVER-deflating already-fine staples (CL 4.0→1.7%, MO −1.3→−3.5%).
+After fixes #1+#2 correct the genuine structural defects, the A/B mean bar_gap is already **−1.7%
+(≈zero)** — the *average* name's realistic growth matches its bar. The names still showing a gap
+(KO, CSCO) are the ones that genuinely **are** richly valued; forcing their implied bar down to
+trailing would erase real "this name is expensive" signal and manufacture false "cheap" reads. So
+**#3 and #2b are marginal refinements chasing a partly-legitimate residual** — keep them built and
+gated, but do not enable by default without outcome evidence that the residual is error, not signal.
+
+## Enablement — two hard blockers (do NOT flip a global flag)
+1. **Not deployed.** The fix lives on branch `claude/nice-villani-a278d4`; prod runs the pre-fix
+   image, which does not read these env vars. `fly secrets set XE_INVERSION_*=1` today is a **no-op**
+   (and a gratuitous prod restart). Enabling requires merge-to-main + a backend deploy first.
+2. **A global flag would contaminate the sealed R1 seat.** `invert_expectations` / `build_pit_kernel`
+   are called by BOTH the user-facing read path (`quant_briefing.py:1605`) AND the sealed
+   forward-ledger seat + eval machinery (`forward_ledger.py:185`, `frontier_levers.py`,
+   `det_levers.py`, `adversarial_arm.py`, `analyst_seat_v3.py`, `rank_ic_iterate.py`,
+   `prior_assembler.py`). The fix is DIFFERENTIAL across names, so it moves the af signal's
+   cross-sectional RANK, not just its level — a global env flag would change the sealed seat's
+   inputs and invalidate the R1 orth-IC. The whole default-OFF design assumed the flag stays off for
+   the seat.
+   **Safe enablement mechanism (recommended, not yet built):** thread an explicit `apply_fix` param
+   through `invert_expectations` / `build_pit_kernel` — read paths pass it True, the seat/eval call
+   sites pin it False (byte-identical even if the env var is set globally). Then set the env flags.
+
 ## Verdict + next step
-- **Fixes #1 + #2 are the workhorses** — solid, safe, validated. **Fix #3 is a marginal, correctly
-  -targeted refinement** muted by prod betas; keep gated, don't oversell.
-- Enabling all three on the absolute-level/per-symbol read paths cuts the researcher bearish artifact
-  ~2/3 with no rank impact (gated OFF elsewhere). Recommended, pending the prod flag decision.
-- **Open follow-up (v2):** the KO/CSCO/TXN residual is a terminal-multiple-**magnitude** issue (these
-  trade richer than the sector-default exit multiple; the discount-rate channel is too weak to close
-  it), *not* a growth/margin/buyback/discount-rate-level problem. A quality/duration premium on the
-  **exit multiple** (not WACC) is the candidate.
+- **Fixes #1 (buyback) + #2 (exit multiple) are the workhorses** — solid, safe, prod-validated;
+  together they neutralise ~2/3 of the researcher "systematically bearish" artifact and leave the
+  average name's realistic growth essentially at its market bar (mean bar_gap −1.7%).
+- **Fixes #3 (bond-proxy WACC) + #2b (exit premium) are marginal, correctly-targeted refinements**
+  (~1-2pp each on the defensive cohort) that chase a residual which is *partly legitimate valuation
+  signal* (KO/CSCO genuinely trade rich). They risk over-deflating already-fine staples (CL, MO).
+  **Recommendation: keep built + gated OFF; do not enable by default** without forward outcome
+  evidence that the residual is model error rather than a real "expensive" signal.
+- **Enablement is NOT a flag flip** (see two blockers above). The safe path: (1) thread an
+  `apply_fix` param so read paths opt in and the sealed seat pins it off, (2) merge + deploy, (3) set
+  the env flags for #1+#2 on the read paths only. Steps 2-3 are a prod-deploy decision (outside this
+  branch's scope).
+- **Deeper open question:** once #1+#2 correct the structural defects, treat the remaining implied-bar
+  premium as *information* (rich-valuation signal), not a bug — the forward ledger, not more DCF
+  knobs, should adjudicate whether KO's 17% bar is "too high."

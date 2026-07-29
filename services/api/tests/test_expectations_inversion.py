@@ -323,6 +323,45 @@ def test_quality_wacc_flag_gates_invert(db_engine, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# quality / duration exit-multiple premium (fix #2b — the staple residual)
+# ---------------------------------------------------------------------------
+
+def test_quality_exit_premium_gated_and_targeted(monkeypatch):
+    staple = {"rev_cagr_5y": 0.012, "hist_roic": 0.18}     # KO-like defensive
+    hi_roic_staple = {"rev_cagr_5y": 0.02, "hist_roic": 0.32}
+    growth = {"rev_cagr_5y": 0.20, "hist_roic": 0.30}      # high-growth
+    mature_tech = {"rev_cagr_5y": 0.00, "hist_roic": 0.18} # CSCO-like, non-defensive
+    # disabled → 1.0 always
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", False)
+    assert inv.quality_exit_premium(staple, "Consumer Staples", 0.18, False) == 1.0
+
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", True)
+    # defensive mature staple → base premium
+    assert inv.quality_exit_premium(staple, "Consumer Staples", 0.18, False) == \
+        pytest.approx(1.0 + inv._QEXIT_BASE_PREMIUM)
+    # very-high-ROIC defensive → base + roic bonus, capped
+    p = inv.quality_exit_premium(hi_roic_staple, "Consumer Defensive", 0.32, False)
+    assert p == pytest.approx(1.0 + min(inv._QEXIT_BASE_PREMIUM + inv._QEXIT_HIGH_ROIC_BONUS,
+                                        inv._QEXIT_MAX_PREMIUM))
+    # high-growth → excluded (1.0)
+    assert inv.quality_exit_premium(growth, "Consumer Staples", 0.30, True) == 1.0
+    # non-defensive mature tech → excluded (1.0, so CSCO/TXN are not over-deflated)
+    assert inv.quality_exit_premium(mature_tech, "Technology", 0.18, False) == 1.0
+
+
+def test_quality_exit_premium_lifts_exit_multiple(monkeypatch):
+    """With the exit-multiple channel on, the premium raises a defensive staple's
+    terminal multiple (so the solver needs less growth to reach the price)."""
+    monkeypatch.setattr(inv, "XE_INVERSION_EXIT_MULTIPLE_ENABLED", True)
+    hist = {"rev_cagr_5y": 0.012, "hist_roic": 0.18}
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", False)
+    em_base, _ = inv.exit_multiple_ctx_params(hist, "Consumer Staples")
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", True)
+    em_prem, _ = inv.exit_multiple_ctx_params(hist, "Consumer Staples")
+    assert em_prem > em_base
+
+
+# ---------------------------------------------------------------------------
 # solver behavior
 # ---------------------------------------------------------------------------
 

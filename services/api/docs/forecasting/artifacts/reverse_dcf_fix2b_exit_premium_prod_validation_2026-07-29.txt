@@ -1,0 +1,21 @@
+JSON_START
+[{"sym": "KO", "trail": 0.0117, "roic": 0.177, "sector": "Consumer Defen", "off": 0.2215, "all3": 0.1894, "all4": 0.1739}, {"sym": "PG", "trail": 0.0069, "roic": 0.241, "sector": "Consumer Defen", "off": 0.0758, "all3": 0.0465, "all4": 0.0333}, {"sym": "PEP", "trail": 0.0066, "roic": 0.162, "sector": "Consumer Defen", "off": 0.1079, "all3": 0.0775, "all4": 0.0655}, {"sym": "MO", "trail": -0.0125, "roic": 0.413, "sector": "Consumer Defen", "off": 0.0509, "all3": -0.0128, "all4": -0.0352}, {"sym": "CL", "trail": 0.0117, "roic": 0.37, "sector": "Consumer Defen", "off": 0.0911, "all3": 0.0401, "all4": 0.0173}, {"sym": "GIS", "trail": 0.0203, "roic": 0.133, "sector": "Consumer Defen", "off": 0.2, "all3": 0.117, "all4": 0.1009}, {"sym": "KMB", "trail": 0.4192, "roic": 1.24, "sector": "Consumer Defen", "off": -0.0385, "all3": -0.0484, "all4": -0.0484}, {"sym": "MDLZ", "trail": 0.0171, "roic": 0.069, "sector": "Consumer Defen", "off": 0.0287, "all3": -0.018, "all4": -0.018}, {"sym": "MNST", "trail": 0.0382, "roic": 0.284, "sector": "Consumer Defen", "off": "NI", "all3": 0.1285, "all4": 0.1084}, {"sym": "AAPL", "trail": 0.0208, "roic": 0.874, "sector": "Technology", "off": 0.2349, "all3": 0.1547, "all4": 0.1547}, {"sym": "AMZN", "trail": 0.0568, "roic": 0.161, "sector": "Consumer Cycli", "off": 0.1308, "all3": 0.1272, "all4": 0.1272}, {"sym": "NVDA", "trail": 0.3721, "roic": 0.713, "sector": "Technology", "off": 0.3263, "all3": 0.214, "all4": 0.214}, {"sym": "CSCO", "trail": -0.0015, "roic": 0.171, "sector": "Technology", "off": 0.2909, "all3": 0.2203, "all4": 0.2203}, {"sym": "TXN", "trail": 0.0023, "roic": 0.195, "sector": "Technology", "off": 0.3242, "all3": 0.2474, "all4": 0.2474}, {"sym": "DUK", "trail": 0.0257, "roic": 0.055, "sector": "Utilities", "off": 0.0148, "all3": 0.0157, "all4": 0.0157}, {"sym": "SO", "trail": 0.0401, "roic": 0.061, "sector": "Utilities", "off": 0.0268, "all3": 0.0253, "all4": 0.0253}]
+JSON_END
+
+SYM    trail roic  sector         | OFF    all3   all4   Δv2
+KO      1.2%  0.18 Consumer Defen |  22.1%  18.9%  17.4%  -1.6
+PG      0.7%  0.24 Consumer Defen |   7.6%   4.7%   3.3%  -1.3
+PEP     0.7%  0.16 Consumer Defen |  10.8%   7.8%   6.6%  -1.2
+MO     -1.2%  0.41 Consumer Defen |   5.1%  -1.3%  -3.5%  -2.2
+CL      1.2%  0.37 Consumer Defen |   9.1%   4.0%   1.7%  -2.3
+GIS     2.0%  0.13 Consumer Defen |  20.0%  11.7%  10.1%  -1.6
+KMB    41.9%  1.24 Consumer Defen |  -3.9%  -4.8%  -4.8%  +0.0
+MDLZ    1.7%  0.07 Consumer Defen |   2.9%  -1.8%  -1.8%  +0.0
+MNST    3.8%  0.28 Consumer Defen |     NI  12.8%  10.8%  -2.0
+AAPL    2.1%  0.87 Technology     |  23.5%  15.5%  15.5%  +0.0
+AMZN    5.7%  0.16 Consumer Cycli |  13.1%  12.7%  12.7%  +0.0
+NVDA   37.2%  0.71 Technology     |  32.6%  21.4%  21.4%  +0.0
+CSCO   -0.1%  0.17 Technology     |  29.1%  22.0%  22.0%  +0.0
+TXN     0.2%  0.20 Technology     |  32.4%  24.7%  24.7%  +0.0
+DUK     2.6%  0.06 Utilities      |   1.5%   1.6%   1.6%  +0.0
+SO      4.0%  0.06 Utilities      |   2.7%   2.5%   2.5%  +0.0
