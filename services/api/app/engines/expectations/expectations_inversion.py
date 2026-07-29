@@ -55,6 +55,49 @@ _PRICE_TOL = float(os.getenv("XE_INVERSION_PRICE_TOL", "0.01"))
 _CAP_TOL = float(os.getenv("XE_INVERSION_CAP_TOL", "0.05"))
 _MAX_NEWTON_ITERS = 60
 
+# --- Buyback / dilution per-share accretion (fix: reverse-DCF implied-growth
+# inflation) -----------------------------------------------------------------
+# The inversion prices per-share value, but the base kernel held the share count
+# FIXED across the projection. A company retiring ~3%/yr of its float (AAPL) —
+# or any net-buyback name — delivers per-share accretion the fixed-share
+# FCFF-per-current-share model cannot express, so the solver was forced to jam
+# the ENTIRE valuation premium into revenue growth g0 → a structurally inflated
+# implied_5y_cagr (AAPL 23.5% vs 8.7% trailing). This mirrors the production
+# forward_model DCF, which already drifts the share count over the projection
+# horizon (forward_model.py:1357 — diluted_shares = shares*(1+share_growth)**n).
+# Positive share_growth (dilution) is captured symmetrically.
+#
+# Default OFF → implied_price is byte-identical to the sealed kernel, so the R1
+# forward-ledger af⊕logit seat (which ranks cross-sectionally, where a
+# level bias cancels) is untouched. Enable on the per-symbol / absolute-level
+# read paths where the inflated bar is the problem.
+XE_INVERSION_BUYBACK_ENABLED = os.getenv(
+    "XE_INVERSION_BUYBACK_ENABLED", "0").lower() in ("1", "true", "yes")
+# Years of trailing share-count drift to apply. Defaults to the explicit
+# projection window (mirrors production's n_years terminal-share bridge).
+_SHARE_DRIFT_HORIZON = float(os.getenv("XE_INVERSION_BUYBACK_HORIZON", str(_N_EXPLICIT)))
+
+# --- Exit-multiple terminal value (fix #2: the margin/multiple channel) -------
+# The base kernel's terminal value is PURE Gordon growth at g_term (~2.5% capped
+# at wacc-1%), which structurally UNDERSTATES the terminal value of a
+# quality/durability-premium name — pure Gordon at 2.5% implies only ~13x
+# terminal EBITDA, so the market's richer terminal multiple had nowhere to go
+# but g0. This mirrors the production forward_model, whose terminal value BLENDS
+# Gordon growth with a sector/ROIC/growth-tiered EV/EBITDA exit multiple
+# (forward_model.py:1359-1433). An exit multiple is a real market-priced
+# quantity, not an arbitrary regularizer knob, so the premium attributes to a
+# durable multiple instead of implausible revenue growth.
+#
+# Independent + composable with the buyback flag; default OFF → the terminal
+# leg (hence implied_price) is byte-identical to the sealed kernel.
+XE_INVERSION_EXIT_MULTIPLE_ENABLED = os.getenv(
+    "XE_INVERSION_EXIT_MULTIPLE_ENABLED", "0").lower() in ("1", "true", "yes")
+# Gordon-leg weight for the terminal blend (exit-multiple leg = 1 − this).
+# Fixed per-symbol at ctx-build time (from cohort growth, not the solved g0) so
+# implied_price has no growth-threshold kink that would break Newton convergence.
+_TV_GORDON_WEIGHT_HIGH_GROWTH = float(os.getenv("XE_INVERSION_TV_GORDON_W_HG", "0.3"))
+_TV_GORDON_WEIGHT_MATURE = float(os.getenv("XE_INVERSION_TV_GORDON_W_MATURE", "0.5"))
+
 # Driver bounds (g0, fade λ, steady-state margin m*, margin-ramp horizon T).
 _BOUNDS = {
     "g0": (-0.15, 0.60),
@@ -78,10 +121,12 @@ def _flag_brief_enabled() -> bool:
 class _Ctx:
     """Frozen per-symbol projection context (everything except the 4 drivers)."""
     __slots__ = ("rev0", "margin_start", "capex", "nwc", "tax", "net_debt",
-                 "shares", "wacc", "g_term", "midyear")
+                 "shares", "wacc", "g_term", "midyear", "share_growth",
+                 "exit_multiple", "tv_gordon_weight")
 
     def __init__(self, *, rev0, margin_start, capex, nwc, tax, net_debt,
-                 shares, wacc, g_term, midyear):
+                 shares, wacc, g_term, midyear, share_growth=0.0,
+                 exit_multiple=None, tv_gordon_weight=1.0):
         self.rev0 = rev0
         self.margin_start = margin_start
         self.capex = capex
@@ -92,6 +137,14 @@ class _Ctx:
         self.wacc = wacc
         self.g_term = g_term
         self.midyear = midyear
+        # Annual net share-count drift (negative = buyback, positive = dilution).
+        # 0.0 → fixed share count → byte-identical to the pre-fix kernel.
+        self.share_growth = share_growth
+        # Terminal EV/EBITDA exit multiple. None → pure Gordon terminal (the
+        # sealed kernel); a float blends Gordon (weight tv_gordon_weight) with
+        # the exit-multiple leg.
+        self.exit_multiple = exit_multiple
+        self.tv_gordon_weight = tv_gordon_weight
 
 
 def _disc_exp(t: int, midyear: bool) -> float:
@@ -118,10 +171,28 @@ def implied_price(drivers: dict[str, float], ctx: _Ctx) -> float:
         pv += fcf / ((1.0 + ctx.wacc) ** _disc_exp(t, ctx.midyear))
         last_fcf = fcf
     tg = min(ctx.g_term, ctx.wacc - 0.01)
-    tv = last_fcf * (1.0 + tg) / (ctx.wacc - tg)
+    tv_gordon = last_fcf * (1.0 + tg) / (ctx.wacc - tg)
+    if ctx.exit_multiple is not None:
+        # Blend Gordon growth with a terminal EV/EBITDA exit multiple, mirroring
+        # the production forward_model. `rev` and `margin` hold their year-N
+        # values after the loop; ebitda_N = rev_N · margin_N (the same operating
+        # base the FCF used), consistent with forward_model.ebitda_yearN.
+        ebitda_n = rev * margin
+        tv_exit = ebitda_n * ctx.exit_multiple
+        w = ctx.tv_gordon_weight
+        tv = w * tv_gordon + (1.0 - w) * tv_exit
+    else:
+        tv = tv_gordon
     pv += tv / ((1.0 + ctx.wacc) ** _disc_exp(_N_EXPLICIT, ctx.midyear))
     equity = pv - ctx.net_debt
-    return equity / ctx.shares if ctx.shares > 0 else 0.0
+    # Per-share bridge. When share_growth != 0 the float drifts over the horizon
+    # (buyback → shrinks → per-share accretion; dilution → grows), mirroring the
+    # production forward_model terminal-share bridge. share_growth == 0.0 leaves
+    # eff_shares == ctx.shares, so the pre-fix per-share value is unchanged.
+    eff_shares = ctx.shares
+    if ctx.share_growth:
+        eff_shares = ctx.shares * ((1.0 + ctx.share_growth) ** _SHARE_DRIFT_HORIZON)
+    return equity / eff_shares if eff_shares > 0 else 0.0
 
 
 def _implied_5y_cagr(drivers: dict[str, float], ctx: _Ctx) -> float:
@@ -138,6 +209,27 @@ def _implied_5y_cagr(drivers: dict[str, float], ctx: _Ctx) -> float:
 def _clampd(name: str, v: float) -> float:
     lo, hi = _BOUNDS[name]
     return max(lo, min(hi, v))
+
+
+def exit_multiple_ctx_params(historical: dict, sector: str | None) -> tuple[float | None, float]:
+    """(exit_multiple, tv_gordon_weight) for the terminal blend, or (None, 1.0)
+    when the exit-multiple channel is disabled → pure-Gordon (sealed) terminal.
+
+    Reuses the production forward_model sector/ROIC/growth-tiered EV/EBITDA
+    multiple. High-growth vs mature is decided from the COHORT/historical growth
+    (not the solved g0) so the multiple + blend weight are frozen per symbol and
+    implied_price stays kink-free for the Newton solve."""
+    if not XE_INVERSION_EXIT_MULTIPLE_ENABLED:
+        return None, 1.0
+    try:
+        from ..forward_model import _sector_exit_multiple
+    except Exception:
+        return None, 1.0
+    roic = historical.get("hist_roic")
+    is_high_growth = (historical.get("rev_cagr_5y") or 0.0) > 0.15
+    exit_mult = _sector_exit_multiple(sector, roic, is_high_growth)
+    w = _TV_GORDON_WEIGHT_HIGH_GROWTH if is_high_growth else _TV_GORDON_WEIGHT_MATURE
+    return exit_mult, w
 
 
 # ---------------------------------------------------------------------------
@@ -251,7 +343,9 @@ def _dual_implied_wacc(ctx: _Ctx, spot: float, base: dict[str, float],
         c2 = _Ctx(rev0=ctx.rev0, margin_start=ctx.margin_start, capex=ctx.capex,
                   nwc=ctx.nwc, tax=ctx.tax, net_debt=ctx.net_debt,
                   shares=ctx.shares, wacc=w, g_term=min(ctx.g_term, w - 0.01),
-                  midyear=ctx.midyear)
+                  midyear=ctx.midyear, share_growth=ctx.share_growth,
+                  exit_multiple=ctx.exit_multiple,
+                  tv_gordon_weight=ctx.tv_gordon_weight)
         return implied_price(d, c2)
 
     p_lo, p_hi = price_at(lo), price_at(hi)  # price decreasing in wacc
@@ -475,6 +569,14 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     capex_in = 0.04 if capex_in is None else max(0.0, min(0.18, capex_in))
     nwc_in = historical.get("nwc_delta_approx")
     nwc_in = 0.02 if nwc_in is None else max(-0.04, min(0.05, nwc_in))
+    # Net share drift (buyback/dilution) — only when enabled, else 0.0 keeps the
+    # per-share bridge identical to the sealed kernel. share_growth_annual is
+    # already clamped to [-0.05, 0.10] upstream in _extract_historical.
+    share_growth_in = (
+        (historical.get("share_growth_annual") or 0.0)
+        if XE_INVERSION_BUYBACK_ENABLED else 0.0
+    )
+    exit_mult_in, tv_gordon_w_in = exit_multiple_ctx_params(historical, sector)
     ctx = _Ctx(
         rev0=rev0,
         margin_start=margin_now,
@@ -486,6 +588,9 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         wacc=wacc,
         g_term=g_term,
         midyear=DCF_MIDYEAR_DISCOUNTING_ENABLED,
+        share_growth=share_growth_in,
+        exit_multiple=exit_mult_in,
+        tv_gordon_weight=tv_gordon_w_in,
     )
 
     # cohort + priors

@@ -99,11 +99,21 @@ def build_pit_kernel(sym: str, conn, anchor: str, region: str = "us") -> dict | 
     capex_in = 0.04 if capex_in is None else max(0.0, min(0.18, capex_in))
     nwc_in = historical.get("nwc_delta_approx")
     nwc_in = 0.02 if nwc_in is None else max(-0.04, min(0.05, nwc_in))
+    # Mirror _invert's buyback/dilution per-share bridge (env-gated, default OFF
+    # → byte-identical). Both the market-implied bar AND the LLM repricing run on
+    # this same ctx, so the fix stays common-mode in the value divergence.
+    share_growth_in = (
+        (historical.get("share_growth_annual") or 0.0)
+        if xe.XE_INVERSION_BUYBACK_ENABLED else 0.0
+    )
+    exit_mult_in, tv_gordon_w_in = xe.exit_multiple_ctx_params(historical, sector)
     ctx = xe._Ctx(
         rev0=rev0, margin_start=margin_now, capex=capex_in, nwc=nwc_in,
         tax=historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE,
         net_debt=(historical.get("total_debt") or 0) - (historical.get("cash_and_equivalents") or 0),
         shares=shares, wacc=wacc, g_term=g_term, midyear=DCF_MIDYEAR_DISCOUNTING_ENABLED,
+        share_growth=share_growth_in,
+        exit_multiple=exit_mult_in, tv_gordon_weight=tv_gordon_w_in,
     )
     # FCF-invertibility guard (same as _invert): implied_price must be increasing in g0.
     _g_lo, _g_hi = xe._BOUNDS["g0"]

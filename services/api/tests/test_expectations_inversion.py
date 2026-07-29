@@ -39,15 +39,19 @@ def db_engine(tmp_path, monkeypatch):
 
 
 def _facts(conn, sym, *, rev_latest, g, margin, shares, years=range(2016, 2024),
-           debt=0.0, cash=0.0):
+           debt=0.0, cash=0.0, share_growth=0.0):
     """Seed an annual FY history whose MOST-RECENT year equals `rev_latest`
     (built backward at growth `g`), so the spot / market-cap fed to the
-    inversion sets a controlled sales multiple."""
+    inversion sets a controlled sales multiple. `share_growth` drifts the
+    diluted-share series year-over-year (negative = net buybacks)."""
     yrs = list(years)
     for k, yr in enumerate(yrs):
         # oldest year is rev_latest / (1+g)^(n-1); newest == rev_latest
         rev = rev_latest / ((1.0 + g) ** (len(yrs) - 1 - k))
         oi = rev * margin
+        # diluted shares drift so the NEWEST year == `shares` (matching the
+        # backward-built revenue), older years scaled up/down by share_growth.
+        diluted = shares / ((1.0 + share_growth) ** (len(yrs) - 1 - k))
         for concept, val in [
             ("Revenues", rev), ("OperatingIncomeLoss", oi),
             ("DepreciationDepletionAndAmortization", rev * 0.03),
@@ -56,6 +60,7 @@ def _facts(conn, sym, *, rev_latest, g, margin, shares, years=range(2016, 2024),
             ("IncomeTaxExpenseBenefit", oi * 0.21),
             ("IncomeLossFromContinuingOperationsBeforeIncomeTaxes", oi),
             ("CommonStockSharesOutstanding", shares),
+            ("WeightedAverageNumberOfDilutedSharesOutstanding", diluted),
         ]:
             conn.execute(text(
                 "INSERT INTO company_facts(symbol,concept,value,period_end,fp,unit,filed) "
@@ -144,6 +149,127 @@ def test_implied_price_monotone_in_growth_and_margin():
     higher_m = dict(base, mstar=0.35)
     assert inv.implied_price(higher_g, ctx) > inv.implied_price(base, ctx)
     assert inv.implied_price(higher_m, ctx) > inv.implied_price(base, ctx)
+
+
+# ---------------------------------------------------------------------------
+# buyback / dilution per-share bridge (reverse-DCF inflation fix)
+# ---------------------------------------------------------------------------
+
+def _ctx_with(share_growth):
+    return inv._Ctx(rev0=1000, margin_start=0.25, capex=0.04, nwc=0.02, tax=0.21,
+                    net_debt=0.0, shares=100, wacc=0.10, g_term=0.025,
+                    midyear=True, share_growth=share_growth)
+
+
+def test_share_growth_default_is_identity():
+    """share_growth defaults to 0.0 → per-share value unchanged (byte-identical
+    to the pre-fix kernel, guaranteeing the sealed R1 seat is untouched)."""
+    drivers = {"g0": 0.10, "lam": 0.25, "mstar": 0.25, "T": 5.0}
+    ctx_no_field = inv._Ctx(rev0=1000, margin_start=0.25, capex=0.04, nwc=0.02,
+                            tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                            g_term=0.025, midyear=True)
+    assert inv.implied_price(drivers, ctx_no_field) == \
+        inv.implied_price(drivers, _ctx_with(0.0))
+
+
+def test_buyback_accretes_dilution_dilutes_per_share_value():
+    """For a FIXED driver vector: net buybacks (negative share_growth) raise the
+    per-share price, dilution (positive) lowers it."""
+    drivers = {"g0": 0.10, "lam": 0.25, "mstar": 0.25, "T": 5.0}
+    p_flat = inv.implied_price(drivers, _ctx_with(0.0))
+    p_buyback = inv.implied_price(drivers, _ctx_with(-0.03))
+    p_dilute = inv.implied_price(drivers, _ctx_with(0.03))
+    assert p_buyback > p_flat > p_dilute
+
+
+def test_buyback_lowers_implied_growth_at_fixed_spot():
+    """The core fix: at a FIXED spot, modeling ~3%/yr buybacks lets the solver
+    attribute the premium to per-share accretion instead of jamming it all into
+    revenue growth → a LOWER (less inflated) implied 5y CAGR."""
+    mu = {"g0": 0.10, "lam": 0.25, "mstar": 0.25, "T": 5.0}
+    sigma = {"g0": 0.06, "lam": 0.25, "mstar": 0.05, "T": 3.0}
+    ctx_flat = _ctx_with(0.0)
+    # a demanding, premium spot (1.6x the prior-implied price)
+    spot = inv.implied_price(mu, ctx_flat) * 1.6
+
+    _, _, _ = inv._solve_regularized(ctx_flat, spot, mu, sigma)
+    cagr_flat = inv._implied_5y_cagr(
+        inv._solve_regularized(ctx_flat, spot, mu, sigma)[0], ctx_flat)
+
+    ctx_bb = _ctx_with(-0.03)
+    x_bb, _, _ = inv._solve_regularized(ctx_bb, spot, mu, sigma)
+    cagr_bb = inv._implied_5y_cagr(x_bb, ctx_bb)
+
+    assert cagr_bb < cagr_flat, (cagr_bb, cagr_flat)
+
+
+def test_buyback_flag_gates_invert(db_engine, monkeypatch):
+    """End-to-end: enabling the flag lowers a buyback name's implied 5y CAGR."""
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        # mature name, richly priced, steady net buybacks in the diluted-share series
+        _facts(conn, "BUYB", rev_latest=100e9, g=0.08, margin=0.30,
+               shares=1.0e9, share_growth=-0.03)
+        _price(conn, "BUYB", "Technology", 250.0, 250.0 * 1.0e9)
+
+    monkeypatch.setattr(inv, "XE_INVERSION_BUYBACK_ENABLED", False)
+    r_off = inv.invert_expectations("BUYB")
+    monkeypatch.setattr(inv, "XE_INVERSION_BUYBACK_ENABLED", True)
+    r_on = inv.invert_expectations("BUYB")
+
+    assert r_off["ok"] and r_on["ok"]
+    assert r_off["invertible"] and r_on["invertible"]  # non-vacuous
+    assert r_on["implied"]["implied_5y_cagr"] < r_off["implied"]["implied_5y_cagr"]
+
+
+# ---------------------------------------------------------------------------
+# exit-multiple terminal blend (fix #2 — the margin/multiple channel)
+# ---------------------------------------------------------------------------
+
+def test_exit_multiple_none_is_identity():
+    """exit_multiple defaults to None → pure-Gordon terminal, byte-identical."""
+    drivers = {"g0": 0.12, "lam": 0.25, "mstar": 0.30, "T": 5.0}
+    ctx_plain = inv._Ctx(rev0=1000, margin_start=0.30, capex=0.04, nwc=0.02,
+                         tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                         g_term=0.025, midyear=True)
+    ctx_field = inv._Ctx(rev0=1000, margin_start=0.30, capex=0.04, nwc=0.02,
+                         tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                         g_term=0.025, midyear=True, exit_multiple=None,
+                         tv_gordon_weight=1.0)
+    assert inv.implied_price(drivers, ctx_plain) == inv.implied_price(drivers, ctx_field)
+
+
+def test_exit_multiple_raises_price_and_lowers_implied_growth():
+    """A richer terminal multiple than pure-Gordon implies raises per-share value
+    at fixed drivers → at a fixed premium spot, the solver needs LESS growth."""
+    drivers = {"g0": 0.12, "lam": 0.25, "mstar": 0.30, "T": 5.0}
+    mu = {"g0": 0.08, "lam": 0.25, "mstar": 0.30, "T": 5.0}
+    sigma = {"g0": 0.06, "lam": 0.25, "mstar": 0.05, "T": 3.0}
+    ctx_gordon = inv._Ctx(rev0=1000, margin_start=0.30, capex=0.04, nwc=0.02,
+                          tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                          g_term=0.025, midyear=True)
+    # Gordon-at-2.5%/(wacc-tg) implies ~13x EBITDA; a 20x terminal multiple is
+    # richer → higher price at the same drivers.
+    ctx_exit = inv._Ctx(rev0=1000, margin_start=0.30, capex=0.04, nwc=0.02,
+                        tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                        g_term=0.025, midyear=True, exit_multiple=20.0,
+                        tv_gordon_weight=0.5)
+    assert inv.implied_price(drivers, ctx_exit) > inv.implied_price(drivers, ctx_gordon)
+
+    spot = inv.implied_price(mu, ctx_gordon) * 1.6
+    x_g, _, _ = inv._solve_regularized(ctx_gordon, spot, mu, sigma)
+    x_e, _, _ = inv._solve_regularized(ctx_exit, spot, mu, sigma)
+    assert inv._implied_5y_cagr(x_e, ctx_exit) < inv._implied_5y_cagr(x_g, ctx_gordon)
+
+
+def test_exit_multiple_ctx_params_gated(monkeypatch):
+    hist = {"hist_roic": 0.35, "rev_cagr_5y": 0.08}
+    monkeypatch.setattr(inv, "XE_INVERSION_EXIT_MULTIPLE_ENABLED", False)
+    assert inv.exit_multiple_ctx_params(hist, "Technology") == (None, 1.0)
+    monkeypatch.setattr(inv, "XE_INVERSION_EXIT_MULTIPLE_ENABLED", True)
+    em, w = inv.exit_multiple_ctx_params(hist, "Technology")
+    assert em is not None and em > 14.0  # Tech 18 + high-ROIC tilt
+    assert w == 0.5  # mature (trailing 8% < 15% high-growth threshold)
 
 
 # ---------------------------------------------------------------------------
