@@ -213,9 +213,9 @@ def test_buyback_flag_gates_invert(db_engine, monkeypatch):
         _price(conn, "BUYB", "Technology", 250.0, 250.0 * 1.0e9)
 
     monkeypatch.setattr(inv, "XE_INVERSION_BUYBACK_ENABLED", False)
-    r_off = inv.invert_expectations("BUYB")
+    r_off = inv.invert_expectations("BUYB", apply_fix=True)
     monkeypatch.setattr(inv, "XE_INVERSION_BUYBACK_ENABLED", True)
-    r_on = inv.invert_expectations("BUYB")
+    r_on = inv.invert_expectations("BUYB", apply_fix=True)
 
     assert r_off["ok"] and r_on["ok"]
     assert r_off["invertible"] and r_on["invertible"]  # non-vacuous
@@ -313,13 +313,34 @@ def test_quality_wacc_flag_gates_invert(db_engine, monkeypatch):
         _price(conn, "STPL", "Consumer Staples", 90.0, 90.0 * 2.0e9)
 
     monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", False)
-    r_off = inv.invert_expectations("STPL")
+    r_off = inv.invert_expectations("STPL", apply_fix=True)
     monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", True)
-    r_on = inv.invert_expectations("STPL")
+    r_on = inv.invert_expectations("STPL", apply_fix=True)
 
     assert r_off["ok"] and r_on["ok"]
     assert r_off["invertible"] and r_on["invertible"]
     assert r_on["implied"]["implied_5y_cagr"] < r_off["implied"]["implied_5y_cagr"]
+
+
+def test_apply_fix_default_off_protects_seat(db_engine, monkeypatch):
+    """SEAT-SAFETY INVARIANT: with ALL four channel env flags ON, the DEFAULT
+    call (apply_fix omitted → False, as every seat/eval caller uses) is
+    byte-identical to a fully-disabled run — so a globally-set env flag cannot
+    reach the sealed R1 forward-ledger seat. Only apply_fix=True opts in."""
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        _facts(conn, "SEAT", rev_latest=50e9, g=0.03, margin=0.30,
+               shares=1.5e9, share_growth=-0.03)
+        _price(conn, "SEAT", "Consumer Staples", 120.0, 120.0 * 1.5e9)
+    for f in ("XE_INVERSION_BUYBACK_ENABLED", "XE_INVERSION_EXIT_MULTIPLE_ENABLED",
+              "XE_INVERSION_QUALITY_WACC_ENABLED",
+              "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED"):
+        monkeypatch.setattr(inv, f, True)
+    r_default = inv.invert_expectations("SEAT")               # seat/eval default
+    r_optin = inv.invert_expectations("SEAT", apply_fix=True)  # read-path opt-in
+    assert r_default["invertible"] and r_optin["invertible"]
+    # default path is unmoved by the (globally-on) env flags; opt-in path deflates
+    assert r_optin["implied"]["implied_5y_cagr"] < r_default["implied"]["implied_5y_cagr"]
 
 
 # ---------------------------------------------------------------------------

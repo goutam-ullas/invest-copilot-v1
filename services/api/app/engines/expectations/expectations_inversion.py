@@ -612,12 +612,21 @@ def _consensus_ntm_growth(historical: dict, conn=None, region: str = "us",
 
 def invert_expectations(symbol: str, region: str = "us", conn=None,
                         anchor_date: str | None = None,
-                        persist: bool = False) -> dict:
+                        persist: bool = False, apply_fix: bool = False) -> dict:
     """Invert the market price into an implied forward-driver vector, scored
     against base-rate cohorts. Returns a rich dict (see below); never raises.
 
     Not-invertible outcomes carry `invertible=False` + `reason` (sector routing
     or sparse data) instead of a garbage number.
+
+    `apply_fix` (default False → byte-identical to the sealed kernel) is the
+    per-call-site opt-in for the implied-growth-inflation channels (buyback,
+    exit-multiple, bond-proxy WACC, exit-premium). It is False by default so the
+    sealed R1 forward-ledger seat + every eval caller stay byte-identical WITHOUT
+    each having to opt out — only the user-facing read paths (the Brief) pass
+    True. Even with True, WHICH channels fire is still governed by the
+    XE_INVERSION_* env flags (all default OFF), so enabling is a two-key turn:
+    the read-path opt-in AND the env flag.
     """
     own_conn = False
     if conn is None:
@@ -627,7 +636,8 @@ def invert_expectations(symbol: str, region: str = "us", conn=None,
         except Exception as e:
             return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
     try:
-        return _invert(symbol.upper(), region, conn, anchor_date, persist)
+        return _invert(symbol.upper(), region, conn, anchor_date, persist,
+                       apply_fix=apply_fix)
     except Exception as e:
         log.exception("invert_expectations(%s) failed: %s", symbol, e)
         return {"ok": False, "error": str(e), "symbol": symbol.upper()}
@@ -640,7 +650,7 @@ def invert_expectations(symbol: str, region: str = "us", conn=None,
 
 
 def _invert(sym: str, region: str, conn, anchor_date: str | None,
-            persist: bool) -> dict:
+            persist: bool, apply_fix: bool = False) -> dict:
     from ..forward_model import (
         _extract_historical, _compute_wacc, WACC_TERMINAL_GROWTH_BASE,
         _DEFAULT_TAX_RATE, DCF_MIDYEAR_DISCOUNTING_ENABLED,
@@ -676,7 +686,9 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     # Fix #3: bond-proxy / low-vol discount-rate compression (gated OFF → 0.0 →
     # wacc unchanged → byte-identical). Compress before the growth solve so a
     # defensive premium attributes to a lower required return, not inflated g0.
-    _qwacc_comp = quality_wacc_compression(wacc_info.get("beta"), sector, historical)
+    # `apply_fix` is the per-call-site opt-in (read paths True, seat/eval False).
+    _qwacc_comp = (quality_wacc_compression(wacc_info.get("beta"), sector, historical)
+                   if apply_fix else 0.0)
     if _qwacc_comp:
         wacc = max(wacc - _qwacc_comp, _QWACC_WACC_FLOOR)
 
@@ -699,9 +711,11 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     # already clamped to [-0.05, 0.10] upstream in _extract_historical.
     share_growth_in = (
         (historical.get("share_growth_annual") or 0.0)
-        if XE_INVERSION_BUYBACK_ENABLED else 0.0
+        if (apply_fix and XE_INVERSION_BUYBACK_ENABLED) else 0.0
     )
-    exit_mult_in, tv_gordon_w_in = exit_multiple_ctx_params(historical, sector)
+    exit_mult_in, tv_gordon_w_in = (
+        exit_multiple_ctx_params(historical, sector) if apply_fix else (None, 1.0)
+    )
     ctx = _Ctx(
         rev0=rev0,
         margin_start=margin_now,

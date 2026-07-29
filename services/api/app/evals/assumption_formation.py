@@ -59,10 +59,17 @@ ANCHORS_PILOT = ("2024-03-01", "2024-06-03", "2024-09-03")
 # checking implied_price(market_drivers, ctx) ~= spot.
 # ---------------------------------------------------------------------------
 
-def build_pit_kernel(sym: str, conn, anchor: str, region: str = "us") -> dict | None:
+def build_pit_kernel(sym: str, conn, anchor: str, region: str = "us",
+                     apply_fix: bool = False) -> dict | None:
     """Return a PIT re-pricing kernel for (sym, anchor):
         {ctx, spot, market_drivers, implied_5y_cagr, terminal_margin, margin_start, wacc, meta}
     or None if the name is not FCF-invertible at the anchor. `ctx` + implied_price re-price any driver vector.
+
+    `apply_fix` (default False → byte-identical to the sealed kernel) is the per-call-site opt-in for the
+    implied-growth-inflation channels. False by default so the sealed R1 forward-ledger seat + every eval
+    caller (frontier/det_levers, adversarial_arm, forward_ledger, seat_v3, rank_ic) stay byte-identical
+    without opting out; only read paths pass True. WHICH channels fire is still governed by the
+    XE_INVERSION_* env flags (all default OFF).
 
     All inputs are anchor-bounded: fundamentals via forward_model._extract_historical(anchor_date=),
     spot via expectations_inversion._fetch_spot(anchor_date=) (px_on_or_before), WACC via _compute_wacc.
@@ -93,8 +100,9 @@ def build_pit_kernel(sym: str, conn, anchor: str, region: str = "us") -> dict | 
     wacc = wacc_info["wacc"]
     # Mirror _invert's bond-proxy WACC compression (fix #3, gated OFF → 0.0 →
     # byte-identical). Common-mode with the market bar so the value divergence is
-    # unaffected by the level fix.
-    _qwacc_comp = xe.quality_wacc_compression(wacc_info.get("beta"), sector, historical)
+    # unaffected by the level fix. `apply_fix` is the per-call-site opt-in.
+    _qwacc_comp = (xe.quality_wacc_compression(wacc_info.get("beta"), sector, historical)
+                   if apply_fix else 0.0)
     if _qwacc_comp:
         wacc = max(wacc - _qwacc_comp, xe._QWACC_WACC_FLOOR)
     margin_now = historical.get("ebitda_margin_avg")
@@ -110,9 +118,11 @@ def build_pit_kernel(sym: str, conn, anchor: str, region: str = "us") -> dict | 
     # this same ctx, so the fix stays common-mode in the value divergence.
     share_growth_in = (
         (historical.get("share_growth_annual") or 0.0)
-        if xe.XE_INVERSION_BUYBACK_ENABLED else 0.0
+        if (apply_fix and xe.XE_INVERSION_BUYBACK_ENABLED) else 0.0
     )
-    exit_mult_in, tv_gordon_w_in = xe.exit_multiple_ctx_params(historical, sector)
+    exit_mult_in, tv_gordon_w_in = (
+        xe.exit_multiple_ctx_params(historical, sector) if apply_fix else (None, 1.0)
+    )
     ctx = xe._Ctx(
         rev0=rev0, margin_start=margin_now, capex=capex_in, nwc=nwc_in,
         tax=historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE,

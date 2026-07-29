@@ -70,7 +70,10 @@ def measure(sym, conn):
         inv.XE_INVERSION_EXIT_MULTIPLE_ENABLED = ex
         inv.XE_INVERSION_QUALITY_WACC_ENABLED = qw
         try:
-            k = af.build_pit_kernel(sym, conn, ANCHOR or "2026-07-29")
+            # apply_fix opts this call site into the channels (read-path behaviour);
+            # the "off" condition passes False so it matches the sealed seat exactly.
+            k = af.build_pit_kernel(sym, conn, ANCHOR or "2026-07-29",
+                                    apply_fix=(name == "on"))
             if not k:
                 row[name] = {"inv": False}
                 continue
