@@ -41,7 +41,7 @@ from datetime import date, datetime, timedelta, timezone
 log = logging.getLogger(__name__)
 
 # ---- env gates (safe defaults) -------------------------------------------------------------------
-THEME_ENGINE_ENABLED = os.getenv("THEME_ENGINE_ENABLED", "1").lower() in ("1", "true", "yes")
+THEME_ENGINE_ENABLED = os.getenv("THEME_ENGINE_ENABLED", "0").lower() in ("1", "true", "yes")
 THEME_ENGINE_CACHE_DAYS = int(os.getenv("THEME_ENGINE_CACHE_DAYS", "30"))
 THEME_ENGINE_MODEL = os.getenv("THEME_SCORER_MODEL", "claude-haiku-4-5")
 # WRONG-mechanism names are hidden from the surfaced set by default (never surface an unverified pick).
