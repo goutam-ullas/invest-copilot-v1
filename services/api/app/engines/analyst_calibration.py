@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from typing import Any
 
 from sqlalchemy import text
@@ -222,53 +222,79 @@ def _fill_actual_prices(conn, region: str) -> int:
     return updated
 
 
-def _get_price_at_offset(
-    conn, symbol: str, run_ts: str, trading_days: int, region: str
-) -> float | None:
-    """Get the closing price approximately N trading days after run_ts."""
+def _as_naive_utc(v: Any) -> datetime | None:
+    """Coerce a timestamp of unknown shape (datetime | date | ISO string) to a
+    naive-UTC datetime.
+
+    The DB driver decides the type: Postgres hands back `datetime` for
+    TIMESTAMPTZ columns while SQLite hands back `str`. The old code called
+    `run_ts.replace("Z", "+00:00")` unconditionally, which raises TypeError on a
+    datetime (`datetime.replace` takes keyword date parts) — so on Postgres every
+    lookup failed and the error was swallowed. Normalizing to naive UTC also
+    keeps arithmetic safe when one side is tz-aware and the other is not.
+    """
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return v.astimezone(timezone.utc).replace(tzinfo=None) if v.tzinfo else v
+    if isinstance(v, date):
+        return datetime(v.year, v.month, v.day)
     try:
-        # Convert trading days to calendar days and find closest price
-        calendar_days = int(trading_days * 365 / 252)
-        target_date = datetime.fromisoformat(run_ts.replace("Z", "+00:00")) + timedelta(days=calendar_days)
-        target_str = target_date.strftime("%Y-%m-%d")
+        parsed = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except Exception:
+        return None
+    return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
 
-        # Get the closest available price (within ±5 calendar days)
-        row = conn.execute(text("""
-            SELECT close FROM market_price_daily
+
+def _get_price_at_offset(
+    conn, symbol: str, run_ts: Any, trading_days: int, region: str
+) -> float | None:
+    """Closing price closest to N trading days after run_ts (±5 calendar days).
+
+    Deliberately dialect-agnostic: the window is selected in SQL and the
+    closest-to-target pick happens in Python. The previous version ordered by
+    `EXTRACT(EPOCH FROM ts::timestamp - :target::timestamp)`, but SQLAlchemy's
+    named-parameter scanner does not substitute `:target` when it is immediately
+    followed by a `::` cast — Postgres then raised a syntax error, which aborted
+    the surrounding transaction so every later statement failed too. Fetching a
+    ≤11-row window and comparing in Python removes both the dialect split and
+    that failure mode.
+    """
+    anchor = _as_naive_utc(run_ts)
+    if anchor is None:
+        return None
+    calendar_days = int(trading_days * 365 / 252)
+    target_date = anchor + timedelta(days=calendar_days)
+    lo = (target_date - timedelta(days=5)).strftime("%Y-%m-%d")
+    # Inclusive upper bound: a bare date compares as midnight, so extend by a day
+    # to keep same-day intraday timestamps inside the window.
+    hi = (target_date + timedelta(days=6)).strftime("%Y-%m-%d")
+
+    try:
+        rows = conn.execute(text("""
+            SELECT ts, close FROM market_price_daily
             WHERE symbol = :sym AND region = :reg
-              AND ts BETWEEN :lo AND :hi
-            ORDER BY ABS(EXTRACT(EPOCH FROM ts::timestamp - :target::timestamp))
-            LIMIT 1
-        """), {
-            "sym": symbol,
-            "reg": region,
-            "lo": (target_date - timedelta(days=5)).strftime("%Y-%m-%d"),
-            "hi": (target_date + timedelta(days=5)).strftime("%Y-%m-%d"),
-            "target": target_str,
-        }).fetchone()
-
-        if row and row[0]:
-            return float(row[0])
+              AND ts >= :lo AND ts < :hi
+              AND close IS NOT NULL
+        """), {"sym": symbol, "reg": region, "lo": lo, "hi": hi}).fetchall()
     except Exception as e:
-        # Fallback for SQLite (no EXTRACT / EPOCH)
-        try:
-            calendar_days = int(trading_days * 365 / 252)
-            target_date = datetime.fromisoformat(run_ts.replace("Z", "+00:00")) + timedelta(days=calendar_days)
-            lo = (target_date - timedelta(days=5)).strftime("%Y-%m-%d")
-            hi = (target_date + timedelta(days=5)).strftime("%Y-%m-%d")
+        log.warning("_get_price_at_offset(%s) query failed: %s", symbol, e)
+        return None
 
-            row = conn.execute(text("""
-                SELECT close FROM market_price_daily
-                WHERE symbol = :sym AND region = :reg
-                  AND ts BETWEEN :lo AND :hi
-                ORDER BY ts DESC LIMIT 1
-            """), {"sym": symbol, "reg": region, "lo": lo, "hi": hi}).fetchone()
+    best_close = None
+    best_gap: float | None = None
+    for ts_val, close in rows:
+        when = _as_naive_utc(ts_val)
+        if when is None or close is None:
+            continue
+        gap = abs((when - target_date).total_seconds())
+        if best_gap is None or gap < best_gap:
+            best_gap, best_close = gap, close
 
-            if row and row[0]:
-                return float(row[0])
-        except Exception:
-            pass
-    return None
+    try:
+        return float(best_close) if best_close is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 # NEUTRAL/HOLD counts as a hit when the realized move stayed inside this band

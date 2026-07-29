@@ -251,6 +251,83 @@ def test_fill_actual_prices_with_data(db_engine, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# _get_price_at_offset — regression cover for the prod-only resolver failure
+#
+# The resolver silently filled zero prices on Postgres for months. Two causes,
+# both invisible to the SQLite suite:
+#   (a) Postgres returns `datetime` for TIMESTAMPTZ (SQLite returns `str`), and
+#       the old code called run_ts.replace("Z", "+00:00") unconditionally →
+#       TypeError on a datetime, swallowed by a bare except.
+#   (b) `:target::timestamp` is not parameterized by SQLAlchemy → Postgres
+#       syntax error → aborted transaction → every later statement failed too.
+# The test below pins (a) portably; (b) is gone because the query no longer
+# uses dialect-specific casts.
+# ---------------------------------------------------------------------------
+
+def _seed_price(conn, symbol, when, close):
+    conn.execute(text(
+        "INSERT INTO market_price_daily (symbol, region, ts, close, volume) "
+        "VALUES (:s, 'us', :ts, :c, 1000000)"
+    ), {"s": symbol, "ts": when.strftime("%Y-%m-%d"), "c": close})
+
+
+def test_get_price_at_offset_accepts_datetime_run_ts(db_engine):
+    """A datetime run_ts (what Postgres hands back) must resolve, not silently
+    return None. Before the fix this raised TypeError internally → None."""
+    from app.engines.analyst_calibration import _get_price_at_offset
+
+    run_dt = datetime.now(timezone.utc) - timedelta(days=120)
+    target_date = run_dt + timedelta(days=91)
+    with db_engine.connect() as conn:
+        _seed_price(conn, "MSFT", target_date, 321.0)
+        conn.commit()
+        # pass a real datetime, not an ISO string
+        px = _get_price_at_offset(conn, "MSFT", run_dt, 63, "us")
+
+    assert px == 321.0
+
+
+def test_get_price_at_offset_picks_closest_not_latest(db_engine):
+    """Must return the price nearest the target date. The old SQLite fallback
+    ordered by `ts DESC` and returned the LATEST row in the ±5d window, biasing
+    every resolved price toward the far edge."""
+    from app.engines.analyst_calibration import _get_price_at_offset
+
+    run_dt = datetime.now(timezone.utc) - timedelta(days=120)
+    target_date = run_dt + timedelta(days=91)
+    with db_engine.connect() as conn:
+        _seed_price(conn, "NVDA", target_date, 100.0)                        # exact target
+        _seed_price(conn, "NVDA", target_date + timedelta(days=4), 999.0)    # latest in window
+        conn.commit()
+        px = _get_price_at_offset(conn, "NVDA", run_dt, 63, "us")
+
+    assert px == 100.0, "should pick the closest price, not the most recent"
+
+
+def test_get_price_at_offset_returns_none_outside_window(db_engine):
+    """No price near the horizon → None (the prediction stays unresolved)."""
+    from app.engines.analyst_calibration import _get_price_at_offset
+
+    run_dt = datetime.now(timezone.utc) - timedelta(days=120)
+    with db_engine.connect() as conn:
+        # only a price far outside the ±5d window around run_ts+91d
+        _seed_price(conn, "TSLA", run_dt + timedelta(days=40), 250.0)
+        conn.commit()
+        px = _get_price_at_offset(conn, "TSLA", run_dt, 63, "us")
+
+    assert px is None
+
+
+def test_get_price_at_offset_handles_unparseable_run_ts(db_engine):
+    """Garbage run_ts must return None rather than raise."""
+    from app.engines.analyst_calibration import _get_price_at_offset
+
+    with db_engine.connect() as conn:
+        assert _get_price_at_offset(conn, "AAPL", "not-a-date", 63, "us") is None
+        assert _get_price_at_offset(conn, "AAPL", None, 63, "us") is None
+
+
+# ---------------------------------------------------------------------------
 # _compute_methodology_accuracy
 # ---------------------------------------------------------------------------
 
