@@ -84,7 +84,7 @@ function VerifyDrawer({ anchor, modelVersion }: { anchor: string; modelVersion: 
   return (
     <details style={{ marginTop: 10 }} onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !ar && !busy) load(); }}>
       <summary style={{ cursor: "pointer", fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-text, #4ea1d3)" }}>
-        Verify the {anchor} seal yourself →
+        Recompute the {anchor} digest →
       </summary>
       <div style={{ marginTop: 12, fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.6 }}>
         {busy && <div style={{ color: "var(--muted)" }}>Loading sealed rows…</div>}
@@ -92,9 +92,8 @@ function VerifyDrawer({ anchor, modelVersion }: { anchor: string; modelVersion: 
         {ar?.ok && (
           <>
             <p style={{ margin: "0 0 10px" }}>
-              We hand your browser the {ar.n} sealed prediction rows and the exact recipe. Your browser recomputes
-              the SHA-256 and compares it to the digest we committed on <strong>{humanDate(ar.committed_at)}</strong>.
-              If we had edited a single prediction, this would not match.
+              The browser hashes the {ar.n} sealed rows with the published recipe and compares the result to the digest
+              committed on <strong>{humanDate(ar.committed_at)}</strong>.
             </p>
             <div style={{
               display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 12,
@@ -120,7 +119,7 @@ function VerifyDrawer({ anchor, modelVersion }: { anchor: string; modelVersion: 
             </div>
             <details>
               <summary style={{ cursor: "pointer", fontSize: "0.76rem", fontWeight: 700, color: "var(--muted)" }}>
-                The recipe (recompute it yourself, any language)
+                Recipe (any language)
               </summary>
               <div style={{ marginTop: 8 }}>
                 <p style={{ margin: "0 0 8px", color: "var(--muted)" }}>{ar.digest_recipe.note}</p>
@@ -304,21 +303,18 @@ export function TrackAlongVerifiability() {
   return (
     <section style={{ marginTop: 44, marginBottom: 40, display: "flex", flexDirection: "column", gap: 20 }}>
       <div>
-        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>The sealed record — check our work</h2>
+        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>Sealed forward ledger</h2>
         <p style={{ ...sub, fontSize: "0.9rem" }}>
-          A systematic multi-strategy paper book whose every prediction is committed to a write-once, hash-sealed
-          ledger <em>before</em> its outcome exists. We publish the seals now so that when the outcomes arrive, you
-          can confirm we didn&apos;t move the goalposts. This is proof of an honest process — not (yet) proof of profit.
+          A multi-strategy paper book. Each set of positions is hashed and timestamped before its forward return
+          exists. No capital is deployed.
         </p>
       </div>
 
-      {/* Honest maturity banner — lead with it. */}
+      {/* Status line — factual. */}
       <div style={{ ...card, background: "var(--accent-bg)", border: "1px solid var(--accent-border)" }}>
         <div style={{ fontSize: "0.9rem", lineHeight: 1.6, color: "var(--text)" }}>
-          <strong>This is a forward record, and it is mostly unproven — on purpose.</strong> As of {humanDate(asOf)},{" "}
-          <strong>{nSealed}</strong> book-anchors are sealed and <strong>{nSettledForward}</strong> have settled to
-          their full one-year horizon on a genuine forward basis. The first meaningful reads land in 2027. Watch it
-          fill in — and verify each seal below.
+          As of {humanDate(asOf)}: <strong>{nSealed}</strong> anchors sealed, <strong>{nSettledForward}</strong> settled
+          to the 12-month horizon. First settlement: 2027.
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
           <LabelChip label="PAPER" tone="muted" />
@@ -330,11 +326,10 @@ export function TrackAlongVerifiability() {
 
       {/* Ledger Wall — the live forward record (current-LLM + deterministic pods). */}
       <div style={card}>
-        <h2 style={h2}>Ledger Wall — the sealed forward record</h2>
+        <h2 style={h2}>Sealed anchors</h2>
         <p style={sub}>
-          Every anchor below was sealed at its date with a SHA-256 digest over its predictions. The visual weight
-          is on <strong>Committed</strong>: the timestamp predates the outcome. Dated-model arms are excluded from
-          this live record and shown only in the backtest section.
+          Each anchor is a SHA-256 digest over its positions, committed at the sealed date. Dated-model arms are shown
+          only in the backtest section below.
         </p>
         {forwardInLive.length > 0 ? <WallTable rows={forwardInLive} />
           : <p style={{ ...sub, marginTop: 12 }}>No forward-sealed pod anchors are loaded yet.</p>}
@@ -345,14 +340,12 @@ export function TrackAlongVerifiability() {
           forward-ledger story lives in one cohesive section. */}
       {currentLlmArms.length > 0 && (
         <div style={card}>
-          <h2 style={h2}>The sealed signal ledger — verify it yourself</h2>
+          <h2 style={h2}>Signal ledger</h2>
           <p style={sub}>
-            A separate, stricter record than the book above. On each anchor date we commit a full set of signal
-            values for a fixed universe of {(ledger?.universe ?? "").replace(/_/g, " ") || "held"} names and publish a
-            SHA-256 hash of them. The {ledger?.horizon_days ?? 365}-day forward return does not exist yet at that
-            moment, so no model — whatever its training cutoff — can have seen it. For the live LLM arm we also hand
-            your browser the sealed rows and the exact recipe: it recomputes the digest and checks it against what we
-            committed, so you never have to trust our server.
+            A second ledger of signal values over a fixed universe of {(ledger?.universe ?? "").replace(/_/g, " ") || "held"}{" "}
+            names, hashed at each anchor date. The {ledger?.horizon_days ?? 365}-day forward return does not exist at the
+            seal time. For the live LLM arm the sealed rows and the hashing recipe are published, so the digest can be
+            recomputed from the rows and compared to the committed value.
           </p>
           {currentLlmArms.map((arm) => (
             <div key={arm.model_version} style={{ marginTop: 18 }}>
@@ -385,7 +378,7 @@ export function TrackAlongVerifiability() {
           {ledger?.methodology && Object.keys(ledger.methodology).length > 0 && (
             <details style={{ marginTop: 18 }}>
               <summary style={{ cursor: "pointer", fontSize: "0.84rem", fontWeight: 700, color: "var(--muted)" }}>
-                What makes this checkable
+                Method
               </summary>
               <ul style={{ margin: "10px 0 0", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6, fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.6 }}>
                 {Object.entries(ledger.methodology).map(([k, v]) => (
@@ -397,28 +390,21 @@ export function TrackAlongVerifiability() {
         </div>
       )}
 
-      {/* The haircut — realistic vs optimistic, always adjacent to any backtest number. */}
+      {/* The haircut — backtest vs realistic estimate. */}
       <div style={card}>
-        <h2 style={h2}>Realistic, not optimistic</h2>
-        <p style={sub}>
-          When performance numbers do arrive, backtests will overstate them. Here is the haircut we apply to a
-          realistic live expectation — in our own words, before you ask.
-        </p>
-        <div style={{ marginTop: 14 }}><HaircutTable /></div>
-        <div style={{ marginTop: 16 }}><DisclosureBlock kind="diversification" /></div>
+        <h2 style={h2}>Backtest vs. realistic estimate</h2>
+        <div style={{ marginTop: 6 }}><HaircutTable /></div>
       </div>
 
       {/* Backtest section — clearly amber, below the fold, never forward validation. */}
       {(archivalRows.length > 0 || backtestInLive.length > 0) && (
         <div style={{ ...card, background: "var(--card2)" }}>
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <h2 style={h2}>How it looked in historical simulation</h2>
+            <h2 style={h2}>Backtest anchors</h2>
             <LabelChip label="BACKTEST — NOT FORWARD" tone="warn" />
           </div>
           <p style={sub}>
-            These anchors were sealed <em>after</em> their outcome window (or used a dated model), so they are
-            in-sample backtests, not forward validation. We show them for completeness and label them plainly — a
-            settled backtest return here is <strong>not</strong> evidence the strategy works forward.
+            Anchors sealed after their outcome window, or using a dated model. These are in-sample, not forward.
           </p>
           {backtestInLive.length > 0 && <WallTable rows={backtestInLive} />}
           {archivalRows.length > 0 && (

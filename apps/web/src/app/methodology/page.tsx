@@ -229,33 +229,14 @@ export default function TrackRecordPage() {
       padding: "48px 24px 96px",
       color: "var(--text)",
     }}>
-      {/* Top-of-page framing — sets expectations BEFORE numbers appear. */}
-      <div style={{
-        marginBottom: 24,
-        padding: "12px 14px",
-        background: "var(--accent-bg)",
-        border: "1px solid var(--accent-border)",
-        borderRadius: 8,
-        fontSize: "0.8rem",
-        lineHeight: 1.55,
-        color: "var(--text)",
-      }}>
-        <strong>Honest scoring.</strong> Hit thresholds are defined before each prediction is
-        evaluated; we never delete a view; misses are reported alongside wins. Markets are noisy and
-        our hit rate will never be 100% — what matters is whether the analytical process is
-        directionally useful and whether you can see exactly when it isn't.{" "}
-        <strong>First published hit-rate metrics are expected Q3–Q4 2026</strong>, once views reach
-        their 3/6/12-month evaluation horizons and samples clear significance.
-      </div>
-
       <header style={{ marginBottom: 32 }}>
         <h1 style={{ fontSize: "2.2rem", fontWeight: 800, margin: 0, lineHeight: 1.2 }}>
           Methodology
         </h1>
         <p style={{ marginTop: 8, fontSize: "0.95rem", color: "var(--muted)", lineHeight: 1.55 }}>
-          How Dawo scores its own research views: every verdict is measured against actual market
-          returns and the S&amp;P 500 over its stated 3/6/12-month horizon, using hit thresholds fixed
-          in advance. The track record below builds as views mature.
+          How research views and the strategy book are scored. Views are measured against market and
+          S&amp;P 500 returns over their stated 3/6/12-month horizons; hit thresholds are fixed in advance.
+          First scored view metrics are due Q3–Q4 2026 as views reach their horizons.
         </p>
       </header>
 
@@ -610,8 +591,7 @@ export default function TrackRecordPage() {
                   prediction so the &quot;beat S&amp;P&quot; rate is apples-to-apples.
                 </p>
                 <p style={{ color: "var(--muted)", marginTop: 4 }}>
-                  Window enforcement: the public view always reports ≥ {Math.round(data.thresholds.min_since_days / 30)} months of history. No
-                  cherry-picked short windows.
+                  The public view reports ≥ {Math.round(data.thresholds.min_since_days / 30)} months of history.
                 </p>
                 {/* Phase 7.42 — include predictive-accuracy metric
                     definitions + sample-size thresholds so the whole
@@ -636,13 +616,13 @@ export default function TrackRecordPage() {
           {!empty && (
             <section style={{ display: "flex", flexDirection: "column", gap: 28, marginBottom: 36 }}>
               <CallsTable
-                title="Biggest wins"
-                description="Where the analysis worked best — directionally correct calls with the largest absolute moves in the predicted direction."
+                title="Largest correct calls"
+                description="Directionally correct views with the largest moves in the predicted direction."
                 calls={data.best_calls}
               />
               <CallsTable
-                title="Biggest misses"
-                description="Where the analysis was wrong. We publish these as loudly as the wins — that's the contract."
+                title="Largest incorrect calls"
+                description="Views that moved against the prediction."
                 calls={data.worst_calls}
               />
             </section>

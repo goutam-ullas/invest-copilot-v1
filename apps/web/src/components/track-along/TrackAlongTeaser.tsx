@@ -30,15 +30,13 @@ export function TrackAlongTeaser() {
   return (
     <section style={{ ...card, marginTop: 20 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
-        <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Follow along — the replication kit</h2>
+        <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Replication kit</h2>
         <LabelChip label="PRO" tone="accent" />
       </div>
       <p style={{ margin: "0 0 16px", fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.6 }}>
-        The record above is free — enough to <strong>trust</strong> it. Pro is what you need to{" "}
-        <strong>replicate</strong> it: the model&apos;s current target weights per pod, every monthly rebalance
-        diff <em>with the reasoning</em>, rebalance alerts, and a retail ETF-proxy portfolio you can approximate
-        in your own brokerage — with the fidelity gap honestly disclosed. It is the model&apos;s state, published
-        identically to everyone — never a recommendation to buy.
+        Pro includes the current target weights per pod, the monthly rebalance changes with notes, rebalance alerts,
+        and an ETF-proxy portfolio approximating the book, with the fidelity gap disclosed. Published identically to
+        all subscribers. Not a recommendation to buy.
       </p>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14, marginBottom: 18 }}>
