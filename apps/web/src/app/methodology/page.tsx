@@ -36,6 +36,7 @@ import { HitRateTile, type Bucket } from "@/components/track-record/HitRateTile"
 import { CallsTable, type Call } from "@/components/track-record/CallsTable";
 import { TrackAlongVerifiability } from "@/components/track-along/TrackAlongVerifiability";
 import { BacktestEvidence } from "@/components/track-along/BacktestEvidence";
+import { LeadAnalystProcess } from "@/components/track-record/LeadAnalystProcess";
 import { TrackAlongTeaser } from "@/components/track-along/TrackAlongTeaser";
 import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
@@ -159,11 +160,32 @@ function humanDate(iso: string | null | undefined): string {
   }
 }
 
+type Tab = "fundamental" | "quantitative";
+
 export default function TrackRecordPage() {
   const [horizon, setHorizon] = useState<"3mo" | "6mo" | "12mo">("12mo");
   const [data, setData] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Two tabs: Fundamental Research (Lead Analyst, default) and Quantitative
+  // Research (the quant-book verifiability surface). Hash-synced for deep-linking.
+  const [tab, setTab] = useState<Tab>("fundamental");
+  useEffect(() => {
+    const fromHash = () => {
+      const h = (typeof window !== "undefined" ? window.location.hash : "").replace("#", "");
+      if (h === "quantitative" || h === "fundamental") setTab(h);
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
+  const selectTab = (t: Tab) => {
+    setTab(t);
+    if (typeof window !== "undefined") {
+      try { history.replaceState(null, "", `#${t}`); } catch { /* ignore */ }
+    }
+  };
 
   // Phase 7.42 — predictive-accuracy + conviction-calibration +
   // alpha-vs-S&P data (previously lived on /accuracy). All three read
@@ -229,39 +251,67 @@ export default function TrackRecordPage() {
       padding: "48px 24px 96px",
       color: "var(--text)",
     }}>
-      <header style={{ marginBottom: 32 }}>
+      <header style={{ marginBottom: 20 }}>
         <h1 style={{ fontSize: "2.2rem", fontWeight: 800, margin: 0, lineHeight: 1.2 }}>
           Methodology
         </h1>
         <p style={{ marginTop: 8, fontSize: "0.95rem", color: "var(--muted)", lineHeight: 1.55 }}>
-          How research views and the strategy book are scored. Views are measured against market and
-          S&amp;P 500 returns over their stated 3/6/12-month horizons; hit thresholds are fixed in advance.
-          First scored view metrics are due Q3–Q4 2026 as views reach their horizons.
+          How Dawo&apos;s two research tracks work and how each is measured.
         </p>
       </header>
 
-      {/* Track-Along — the sealed multi-strat book, its verifiability, and the replication teaser.
-          Self-hides until the ledger has sealed anchors; leads the page because the seal + maturity
-          story is the trust surface. */}
+      {/* Two tabs: Fundamental Research (Lead Analyst, default) leads; Quantitative
+          Research (the quant-book verifiability surface) is the second tab. */}
+      <div role="tablist" style={{ display: "flex", gap: 4, marginBottom: 28, borderBottom: "1px solid var(--border)", flexWrap: "wrap" }}>
+        {([
+          ["fundamental", "Fundamental Research"],
+          ["quantitative", "Quantitative Research"],
+        ] as [Tab, string][]).map(([id, label]) => {
+          const active = tab === id;
+          return (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={active}
+              onClick={() => selectTab(id)}
+              style={{
+                padding: "10px 16px",
+                background: "transparent",
+                border: "none",
+                borderBottom: `2px solid ${active ? "var(--accent-text, #4ea1d3)" : "transparent"}`,
+                color: active ? "var(--text)" : "var(--muted)",
+                fontSize: "0.92rem",
+                fontWeight: active ? 800 : 600,
+                cursor: "pointer",
+                marginBottom: -1,
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── TAB 2 — Quantitative Research: the whole quant-book verifiability surface ── */}
+      {tab === "quantitative" && (<>
       <TrackAlongVerifiability />
-      {/* Task 2 — the full backtest record behind pod selection: Tier 1 (in-sample) + Tier 2
-          (out-of-sample) evidence, plus the rejected experiments. Tier 3 (the forward sealed ledger)
-          is TrackAlongVerifiability above; this section explicitly ranks below it. */}
       <BacktestEvidence />
       <TrackAlongTeaser />
+      </>)}
 
-      {/* Thread A — research-VERDICT accuracy. A SEPARATE, not-yet-live product from the quant book
-          above (scored accuracy of POSITIVE/NEUTRAL/NEGATIVE stock verdicts). Collapsed so the two
-          threads don't interleave; first metrics Q3–Q4 2026. */}
-      <details style={{ marginTop: 44, background: "var(--card2)", border: "1px solid var(--border)", borderRadius: 12, padding: "16px 18px" }}>
-        <summary style={{ cursor: "pointer", fontSize: "1.05rem", fontWeight: 800, color: "var(--text)" }}>
-          Research-verdict accuracy — coming Q3–Q4 2026
-        </summary>
-        <p style={{ margin: "10px 0 20px", fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.55 }}>
-          A separate track from the quant book above: the scored accuracy of Dawo&apos;s POSITIVE / NEUTRAL /
-          NEGATIVE stock verdicts — hit rate, information coefficient, calibration. No data is published yet; the
-          first metrics appear in Q3–Q4 2026 as views reach their 3/6/12-month horizons.
+      {/* ── TAB 1 — Fundamental Research (DEFAULT): the Lead Analyst per-symbol
+          research. Leads with the PROCESS (real, publishable today), then how
+          verdicts are scored, then the accuracy metrics (accumulating through 2026). ── */}
+      {tab === "fundamental" && (<>
+      <LeadAnalystProcess />
+      <div style={{ marginTop: 8, marginBottom: 24 }}>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, margin: "0 0 6px" }}>Accuracy</h2>
+        <p style={{ fontSize: "0.86rem", color: "var(--muted)", lineHeight: 1.55, margin: 0 }}>
+          Every verdict is scored against actual market and S&amp;P 500 returns over its 3/6/12-month horizon, with
+          hit thresholds fixed in advance. No forward metrics are published yet — the first appear in Q3–Q4 2026 as
+          views reach their horizons. The numbers below accumulate through 2026.
         </p>
+      </div>
 
       {/* Horizon selector */}
       <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
@@ -714,7 +764,7 @@ export default function TrackRecordPage() {
           </footer>
         </>
       )}
-      </details>
+      </>)}
 
       </main>
 

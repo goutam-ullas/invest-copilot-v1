@@ -1,0 +1,93 @@
+"use client";
+
+/**
+ * LeadAnalystProcess — plain description of the Lead Analyst per-symbol pipeline.
+ *
+ * Sourced from the actual code: services/api/app/engines/lead_analyst.py (the seven-stage
+ * MANDATORY tool sequence in the system prompt), analyst_tools.py (the tool set), and CLAUDE.md's
+ * "Lead Analyst v2" section. Describes what the pipeline does, not how good it is. Tokens only.
+ */
+
+import React from "react";
+
+const card: React.CSSProperties = {
+  padding: "22px 24px", background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12,
+};
+const h2: React.CSSProperties = { fontSize: "1.05rem", fontWeight: 800, margin: 0 };
+const sub: React.CSSProperties = { marginTop: 8, fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.55 };
+const th: React.CSSProperties = { padding: "8px 12px", fontWeight: 600, whiteSpace: "nowrap", textAlign: "left", verticalAlign: "top" };
+const td: React.CSSProperties = { padding: "10px 12px", verticalAlign: "top", lineHeight: 1.55 };
+
+const STAGES: [string, string, string][] = [
+  ["1", "Understand the symbol",
+    "Declare the business model, the primary value drivers, and which valuation methods fit this company — and which will mislead, and why. The framework is set before any numbers are run."],
+  ["2", "Build scenarios",
+    "Bear, base, and bull cases, each with a named catalyst and its mechanism (e.g. a specific approval, a margin inflection, a segment ramp)."],
+  ["3", "Value each scenario",
+    "A custom DCF plus forward P/E and peer multiples for each scenario. A reverse DCF back-solves the growth the market is currently pricing; a sum-of-parts segment model is used when the company reports segments."],
+  ["4", "Stress test",
+    "Scenario stress across the bear/base/bull bundle, with an optional per-assumption tornado ranking. Required before the report can be finalized."],
+  ["5", "Cross-signal check",
+    "Insider activity, forensic-accounting flags, momentum, short interest, and options positioning read together, to surface patterns a single signal would miss."],
+  ["6", "Reconcile, challenge, and score",
+    "Reconcile discrepancies between the valuation methods; run an adversarial bear challenge AND a bull champion (both required); then a six-dimension scorecard — valuation, quality, momentum, consensus, risk, optionality — whose vote count sets the suggested view."],
+  ["7", "Finalize",
+    "The final assessment must match the scorecard unless overridden with a stated reason, and must include a variant perception (what consensus misses, tied to named catalysts), a risk/reward ratio, and a time-to-catalyst."],
+];
+
+export function LeadAnalystProcess() {
+  return (
+    <section style={{ display: "flex", flexDirection: "column", gap: 20, marginBottom: 32 }}>
+      <div>
+        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>How Lead Analyst research works</h2>
+        <p style={{ ...sub, fontSize: "0.9rem" }}>
+          Every symbol gets the same analysis: one agentic model (Claude Sonnet) works through a fixed, staged
+          pipeline of ~23 tools in the same order for every company. The output is a POSITIVE / NEUTRAL / NEGATIVE
+          valuation assessment with a conviction score, bear/base/bull price scenarios, and a stated variant
+          perception. It is a valuation assessment, not a buy or sell instruction.
+        </p>
+      </div>
+
+      <div style={card}>
+        <h2 style={h2}>The pipeline</h2>
+        <p style={sub}>A seven-stage sequence. Each stage has defined inputs and outputs; stages are not skipped.</p>
+        <div style={{ marginTop: 14, overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", minWidth: 520 }}>
+            <thead>
+              <tr style={{ color: "var(--muted)" }}>
+                <th style={{ ...th, paddingLeft: 0, width: 28 }}>#</th>
+                <th style={th}>Stage</th>
+                <th style={{ ...th, paddingRight: 0 }}>What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              {STAGES.map(([n, stage, desc]) => (
+                <tr key={n} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                  <td style={{ ...td, paddingLeft: 0, fontWeight: 800, color: "var(--accent-text, #4ea1d3)" }}>{n}</td>
+                  <td style={{ ...td, fontWeight: 700, color: "var(--text)", whiteSpace: "normal", minWidth: 150 }}>{stage}</td>
+                  <td style={{ ...td, paddingRight: 0, color: "var(--muted)" }}>{desc}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style={card}>
+        <h2 style={h2}>Coverage and refresh</h2>
+        <ul style={{ margin: "10px 0 0", paddingLeft: 18, display: "flex", flexDirection: "column", gap: 7, fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.55 }}>
+          <li>The same pipeline runs for every symbol — there is no tiered analysis depth.</li>
+          <li>
+            Re-analysis is event-driven: a re-run is triggered by an earnings report, a price move of ≥10%, a new SEC
+            filing (10-K / 10-Q / 8-K), an estimate revision, or an analyst rating change.
+          </li>
+          <li>
+            Inputs are point-in-time: SEC filings, FMP consensus estimates and segments, price history, and earnings
+            transcripts, extracted into forward signals before the analyst runs.
+          </li>
+          <li>Research, not advice: the assessment is not personalized and is not a recommendation to buy or sell.</li>
+        </ul>
+      </div>
+    </section>
+  );
+}
