@@ -1,27 +1,55 @@
 """backtest_theme_emergence — does a RISING corpus-normalized theme mention-fraction PIT-predict
 forward returns of theme-exposed names?  RESEARCH-not-advice. NEVER trades.
 
-DETERMINISTIC + CUTOFF-SAFE by construction: there is NO LLM anywhere in this pipeline (the signal is
-text frequency, the universe is term-match, the returns are survivorship-free adjusted prices), so the
-knowledge-cutoff lookahead trap (cutoff_leakage_diagnostic.py) does not apply — no guardrail re-run is
-needed because no model is asked to "know" anything.
+DETERMINISTIC + CUTOFF-SAFE by construction: the emergence SIGNAL and the RETURNS have NO LLM anywhere
+(the signal is text frequency, the returns are survivorship-free adjusted prices), so the knowledge-cutoff
+lookahead trap (cutoff_leakage_diagnostic.py) does not apply to them. See the `--universe=picks` note below
+for the one place an LLM enters (basket COMPOSITION only) and why it is an acceptable, documented tradeoff.
 
 DESIGN (strictly point-in-time; the signal is shifted BEFORE the forward window)
   For each ANCHOR date A and each theme T:
     signal(T,A)   = emergence_score( mention_fraction_series(terms, until=A) )   # uses only filings <= A
-    universe(T,A) = symbols whose ITEM_1_BUSINESS filing filed in [A-LOOKBACK, A] mentions a T term  # PIT
+    universe(T,A) = symbols exposed to T at A (see UNIVERSE MODES below)          # PIT
     fwd_ret(T,A,H)= equal-weight basket return of universe(T,A) from A to A+H via sharadar_sep.closeadj
                     (survivorship-free adjusted close; entry = last close <= A, exit = last close <= A+H)
   Then compare forward returns of RISING-signal themes vs NOT-rising themes vs the BROAD universe.
 
-HONESTY: the in-house filing corpus is backfill-thin before ~2022, so only anchors with adequate breadth
-(filers >= --min-filers) are admissible; the script reports the achieved breadth and says plainly whether
-the sample is deep enough for a verdict or whether it's still forward-only. No silent truncation: dropped
-/ stale-price names are counted and reported.
+UNIVERSE MODES (`--universe`)
+  term-match (default, fully cutoff-safe): universe = symbols whose ITEM_1_BUSINESS filing filed in
+    [A-LOOKBACK, A] contains a theme term. This is the ORIGINAL 2026-07-29 run — reproducible, no LLM.
+    Its weakness: several themes are near-empty in filing text (GLP-1 0-1 names, Reshoring 3-8), so the
+    basket is too thin/biased to be a fair test.
+  picks (the FAIRER re-run): universe = the theme-comprehension engine's VERIFIED, SURFACED picks
+    (pure-play + second-order names that passed the symbol-resolution + mechanism gate in theme_engine).
+    This fixes the empty-basket problem. TRADEOFF (documented, accepted): these are the engine's CURRENT
+    value-chain picks, so basket COMPOSITION carries a mild present-tense lookahead. The RETURNS remain
+    strictly PIT + survivorship-free, and the emergence SIGNAL remains cutoff-safe; only "which names are
+    in the theme" leaks. That is acceptable for a fairer historical *shot* — the honest arbiter of the
+    SELECTION/TIMING claim stays the forward-only theme_forward_ledger, not this backtest. Requires
+    THEME_ENGINE_ENABLED=1 (cheap cached Haiku, one call per theme).
+
+CORPUS-DEPTH GATE (`--min-corpus`, default 500)
+  The in-house ITEM_1_BUSINESS corpus is backfill-thin before ~2022 (1-40 filers/yr), so the emergence
+  slope is measured over a short, mostly-2022+ window and the 2022-23 anchors are a single bull regime.
+  The gate REFUSES to run until pre-2022 (published_at < 2022-01-01) distinct-filer coverage reaches
+  `--min-corpus` symbols, so nobody mistakes a thin-corpus number for a verdict. Override with `--force`
+  or `--min-corpus=0` (e.g. to reproduce the original thin-corpus run). The bulk EDGAR ingest
+  (`backfill_deep_filings --pool=docs --since=2010 --forms=10-K`) is what deepens this over time; when it
+  clears the gate, re-run with EARLIER anchors (2016/2018/2020) to finally cross regimes.
 
 USAGE (run via flyctl ssh on the worker, where NEON + sharadar live):
-  PYTHONPATH=. python scripts/backtest_theme_emergence.py \
-      --anchors=2022-12-31,2023-06-30,2023-12-31 --horizons=548,1095 --out=/tmp/theme_emergence_bt.json
+  # thin corpus today -> the gate refuses (this is intentional; do NOT run for a verdict yet):
+  PYTHONPATH=. python scripts/backtest_theme_emergence.py --universe=picks
+
+  # the FAIR re-run to fire once the ingest has deepened pre-2022 coverage >= ~500 symbols:
+  PYTHONPATH=. THEME_ENGINE_ENABLED=1 python scripts/backtest_theme_emergence.py \
+      --universe=picks --min-corpus=500 \
+      --anchors=2016-12-31,2018-12-31,2020-12-31,2022-12-31 --horizons=548,1095 \
+      --out=/tmp/theme_emergence_bt_fair.json
+
+  # reproduce the original 2026-07-29 term-match run (bypass the gate):
+  PYTHONPATH=. python scripts/backtest_theme_emergence.py --universe=term-match --min-corpus=0 \
+      --anchors=2022-12-31,2023-06-30,2023-12-31 --horizons=548,1095
 """
 from __future__ import annotations
 
@@ -36,11 +64,26 @@ sys.path.insert(0, ".")
 log = logging.getLogger("backtest_theme_emergence")
 
 LOOKBACK_DAYS = 730  # a name is "exposed" at anchor A if it filed a matching 10-K in [A-2y, A]
+PRE2022_CUTOFF = "2022-01-01"  # corpus-depth gate measures distinct filers with published_at < this
 
 
 def _add_days(iso: str, days: int) -> str:
     d = datetime.strptime(iso, "%Y-%m-%d").replace(tzinfo=timezone.utc) + timedelta(days=days)
     return d.date().isoformat()
+
+
+def _pre2022_filer_count(conn) -> int:
+    """Distinct symbols with an ITEM_1_BUSINESS filing dated before PRE2022_CUTOFF. Never raises."""
+    from sqlalchemy import text
+    try:
+        row = conn.execute(text(
+            "SELECT COUNT(DISTINCT symbol) FROM company_docs "
+            "WHERE section='ITEM_1_BUSINESS' AND content IS NOT NULL AND published_at < :cut"
+        ), {"cut": PRE2022_CUTOFF}).fetchone()
+        return int(row[0] or 0) if row else 0
+    except Exception as e:
+        log.warning("_pre2022_filer_count failed: %s", e)
+        return 0
 
 
 def _exposed_universe(conn, terms: list[str], anchor: str) -> list[str]:
@@ -57,6 +100,31 @@ def _exposed_universe(conn, terms: list[str], anchor: str) -> list[str]:
           AND published_at <= :a AND published_at >= :lo AND {like_sql}
     """
     return [str(r[0]).upper() for r in conn.execute(text(sql), params).fetchall() if r[0]]
+
+
+def _picks_universe(theme: str) -> tuple[list[str], dict]:
+    """Per-theme universe = theme_engine's VERIFIED, SURFACED picks (pure-play + second-order that passed
+    the symbol-resolution + mechanism gate). Replaces the crude term-match universe. Never raises.
+
+    Present-tense composition lookahead is documented + accepted (see module docstring UNIVERSE MODES):
+    returns stay strictly PIT + survivorship-free; only the *membership* of the basket is current.
+    """
+    try:
+        from app.engines.theme_engine import run_theme_analysis
+        res = run_theme_analysis(theme)
+        if res.get("skipped"):
+            return [], {"error": "theme_engine_disabled (set THEME_ENGINE_ENABLED=1)"}
+        if not res.get("ok"):
+            return [], {"error": res.get("error") or "theme_engine_failed"}
+        picks = []
+        for item in (res.get("pure_play") or []) + (res.get("second_order") or []):
+            if item.get("surfaced") and item.get("resolved_ticker"):
+                picks.append(str(item["resolved_ticker"]).upper())
+        picks = sorted(set(picks))
+        return picks, {"mode": "picks", "n_surfaced": len(picks)}
+    except Exception as e:
+        log.warning("_picks_universe(%s) failed: %s", theme, e)
+        return [], {"error": str(e)}
 
 
 def _broad_universe(conn, anchor: str) -> list[str]:
@@ -103,15 +171,23 @@ def _basket_forward_return(conn, syms: list[str], anchor: str, horizon_days: int
     }
 
 
-def run(anchors: list[str], horizons: list[int], min_filers: int) -> dict:
+def run(anchors: list[str], horizons: list[int], min_filers: int,
+        universe_mode: str = "term-match") -> dict:
     from app.db import get_engine
     from app.engines.theme_emergence_detector import (
         THEME_TERMS, mention_fraction_series, emergence_score,
     )
 
+    # picks universe is anchor-independent (current value-chain map) -> resolve once, reuse per anchor.
+    picks_cache: dict[str, tuple[list[str], dict]] = {}
+    if universe_mode == "picks":
+        for theme in THEME_TERMS:
+            picks_cache[theme] = _picks_universe(theme)
+
     eng = get_engine()
     results = []
     with eng.connect() as conn:
+        pre2022 = _pre2022_filer_count(conn)
         for anchor in anchors:
             broad = _broad_universe(conn, anchor)
             broad_rets = {h: _basket_forward_return(conn, broad, anchor, h) for h in horizons}
@@ -119,10 +195,18 @@ def run(anchors: list[str], horizons: list[int], min_filers: int) -> dict:
             for theme, terms in THEME_TERMS.items():
                 series = mention_fraction_series(terms, until=anchor).get("series", [])
                 score = emergence_score(series, min_filers=min_filers)
-                uni = _exposed_universe(conn, terms, anchor)
+                if universe_mode == "picks":
+                    uni, uni_meta = picks_cache.get(theme, ([], {}))
+                    if not uni:  # engine gave nothing -> fall back to term-match, counted (no silent gap)
+                        uni = _exposed_universe(conn, terms, anchor)
+                        uni_meta = {**uni_meta, "fell_back_to_term_match": True}
+                else:
+                    uni = _exposed_universe(conn, terms, anchor)
+                    uni_meta = {"mode": "term-match"}
                 fwd = {h: _basket_forward_return(conn, uni, anchor, h) for h in horizons}
                 per_theme.append({
                     "theme": theme, "signal": score, "n_exposed": len(uni),
+                    "universe_meta": uni_meta,
                     "forward": {str(h): fwd[h] for h in horizons},
                 })
             results.append({
@@ -164,13 +248,29 @@ def run(anchors: list[str], horizons: list[int], min_filers: int) -> dict:
     )
     return {
         "ok": True,
-        "generated_note": "deterministic; no LLM in loop => cutoff-safe by construction",
+        "generated_note": "deterministic signal + PIT returns => cutoff-safe; picks-universe adds only "
+                          "a documented present-tense composition lookahead (see module docstring)",
         "params": {"anchors": anchors, "horizons_days": horizons, "min_filers": min_filers,
-                   "lookback_days": LOOKBACK_DAYS},
+                   "lookback_days": LOOKBACK_DAYS, "universe_mode": universe_mode},
+        "pre2022_filer_count": pre2022,
         "aggregate_excess_over_broad": agg,
         "adequacy": adequacy,
         "per_anchor": results,
     }
+
+
+def _corpus_gate(min_corpus: int, force: bool) -> tuple[bool, int]:
+    """Return (ok_to_run, achieved_count). Refuses when pre-2022 coverage is below `min_corpus`."""
+    from app.db import get_engine
+    try:
+        with get_engine().connect() as conn:
+            achieved = _pre2022_filer_count(conn)
+    except Exception as e:
+        log.warning("corpus gate check failed (%s) — treating as 0 coverage", e)
+        achieved = 0
+    if force or min_corpus <= 0:
+        return True, achieved
+    return achieved >= min_corpus, achieved
 
 
 def main() -> int:
@@ -178,13 +278,42 @@ def main() -> int:
     ap.add_argument("--anchors", default="2022-12-31,2023-06-30,2023-12-31")
     ap.add_argument("--horizons", default="548,1095", help="forward windows in days (548=18mo, 1095=3y)")
     ap.add_argument("--min-filers", type=int, default=30, help="breadth floor for the slope calc")
+    ap.add_argument("--universe", default="term-match", choices=["term-match", "picks"],
+                    help="term-match = original cutoff-safe run; picks = theme_engine verified picks (fairer)")
+    ap.add_argument("--min-corpus", type=int, default=500,
+                    help="corpus-depth gate: refuse unless pre-2022 ITEM_1_BUSINESS coverage >= this "
+                         "many distinct filers (0 disables the gate)")
+    ap.add_argument("--force", action="store_true", help="run even if the corpus-depth gate is not met")
     ap.add_argument("--out", default="/tmp/theme_emergence_bt.json")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     anchors = [a.strip() for a in args.anchors.split(",") if a.strip()]
     horizons = [int(h) for h in args.horizons.split(",") if h.strip()]
-    res = run(anchors, horizons, args.min_filers)
+
+    ok_to_run, achieved = _corpus_gate(args.min_corpus, args.force)
+    if not ok_to_run:
+        log.warning(
+            "CORPUS-DEPTH GATE NOT MET: pre-2022 ITEM_1_BUSINESS coverage = %d distinct filers "
+            "(< --min-corpus=%d). REFUSING to run — a thin-corpus result is not a verdict (single "
+            "regime, empty baskets). Deepen the corpus via the bulk EDGAR ingest, then re-run with "
+            "earlier anchors, or pass --force / --min-corpus=0 to override.", achieved, args.min_corpus)
+        print(json.dumps({
+            "ok": False, "gated": True, "pre2022_filer_count": achieved,
+            "min_corpus": args.min_corpus,
+            "reason": "corpus_too_thin_for_a_verdict — forward-only until ingest deepens history",
+        }, indent=2))
+        return 0
+
+    if args.universe == "picks":
+        import os
+        if os.getenv("THEME_ENGINE_ENABLED", "0").lower() not in ("1", "true", "yes"):
+            log.warning("--universe=picks needs THEME_ENGINE_ENABLED=1 (per-theme picks come from "
+                        "theme_engine); themes will fall back to term-match otherwise.")
+
+    log.info("corpus gate OK (pre-2022 coverage=%d, min=%d); universe=%s",
+             achieved, args.min_corpus, args.universe)
+    res = run(anchors, horizons, args.min_filers, universe_mode=args.universe)
     try:
         with open(args.out, "w") as fh:
             json.dump(res, fh, indent=2, default=str)
