@@ -23,6 +23,14 @@ const STATUS_TONE: Record<string, { label: string; bg: string; fg: string }> = {
   settled: { label: "Settled", bg: "var(--tone-good-bg)", fg: "var(--tone-good)" },
 };
 
+// The forward-vs-backtest honesty guard, surfaced as a chip. A "backtest" anchor was sealed after
+// its outcome window and must never read as forward validation.
+const PROV_TONE: Record<string, { label: string; bg: string; fg: string; border: string }> = {
+  forward: { label: "Sealed forward", bg: "var(--accent-bg)", fg: "var(--accent-text, #4ea1d3)", border: "var(--accent-border)" },
+  backtest: { label: "Backtest", bg: "var(--tone-warn-bg)", fg: "var(--tone-warn)", border: "var(--tone-warn-border)" },
+  unverified: { label: "Unverified seal", bg: "var(--tone-warn-bg)", fg: "var(--tone-warn)", border: "var(--tone-warn-border)" },
+};
+
 function shortDigest(d: string | null): string {
   return d ? `${d.slice(0, 12)}…` : "—";
 }
@@ -41,7 +49,9 @@ export function ForwardLedgerPanel() {
 
   // Nothing sealed yet (or the record is unavailable) — say nothing rather than
   // render an empty scaffold that implies a record exists.
-  const arms = rec?.arms ?? [];
+  // HONESTY GUARD (2): the live LLM record shows only current-LLM + deterministic arms; a dated-model
+  // arm (gpt-4o backtest-consistency) is never presented as the live forward LLM pod.
+  const arms = (rec?.arms ?? []).filter((a) => a.llm_provenance !== "llm_dated");
   if (failed || !rec || !rec.ok || arms.length === 0) return null;
 
   return (
@@ -112,12 +122,27 @@ export function ForwardLedgerPanel() {
                         </td>
                         <td style={{ padding: "8px 10px", color: "var(--muted)" }}>{a.matures_on}</td>
                         <td style={{ padding: "8px 10px" }}>
-                          <span style={{
-                            padding: "2px 8px", borderRadius: 999, fontSize: "0.68rem",
-                            fontWeight: 700, background: tone.bg, color: tone.fg,
-                          }}>
-                            {tone.label}
-                          </span>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                            <span style={{
+                              padding: "2px 8px", borderRadius: 999, fontSize: "0.68rem",
+                              fontWeight: 700, background: tone.bg, color: tone.fg,
+                            }}>
+                              {tone.label}
+                            </span>
+                            {a.provenance && a.provenance !== "forward" && (() => {
+                              const pt = PROV_TONE[a.provenance];
+                              return (
+                                <span title="Sealed after its outcome window — shown for transparency, never counted as forward validation."
+                                  style={{
+                                    padding: "2px 8px", borderRadius: 999, fontSize: "0.66rem",
+                                    fontWeight: 700, background: pt.bg, color: pt.fg,
+                                    border: `1px solid ${pt.border}`,
+                                  }}>
+                                  {pt.label}
+                                </span>
+                              );
+                            })()}
+                          </div>
                         </td>
                         <td style={{ padding: "8px 0 8px 10px" }}>
                           <code

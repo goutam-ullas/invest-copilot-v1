@@ -47,6 +47,101 @@ LEDGER_MODEL_VERSION = "assumption_formation_ledger:v1"
 FRONTIER_LEDGER_MODEL_VERSION = "assumption_formation_ledger:frontier_v1"  # parallel arm, Claude Opus reasoning
 DEFAULT_UNIVERSE = "easy_games"
 
+# ===========================================================================
+# HONESTY GUARDS (Track-Along) — two load-bearing filters the whole public
+# credibility of the record depends on. Both are reusable so EVERY surface
+# (this module, the /track-record route, the public page) applies them
+# identically. See services/api/docs/track-along-product-design.md §3–§4.
+# ===========================================================================
+
+# (1) FORWARD-vs-BACKTEST guard. The write-once seal proves "untampered since
+# commit" — NOT "committed before the outcome existed." An anchor is genuinely
+# FORWARD only if its seal was captured at (or within a short grace of) the
+# anchor date, i.e. before the 365d return could be known. A seal captured long
+# after the anchor is a BACKTEST anchor: the outcome may already have existed at
+# seal time, so it must NEVER count as forward validation. (Real example: the one
+# "settled" book, assumption_value_gap:v1 @2025-01-02 printing -6.04%, was sealed
+# 2026-07-25 — 569 days late — a backtest anchor, not a forward result.)
+FORWARD_SEAL_GRACE_DAYS = int(os.getenv("FORWARD_SEAL_GRACE_DAYS", "7"))
+
+
+def anchor_provenance(anchor_date, committed_at, *, grace_days: int = FORWARD_SEAL_GRACE_DAYS) -> str:
+    """Classify a sealed anchor by the TIMING of its write-once seal:
+      'forward'    — sealed at/near the anchor (committed_at <= anchor + grace) → genuine forward prediction.
+      'backtest'   — sealed materially after the anchor → outcome may have been known at seal; NOT forward.
+      'unverified' — committed_at unknown (legacy pre-commitment anchor) → cannot prove forward → excluded
+                     from forward performance (treated like backtest for the forward/perf split).
+    Never raises."""
+    if not committed_at:
+        return "unverified"
+    try:
+        ad = datetime.fromisoformat(str(anchor_date)[:10]).date()
+        cd = datetime.fromisoformat(str(committed_at)[:10]).date()
+    except Exception:
+        return "unverified"
+    return "forward" if (cd - ad).days <= grace_days else "backtest"
+
+
+def is_forward_anchor(anchor_date, committed_at, *, grace_days: int = FORWARD_SEAL_GRACE_DAYS) -> bool:
+    """True only when the anchor counts as genuine forward validation (see anchor_provenance)."""
+    return anchor_provenance(anchor_date, committed_at, grace_days=grace_days) == "forward"
+
+
+# (2) CURRENT-LLM-ONLY filter. The public LLM track must reflect the CURRENT
+# production frontier LLM, never a dated backtest/capability-ladder model. The
+# assumption-formation arm has TWO reasoning models: gpt-4o-2024-08-06 (dated,
+# chosen only to match the backtest) and claude-opus-4-8 (the current frontier).
+# We publish ONLY the current-LLM arm as a live LLM pod; dated-model arms are
+# labeled 'llm_dated' and shown only as archival backtest, never as forward
+# validation. Deterministic pods (factor/price/flow) use no LLM at all and are
+# unaffected. Ambiguity resolves toward EXCLUSION (safer/more honest).
+CURRENT_LLM_MODEL = os.getenv("TRACK_ALONG_CURRENT_LLM", "claude-opus-4-8")
+
+# Ledger arm / book model_versions whose LLM signals came from a DATED model
+# (gpt-4o-2024-08-06 / gpt-4o-mini) used for backtest-consistency, not the
+# current production frontier LLM. Excluded from the live LLM forward record.
+_LLM_DATED_MODEL_VERSIONS = {
+    LEDGER_MODEL_VERSION,          # assumption_formation_ledger:v1 — gpt-4o-2024-08-06 (backtest-consistency)
+    "assumption_value_gap:v1",     # dated gpt-4o/gpt-4o-mini-derived assumption pod (the -6.04% backtest pod)
+}
+# Model_versions whose LLM signals came from the CURRENT production frontier LLM.
+_LLM_CURRENT_MODEL_VERSIONS = {
+    FRONTIER_LEDGER_MODEL_VERSION,  # assumption_formation_ledger:frontier_v1 — claude-opus-4-8 (the live LLM pod)
+}
+
+
+def reasoning_model_for(model_version: str) -> str:
+    """Human model label for a ledger arm / book model_version. Frontier arm = the current Claude frontier;
+    dated LLM arm = gpt-4o-2024-08-06; deterministic pods have no LLM (labeled 'deterministic (no LLM)')."""
+    if not model_version:
+        return "deterministic (no LLM)"
+    if model_version in _LLM_CURRENT_MODEL_VERSIONS or "frontier" in model_version:
+        return CURRENT_LLM_MODEL
+    if model_version in _LLM_DATED_MODEL_VERSIONS:
+        return "gpt-4o-2024-08-06"
+    return "deterministic (no LLM)"
+
+
+def llm_provenance(model_version: str) -> str:
+    """Classify a ledger arm / book by its LLM provenance:
+      'llm_current'   — signals from the CURRENT production frontier LLM (the live LLM pod).
+      'llm_dated'     — signals from a DATED backtest/pilot model (gpt-4o / gpt-4o-mini); archival only.
+      'deterministic' — no LLM in the signal (factor/price/flow pods); the LLM filter does not apply.
+    Never raises."""
+    if not model_version:
+        return "deterministic"
+    if model_version in _LLM_CURRENT_MODEL_VERSIONS or "frontier" in model_version:
+        return "llm_current"
+    if model_version in _LLM_DATED_MODEL_VERSIONS:
+        return "llm_dated"
+    return "deterministic"
+
+
+def is_publishable_llm_arm(model_version: str) -> bool:
+    """Whether a model_version may appear as a LIVE forward record on the public LLM surface: current-LLM arms
+    and pure-deterministic pods qualify; dated-LLM arms do NOT (archival-backtest only)."""
+    return llm_provenance(model_version) != "llm_dated"
+
 
 def _ensure_table(conn) -> None:
     is_sqlite = conn.engine.dialect.name == "sqlite"
@@ -427,6 +522,12 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
             "SELECT * FROM signal_forward_ledger WHERE model_version=:mv AND anchor_date <= :cut "
             "AND realized_365d IS NOT NULL"),
             {"mv": model_version, "cut": cutoff}).fetchall()]
+        # HONESTY GUARD (1): a forward IC may only be computed over FORWARD-sealed anchors. Drop any anchor
+        # whose write-once seal was captured after the outcome window (backtest) or is unverifiable (legacy).
+        _fwd = {a for a in {r["anchor_date"] for r in matured}
+                if is_forward_anchor(
+                    a, (_get_commitment(conn, _COMMIT_LEDGER_SIGNAL, a, model_version, "") or {}).get("committed_at"))}
+        matured = [r for r in matured if r["anchor_date"] in _fwd]
 
     if len(matured) < min_names_per_anchor:
         return {"ok": True, "matured": len(matured), "note": "not_enough_matured_anchors_yet",
@@ -820,46 +921,165 @@ def book_public_record(*, horizon: int = 365, model_version: str | None = None) 
             books: dict = {}
             for r in rows:
                 key = (r["model_version"], r["book_type"])
-                b = books.setdefault(key, {"anchors": [], "returns": []})
+                b = books.setdefault(key, {"anchors": [], "returns": [], "backtest_returns": []})
                 matured = r["anchor_date"] <= cutoff
                 fully_settled = matured and r["scored"] == r["n"]
                 current = _book_anchor_digest(conn, r["anchor_date"], r["model_version"], r["book_type"])
                 comm = _get_commitment(conn, _COMMIT_LEDGER_BOOK, r["anchor_date"], r["model_version"], r["book_type"])
                 committed = (comm or {}).get("committed_digest")
+                committed_at = (comm or {}).get("committed_at")
+                # HONESTY GUARD (1): forward vs backtest by seal timing — a settled return only counts as
+                # FORWARD validation if the seal predates the outcome window; otherwise it is a backtest anchor.
+                prov = anchor_provenance(r["anchor_date"], committed_at)
                 b["anchors"].append({
                     "anchor_date": r["anchor_date"], "n_positions": int(r["n"] or 0),
                     "settled_positions": int(r["scored"] or 0),
                     "matures_on": (datetime.fromisoformat(r["anchor_date"]).date()
                                    + timedelta(days=horizon)).isoformat(),
                     "status": "settled" if fully_settled else ("matured" if matured else "sealed"),
+                    "provenance": prov,     # 'forward' | 'backtest' | 'unverified'
                     "commitment_digest": committed or current,      # immutable write-once seal (legacy: current)
                     "current_digest": current,
                     "commitment_verified": (committed == current) if committed else None,
-                    "committed_at": (comm or {}).get("committed_at"),
+                    "committed_at": committed_at,
                     "book_return_365d": (round(float(r["book_ret"]), 5) if fully_settled else None),
                 })
                 if fully_settled and r["book_ret"] is not None:
-                    b["returns"].append(float(r["book_ret"]))
+                    # Forward-sealed settled returns feed `performance`; backtest/unverified settled returns
+                    # feed `backtest_performance` ONLY — never the forward headline.
+                    (b["returns"] if prov == "forward" else b["backtest_returns"]).append(float(r["book_ret"]))
     except Exception as e:
         log.warning("book_public_record failed: %s", e)
         return {"ok": False, "error": str(e), "books": []}
 
     out_books = []
     for (mv, bt), b in books.items():
+        # `performance` is FORWARD-sealed settled returns only (never backtest anchors).
         perf = pm._perf(b["returns"], 1.0) if len(b["returns"]) >= 2 else None
+        backtest_perf = pm._perf(b["backtest_returns"], 1.0) if len(b["backtest_returns"]) >= 2 else None
         out_books.append({
             "model_version": mv, "book_type": bt,
-            "reasoning_model": ("claude-opus-4-8" if "frontier" in mv else "gpt-4o-2024-08-06"),
+            "reasoning_model": reasoning_model_for(mv),
+            "llm_provenance": llm_provenance(mv),   # 'llm_current' | 'llm_dated' | 'deterministic'
             "n_anchors": len(b["anchors"]), "anchors": b["anchors"],
             "performance": perf,
+            # Backtest-anchor returns kept STRICTLY separate — surfaced only in a labeled "backtest" area,
+            # never as forward validation. A single backtest anchor (n<2) still has no aggregate perf but its
+            # per-anchor `book_return_365d` + `provenance: backtest` is carried for honest, badged display.
+            "backtest_performance": backtest_perf,
+            "has_settled_backtest": len(b["backtest_returns"]) > 0,
             "performance_note": None if perf else
-            "Fewer than 2 anchors have settled to the horizon — no book performance is claimed yet.",
+            "No forward-sealed anchor has settled to the horizon yet — no forward performance is claimed. "
+            "(Any backtest anchors are shown separately and never counted as forward validation.)",
         })
     return {"ok": True, "horizon_days": horizon,
             "as_of": datetime.now(timezone.utc).date().isoformat(), "maturity_cutoff": cutoff,
             "universe": DEFAULT_UNIVERSE, "books": out_books,
+            "current_llm_model": CURRENT_LLM_MODEL,
+            "forward_guard": {"grace_days": FORWARD_SEAL_GRACE_DAYS,
+                              "rule": "An anchor counts as forward only if its write-once seal was committed "
+                                      "within grace_days of the anchor date; otherwise it is a backtest anchor "
+                                      "and is excluded from all forward performance."},
             "disclaimer": "Paper/prop book — target weights only. No trade was placed and no capital moved. "
-                          "IN-SAMPLE construction; the sealed forward record is the only performance arbiter."}
+                          "IN-SAMPLE construction; the sealed FORWARD record is the only performance arbiter."}
+
+
+def _resolve_book_mv(conn, book_type: str, model_version: str | None) -> str | None:
+    """The model_version to use for a book_type: the caller's if given, else the arm with the most recent
+    anchor for that book_type (a book_type can exist under multiple arms)."""
+    if model_version:
+        return model_version
+    try:
+        return conn.execute(text(
+            "SELECT model_version FROM paper_book_positions WHERE book_type=:bt "
+            "ORDER BY anchor_date DESC LIMIT 1"), {"bt": book_type}).scalar()
+    except Exception:
+        conn.rollback()
+        return None
+
+
+def latest_book_positions(book_type: str, model_version: str | None = None) -> dict:
+    """Current target weights per name at the LATEST anchor for a book — the Pro replication surface (weights are
+    NOT public). Returns {ok, book_type, model_version, anchor_date, positions:[{symbol,weight,sector}], n}. Never
+    raises. NOTE: PAPER target weights; observational ('the model holds'), never a recommendation to buy."""
+    try:
+        with get_engine().connect() as conn:
+            _ensure_book_table(conn)
+            mv = _resolve_book_mv(conn, book_type, model_version)
+            if not mv:
+                return {"ok": False, "error": "no_book", "book_type": book_type}
+            anchor = conn.execute(text(
+                "SELECT MAX(anchor_date) FROM paper_book_positions WHERE book_type=:bt AND model_version=:mv"),
+                {"bt": book_type, "mv": mv}).scalar()
+            rows = conn.execute(text(
+                "SELECT symbol, weight, sector FROM paper_book_positions "
+                "WHERE book_type=:bt AND model_version=:mv AND anchor_date=:a ORDER BY weight DESC NULLS LAST, symbol"),
+                {"bt": book_type, "mv": mv, "a": anchor}).fetchall()
+            comm = _get_commitment(conn, _COMMIT_LEDGER_BOOK, anchor, mv, book_type)
+    except Exception as e:
+        log.warning("latest_book_positions(%s) failed: %s", book_type, e)
+        return {"ok": False, "error": str(e), "book_type": book_type}
+    committed_at = (comm or {}).get("committed_at")
+    return {"ok": True, "book_type": book_type, "model_version": mv, "anchor_date": anchor,
+            "provenance": anchor_provenance(anchor, committed_at),
+            "committed_at": committed_at, "commitment_digest": (comm or {}).get("committed_digest"),
+            "reasoning_model": reasoning_model_for(mv), "llm_provenance": llm_provenance(mv),
+            "n": len(rows),
+            "positions": [{"symbol": s, "weight": (round(float(w), 6) if w is not None else None), "sector": sec}
+                          for s, w, sec in rows],
+            "disclaimer": "PAPER target weights on a model book — observational ('what the model holds'), not a "
+                          "recommendation to buy. No trade was placed, no capital moved."}
+
+
+def book_rebalances(book_type: str, model_version: str | None = None, limit: int = 6) -> dict:
+    """The diff between consecutive anchors for a book (the monthly rebalance timeline): per name, whether it was
+    added / removed / increased / decreased / held, with prev+new weights. The paid surface's core content. Never
+    raises. Returns {ok, book_type, model_version, rebalances:[{anchor_date, prev_anchor, changes:[...]}]}."""
+    try:
+        with get_engine().connect() as conn:
+            _ensure_book_table(conn)
+            mv = _resolve_book_mv(conn, book_type, model_version)
+            if not mv:
+                return {"ok": False, "error": "no_book", "book_type": book_type}
+            anchors = [r[0] for r in conn.execute(text(
+                "SELECT DISTINCT anchor_date FROM paper_book_positions WHERE book_type=:bt AND model_version=:mv "
+                "ORDER BY anchor_date DESC LIMIT :lim"), {"bt": book_type, "mv": mv, "lim": limit + 1}).fetchall()]
+            anchors = list(reversed(anchors))   # ascending
+            weights_by_anchor: dict[str, dict] = {}
+            for a in anchors:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight FROM paper_book_positions "
+                    "WHERE book_type=:bt AND model_version=:mv AND anchor_date=:a"),
+                    {"bt": book_type, "mv": mv, "a": a}).fetchall()
+                weights_by_anchor[a] = {s: float(w) for s, w in rows if w is not None}
+    except Exception as e:
+        log.warning("book_rebalances(%s) failed: %s", book_type, e)
+        return {"ok": False, "error": str(e), "book_type": book_type}
+
+    rebalances = []
+    for i in range(1, len(anchors)):
+        prev, cur = weights_by_anchor[anchors[i - 1]], weights_by_anchor[anchors[i]]
+        changes = []
+        for sym in sorted(set(prev) | set(cur)):
+            pw, nw = prev.get(sym, 0.0), cur.get(sym, 0.0)
+            if abs(nw - pw) < 1e-6:
+                change = "held"
+            elif pw == 0.0:
+                change = "added"
+            elif nw == 0.0:
+                change = "removed"
+            else:
+                change = "increased" if nw > pw else "decreased"
+            if change != "held":
+                changes.append({"symbol": sym, "change": change,
+                                "prev_weight": round(pw, 6), "new_weight": round(nw, 6),
+                                "delta": round(nw - pw, 6)})
+        changes.sort(key=lambda c: abs(c["delta"]), reverse=True)
+        rebalances.append({"anchor_date": anchors[i], "prev_anchor": anchors[i - 1],
+                           "n_changes": len(changes), "changes": changes})
+    return {"ok": True, "book_type": book_type, "model_version": mv,
+            "reasoning_model": reasoning_model_for(mv), "llm_provenance": llm_provenance(mv),
+            "rebalances": list(reversed(rebalances))}   # most-recent first
 
 
 def status(region: str = "us", model_version: str | None = None) -> dict:
@@ -1077,6 +1297,55 @@ def _compute_signal_digest(conn, anchor_date: str, model_version: str) -> tuple[
     return (h.hexdigest() if n else None), n
 
 
+def sealed_signal_rows(anchor_date: str, model_version: str = FRONTIER_LEDGER_MODEL_VERSION) -> dict:
+    """The 'verify it yourself' payload for the signal ledger (design §3.3b): the sealed PREDICTION rows for one
+    (anchor, arm) — symbol + region + the digest columns only (NO outcome, NO book weights) — plus the exact
+    canonical-string recipe and the committed digest, so a skeptic can re-derive the SHA-256 and confirm it
+    matches. Publishing the signal components is safe (they are research signals, not the rivalrous book weights).
+    Never raises."""
+    try:
+        with get_engine().connect() as conn:
+            _ensure_table(conn)
+            rows = conn.execute(text(
+                "SELECT * FROM signal_forward_ledger WHERE anchor_date=:a AND model_version=:mv ORDER BY symbol"),
+                {"a": anchor_date, "mv": model_version}).fetchall()
+            out_rows = []
+            for r in rows:
+                d = dict(r._mapping)
+                rec = {"symbol": d.get("symbol"), "region": d.get("region") or ""}
+                for c in _DIGEST_COLUMNS:
+                    rec[c] = d.get(c)
+                out_rows.append(rec)
+            dig, n = _compute_signal_digest(conn, anchor_date, model_version)
+            comm = _get_commitment(conn, _COMMIT_LEDGER_SIGNAL, anchor_date, model_version, "")
+    except Exception as e:
+        log.warning("sealed_signal_rows(%s) failed: %s", anchor_date, e)
+        return {"ok": False, "error": str(e), "anchor_date": anchor_date}
+    committed = (comm or {}).get("committed_digest")
+    return {
+        "ok": True, "anchor_date": anchor_date, "model_version": model_version,
+        "reasoning_model": reasoning_model_for(model_version), "llm_provenance": llm_provenance(model_version),
+        "n": n, "rows": out_rows,
+        "current_digest": dig, "committed_digest": committed,
+        "committed_at": (comm or {}).get("committed_at"),
+        "commitment_verified": (committed == dig) if committed else None,
+        "provenance": anchor_provenance(anchor_date, (comm or {}).get("committed_at")),
+        # The EXACT recipe a reader recomputes to confirm the digest — must match _compute_signal_digest.
+        "digest_recipe": {
+            "hash": "sha256",
+            "columns_prefix": ["symbol", "region", "anchor_date", "model_version"],
+            "digest_columns": list(_DIGEST_COLUMNS),
+            "float_format": "%.6f (empty string for null)",
+            "field_delimiter": "|",
+            "row_terminator": "\\n",
+            "row_order": "symbols sorted ascending",
+            "note": "For each row, join [symbol, region, anchor_date, model_version, *digest_columns] with '|' "
+                    "(nulls -> '', floats -> 6dp), append '\\n', concatenate all rows in symbol order, "
+                    "sha256(utf-8) -> hex. Outcome columns are excluded so the digest is stable through settlement.",
+        },
+    }
+
+
 def anchor_digest(anchor_date: str, model_version: str = LEDGER_MODEL_VERSION) -> dict:
     """SHA-256 over the CURRENT sealed predictions for one (anchor, arm) — the re-derivable
     digest. For the immutable published commitment + a tamper check, see public_record's
@@ -1118,6 +1387,7 @@ def public_record(*, horizon: int = 365, model_version: str | None = None) -> di
             current = anchor_digest(a["anchor_date"], mv).get("digest")
             comm = _get_commitment_open(_COMMIT_LEDGER_SIGNAL, a["anchor_date"], mv, "")
             committed = (comm or {}).get("committed_digest")
+            committed_at = (comm or {}).get("committed_at")
             anchors.append({
                 "anchor_date": a["anchor_date"],
                 "sealed_predictions": a["n"],
@@ -1125,24 +1395,27 @@ def public_record(*, horizon: int = 365, model_version: str | None = None) -> di
                 "matures_on": (datetime.fromisoformat(a["anchor_date"]).date()
                                + timedelta(days=horizon)).isoformat(),
                 "status": "settled" if (matured and a["scored"]) else ("matured" if matured else "sealed"),
+                "provenance": anchor_provenance(a["anchor_date"], committed_at),
                 # The immutable write-once commitment (falls back to the current digest for
                 # anchors sealed before commitments existed). `commitment_verified` is the
                 # tamper check: current rows still hash to the committed digest.
                 "commitment_digest": committed or current,
                 "current_digest": current,
                 "commitment_verified": (committed == current) if committed else None,
-                "committed_at": (comm or {}).get("committed_at"),
+                "committed_at": committed_at,
             })
+        # HONESTY GUARD (1): only score FORWARD-settled anchors — score_forward filters backtest anchors out.
         scored = score_forward(horizon=horizon, model_version=mv) if any(
-            x["status"] == "settled" for x in anchors) else None
+            x["status"] == "settled" and x["provenance"] == "forward" for x in anchors) else None
         arms.append({
             "model_version": mv,
-            "reasoning_model": ("claude-opus-4-8" if "frontier" in mv else "gpt-4o-2024-08-06"),
+            "reasoning_model": reasoning_model_for(mv),
+            "llm_provenance": llm_provenance(mv),   # 'llm_current' | 'llm_dated' | 'deterministic'
             "total_sealed": arm["total_rows"],
             "anchors": anchors,
             "performance": scored if (scored and scored.get("ensemble_ic")) else None,
             "performance_note": None if (scored and scored.get("ensemble_ic"))
-            else "No anchor has matured to the scoring horizon yet — no performance is claimed.",
+            else "No forward-sealed anchor has matured to the scoring horizon yet — no performance is claimed.",
         })
 
     return {
@@ -1152,6 +1425,11 @@ def public_record(*, horizon: int = 365, model_version: str | None = None) -> di
         "maturity_cutoff": cutoff,
         "universe": DEFAULT_UNIVERSE,
         "arms": arms,
+        "current_llm_model": CURRENT_LLM_MODEL,
+        "forward_guard": {"grace_days": FORWARD_SEAL_GRACE_DAYS,
+                          "rule": "An anchor counts as forward only if its write-once seal was committed within "
+                                  "grace_days of the anchor date; later seals are backtest anchors, excluded "
+                                  "from all forward performance."},
         "methodology": {
             "leak_proof": "Predictions are sealed at the anchor date, when the forward return does not yet "
                           "exist. No model of any training cutoff can have seen the outcome.",

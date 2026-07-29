@@ -1,0 +1,362 @@
+"use client";
+
+/**
+ * TrackAlongVerifiability — the moat surface (design §3): the honest maturity banner, the Ledger Wall of
+ * write-once commitments (with forward/backtest badges + committed_at + digests), the interactive
+ * "verify it yourself" drawer that re-derives a sealed anchor's SHA-256 IN THE BROWSER, and the clearly
+ * separated backtest section. Nothing here claims performance — it proves the process was sealed honestly.
+ *
+ * The two honesty guards (Part 1) are respected throughout: forward vs backtest anchors are badged and
+ * never conflated, and dated-LLM books live only in the archival/backtest area, never the live record.
+ */
+
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  getBookPublicRecord, getForwardLedgerRecord, getAnchorRows,
+  type BookPublicRecord, type BookRecordBook, type ForwardLedgerRecord, type AnchorRows,
+} from "@/lib/client";
+import { LabelChip, ProvenanceChip, StatusChip, LlmChip, HaircutTable, DisclosureBlock } from "./labels";
+
+const card: React.CSSProperties = {
+  padding: "22px 24px", background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12,
+};
+const h2: React.CSSProperties = { fontSize: "1.05rem", fontWeight: 800, margin: 0 };
+const sub: React.CSSProperties = { marginTop: 8, fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.6 };
+
+function shortHex(d?: string | null): string { return d ? `${d.slice(0, 16)}…` : "—"; }
+function humanDate(iso?: string | null): string {
+  if (!iso) return "—";
+  try { return new Date(iso).toISOString().slice(0, 10); } catch { return iso; }
+}
+
+// ---- Client-side digest recompute (reproduces forward_ledger._compute_signal_digest) ----
+async function recomputeDigest(ar: AnchorRows): Promise<string | null> {
+  try {
+    const cols = ar.digest_recipe.digest_columns;
+    const lines: string[] = [];
+    for (const row of ar.rows) {
+      const parts: string[] = [
+        String(row["symbol"] ?? ""), String(row["region"] ?? ""), ar.anchor_date, ar.model_version,
+      ];
+      for (const c of cols) {
+        const v = row[c];
+        parts.push(v === null || v === undefined || v === "" ? "" : Number(v).toFixed(6));
+      }
+      lines.push(parts.join("|") + "\n");
+    }
+    const buf = new TextEncoder().encode(lines.join(""));
+    const hash = await crypto.subtle.digest("SHA-256", buf);
+    return Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return null;
+  }
+}
+
+function VerifyDrawer({ anchor, modelVersion }: { anchor: string; modelVersion: string }) {
+  const [ar, setAr] = useState<AnchorRows | null>(null);
+  const [recomputed, setRecomputed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(false);
+
+  async function load() {
+    setBusy(true); setErr(false);
+    try {
+      const data = await getAnchorRows(anchor, modelVersion);
+      setAr(data);
+      if (data?.ok) setRecomputed(await recomputeDigest(data));
+    } catch { setErr(true); }
+    setBusy(false);
+  }
+
+  const matches = ar?.committed_digest && recomputed ? ar.committed_digest === recomputed : null;
+
+  function download() {
+    if (!ar) return;
+    const blob = new Blob([JSON.stringify({ anchor_date: ar.anchor_date, model_version: ar.model_version,
+      committed_digest: ar.committed_digest, digest_recipe: ar.digest_recipe, rows: ar.rows }, null, 2)],
+      { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `dawo-sealed-${ar.model_version.replace(/[:]/g, "_")}-${ar.anchor_date}.json`;
+    a.click(); URL.revokeObjectURL(url);
+  }
+
+  return (
+    <details style={{ marginTop: 10 }} onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !ar && !busy) load(); }}>
+      <summary style={{ cursor: "pointer", fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-text, #4ea1d3)" }}>
+        Verify the {anchor} seal yourself →
+      </summary>
+      <div style={{ marginTop: 12, fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.6 }}>
+        {busy && <div style={{ color: "var(--muted)" }}>Loading sealed rows…</div>}
+        {err && <div style={{ color: "var(--tone-bad)" }}>Could not load the sealed rows.</div>}
+        {ar?.ok && (
+          <>
+            <p style={{ margin: "0 0 10px" }}>
+              We hand your browser the {ar.n} sealed prediction rows and the exact recipe. Your browser recomputes
+              the SHA-256 and compares it to the digest we committed on <strong>{humanDate(ar.committed_at)}</strong>.
+              If we had edited a single prediction, this would not match.
+            </p>
+            <div style={{
+              display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 12,
+              padding: "10px 12px", borderRadius: 8,
+              background: matches ? "var(--tone-good-bg)" : "var(--card2)",
+              border: `1px solid ${matches ? "var(--tone-good-border)" : "var(--border)"}`,
+            }}>
+              <span style={{ fontSize: "1.1rem" }}>{matches === null ? "…" : matches ? "✅" : "⚠️"}</span>
+              <div style={{ fontSize: "0.76rem" }}>
+                <div>Committed digest: <code>{shortHex(ar.committed_digest)}</code></div>
+                <div>Recomputed in your browser: <code>{shortHex(recomputed)}</code></div>
+                <div style={{ fontWeight: 700, color: matches ? "var(--tone-good)" : "var(--muted)", marginTop: 2 }}>
+                  {matches === null ? "Recomputing…" : matches ? "Match — the seal is intact." : "Recomputed value differs."}
+                </div>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+              <button onClick={download} style={{
+                padding: "6px 12px", borderRadius: 6, border: "1px solid var(--accent-border)",
+                background: "var(--accent-bg)", color: "var(--accent-text, #4ea1d3)", fontSize: "0.76rem",
+                fontWeight: 700, cursor: "pointer",
+              }}>Download the sealed rows (JSON)</button>
+            </div>
+            <details>
+              <summary style={{ cursor: "pointer", fontSize: "0.76rem", fontWeight: 700, color: "var(--muted)" }}>
+                The recipe (recompute it yourself, any language)
+              </summary>
+              <div style={{ marginTop: 8 }}>
+                <p style={{ margin: "0 0 8px", color: "var(--muted)" }}>{ar.digest_recipe.note}</p>
+                <pre style={{
+                  overflowX: "auto", padding: "12px 14px", background: "var(--bg-inset)", borderRadius: 8,
+                  fontSize: "0.72rem", lineHeight: 1.5, color: "var(--text)", margin: 0,
+                }}>{`# Python — reproduce the committed digest from the downloaded rows
+import hashlib, json
+d = json.load(open("dawo-sealed-....json"))
+cols = d["digest_recipe"]["digest_columns"]
+h = hashlib.sha256()
+for r in d["rows"]:                       # rows are already symbol-sorted
+    parts = [str(r["symbol"] or ""), str(r["region"] or ""),
+             d["anchor_date"], d["model_version"]]
+    for c in cols:
+        v = r.get(c)
+        parts.append("" if v is None else f"{float(v):.6f}")
+    h.update(("|".join(parts) + "\\n").encode())
+assert h.hexdigest() == d["committed_digest"]   # -> nothing moved`}</pre>
+              </div>
+            </details>
+          </>
+        )}
+        {ar && !ar.ok && <div style={{ color: "var(--muted)" }}>No sealed rows are available for this anchor yet.</div>}
+      </div>
+    </details>
+  );
+}
+
+type WallRow = {
+  pod: string; model_version: string; llm_provenance: string; reasoning_model: string;
+  anchor_date: string; n_positions: number; status: string; provenance: string;
+  committed_at: string | null; digest: string | null; verified: boolean | null;
+  book_return_365d: number | null;
+};
+
+function flattenBooks(books: BookRecordBook[]): WallRow[] {
+  const out: WallRow[] = [];
+  for (const b of books) {
+    for (const a of b.anchors) {
+      out.push({
+        pod: b.book_type, model_version: b.model_version, llm_provenance: b.llm_provenance,
+        reasoning_model: b.reasoning_model, anchor_date: a.anchor_date, n_positions: a.n_positions,
+        status: a.status, provenance: a.provenance, committed_at: a.committed_at,
+        digest: a.commitment_digest, verified: a.commitment_verified, book_return_365d: a.book_return_365d,
+      });
+    }
+  }
+  return out;
+}
+
+function WallTable({ rows }: { rows: WallRow[] }) {
+  return (
+    <div style={{ marginTop: 12, overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.76rem", minWidth: 640 }}>
+        <thead>
+          <tr style={{ color: "var(--muted)", textAlign: "left" }}>
+            <th style={{ padding: "6px 10px 6px 0", fontWeight: 600 }}>Pod</th>
+            <th style={{ padding: "6px 10px", fontWeight: 600 }}>Anchor</th>
+            <th style={{ padding: "6px 10px", fontWeight: 600 }}>Positions</th>
+            <th style={{ padding: "6px 10px", fontWeight: 600 }}>Status</th>
+            <th style={{ padding: "6px 10px", fontWeight: 600 }}>Committed</th>
+            <th style={{ padding: "6px 0 6px 10px", fontWeight: 600 }}>Digest</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={`${r.model_version}-${r.pod}-${r.anchor_date}-${i}`} style={{ borderTop: "1px solid var(--border-soft)" }}>
+              <td style={{ padding: "8px 10px 8px 0", fontWeight: 700 }}>
+                {r.pod.replace(/_/g, " ")}
+              </td>
+              <td style={{ padding: "8px 10px", color: "var(--text-2, var(--text))" }}>{r.anchor_date}</td>
+              <td style={{ padding: "8px 10px", color: "var(--muted)" }}>{r.n_positions}</td>
+              <td style={{ padding: "8px 10px" }}>
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+                  <StatusChip status={r.status} />
+                  {r.provenance !== "forward" && <ProvenanceChip provenance={r.provenance} />}
+                  {r.book_return_365d != null && (
+                    <span style={{ fontWeight: 700, color: r.book_return_365d >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                      {(r.book_return_365d * 100).toFixed(1)}%
+                    </span>
+                  )}
+                </div>
+              </td>
+              <td style={{ padding: "8px 10px", color: "var(--muted)", whiteSpace: "nowrap" }}>
+                {humanDate(r.committed_at)}
+                {r.verified === true && <span title="Current rows still hash to the committed digest." style={{ marginLeft: 6, color: "var(--tone-good)" }}>✅</span>}
+                {r.verified === false && <span title="Digest drifted since commitment." style={{ marginLeft: 6, color: "var(--tone-bad)" }}>⚠️</span>}
+              </td>
+              <td style={{ padding: "8px 0 8px 10px" }}>
+                <code title={r.digest ?? undefined} style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{shortHex(r.digest)}</code>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function TrackAlongVerifiability() {
+  const [book, setBook] = useState<BookPublicRecord | null>(null);
+  const [ledger, setLedger] = useState<ForwardLedgerRecord | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([getBookPublicRecord().catch(() => null), getForwardLedgerRecord().catch(() => null)])
+      .then(([b, l]) => { if (!cancelled) { setBook(b); setLedger(l); } })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const liveRows = useMemo(() => (book?.ok ? flattenBooks(book.books) : []), [book]);
+  const archivalRows = useMemo(() => (book?.ok ? flattenBooks(book.archival_backtest_books || []) : []), [book]);
+  // Backtest-provenance anchors inside the LIVE (deterministic) books, surfaced separately below.
+  const backtestInLive = useMemo(() => liveRows.filter((r) => r.provenance !== "forward"), [liveRows]);
+  const forwardInLive = useMemo(() => liveRows.filter((r) => r.provenance === "forward"), [liveRows]);
+
+  // Current-LLM signal arm(s), for the interactive verify drawer (rows are downloadable; book weights are not).
+  const currentLlmArms = useMemo(
+    () => (ledger?.arms ?? []).filter((a) => a.llm_provenance === "llm_current"),
+    [ledger],
+  );
+
+  if (failed || (!book && !ledger)) return null;
+  if (book && !book.ok && ledger && !ledger.ok) return null;
+
+  const nSealed = liveRows.length + archivalRows.length;
+  const nSettledForward = forwardInLive.filter((r) => r.status === "settled").length;
+  const asOf = book?.as_of || ledger?.as_of || "";
+  const currentLlm = book?.current_llm_model || ledger?.current_llm_model || "the current frontier model";
+
+  return (
+    <section style={{ marginTop: 44, marginBottom: 40, display: "flex", flexDirection: "column", gap: 20 }}>
+      <div>
+        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>The sealed record — check our work</h2>
+        <p style={{ ...sub, fontSize: "0.9rem" }}>
+          A systematic multi-strategy paper book whose every prediction is committed to a write-once, hash-sealed
+          ledger <em>before</em> its outcome exists. We publish the seals now so that when the outcomes arrive, you
+          can confirm we didn&apos;t move the goalposts. This is proof of an honest process — not (yet) proof of profit.
+        </p>
+      </div>
+
+      {/* Honest maturity banner — lead with it. */}
+      <div style={{ ...card, background: "var(--accent-bg)", border: "1px solid var(--accent-border)" }}>
+        <div style={{ fontSize: "0.9rem", lineHeight: 1.6, color: "var(--text)" }}>
+          <strong>This is a forward record, and it is mostly unproven — on purpose.</strong> As of {humanDate(asOf)},{" "}
+          <strong>{nSealed}</strong> book-anchors are sealed and <strong>{nSettledForward}</strong> have settled to
+          their full one-year horizon on a genuine forward basis. The first meaningful reads land in 2027. Watch it
+          fill in — and verify each seal below.
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+          <LabelChip label="PAPER" tone="muted" />
+          <LabelChip label="SEALED FORWARD" tone="accent" />
+          <LabelChip label={`Live LLM · ${currentLlm}`} tone="accent" />
+          <LabelChip label="No capital moved" tone="muted" />
+        </div>
+      </div>
+
+      {/* Ledger Wall — the live forward record (current-LLM + deterministic pods). */}
+      <div style={card}>
+        <h2 style={h2}>Ledger Wall — the sealed forward record</h2>
+        <p style={sub}>
+          Every anchor below was sealed at its date with a SHA-256 digest over its predictions. The visual weight
+          is on <strong>Committed</strong>: the timestamp predates the outcome. Dated-model arms are excluded from
+          this live record and shown only in the backtest section.
+        </p>
+        {forwardInLive.length > 0 ? <WallTable rows={forwardInLive} />
+          : <p style={{ ...sub, marginTop: 12 }}>No forward-sealed pod anchors are loaded yet.</p>}
+      </div>
+
+      {/* Verify it yourself — interactive, current-LLM signal arm. */}
+      {currentLlmArms.length > 0 && (
+        <div style={card}>
+          <h2 style={h2}>Verify it yourself</h2>
+          <p style={sub}>
+            For the live LLM arm, we hand you the sealed prediction rows and the exact hashing recipe. Your browser
+            recomputes the digest and checks it against what we committed — no need to trust our server.
+          </p>
+          {currentLlmArms.map((arm) => (
+            <div key={arm.model_version} style={{ marginTop: 16 }}>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
+                <span style={{ fontWeight: 700, fontSize: "0.9rem" }}>{arm.reasoning_model}</span>
+                <LlmChip provenance={arm.llm_provenance} model={arm.reasoning_model} />
+                <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
+                  {arm.total_sealed} sealed · <code style={{ fontSize: "0.72rem" }}>{arm.model_version}</code>
+                </span>
+              </div>
+              {arm.anchors.filter((a) => a.provenance === "forward").map((a) => (
+                <VerifyDrawer key={a.anchor_date} anchor={a.anchor_date} modelVersion={arm.model_version} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* The haircut — realistic vs optimistic, always adjacent to any backtest number. */}
+      <div style={card}>
+        <h2 style={h2}>Realistic, not optimistic</h2>
+        <p style={sub}>
+          When performance numbers do arrive, backtests will overstate them. Here is the haircut we apply to a
+          realistic live expectation — in our own words, before you ask.
+        </p>
+        <div style={{ marginTop: 14 }}><HaircutTable /></div>
+        <div style={{ marginTop: 16 }}><DisclosureBlock kind="diversification" /></div>
+      </div>
+
+      {/* Backtest section — clearly amber, below the fold, never forward validation. */}
+      {(archivalRows.length > 0 || backtestInLive.length > 0) && (
+        <div style={{ ...card, background: "var(--card2)" }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <h2 style={h2}>How it looked in historical simulation</h2>
+            <LabelChip label="BACKTEST — NOT FORWARD" tone="warn" />
+          </div>
+          <p style={sub}>
+            These anchors were sealed <em>after</em> their outcome window (or used a dated model), so they are
+            in-sample backtests, not forward validation. We show them for completeness and label them plainly — a
+            settled backtest return here is <strong>not</strong> evidence the strategy works forward.
+          </p>
+          {backtestInLive.length > 0 && <WallTable rows={backtestInLive} />}
+          {archivalRows.length > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--muted)", marginBottom: 4 }}>
+                Dated-LLM arms (archival)
+              </div>
+              <WallTable rows={archivalRows} />
+            </div>
+          )}
+        </div>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <DisclosureBlock kind="hypothetical" />
+        <DisclosureBlock kind="not_advice" />
+      </div>
+    </section>
+  );
+}

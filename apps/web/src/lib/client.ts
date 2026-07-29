@@ -3834,23 +3834,35 @@ export async function getTrackRecordSummary(horizon: "3mo" | "6mo" | "12mo" = "1
   );
 }
 
+/** How a sealed anchor was timed relative to its outcome window (the forward-vs-backtest honesty guard). */
+export type SealProvenance = "forward" | "backtest" | "unverified";
+/** How an arm/book's LLM signals were generated (the current-LLM-only honesty guard). */
+export type LlmProvenance = "llm_current" | "llm_dated" | "deterministic";
+
 export type ForwardLedgerAnchor = {
   anchor_date: string;
   sealed_predictions: number;
   settled: number;
   matures_on: string;
   status: "sealed" | "matured" | "settled";
+  provenance?: SealProvenance;
   commitment_digest: string | null;
+  current_digest?: string | null;
+  commitment_verified?: boolean | null;
+  committed_at?: string | null;
 };
 
 export type ForwardLedgerArm = {
   model_version: string;
   reasoning_model: string;
+  llm_provenance?: LlmProvenance;
   total_sealed: number;
   anchors: ForwardLedgerAnchor[];
   performance: { ensemble_ic?: { raw: number | null; orth_to_qv: number | null } } | null;
   performance_note: string | null;
 };
+
+export type ForwardGuard = { grace_days: number; rule: string };
 
 export type ForwardLedgerRecord = {
   ok: boolean;
@@ -3859,9 +3871,204 @@ export type ForwardLedgerRecord = {
   maturity_cutoff: string;
   universe: string;
   arms: ForwardLedgerArm[];
+  current_llm_model?: string;
+  forward_guard?: ForwardGuard;
   methodology?: Record<string, string>;
   error?: string;
 };
+
+// ---- Book-level public record (the paper/prop book, forward-guarded, no weights) ----
+export type BookPerf = {
+  n_periods: number;
+  sharpe?: number | null;
+  ann_return?: number | null;
+  ann_vol?: number | null;
+  max_drawdown?: number | null;
+  hit_rate?: number | null;
+} | null;
+
+export type BookAnchor = {
+  anchor_date: string;
+  n_positions: number;
+  settled_positions: number;
+  matures_on: string;
+  status: "sealed" | "matured" | "settled";
+  provenance: SealProvenance;
+  commitment_digest: string | null;
+  current_digest: string | null;
+  commitment_verified: boolean | null;
+  committed_at: string | null;
+  book_return_365d: number | null;
+};
+
+export type BookRecordBook = {
+  model_version: string;
+  book_type: string;
+  reasoning_model: string;
+  llm_provenance: LlmProvenance;
+  n_anchors: number;
+  anchors: BookAnchor[];
+  performance: BookPerf;
+  backtest_performance: BookPerf;
+  has_settled_backtest: boolean;
+  performance_note: string | null;
+};
+
+export type BookPublicRecord = {
+  ok: boolean;
+  horizon_days: number;
+  as_of: string;
+  maturity_cutoff: string;
+  universe: string;
+  current_llm_model?: string;
+  forward_guard?: ForwardGuard;
+  books: BookRecordBook[];
+  archival_backtest_books: BookRecordBook[];
+  disclaimer?: string;
+  error?: string;
+};
+
+/**
+ * The paper/prop BOOK as a public, auditable record (Track-Along Gap 1). Serves pod roster,
+ * per-anchor seal commitments + status, and FORWARD-sealed settled returns only — no position
+ * weights (those are the Pro replication surface). Dated-LLM books are partitioned into
+ * `archival_backtest_books` and never presented as the live forward record.
+ */
+export async function getBookPublicRecord(horizon = 365) {
+  return fetchJsonNoAuth<BookPublicRecord>(
+    `/track-record/book?horizon=${horizon}`,
+    undefined,
+    { timeoutMs: 30_000 },
+  );
+}
+
+// ---- "Verify it yourself": the sealed signal rows + digest recipe (public) ----
+export type AnchorRows = {
+  ok: boolean;
+  anchor_date: string;
+  model_version: string;
+  reasoning_model: string;
+  llm_provenance: LlmProvenance;
+  n: number;
+  rows: Array<Record<string, number | string | null>>;
+  current_digest: string | null;
+  committed_digest: string | null;
+  committed_at: string | null;
+  commitment_verified: boolean | null;
+  provenance: SealProvenance;
+  digest_recipe: {
+    hash: string;
+    columns_prefix: string[];
+    digest_columns: string[];
+    float_format: string;
+    field_delimiter: string;
+    row_terminator: string;
+    row_order: string;
+    note: string;
+  };
+  error?: string;
+};
+
+/** The sealed prediction rows + exact SHA-256 recipe for one signal-ledger anchor, so a skeptic can
+ * re-derive the digest and confirm nothing moved. Public; signal components only (never book weights). */
+export async function getAnchorRows(anchor: string, modelVersion = "assumption_formation_ledger:frontier_v1") {
+  return fetchJsonNoAuth<AnchorRows>(
+    `/track-record/anchor-rows?anchor=${encodeURIComponent(anchor)}&model_version=${encodeURIComponent(modelVersion)}`,
+    undefined,
+    { timeoutMs: 30_000 },
+  );
+}
+
+// ---- Paid (Pro-gated) Track-Along replication surface ----
+export type ProxySleeve = {
+  sleeve: string;
+  book_pods: string[];
+  etfs: [string, number][];
+  fidelity: string;
+  lost: string;
+};
+export type ProxyFidelity = {
+  ok: boolean;
+  window?: { start: string; end: string; months: number };
+  priced_etfs?: string[];
+  unpriced_etfs_omitted?: string[];
+  proxy_performance?: Record<string, number | null>;
+  spy_performance?: Record<string, number | null>;
+  vs_sp500?: {
+    beta_to_spy: number | null;
+    correlation_to_spy: number | null;
+    tracking_error_ann: number | null;
+    ann_excess_return: number | null;
+  };
+  fidelity_gap?: { structural: string[]; omitted_pods: { pod: string; reason: string }[] };
+  caveats?: string[];
+  error?: string;
+};
+export type RetailProxy = {
+  ok?: boolean;
+  book_type: string;
+  model_version: string;
+  version: string;
+  sleeves: ProxySleeve[];
+  weights: Record<string, number>;
+  n_etfs: number;
+  total_weight: number;
+  omitted_pods: { pod: string; reason: string }[];
+  design_note: Record<string, string>;
+  disclaimer: string;
+  fidelity_backtest?: ProxyFidelity;
+  not_advice?: string;
+  error?: string;
+};
+
+export type BookPosition = { symbol: string; weight: number | null; sector: string | null };
+export type BookPositions = {
+  ok: boolean;
+  book_type: string;
+  model_version: string;
+  anchor_date: string;
+  provenance: SealProvenance;
+  committed_at: string | null;
+  commitment_digest: string | null;
+  reasoning_model: string;
+  llm_provenance: LlmProvenance;
+  n: number;
+  positions: BookPosition[];
+  disclaimer: string;
+  not_advice?: string;
+  error?: string;
+};
+
+export type RebalanceChange = {
+  symbol: string;
+  change: "added" | "removed" | "increased" | "decreased";
+  prev_weight: number;
+  new_weight: number;
+  delta: number;
+};
+export type BookRebalances = {
+  ok: boolean;
+  book_type: string;
+  model_version: string;
+  reasoning_model: string;
+  llm_provenance: LlmProvenance;
+  rebalances: { anchor_date: string; prev_anchor: string; n_changes: number; changes: RebalanceChange[] }[];
+  not_advice?: string;
+  error?: string;
+};
+
+/** The retail ETF-proxy kit + fidelity backtest (Pro). */
+export async function getRetailProxy() {
+  return fetchJson<RetailProxy>(`/track-along/proxy`, undefined, { timeoutMs: 30_000 });
+}
+/** Current target weights per name at the latest anchor for a book (Pro). */
+export async function getBookPositions(bookType: string) {
+  return fetchJson<BookPositions>(`/track-along/book/${encodeURIComponent(bookType)}/positions`, undefined, { timeoutMs: 30_000 });
+}
+/** The monthly rebalance diff timeline for a book (Pro). */
+export async function getBookRebalances(bookType: string, limit = 6) {
+  return fetchJson<BookRebalances>(`/track-along/book/${encodeURIComponent(bookType)}/rebalances?limit=${limit}`, undefined, { timeoutMs: 30_000 });
+}
 
 /**
  * The sealed forward ledger — public, no auth. Predictions are committed at
