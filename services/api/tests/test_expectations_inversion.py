@@ -273,6 +273,56 @@ def test_exit_multiple_ctx_params_gated(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# bond-proxy / low-vol WACC compression (fix #3 — the staple residual)
+# ---------------------------------------------------------------------------
+
+def test_quality_wacc_compression_gated_and_targeted(monkeypatch):
+    """The channel fires ONLY for mature, quality, defensive/low-beta names and
+    is zero for growth / cyclical / high-beta / junk names (so AMZN, NVDA, semis
+    are preserved)."""
+    staple = {"rev_cagr_5y": 0.012, "hist_roic": 0.18}   # KO-like
+    growth = {"rev_cagr_5y": 0.37, "hist_roic": 0.71}    # NVDA-like
+    junk = {"rev_cagr_5y": 0.02, "hist_roic": 0.03}      # low-quality
+    # disabled → always 0.0 (byte-identical guarantee)
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", False)
+    assert inv.quality_wacc_compression(0.55, "Consumer Staples", staple) == 0.0
+
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", True)
+    # low-beta defensive staple → beta leg + sector bonus, capped
+    c = inv.quality_wacc_compression(0.55, "Consumer Staples", staple)
+    assert 0.0 < c <= inv._QWACC_MAX_BPS
+    # high-beta growth name → beta leg 0 AND maturity gate fails → 0
+    assert inv.quality_wacc_compression(1.7, "Technology", growth) == 0.0
+    # mature but high-beta (β≥1) non-defensive (semis-like) → 0 (preserved)
+    assert inv.quality_wacc_compression(1.1, "Technology",
+                                        {"rev_cagr_5y": 0.002, "hist_roic": 0.19}) == 0.0
+    # low-beta but low-quality junk → maturity/quality gate fails → 0
+    assert inv.quality_wacc_compression(0.55, "Consumer Staples", junk) == 0.0
+    # a defensive name with β≥1 still earns the flat sector bonus only
+    only_sector = inv.quality_wacc_compression(1.2, "Utilities", staple)
+    assert only_sector == pytest.approx(inv._QWACC_SECTOR_BONUS)
+
+
+def test_quality_wacc_flag_gates_invert(db_engine, monkeypatch):
+    """End-to-end: enabling the channel lowers a defensive staple's implied 5y
+    CAGR (a lower discount rate absorbs premium that would otherwise inflate g0)."""
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        # mature, slow-growing, richly-priced defensive staple
+        _facts(conn, "STPL", rev_latest=40e9, g=0.02, margin=0.28, shares=2.0e9)
+        _price(conn, "STPL", "Consumer Staples", 90.0, 90.0 * 2.0e9)
+
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", False)
+    r_off = inv.invert_expectations("STPL")
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", True)
+    r_on = inv.invert_expectations("STPL")
+
+    assert r_off["ok"] and r_on["ok"]
+    assert r_off["invertible"] and r_on["invertible"]
+    assert r_on["implied"]["implied_5y_cagr"] < r_off["implied"]["implied_5y_cagr"]
+
+
+# ---------------------------------------------------------------------------
 # solver behavior
 # ---------------------------------------------------------------------------
 

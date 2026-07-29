@@ -91,6 +91,12 @@ def build_pit_kernel(sym: str, conn, anchor: str, region: str = "us") -> dict | 
     market_cap = spot * shares
     wacc_info = _compute_wacc(sym, conn, market_cap, historical=historical)
     wacc = wacc_info["wacc"]
+    # Mirror _invert's bond-proxy WACC compression (fix #3, gated OFF → 0.0 →
+    # byte-identical). Common-mode with the market bar so the value divergence is
+    # unaffected by the level fix.
+    _qwacc_comp = xe.quality_wacc_compression(wacc_info.get("beta"), sector, historical)
+    if _qwacc_comp:
+        wacc = max(wacc - _qwacc_comp, xe._QWACC_WACC_FLOOR)
     margin_now = historical.get("ebitda_margin_avg")
     if margin_now is None:
         margin_now = historical.get("ebitda_margin_latest") or 0.15

@@ -98,6 +98,39 @@ XE_INVERSION_EXIT_MULTIPLE_ENABLED = os.getenv(
 _TV_GORDON_WEIGHT_HIGH_GROWTH = float(os.getenv("XE_INVERSION_TV_GORDON_W_HG", "0.3"))
 _TV_GORDON_WEIGHT_MATURE = float(os.getenv("XE_INVERSION_TV_GORDON_W_MATURE", "0.5"))
 
+# --- Quality / bond-proxy discount-rate compression (fix #3: the WACC/ERP -----
+# channel, for the mature-low-growth-PREMIUM residual the buyback + exit-multiple
+# channels leave behind — KO/CSCO-type names still print a 20%+ implied CAGR).
+# Those names carry a valuation premium priced as a LOW required return (they are
+# defensive, bond-like cash streams), not high growth. CAPM already lowers WACC
+# via a low beta, but the empirical security-market-line is TOO FLAT — low-beta
+# names earn lower forward returns than CAPM predicts (Frazzini-Pedersen "Betting
+# Against Beta"; the low-vol anomaly), i.e. the market applies an EVEN LOWER
+# discount rate than single-factor CAPM. With WACC held fixed at the CAPM value,
+# that extra premium has nowhere to go but g0 → inflated implied growth.
+#
+# So (gated) we apply a BOUNDED, deterministic discount-rate compression BEFORE
+# the growth solve, scaled by defensiveness (low beta + defensive sector) and
+# gated to genuinely mature/quality names — never a free WACC solve (that would
+# make the inversion under-determined: infinitely many (g, wacc) price one spot).
+# The gate keys off beta ≥ 1 and trailing growth, so GROWTH and CYCLICAL names
+# (AMZN, NVDA, semis) get ZERO compression and are untouched. Default OFF →
+# wacc is unchanged → implied_price byte-identical to the sealed kernel.
+XE_INVERSION_QUALITY_WACC_ENABLED = os.getenv(
+    "XE_INVERSION_QUALITY_WACC_ENABLED", "0").lower() in ("1", "true", "yes")
+# bps of compression per 1.0 of (1 − beta); beta 0.6 → 0.4·scale.
+_QWACC_BETA_SCALE = float(os.getenv("XE_INVERSION_QWACC_BETA_SCALE", "0.02"))
+# flat extra compression for a canonically defensive/bond-proxy sector.
+_QWACC_SECTOR_BONUS = float(os.getenv("XE_INVERSION_QWACC_SECTOR_BONUS", "0.005"))
+# hard cap on total compression, and an absolute WACC floor (keeps a healthy
+# wacc − g_term spread so the Gordon terminal stays well-defined).
+_QWACC_MAX_BPS = float(os.getenv("XE_INVERSION_QWACC_MAX_BPS", "0.015"))
+_QWACC_WACC_FLOOR = float(os.getenv("XE_INVERSION_QWACC_FLOOR", "0.06"))
+# Canonically defensive / bond-proxy sectors (match forward_model sector strings).
+_DEFENSIVE_SECTORS = {
+    "Consumer Staples", "Consumer Defensive", "Utilities",
+}
+
 # Driver bounds (g0, fade λ, steady-state margin m*, margin-ramp horizon T).
 _BOUNDS = {
     "g0": (-0.15, 0.60),
@@ -230,6 +263,39 @@ def exit_multiple_ctx_params(historical: dict, sector: str | None) -> tuple[floa
     exit_mult = _sector_exit_multiple(sector, roic, is_high_growth)
     w = _TV_GORDON_WEIGHT_HIGH_GROWTH if is_high_growth else _TV_GORDON_WEIGHT_MATURE
     return exit_mult, w
+
+
+def quality_wacc_compression(beta: float | None, sector: str | None,
+                             historical: dict) -> float:
+    """Bond-proxy / low-vol discount-rate compression (decimal, e.g. 0.013 =
+    130bps), or 0.0 when the channel is disabled or the name doesn't qualify.
+
+    Rationale (fix #3): a mature, defensive, low-beta name trades at a premium
+    priced as a LOW required return, not high growth. CAPM's security-market-line
+    is empirically too flat (Frazzini-Pedersen betting-against-beta), so the
+    market applies an even lower discount rate than single-factor CAPM — a
+    premium that, with WACC held fixed, the solver is forced to dump into g0.
+
+    Compression = beta leg [(1−β)⁺ · scale] + a flat defensive-sector bonus,
+    capped at _QWACC_MAX_BPS. GATED to genuinely mature/quality names (trailing
+    growth < 10% AND positive ROIC) so a low-beta junk name earns nothing; and
+    the (1−β)⁺ beta leg is 0 for any β ≥ 1, so GROWTH / CYCLICAL names (AMZN,
+    NVDA, semis) get zero compression and are preserved. Never RAISES wacc — it
+    is a one-sided premium, applied to the discount rate before the growth solve
+    (never a free wacc solve, which would make the inversion under-determined)."""
+    if not XE_INVERSION_QUALITY_WACC_ENABLED:
+        return 0.0
+    g = historical.get("rev_cagr_5y")
+    roic = historical.get("hist_roic")
+    # maturity/quality gate — the bond-proxy premium only applies to durable,
+    # slow-growing, positively-earning names.
+    if g is None or g >= 0.10 or roic is None or roic <= 0.10:
+        return 0.0
+    b = beta if beta is not None else 1.0
+    beta_comp = max(0.0, 1.0 - b) * _QWACC_BETA_SCALE
+    sect = (sector or "").strip()
+    sector_comp = _QWACC_SECTOR_BONUS if sect in _DEFENSIVE_SECTORS else 0.0
+    return min(beta_comp + sector_comp, _QWACC_MAX_BPS)
 
 
 # ---------------------------------------------------------------------------
@@ -554,6 +620,12 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     market_cap = spot * shares
     wacc_info = _compute_wacc(sym, conn, market_cap, historical=historical)
     wacc = wacc_info["wacc"]
+    # Fix #3: bond-proxy / low-vol discount-rate compression (gated OFF → 0.0 →
+    # wacc unchanged → byte-identical). Compress before the growth solve so a
+    # defensive premium attributes to a lower required return, not inflated g0.
+    _qwacc_comp = quality_wacc_compression(wacc_info.get("beta"), sector, historical)
+    if _qwacc_comp:
+        wacc = max(wacc - _qwacc_comp, _QWACC_WACC_FLOOR)
 
     margin_now = historical.get("ebitda_margin_avg")
     if margin_now is None:
