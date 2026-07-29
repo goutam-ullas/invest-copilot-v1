@@ -88,6 +88,7 @@ from .routes.billing import router as billing_router
 from .routes.investigations import router as investigations_router
 from .routes.feedback import router as feedback_router
 from .routes.track_record import router as track_record_router
+from .routes.track_along import router as track_along_router
 from .routes.unsubscribe import router as unsubscribe_router
 from .migrations import run_migrations
 from .workers.durable_jobs import reconcile_orphaned_running_jobs
@@ -154,6 +155,7 @@ app.include_router(investigations_router)
 app.include_router(feedback_router)
 # Phase 7.37 — public track-record page; no auth required.
 app.include_router(track_record_router)
+app.include_router(track_along_router)
 # Pre-beta legal review B2 — public CAN-SPAM unsubscribe.
 app.include_router(unsubscribe_router)
 

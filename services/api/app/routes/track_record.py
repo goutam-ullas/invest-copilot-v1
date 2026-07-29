@@ -103,6 +103,73 @@ def get_forward_ledger_record(horizon: int = Query(365, ge=30, le=1095)):
         return {"ok": False, "horizon_days": horizon, "arms": [], "error": "record_unavailable"}
 
 
+@router.get("/book")
+def get_book_public_record(horizon: int = Query(365, ge=30, le=1095)):
+    """The paper/prop BOOK as a public, auditable record (E1, Gap 1 in the Track-Along design).
+
+    Public, like the rest of this router. Serves `book_public_record()` — pod roster, per-anchor
+    seal commitments + status, and settled book returns — shaped to the public boundary (§2.2):
+    NO current position weights (those are the Pro-gated replication surface).
+
+    Two honesty guards are applied here so the public surface can never mislead:
+      (1) FORWARD vs BACKTEST — the record already tags each anchor `provenance` and keeps
+          `performance` (forward-sealed only) strictly separate from `backtest_performance`.
+      (2) CURRENT-LLM-ONLY — books whose LLM signals came from a DATED model (`llm_provenance ==
+          'llm_dated'`) are partitioned into `archival_backtest_books` and never presented as the
+          live forward record; the live surface shows current-LLM + deterministic books only."""
+    key = f"bookrecord:{horizon}"
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+    try:
+        from ..evals.forward_ledger import book_public_record
+        rec = book_public_record(horizon=horizon)
+        if not rec.get("ok"):
+            return {"ok": False, "horizon_days": horizon, "books": [], "error": "record_unavailable"}
+        live, archival = [], []
+        for bk in rec.get("books", []):
+            (archival if bk.get("llm_provenance") == "llm_dated" else live).append(bk)
+        result = {
+            "ok": True,
+            "horizon_days": rec.get("horizon_days"),
+            "as_of": rec.get("as_of"),
+            "maturity_cutoff": rec.get("maturity_cutoff"),
+            "universe": rec.get("universe"),
+            "current_llm_model": rec.get("current_llm_model"),
+            "forward_guard": rec.get("forward_guard"),
+            "books": live,                       # current-LLM + deterministic — the live forward record
+            "archival_backtest_books": archival,  # dated-LLM arms — shown only as labeled backtest
+            "disclaimer": rec.get("disclaimer"),
+        }
+        _cache_set(key, result)
+        return result
+    except Exception as e:
+        log.exception("book public record failed: %s", e)
+        return {"ok": False, "horizon_days": horizon, "books": [], "error": "record_unavailable"}
+
+
+@router.get("/anchor-rows")
+def get_anchor_rows(
+    anchor: str = Query(..., min_length=7, max_length=10),
+    model_version: str = Query("assumption_formation_ledger:frontier_v1"),
+):
+    """The 'verify it yourself' payload (design §3.3b): the sealed PREDICTION rows for one signal-ledger anchor
+    + the exact SHA-256 recipe + the committed digest, so a skeptic can re-derive the digest and confirm nothing
+    moved. Public. Serves signal components only — never the Pro-gated book weights."""
+    key = f"anchorrows:{anchor}:{model_version}"
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+    try:
+        from ..evals.forward_ledger import sealed_signal_rows
+        result = sealed_signal_rows(anchor, model_version)
+        _cache_set(key, result)
+        return result
+    except Exception as e:
+        log.exception("anchor rows failed: %s", e)
+        return {"ok": False, "anchor_date": anchor, "error": "rows_unavailable"}
+
+
 @router.get("/{symbol}")
 def get_symbol_track_record(
     symbol: str,

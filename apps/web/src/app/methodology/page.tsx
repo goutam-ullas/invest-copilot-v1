@@ -35,6 +35,8 @@ import {
 import { HitRateTile, type Bucket } from "@/components/track-record/HitRateTile";
 import { CallsTable, type Call } from "@/components/track-record/CallsTable";
 import { ForwardLedgerPanel } from "@/components/track-record/ForwardLedgerPanel";
+import { TrackAlongVerifiability } from "@/components/track-along/TrackAlongVerifiability";
+import { TrackAlongTeaser } from "@/components/track-along/TrackAlongTeaser";
 import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
 // Phase 7.42 — predictive-accuracy metric definitions moved from /accuracy.
@@ -256,6 +258,12 @@ export default function TrackRecordPage() {
           in advance. The track record below builds as views mature.
         </p>
       </header>
+
+      {/* Track-Along — the sealed multi-strat book, its verifiability, and the replication teaser.
+          Self-hides until the ledger has sealed anchors; leads the page because the seal + maturity
+          story is the trust surface. */}
+      <TrackAlongVerifiability />
+      <TrackAlongTeaser />
 
       {/* Horizon selector */}
       <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
