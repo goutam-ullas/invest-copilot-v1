@@ -21,11 +21,7 @@ GOLDEN_DIR = Path(__file__).resolve().parent.parent / "tests" / "golden"
 
 
 def download_financial_phrasebank():
-<<<<<<< HEAD
     """Download Financial PhraseBank dataset (~2,264 sentences for allagree)."""
-=======
-    """Download Financial PhraseBank dataset (~4,840 sentences)."""
->>>>>>> aedf7f7 (feat: 67 external benchmark tests + evals dashboard UI)
     from huggingface_hub import hf_hub_download
 
     print("Downloading Financial PhraseBank...")
@@ -39,10 +35,7 @@ def download_financial_phrasebank():
     count = 0
 
     with zipfile.ZipFile(zip_path) as zf:
-<<<<<<< HEAD
-=======
         # Find the allagree file
->>>>>>> aedf7f7 (feat: 67 external benchmark tests + evals dashboard UI)
         target = [n for n in zf.namelist() if "allagree" in n.lower()]
         if not target:
             target = [n for n in zf.namelist() if n.endswith(".txt")]
@@ -58,10 +51,7 @@ def download_financial_phrasebank():
                 line = line.strip()
                 if not line:
                     continue
-<<<<<<< HEAD
-=======
                 # Format: sentence@label
->>>>>>> aedf7f7 (feat: 67 external benchmark tests + evals dashboard UI)
                 if "@" in line:
                     parts = line.rsplit("@", 1)
                     sentence = parts[0].strip()
@@ -83,10 +73,7 @@ def download_fiqa_sentiment():
         repo_type="dataset",
     )
 
-<<<<<<< HEAD
-=======
     # Read all rows
->>>>>>> aedf7f7 (feat: 67 external benchmark tests + evals dashboard UI)
     rows = []
     with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
