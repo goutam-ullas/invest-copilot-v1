@@ -34,8 +34,8 @@ import {
 } from "@/lib/client";
 import { HitRateTile, type Bucket } from "@/components/track-record/HitRateTile";
 import { CallsTable, type Call } from "@/components/track-record/CallsTable";
-import { ForwardLedgerPanel } from "@/components/track-record/ForwardLedgerPanel";
 import { TrackAlongVerifiability } from "@/components/track-along/TrackAlongVerifiability";
+import { BacktestEvidence } from "@/components/track-along/BacktestEvidence";
 import { TrackAlongTeaser } from "@/components/track-along/TrackAlongTeaser";
 import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
@@ -263,6 +263,10 @@ export default function TrackRecordPage() {
           Self-hides until the ledger has sealed anchors; leads the page because the seal + maturity
           story is the trust surface. */}
       <TrackAlongVerifiability />
+      {/* Task 2 — the full backtest record behind pod selection: Tier 1 (in-sample) + Tier 2
+          (out-of-sample) evidence, plus the rejected experiments. Tier 3 (the forward sealed ledger)
+          is TrackAlongVerifiability above; this section explicitly ranks below it. */}
+      <BacktestEvidence />
       <TrackAlongTeaser />
 
       {/* Horizon selector */}
@@ -718,11 +722,6 @@ export default function TrackRecordPage() {
         </>
       )}
 
-      {/* The sealed forward ledger sits OUTSIDE the track-record gate on
-          purpose: it is an independent record with its own source, so it must
-          render (and self-hide) regardless of whether the hit-rate aggregation
-          loaded. */}
-      <ForwardLedgerPanel />
       </main>
 
       {/* Footer — uses landing page CSS classes for consistency with the

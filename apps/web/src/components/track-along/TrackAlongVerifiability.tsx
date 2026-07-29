@@ -13,7 +13,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   getBookPublicRecord, getForwardLedgerRecord, getAnchorRows,
-  type BookPublicRecord, type BookRecordBook, type ForwardLedgerRecord, type AnchorRows,
+  type BookPublicRecord, type BookRecordBook, type ForwardLedgerRecord, type ForwardLedgerArm, type AnchorRows,
 } from "@/lib/client";
 import { LabelChip, ProvenanceChip, StatusChip, LlmChip, HaircutTable, DisclosureBlock } from "./labels";
 
@@ -172,6 +172,53 @@ function flattenBooks(books: BookRecordBook[]): WallRow[] {
   return out;
 }
 
+/**
+ * The signal-ledger arm's sealed anchors (Anchor / Sealed / Matures / Status / Commitment).
+ * This is the per-anchor maturity table that used to live in the standalone ForwardLedgerPanel —
+ * folded in here so the whole forward-ledger story (book + signal arm + interactive verify) is one
+ * cohesive section instead of two far-apart ones.
+ */
+function SignalAnchorTable({ anchors }: { anchors: ForwardLedgerArm["anchors"] }) {
+  return (
+    <div style={{ marginTop: 12, overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.76rem", minWidth: 520 }}>
+        <thead>
+          <tr style={{ color: "var(--muted)", textAlign: "left" }}>
+            <th style={{ padding: "6px 10px 6px 0", fontWeight: 600 }}>Anchor</th>
+            <th style={{ padding: "6px 10px", fontWeight: 600 }}>Sealed</th>
+            <th style={{ padding: "6px 10px", fontWeight: 600 }}>Matures</th>
+            <th style={{ padding: "6px 10px", fontWeight: 600 }}>Status</th>
+            <th style={{ padding: "6px 0 6px 10px", fontWeight: 600 }}>Commitment</th>
+          </tr>
+        </thead>
+        <tbody>
+          {anchors.map((a) => (
+            <tr key={a.anchor_date} style={{ borderTop: "1px solid var(--border-soft)" }}>
+              <td style={{ padding: "8px 10px 8px 0", fontWeight: 600 }}>{a.anchor_date}</td>
+              <td style={{ padding: "8px 10px", color: "var(--text-2, var(--text))" }}>
+                {a.sealed_predictions}
+                {a.settled > 0 && <span style={{ color: "var(--muted)" }}> · {a.settled} settled</span>}
+              </td>
+              <td style={{ padding: "8px 10px", color: "var(--muted)" }}>{a.matures_on}</td>
+              <td style={{ padding: "8px 10px" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                  <StatusChip status={a.status} />
+                  {a.provenance && a.provenance !== "forward" && <ProvenanceChip provenance={a.provenance} />}
+                </div>
+              </td>
+              <td style={{ padding: "8px 0 8px 10px" }}>
+                <code title={a.commitment_digest ?? undefined} style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+                  {shortHex(a.commitment_digest)}
+                </code>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function WallTable({ rows }: { rows: WallRow[] }) {
   return (
     <div style={{ marginTop: 12, overflowX: "auto" }}>
@@ -293,16 +340,22 @@ export function TrackAlongVerifiability() {
           : <p style={{ ...sub, marginTop: 12 }}>No forward-sealed pod anchors are loaded yet.</p>}
       </div>
 
-      {/* Verify it yourself — interactive, current-LLM signal arm. */}
+      {/* The sealed signal ledger — a separate, stricter record than the book above, PLUS the
+          interactive current-LLM verify. Folds in the standalone ForwardLedgerPanel so the whole
+          forward-ledger story lives in one cohesive section. */}
       {currentLlmArms.length > 0 && (
         <div style={card}>
-          <h2 style={h2}>Verify it yourself</h2>
+          <h2 style={h2}>The sealed signal ledger — verify it yourself</h2>
           <p style={sub}>
-            For the live LLM arm, we hand you the sealed prediction rows and the exact hashing recipe. Your browser
-            recomputes the digest and checks it against what we committed — no need to trust our server.
+            A separate, stricter record than the book above. On each anchor date we commit a full set of signal
+            values for a fixed universe of {(ledger?.universe ?? "").replace(/_/g, " ") || "held"} names and publish a
+            SHA-256 hash of them. The {ledger?.horizon_days ?? 365}-day forward return does not exist yet at that
+            moment, so no model — whatever its training cutoff — can have seen it. For the live LLM arm we also hand
+            your browser the sealed rows and the exact recipe: it recomputes the digest and checks it against what we
+            committed, so you never have to trust our server.
           </p>
           {currentLlmArms.map((arm) => (
-            <div key={arm.model_version} style={{ marginTop: 16 }}>
+            <div key={arm.model_version} style={{ marginTop: 18 }}>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
                 <span style={{ fontWeight: 700, fontSize: "0.9rem" }}>{arm.reasoning_model}</span>
                 <LlmChip provenance={arm.llm_provenance} model={arm.reasoning_model} />
@@ -310,11 +363,37 @@ export function TrackAlongVerifiability() {
                   {arm.total_sealed} sealed · <code style={{ fontSize: "0.72rem" }}>{arm.model_version}</code>
                 </span>
               </div>
+              {arm.performance?.ensemble_ic ? (
+                <div style={{ marginTop: 10, fontSize: "0.84rem" }}>
+                  Ensemble rank IC{" "}
+                  <strong>{arm.performance.ensemble_ic.orth_to_qv?.toFixed(3) ?? "—"}</strong>{" "}
+                  <span style={{ color: "var(--muted)" }}>
+                    (orthogonal to value + quality; raw {arm.performance.ensemble_ic.raw?.toFixed(3) ?? "—"})
+                  </span>
+                </div>
+              ) : (
+                arm.performance_note && (
+                  <div style={{ marginTop: 10, fontSize: "0.82rem", color: "var(--muted)" }}>{arm.performance_note}</div>
+                )
+              )}
+              <SignalAnchorTable anchors={arm.anchors} />
               {arm.anchors.filter((a) => a.provenance === "forward").map((a) => (
                 <VerifyDrawer key={a.anchor_date} anchor={a.anchor_date} modelVersion={arm.model_version} />
               ))}
             </div>
           ))}
+          {ledger?.methodology && Object.keys(ledger.methodology).length > 0 && (
+            <details style={{ marginTop: 18 }}>
+              <summary style={{ cursor: "pointer", fontSize: "0.84rem", fontWeight: 700, color: "var(--muted)" }}>
+                What makes this checkable
+              </summary>
+              <ul style={{ margin: "10px 0 0", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6, fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.6 }}>
+                {Object.entries(ledger.methodology).map(([k, v]) => (
+                  <li key={k}><strong>{k.replace(/_/g, " ")}</strong> — {v}</li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
       )}
 
