@@ -178,6 +178,40 @@ EXCLUSIONS: dict[str, str] = {
 # audit reads this instead of re-deriving it, and so a re-ingest can be scoped in
 # one pass. None are in CORE — they are listed because the ingest gap is the shared
 # cause, and because "22 of 2,172 symbols" is the size of the problem.
+# CORE names the expectations engine can NEVER price, measured 2026-07-31 by
+# running `expectations_inversion._sector_not_invertible` over every CORE member.
+#
+# This is a gap in THIS module's stated rule, not in the engine. The v2 header
+# claims "runnable" reuses mu:v1's coverage gates "so a name cannot enter here and
+# abstain there" — but mu:v1's rule has THREE clauses and only two were implemented
+# here: revenue-years and price-rows. The third, "an FCF-invertible sector — banks /
+# insurers / REITs / mortgage finance abstain by design", was quoted in the docstring
+# and never applied. A refresh over CORE therefore spends on 19 names that abstain
+# every time, which is how it was found.
+#
+# They are deliberately KEPT in CORE. A representative universe should not drop
+# Financial Services and Real Estate entirely because one engine cannot price them —
+# the Lead Analyst path serves these names via forward-P/E + peer + consensus, so
+# they are covered, just not by the XE inversion. What was wrong was leaving the
+# fact unstated, so an XE coverage count of 103/122 would read as a failure rather
+# than as the ceiling.
+XE_NOT_INVERTIBLE: tuple[str, ...] = (
+    "ARES", "AXP", "BRK-B", "CLSK", "CPT", "EQIX", "FUTU", "HUT", "JPM",
+    "LAMR", "MCO", "MET", "MSCI", "PGR", "RIOT", "SPG", "SPGI", "TRV", "WELL",
+)
+
+
+def xe_coverable() -> tuple[str, ...]:
+    """CORE minus the names the FCF inversion structurally cannot price.
+
+    The denominator for any XE coverage or refresh figure. Using CORE itself
+    understates coverage by 15.6% and budgets ~$1.90 per sweep for guaranteed
+    abstentions.
+    """
+    skip = set(XE_NOT_INVERTIBLE)
+    return tuple(s for s in CORE_V2 if s not in skip)
+
+
 INGEST_STARVED_ADRS: tuple[str, ...] = (
     "ARGX", "AZ", "BHP", "BP", "BTI", "CCJ", "CNQ", "CVE", "DEO", "GRAB",
     "GSK", "KGC", "NOK", "NU", "NVS", "PAAS", "RIO", "SAP", "SHEL", "SPOT",

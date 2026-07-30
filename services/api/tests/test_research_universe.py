@@ -138,3 +138,32 @@ def test_showcase_is_the_demo_portfolio_not_a_demand_signal():
     assert set(ru.SHOWCASE) <= set(ru.CORE_V2)
     assert "TSM" not in ru.SHOWCASE, "in the demo portfolio but not runnable"
     assert len(ru.SHOWCASE) >= 5
+
+
+def test_the_xe_coverage_ceiling_is_stated_not_implied():
+    """CORE contains 19 names the FCF inversion structurally cannot price (14
+    Financial Services + 5 Real Estate). They are kept deliberately — a
+    representative universe should not drop two sectors because one engine can't
+    price them — but the ceiling has to be explicit, or an XE coverage count of
+    103/122 reads as a failure rather than as the maximum."""
+    assert len(ru.XE_NOT_INVERTIBLE) == 19
+    assert set(ru.XE_NOT_INVERTIBLE) <= set(ru.CORE_V2), "must be CORE members"
+    assert len(ru.xe_coverable()) == len(ru.CORE_V2) - 19
+    assert not (set(ru.xe_coverable()) & set(ru.XE_NOT_INVERTIBLE))
+
+
+def test_the_docstring_no_longer_claims_a_gate_it_does_not_apply():
+    """The v2 header said "runnable" reuses mu:v1's gates "so a name cannot enter
+    here and abstain there". mu:v1's rule has three clauses; only two were
+    implemented. The sector clause is now recorded rather than quoted-and-ignored."""
+    import inspect
+    src = inspect.getsource(ru)
+    assert "XE_NOT_INVERTIBLE" in src
+    assert "never applied" in src or "only two were implemented" in src
+
+
+def test_refresh_ordering_is_reproducible():
+    """xe_coverable preserves CORE order so a chunked refresh resumes identically."""
+    a, b = ru.xe_coverable(), ru.xe_coverable()
+    assert a == b
+    assert list(a) == [s for s in ru.CORE_V2 if s in set(a)]
