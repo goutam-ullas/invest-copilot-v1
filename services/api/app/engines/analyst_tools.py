@@ -7728,6 +7728,87 @@ _RECONCILE_METHOD_MONOTONIC = os.getenv(
 _METHOD_MONOTONIC_TOL = float(os.getenv("LA_METHOD_MONOTONIC_TOL", "1.01"))
 _MIN_TRIAD_SPREAD = float(os.getenv("LA_MIN_TRIAD_SPREAD", "0.08"))
 
+# F12 — the reconciler's missing EXTERNAL check.
+#
+# Every scenario check above validates `per_scenario_method_prices` and
+# `per_scenario_blended_prices`, which are the AGENT'S OWN ECHO of what it says
+# the tools returned. `run_scenario_valuation` separately records the authoritative
+# deterministic result at `run_overrides["scenario_valuation_<name>"]` — and
+# nothing ever read it. So monotonicity, separation and ordering were all being
+# checked against numbers the agent supplied, and an internally consistent
+# fabrication passed every gate.
+#
+# This compares the echo to the recording. Tolerance is relative and generous: the
+# agent retypes rounded figures, so small drift is transcription, not invention.
+_RECONCILE_ECHO_VS_RECORDED = os.getenv(
+    "LA_RECONCILE_ECHO_VS_RECORDED", "1"
+).lower() in ("1", "true", "yes", "on")
+_ECHO_DRIFT_TOL = float(os.getenv("LA_ECHO_DRIFT_TOL", "0.02"))  # 2%
+
+_ECHO_METHOD_KEYS = {
+    "dcf": "dcf_price",
+    "forward_pe": "forward_pe_price",
+    "peer": "peer_price",
+    "consensus_pt": "consensus_pt_price",
+}
+
+
+def _echo_vs_recorded_errors(params: dict, run_overrides: dict) -> list[str]:
+    """Reconcile the agent's echoed scenario prices against the recorded tool output.
+
+    Returns a list of reconciliation errors. Silent (empty) when a scenario has no
+    recording — `run_scenario_valuation` may legitimately not have run for it, and
+    a MISSING recording is already caught by the pipeline-stage checks. This check
+    only fires when both sides exist and disagree, which is the case the other
+    gates structurally cannot see.
+    """
+    if not _RECONCILE_ECHO_VS_RECORDED:
+        return []
+    errors: list[str] = []
+    psmp = params.get("per_scenario_method_prices") or {}
+    psbp = params.get("per_scenario_blended_prices") or {}
+
+    def _num(v):
+        try:
+            f = float(v)
+            return f if math.isfinite(f) and f > 0 else None
+        except (TypeError, ValueError):
+            return None
+
+    for scen in ("bear", "base", "bull"):
+        rec = run_overrides.get(f"scenario_valuation_{scen}")
+        if not isinstance(rec, dict):
+            continue
+
+        rec_blend = _num(rec.get("blended_price"))
+        echo_blend = _num(psbp.get(scen)) if isinstance(psbp, dict) else None
+        if rec_blend is not None and echo_blend is not None:
+            drift = abs(echo_blend - rec_blend) / rec_blend
+            if drift > _ECHO_DRIFT_TOL:
+                errors.append(
+                    f"per_scenario_blended_prices.{scen}={echo_blend:.2f} does not "
+                    f"match the recorded run_scenario_valuation output "
+                    f"{rec_blend:.2f} ({drift:.1%} drift). Report the prices the "
+                    f"tool actually returned; do not retype or adjust them."
+                )
+
+        echo_methods = psmp.get(scen) if isinstance(psmp, dict) else None
+        if not isinstance(echo_methods, dict):
+            continue
+        for method, rec_key in _ECHO_METHOD_KEYS.items():
+            rec_p = _num(rec.get(rec_key))
+            echo_p = _num(echo_methods.get(method))
+            if rec_p is None or echo_p is None:
+                continue
+            drift = abs(echo_p - rec_p) / rec_p
+            if drift > _ECHO_DRIFT_TOL:
+                errors.append(
+                    f"per_scenario_method_prices.{scen}.{method}={echo_p:.2f} does "
+                    f"not match the recorded {rec_key} {rec_p:.2f} ({drift:.1%} "
+                    f"drift) for the {scen} scenario."
+                )
+    return errors
+
 # Phase 2 (evidence independence) — variant_perception must rest on an
 # INDEPENDENT / MARKET-DERIVED signal, not a re-reading of company disclosures.
 # Gate checks the text mentions >=1 of these independent-evidence terms.
@@ -8193,6 +8274,11 @@ def _reconcile_scenario_pipeline_checks(
                 "You cannot claim $/share of optionality without articulating "
                 "what the market is missing."
             )
+
+    # F12 — the one external check. Everything above validates the agent's echo
+    # against itself; this is the only gate that compares it to what the tools
+    # actually returned, so it must run last and unconditionally.
+    errors.extend(_echo_vs_recorded_errors(params, run_overrides))
 
     return errors
 
@@ -9326,6 +9412,13 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
         if _fals:
             params = dict(params)
             params["falsifier"] = _fals
+            # F11 — record that this falsifier was machine-synthesized from the
+            # bear case rather than authored by the agent. Drivers already track
+            # `_adopted_src` and caveats carry `signal_source`; the falsifier was
+            # the one synthesized field that left no trace, so an artifact could
+            # present a generated falsifier as deliberate reasoning with nothing
+            # anywhere recording the difference.
+            params["_falsifier_source"] = "synthesized_from_bear_case"
 
     if not _reconcile_enabled():
         # Legacy path. Loop short-circuits and uses params verbatim.

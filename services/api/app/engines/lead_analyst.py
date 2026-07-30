@@ -2728,6 +2728,59 @@ def _resolve_prob_weighted_rr(
     return round(reward / risk, 2)
 
 
+_AGENT_AUTHORED_NARRATIVE = "llm_post_reconcile"
+
+
+def summarize_authorship(verdict: dict) -> dict:
+    """Which published fields the agent authored, and which the pipeline generated.
+
+    F11. When the agent under-delivers, finalize fills the gaps: caveats from the
+    bear tool, a falsifier from the bear case, narrative drivers from the modeling
+    frame, and thesis/variant/why_now regenerated wholesale by the narrative
+    composer. Each of those already left a marker — `_narrative_source`, per-caveat
+    `signal_source`, `_driver_source`, and (as of F11) `_falsifier_source` — but
+    they were scattered, so "how much of this Brief is template?" could not be
+    answered without joining them by hand.
+
+    Reports rather than blocks. Synthesis is a legitimate degradation path and
+    suppressing the row would be worse than labelling it; what is not legitimate is
+    generated prose wearing the voice of deliberate analysis. Never raises — an
+    observability field must not be able to fail a verdict.
+    """
+    try:
+        if not isinstance(verdict, dict):
+            return {}
+        narrative_src = verdict.get("_narrative_source")
+        caveats = verdict.get("caveats") or []
+        synth_caveats = sum(
+            1 for c in caveats
+            if isinstance(c, dict) and "synthesis" in str(c.get("signal_source") or "")
+        )
+        fields = {
+            # The composer runs post-finalize and REPLACES the agent's draft, so
+            # anything other than the normal path means this prose is not the
+            # agent's own words.
+            "thesis": ("agent" if narrative_src == _AGENT_AUTHORED_NARRATIVE
+                       else f"machine:{narrative_src}" if narrative_src else "agent"),
+            "falsifier": ("machine:" + str(verdict["_falsifier_source"])
+                          if verdict.get("_falsifier_source") else "agent"),
+            "narrative_drivers": ("machine:" + str(verdict["_driver_source"])
+                                  if str(verdict.get("_driver_source") or "").endswith("synth")
+                                  else "agent"),
+            "caveats": (f"machine:{synth_caveats}_of_{len(caveats)}_synthesized"
+                        if synth_caveats else "agent"),
+        }
+        machine = sorted(k for k, v in fields.items() if v.startswith("machine"))
+        return {
+            "fields": fields,
+            "machine_authored_fields": machine,
+            "n_machine_authored": len(machine),
+            "fully_agent_authored": not machine,
+        }
+    except Exception:
+        return {}
+
+
 def _synthesize_caveats_from_adversarial(
     verdict: dict,
 ) -> list[dict]:
@@ -3153,6 +3206,13 @@ def persist_verdict(
         # agrees with the derivation at all — could not be measured. None when
         # the agent skipped the scorecard step.
         "scorecard": verdict.get("_scorecard"),
+        # F11 — one place that answers "how much of this artifact did the agent
+        # actually author?". The individual markers already existed but were
+        # scattered across `_narrative_source`, per-caveat `signal_source` and
+        # `_driver_source`, so the question was unanswerable without joining them
+        # by hand. The Brief's authority rests on the reasoning being real; when
+        # parts of it are template, that has to be legible rather than implied.
+        "authorship": summarize_authorship(verdict),
         # Did the agent TRY to author a view? It cannot (the field is derived
         # server-side), but the attempt is observability worth keeping.
         "agent_submitted_view": verdict.get("_agent_submitted_view"),
