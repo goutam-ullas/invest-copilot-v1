@@ -1,0 +1,28 @@
+# Reverse-DCF implied-growth levels — RE-DERIVED 2026-07-30 on post-vintage-fix history
+# Purpose: the original reverse_dcf_fix* runs predate the _fetch_concept restatement-vintage
+# dedupe, so their LEVELS were computed on vintage-mixed history. Deltas reproduce within
+# 0.5pp; levels drifted (AAPL 23.5->25.1, NVDA 32.6->35.0) and GOOGL now converges under OFF.
+# Command: PYTHONPATH=. python scripts/ab_reverse_dcf_inflation_fix.py proxy <syms>
+# Deterministic solver, proxy mode = ZERO LLM spend. Reads prod, writes nothing.
+
+JSON_START
+[{"sym": "AAPL", "realistic_g": 0.0328, "src": "trailing_proxy", "off": {"bar": 0.251, "bar_gap": -0.2182, "value_gap": -0.7013}, "on": {"bar": 0.1709, "bar_gap": -0.1382, "value_gap": -0.5409}}, {"sym": "META", "realistic_g": 0.1426, "src": "trailing_proxy", "off": {"bar": 0.2102, "bar_gap": -0.0676, "value_gap": -0.4075}, "on": {"bar": 0.1241, "bar_gap": 0.0185, "value_gap": -0.0913}}, {"sym": "MSFT", "realistic_g": 0.1378, "src": "trailing_proxy", "off": {"bar": 0.2663, "bar_gap": -0.1285, "value_gap": -0.5743}, "on": {"bar": 0.1827, "bar_gap": -0.0449, "value_gap": -0.3626}}, {"sym": "AMZN", "realistic_g": 0.1114, "src": "trailing_proxy", "off": {"bar": 0.1313, "bar_gap": -0.0198, "value_gap": -0.2223}, "on": {"bar": 0.127, "bar_gap": -0.0156, "value_gap": -0.2093}}, {"sym": "NVDA", "realistic_g": 0.683, "src": "trailing_proxy", "off": {"bar": 0.35, "bar_gap": 0.333, "value_gap": 1.3741}, "on": {"bar": 0.2379, "bar_gap": 0.4451, "value_gap": 2.3098}}, {"sym": "KO", "realistic_g": 0.0553, "src": "trailing_proxy", "off": {"bar": 0.221, "bar_gap": -0.1657, "value_gap": -0.6715}, "on": {"bar": 0.1906, "bar_gap": -0.1353, "value_gap": -0.6003}}, {"sym": "CSCO", "realistic_g": 0.0327, "src": "trailing_proxy", "off": {"bar": 0.2834, "bar_gap": -0.2507, "value_gap": -0.757}, "on": {"bar": 0.2144, "bar_gap": -0.1818, "value_gap": -0.6558}}, {"sym": "TXN", "realistic_g": -0.0091, "src": "trailing_proxy", "off": {"bar": 0.3147, "bar_gap": -0.3239, "value_gap": -0.8329}, "on": {"bar": 0.2388, "bar_gap": -0.2479, "value_gap": -0.7483}}, {"sym": "GOOGL", "realistic_g": 0.2189, "src": "trailing_proxy", "off": {"bar": 0.3901, "bar_gap": -0.1712, "value_gap": -0.7272}, "on": {"bar": 0.1643, "bar_gap": 0.0546, "value_gap": 0.0551}}, {"sym": "AVGO", "realistic_g": 0.2351, "src": "trailing_proxy", "off": {"bar": 0.3966, "bar_gap": -0.1615, "value_gap": -0.6875}, "on": {"bar": 0.3638, "bar_gap": -0.1287, "value_gap": -0.6399}}, {"sym": "ORCL", "realistic_g": 0.1224, "src": "trailing_proxy", "off": {"bar": 0.3311, "bar_gap": -0.2087, "value_gap": -0.6721}, "on": {"bar": 0.2235, "bar_gap": -0.1011, "value_gap": -0.5025}}, {"sym": "MO", "realistic_g": -0.0274, "src": "trailing_proxy", "off": {"bar": 0.0525, "bar_gap": -0.0798, "value_gap": -0.3333}, "on": {"bar": -0.0115, "bar_gap": -0.0159, "value_gap": 0.0177}}]
+JSON_END
+
+MODE=proxy  n_valid=12
+SYM    realistic src            | bar_OFF valGap_OFF | bar_ON valGap_ON
+AAPL      3.3%  trailing_proxy |   25.1%   -70.1%  |   17.1%   -54.1%
+META     14.3%  trailing_proxy |   21.0%   -40.8%  |   12.4%    -9.1%
+MSFT     13.8%  trailing_proxy |   26.6%   -57.4%  |   18.3%   -36.3%
+AMZN     11.1%  trailing_proxy |   13.1%   -22.2%  |   12.7%   -20.9%
+NVDA     68.3%  trailing_proxy |   35.0%  +137.4%  |   23.8%  +231.0%
+KO        5.5%  trailing_proxy |   22.1%   -67.2%  |   19.1%   -60.0%
+CSCO      3.3%  trailing_proxy |   28.3%   -75.7%  |   21.4%   -65.6%
+TXN      -0.9%  trailing_proxy |   31.5%   -83.3%  |   23.9%   -74.8%
+GOOGL    21.9%  trailing_proxy |   39.0%   -72.7%  |   16.4%    +5.5%
+AVGO     23.5%  trailing_proxy |   39.7%   -68.8%  |   36.4%   -64.0%
+ORCL     12.2%  trailing_proxy |   33.1%   -67.2%  |   22.4%   -50.2%
+MO       -2.7%  trailing_proxy |    5.2%   -33.3%  |   -1.1%    +1.8%
+
+mean value_gap : OFF -43.4%  ->  ON -16.4%
+'bearish' bucket (value_gap < -15%): OFF 11/12  ->  ON 8/12

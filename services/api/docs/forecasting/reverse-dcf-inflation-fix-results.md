@@ -10,7 +10,7 @@ tests `tests/test_expectations_inversion.py`, harness `scripts/ab_reverse_dcf_in
 The reverse-DCF (`expectations_inversion` / `build_pit_kernel`) prices per-share value but held share
 count fixed, used a pure-Gordon terminal, and a fixed CAPM WACC — so a mature/premium name's whole
 valuation premium was forced into revenue growth `g0` → structurally inflated `implied_5y_cagr`
-(AAPL 23.5% vs ~8.8% consensus). This inflates the per-symbol baseline + absolute value-gaps (it
+(AAPL 25.1% vs ~8.8% consensus). This inflates the per-symbol baseline + absolute value-gaps (it
 caused the R2 assumptions-researcher "systematically bearish" artifact). It does **not** affect
 cross-sectional rank, so the R1 seat is unaffected.
 
@@ -26,14 +26,33 @@ cross-sectional rank, so the R1 seat is unaffected.
    `(1−β)⁺` + a defensive-sector bonus (so growth/cyclical names get zero).
 
 ## Prod validation — real solver, all converged (artifacts `reverse_dcf_fix*`)
+
+> **Levels re-derived 2026-07-30 after the restatement-vintage fix** (`_fetch_concept` dedupe,
+> memory `measurement-channel-repair-phase1`). The original run predates it, so its *levels* were
+> computed on vintage-mixed history. The **deltas — which are the actual finding — reproduce
+> within 0.5pp**, and the conclusions below are unchanged. Levels updated in place; the original
+> figures are preserved in the `reverse_dcf_fix*` artifacts, which are run records and are not
+> edited. New artifact: `artifacts/reverse_dcf_levels_revintaged_2026-07-30.txt` (deterministic
+> solver, proxy mode → zero LLM spend; identical across two passes).
+>
+> Two things to read carefully:
+> - **This table's ON column is all *three* channels. Prod serves #1+#2 only** (`XE_INVERSION_`
+>   `BUYBACK_ENABLED`/`EXIT_MULTIPLE_ENABLED` set; #3 quality-WACC deliberately unset). #3 is a
+>   ~1pp consumer-defensive effect, so for that cohort the user-facing level sits ~1pp *above*
+>   this column — e.g. KO reads 20.3 in prod config vs 19.1 all-on.
+> - **One earlier claim did not survive.** GOOGL was recorded as non-invertible under OFF, with
+>   the exit channel "resolving convergence" as a bonus. On corrected history GOOGL converges
+>   under OFF at 39.0% — same code path (`build_pit_kernel`, `apply_fix=False`), reproducible.
+>   The non-convergence was a vintage-mixing artifact, not something the fix repaired.
+
 | Cohort | OFF → all-on | Verdict |
 |---|---|---|
-| Buyback-heavy premium (AAPL 23.5→15.5, META 20.6→12.0, MSFT 27.4→18.6) | −8pp | ✓ principled deflation |
+| Buyback-heavy premium (AAPL 25.1→17.1, META 21.0→12.4, MSFT 26.6→18.3) | −8pp | ✓ principled deflation |
 | Calibrated counter-example AMZN 13.1→12.7 | preserved | ✓✓ critical non-regression |
-| Hypergrowth NVDA 32.6→21.4 | sane vs 37% trailing | ✓ no over-correction (synthetic fear didn't reproduce) |
+| Hypergrowth NVDA 35.0→23.8 | sane vs 68% trailing | ✓ no over-correction (synthetic fear didn't reproduce) |
 | Dilutive names (AVGO/AMZN/ORCL, share_g>0) nudge **up** under buyback | symmetric | ✓ correct sign |
-| GOOGL: OFF non-invertible → exit channel **resolves convergence** | — | ✓ bonus |
-| **Mature low-growth premium** KO 22.1→18.9, CSCO 29.1→22.0, TXN 32.4→24.7 | −2–7pp, still 4–10× realistic | ⚠️ **residual not resolved** |
+| GOOGL 39.0→16.4 — **converges under OFF** post-vintage-fix | −22.6pp | ⓘ **corrected** (see note above): the "exit channel resolves non-convergence" bonus was a vintage artifact |
+| **Mature low-growth premium** KO 22.1→19.1, CSCO 28.3→21.4, TXN 31.5→23.9 | −3–8pp, still 3.5–6.5× realistic (TXN's realistic is *negative*) | ⚠️ **residual not resolved** |
 
 **Fix #3 is real but small on prod data:** prod betas are compressed toward 1.0 (KO shows β=0.95, not
 the textbook ~0.6), so the beta leg barely fires — the effect reduces to a ~50bps sector bonus for
