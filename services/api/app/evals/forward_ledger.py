@@ -1270,40 +1270,89 @@ def _ensure_commitments_table(conn) -> None:
           PRIMARY KEY (ledger, anchor_date, model_version, scope)
         )
     """))
+    # Seal the UNIVERSE and the READOUT RULE alongside the digest.
+    #
+    # Both were unsealed: `universe` is stored on the ledger row but appears in no
+    # WHERE clause, no unique index and not in the digest, so membership could
+    # change invisibly; and lambda is deliberately never baked, so the seal locked
+    # the inputs while leaving the readout free to be chosen after the outcome.
+    #
+    # These are added as COMMITMENT COLUMNS rather than as digest inputs on
+    # purpose. Changing `_DIGEST_COLUMNS` or the digest recipe would make every one
+    # of the existing verified commitments recompute to a different value — which
+    # is indistinguishable from tampering, the exact signal the seal exists to
+    # carry. Extending the commitment row is additive: old rows keep verifying and
+    # simply carry NULL for the new fields.
+    for col in ("universe_id TEXT", "universe_sha TEXT", "readout_rule TEXT"):
+        try:
+            with conn.begin_nested():
+                conn.execute(text(f"ALTER TABLE ledger_seal_commitments ADD COLUMN {col}"))
+        except Exception:
+            pass  # already present
     conn.commit()
 
 
 def _record_commitment(conn, ledger: str, anchor: str, model_version: str, scope: str,
-                       digest: str | None, n: int) -> dict:
+                       digest: str | None, n: int,
+                       universe_id: str | None = None,
+                       universe_sha: str | None = None,
+                       readout_rule: str | None = None) -> dict:
     """Capture the seal digest WRITE-ONCE. On first seal, insert it. On a later seal,
     do NOT overwrite — return the ORIGINAL commitment and whether the new digest still
     matches it (`verified`). Returns {committed_digest, committed_at, first_seal, verified,
-    n_rows}. Never raises; the sealing write must not fail if the commitment write does."""
+    n_rows}. Never raises; the sealing write must not fail if the commitment write does.
+
+    `universe_id` / `universe_sha` / `readout_rule` are sealed the same way: captured
+    on first seal, never overwritten, and re-compared on later seals. A membership
+    edit or a swapped primary readout therefore surfaces as `universe_drift` /
+    `readout_drift` rather than being invisible. They are separate columns rather
+    than digest inputs so that existing commitments keep verifying (changing the
+    digest recipe would make every historical seal look tampered with).
+    """
     if not digest:
         return {"committed_digest": None, "first_seal": False, "verified": None}
     try:
         _ensure_commitments_table(conn)
         row = conn.execute(text(
-            "SELECT committed_digest, committed_at, n_rows FROM ledger_seal_commitments "
+            "SELECT committed_digest, committed_at, n_rows, universe_id, universe_sha, readout_rule "
+            "FROM ledger_seal_commitments "
             "WHERE ledger=:l AND anchor_date=:a AND model_version=:mv AND scope=:sc"),
             {"l": ledger, "a": anchor, "mv": model_version, "sc": scope}).fetchone()
         if row is None:
             conn.execute(text(
                 "INSERT INTO ledger_seal_commitments (ledger, anchor_date, model_version, scope, "
-                "committed_digest, n_rows, committed_at) VALUES (:l,:a,:mv,:sc,:d,:n,:ts)"),
+                "committed_digest, n_rows, committed_at, universe_id, universe_sha, readout_rule) "
+                "VALUES (:l,:a,:mv,:sc,:d,:n,:ts,:ui,:ush,:rr)"),
                 {"l": ledger, "a": anchor, "mv": model_version, "sc": scope, "d": digest, "n": n,
-                 "ts": datetime.now(timezone.utc).isoformat()})
+                 "ts": datetime.now(timezone.utc).isoformat(),
+                 "ui": universe_id, "ush": universe_sha, "rr": readout_rule})
             conn.commit()
             return {"committed_digest": digest, "committed_at": None, "first_seal": True,
-                    "verified": True, "n_rows": n}
+                    "verified": True, "n_rows": n, "universe_id": universe_id,
+                    "universe_sha": universe_sha, "readout_rule": readout_rule,
+                    "universe_drift": False, "readout_drift": False}
         committed = row[0]
         verified = (committed == digest)
+        # A committed universe/readout that no longer matches is reported, never
+        # rewritten — same posture as the digest.
+        universe_drift = bool(row[4] and universe_sha and row[4] != universe_sha)
+        readout_drift = bool(row[5] and readout_rule and row[5] != readout_rule)
+        if universe_drift:
+            log.warning("SEAL UNIVERSE DRIFT: %s/%s/%s/%s committed=%s current=%s — "
+                        "commitment PRESERVED", ledger, anchor, model_version, scope,
+                        str(row[4])[:12], str(universe_sha)[:12])
+        if readout_drift:
+            log.warning("SEAL READOUT DRIFT: %s/%s/%s/%s committed=%r current=%r — "
+                        "commitment PRESERVED", ledger, anchor, model_version, scope,
+                        row[5], readout_rule)
         if not verified:
             log.warning("SEAL VIOLATION: %s ledger anchor %s/%s/%s digest changed after commitment "
                         "(committed=%s current=%s) — commitment PRESERVED, drift is now public.",
                         ledger, anchor, model_version, scope, committed[:12], digest[:12])
         return {"committed_digest": committed, "committed_at": row[1], "first_seal": False,
-                "verified": verified, "n_rows": row[2]}
+                "verified": verified, "n_rows": row[2],
+                "universe_id": row[3], "universe_sha": row[4], "readout_rule": row[5],
+                "universe_drift": universe_drift, "readout_drift": readout_drift}
     except Exception as e:
         log.warning("_record_commitment(%s/%s) failed softly: %s", ledger, anchor, e)
         try:
