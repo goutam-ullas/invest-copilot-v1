@@ -2011,6 +2011,12 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                 canon = _pick_canonical("segment_weighted", seg_triad)
                 if canon:
                     canon["n_segments"] = len(seg_triad["base"].get("segments", []))
+                    # F9 completeness — a sum-of-parts is DCF all the way down, so
+                    # unlike the blended path it carries ONE horizon and can state
+                    # it. Declared rather than left absent: a missing `horizon` is
+                    # indistinguishable from an undated target, which is the exact
+                    # ambiguity F9 removes.
+                    canon["horizon"] = _pure_present_value_horizon("segment_weighted")
                     canon["note"] = (
                         "Segment-weighted sum-of-parts (blended fallback unavailable). "
                         "Per-segment bull/base/bear via _project_scenario. Deterministic."
@@ -2018,6 +2024,7 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
             if canon is None:
                 canon = _pick_canonical("aggregate_dcf", agg_triad)
                 if canon:
+                    canon["horizon"] = _pure_present_value_horizon("aggregate_dcf")
                     canon["note"] = (
                         "Aggregate DCF (no blended target or segment data available). "
                         "Deterministic across runs. Override only via "
@@ -4651,6 +4658,23 @@ METHOD_HORIZON_MONTHS: dict[str, int | None] = {
     "consensus_pt": 12,   # sell-side targets are 12-month by convention
     "peer": None,         # inherits the comparables' own horizon
 }
+
+
+def _pure_present_value_horizon(source_label: str) -> dict:
+    """Horizon for a canonical target built ONLY from discounted cash flows.
+
+    The segment-weighted sum-of-parts and the aggregate DCF are both DCF all the
+    way down, so unlike the blended path they carry a single, statable horizon:
+    value today. Shaped identically to `summarize_blend_horizon` so a consumer
+    reads one contract regardless of which source won precedence.
+    """
+    return {
+        "horizon_months": 0,
+        "mixed": False,
+        "composition_by_months": {"0": 1.0},
+        "unknown_horizon_weight": 0.0,
+        "note": f"{source_label} is discounted cash flow only — a present value",
+    }
 
 
 def summarize_blend_horizon(active_methods: list[dict]) -> dict:

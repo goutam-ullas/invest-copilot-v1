@@ -212,3 +212,32 @@ def test_the_display_flag_and_the_read_gate_are_documented_as_distinct():
         "the display flag must point at the read gate it is NOT")
     # And the module must still apply no freshness SQL of its own.
     assert "interval" not in src.lower()
+
+
+def test_every_canonical_target_source_states_a_horizon():
+    """F9 completeness. The blended path got a horizon first; segment_weighted and
+    aggregate_dcf did not, and a MISSING horizon is indistinguishable from an
+    undated target — the exact ambiguity F9 exists to remove. Both are DCF all the
+    way down, so unlike the blend they can state one."""
+    for src in ("segment_weighted", "aggregate_dcf"):
+        h = at._pure_present_value_horizon(src)
+        assert h["horizon_months"] == 0 and h["mixed"] is False
+        assert h["composition_by_months"] == {"0": 1.0}
+        # same contract as the blended path, so consumers read one shape
+        blended = at.summarize_blend_horizon([_m("dcf", 1.0)])
+        assert set(h) == set(blended)
+
+
+def test_f10_second_half_is_still_open_by_design():
+    """Guards the RECORD, not the code. The Phase 1 commit message reads as if F10
+    is closed; only the inverted-triad half is. A NEUTRAL row with large upside to
+    its own target still publishes, because the divergence guard is advisory BY
+    DESIGN — it annotates and never flips a view the reconciler derived
+    server-side. Whether such a row should publish at all is a product decision,
+    and the divergence-flag rate should be measured first (same reasoning as F5).
+
+    If someone later makes the guard binding, this test should fail and be
+    deleted deliberately — not silently."""
+    d = at._compute_view_target_divergence({"view": "NEUTRAL", "target_base": 198.0}, 100.0)
+    assert d is not None, "the tension is detected"
+    assert "the view is not changed" in d["reason"], "and deliberately not acted on"
