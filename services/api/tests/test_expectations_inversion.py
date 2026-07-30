@@ -39,15 +39,19 @@ def db_engine(tmp_path, monkeypatch):
 
 
 def _facts(conn, sym, *, rev_latest, g, margin, shares, years=range(2016, 2024),
-           debt=0.0, cash=0.0):
+           debt=0.0, cash=0.0, share_growth=0.0):
     """Seed an annual FY history whose MOST-RECENT year equals `rev_latest`
     (built backward at growth `g`), so the spot / market-cap fed to the
-    inversion sets a controlled sales multiple."""
+    inversion sets a controlled sales multiple. `share_growth` drifts the
+    diluted-share series year-over-year (negative = net buybacks)."""
     yrs = list(years)
     for k, yr in enumerate(yrs):
         # oldest year is rev_latest / (1+g)^(n-1); newest == rev_latest
         rev = rev_latest / ((1.0 + g) ** (len(yrs) - 1 - k))
         oi = rev * margin
+        # diluted shares drift so the NEWEST year == `shares` (matching the
+        # backward-built revenue), older years scaled up/down by share_growth.
+        diluted = shares / ((1.0 + share_growth) ** (len(yrs) - 1 - k))
         for concept, val in [
             ("Revenues", rev), ("OperatingIncomeLoss", oi),
             ("DepreciationDepletionAndAmortization", rev * 0.03),
@@ -56,6 +60,7 @@ def _facts(conn, sym, *, rev_latest, g, margin, shares, years=range(2016, 2024),
             ("IncomeTaxExpenseBenefit", oi * 0.21),
             ("IncomeLossFromContinuingOperationsBeforeIncomeTaxes", oi),
             ("CommonStockSharesOutstanding", shares),
+            ("WeightedAverageNumberOfDilutedSharesOutstanding", diluted),
         ]:
             conn.execute(text(
                 "INSERT INTO company_facts(symbol,concept,value,period_end,fp,unit,filed) "
@@ -144,6 +149,237 @@ def test_implied_price_monotone_in_growth_and_margin():
     higher_m = dict(base, mstar=0.35)
     assert inv.implied_price(higher_g, ctx) > inv.implied_price(base, ctx)
     assert inv.implied_price(higher_m, ctx) > inv.implied_price(base, ctx)
+
+
+# ---------------------------------------------------------------------------
+# buyback / dilution per-share bridge (reverse-DCF inflation fix)
+# ---------------------------------------------------------------------------
+
+def _ctx_with(share_growth):
+    return inv._Ctx(rev0=1000, margin_start=0.25, capex=0.04, nwc=0.02, tax=0.21,
+                    net_debt=0.0, shares=100, wacc=0.10, g_term=0.025,
+                    midyear=True, share_growth=share_growth)
+
+
+def test_share_growth_default_is_identity():
+    """share_growth defaults to 0.0 → per-share value unchanged (byte-identical
+    to the pre-fix kernel, guaranteeing the sealed R1 seat is untouched)."""
+    drivers = {"g0": 0.10, "lam": 0.25, "mstar": 0.25, "T": 5.0}
+    ctx_no_field = inv._Ctx(rev0=1000, margin_start=0.25, capex=0.04, nwc=0.02,
+                            tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                            g_term=0.025, midyear=True)
+    assert inv.implied_price(drivers, ctx_no_field) == \
+        inv.implied_price(drivers, _ctx_with(0.0))
+
+
+def test_buyback_accretes_dilution_dilutes_per_share_value():
+    """For a FIXED driver vector: net buybacks (negative share_growth) raise the
+    per-share price, dilution (positive) lowers it."""
+    drivers = {"g0": 0.10, "lam": 0.25, "mstar": 0.25, "T": 5.0}
+    p_flat = inv.implied_price(drivers, _ctx_with(0.0))
+    p_buyback = inv.implied_price(drivers, _ctx_with(-0.03))
+    p_dilute = inv.implied_price(drivers, _ctx_with(0.03))
+    assert p_buyback > p_flat > p_dilute
+
+
+def test_buyback_lowers_implied_growth_at_fixed_spot():
+    """The core fix: at a FIXED spot, modeling ~3%/yr buybacks lets the solver
+    attribute the premium to per-share accretion instead of jamming it all into
+    revenue growth → a LOWER (less inflated) implied 5y CAGR."""
+    mu = {"g0": 0.10, "lam": 0.25, "mstar": 0.25, "T": 5.0}
+    sigma = {"g0": 0.06, "lam": 0.25, "mstar": 0.05, "T": 3.0}
+    ctx_flat = _ctx_with(0.0)
+    # a demanding, premium spot (1.6x the prior-implied price)
+    spot = inv.implied_price(mu, ctx_flat) * 1.6
+
+    _, _, _ = inv._solve_regularized(ctx_flat, spot, mu, sigma)
+    cagr_flat = inv._implied_5y_cagr(
+        inv._solve_regularized(ctx_flat, spot, mu, sigma)[0], ctx_flat)
+
+    ctx_bb = _ctx_with(-0.03)
+    x_bb, _, _ = inv._solve_regularized(ctx_bb, spot, mu, sigma)
+    cagr_bb = inv._implied_5y_cagr(x_bb, ctx_bb)
+
+    assert cagr_bb < cagr_flat, (cagr_bb, cagr_flat)
+
+
+def test_buyback_flag_gates_invert(db_engine, monkeypatch):
+    """End-to-end: enabling the flag lowers a buyback name's implied 5y CAGR."""
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        # mature name, richly priced, steady net buybacks in the diluted-share series
+        _facts(conn, "BUYB", rev_latest=100e9, g=0.08, margin=0.30,
+               shares=1.0e9, share_growth=-0.03)
+        _price(conn, "BUYB", "Technology", 250.0, 250.0 * 1.0e9)
+
+    monkeypatch.setattr(inv, "XE_INVERSION_BUYBACK_ENABLED", False)
+    r_off = inv.invert_expectations("BUYB", apply_fix=True)
+    monkeypatch.setattr(inv, "XE_INVERSION_BUYBACK_ENABLED", True)
+    r_on = inv.invert_expectations("BUYB", apply_fix=True)
+
+    assert r_off["ok"] and r_on["ok"]
+    assert r_off["invertible"] and r_on["invertible"]  # non-vacuous
+    assert r_on["implied"]["implied_5y_cagr"] < r_off["implied"]["implied_5y_cagr"]
+
+
+# ---------------------------------------------------------------------------
+# exit-multiple terminal blend (fix #2 — the margin/multiple channel)
+# ---------------------------------------------------------------------------
+
+def test_exit_multiple_none_is_identity():
+    """exit_multiple defaults to None → pure-Gordon terminal, byte-identical."""
+    drivers = {"g0": 0.12, "lam": 0.25, "mstar": 0.30, "T": 5.0}
+    ctx_plain = inv._Ctx(rev0=1000, margin_start=0.30, capex=0.04, nwc=0.02,
+                         tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                         g_term=0.025, midyear=True)
+    ctx_field = inv._Ctx(rev0=1000, margin_start=0.30, capex=0.04, nwc=0.02,
+                         tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                         g_term=0.025, midyear=True, exit_multiple=None,
+                         tv_gordon_weight=1.0)
+    assert inv.implied_price(drivers, ctx_plain) == inv.implied_price(drivers, ctx_field)
+
+
+def test_exit_multiple_raises_price_and_lowers_implied_growth():
+    """A richer terminal multiple than pure-Gordon implies raises per-share value
+    at fixed drivers → at a fixed premium spot, the solver needs LESS growth."""
+    drivers = {"g0": 0.12, "lam": 0.25, "mstar": 0.30, "T": 5.0}
+    mu = {"g0": 0.08, "lam": 0.25, "mstar": 0.30, "T": 5.0}
+    sigma = {"g0": 0.06, "lam": 0.25, "mstar": 0.05, "T": 3.0}
+    ctx_gordon = inv._Ctx(rev0=1000, margin_start=0.30, capex=0.04, nwc=0.02,
+                          tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                          g_term=0.025, midyear=True)
+    # Gordon-at-2.5%/(wacc-tg) implies ~13x EBITDA; a 20x terminal multiple is
+    # richer → higher price at the same drivers.
+    ctx_exit = inv._Ctx(rev0=1000, margin_start=0.30, capex=0.04, nwc=0.02,
+                        tax=0.21, net_debt=0.0, shares=100, wacc=0.10,
+                        g_term=0.025, midyear=True, exit_multiple=20.0,
+                        tv_gordon_weight=0.5)
+    assert inv.implied_price(drivers, ctx_exit) > inv.implied_price(drivers, ctx_gordon)
+
+    spot = inv.implied_price(mu, ctx_gordon) * 1.6
+    x_g, _, _ = inv._solve_regularized(ctx_gordon, spot, mu, sigma)
+    x_e, _, _ = inv._solve_regularized(ctx_exit, spot, mu, sigma)
+    assert inv._implied_5y_cagr(x_e, ctx_exit) < inv._implied_5y_cagr(x_g, ctx_gordon)
+
+
+def test_exit_multiple_ctx_params_gated(monkeypatch):
+    hist = {"hist_roic": 0.35, "rev_cagr_5y": 0.08}
+    monkeypatch.setattr(inv, "XE_INVERSION_EXIT_MULTIPLE_ENABLED", False)
+    assert inv.exit_multiple_ctx_params(hist, "Technology") == (None, 1.0)
+    monkeypatch.setattr(inv, "XE_INVERSION_EXIT_MULTIPLE_ENABLED", True)
+    em, w = inv.exit_multiple_ctx_params(hist, "Technology")
+    assert em is not None and em > 14.0  # Tech 18 + high-ROIC tilt
+    assert w == 0.5  # mature (trailing 8% < 15% high-growth threshold)
+
+
+# ---------------------------------------------------------------------------
+# bond-proxy / low-vol WACC compression (fix #3 — the staple residual)
+# ---------------------------------------------------------------------------
+
+def test_quality_wacc_compression_gated_and_targeted(monkeypatch):
+    """The channel fires ONLY for mature, quality, defensive/low-beta names and
+    is zero for growth / cyclical / high-beta / junk names (so AMZN, NVDA, semis
+    are preserved)."""
+    staple = {"rev_cagr_5y": 0.012, "hist_roic": 0.18}   # KO-like
+    growth = {"rev_cagr_5y": 0.37, "hist_roic": 0.71}    # NVDA-like
+    junk = {"rev_cagr_5y": 0.02, "hist_roic": 0.03}      # low-quality
+    # disabled → always 0.0 (byte-identical guarantee)
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", False)
+    assert inv.quality_wacc_compression(0.55, "Consumer Staples", staple) == 0.0
+
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", True)
+    # low-beta defensive staple → beta leg + sector bonus, capped
+    c = inv.quality_wacc_compression(0.55, "Consumer Staples", staple)
+    assert 0.0 < c <= inv._QWACC_MAX_BPS
+    # high-beta growth name → beta leg 0 AND maturity gate fails → 0
+    assert inv.quality_wacc_compression(1.7, "Technology", growth) == 0.0
+    # mature but high-beta (β≥1) non-defensive (semis-like) → 0 (preserved)
+    assert inv.quality_wacc_compression(1.1, "Technology",
+                                        {"rev_cagr_5y": 0.002, "hist_roic": 0.19}) == 0.0
+    # low-beta but low-quality junk → maturity/quality gate fails → 0
+    assert inv.quality_wacc_compression(0.55, "Consumer Staples", junk) == 0.0
+    # a defensive name with β≥1 still earns the flat sector bonus only
+    only_sector = inv.quality_wacc_compression(1.2, "Utilities", staple)
+    assert only_sector == pytest.approx(inv._QWACC_SECTOR_BONUS)
+
+
+def test_quality_wacc_flag_gates_invert(db_engine, monkeypatch):
+    """End-to-end: enabling the channel lowers a defensive staple's implied 5y
+    CAGR (a lower discount rate absorbs premium that would otherwise inflate g0)."""
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        # mature, slow-growing, richly-priced defensive staple
+        _facts(conn, "STPL", rev_latest=40e9, g=0.02, margin=0.28, shares=2.0e9)
+        _price(conn, "STPL", "Consumer Staples", 90.0, 90.0 * 2.0e9)
+
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", False)
+    r_off = inv.invert_expectations("STPL", apply_fix=True)
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_WACC_ENABLED", True)
+    r_on = inv.invert_expectations("STPL", apply_fix=True)
+
+    assert r_off["ok"] and r_on["ok"]
+    assert r_off["invertible"] and r_on["invertible"]
+    assert r_on["implied"]["implied_5y_cagr"] < r_off["implied"]["implied_5y_cagr"]
+
+
+def test_apply_fix_default_off_protects_seat(db_engine, monkeypatch):
+    """SEAT-SAFETY INVARIANT: with ALL four channel env flags ON, the DEFAULT
+    call (apply_fix omitted → False, as every seat/eval caller uses) is
+    byte-identical to a fully-disabled run — so a globally-set env flag cannot
+    reach the sealed R1 forward-ledger seat. Only apply_fix=True opts in."""
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        _facts(conn, "SEAT", rev_latest=50e9, g=0.03, margin=0.30,
+               shares=1.5e9, share_growth=-0.03)
+        _price(conn, "SEAT", "Consumer Staples", 120.0, 120.0 * 1.5e9)
+    for f in ("XE_INVERSION_BUYBACK_ENABLED", "XE_INVERSION_EXIT_MULTIPLE_ENABLED",
+              "XE_INVERSION_QUALITY_WACC_ENABLED",
+              "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED"):
+        monkeypatch.setattr(inv, f, True)
+    r_default = inv.invert_expectations("SEAT")               # seat/eval default
+    r_optin = inv.invert_expectations("SEAT", apply_fix=True)  # read-path opt-in
+    assert r_default["invertible"] and r_optin["invertible"]
+    # default path is unmoved by the (globally-on) env flags; opt-in path deflates
+    assert r_optin["implied"]["implied_5y_cagr"] < r_default["implied"]["implied_5y_cagr"]
+
+
+# ---------------------------------------------------------------------------
+# quality / duration exit-multiple premium (fix #2b — the staple residual)
+# ---------------------------------------------------------------------------
+
+def test_quality_exit_premium_gated_and_targeted(monkeypatch):
+    staple = {"rev_cagr_5y": 0.012, "hist_roic": 0.18}     # KO-like defensive
+    hi_roic_staple = {"rev_cagr_5y": 0.02, "hist_roic": 0.32}
+    growth = {"rev_cagr_5y": 0.20, "hist_roic": 0.30}      # high-growth
+    mature_tech = {"rev_cagr_5y": 0.00, "hist_roic": 0.18} # CSCO-like, non-defensive
+    # disabled → 1.0 always
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", False)
+    assert inv.quality_exit_premium(staple, "Consumer Staples", 0.18, False) == 1.0
+
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", True)
+    # defensive mature staple → base premium
+    assert inv.quality_exit_premium(staple, "Consumer Staples", 0.18, False) == \
+        pytest.approx(1.0 + inv._QEXIT_BASE_PREMIUM)
+    # very-high-ROIC defensive → base + roic bonus, capped
+    p = inv.quality_exit_premium(hi_roic_staple, "Consumer Defensive", 0.32, False)
+    assert p == pytest.approx(1.0 + min(inv._QEXIT_BASE_PREMIUM + inv._QEXIT_HIGH_ROIC_BONUS,
+                                        inv._QEXIT_MAX_PREMIUM))
+    # high-growth → excluded (1.0)
+    assert inv.quality_exit_premium(growth, "Consumer Staples", 0.30, True) == 1.0
+    # non-defensive mature tech → excluded (1.0, so CSCO/TXN are not over-deflated)
+    assert inv.quality_exit_premium(mature_tech, "Technology", 0.18, False) == 1.0
+
+
+def test_quality_exit_premium_lifts_exit_multiple(monkeypatch):
+    """With the exit-multiple channel on, the premium raises a defensive staple's
+    terminal multiple (so the solver needs less growth to reach the price)."""
+    monkeypatch.setattr(inv, "XE_INVERSION_EXIT_MULTIPLE_ENABLED", True)
+    hist = {"rev_cagr_5y": 0.012, "hist_roic": 0.18}
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", False)
+    em_base, _ = inv.exit_multiple_ctx_params(hist, "Consumer Staples")
+    monkeypatch.setattr(inv, "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", True)
+    em_prem, _ = inv.exit_multiple_ctx_params(hist, "Consumer Staples")
+    assert em_prem > em_base
 
 
 # ---------------------------------------------------------------------------

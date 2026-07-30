@@ -1602,7 +1602,11 @@ def build_quant_briefing(
             )
             implied_expectations = fetch_latest_implied(symbol)
             if implied_expectations is None:
-                implied_expectations = invert_expectations(symbol, persist=True)
+                # Read/Brief path → opt in to the implied-growth-inflation fix
+                # (apply_fix default OFF everywhere else keeps the sealed R1
+                # forward-ledger seat + eval callers byte-identical). WHICH
+                # channels fire is still governed by the XE_INVERSION_* env flags.
+                implied_expectations = invert_expectations(symbol, persist=True, apply_fix=True)
         except Exception as e:
             log.debug("quant_briefing: implied_expectations failed for %s: %s", symbol, e)
 

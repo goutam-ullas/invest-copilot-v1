@@ -1,0 +1,23 @@
+JSON_START
+[{"sym": "AAPL", "trail": 0.0208, "roic": 0.8739, "beta": 1.2, "wacc": 0.0917, "sector": "Technology", "off": {"cagr": 0.2349}, "bb+exit": {"cagr": 0.1547}, "all3": {"cagr": 0.1547}}, {"sym": "MSFT", "trail": 0.0738, "roic": 0.2971, "beta": 1.36, "wacc": 0.0984, "sector": "Technology", "off": {"cagr": 0.274}, "bb+exit": {"cagr": 0.1865}, "all3": {"cagr": 0.1865}}, {"sym": "GOOGL", "trail": 0.2189, "roic": 0.2476, "beta": 1.65, "wacc": 0.1099, "sector": "Communication Services", "off": {"inv": false}, "bb+exit": {"cagr": 0.1677}, "all3": {"cagr": 0.1677}}, {"sym": "META", "trail": 0.1048, "roic": 0.244, "beta": 1.8, "wacc": 0.1158, "sector": "Communication Services", "off": {"cagr": 0.2059}, "bb+exit": {"cagr": 0.1205}, "all3": {"cagr": 0.1205}}, {"sym": "AVGO", "trail": 0.1556, "roic": 0.197, "beta": 1.8, "wacc": 0.1158, "sector": "Technology", "off": {"cagr": 0.3942}, "bb+exit": {"cagr": 0.3617}, "all3": {"cagr": 0.3617}}, {"sym": "NVDA", "trail": 0.3721, "roic": 0.7133, "beta": 1.8, "wacc": 0.1158, "sector": "Technology", "off": {"cagr": 0.3263}, "bb+exit": {"cagr": 0.214}, "all3": {"cagr": 0.214}}, {"sym": "AMZN", "trail": 0.0568, "roic": 0.1607, "beta": 1.38, "wacc": 0.0989, "sector": "Consumer Cyclical", "off": {"cagr": 0.1308}, "bb+exit": {"cagr": 0.1272}, "all3": {"cagr": 0.1272}}, {"sym": "CAH", "trail": -0.0047, "roic": 1.2851, "beta": 1.49, "wacc": 0.1036, "sector": "Healthcare", "off": {"cagr": 0.0942}, "bb+exit": {"cagr": 0.0498}, "all3": {"cagr": 0.0498}}, {"sym": "ADM", "trail": -0.0385, "roic": 0.0544, "beta": 1.57, "wacc": 0.1067, "sector": "Consumer Defensive", "off": {"cagr": 0.065}, "bb+exit": {"cagr": 0.0507}, "all3": {"cagr": 0.0507}}, {"sym": "KO", "trail": 0.0117, "roic": 0.1765, "beta": 0.95, "wacc": 0.082, "sector": "Consumer Defensive", "off": {"cagr": 0.2215}, "bb+exit": {"cagr": 0.2016}, "all3": {"cagr": 0.1894}}, {"sym": "ORCL", "trail": 0.062, "roic": 0.9047, "beta": 1.8, "wacc": 0.1158, "sector": "Technology", "off": {"cagr": 0.3075}, "bb+exit": {"cagr": 0.2153}, "all3": {"cagr": 0.2153}}, {"sym": "CSCO", "trail": -0.0015, "roic": 0.1709, "beta": 1.59, "wacc": 0.1073, "sector": "Technology", "off": {"cagr": 0.2909}, "bb+exit": {"cagr": 0.2203}, "all3": {"cagr": 0.2203}}, {"sym": "TXN", "trail": 0.0023, "roic": 0.1947, "beta": 1.8, "wacc": 0.1158, "sector": "Technology", "off": {"cagr": 0.3242}, "bb+exit": {"cagr": 0.2474}, "all3": {"cagr": 0.2474}}, {"sym": "PG", "trail": 0.0069, "roic": 0.2406, "beta": 1.07, "wacc": 0.0864, "sector": "Consumer Defensive", "off": {"cagr": 0.0758}, "bb+exit": {"cagr": 0.0565}, "all3": {"cagr": 0.0465}}, {"sym": "PEP", "trail": 0.0066, "roic": 0.1616, "beta": 1.15, "wacc": 0.0899, "sector": "Consumer Defensive", "off": {"cagr": 0.1079}, "bb+exit": {"cagr": 0.0867}, "all3": {"cagr": 0.0775}}, {"sym": "MO", "trail": -0.0125, "roic": 0.413, "beta": 1.21, "wacc": 0.0923, "sector": "Consumer Defensive", "off": {"cagr": 0.0509}, "bb+exit": {"cagr": -0.0029}, "all3": {"cagr": -0.0128}}, {"sym": "DUK", "trail": 0.0257, "roic": 0.0552, "beta": 0.92, "wacc": 0.0804, "sector": "Utilities", "off": {"cagr": 0.0148}, "bb+exit": {"cagr": 0.0157}, "all3": {"cagr": 0.0157}}, {"sym": "SO", "trail": 0.0401, "roic": 0.0608, "beta": 0.95, "wacc": 0.0819, "sector": "Utilities", "off": {"cagr": 0.0268}, "bb+exit": {"cagr": 0.0253}, "all3": {"cagr": 0.0253}}]
+JSON_END
+
+SYM    trail  beta  wacc  sector         | OFF    bb+ex  ALL3   (Δqw)
+AAPL    2.1%  1.20  9.2% Technology     |  23.5%  15.5%  15.5%  +0.0
+MSFT    7.4%  1.36  9.8% Technology     |  27.4%  18.6%  18.6%  +0.0
+GOOGL  21.9%  1.65 11.0% Communication  |     NI  16.8%  16.8%  +0.0
+META   10.5%  1.80 11.6% Communication  |  20.6%  12.0%  12.0%  +0.0
+AVGO   15.6%  1.80 11.6% Technology     |  39.4%  36.2%  36.2%  +0.0
+NVDA   37.2%  1.80 11.6% Technology     |  32.6%  21.4%  21.4%  +0.0
+AMZN    5.7%  1.38  9.9% Consumer Cycli |  13.1%  12.7%  12.7%  +0.0
+CAH    -0.5%  1.49 10.4% Healthcare     |   9.4%   5.0%   5.0%  +0.0
+ADM    -3.9%  1.57 10.7% Consumer Defen |   6.5%   5.1%   5.1%  +0.0
+KO      1.2%  0.95  8.2% Consumer Defen |  22.1%  20.2%  18.9%  -1.2
+ORCL    6.2%  1.80 11.6% Technology     |  30.8%  21.5%  21.5%  +0.0
+CSCO   -0.1%  1.59 10.7% Technology     |  29.1%  22.0%  22.0%  +0.0
+TXN     0.2%  1.80 11.6% Technology     |  32.4%  24.7%  24.7%  +0.0
+PG      0.7%  1.07  8.6% Consumer Defen |   7.6%   5.7%   4.7%  -1.0
+PEP     0.7%  1.15  9.0% Consumer Defen |  10.8%   8.7%   7.8%  -0.9
+MO     -1.2%  1.21  9.2% Consumer Defen |   5.1%  -0.3%  -1.3%  -1.0
+DUK     2.6%  0.92  8.0% Utilities      |   1.5%   1.6%   1.6%  +0.0
+SO      4.0%  0.95  8.2% Utilities      |   2.7%   2.5%   2.5%  +0.0

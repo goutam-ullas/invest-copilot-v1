@@ -1,0 +1,15 @@
+JSON_START
+[{"sym": "KO", "realistic_g": 0.04, "src": "researcher_base", "off": {"bar": 0.2215, "bar_gap": -0.1815, "value_gap": -0.7015}, "on": {"bar": 0.1894, "bar_gap": -0.1494, "value_gap": -0.6299}}, {"sym": "AAPL", "realistic_g": 0.088, "src": "researcher_base", "off": {"bar": 0.2349, "bar_gap": -0.1469, "value_gap": -0.592}, "on": {"bar": 0.1547, "bar_gap": -0.0667, "value_gap": -0.3823}}, {"sym": "GOOGL", "realistic_g": 0.1574, "src": "researcher_base", "off": {"bar": 0.3901, "bar_gap": -0.2327, "value_gap": -0.8009}, "on": {"bar": 0.1677, "bar_gap": -0.0103, "value_gap": -0.2181}}, {"sym": "NVDA", "realistic_g": 0.51, "src": "researcher_base", "off": {"bar": 0.3263, "bar_gap": 0.1837, "value_gap": 0.3266}, "on": {"bar": 0.214, "bar_gap": 0.296, "value_gap": 1.0328}}, {"sym": "CSCO", "realistic_g": 0.065, "src": "researcher_base", "off": {"bar": 0.2909, "bar_gap": -0.2259, "value_gap": -0.735}, "on": {"bar": 0.2203, "bar_gap": -0.1553, "value_gap": -0.6192}}]
+JSON_END
+
+MODE=researcher  n_valid=5
+SYM    realistic | bar_OFF barGap_OFF valGap_OFF | bar_ON barGap_ON valGap_ON
+KO        4.0%  |   22.1%   -18.1%    -70.2%  |   18.9%   -14.9%   -63.0%
+AAPL      8.8%  |   23.5%   -14.7%    -59.2%  |   15.5%    -6.7%   -38.2%
+GOOGL    15.7%  |   39.0%   -23.3%    -80.1%  |   16.8%    -1.0%   -21.8%
+NVDA     51.0%  |   32.6%   +18.4%    +32.7%  |   21.4%   +29.6%  +103.3%
+CSCO      6.5%  |   29.1%   -22.6%    -73.5%  |   22.0%   -15.5%   -61.9%
+
+mean value_gap : OFF -50.1%  ->  ON -16.3%
+mean bar_gap   : OFF -12.1%  ->  ON -1.7%   (closer to 0 = less bearish artifact)
+names in 'bearish' bucket (value_gap < -15%): OFF 4/5  ->  ON 4/5

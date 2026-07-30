@@ -55,6 +55,108 @@ _PRICE_TOL = float(os.getenv("XE_INVERSION_PRICE_TOL", "0.01"))
 _CAP_TOL = float(os.getenv("XE_INVERSION_CAP_TOL", "0.05"))
 _MAX_NEWTON_ITERS = 60
 
+# --- Buyback / dilution per-share accretion (fix: reverse-DCF implied-growth
+# inflation) -----------------------------------------------------------------
+# The inversion prices per-share value, but the base kernel held the share count
+# FIXED across the projection. A company retiring ~3%/yr of its float (AAPL) —
+# or any net-buyback name — delivers per-share accretion the fixed-share
+# FCFF-per-current-share model cannot express, so the solver was forced to jam
+# the ENTIRE valuation premium into revenue growth g0 → a structurally inflated
+# implied_5y_cagr (AAPL 23.5% vs 8.7% trailing). This mirrors the production
+# forward_model DCF, which already drifts the share count over the projection
+# horizon (forward_model.py:1357 — diluted_shares = shares*(1+share_growth)**n).
+# Positive share_growth (dilution) is captured symmetrically.
+#
+# Default OFF → implied_price is byte-identical to the sealed kernel, so the R1
+# forward-ledger af⊕logit seat (which ranks cross-sectionally, where a
+# level bias cancels) is untouched. Enable on the per-symbol / absolute-level
+# read paths where the inflated bar is the problem.
+XE_INVERSION_BUYBACK_ENABLED = os.getenv(
+    "XE_INVERSION_BUYBACK_ENABLED", "0").lower() in ("1", "true", "yes")
+# Years of trailing share-count drift to apply. Defaults to the explicit
+# projection window (mirrors production's n_years terminal-share bridge).
+_SHARE_DRIFT_HORIZON = float(os.getenv("XE_INVERSION_BUYBACK_HORIZON", str(_N_EXPLICIT)))
+
+# --- Exit-multiple terminal value (fix #2: the margin/multiple channel) -------
+# The base kernel's terminal value is PURE Gordon growth at g_term (~2.5% capped
+# at wacc-1%), which structurally UNDERSTATES the terminal value of a
+# quality/durability-premium name — pure Gordon at 2.5% implies only ~13x
+# terminal EBITDA, so the market's richer terminal multiple had nowhere to go
+# but g0. This mirrors the production forward_model, whose terminal value BLENDS
+# Gordon growth with a sector/ROIC/growth-tiered EV/EBITDA exit multiple
+# (forward_model.py:1359-1433). An exit multiple is a real market-priced
+# quantity, not an arbitrary regularizer knob, so the premium attributes to a
+# durable multiple instead of implausible revenue growth.
+#
+# Independent + composable with the buyback flag; default OFF → the terminal
+# leg (hence implied_price) is byte-identical to the sealed kernel.
+XE_INVERSION_EXIT_MULTIPLE_ENABLED = os.getenv(
+    "XE_INVERSION_EXIT_MULTIPLE_ENABLED", "0").lower() in ("1", "true", "yes")
+# Gordon-leg weight for the terminal blend (exit-multiple leg = 1 − this).
+# Fixed per-symbol at ctx-build time (from cohort growth, not the solved g0) so
+# implied_price has no growth-threshold kink that would break Newton convergence.
+_TV_GORDON_WEIGHT_HIGH_GROWTH = float(os.getenv("XE_INVERSION_TV_GORDON_W_HG", "0.3"))
+_TV_GORDON_WEIGHT_MATURE = float(os.getenv("XE_INVERSION_TV_GORDON_W_MATURE", "0.5"))
+
+# --- Quality / duration exit-multiple premium (fix #2b: the terminal-multiple ---
+# MAGNITUDE lever, for the staple residual fix #3's discount-rate channel can't
+# close). The prod validation showed KO/PG-type defensive names still print a 19%+
+# implied CAGR after the buyback + exit-multiple + WACC channels, because the
+# SECTOR-DEFAULT exit multiple (Consumer Staples 13x) sits well BELOW the ~18-20x
+# EV/EBITDA these durable, bond-like franchises actually and persistently trade at.
+# When the terminal multiple is too low, the solver makes up the missing terminal
+# value with implausible revenue growth. So (gated) we lift the exit multiple by a
+# bounded quality/duration premium — but ONLY for defensive/bond-proxy sectors,
+# where the sector default is demonstrably below the durable trading multiple.
+# Growth sectors (Technology 18x etc.) already carry a generous base, so they are
+# deliberately EXCLUDED to avoid over-deflating mature-tech names (CSCO/TXN), whose
+# residual is an FCF-conversion issue, not a terminal-multiple one. Composes on top
+# of fix #2 (requires the exit-multiple channel on). Default OFF → premium 1.0 →
+# byte-identical.
+XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED = os.getenv(
+    "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", "0").lower() in ("1", "true", "yes")
+_QEXIT_MAX_PREMIUM = float(os.getenv("XE_INVERSION_QEXIT_MAX_PREMIUM", "0.45"))
+_QEXIT_BASE_PREMIUM = float(os.getenv("XE_INVERSION_QEXIT_BASE_PREMIUM", "0.25"))
+_QEXIT_HIGH_ROIC_BONUS = float(os.getenv("XE_INVERSION_QEXIT_HIGH_ROIC_BONUS", "0.15"))
+# Durable-demand / bond-proxy sectors whose sector-default exit multiple sits
+# below their persistent trading multiple (match forward_model sector strings).
+_QEXIT_DEFENSIVE_SECTORS = {
+    "Consumer Staples", "Consumer Defensive", "Utilities",
+}
+
+# --- Quality / bond-proxy discount-rate compression (fix #3: the WACC/ERP -----
+# channel, for the mature-low-growth-PREMIUM residual the buyback + exit-multiple
+# channels leave behind — KO/CSCO-type names still print a 20%+ implied CAGR).
+# Those names carry a valuation premium priced as a LOW required return (they are
+# defensive, bond-like cash streams), not high growth. CAPM already lowers WACC
+# via a low beta, but the empirical security-market-line is TOO FLAT — low-beta
+# names earn lower forward returns than CAPM predicts (Frazzini-Pedersen "Betting
+# Against Beta"; the low-vol anomaly), i.e. the market applies an EVEN LOWER
+# discount rate than single-factor CAPM. With WACC held fixed at the CAPM value,
+# that extra premium has nowhere to go but g0 → inflated implied growth.
+#
+# So (gated) we apply a BOUNDED, deterministic discount-rate compression BEFORE
+# the growth solve, scaled by defensiveness (low beta + defensive sector) and
+# gated to genuinely mature/quality names — never a free WACC solve (that would
+# make the inversion under-determined: infinitely many (g, wacc) price one spot).
+# The gate keys off beta ≥ 1 and trailing growth, so GROWTH and CYCLICAL names
+# (AMZN, NVDA, semis) get ZERO compression and are untouched. Default OFF →
+# wacc is unchanged → implied_price byte-identical to the sealed kernel.
+XE_INVERSION_QUALITY_WACC_ENABLED = os.getenv(
+    "XE_INVERSION_QUALITY_WACC_ENABLED", "0").lower() in ("1", "true", "yes")
+# bps of compression per 1.0 of (1 − beta); beta 0.6 → 0.4·scale.
+_QWACC_BETA_SCALE = float(os.getenv("XE_INVERSION_QWACC_BETA_SCALE", "0.02"))
+# flat extra compression for a canonically defensive/bond-proxy sector.
+_QWACC_SECTOR_BONUS = float(os.getenv("XE_INVERSION_QWACC_SECTOR_BONUS", "0.005"))
+# hard cap on total compression, and an absolute WACC floor (keeps a healthy
+# wacc − g_term spread so the Gordon terminal stays well-defined).
+_QWACC_MAX_BPS = float(os.getenv("XE_INVERSION_QWACC_MAX_BPS", "0.015"))
+_QWACC_WACC_FLOOR = float(os.getenv("XE_INVERSION_QWACC_FLOOR", "0.06"))
+# Canonically defensive / bond-proxy sectors (match forward_model sector strings).
+_DEFENSIVE_SECTORS = {
+    "Consumer Staples", "Consumer Defensive", "Utilities",
+}
+
 # Driver bounds (g0, fade λ, steady-state margin m*, margin-ramp horizon T).
 _BOUNDS = {
     "g0": (-0.15, 0.60),
@@ -78,10 +180,12 @@ def _flag_brief_enabled() -> bool:
 class _Ctx:
     """Frozen per-symbol projection context (everything except the 4 drivers)."""
     __slots__ = ("rev0", "margin_start", "capex", "nwc", "tax", "net_debt",
-                 "shares", "wacc", "g_term", "midyear")
+                 "shares", "wacc", "g_term", "midyear", "share_growth",
+                 "exit_multiple", "tv_gordon_weight")
 
     def __init__(self, *, rev0, margin_start, capex, nwc, tax, net_debt,
-                 shares, wacc, g_term, midyear):
+                 shares, wacc, g_term, midyear, share_growth=0.0,
+                 exit_multiple=None, tv_gordon_weight=1.0):
         self.rev0 = rev0
         self.margin_start = margin_start
         self.capex = capex
@@ -92,6 +196,14 @@ class _Ctx:
         self.wacc = wacc
         self.g_term = g_term
         self.midyear = midyear
+        # Annual net share-count drift (negative = buyback, positive = dilution).
+        # 0.0 → fixed share count → byte-identical to the pre-fix kernel.
+        self.share_growth = share_growth
+        # Terminal EV/EBITDA exit multiple. None → pure Gordon terminal (the
+        # sealed kernel); a float blends Gordon (weight tv_gordon_weight) with
+        # the exit-multiple leg.
+        self.exit_multiple = exit_multiple
+        self.tv_gordon_weight = tv_gordon_weight
 
 
 def _disc_exp(t: int, midyear: bool) -> float:
@@ -118,10 +230,28 @@ def implied_price(drivers: dict[str, float], ctx: _Ctx) -> float:
         pv += fcf / ((1.0 + ctx.wacc) ** _disc_exp(t, ctx.midyear))
         last_fcf = fcf
     tg = min(ctx.g_term, ctx.wacc - 0.01)
-    tv = last_fcf * (1.0 + tg) / (ctx.wacc - tg)
+    tv_gordon = last_fcf * (1.0 + tg) / (ctx.wacc - tg)
+    if ctx.exit_multiple is not None:
+        # Blend Gordon growth with a terminal EV/EBITDA exit multiple, mirroring
+        # the production forward_model. `rev` and `margin` hold their year-N
+        # values after the loop; ebitda_N = rev_N · margin_N (the same operating
+        # base the FCF used), consistent with forward_model.ebitda_yearN.
+        ebitda_n = rev * margin
+        tv_exit = ebitda_n * ctx.exit_multiple
+        w = ctx.tv_gordon_weight
+        tv = w * tv_gordon + (1.0 - w) * tv_exit
+    else:
+        tv = tv_gordon
     pv += tv / ((1.0 + ctx.wacc) ** _disc_exp(_N_EXPLICIT, ctx.midyear))
     equity = pv - ctx.net_debt
-    return equity / ctx.shares if ctx.shares > 0 else 0.0
+    # Per-share bridge. When share_growth != 0 the float drifts over the horizon
+    # (buyback → shrinks → per-share accretion; dilution → grows), mirroring the
+    # production forward_model terminal-share bridge. share_growth == 0.0 leaves
+    # eff_shares == ctx.shares, so the pre-fix per-share value is unchanged.
+    eff_shares = ctx.shares
+    if ctx.share_growth:
+        eff_shares = ctx.shares * ((1.0 + ctx.share_growth) ** _SHARE_DRIFT_HORIZON)
+    return equity / eff_shares if eff_shares > 0 else 0.0
 
 
 def _implied_5y_cagr(drivers: dict[str, float], ctx: _Ctx) -> float:
@@ -138,6 +268,87 @@ def _implied_5y_cagr(drivers: dict[str, float], ctx: _Ctx) -> float:
 def _clampd(name: str, v: float) -> float:
     lo, hi = _BOUNDS[name]
     return max(lo, min(hi, v))
+
+
+def exit_multiple_ctx_params(historical: dict, sector: str | None) -> tuple[float | None, float]:
+    """(exit_multiple, tv_gordon_weight) for the terminal blend, or (None, 1.0)
+    when the exit-multiple channel is disabled → pure-Gordon (sealed) terminal.
+
+    Reuses the production forward_model sector/ROIC/growth-tiered EV/EBITDA
+    multiple. High-growth vs mature is decided from the COHORT/historical growth
+    (not the solved g0) so the multiple + blend weight are frozen per symbol and
+    implied_price stays kink-free for the Newton solve."""
+    if not XE_INVERSION_EXIT_MULTIPLE_ENABLED:
+        return None, 1.0
+    try:
+        from ..forward_model import _sector_exit_multiple
+    except Exception:
+        return None, 1.0
+    roic = historical.get("hist_roic")
+    is_high_growth = (historical.get("rev_cagr_5y") or 0.0) > 0.15
+    exit_mult = _sector_exit_multiple(sector, roic, is_high_growth)
+    exit_mult *= quality_exit_premium(historical, sector, roic, is_high_growth)
+    w = _TV_GORDON_WEIGHT_HIGH_GROWTH if is_high_growth else _TV_GORDON_WEIGHT_MATURE
+    return exit_mult, w
+
+
+def quality_exit_premium(historical: dict, sector: str | None, roic: float | None,
+                         is_high_growth: bool) -> float:
+    """Multiplier (≥ 1.0) on the terminal exit multiple for durable, defensive,
+    low-growth franchises (fix #2b), or 1.0 when disabled / not applicable.
+
+    Targets the staple residual: a Consumer-Staples name's sector-default 13x
+    EV/EBITDA sits below the ~18-20x it persistently trades at, so the solver
+    inflates growth to reach the price. Lifts the terminal toward that durable
+    multiple. GATED to mature (trailing growth < 12%), quality (ROIC > 0.12),
+    DEFENSIVE-sector names only — growth / cyclical / already-generous-multiple
+    (tech) names get 1.0, so AMZN/NVDA and mature-tech (CSCO/TXN) are untouched.
+    Bounded by _QEXIT_MAX_PREMIUM. Requires the exit-multiple channel to be on
+    (it modifies that channel's multiple)."""
+    if not XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED or is_high_growth:
+        return 1.0
+    g = historical.get("rev_cagr_5y")
+    if g is None or g >= 0.12 or roic is None or roic <= 0.12:
+        return 1.0
+    if (sector or "").strip() not in _QEXIT_DEFENSIVE_SECTORS:
+        return 1.0
+    prem = _QEXIT_BASE_PREMIUM
+    if roic > 0.25:
+        prem += _QEXIT_HIGH_ROIC_BONUS
+    return 1.0 + min(prem, _QEXIT_MAX_PREMIUM)
+
+
+def quality_wacc_compression(beta: float | None, sector: str | None,
+                             historical: dict) -> float:
+    """Bond-proxy / low-vol discount-rate compression (decimal, e.g. 0.013 =
+    130bps), or 0.0 when the channel is disabled or the name doesn't qualify.
+
+    Rationale (fix #3): a mature, defensive, low-beta name trades at a premium
+    priced as a LOW required return, not high growth. CAPM's security-market-line
+    is empirically too flat (Frazzini-Pedersen betting-against-beta), so the
+    market applies an even lower discount rate than single-factor CAPM — a
+    premium that, with WACC held fixed, the solver is forced to dump into g0.
+
+    Compression = beta leg [(1−β)⁺ · scale] + a flat defensive-sector bonus,
+    capped at _QWACC_MAX_BPS. GATED to genuinely mature/quality names (trailing
+    growth < 10% AND positive ROIC) so a low-beta junk name earns nothing; and
+    the (1−β)⁺ beta leg is 0 for any β ≥ 1, so GROWTH / CYCLICAL names (AMZN,
+    NVDA, semis) get zero compression and are preserved. Never RAISES wacc — it
+    is a one-sided premium, applied to the discount rate before the growth solve
+    (never a free wacc solve, which would make the inversion under-determined)."""
+    if not XE_INVERSION_QUALITY_WACC_ENABLED:
+        return 0.0
+    g = historical.get("rev_cagr_5y")
+    roic = historical.get("hist_roic")
+    # maturity/quality gate — the bond-proxy premium only applies to durable,
+    # slow-growing, positively-earning names.
+    if g is None or g >= 0.10 or roic is None or roic <= 0.10:
+        return 0.0
+    b = beta if beta is not None else 1.0
+    beta_comp = max(0.0, 1.0 - b) * _QWACC_BETA_SCALE
+    sect = (sector or "").strip()
+    sector_comp = _QWACC_SECTOR_BONUS if sect in _DEFENSIVE_SECTORS else 0.0
+    return min(beta_comp + sector_comp, _QWACC_MAX_BPS)
 
 
 # ---------------------------------------------------------------------------
@@ -251,7 +462,9 @@ def _dual_implied_wacc(ctx: _Ctx, spot: float, base: dict[str, float],
         c2 = _Ctx(rev0=ctx.rev0, margin_start=ctx.margin_start, capex=ctx.capex,
                   nwc=ctx.nwc, tax=ctx.tax, net_debt=ctx.net_debt,
                   shares=ctx.shares, wacc=w, g_term=min(ctx.g_term, w - 0.01),
-                  midyear=ctx.midyear)
+                  midyear=ctx.midyear, share_growth=ctx.share_growth,
+                  exit_multiple=ctx.exit_multiple,
+                  tv_gordon_weight=ctx.tv_gordon_weight)
         return implied_price(d, c2)
 
     p_lo, p_hi = price_at(lo), price_at(hi)  # price decreasing in wacc
@@ -399,12 +612,21 @@ def _consensus_ntm_growth(historical: dict, conn=None, region: str = "us",
 
 def invert_expectations(symbol: str, region: str = "us", conn=None,
                         anchor_date: str | None = None,
-                        persist: bool = False) -> dict:
+                        persist: bool = False, apply_fix: bool = False) -> dict:
     """Invert the market price into an implied forward-driver vector, scored
     against base-rate cohorts. Returns a rich dict (see below); never raises.
 
     Not-invertible outcomes carry `invertible=False` + `reason` (sector routing
     or sparse data) instead of a garbage number.
+
+    `apply_fix` (default False → byte-identical to the sealed kernel) is the
+    per-call-site opt-in for the implied-growth-inflation channels (buyback,
+    exit-multiple, bond-proxy WACC, exit-premium). It is False by default so the
+    sealed R1 forward-ledger seat + every eval caller stay byte-identical WITHOUT
+    each having to opt out — only the user-facing read paths (the Brief) pass
+    True. Even with True, WHICH channels fire is still governed by the
+    XE_INVERSION_* env flags (all default OFF), so enabling is a two-key turn:
+    the read-path opt-in AND the env flag.
     """
     own_conn = False
     if conn is None:
@@ -414,7 +636,8 @@ def invert_expectations(symbol: str, region: str = "us", conn=None,
         except Exception as e:
             return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
     try:
-        return _invert(symbol.upper(), region, conn, anchor_date, persist)
+        return _invert(symbol.upper(), region, conn, anchor_date, persist,
+                       apply_fix=apply_fix)
     except Exception as e:
         log.exception("invert_expectations(%s) failed: %s", symbol, e)
         return {"ok": False, "error": str(e), "symbol": symbol.upper()}
@@ -427,7 +650,7 @@ def invert_expectations(symbol: str, region: str = "us", conn=None,
 
 
 def _invert(sym: str, region: str, conn, anchor_date: str | None,
-            persist: bool) -> dict:
+            persist: bool, apply_fix: bool = False) -> dict:
     from ..forward_model import (
         _extract_historical, _compute_wacc, WACC_TERMINAL_GROWTH_BASE,
         _DEFAULT_TAX_RATE, DCF_MIDYEAR_DISCOUNTING_ENABLED,
@@ -460,6 +683,14 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     market_cap = spot * shares
     wacc_info = _compute_wacc(sym, conn, market_cap, historical=historical)
     wacc = wacc_info["wacc"]
+    # Fix #3: bond-proxy / low-vol discount-rate compression (gated OFF → 0.0 →
+    # wacc unchanged → byte-identical). Compress before the growth solve so a
+    # defensive premium attributes to a lower required return, not inflated g0.
+    # `apply_fix` is the per-call-site opt-in (read paths True, seat/eval False).
+    _qwacc_comp = (quality_wacc_compression(wacc_info.get("beta"), sector, historical)
+                   if apply_fix else 0.0)
+    if _qwacc_comp:
+        wacc = max(wacc - _qwacc_comp, _QWACC_WACC_FLOOR)
 
     margin_now = historical.get("ebitda_margin_avg")
     if margin_now is None:
@@ -475,6 +706,16 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     capex_in = 0.04 if capex_in is None else max(0.0, min(0.18, capex_in))
     nwc_in = historical.get("nwc_delta_approx")
     nwc_in = 0.02 if nwc_in is None else max(-0.04, min(0.05, nwc_in))
+    # Net share drift (buyback/dilution) — only when enabled, else 0.0 keeps the
+    # per-share bridge identical to the sealed kernel. share_growth_annual is
+    # already clamped to [-0.05, 0.10] upstream in _extract_historical.
+    share_growth_in = (
+        (historical.get("share_growth_annual") or 0.0)
+        if (apply_fix and XE_INVERSION_BUYBACK_ENABLED) else 0.0
+    )
+    exit_mult_in, tv_gordon_w_in = (
+        exit_multiple_ctx_params(historical, sector) if apply_fix else (None, 1.0)
+    )
     ctx = _Ctx(
         rev0=rev0,
         margin_start=margin_now,
@@ -486,6 +727,9 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         wacc=wacc,
         g_term=g_term,
         midyear=DCF_MIDYEAR_DISCOUNTING_ENABLED,
+        share_growth=share_growth_in,
+        exit_multiple=exit_mult_in,
+        tv_gordon_weight=tv_gordon_w_in,
     )
 
     # cohort + priors
