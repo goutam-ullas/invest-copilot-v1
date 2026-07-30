@@ -1,0 +1,266 @@
+# app/evals/arm_sampler.py
+"""The ONLY component here that spends money: obtain one output per arm per symbol.
+
+Everything else in this track — the gates, the validators, the registry, the
+pre-registration — was built and tested without a single model call. This module is
+the seam where that stops, so it is deliberately thin: assemble the pack once, ask
+each arm, score with the already-tested validators, return. No scoring logic lives
+here, because scoring that only runs when money is spent cannot be reviewed.
+
+Two invariants the design turns on:
+
+  * PACK ONCE, JUDGE MANY. Every arm at a given (symbol, anchor) reads byte-identical
+    evidence. If arms saw different packs the comparison would confound judgement
+    with evidence, and the pre-registration's validity conditions require one
+    pack_sha per symbol per anchor.
+  * REFUSE, DON'T DEGRADE. Sampling is gated by `require_spend_authorization`, which
+    raises. A sampler that quietly returned zero rows would read as "the arm found
+    nothing" — a false negative dressed as a result.
+
+Reuses `variant_expectations._llm_chat`, which already routes Claude to the Anthropic
+API and gpt-* to OpenAI with retry/backoff, rather than introducing a second client.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+from . import arm_registry as ar
+from . import measurement_universe as mu
+from . import process_gates as pg
+
+log = logging.getLogger(__name__)
+
+MODEL_VERSION = "arm_sampler:v1"
+
+
+# ---------------------------------------------------------------------------
+# prompts — versioned, and the version is part of the arm identity
+# ---------------------------------------------------------------------------
+
+_HOLISTIC_PROMPT = """You are a buy-side analyst assessing {symbol}.
+
+The market's current price IMPLIES these forward expectations, derived
+deterministically as of the assessment date (this is NOT a price):
+{bar}
+
+EVIDENCE (everything knowable as of the assessment date):
+{evidence}
+
+Judge whether this company is more likely to BEAT or MISS that implied bar over the
+next ~12 months, and whether the payoff is convex or concave.
+
+Output ONLY compact JSON:
+{{"ordinal_score": <int -2..2, negative=miss the bar, positive=beat it>,
+  "ev_asymmetry": <float -1..1, positive=convex (large upside, limited downside)>,
+  "narrative": "<2 sentences: where you differ from the implied bar and why>",
+  "claims": [{{"statement": "<falsifiable claim>", "observable": "<what would show it>", "due_by": "<YYYY-QN>"}}],
+  "citations": ["<evidence_id you used>"]}}
+"""
+
+_STRUCTURED_PROMPT = """You are a buy-side analyst forecasting {symbol}.
+
+The market's current price IMPLIES these forward expectations, derived
+deterministically as of the assessment date (this is NOT a price):
+{bar}
+
+EVIDENCE (everything knowable as of the assessment date):
+{evidence}
+
+Forecast the company's revenue growth and terminal margin. Your estimate may be
+ABOVE or BELOW the implied bar — say what you actually think.
+
+Output ONLY compact JSON, decimals only (0.12 = 12%):
+{{"y1_growth": <float>, "g_bear": <float>, "g_base": <float>, "g_bull": <float>,
+  "terminal_margin": <float>,
+  "p_bear": <float 0..1>, "p_base": <float 0..1>, "p_bull": <float 0..1>,
+  "variant_deltas": [{{"driver": "<revenue|margin|wacc|shares>", "direction": "<up|down>",
+                      "magnitude": <float>, "mechanism": "<why>", "falsifier": "<what would disprove it>",
+                      "horizon": "<YYYY-QN>"}}],
+  "claims": [{{"statement": "<falsifiable claim>", "observable": "<what would show it>", "due_by": "<YYYY-QN>"}}],
+  "citations": ["<evidence_id you used>"]}}
+bear <= base <= bull. Probabilities sum to 1.0 — if you cannot form them, omit the
+keys entirely rather than guessing; an omitted probability is recorded as a parse
+failure, which is more useful than a fabricated prior.
+"""
+
+_PROMPTS = {"holistic:v1": _HOLISTIC_PROMPT, "structured:v1": _STRUCTURED_PROMPT}
+_MAX_TOKENS = {"holistic:v1": 700, "structured:v1": 900}
+
+
+def _parse_json(text: str | None) -> dict | None:
+    """Extract the JSON object from a model reply. Returns None on failure — a parse
+    failure must stay distinguishable from a legitimate output."""
+    if not text:
+        return None
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        return None
+    try:
+        obj = json.loads(m.group(0))
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        return None
+
+
+def _evidence_digest(pack: dict, *, max_chars: int = 6000) -> str:
+    """Render the pack for the prompt, carrying evidence_ids so citations can be
+    validated against something real rather than accepted on faith."""
+    ev = (pack or {}).get("evidence") or {}
+    parts: list[str] = []
+    for block in ("growth_margin_history", "guidance_track_record",
+                  "fundamentals", "consensus_growth"):
+        if ev.get(block):
+            parts.append(f"[{block}] {json.dumps(ev[block], default=str)[:900]}")
+    for s in (ev.get("snippets") or [])[:8]:
+        if isinstance(s, dict):
+            eid = s.get("evidence_id") or s.get("id") or "?"
+            parts.append(f"[{eid}] {str(s.get('title') or '')[:120]} :: "
+                         f"{str(s.get('text') or '')[:400]}")
+    return "\n".join(parts)[:max_chars] or "(no evidence available)"
+
+
+def sample_arm(arm_id: str, *, symbol: str, pack: dict, bar: str,
+               n_samples: int = 1) -> list[dict]:
+    """Ask one arm for n outputs on ONE pack. Spends money."""
+    from .variant_expectations import _llm_chat
+
+    spec = ar.arm(arm_id)
+    if not spec or arm_id not in _PROMPTS:
+        return []
+    prompt = _PROMPTS[arm_id].format(symbol=symbol, bar=bar,
+                                     evidence=_evidence_digest(pack))
+    out: list[dict] = []
+    for i in range(max(1, n_samples)):
+        txt = _llm_chat(prompt, model=spec["model"],
+                        max_tokens=_MAX_TOKENS.get(arm_id, 700),
+                        # temperature 0 for the first sample so the primary reading is
+                        # reproducible; >0 thereafter so self-consistency measures
+                        # genuine sampling dispersion rather than nothing.
+                        temperature=0.0 if i == 0 else 0.7)
+        parsed = _parse_json(txt)
+        if parsed is None:
+            log.warning("arm %s parse failure for %s (sample %d)", arm_id, symbol, i)
+            continue
+        out.append(parsed)
+    return out
+
+
+def sample_and_score(*, symbols: list[str] | None = None,
+                     arm_ids: list[str] | None = None,
+                     n_samples: int = 1,
+                     anchor: str | None = None,
+                     dry_run: bool = False) -> dict:
+    """One pass over the universe: pack once, ask each arm, score, return.
+
+    `dry_run` prices the run and returns without calling anything, so the cost can be
+    checked against the estimate before authorising.
+    """
+    from ..db import get_engine
+    from ..engines import quant_briefing as qb
+    from ..engines.expectations import expectations_inversion as xinv
+
+    arm_ids = arm_ids or ar.llm_arms()
+    syms = list(symbols or mu.members())
+
+    est = ar.estimate_cost_usd(arm_ids, n_symbols=len(syms), calls_per_name=n_samples)
+    if dry_run:
+        return {"ok": True, "dry_run": True, "estimate": est,
+                "arms": arm_ids, "n_symbols": len(syms), "n_samples": n_samples}
+
+    # Raises unless authorised. Deliberately before any work is done.
+    ar.require_spend_authorization(arm_ids, n_symbols=len(syms),
+                                  calls_per_name=n_samples)
+
+    results: list[dict] = []
+    failures: list[dict] = []
+    eng = get_engine()
+    with eng.connect() as conn:
+        for sym in syms:
+            # PACK ONCE — every arm reads identical bytes.
+            try:
+                pack = qb.build_pack(sym, "us", blind=True, as_of=anchor, conn=conn)
+            except Exception as e:
+                failures.append({"symbol": sym, "stage": "pack", "error": str(e)[:160]})
+                continue
+            if not pack.get("ok", True):
+                failures.append({"symbol": sym, "stage": "pack", "error": "pack_not_ok"})
+                continue
+
+            # The market-implied bar the arms are shown, and the number `anchoring`
+            # is scored against — so the check compares against exactly what was seen.
+            shown_bar = None
+            try:
+                inv = xinv.invert_expectations(sym, "us", conn, apply_fix=True)
+                if isinstance(inv, dict) and inv.get("invertible"):
+                    shown_bar = (inv.get("implied") or {}).get("implied_5y_cagr")
+            except Exception:
+                pass
+            bar_txt = (f"implied 5y revenue CAGR {shown_bar:.1%}" if shown_bar is not None
+                       else "(not invertible for this name)")
+
+            for aid in arm_ids:
+                samples = sample_arm(aid, symbol=sym, pack=pack, bar=bar_txt,
+                                     n_samples=n_samples)
+                if not samples:
+                    failures.append({"symbol": sym, "arm": aid, "stage": "sample",
+                                     "error": "no_parseable_output"})
+                    continue
+                primary = samples[0]
+                row: dict[str, Any] = {
+                    "symbol": sym, "arm_id": aid,
+                    "anchor": anchor or datetime.now(timezone.utc).date().isoformat(),
+                    "pack_sha": pack.get("gated_hash") or pack.get("content_hash"),
+                    "registration_sha": ar.registration_sha(),
+                    "universe_id": mu.MEASUREMENT_UNIVERSE_ID,
+                    "shown_bar": shown_bar,
+                    "n_samples": len(samples),
+                    "output": primary,
+                    "p2": pg.score_p2(output=primary, pack=pack,
+                                      samples=samples if len(samples) > 1 else None),
+                }
+                # P3's probability + anchoring checks apply to the structured arm; the
+                # holistic arm emits no probability triple, so those read as
+                # unmeasured rather than failing.
+                if aid == "structured:v1":
+                    row["p3"] = pg.score_p3(output=primary, shown_bar=shown_bar)
+                results.append(row)
+
+    by_arm: dict[str, dict] = {}
+    for r in results:
+        a = by_arm.setdefault(r["arm_id"], {"n": 0, "p2_passed": 0, "p2_failed": 0,
+                                            "p3_passed": 0, "p3_failed": 0,
+                                            "failed_checks": {}})
+        a["n"] += 1
+        for tier in ("p2", "p3"):
+            t = r.get(tier)
+            if not t or t.get("passed") is None:
+                continue
+            a[f"{tier}_passed" if t["passed"] else f"{tier}_failed"] += 1
+            for c in t.get("failed", []):
+                a["failed_checks"][c] = a["failed_checks"].get(c, 0) + 1
+
+    return {
+        "ok": True, "model_version": MODEL_VERSION,
+        "run_ts": datetime.now(timezone.utc).isoformat(),
+        "estimate": est, "arms": arm_ids, "n_samples": n_samples,
+        "n_symbols_requested": len(syms), "n_rows": len(results),
+        "summary_by_arm": by_arm,
+        "failures": failures[:40], "n_failures": len(failures),
+        "rows": results,
+    }
+
+
+if __name__ == "__main__":  # pragma: no cover
+    import sys
+    dry = "--dry-run" in sys.argv
+    n = 1
+    for a in sys.argv[1:]:
+        if a.startswith("--samples="):
+            n = int(a.split("=", 1)[1])
+    r = sample_and_score(n_samples=n, dry_run=dry)
+    r.pop("rows", None)
+    print(json.dumps(r, indent=2, default=str))
