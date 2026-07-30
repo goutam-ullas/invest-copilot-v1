@@ -36,6 +36,23 @@ until the consensus-independence telemetry (R6) is clean. Its first read was
 inconclusive because of a 0.35×spot target clamp and garbage street PTs (SPCX
 +707%). So Phase 3 has a hard prerequisite in Phase 0.
 
+> **CORRECTED 2026-07-31 — this prerequisite was overweighted.** The clamp landed and
+> R6 was re-read on clean data. De-contaminating moved Spearman ρ from **0.49 to
+> 0.470** — a 0.02 move on the headline number. The clamp fix was still worth doing
+> (three symbols were publishing a clamp constant as if it were a valuation, a real
+> product defect), but as a *measurement* prerequisite it was immaterial, and a whole
+> phase was sequenced behind it.
+>
+> The real gate is **sample freshness**, which this section did not name. At the
+> clean read, 33 of the freshest-row-per-symbol set were `lead_analyst` rows dated
+> **2026-06-01 → 07-01** — four to eight weeks old, not one stale batch. ρ measured on
+> that cross-section describes what the pipeline concluded a month ago.
+>
+> **Phase 3's gate is therefore: re-read R6 after the `ru:v2` coverage refresh.**
+> That is Phase 4 work (F6), which makes the plan's phase ordering partly wrong too —
+> a coverage refresh is not merely a product fix, it is the instrument Phase 3 depends
+> on. Credit: raised by the fund/portfolio review session.
+
 ---
 
 ## Phase 0 — land what is already in flight (no new work)
@@ -119,7 +136,10 @@ machine-authored fields are flagged.
 
 ## Phase 3 — independence (the item originally flagged)
 
-**Prerequisite: Phase 0.2 landed and R6 re-read on clean data.**
+**Prerequisite (RESTATED 2026-07-31): the `ru:v2` coverage refresh, then an R6
+re-read on fresh rows.** The original prerequisite — "the clamp must land" — is done
+and turned out to move ρ by 0.02. Sample staleness, not clamp contamination, is what
+makes the current reading uninterpretable.
 
 **F1 — consensus anchoring, structural at the number level.** Consensus enters
 concentrically: calibrator → DCF base growth → 3 of 5 blend legs (`consensus_pt`
