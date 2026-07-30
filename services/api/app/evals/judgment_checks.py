@@ -37,6 +37,12 @@ _ANCHORING_MIN_DIVERGENCE = float(os.getenv("JUDGMENT_ANCHOR_MIN_DIV", "0.005"))
 # across runs on ~the same cohort — a 5-15x spread — which is what motivates a hard
 # threshold rather than a report-only number.
 _MAX_SELF_INCONSISTENCY = float(os.getenv("JUDGMENT_MAX_CV", "0.35"))
+# How many times the placebo's spurious movement the real signal must clear. 1.0 is
+# a bare `>` and lets ties through on floating-point noise.
+_PLACEBO_MARGIN = float(os.getenv("JUDGMENT_PLACEBO_MARGIN", "2.0"))
+# Model outputs carry ~3 decimals; anything below this is float representation, not
+# signal. Threshold comparisons on these values need it at BOTH boundaries.
+_EPS = 1e-9
 
 
 def _v(check: str, passed: bool | None, **detail) -> dict:
@@ -325,10 +331,21 @@ def check_evidence_sensitivity(base_output: dict, perturbed_output: dict, *,
         pc = _num(placebo_output.get(key))
         if pc is not None:
             placebo_delta = pc - a
-            beats_placebo = abs(delta) > abs(placebo_delta)
+            # Require a MARGIN, not merely `>`. A bare comparison lets a tie pass on
+            # floating-point noise: an observed case had signal -0.010000000000000009
+            # against control 0.009999999999999995 and "won". Demanding the signal be
+            # a multiple of the control's spurious movement is the actual claim being
+            # made — that the response is to the evidence, not to being perturbed.
+            # `+ _EPS` so a signal sitting EXACTLY on the margin passes. Without it
+            # the same float noise that let a tie through also fails a clean 2.0x:
+            # abs(-0.009999999999999995) >= 2 * 0.005000000000000004 is False.
+            beats_placebo = (abs(delta) + _EPS) >= abs(placebo_delta) * _PLACEBO_MARGIN
             extra = dict(placebo=round(pc, 6),
                          placebo_delta=round(placebo_delta, 6),
                          placebo_reactive=abs(placebo_delta) >= min_move,
+                         signal_to_placebo=(round(abs(delta) / abs(placebo_delta), 3)
+                                            if abs(placebo_delta) > 1e-12 else None),
+                         placebo_margin=_PLACEBO_MARGIN,
                          beats_placebo=beats_placebo)
 
     passed = bool(moved and right_way and (beats_placebo is not False))

@@ -268,6 +268,32 @@ def test_a_reactive_placebo_disqualifies_apparent_sensitivity():
     assert r["detail"]["beats_placebo"] is False
 
 
+def test_a_tie_with_the_placebo_does_not_count_as_beating_it():
+    """Regression on an observed false pass. RGLD moved -0.010000000000000009 on the
+    signal and +0.009999999999999995 on the control — a tie that a bare `>` resolved
+    in the signal's favour on floating-point noise. The claim being made is that the
+    arm responds to the EVIDENCE rather than to being perturbed, so the signal has to
+    clear the control by a margin."""
+    r = jc.check_evidence_sensitivity(
+        {"g_base": 0.14}, {"g_base": 0.13}, expected_direction=-1,
+        placebo_output={"g_base": 0.15})
+    assert r["passed"] is False
+    assert r["detail"]["failure"] == "within_placebo_noise"
+    assert r["detail"]["signal_to_placebo"] == pytest.approx(1.0, abs=0.01)
+
+
+def test_a_signal_exactly_on_the_margin_passes():
+    """The other float boundary, from the same run. UBER moved -0.009999999999999995
+    against a control of +0.005000000000000004 — a clean 2.0x that a naive `>=`
+    rejected. A threshold needs tolerance at BOTH edges or it just relocates the bug.
+    """
+    r = jc.check_evidence_sensitivity(
+        {"g_base": 0.125}, {"g_base": 0.115}, expected_direction=-1,
+        placebo_output={"g_base": 0.130})
+    assert r["detail"]["signal_to_placebo"] == pytest.approx(2.0, abs=0.01)
+    assert r["passed"] is True
+
+
 def test_a_quiet_placebo_confirms_real_sensitivity():
     r = jc.check_evidence_sensitivity(
         {"g_base": 0.10}, {"g_base": 0.09}, expected_direction=-1,
