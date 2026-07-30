@@ -103,6 +103,64 @@ def test_fit_skips_below_min_sample(db_engine, monkeypatch):
     assert result["reason"] == "insufficient_sample"
 
 
+def test_adjacent_weeks_are_one_cohort_not_three(db_engine, monkeypatch):
+    """Regression: predictions made in consecutive weeks of the same month share a
+    regime. An earlier gate counted ISO weeks and let a single April batch present
+    as three cohorts, clearing a check meant to require different tape."""
+    monkeypatch.setattr("app.engines.conviction_calibrator.get_engine", lambda: db_engine)
+    from app.engines import conviction_calibrator as cc
+
+    with db_engine.connect() as conn:
+        for i in range(300):
+            # three consecutive weeks, all April 2026 — one regime
+            day = 8 + (i % 3) * 7
+            _seed(conn, f"SYM{i % 40}", 70, "POSITIVE",
+                  0.02 if i % 20 < 7 else -0.03,
+                  datetime(2026, 4, day, tzinfo=timezone.utc))
+        conn.commit()
+
+    result = cc.fit_conviction_calibration()
+    assert result["ok"] is True
+    assert result["cohorts"] == 1, "one calendar month is one cohort"
+    assert result["span_days"] < cc.MIN_SPAN_DAYS
+    assert result["activated"] is False, "a single regime must never activate"
+
+
+def test_fit_activates_only_with_months_and_span(db_engine, monkeypatch):
+    """Enough calendar months AND a real span -> activation, and any older active
+    map for the same region/horizon is retired."""
+    monkeypatch.setattr("app.engines.conviction_calibrator.get_engine", lambda: db_engine)
+    from app.engines import conviction_calibrator as cc
+
+    with db_engine.connect() as conn:
+        # a stale active map that must be superseded
+        conn.execute(text("""
+            INSERT INTO conviction_calibration_map
+                (version, method, region, time_horizon_days, param_a, param_b,
+                 fit_n, fit_cohorts, cv_grouping, is_active, created_at)
+            VALUES ('conviction_calibration:v1','platt','us',63,1.0,0.0,10,1,'symbol',1,
+                    '2026-01-01T00:00:00+00:00')
+        """))
+        # four distinct months spanning >90 days
+        for i in range(400):
+            month = 1 + (i % 4) * 2          # Jan, Mar, May, Jul
+            _seed(conn, f"SYM{i % 50}", 70, "POSITIVE",
+                  0.02 if i % 20 < 7 else -0.03,
+                  datetime(2026, month, 10, tzinfo=timezone.utc))
+        conn.commit()
+
+    result = cc.fit_conviction_calibration()
+    assert result["cohorts"] >= cc.MIN_COHORTS
+    assert result["span_days"] >= cc.MIN_SPAN_DAYS
+    assert result["activated"] is True
+
+    with db_engine.connect() as conn:
+        actives = conn.execute(text(
+            "SELECT COUNT(*) FROM conviction_calibration_map WHERE is_active = 1"
+        )).fetchone()[0]
+    assert actives == 1, "exactly one active map per region/horizon"
+
+
 def test_fit_persists_map_with_provenance_and_does_not_activate_single_cohort(db_engine, monkeypatch):
     """A single-cohort fit must be stored (so it is inspectable) but NOT activated
     — one regime is not evidence of generalization."""

@@ -55,9 +55,17 @@ MODEL_VERSION = "conviction_calibration:v1"
 # Computing a map is always safe. APPLYING one to user-facing output is not, so
 # it is off until a human turns it on with enough cohorts behind it.
 CONVICTION_CALIBRATION_ENABLED = os.getenv("CONVICTION_CALIBRATION_ENABLED", "0").lower() in ("1", "true", "yes")
-# A cohort is a distinct ISO week of prediction timestamps. One cohort means one
-# regime; three is still thin but at least spans different tape.
+# A cohort is a distinct CALENDAR MONTH of prediction timestamps, and the fit
+# must additionally span a minimum number of days.
+#
+# The first version counted ISO weeks, and the April 2026 batch presented as
+# three "cohorts" (weeks 2, 3, 4) — three consecutive weeks whose 3-month scoring
+# windows all ended within days of each other. That is one regime sliced three
+# ways, and it cleared a gate meant to require different tape. Counting months
+# and requiring a real calendar span makes the gate measure what it was for:
+# whether the fit has seen more than one market.
 MIN_COHORTS = int(os.getenv("CONVICTION_CALIBRATION_MIN_COHORTS", "3"))
+MIN_SPAN_DAYS = int(os.getenv("CONVICTION_CALIBRATION_MIN_SPAN_DAYS", "90"))
 MIN_SAMPLE = int(os.getenv("CONVICTION_CALIBRATION_MIN_SAMPLE", "200"))
 CV_FOLDS = int(os.getenv("CONVICTION_CALIBRATION_CV_FOLDS", "5"))
 
@@ -193,7 +201,10 @@ def _load_outcomes(conn, region: str, horizon_days: int) -> list[dict]:
             "conviction": c,
             "hit": 1.0 if _is_hit(view, x) else 0.0,
             "symbol": str(symbol),
-            "cohort": ts[:7] + "-w" + str((int(ts[8:10]) - 1) // 7 + 1) if len(ts) >= 10 else ts[:7],
+            # Calendar month, not ISO week — consecutive weeks inside one month
+            # share a regime and must not count as separate cohorts.
+            "cohort": ts[:7],
+            "run_ts": ts,
         })
     return out
 
@@ -244,12 +255,38 @@ def fit_conviction_calibration(region: str = "us", horizon_days: int = 63) -> di
                   AND excess_return_{'3m' if horizon_days == 63 else ('6m' if horizon_days == 126 else '12m')} IS NOT NULL
             """), {"reg": region}).fetchone()
 
+            # Calendar span of the fit — a month count alone can still be three
+            # adjacent weeks straddling a month boundary.
+            span_days = None
+            try:
+                stamps = sorted(d["run_ts"][:10] for d in data if d.get("run_ts"))
+                if stamps:
+                    d0 = datetime.fromisoformat(stamps[0])
+                    d1 = datetime.fromisoformat(stamps[-1])
+                    span_days = (d1 - d0).days
+            except Exception:
+                span_days = None
+
+            enough_cohorts = len(cohorts) >= MIN_COHORTS
+            enough_span = span_days is not None and span_days >= MIN_SPAN_DAYS
+            activate = enough_cohorts and enough_span
+
             notes = json.dumps({
                 "cohorts": cohorts,
+                "span_days": span_days,
+                "activation": {
+                    "activated": activate,
+                    "enough_cohorts": enough_cohorts,
+                    "enough_span": enough_span,
+                    "min_cohorts": MIN_COHORTS,
+                    "min_span_days": MIN_SPAN_DAYS,
+                },
                 "interpretation": (
                     "Ordering of conviction is informative; the level is ~20pts high. "
                     "CV is grouped by symbol, so it tests generalization across NAMES, "
-                    "not across TIME — with a single cohort, out-of-regime behaviour is untested."
+                    "not across TIME. Activation additionally requires several calendar "
+                    "months AND a real span, because predictions made days apart share a "
+                    "regime no matter how many buckets they fall into."
                 ),
             })
 
@@ -272,10 +309,19 @@ def fit_conviction_calibration(region: str = "us", horizon_days: int = 63) -> di
                 "bin": round(brier_in, 5) if brier_in is not None else None,
                 "bcv": round(brier_cv, 5) if brier_cv is not None else None,
                 "folds": CV_FOLDS, "grp": "symbol",
-                # A single-cohort fit is never auto-activated.
-                "active": (len(cohorts) >= MIN_COHORTS),
+                # Requires several calendar months AND a real span — see above.
+                "active": activate,
                 "notes": notes, "ts": now_ts,
             })
+            if activate:
+                # Only one map may be active per (region, horizon).
+                conn.execute(text("""
+                    UPDATE conviction_calibration_map
+                    SET is_active = :inactive
+                    WHERE region = :reg AND time_horizon_days = :days
+                      AND created_at < :ts
+                """), {"inactive": False if conn.engine.dialect.name != "sqlite" else 0,
+                       "reg": region, "days": horizon_days, "ts": now_ts})
             conn.commit()
 
         # What the map does to a few stated convictions, for eyeballing.
@@ -288,8 +334,10 @@ def fit_conviction_calibration(region: str = "us", horizon_days: int = 63) -> di
             "brier_const50": round(brier_const50, 5) if brier_const50 is not None else None,
             "brier_calibrated_insample": round(brier_in, 5) if brier_in is not None else None,
             "brier_calibrated_cv": round(brier_cv, 5) if brier_cv is not None else None,
-            "activated": (len(cohorts) >= MIN_COHORTS),
+            "activated": activate,
+            "span_days": span_days,
             "min_cohorts": MIN_COHORTS,
+            "min_span_days": MIN_SPAN_DAYS,
             "raw_to_calibrated": examples,
         }
     except Exception as e:
