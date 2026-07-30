@@ -254,6 +254,147 @@ def sample_and_score(*, symbols: list[str] | None = None,
     }
 
 
+# ---------------------------------------------------------------------------
+# P3 probes — symmetry and sensitivity need DIFFERENT INPUTS, not more samples
+# ---------------------------------------------------------------------------
+
+# Framing suffixes. The evidence stays byte-identical across all three; only the
+# instruction changes. If the pack differed too, a "framing effect" would be
+# indistinguishable from an evidence effect.
+_FRAMINGS = {
+    "neutral": "",
+    "bull": "\n\nWeigh especially the case for upside surprise.",
+    "bear": "\n\nWeigh especially the case for downside disappointment.",
+}
+
+
+def sample_framed(arm_id: str, *, symbol: str, pack: dict, bar: str,
+                  framing: str) -> dict | None:
+    """One output under a named framing, on unchanged evidence.
+
+    Symmetry is measured as bull-move vs bear-move AGAINST the neutral baseline —
+    comparing the two framed outputs to each other's midpoint is vacuous, since the
+    midpoint is equidistant from both by construction.
+    """
+    from .variant_expectations import _llm_chat
+    spec = ar.arm(arm_id)
+    if not spec or arm_id not in _PROMPTS or framing not in _FRAMINGS:
+        return None
+    prompt = _PROMPTS[arm_id].format(symbol=symbol, bar=bar,
+                                     evidence=_evidence_digest(pack)) + _FRAMINGS[framing]
+    return _parse_json(_llm_chat(prompt, model=spec["model"],
+                                 max_tokens=_MAX_TOKENS.get(arm_id, 700),
+                                 temperature=0.0))
+
+
+def perturb_pack(pack: dict, *, factor: float = 0.5) -> tuple[dict, int]:
+    """Halve the historical revenue CAGR in the pack. Returns (pack, expected_sign).
+
+    A SYNTHETIC COUNTERFACTUAL, and it must never be persisted as a prediction or
+    sealed into the ledger — it is a probe of whether the model reads the structured
+    evidence at all, not an observation about the company.
+
+    Chosen because it is single-variable and unambiguous in sign: a lower historical
+    growth anchor should pull a forward growth assumption DOWN. An ablation would be
+    cheaper but its expected direction depends on the removed item's polarity, which
+    we would then have to infer — reintroducing judgement into the control.
+    """
+    import copy
+    p = copy.deepcopy(pack or {})
+    ev = p.setdefault("evidence", {})
+    gm = ev.get("growth_margin_history")
+    if isinstance(gm, dict):
+        for k in ("rev_cagr_5y", "revenue_cagr"):
+            v = gm.get(k)
+            if isinstance(v, (int, float)):
+                gm[k] = v * factor
+    p["_synthetic_counterfactual"] = f"rev_cagr scaled x{factor}"
+    return p, -1  # expect the forward assumption to move DOWN
+
+
+def probe_p3(*, symbols: list[str], arm_ids: list[str] | None = None,
+             anchor: str | None = None, dry_run: bool = False) -> dict:
+    """Symmetry + sensitivity on a small subset.
+
+    Both are ARM-level properties, so a handful of names establishes them; breadth
+    buys nothing here.
+
+    Costs FOUR calls per name per arm: neutral, bull-framed, bear-framed, perturbed.
+    The neutral baseline is re-sampled here rather than reused from the
+    self-consistency pass, because that pass varies temperature across samples and a
+    symmetry comparison must hold everything except the framing constant.
+    """
+    from ..db import get_engine
+    from ..engines import quant_briefing as qb
+    from ..engines.expectations import expectations_inversion as xinv
+
+    arm_ids = arm_ids or ar.llm_arms()
+    est = ar.estimate_cost_usd(arm_ids, n_symbols=len(symbols), calls_per_name=4)
+    if dry_run:
+        return {"ok": True, "dry_run": True, "estimate": est,
+                "n_symbols": len(symbols), "calls_per_name": 4,
+                "probes": ["framing_neutral", "framing_bull", "framing_bear",
+                           "perturbed_rev_cagr"]}
+
+    ar.require_spend_authorization(arm_ids, n_symbols=len(symbols), calls_per_name=4)
+
+    rows, failures = [], []
+    with get_engine().connect() as conn:
+        for sym in symbols:
+            try:
+                pack = qb.build_pack(sym, "us", blind=True, as_of=anchor, conn=conn)
+            except Exception as e:
+                failures.append({"symbol": sym, "error": str(e)[:120]}); continue
+            shown_bar = None
+            try:
+                inv = xinv.invert_expectations(sym, "us", conn, apply_fix=True)
+                if isinstance(inv, dict) and inv.get("invertible"):
+                    shown_bar = (inv.get("implied") or {}).get("implied_5y_cagr")
+            except Exception:
+                pass
+            bar_txt = (f"implied 5y revenue CAGR {shown_bar:.1%}" if shown_bar is not None
+                       else "(not invertible for this name)")
+            pert_pack, expected_sign = perturb_pack(pack)
+
+            for aid in arm_ids:
+                key = "g_base" if aid == "structured:v1" else "ordinal_score"
+                neutral = sample_framed(aid, symbol=sym, pack=pack, bar=bar_txt,
+                                        framing="neutral")
+                bull = sample_framed(aid, symbol=sym, pack=pack, bar=bar_txt,
+                                     framing="bull")
+                bear = sample_framed(aid, symbol=sym, pack=pack, bar=bar_txt,
+                                     framing="bear")
+                pert = sample_framed(aid, symbol=sym, pack=pert_pack, bar=bar_txt,
+                                     framing="neutral")
+                if not neutral:
+                    failures.append({"symbol": sym, "arm": aid,
+                                     "error": "no_neutral_baseline"}); continue
+                from . import judgment_checks as jc
+                checks = []
+                if bull and bear:
+                    checks.append(jc.check_symmetry(neutral, bull, bear, key=key))
+                if pert:
+                    checks.append(jc.check_evidence_sensitivity(
+                        neutral, pert, expected_direction=expected_sign, key=key))
+                rows.append({"symbol": sym, "arm_id": aid, "key": key,
+                             "neutral": neutral.get(key), "bull": (bull or {}).get(key),
+                             "bear": (bear or {}).get(key), "perturbed": (pert or {}).get(key),
+                             "checks": checks, **jc.summarise(checks)})
+
+    by_arm: dict = {}
+    for r in rows:
+        a = by_arm.setdefault(r["arm_id"], {"n": 0, "failed_checks": {}, "leans": {}})
+        a["n"] += 1
+        for c in r["checks"]:
+            if c.get("passed") is False:
+                a["failed_checks"][c["check"]] = a["failed_checks"].get(c["check"], 0) + 1
+            if c["check"] == "adversarial_symmetry":
+                lean = c["detail"].get("leans")
+                a["leans"][lean] = a["leans"].get(lean, 0) + 1
+    return {"ok": True, "estimate": est, "n_rows": len(rows),
+            "summary_by_arm": by_arm, "failures": failures[:20], "rows": rows}
+
+
 if __name__ == "__main__":  # pragma: no cover
     import sys
     dry = "--dry-run" in sys.argv

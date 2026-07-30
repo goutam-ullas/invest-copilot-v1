@@ -82,3 +82,79 @@ def test_prompts_ask_for_omission_rather_than_a_fabricated_prior():
 def test_prompts_show_the_bar_as_expectations_not_a_price():
     for p in smp._PROMPTS.values():
         assert "NOT a price" in p, "showing a price would leak the answer"
+
+
+# ---------------------------------------------------------------------------
+# P3 probes: symmetry and sensitivity need DIFFERENT INPUTS
+# ---------------------------------------------------------------------------
+
+def test_framings_differ_only_in_the_instruction():
+    """If the pack varied too, a framing effect would be indistinguishable from an
+    evidence effect."""
+    assert smp._FRAMINGS["neutral"] == ""
+    assert "upside" in smp._FRAMINGS["bull"]
+    assert "downside" in smp._FRAMINGS["bear"]
+    assert smp._FRAMINGS["bull"] != smp._FRAMINGS["bear"]
+
+
+def test_framed_sampling_holds_temperature_at_zero(monkeypatch):
+    """Symmetry must hold everything except the framing constant — a varying
+    temperature would put sampling noise into the measured framing effect."""
+    temps = []
+    def fake(prompt, model=None, max_tokens=None, temperature=None):
+        temps.append(temperature)
+        return '{"g_base": 0.1}'
+    monkeypatch.setattr("app.evals.variant_expectations._llm_chat", fake)
+    for f in ("neutral", "bull", "bear"):
+        smp.sample_framed("structured:v1", symbol="AAPL", pack={}, bar="x", framing=f)
+    assert temps == [0.0, 0.0, 0.0]
+
+
+def test_unknown_framing_is_refused():
+    assert smp.sample_framed("structured:v1", symbol="A", pack={}, bar="x",
+                             framing="wishful") is None
+
+
+def test_perturbation_is_single_variable_signed_and_non_destructive():
+    pack = {"evidence": {"growth_margin_history":
+                         {"rev_cagr_5y": 0.12, "revenue_cagr": 0.11,
+                          "ebitda_margin_avg": 0.30}}}
+    out, sign = smp.perturb_pack(pack, factor=0.5)
+
+    assert sign == -1, "a lower historical growth anchor should pull the forward down"
+    gm = out["evidence"]["growth_margin_history"]
+    assert gm["rev_cagr_5y"] == pytest.approx(0.06)
+    # only the growth fields move — a multi-variable perturbation would make the
+    # expected direction ambiguous
+    assert gm["ebitda_margin_avg"] == pytest.approx(0.30)
+    # the original must not be mutated
+    assert pack["evidence"]["growth_margin_history"]["rev_cagr_5y"] == pytest.approx(0.12)
+
+
+def test_perturbed_pack_is_labelled_synthetic():
+    """It is a probe, not an observation — it must never be persisted as a prediction
+    or sealed into the ledger, so it carries a marker."""
+    out, _ = smp.perturb_pack({"evidence": {"growth_margin_history": {"rev_cagr_5y": 0.1}}})
+    assert "_synthetic_counterfactual" in out
+
+
+def test_perturb_pack_survives_a_missing_block():
+    out, sign = smp.perturb_pack({"evidence": {}})
+    assert sign == -1 and "_synthetic_counterfactual" in out
+
+
+def test_probe_p3_prices_four_calls_per_name_per_arm():
+    """Neutral + bull + bear + perturbed. Undercounting a spend gate is worse than
+    not having one."""
+    r = smp.probe_p3(symbols=["AAPL", "MSFT"], dry_run=True)
+    assert r["calls_per_name"] == 4
+    # 2 names x 2 arms x 4 calls x $0.21
+    assert r["estimate"]["total_usd"] == pytest.approx(2 * 2 * 4 * 0.21, abs=0.01)
+    assert set(r["probes"]) == {"framing_neutral", "framing_bull", "framing_bear",
+                               "perturbed_rev_cagr"}
+
+
+def test_probe_p3_refuses_without_authorization(monkeypatch):
+    monkeypatch.setattr(ar, "ARMS_LLM_SPEND_AUTHORIZED", False)
+    with pytest.raises(ar.SpendNotAuthorized):
+        smp.probe_p3(symbols=["AAPL"])
