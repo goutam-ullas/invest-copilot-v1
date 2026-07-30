@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -40,6 +41,113 @@ _PROB_BY_KEY: dict[str, float] = {
     "p90": 0.90,
     "p95": 0.95,
 }
+
+
+# ---------------------------------------------------------------------------
+# Published-target degeneracy (the spot-relative clamp artifact)
+# ---------------------------------------------------------------------------
+#
+# The published fair-value quantiles are bounded to a spot-relative band
+# [XE_FV_FINAL_CLAMP_LO x spot, XE_FV_FINAL_CLAMP_HI x spot] (see
+# expectations_pipeline._winsor_final_quantiles). That clamp is monotone, so the
+# quantile ORDER survives — but it is not strictly increasing: every quantile
+# below the floor is mapped ONTO the floor. When a name's whole fair-value
+# distribution sits under the floor, p10/p50 (and sometimes p90) all pile up at
+# 0.35 x spot, and the row publishes a "price target" of exactly -65% that is a
+# clamp constant, not a valuation. The helpers below name that shape so the
+# pipeline can abstain on it instead of shipping it.
+
+# Relative tolerance for "these two quantiles are the same number". Mirrors the
+# 1.001 factor the abstention gate already used for its collapsed-band check.
+_DEGENERATE_EPS_DEFAULT = 0.001
+
+
+def _degenerate_eps() -> float:
+    try:
+        return max(0.0, float(os.getenv("XE_DEGENERATE_TARGET_EPS",
+                                        str(_DEGENERATE_EPS_DEFAULT))))
+    except (TypeError, ValueError):
+        return _DEGENERATE_EPS_DEFAULT
+
+
+def published_clamp_bounds(spot: float | None) -> tuple[float, float] | None:
+    """The spot-relative band the published fair-value quantiles are clamped to,
+    as absolute prices — the SINGLE source of truth for the clamp constants
+    (expectations_pipeline._winsor_final_quantiles reads it, and the degeneracy
+    detector below recognises a quantile that landed exactly ON a bound).
+
+    None when spot is unknown / non-positive (the clamp is a no-op there)."""
+    try:
+        sp = float(spot) if spot is not None else None
+    except (TypeError, ValueError):
+        return None
+    if sp is None or sp != sp or sp <= 0:
+        return None
+    try:
+        lo_frac = max(0.01, min(1.0, float(os.getenv("XE_FV_FINAL_CLAMP_LO", "0.35"))))
+    except (TypeError, ValueError):
+        lo_frac = 0.35
+    try:
+        hi_frac = max(1.0, float(os.getenv("XE_FV_FINAL_CLAMP_HI", "3.0")))
+    except (TypeError, ValueError):
+        hi_frac = 3.0
+    return lo_frac * sp, hi_frac * sp
+
+
+def degenerate_target_reason(quantiles: dict | None, spot: float | None = None,
+                             eps: float | None = None) -> str | None:
+    """Name the way a published {p10, p50, p90} target is DEGENERATE, or None
+    when the shape is publishable. Pure + never raises.
+
+    Reasons (first match wins, most severe first):
+      collapsed_band        p90 <= p10 -> the whole range is one point
+      base_pinned_to_low    p50 <= p10 -> the base target IS the low target
+      base_pinned_to_high   p90 <= p50 -> the base target IS the high target
+      median_at_clamp_floor    p50 sits exactly on 0.35 x spot
+      median_at_clamp_ceiling  p50 sits exactly on 3.00 x spot
+      no_fair_value         no usable median at all
+
+    The first three are shape checks and need no spot; the clamp-bound checks
+    catch the case where the floor binds on the median but the band above it is
+    still wide enough to look plausible (upside_pct lands on exactly -0.65).
+
+    A genuinely deep-discount read is NOT degenerate: p10 clamped to the floor
+    while p50 sits meaningfully above it leaves base > low, so it publishes."""
+    try:
+        e = _degenerate_eps() if eps is None else max(0.0, float(eps))
+    except (TypeError, ValueError):
+        e = _DEGENERATE_EPS_DEFAULT
+    if not isinstance(quantiles, dict):
+        return "no_fair_value"
+
+    def _num(key: str) -> float | None:
+        v = quantiles.get(key)
+        if v is None:
+            return None
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return None
+        return None if f != f else f  # NaN -> None
+
+    p10, p50, p90 = _num("p10"), _num("p50"), _num("p90")
+    if p50 is None or p50 <= 0:
+        return "no_fair_value"
+    if p10 is not None and p90 is not None and p90 <= p10 * (1.0 + e):
+        return "collapsed_band"
+    if p10 is not None and p50 <= p10 * (1.0 + e):
+        return "base_pinned_to_low"
+    if p90 is not None and p90 <= p50 * (1.0 + e):
+        return "base_pinned_to_high"
+
+    bounds = published_clamp_bounds(spot)
+    if bounds is not None:
+        lo, hi = bounds
+        if lo > 0 and abs(p50 - lo) <= e * lo:
+            return "median_at_clamp_floor"
+        if hi > 0 and abs(p50 - hi) <= e * hi:
+            return "median_at_clamp_ceiling"
+    return None
 
 
 def converge_quantiles(quantiles: dict | None, spot: float | None,

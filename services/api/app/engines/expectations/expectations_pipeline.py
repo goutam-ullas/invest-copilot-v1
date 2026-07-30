@@ -155,14 +155,20 @@ def _winsor_final_quantiles(q: dict, spot: float) -> dict:
     thin-margin×leverage / low-WACC tails the DCF over-produces. Clamping is
     monotonic → quantile order (p10≤p50≤p90) is preserved, and the band is wide
     enough (0.35×–3× by default) that the median + normal names are untouched —
-    only the degenerate tails are trimmed. No-op when spot is unknown."""
+    only the degenerate tails are trimmed. No-op when spot is unknown.
+
+    The clamp is monotone but NOT strictly increasing: everything below `lo` maps
+    ONTO `lo`. When a name's whole fair-value distribution sits under the floor
+    the quantiles pile up there and the published target degenerates (base==low,
+    or the entire range collapsed to one point, with upside_pct landing on
+    exactly -65%). `_degenerate_target_reason` below detects that shape on the
+    FINAL quantiles and routes the row to the abstention path instead."""
     if not q or not spot or spot <= 0:
         return q
-    try:
-        lo = _clamp01_pos(float(os.getenv("XE_FV_FINAL_CLAMP_LO", "0.35"))) * spot
-        hi = max(1.0, float(os.getenv("XE_FV_FINAL_CLAMP_HI", "3.0"))) * spot
-    except Exception:
-        lo, hi = 0.35 * spot, 3.0 * spot
+    bounds = common.published_clamp_bounds(spot)
+    if bounds is None:
+        return q
+    lo, hi = bounds
     out = {}
     for k, v in q.items():
         try:
@@ -173,7 +179,48 @@ def _winsor_final_quantiles(q: dict, spot: float) -> dict:
 
 
 def _clamp01_pos(x: float) -> float:
+    # Retained for callers/tests; the clamp-bound math now lives in
+    # common.published_clamp_bounds (single source of truth for the band).
     return max(0.01, min(1.0, x))
+
+
+def _degenerate_target_guard_enabled() -> bool:
+    """Kill-switch for the degenerate published-target guard.
+
+    Defaults ON — unlike the ship-dark feature flags in this module, this gate
+    can only ever SUPPRESS a number the engine already proved is an artifact of
+    the spot-relative clamp (base==low, a one-point range, or a median sitting
+    exactly on 0.35x/3.00x spot). It never fabricates or moves a published
+    valuation, so the safe default is the guarded one. Set
+    XE_DEGENERATE_TARGET_GUARD=0 to restore the pre-fix behaviour."""
+    return os.getenv("XE_DEGENERATE_TARGET_GUARD", "1").lower() not in ("0", "false", "no")
+
+
+def _degenerate_target_reason(q: dict | None, spot: float | None) -> str | None:
+    """Degeneracy reason for the FINAL published quantiles, or None. Returns None
+    outright when the guard is switched off so every call site reverts together."""
+    if not _degenerate_target_guard_enabled():
+        return None
+    try:
+        return common.degenerate_target_reason(q, spot)
+    except Exception:
+        return None
+
+
+def _force_abstain(decision: dict | None, reason: str, detail: dict) -> dict:
+    """Turn a PUBLISH decision into an abstention, preserving the gate's own
+    reasons/triggers/regret_key. Used by the degenerate-target guard, which runs
+    AFTER the abstention gate because the final width/centering transforms
+    (contested widen, kappa, gap cap, width scale) can each re-introduce the
+    degeneracy the gate cleared."""
+    d = dict(decision or {})
+    d["abstain"] = True
+    d["contested"] = False           # a hard abstain always wins over contested
+    d["reasons"] = list(d.get("reasons") or []) + [reason]
+    triggers = dict(d.get("triggers") or {})
+    triggers["degenerate_target"] = detail
+    d["triggers"] = triggers
+    return d
 
 
 def _fv_convergence_kappa() -> float:
@@ -676,6 +723,37 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         width_prov: dict = {}
         widened_q = _apply_width_scale(widened_q, spot, width_prov)
 
+        # 7e: DEGENERATE-TARGET GUARD — the LAST look at the numbers a user will
+        # actually read. The spot-relative winsor floor is a hard clamp, so a name
+        # whose whole fair-value distribution sits below 0.35×spot has p10/p50
+        # (and sometimes p90) mapped onto the floor: the published target reads
+        # base==low with an upside of exactly −65%, or collapses to a single
+        # point. That is a clamp constant, not a valuation — a collapsed target is
+        # strictly worse than no target, so we ABSTAIN. This runs AFTER the
+        # contested widen / κ / gap cap / width scale because each of those can
+        # re-introduce a degeneracy the step-7 gate had cleared, and it is a
+        # no-op on a genuinely deep-discount name whose band is actually wide
+        # (p10 on the floor with p50 above it leaves base > low → publishes).
+        degen_reason = _degenerate_target_reason(widened_q, spot)
+        if degen_reason:
+            detail = {"reason": degen_reason, "spot": spot,
+                      "quantiles": dict(widened_q or {})}
+            if decision.get("abstain"):
+                # The step-7 gate runs the SAME detector on the pre-transform
+                # quantiles, so it usually catches this first. Record the
+                # canonical detail either way so downstream readers (the batch
+                # health report, regret tracking) have one place to look.
+                decision = dict(decision)
+                decision["triggers"] = {**(decision.get("triggers") or {}),
+                                        "degenerate_target": detail}
+            else:
+                log.info("degenerate published target for %s (%s): q=%s spot=%s "
+                         "— abstaining instead of publishing", sym, degen_reason,
+                         widened_q, spot)
+                decision = _force_abstain(
+                    decision, f"integrity:degenerate_target:{degen_reason}",
+                    detail)
+
         # 8: assemble the distribution object + the compat payload.
         distribution = _build_distribution_object(
             sym, region, now, spot, sector, prior, prior_dist, agg,
@@ -933,7 +1011,12 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
       variant_perception + thesis_json.checklist = renderable diagnostics
     An ABSTENTION publishes NEUTRAL + a low conviction + the abstain reasons so
     the surface shows an honest 'no confident call' rather than a fabricated
-    number."""
+    number — and, since 'no confident call' has to mean no NUMBER either, an
+    abstained (or degenerate) row carries target_range=None / upside_pct=None and
+    a blanked stress_summary. The suppressed quantiles are kept under
+    checklist.suppressed_target for diagnostics; the frontend already treats a
+    null target_range/upside_pct as 'no target' (the same shape the tier-3
+    entitlement scrub produces)."""
     q = (distribution.get("fair_value") or {}).get("quantiles") or {}
     p10, p50, p90 = q.get("p10"), q.get("p50"), q.get("p90")
     p25, p75 = q.get("p25"), q.get("p75")   # the fuller grid → MC probability curve
@@ -967,15 +1050,47 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
     # the target_range shape the existing readers expect: {low, base, high}
     target_range = {"low": p10, "base": p50, "high": p90}
 
+    # SUPPRESSION — an abstained row, or one whose quantiles degenerated against
+    # the spot-relative clamp, must not publish ANY number. Nulling target_range
+    # alone is not enough: the published headline price is read from
+    # checklist.stress_summary.expected_price, so that block is blanked too. The
+    # raw quantiles move to checklist.suppressed_target so diagnostics (and the
+    # telemetry that found this bug) can still see what was withheld and why.
+    # Behind the same kill-switch as the rest of the guard, so
+    # XE_DEGENERATE_TARGET_GUARD=0 restores the pre-fix payload in full —
+    # including the (incoherent) "we abstained, and here is a precise target".
+    degen_reason = _degenerate_target_reason(q, spot)
+    suppressed = _degenerate_target_guard_enabled() and (
+        bool(abstained) or degen_reason is not None)
+    suppressed_target = None
+    stress_summary = {
+        "fair_value_p10": p10, "fair_value_p25": p25, "fair_value_p50": p50,
+        "fair_value_p75": p75, "fair_value_p90": p90,
+        "expected_price": p50, "spot": spot,
+    }
+    if suppressed:
+        suppressed_target = {
+            "reason": degen_reason or "abstained",
+            "target_range": target_range,
+            "quantiles": {"p10": p10, "p25": p25, "p50": p50,
+                          "p75": p75, "p90": p90},
+            "upside_pct": upside, "spot": spot,
+        }
+        target_range = None
+        upside = None
+        stress_summary = {
+            "fair_value_p10": None, "fair_value_p25": None,
+            "fair_value_p50": None, "fair_value_p75": None,
+            "fair_value_p90": None,
+            "expected_price": None, "spot": spot,
+            "suppressed_reason": degen_reason or "abstained",
+        }
+
     checklist = {
         # the renderable diagnostics the frontend already reads
         "variant_perception": distribution.get("variant_perception"),
         "expected_return": distribution.get("expected_return"),
-        "stress_summary": {
-            "fair_value_p10": p10, "fair_value_p25": p25, "fair_value_p50": p50,
-            "fair_value_p75": p75, "fair_value_p90": p90,
-            "expected_price": p50, "spot": spot,
-        },
+        "stress_summary": stress_summary,
         # The "frame" — the engine's valuation archetype (analogous to the LA's
         # select_framework): the base-rate cohort it scored against + the method.
         "frame": {
@@ -1010,6 +1125,10 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
         "contested_reasons": (decision or {}).get("soft_flags") if contested else None,
         "contested_detail": (((decision or {}).get("triggers") or {}).get("seats_contested")
                              if contested else None),
+        # What was withheld and why (diagnostics only — never a published target).
+        "target_suppressed": bool(suppressed),
+        "target_suppressed_reason": (degen_reason or "abstained") if suppressed else None,
+        "suppressed_target": suppressed_target,
     }
 
     risks_list: list[str] = []
@@ -1028,6 +1147,62 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
         "checklist": checklist,
         "spot": spot, "sector": sector,
     }
+
+
+def _sanitize_compat_target(compat: dict) -> dict:
+    """PERSISTENCE-TIME GUARD — the last thing between a degenerate target and
+    the product tables. Returns a copy of `compat` with target_range/upside_pct
+    (and the stress_summary the frontend reads the headline price from) nulled
+    whenever the {low, base, high} shape is an artifact rather than a valuation:
+
+      * base == low   (the spot-relative floor bound on p10 AND p50)
+      * low == base == high (the whole range collapsed to one point)
+      * base sitting exactly on 0.35x / 3.00x spot (upside_pct pinned to the
+        clamp, e.g. exactly -0.6500)
+
+    `run_symbol` already routes these to abstention at step 7e, so in the normal
+    flow this is a no-op. It exists because analyst_research/analyst_rankings are
+    read UNFILTERED by seven live surfaces: any future caller of
+    persist_compat_rows — a backfill, a repair script, a new entry point — gets
+    the same protection without having to remember it. Never raises; on any
+    unexpected error the payload is returned untouched (the pipeline guard has
+    already run)."""
+    try:
+        if not isinstance(compat, dict):
+            return compat
+        tr = compat.get("target_range")
+        if not isinstance(tr, dict):
+            return compat
+        q = {"p10": tr.get("low"), "p50": tr.get("base"), "p90": tr.get("high")}
+        reason = _degenerate_target_reason(q, compat.get("spot"))
+        if not reason:
+            return compat
+        log.warning("persist guard: refusing degenerate target for %s (%s): %s",
+                    compat.get("symbol"), reason, tr)
+        out = dict(compat)
+        out["target_range"] = None
+        out["upside_pct"] = None
+        checklist = dict(out.get("checklist") or {})
+        checklist["target_suppressed"] = True
+        checklist["target_suppressed_reason"] = reason
+        checklist.setdefault("suppressed_target", {
+            "reason": reason, "target_range": tr,
+            "upside_pct": compat.get("upside_pct"), "spot": compat.get("spot"),
+        })
+        ss = checklist.get("stress_summary")
+        if isinstance(ss, dict):
+            ss = dict(ss)
+            for k in ("fair_value_p10", "fair_value_p25", "fair_value_p50",
+                      "fair_value_p75", "fair_value_p90", "expected_price"):
+                ss[k] = None
+            ss["suppressed_reason"] = reason
+            checklist["stress_summary"] = ss
+        out["checklist"] = checklist
+        return out
+    except Exception as e:
+        log.warning("_sanitize_compat_target failed (%s): %s",
+                    (compat or {}).get("symbol"), e)
+        return compat
 
 
 def _abstain_summary(decision: dict | None) -> str:
@@ -1402,6 +1577,10 @@ def persist_compat_rows(conn, compat: dict) -> dict:
     out = {"research": False, "rankings": False}
     if not compat:
         return out
+    # LAST-LINE GUARD: a degenerate target_range can never reach the tables,
+    # whatever produced the payload. Independent of the pipeline's own step-7e
+    # guard on purpose — this is the write path every compat row goes through.
+    compat = _sanitize_compat_target(compat)
     is_sqlite = conn.engine.dialect.name == "sqlite"
     sym = compat["symbol"]
     region = compat.get("region", "us")
@@ -1409,7 +1588,7 @@ def persist_compat_rows(conn, compat: dict) -> dict:
     view = compat.get("view", "NEUTRAL")
     conviction = int(compat.get("conviction", 50))
     upside = compat.get("upside_pct")
-    target_range = compat.get("target_range") or {}
+    target_range = compat.get("target_range")
     checklist = compat.get("checklist") or {}
     thesis = compat.get("thesis") or ""
     risks = compat.get("risks") or ""
@@ -1418,7 +1597,9 @@ def persist_compat_rows(conn, compat: dict) -> dict:
     def _ph(name: str) -> str:
         return f":{name}" if is_sqlite else f"CAST(:{name} AS jsonb)"
 
-    tr_json = json.dumps(target_range, default=str)
+    # A suppressed target binds SQL NULL (not "{}"): "no target" is the shape the
+    # readers already handle, an empty object is a truthy value they would keep.
+    tr_json = json.dumps(target_range, default=str) if target_range else None
     checklist_json = json.dumps(checklist, default=str)
     thesis_json = json.dumps({"checklist": checklist}, default=str)
     eids_json = json.dumps([], default=str)
@@ -1621,9 +1802,16 @@ def _symbol_health(sym: str, res: dict) -> dict:
             degenerate = True
         if p10 is not None and spot and spot > 0 and p10 < 0.08 * spot:
             degenerate = True
+    # The clamp-artifact shape (base==low / one-point range / median on a clamp
+    # bound) abstains at step 7e, so it shows up here as abstain=True; carry the
+    # reason so the sweep operator can tell it apart from a seats-disagree
+    # abstention without re-reading the DB.
     return {"symbol": sym, "ok": bool(res.get("ok")),
             "abstain": bool(res.get("abstain")), "width": width,
             "degenerate": degenerate,
+            "degenerate_target": (
+                ((res.get("abstain_decision") or {}).get("triggers") or {})
+                .get("degenerate_target") or {}).get("reason"),
             "view": (res.get("compat") or {}).get("view")}
 
 

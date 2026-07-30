@@ -103,6 +103,27 @@ def _skill_below_naive_threshold() -> float:
         return 0.5
 
 
+def _degenerate_target_guard_enabled() -> bool:
+    """Kill-switch shared with expectations_pipeline: XE_DEGENERATE_TARGET_GUARD=0
+    reverts the gate to its pre-fix behaviour (collapsed_band only)."""
+    return os.getenv("XE_DEGENERATE_TARGET_GUARD", "1").lower() not in ("0", "false", "no")
+
+
+def _degenerate_reason(quantiles: dict, spot: Any) -> str | None:
+    """Shared degeneracy detector, or the legacy collapsed-band-only check when
+    the guard is switched off. Never raises."""
+    try:
+        from . import common
+        if _degenerate_target_guard_enabled():
+            return common.degenerate_target_reason(quantiles, spot)
+        p10, p90 = quantiles.get("p10"), quantiles.get("p90")
+        if p10 is not None and p90 is not None and float(p90) <= float(p10) * 1.001:
+            return "collapsed_band"
+        return None
+    except Exception:
+        return None
+
+
 def _min_used_seats() -> int:
     """Below this many non-abstaining seats, there isn't enough independent
     evidence to publish (a lone seat is not an ensemble)."""
@@ -154,15 +175,24 @@ def evaluate(*, symbol: str, region: str, prior: dict, aggregate_result: dict,
         for flag in (integrity_flags or []):
             reasons.append(f"integrity:{flag}")
             triggers.setdefault("integrity_flags", []).append(flag)
-        # degenerate distribution: p90 collapsed to the floor / p10==p90
+        # degenerate distribution: p90 collapsed to the floor / p10==p90, the
+        # MEDIAN pinned onto p10 (the spot-relative published clamp bound both
+        # p10 and p50 — the "base == low, upside exactly -65%" shape), or the
+        # median landing exactly on a clamp bound. All are clamp artifacts, not
+        # valuations. common.degenerate_target_reason is the shared detector the
+        # pipeline's persistence guard uses too, so the gate and the write path
+        # can never disagree about what counts as degenerate.
         q = (aggregate_result.get("fair_value") or {}).get("quantiles") or {}
         p10, p50, p90 = q.get("p10"), q.get("p50"), q.get("p90")
         if p50 is None or p50 <= 0:
             reasons.append("integrity:degenerate_p50")
             triggers["degenerate_p50"] = p50
-        elif p90 is not None and p10 is not None and p90 <= p10 * 1.001:
-            reasons.append("integrity:collapsed_band")
-            triggers["collapsed_band"] = {"p10": p10, "p90": p90}
+        else:
+            degen = _degenerate_reason(q, (prior or {}).get("spot"))
+            if degen:
+                reasons.append(f"integrity:{degen}")
+                triggers[degen] = {"p10": p10, "p50": p50, "p90": p90,
+                                   "spot": (prior or {}).get("spot")}
 
         # --- 1. sparse cohort (thin base rates behind the driver priors) ---
         sparse = _cohort_is_sparse(prior)
