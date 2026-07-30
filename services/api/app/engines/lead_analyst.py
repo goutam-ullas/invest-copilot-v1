@@ -3133,6 +3133,17 @@ def persist_verdict(
         # WS0 — evidence provenance ledger (independence ratio). Threaded onto
         # the verdict from the briefing; None when the caller didn't compute it.
         "evidence_provenance": verdict.get("_evidence_ledger"),
+        # The 6-dimension scorecard, persisted alongside the view that was
+        # independently derived from the probability-weighted expected price.
+        # Threaded on by finalize_report. Previously the suggestion existed only
+        # in an in-memory run_overrides dict and the dimension votes were never
+        # written anywhere, so `diverges_from_derived` — whether the vote gate
+        # agrees with the derivation at all — could not be measured. None when
+        # the agent skipped the scorecard step.
+        "scorecard": verdict.get("_scorecard"),
+        # Did the agent TRY to author a view? It cannot (the field is derived
+        # server-side), but the attempt is observability worth keeping.
+        "agent_submitted_view": verdict.get("_agent_submitted_view"),
         # time_to_catalyst_days: prefer agent-authored. Fall back to soonest
         # `_upcoming_catalysts[].days_out` (threaded onto verdict at run
         # start so it's available at persist time). Returns None when no

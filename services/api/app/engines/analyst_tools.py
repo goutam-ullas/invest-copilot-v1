@@ -6697,6 +6697,18 @@ def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
         _ro["_scorecard_rank_low"] = rank_low
         _ro["_scorecard_rank_high"] = rank_high
         _ro["_scorecard_suggested_view"] = suggested_view
+        # Also stash the votes themselves so finalize can PERSIST the scorecard
+        # alongside the view it derived. Until now the suggestion lived only in
+        # this in-memory dict and was read by `_resolve_valuation_rank` — the
+        # 6-dimension `scores` were never written anywhere, so no
+        # (suggested, derived) pair existed and the question "does the scorecard
+        # gate actually agree with the probability-weighted view?" was
+        # unanswerable from the data.
+        _ro["_scorecard_scores"] = dict(scores)
+        _ro["_scorecard_counts"] = {
+            "positive": positive_count, "neutral": neutral_count,
+            "negative": negative_count,
+        }
 
     # Conviction guidance (scaled for 6 dimensions).
     if positive_count >= 5 or negative_count >= 5:
@@ -9349,6 +9361,31 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
         _vr = max(_lo, min(_hi, int(_vr)))
     enriched["valuation_rank"] = _vr
     enriched["_valuation_rank_source"] = _vr_src
+
+    # Persist the scorecard NEXT TO the view that was independently derived.
+    #
+    # The view is server-derived from the probability-weighted expected price, so
+    # the interesting comparison is not "did the agent override" — the agent cannot
+    # — but whether the 6-dimension vote gate AGREES with that derivation. If the
+    # two systematically diverge, the gate is decorative; if they always agree, it
+    # is redundant. Neither could be measured before, because the suggestion lived
+    # only in an in-memory dict and the dimension votes were never written at all.
+    _ro_sc = run_overrides if isinstance(run_overrides, dict) else {}
+    _sc_view = _ro_sc.get("_scorecard_suggested_view")
+    if _sc_view:
+        enriched["_scorecard"] = {
+            "suggested_view": _sc_view,
+            "suggested_rank_range": [
+                _ro_sc.get("_scorecard_rank_low"), _ro_sc.get("_scorecard_rank_high"),
+            ],
+            "dimensions": _ro_sc.get("_scorecard_scores") or {},
+            "counts": _ro_sc.get("_scorecard_counts") or {},
+            "derived_view": derived_view,
+            # True when the vote gate and the probability-weighted derivation
+            # disagree. This is the rate that was previously unmeasurable.
+            "diverges_from_derived": str(_sc_view).upper() != str(derived_view).upper(),
+            "valuation_rank_source": _vr_src,
+        }
 
     # Log if the agent tried to pass a view (observability — how often does
     # the agent try to override the derivation?).
