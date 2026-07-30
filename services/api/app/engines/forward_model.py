@@ -391,30 +391,76 @@ def _fetch_concept(
 ) -> list[tuple[str, float]]:
     """Fetch (period_end, value) pairs for the first matching concept, annual FY only.
 
+    Returns at most `limit` rows, newest first, with **one row per fiscal period**.
+
     Phase 7.14b — when `anchor_date` is provided, restrict to filings where
     `filed <= anchor_date` for point-in-time backtest queries. `filed IS NULL`
     rows are excluded from PIT results (can't prove they were visible).
+
+    Vintage de-duplication: `company_facts` is append-only and stores each fiscal
+    period 2-3 times (the original filing plus comparatives restated in later
+    filings). A plain `LIMIT n` therefore returns *repeated* period_ends, and the
+    callers treat consecutive rows as consecutive years — so a 6-row fetch could
+    cover two fiscal years and be annualised over a fake five-year span. The
+    duplicates also inject 0%-growth steps that understate `rev_std_dev` and
+    double-count periods in the margin average. We over-fetch, order by
+    (period_end DESC, filed DESC) preferring rows whose vintage is known, and keep
+    the latest-filed value per period. Mirrors the audited eval-layer
+    implementation (`app/evals/v4_fundamental_anchor_validation._fact_series`).
+
+    period_end is normalised to `YYYY-MM-DD` so series for different concepts can
+    be joined by key (callers do `oi_values.get(pe)` against the revenue series);
+    without normalisation a date and a timestamp for the same period would miss.
     """
     sym = symbol.upper()
     anchor_clause = " AND filed IS NOT NULL AND filed <= :anchor" if anchor_date else ""
+    # Vintage-aware ordering first; fall back to period-only ordering for schemas
+    # without a `filed` column (some legacy/test databases). The de-duplication
+    # below is the load-bearing part and applies either way — only the choice of
+    # *which* vintage wins depends on `filed`.
+    order_variants = (
+        "period_end DESC, (filed IS NULL) ASC, filed DESC",
+        "period_end DESC",
+    )
     for concept in concepts:
-        try:
-            params: dict = {"sym": sym, "concept": concept, "fp": fp, "lim": limit}
-            if anchor_date:
-                params["anchor"] = anchor_date
-            rows = _safe_execute(conn, f"""
-                SELECT period_end, value FROM company_facts
-                WHERE symbol = :sym AND concept = :concept AND fp = :fp
-                  AND unit IN ('USD', 'shares', 'pure')
-                  AND value IS NOT NULL
-                  {anchor_clause}
-                ORDER BY period_end DESC
-                LIMIT :lim
-            """, params).fetchall()
-            if rows:
-                return [(str(r[0]), float(r[1])) for r in rows]
-        except Exception as e:
-            log.debug("_fetch_concept(%s, %s) failed: %s", sym, concept, e)
+        for order_by in order_variants:
+            try:
+                # Over-fetch: the surplus is consumed by same-period vintages.
+                params: dict = {"sym": sym, "concept": concept, "fp": fp,
+                                "lim": max(1, limit) * 4}
+                if anchor_date:
+                    params["anchor"] = anchor_date
+                rows = _safe_execute(conn, f"""
+                    SELECT period_end, value FROM company_facts
+                    WHERE symbol = :sym AND concept = :concept AND fp = :fp
+                      AND unit IN ('USD', 'shares', 'pure')
+                      AND value IS NOT NULL
+                      {anchor_clause}
+                    ORDER BY {order_by}
+                    LIMIT :lim
+                """, params).fetchall()
+            except Exception as e:
+                log.debug("_fetch_concept(%s, %s) order=%r failed: %s",
+                          sym, concept, order_by, e)
+                continue  # try the next ordering, then the next concept
+
+            if not rows:
+                break  # concept has no rows at all; ordering won't change that
+            # rows are period_end DESC, then known-vintage first, then filed DESC
+            # -> the first row seen per period is the latest-filed value.
+            seen: set[str] = set()
+            out: list[tuple[str, float]] = []
+            for r in rows:
+                pe = str(r[0])[:10]
+                if pe in seen:
+                    continue
+                seen.add(pe)
+                out.append((pe, float(r[1])))
+                if len(out) >= limit:
+                    break
+            if out:
+                return out
+            break
     return []
 
 
