@@ -119,3 +119,96 @@ def test_the_prompt_does_not_tell_the_model_to_widen_on_beat_rate():
     import inspect
     src = inspect.getsource(la)
     assert "credible guiders deserve a wider response" not in src
+
+
+# ---------------------------------------------------------------------------
+# F9 — undated targets
+# ---------------------------------------------------------------------------
+
+def _m(name, weight):
+    return {"method": name, "price": 100.0, "weight": weight, "contribution": 0.0}
+
+
+def test_the_default_blend_is_reported_as_mixed_horizon():
+    """The core F9 finding, made checkable. The shipped default weights blend a DCF
+    present value (30%) with ~12-month forward prices (55%) and a peer leg whose
+    horizon is undefined (15%). That number was published to the cent with no date,
+    had a +-10% band applied to pick the view, and sat next to a ~50-day
+    time_to_catalyst."""
+    h = at.summarize_blend_horizon([
+        _m("dcf", 0.30), _m("forward_pe", 0.25),
+        _m("consensus_pt", 0.30), _m("peer", 0.15),
+    ])
+    assert h["mixed"] is True
+    assert h["horizon_months"] is None, "a mixed blend must not claim a single date"
+    assert h["composition_by_months"]["0"] == pytest.approx(0.30)
+    assert h["composition_by_months"]["12"] == pytest.approx(0.55)
+    assert h["unknown_horizon_weight"] == pytest.approx(0.15)
+
+
+def test_a_single_horizon_blend_reports_that_horizon():
+    """When the DCF leg is gated out — the documented method_limits=[{dcf}] case —
+    the remaining legs genuinely agree, and the target IS a 12-month price."""
+    h = at.summarize_blend_horizon([_m("forward_pe", 0.25), _m("consensus_pt", 0.30)])
+    assert h["mixed"] is False
+    assert h["horizon_months"] == 12
+
+
+def test_a_pure_dcf_blend_is_a_present_value_not_a_forward_price():
+    h = at.summarize_blend_horizon([_m("dcf", 1.0)])
+    assert h["mixed"] is False and h["horizon_months"] == 0
+
+
+def test_an_unknown_horizon_leg_alone_never_claims_a_date():
+    h = at.summarize_blend_horizon([_m("peer", 1.0)])
+    assert h["horizon_months"] is None and h["mixed"] is True
+    assert h["unknown_horizon_weight"] == pytest.approx(1.0)
+
+
+def test_horizon_summary_is_safe_on_empty_and_zero_weight_input():
+    for arg in ([], None, [_m("dcf", 0.0)]):
+        h = at.summarize_blend_horizon(arg)
+        assert h["horizon_months"] is None and h["mixed"] is False
+
+
+def test_the_blend_attaches_its_horizon_without_moving_the_price():
+    """Additive: F9 records what was already happening, it does not reprice."""
+    r = at._blend_scenario_valuations(
+        {"dcf": 100.0, "forward_pe": 120.0, "consensus_pt": 130.0, "peer": 110.0})
+    assert r["blended_price"] == pytest.approx(115.5, abs=0.01)
+    assert r["horizon"]["mixed"] is True
+
+
+def test_every_weighted_method_has_a_declared_horizon():
+    """A method that can carry weight but has no horizon entry would silently land
+    in `unknown` and dilute the signal this field exists to give."""
+    for name, w in at._DEFAULT_METHOD_WEIGHTS.items():
+        if w > 0:
+            assert name in at.METHOD_HORIZON_MONTHS, f"{name} has weight but no horizon"
+
+
+# ---------------------------------------------------------------------------
+# F15 — the freshness numbers are different ON PURPOSE
+# ---------------------------------------------------------------------------
+
+def test_the_display_flag_and_the_read_gate_are_documented_as_distinct():
+    """These were recorded as 'drift' to be reconciled. They are not: 30 days is a
+    real SQL read gate, 7 days is a display flag, and a row can legitimately be
+    servable while flagged old. What was wrong was the comment claiming they were
+    one window — which invited a 'make them agree' change that would have silently
+    widened or narrowed one of them."""
+    from app.engines import reasoning_artifact as ra
+    from app.core.config import settings
+    import inspect
+    assert ra.FRESHNESS_DAYS == 7
+    assert settings.LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS >= ra.FRESHNESS_DAYS
+
+    src = inspect.getsource(ra)
+    # Assert on a single token, not on wrapped prose: the comment must NAME the
+    # read-gate setting so the two windows are visibly different things. (Matching
+    # sentences here is brittle — the correction quotes the old wrong claim, and
+    # comment text wraps across `# ` line prefixes.)
+    assert "LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS" in src, (
+        "the display flag must point at the read gate it is NOT")
+    # And the module must still apply no freshness SQL of its own.
+    assert "interval" not in src.lower()

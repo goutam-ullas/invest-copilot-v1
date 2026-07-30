@@ -337,13 +337,13 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 - Estimate revised >5%
 - Analyst rating changed
 
-**Read-path gating**: All symbol-research reads (`get_research`, `get_ideas_today`, `enrich_holdings` fallback, Opportunities) filter on `model_version='lead_analyst:v1'` AND `run_ts >= now() - interval '7 days'`. Stale rows trigger `ensure_analysis_for_click`.
+**Read-path gating**: All symbol-research reads (`get_research`, `get_ideas_today`, `enrich_holdings` fallback, Opportunities) filter on `model_version='lead_analyst:v1'` AND `run_ts` within `LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS` (**30 days** by default — this doc previously said 7, which was wrong). Stale rows trigger `ensure_analysis_for_click`. Distinct from `reasoning_artifact.FRESHNESS_DAYS = 7`, which only sets a DISPLAY `stale` flag and applies no SQL filter — a row can be servable (inside 30d) and still flagged old (outside 7d).
 
 **Key env vars** (production values):
 - `LEAD_ANALYST_ENABLED=1` — enables Lead Analyst agentic path
 - `LEAD_ANALYST_MODEL=claude-sonnet-4-20250514` — model for agentic loop
 - `LEAD_ANALYST_MAX_ITERATIONS=12` — max tool-use iterations per symbol
-- `LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS=7` — freshness cutoff for read paths
+- `LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS=30` — freshness cutoff for read paths (real SQL filter)
 - `ANALYST_ADVERSARIAL_DEBATE=1` — legacy debate kept as cold fallback (removal overdue)
 - `EVENT_MONITOR_ENABLED=1` — 15-min intraday price polling + EDGAR watch
 
@@ -733,7 +733,7 @@ The repo is a **monorepo**: `apps/web` (Next.js, built standalone by Vercel — 
 - Pipeline: Demand-driven data refresh (Hot/Warm/Cold tiers) + event-driven Lead Analyst reanalysis + 15-min intraday price polling during market hours
 - Lead Analyst v2: Agentic Sonnet 4 loop with 23 tools + 6-step mandatory sequence (DCF/segment → cross-signal → stress/comps/tornado/reverse-DCF → adversarial+bull → 6-dim scorecard → finalize with variant_perception/risk_reward/time_to_catalyst) for ALL eligible symbols
 - Forward-looking pipeline (Phase 1–6.1, shipped 2026-04-18): symmetric bull/bear data extraction (`risk_factors_engine` + `opportunities_engine` + 4-quarter `transcript_extraction`), expected-value framework (probability×magnitude+peer_analog), base-rate-anchored priors, probability-weighted scenarios, WACC term-structure curve, segment-level DCF (FMP-fed), segment-aware stress, deterministic consensus-delta suppression, multi-quarter durable-raise/cut detection
-- Model-version gating: All read paths filter `model_version='lead_analyst:v1'` AND 7-day freshness; legacy `analyst.py:v5` writes retired
+- Model-version gating: All read paths filter `model_version='lead_analyst:v1'` AND 30-day freshness (`LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS`); legacy `analyst.py:v5` writes retired
 - Event-driven refresh: Hourly market-hours (6h off-hours) reanalysis on earnings, ≥10% price move, new filing, estimate revision, rating change — with 4-hour dedup guard
 - Quant briefing: Deterministic context assembly with sector-aware guidance (EBIT proxy labeling, utility-normal leverage)
 - Symbol enrichment: Centralized per-symbol metadata layer (profile, sector, market cap, asset class)
