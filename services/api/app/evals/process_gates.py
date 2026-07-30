@@ -271,11 +271,59 @@ def _refused(tier: str, checks) -> dict:
     }
 
 
+def score_p2(*, output: dict, pack: dict, samples: list[dict] | None = None,
+             numeric_fields: tuple[str, ...] = ("g_base", "g_bull", "g_bear",
+                                                "terminal_margin")) -> dict:
+    """Score an ALREADY-OBTAINED output against the P2 metrics.
+
+    Separated from `gate_p2_comprehension` so the scoring is callable with no model
+    access at all — from a fixture, a cached packet, or a live arm. The gate handles
+    sampling (which costs money); this handles judgement (which does not).
+    """
+    from . import judgment_checks as jc
+    checks = [
+        jc.check_citations(output, pack),
+        jc.check_numbers_are_cited(output, numeric_fields=numeric_fields),
+    ]
+    if samples:
+        checks.append(jc.self_consistency(samples, key="g_base"))
+    else:
+        checks.append({"check": "self_consistency", "passed": None,
+                       "detail": {"reason": "no_samples_supplied"}})
+    return {"tier": TIER_P2, "checks": checks, **jc.summarise(checks)}
+
+
+def score_p3(*, output: dict, shown_bar: float | None = None,
+             baseline: dict | None = None,
+             bull_framed: dict | None = None, bear_framed: dict | None = None,
+             perturbed: dict | None = None, perturb_direction: int = 1) -> dict:
+    """Score an ALREADY-OBTAINED output against the P3 metrics."""
+    from . import judgment_checks as jc
+    checks = [jc.check_probability_coherence(output)]
+    checks.append(jc.check_anchoring(output, shown_bar=shown_bar)
+                  if shown_bar is not None else
+                  {"check": "anchoring", "passed": None,
+                   "detail": {"reason": "no_shown_bar_supplied"}})
+    checks.append(jc.check_symmetry(baseline, bull_framed, bear_framed)
+                  if (baseline and bull_framed and bear_framed) else
+                  {"check": "adversarial_symmetry", "passed": None,
+                   "detail": {"reason": "needs_baseline_plus_both_framings"}})
+    checks.append(jc.check_evidence_sensitivity(
+                      output, perturbed, expected_direction=perturb_direction)
+                  if perturbed else
+                  {"check": "evidence_sensitivity", "passed": None,
+                   "detail": {"reason": "no_perturbed_output_supplied"}})
+    return {"tier": TIER_P3, "checks": checks, **jc.summarise(checks)}
+
+
 def gate_p2_comprehension(conn, *, symbols: list[str]) -> dict:
     if not PROCESS_GATES_LLM_ENABLED:
         return _refused(TIER_P2, _P2_CHECKS)
+    # Sampling requires model calls; the scorer (`score_p2`) is already complete and
+    # tested, so enabling this tier is a spend decision, not a build one.
     return {"tier": TIER_P2, "passed": None, "blocked": False,
-            "note": "harness defined; per-check implementations land with the arms",
+            "note": ("metrics implemented in judgment_checks + score_p2; the SAMPLER "
+                     "that obtains per-symbol outputs lands with the arms"),
             "defined_checks": [{"check": n, "intent": d} for n, d in _P2_CHECKS]}
 
 
@@ -283,7 +331,8 @@ def gate_p3_coherence(conn, *, symbols: list[str]) -> dict:
     if not PROCESS_GATES_LLM_ENABLED:
         return _refused(TIER_P3, _P3_CHECKS)
     return {"tier": TIER_P3, "passed": None, "blocked": False,
-            "note": "harness defined; per-check implementations land with the arms",
+            "note": ("metrics implemented in judgment_checks + score_p3; the SAMPLER "
+                     "that obtains per-symbol outputs lands with the arms"),
             "defined_checks": [{"check": n, "intent": d} for n, d in _P3_CHECKS]}
 
 

@@ -259,3 +259,69 @@ def test_p1_undated_exposure_is_informational_not_gating(conn, monkeypatch):
     assert und["passed"] is None, "informational checks must not gate"
     assert und["detail"]["undated"] > 0
     assert res["passed"] is True, "an informational check must not fail the tier"
+
+
+# ---------------------------------------------------------------------------
+# scoring an already-obtained output: complete, and free
+# ---------------------------------------------------------------------------
+
+def test_score_p2_runs_with_no_model_access():
+    """The point of splitting scorer from sampler: this needs no network, no key,
+    no spend — so the metric surface is reviewable before anything is authorised."""
+    pack = {"evidence": {"snippets": [{"evidence_id": "e1"}]}}
+    out = {"g_base": 0.08, "citations": ["e1"]}
+    res = pg.score_p2(output=out, pack=pack,
+                      samples=[{"g_base": 0.080}, {"g_base": 0.081}])
+    assert res["tier"] == pg.TIER_P2
+    assert res["passed"] is True
+    assert set(c["check"] for c in res["checks"]) == {
+        "citation_validity", "numeric_claims_cited", "self_consistency"}
+
+
+def test_score_p2_flags_an_unresolvable_citation():
+    pack = {"evidence": {"snippets": [{"evidence_id": "e1"}]}}
+    res = pg.score_p2(output={"g_base": 0.08, "citations": ["ghost"]}, pack=pack)
+    assert res["passed"] is False
+    assert "citation_validity" in res["failed"]
+
+
+def test_score_p2_marks_self_consistency_informational_without_samples():
+    """One sample is not a dispersion; it must not silently pass."""
+    pack = {"evidence": {"snippets": [{"evidence_id": "e1"}]}}
+    res = pg.score_p2(output={"g_base": 0.08, "citations": ["e1"]}, pack=pack)
+    sc = next(c for c in res["checks"] if c["check"] == "self_consistency")
+    assert sc["passed"] is None
+    assert "self_consistency" in res["informational"]
+
+
+def test_score_p3_catches_the_echo_and_the_silent_default_together():
+    """An output that restates the bar it was shown AND carries the substituted
+    probability triple is the worst realistic case — both must surface."""
+    out = {"g_bear": 0.02, "g_base": 0.235, "g_bull": 0.30,
+           "p_bear": 0.25, "p_base": 0.50, "p_bull": 0.25}
+    res = pg.score_p3(output=out, shown_bar=0.235)
+    assert res["passed"] is False
+    assert "anchoring" in res["failed"]
+    assert "probability_coherence" in res["failed"]
+
+
+def test_score_p3_passes_a_coherent_divergent_output():
+    out = {"g_bear": 0.02, "g_base": 0.088, "g_bull": 0.15,
+           "p_bear": 0.3, "p_base": 0.5, "p_bull": 0.2}
+    res = pg.score_p3(
+        output=out, shown_bar=0.235,
+        baseline={"g_base": 0.088}, bull_framed={"g_base": 0.12},
+        bear_framed={"g_base": 0.056}, perturbed={"g_base": 0.10},
+        perturb_direction=1,
+    )
+    assert res["passed"] is True, res["failed"]
+
+
+def test_score_p3_reports_what_it_could_not_evaluate():
+    """Missing inputs must read as unmeasured, never as passing."""
+    out = {"g_bear": 0.02, "g_base": 0.088, "g_bull": 0.15,
+           "p_bear": 0.3, "p_base": 0.5, "p_bull": 0.2}
+    res = pg.score_p3(output=out)
+    assert set(res["informational"]) == {
+        "anchoring", "adversarial_symmetry", "evidence_sensitivity"}
+    assert res["passed"] is True  # the one gating check (probabilities) passed
