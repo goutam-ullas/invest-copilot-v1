@@ -39,7 +39,12 @@ from . import alpha_phase_a as pa
 from . import assumption_formation as af
 from . import easy_games_universe as eg
 from . import evidence_pack as ep
+from . import measurement_universe as mu
 from . import variant_expectations as ve
+
+# The pre-registered primary readout, sealed with every commitment so it cannot be
+# swapped after an outcome is known (see measurement_universe.READOUT_RULE).
+_MU_READOUT_RULE = mu.READOUT_RULE
 
 log = logging.getLogger(__name__)
 
@@ -545,6 +550,176 @@ def fund_scores(rows, spec, *, annotate: bool = True) -> dict:
     return out
 
 
+def _null_control(row) -> float:
+    """A deterministic pseudo-random value in [-1, 1] for (symbol, anchor).
+
+    Scored on the SAME cells as every real seat, this measures the floor the
+    pipeline produces from pure noise. That floor is not zero: on the 19-anchor
+    2024-25 cohort the random control printed orth-IC -0.067, L/S -0.135, t -2.14 —
+    residual structure of the same magnitude as the effects being claimed. Reporting
+    it beside the seat ICs means a reader compares against a measured null rather
+    than an assumed one, and no threshold can be quoted against zero by accident.
+
+    Shares `assumption_formation._rand_for`'s hash so the eval and ledger paths
+    agree on what "no signal" looks like. Computed at readout time, never stored:
+    a null arm needs no accrual and can never drift.
+    """
+    h = 0
+    for ch in f"{row.get('symbol')}|{row.get('anchor_date')}":
+        h = (h * 131 + ord(ch)) & 0xFFFFFFFF
+    return (h / 0xFFFFFFFF) * 2.0 - 1.0
+
+
+def score_forward_paired(*, arm_a: str, arm_b: str, horizon: int = 365,
+                         region: str = "us", min_cells: int = 20,
+                         n_boot: int = 600) -> dict:
+    """Compare two arms on the INTERSECTION of their cells.
+
+    Why an intersection is required. `score_forward` filters
+    `WHERE model_version = :mv`, so it scores one arm at a time, and per-arm row
+    sets legitimately differ: a name is skipped when its LLM calls fail to parse,
+    and parse-failure rates differ by model. Comparing two arms' independently
+    pooled ICs therefore compares different universes, and the difference absorbs
+    whichever arm happened to drop the harder names.
+
+    Pairing also buys statistical power that absolute scoring cannot. Two arms
+    reading the same packs at the same anchors share most of their variance, so the
+    DIFFERENCE has far tighter dispersion than either level — which is what makes
+    arm-vs-arm questions answerable in quarters while absolute performance takes
+    years. The anchor-block bootstrap resamples ANCHORS, not names, because
+    overlapping 365-day windows make names within an anchor correlated.
+
+    A paired result says "A beats B", never "A is good": read it next to
+    `null_floor`, and against the deterministic control arm.
+    """
+    eng = get_engine()
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=horizon)).isoformat()
+    for mv in (arm_a, arm_b):
+        settle(horizon=horizon, model_version=mv)
+
+    with eng.connect() as conn:
+        _ensure_table(conn)
+        rows = [dict(r._mapping) for r in conn.execute(text(
+            "SELECT * FROM signal_forward_ledger WHERE model_version IN (:a, :b) "
+            "AND anchor_date <= :cut AND realized_365d IS NOT NULL"),
+            {"a": arm_a, "b": arm_b, "cut": cutoff}).fetchall()]
+        # Same forward-seal honesty guard the single-arm scorer applies: a paired
+        # forward claim may only rest on forward-sealed anchors.
+        keep = set()
+        for mv in (arm_a, arm_b):
+            for a in {r["anchor_date"] for r in rows if r["model_version"] == mv}:
+                committed = (_get_commitment(conn, _COMMIT_LEDGER_SIGNAL, a, mv, "") or {}).get("committed_at")
+                if is_forward_anchor(a, committed):
+                    keep.add((mv, a))
+        rows = [r for r in rows if (r["model_version"], r["anchor_date"]) in keep]
+
+    a_cells = {(r["symbol"], r["anchor_date"]): r for r in rows if r["model_version"] == arm_a}
+    b_cells = {(r["symbol"], r["anchor_date"]): r for r in rows if r["model_version"] == arm_b}
+    shared = sorted(set(a_cells) & set(b_cells))
+
+    coverage = {
+        "arm_a_cells": len(a_cells), "arm_b_cells": len(b_cells),
+        "shared_cells": len(shared),
+        "dropped_a_only": len(set(a_cells) - set(b_cells)),
+        "dropped_b_only": len(set(b_cells) - set(a_cells)),
+    }
+    if len(shared) < min_cells:
+        return {"ok": True, "arm_a": arm_a, "arm_b": arm_b, "horizon": horizon,
+                "note": "not_enough_shared_cells", "coverage": coverage,
+                "min_cells": min_cells}
+
+    # One row per shared cell carrying both arms' ensemble scores, so the pair is
+    # scored on identical names at identical anchors.
+    by_anchor: dict = {}
+    for key in shared:
+        by_anchor.setdefault(key[1], []).append(key)
+
+    paired: list[dict] = []
+    for anchor, keys in by_anchor.items():
+        grp_a = [a_cells[k] for k in keys]
+        grp_b = [b_cells[k] for k in keys]
+        ensemble_scores(grp_a)
+        ensemble_scores(grp_b)
+        for k, ra, rb in zip(keys, grp_a, grp_b):
+            paired.append({
+                "symbol": k[0], "anchor": anchor,
+                "a": ra.get("_ensemble"), "b": rb.get("_ensemble"),
+                "null": _null_control(ra),
+                "realized": ra.get("realized_365d"),
+                # QV is identical across arms for the same cell (deterministic),
+                # so residualising uses arm A's values.
+                "value": ra.get("value"), "quality": ra.get("quality"),
+            })
+
+    def _orth(sig_key: str, sample=None) -> float | None:
+        src = sample if sample is not None else paired
+        xs, ys = [], []
+        for a, grp in _group_by_anchor(src):
+            if len(grp) < 6:
+                continue
+            zs = pa._z([g.get(sig_key) for g in grp])
+            zv = pa._z([g.get("value") for g in grp])
+            zq = pa._z([g.get("quality") for g in grp])
+            zqv = [0.5 * zv[i] + 0.5 * zq[i] for i in range(len(grp))]
+            try:
+                import numpy as np
+                b = float(np.polyfit(zqv, zs, 1)[0]) if np.std(zqv) > 0 else 0.0
+            except Exception:
+                b = 0.0
+            for i, g in enumerate(grp):
+                xs.append(zs[i] - b * zqv[i]); ys.append(g["realized"])
+        return round(pa._spearman(xs, ys) or 0, 4) if len(xs) >= 6 else None
+
+    ic_a, ic_b, ic_null = _orth("a"), _orth("b"), _orth("null")
+
+    # Anchor-block bootstrap of the PAIRED difference on identical resamples.
+    anchors = sorted(by_anchor)
+    diffs: list[float] = []
+    if len(anchors) >= 3:
+        seed = 1234567
+        for _ in range(n_boot):
+            pick = []
+            for _ in range(len(anchors)):
+                seed = (1103515245 * seed + 12345) & 0x7FFFFFFF
+                pick.append(anchors[seed % len(anchors)])
+            sample: list[dict] = []
+            for a in pick:
+                sample.extend([p for p in paired if p["anchor"] == a])
+            da, db = _orth("a", sample), _orth("b", sample)
+            if da is not None and db is not None:
+                diffs.append(da - db)
+    diffs.sort()
+
+    def _pct(p):
+        return round(diffs[min(len(diffs) - 1, int(p * len(diffs)))], 4) if diffs else None
+
+    return {
+        "ok": True, "arm_a": arm_a, "arm_b": arm_b, "horizon": horizon,
+        "n_anchors": len(anchors), "coverage": coverage,
+        "orth_ic": {"arm_a": ic_a, "arm_b": ic_b},
+        # The floor pure noise produces on these same cells. A seat IC below it is
+        # not a weak signal; it is no signal.
+        "null_floor": ic_null,
+        "paired_diff": {
+            "point": (round(ic_a - ic_b, 4) if (ic_a is not None and ic_b is not None) else None),
+            "p5": _pct(0.05), "p50": _pct(0.50), "p95": _pct(0.95),
+            "frac_gt_0": (round(sum(1 for d in diffs if d > 0) / len(diffs), 4) if diffs else None),
+            "n_boot": len(diffs),
+        },
+        "readout_rule": _MU_READOUT_RULE,
+        "note": ("a_beats_b_is_not_a_is_good — read against null_floor and the "
+                 "deterministic control arm"),
+    }
+
+
+def _group_by_anchor(rows):
+    """(anchor, rows) pairs, anchors in sorted order."""
+    buckets: dict = {}
+    for r in rows:
+        buckets.setdefault(r.get("anchor"), []).append(r)
+    return sorted(buckets.items())
+
+
 def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
                   min_names_per_anchor: int = 15,
                   model_version: str = LEDGER_MODEL_VERSION) -> dict:
@@ -620,6 +795,12 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
             "dcf_sensitivity_span", "sellside_revision_momentum", "llm_holistic_read",
             "macro_regime_tilt",
         )),
+        # The floor pure noise produces on THESE cells, computed the same way as
+        # every seat IC below. It is not zero: on the 19-anchor 2024-25 cohort the
+        # random control printed orth-IC -0.067 (L/S -0.135, t -2.14). Quoting a
+        # seat IC against zero instead of against this overstates it.
+        "null_floor": {"orth_to_qv": _ic(_null_control), "control": "deterministic_hash"},
+        "readout_rule": _MU_READOUT_RULE,
         "ensemble_ic": {"raw": _raw_ic("_ensemble"), "orth_to_qv": _ic(lambda g: g.get("_ensemble", 0.0))},
         "seat_orth_to_qv_ic": {
             "forward_analytical_af": _ic(lambda g: g.get("assumption_value_gap")),
