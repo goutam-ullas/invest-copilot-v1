@@ -526,8 +526,17 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         # seats run, where the leak-check is moot (we abstain regardless).
 
         # 3: inversion-anchored prior + the prior-only fair-value distribution.
+        # apply_fix=True: this is the product write path — the rows produced here
+        # land in analyst_research/analyst_rankings and are what a user reads. The
+        # uncorrected inversion attributes a company's whole valuation premium to
+        # revenue growth (no buyback channel, terminal multiple pinned), which
+        # reads out as an implausible implied growth bar and a fair value far
+        # below spot for premium names. Eval and journal callers of
+        # build_distribution keep the default False so their recorded baselines
+        # stay byte-identical, and the sealed forward-ledger seat never reaches
+        # this path at all (it goes through assumption_formation.build_pit_kernel).
         prior_dist = prior_assembler.build_distribution(
-            sym, region, conn=conn, n=n or _n_draws(), seed=seed)
+            sym, region, conn=conn, n=n or _n_draws(), seed=seed, apply_fix=True)
         prior = prior_dist.get("prior") if isinstance(prior_dist, dict) else None
         result["prior_distribution"] = {
             k: prior_dist.get(k) for k in

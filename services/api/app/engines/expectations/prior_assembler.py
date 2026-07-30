@@ -818,7 +818,8 @@ def _carry(conn, symbol: str, as_of: Any = None,
 
 def assemble_prior(symbol: str, region: str = "us", conn=None,
                    anchor_date: str | None = None,
-                   anchor_pit: bool = False) -> dict:
+                   anchor_pit: bool = False,
+                   apply_fix: bool = False) -> dict:
     """Assemble the full per-parameter prior object for `symbol`. Zero LLM.
 
     Returns a dict ready for forward_model.run_dcf_distribution /
@@ -827,7 +828,14 @@ def assemble_prior(symbol: str, region: str = "us", conn=None,
 
     `anchor_pit=True` (PR-5.2) opts into the point-in-time path — the anchor is
     threaded through the PIT-safe reads + a leakage_report is attached. The live
-    path (anchor_date=None) is unchanged."""
+    path (anchor_date=None) is unchanged.
+
+    `apply_fix` (default False) opts this call into the implied-growth-inflation
+    channels of the inversion. It is threaded rather than global because this
+    function serves two kinds of caller: the product pipeline, which should see
+    corrected expectations, and the eval/journal harnesses, whose recorded
+    baselines must stay byte-identical. Default False keeps every existing caller
+    unchanged without having to opt out."""
     own_conn = False
     if conn is None:
         try:
@@ -837,7 +845,7 @@ def assemble_prior(symbol: str, region: str = "us", conn=None,
             return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
     try:
         return _assemble(symbol.upper(), region, conn, anchor_date,
-                         anchor_pit=anchor_pit)
+                         anchor_pit=anchor_pit, apply_fix=apply_fix)
     except Exception as e:
         log.exception("assemble_prior(%s) failed: %s", symbol, e)
         return {"ok": False, "error": str(e), "symbol": symbol.upper()}
@@ -850,7 +858,7 @@ def assemble_prior(symbol: str, region: str = "us", conn=None,
 
 
 def _assemble(sym: str, region: str, conn, anchor_date: str | None,
-              anchor_pit: bool = False) -> dict:
+              anchor_pit: bool = False, apply_fix: bool = False) -> dict:
     from ..forward_model import (
         _extract_historical, _compute_wacc, WACC_TERMINAL_GROWTH_BASE,
         _DEFAULT_TAX_RATE, DCF_MIDYEAR_DISCOUNTING_ENABLED, WACC_RISK_FREE,
@@ -956,7 +964,8 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
     # block mutates state it consumes.
     imp_res: dict[str, Any] = {}
     try:
-        imp_res = inv.invert_expectations(sym, region, conn, anchor_date=as_of)
+        imp_res = inv.invert_expectations(sym, region, conn, anchor_date=as_of,
+                                          apply_fix=apply_fix)
     except Exception as e:  # invert_expectations never raises; belt-and-braces
         log.debug("inversion anchoring failed for %s: %s", sym, e)
 
@@ -1390,7 +1399,8 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
 def build_distribution(symbol: str, region: str = "us", conn=None,
                        n: int | None = None, seed: int = 12345,
                        anchor_date: str | None = None,
-                       anchor_pit: bool = False) -> dict:
+                       anchor_pit: bool = False,
+                       apply_fix: bool = False) -> dict:
     """The full prior-only spine for one symbol: assemble the prior, Monte-Carlo
     the fair-value distribution (seeded), enforce the idio-vol min-spread floor,
     and decompose the expected return. Returns a rich dict; never raises.
@@ -1399,7 +1409,13 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
     (as a scoreable baseline seat) and the read used by the renderer.
 
     `anchor_pit=True` (PR-5.2) opts into the point-in-time path (anchor threaded
-    through PIT-safe reads; leakage_report surfaced). Live path unchanged."""
+    through PIT-safe reads; leakage_report surfaced). Live path unchanged.
+
+    `apply_fix` (default False) forwards to the inversion's implied-growth
+    correction. Because this function feeds BOTH the product renderer and the
+    eval/journal baselines, the choice belongs to the caller: the product
+    pipeline passes True, every research harness keeps the default so its
+    recorded numbers do not move underneath it."""
     from ..forward_model import run_dcf_distribution, decompose_expected_return
 
     own_conn = False
@@ -1412,7 +1428,7 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
     try:
         n = n or _n_draws()
         prior = _assemble(symbol.upper(), region, conn, anchor_date,
-                          anchor_pit=anchor_pit)
+                          anchor_pit=anchor_pit, apply_fix=apply_fix)
         if not prior.get("invertible", False):
             return {"ok": True, "invertible": False,
                     "reason": prior.get("reason", "not_invertible"),

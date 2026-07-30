@@ -118,8 +118,14 @@ def _seats():
     }
 
 
+# Records what the pipeline asked for, so the product path's opt-in to the
+# implied-growth correction is asserted rather than assumed.
+_BUILD_DIST_CALLS: list[dict] = []
+
+
 def _mock_build_distribution(symbol, region="us", conn=None, n=None, seed=12345,
-                             anchor_date=None):
+                             anchor_date=None, anchor_pit=False, apply_fix=False):
+    _BUILD_DIST_CALLS.append({"symbol": symbol, "apply_fix": apply_fix})
     prior = _prior()
     # a plausible prior-only fair-value (p50 ABOVE spot → variant = undervalued)
     return {"ok": True, "invertible": True, "symbol": symbol, "region": region,
@@ -134,6 +140,7 @@ def _mock_build_distribution(symbol, region="us", conn=None, n=None, seed=12345,
 
 def _install_mocks(monkeypatch):
     from app.engines.expectations import prior_assembler, forecast_seats
+    _BUILD_DIST_CALLS.clear()
     monkeypatch.setattr(prior_assembler, "build_distribution", _mock_build_distribution)
     monkeypatch.setattr(forecast_seats, "run_seats_for_symbol",
                         lambda *a, **k: _seats())
@@ -322,7 +329,7 @@ def test_run_symbol_abstains_on_not_invertible(db_engine, monkeypatch):
     _install_mocks(monkeypatch)
 
     def _not_invertible(symbol, region="us", conn=None, n=None, seed=12345,
-                        anchor_date=None):
+                        anchor_date=None, anchor_pit=False, apply_fix=False):
         return {"ok": True, "invertible": False,
                 "reason": "sector_not_fcf_invertible", "symbol": symbol,
                 "sector": "Financials", "spot": 50.0,
@@ -430,3 +437,17 @@ def test_batch_flag_on_writes(db_engine, monkeypatch):
     assert res["symbols_ok"] == 1
     # the compat rows landed (Postgres-write-failure signature would be 0)
     assert res["compat_rows_written"] >= 1
+
+
+def test_product_path_requests_the_implied_growth_correction(db_engine, monkeypatch):
+    """The rows this pipeline writes are what a user reads, so it must ask the
+    inversion for the corrected implied-growth bar. Research harnesses calling
+    build_distribution directly keep the default and are unaffected."""
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+
+    assert _BUILD_DIST_CALLS, "pipeline never called build_distribution"
+    assert all(c["apply_fix"] is True for c in _BUILD_DIST_CALLS), (
+        f"product path must pass apply_fix=True, got {_BUILD_DIST_CALLS}"
+    )

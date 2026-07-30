@@ -566,3 +566,44 @@ def test_runs_without_base_rates(db_engine):
     assert r["growth_durability_pct"] is None
     assert r["flags"]["no_cohort"] is True
     assert abs(r["solve"]["residual"]) <= inv._PRICE_TOL + 1e-9
+
+
+# ---------------------------------------------------------------------------
+# Product-scoped opt-in (R2/R3): the correction must reach the rows a user
+# reads, and must NOT reach the research baselines that share the same helper.
+# ---------------------------------------------------------------------------
+
+def test_apply_fix_threads_through_prior_assembler_signatures():
+    """assemble_prior / build_distribution must expose apply_fix, defaulting to
+    False, so an existing caller keeps the uncorrected behaviour without having
+    to opt out."""
+    import inspect
+    from app.engines.expectations import prior_assembler
+
+    for fn in (prior_assembler.assemble_prior, prior_assembler.build_distribution):
+        params = inspect.signature(fn).parameters
+        assert "apply_fix" in params, f"{fn.__name__} must accept apply_fix"
+        assert params["apply_fix"].default is False, f"{fn.__name__} must default to False"
+
+    inner = inspect.signature(prior_assembler._assemble).parameters
+    assert inner["apply_fix"].default is False
+
+
+def test_product_pipeline_opts_in_and_research_callers_do_not():
+    """The product path passes apply_fix=True; eval/journal harnesses that share
+    build_distribution must not, or their recorded baselines would shift."""
+    import inspect
+    from app.engines.expectations import expectations_pipeline
+
+    product_src = inspect.getsource(expectations_pipeline)
+    assert "apply_fix=True" in product_src, "product pipeline must opt in"
+
+    # The sealed forward-ledger seat reaches the inversion through
+    # assumption_formation.build_pit_kernel, never through prior_assembler.
+    from app.engines.expectations import prior_assembler
+    assembler_src = inspect.getsource(prior_assembler)
+    assert "apply_fix=apply_fix" in assembler_src, "must forward, not hardcode"
+    assert "apply_fix=True" not in assembler_src, (
+        "prior_assembler must never force the correction on — that would move "
+        "the research baselines that share this helper"
+    )
