@@ -100,14 +100,60 @@ def check_numbers_are_cited(output: dict, *, numeric_fields: Iterable[str]) -> d
               numeric_fields_present=present, has_citations=cited)
 
 
-def self_consistency(samples: list[dict], *, key: str) -> dict:
+# Which field carries an arm's primary judgment, and on what measurement scale.
+# A ratio-scale field (a growth rate) is summarised by coefficient of variation; a
+# bounded ordinal is not — see `self_consistency`. Order is preference order for
+# auto-detection when the caller does not name a key.
+CONSISTENCY_KEYS: tuple[tuple[str, str], ...] = (
+    ("g_base", "ratio"),
+    ("ordinal_score", "ordinal"),
+)
+_MAX_ORDINAL_SPREAD = float(os.getenv("JUDGMENT_MAX_ORDINAL_SPREAD", "1"))
+_MIN_ORDINAL_AGREEMENT = float(os.getenv("JUDGMENT_MIN_ORDINAL_AGREEMENT", "0.66"))
+
+
+def pick_consistency_key(samples: list[dict]) -> tuple[str | None, str]:
+    """Choose the field to measure dispersion on from what the samples actually carry.
+
+    Exists because naming one field for every arm is how this check went vacuous: a
+    key absent from the payload yields `n=0` -> `passed: None` -> "informational", so
+    the tier passes without the validity condition ever being evaluated. Absent-key
+    must therefore be a *detectable* condition, not a silent skip.
+    """
+    for cand, kind in CONSISTENCY_KEYS:
+        if any(_num(s.get(cand)) is not None for s in (samples or [])):
+            return cand, kind
+    return None, "ratio"
+
+
+def self_consistency(samples: list[dict], *, key: str | None = None,
+                     kind: str | None = None) -> dict:
     """Dispersion of one field across N samples drawn from the SAME pack.
 
-    Reported as coefficient of variation so it is comparable across fields with
-    different scales, and mean-centred at zero is handled by falling back to the
-    range. An arm whose own re-runs disagree cannot be compared to another arm: the
-    between-arm difference would be swamped by within-arm noise.
+    An arm whose own re-runs disagree cannot be compared to another arm: the
+    between-arm difference would be swamped by within-arm noise. So this is a
+    validity condition, not a quality score.
+
+    Scale matters. A ratio-scale field (revenue CAGR) is summarised by coefficient
+    of variation, comparable across fields of different magnitude. A bounded ordinal
+    (-2..+2) is NOT: its mean can sit at zero, where CV is undefined and any
+    fallback is arbitrary, and a fixed CV threshold is not commensurable with the
+    continuous case. Ordinals are gated on level spread plus modal agreement
+    instead, which is what "the arm repeats itself" means on that scale.
+
+    `key=None` auto-detects from the samples, so an arm that emits neither field is
+    reported as an explicit failure rather than skipped as informational.
     """
+    if key is None:
+        key, detected = pick_consistency_key(samples)
+        kind = kind or detected
+        if key is None:
+            return _v("self_consistency", False, key=None,
+                      n=len(samples or []),
+                      candidates=[k for k, _ in CONSISTENCY_KEYS],
+                      reason="no_known_judgment_field_in_samples")
+    kind = kind or dict(CONSISTENCY_KEYS).get(key, "ratio")
+
     vals = [_num(s.get(key)) for s in (samples or [])]
     vals = [v for v in vals if v is not None]
     if len(vals) < 2:
@@ -117,13 +163,23 @@ def self_consistency(samples: list[dict], *, key: str) -> dict:
     n = len(vals)
     mean = sum(vals) / n
     sd = (sum((v - mean) ** 2 for v in vals) / n) ** 0.5
-    spread = (max(vals) - min(vals))
+    spread = max(vals) - min(vals)
+    modal_agreement = max(vals.count(v) for v in vals) / n
+    common = dict(key=key, kind=kind, n=n, mean=round(mean, 6), sd=round(sd, 6),
+                  spread=round(spread, 6),
+                  modal_agreement=round(modal_agreement, 4),
+                  values=[round(v, 6) for v in vals])
+
+    if kind == "ordinal":
+        return _v("self_consistency",
+                  spread <= _MAX_ORDINAL_SPREAD
+                  and modal_agreement >= _MIN_ORDINAL_AGREEMENT,
+                  max_spread=_MAX_ORDINAL_SPREAD,
+                  min_agreement=_MIN_ORDINAL_AGREEMENT, **common)
+
     cv = (sd / abs(mean)) if abs(mean) > 1e-9 else (spread if spread > 0 else 0.0)
     return _v("self_consistency", cv <= _MAX_SELF_INCONSISTENCY,
-              key=key, n=n, mean=round(mean, 6), sd=round(sd, 6),
-              spread=round(spread, 6), cv=round(cv, 4),
-              threshold=_MAX_SELF_INCONSISTENCY,
-              values=[round(v, 6) for v in vals])
+              cv=round(cv, 4), threshold=_MAX_SELF_INCONSISTENCY, **common)
 
 
 # ---------------------------------------------------------------------------

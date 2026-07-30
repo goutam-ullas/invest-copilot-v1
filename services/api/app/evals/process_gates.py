@@ -272,6 +272,7 @@ def _refused(tier: str, checks) -> dict:
 
 
 def score_p2(*, output: dict, pack: dict, samples: list[dict] | None = None,
+             consistency_key: str | None = None,
              numeric_fields: tuple[str, ...] = ("g_base", "g_bull", "g_bear",
                                                 "terminal_margin")) -> dict:
     """Score an ALREADY-OBTAINED output against the P2 metrics.
@@ -286,7 +287,10 @@ def score_p2(*, output: dict, pack: dict, samples: list[dict] | None = None,
         jc.check_numbers_are_cited(output, numeric_fields=numeric_fields),
     ]
     if samples:
-        checks.append(jc.self_consistency(samples, key="g_base"))
+        # key=None so the field is chosen from what the arm actually emits. Naming
+        # "g_base" here measured the holistic arm (which emits `ordinal_score`) on a
+        # field it never produces, so its validity condition went unevaluated.
+        checks.append(jc.self_consistency(samples, key=consistency_key))
     else:
         checks.append({"check": "self_consistency", "passed": None,
                        "detail": {"reason": "no_samples_supplied"}})

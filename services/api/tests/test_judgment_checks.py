@@ -89,6 +89,47 @@ def test_self_consistency_handles_a_zero_mean_without_dividing_by_it():
     assert r["passed"] is not None  # falls back to spread, no ZeroDivisionError
 
 
+def test_naming_one_field_for_every_arm_was_vacuous():
+    """Regression on a REAL vacuous check. score_p2 hardcoded key="g_base", but the
+    holistic arm emits `ordinal_score` and never a g_base. So across a live 20-name
+    run the check returned n=0 -> passed None -> "informational", and the tier
+    reported passed=True with its validity condition never evaluated. Same class as
+    the midpoint-symmetry bug below: a metric that cannot fail.
+    """
+    holistic = [{"ordinal_score": -1}, {"ordinal_score": -1}, {"ordinal_score": -1}]
+
+    vacuous = jc.self_consistency(holistic, key="g_base")
+    assert vacuous["passed"] is None            # the old behaviour: unevaluated
+    assert vacuous["detail"]["reason"] == "need_at_least_2_samples"
+
+    r = jc.self_consistency(holistic)           # key=None -> detect from payload
+    assert r["detail"]["key"] == "ordinal_score"
+    assert r["passed"] is True
+
+
+def test_an_arm_emitting_no_known_judgment_field_fails_rather_than_skipping():
+    r = jc.self_consistency([{"mystery": 1}, {"mystery": 2}])
+    assert r["passed"] is False
+    assert r["detail"]["reason"] == "no_known_judgment_field_in_samples"
+
+
+def test_bounded_ordinals_are_not_scored_on_coefficient_of_variation():
+    """CV is not commensurable across scales. An ordinal straddling zero has a mean
+    at zero where CV is undefined, so a shared CV threshold would gate the two arms
+    on different things. Ordinals gate on level spread + modal agreement.
+    """
+    r = jc.self_consistency([{"ordinal_score": -1}, {"ordinal_score": 0},
+                             {"ordinal_score": 1}])
+    assert r["detail"]["kind"] == "ordinal"
+    assert "cv" not in r["detail"]
+    assert r["passed"] is False                 # 2 levels apart, no majority
+    assert r["detail"]["spread"] == 2
+
+    tight = jc.self_consistency([{"ordinal_score": -1}, {"ordinal_score": -1},
+                                 {"ordinal_score": -2}])
+    assert tight["passed"] is True              # 1 level, 2/3 agreement
+
+
 # ---------------------------------------------------------------------------
 # probability coherence
 # ---------------------------------------------------------------------------
