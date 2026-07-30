@@ -190,6 +190,16 @@ def _users_for_symbols(conn, symbols: list[str], region: str) -> dict[str, set[s
     except Exception as e:
         log.debug("engagement_notifier: watchlist lookup failed: %s", e)
 
+    # 2026-07-30 — demo sessions hold the seeded sample portfolio, so without
+    # this every triggered symbol fanned out to hundreds of ephemeral UUIDs
+    # that no person will ever read a notification for.
+    try:
+        from ..core.demo_users import is_demo_user
+        for uid in [u for u in user_syms if is_demo_user(u)]:
+            user_syms.pop(uid, None)
+    except Exception as e:
+        log.debug("engagement_notifier: demo filter skipped: %s", e)
+
     return user_syms
 
 

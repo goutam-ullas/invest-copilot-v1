@@ -353,13 +353,18 @@ def check_trial_expiry_emails() -> dict:
         sent_count = 0
 
         with eng.connect() as conn:
-            rows = conn.execute(text("""
+            # Demo sessions used to acquire a default-Pro subscription row on
+            # first /auth/me, so they land in this table too (~28 orphan rows on
+            # prod). They have no address, but exclude them explicitly.
+            from ..core.demo_users import not_demo_clause
+            rows = conn.execute(text(f"""
                 SELECT us.user_id, us.plan_tier, us.trial_ends_at,
                        us.trial_email_last_stage, au.email
                 FROM user_subscriptions us
                 JOIN app_users au ON au.id = us.user_id
                 WHERE us.trial_ends_at IS NOT NULL
                   AND us.trial_ends_at <= :cutoff
+                  AND {not_demo_clause("au")}
                   AND COALESCE(us.trial_email_last_stage, '') <> 'expired'
             """), {"cutoff": cutoff.isoformat()}).fetchall()
 
@@ -448,11 +453,13 @@ def check_onboarding_reminder_emails() -> dict:
         sent_count = 0
 
         with eng.connect() as conn:
-            rows = conn.execute(text("""
+            from ..core.demo_users import not_demo_clause
+            rows = conn.execute(text(f"""
                 SELECT id, email
                 FROM app_users
                 WHERE COALESCE(onboarding_done, FALSE) = FALSE
                   AND email IS NOT NULL
+                  AND {not_demo_clause("app_users")}
                   AND created_at <= :gate
                   AND created_at >= :floor
                   AND onboarding_reminder_sent_at IS NULL

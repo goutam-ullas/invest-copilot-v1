@@ -55,6 +55,30 @@ def get_user_plan(user_id: str) -> dict:
         }
     Never raises — returns Starter plan on any error.
     """
+    # 2026-07-30 — demo sessions read as Pro without a subscription row.
+    # `require_plan` has bypassed on the `is_demo` JWT claim since 2026-05-17,
+    # but every plan check that only has a user_id (copilot deep tools,
+    # analysis_eligibility, coverage caps, usage quotas) went through this
+    # function instead, and passed only because `_touch_user` granted every
+    # new account default Pro — including ephemeral demo UUIDs, which is what
+    # left orphan `user_subscriptions` rows for `subscription_cleanup` to
+    # delete nightly. The grant is gone; state the intent here instead, so the
+    # DB-side answer matches the JWT-side one and demo still sees full Pro.
+    try:
+        from ..core.demo_users import is_demo_user
+        if is_demo_user(user_id):
+            return {
+                "tier": "pro",
+                "status": "active",
+                "is_trial": False,
+                "trial_ends_at": None,
+                "days_remaining": None,
+                "stripe_customer_id": None,
+                "is_demo": True,
+            }
+    except Exception:
+        pass
+
     try:
         eng = get_engine()
         with eng.connect() as conn:

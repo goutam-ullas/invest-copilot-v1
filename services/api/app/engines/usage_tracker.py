@@ -112,7 +112,8 @@ def check_limit(user_id: str, feature: str) -> dict:
     if feature not in _FEATURE_MAP:
         return {"allowed": True, "used": 0, "limit": 999}
 
-    # Pro users bypass all limits
+    # Pro users bypass all limits. Demo sessions read as Pro here too — see
+    # the demo branch in `billing.get_user_plan` (2026-07-30).
     try:
         from .billing import is_plan_at_least
         if is_plan_at_least(user_id, "pro"):

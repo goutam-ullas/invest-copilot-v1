@@ -8,9 +8,15 @@ built on a miscount; both are kept below so the correction is legible.
 v1 read `count(DISTINCT user_id) FROM portfolio_positions` as a user count and got
 590, with AAPL/NVDA/GOOGL "held by ~579 users". They are not users. `app_users` has
 582 rows of which exactly **6 carry an email**; the other 576 are demo sessions,
-created per visit. `app_users.is_demo` is **False on all 582 rows**, so the column
-that exists to separate them is never set and nothing in the schema distinguishes a
+created per visit. `app_users.is_demo` was **False on all 582 rows**, so the column
+that exists to separate them was never set and nothing in the schema distinguished a
 demo session from a customer.
+
+(FIXED 2026-07-30 — `is_demo` is now written at demo-session creation and on the
+`/auth/me` touch path, and migration `v20260730_0233` backfilled the 574 historical
+rows that carry structural demo evidence. `app.core.demo_users` is the shared read
+side. v2's membership is unchanged: it was derived from the same cohort, just
+identified by a heuristic instead of the flag.)
 
 Real holdings are 5 email-bearing accounts, 85 positions, 68 symbols — mostly one
 seeded sample portfolio. Weighting a research universe by that weights it by a
