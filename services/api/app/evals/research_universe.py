@@ -49,6 +49,19 @@ RESEARCH_UNIVERSE_ID = "ru:v1"
 #   `SalesRevenueNet`) — matching only "Revenues" reports AAPL as having zero
 #   revenue history, which is how this list was nearly built wrong.
 #
+#   Two footnotes on how that gate differs from what the engine actually gets,
+#   recorded 2026-07-30 so the difference is not rediscovered:
+#     * the gate ORs the concept set; `forward_model._fetch_concept` is
+#       first-match-wins on ONE concept, so the gate can overcount. AEM counts
+#       10 FY years across the set but the engine returns 3 from the first
+#       matching tag alone. No CORE member is affected (all match on a single
+#       tag), but a future addition should be checked against `_fetch_concept`,
+#       not against the OR.
+#     * `_fetch_concept` filters `unit IN ('USD','shares','pure')`. A gate query
+#       that omits the unit filter overstates coverage for foreign filers who
+#       report in local currency (BABA tags `Revenues` for 14 FY years in CNY
+#       but only 12 in USD). The numbers above are unit-filtered.
+#
 # Hygiene exclusions, recorded because a frozen list must state its own exceptions:
 #   * APPL — a TYPO of AAPL sitting in one user's portfolio, with 0 price rows and
 #     0 company_facts. Unrunnable by construction. Worth fixing at source.
@@ -57,11 +70,40 @@ RESEARCH_UNIVERSE_ID = "ru:v1"
 #   * SQ — superseded by XYZ after the Block rename; both were present.
 #
 # KNOWN GAP, deliberately not hidden: TSM is held by 529 users and FAILS the
-# revenue gate — it files 20-F as an ADR, so its fundamentals are not in the
-# concepts read here. A top-10-visibility name that the engine cannot price is a
-# real product hole, not a rounding error. It is excluded from CORE rather than
-# admitted on degraded data, and it should be fixed by extending ADR concept
-# coverage, not by relaxing the gate.
+# revenue gate. A top-10-visibility name the engine cannot price is a real
+# product hole, not a rounding error.
+#
+# The cause was MIS-STATED here until 2026-07-30. The note used to read "its
+# fundamentals are not in the concepts read here … fix by extending ADR concept
+# coverage". That is wrong, and it cost an investigation: extending the concept
+# list does nothing for TSM. Measured on prod —
+#   * `company_facts` holds 45 rows for TSM under exactly TWO concepts, `Assets`
+#     and `Cash`. There is no revenue row under ANY concept name, us-gaap or
+#     ifrs-full. Nothing to alias to.
+#   * SEC's companyfacts payload for CIK 0001046179 holds 334 `ifrs-full`
+#     concepts, including `Revenue` in both TWD and USD. The data exists
+#     upstream; our stored copy is a truncated ingest.
+#   * Re-running the CURRENT deployed extractor
+#     (`docloader._extract_fact_rows_from_companyfacts_payload`) against that
+#     live payload yields 3,346 rows across 379 (concept, unit) pairs. The code
+#     is not the limitation — the stored rows are stale, from an ingest that ran
+#     under a narrower configuration.
+# So the blocker is an INGEST gap, not concept coverage. The unblock is a facts
+# re-ingest for TSM, not a mapping change.
+#
+# TSM is not the only one: 22 of the 2,172 symbols in `company_facts` carry <= 3
+# distinct concepts, all with the same signature. They are listed in
+# `INGEST_STARVED_ADRS` below.
+#
+# One caveat to settle BEFORE admitting TSM on a re-ingest, so it is not decided
+# by accident: the re-ingest would land exactly 5 distinct USD FY revenue years
+# (2020-2024) — the bare minimum — and those USD values are convenience
+# translations, each 20-F translating at its own spot rate. A 5-point series
+# assembled across vintages therefore mixes FX rates and conflates currency moves
+# with revenue growth. Passing the gate on that is not the same as being
+# priceable. The clean answer is TWD revenue plus an explicit FX conversion,
+# which `_fetch_concept`'s deliberate USD-only filter does not currently allow.
+# Excluded rather than admitted on degraded data; the gate stays where it is.
 CORE_V1: tuple[str, ...] = (
     "AA", "AAPL", "ABBV", "ABT", "ADM", "AEP", "AFL", "AHR", "AMD", "AMZN",
     "ARM", "AVGO", "BABA", "BKNG", "CAH", "CAT", "CEG", "COST", "CPT", "CRH",
@@ -84,8 +126,23 @@ EXCLUSIONS: dict[str, str] = {
     "APPL": "typo of AAPL; 0 price rows, 0 company_facts, unrunnable",
     "GOOG": "duplicate share class of GOOGL (1 holder vs 579)",
     "SQ": "superseded by XYZ after the Block ticker rename",
-    "TSM": "20-F ADR filer; revenue absent from the concepts read (KNOWN GAP, 529 holders)",
+    "TSM": (
+        "20-F ADR filer; company_facts holds 45 rows under 2 concepts (Assets, Cash) "
+        "and NO revenue row under any concept — an ingest gap, not a concept-mapping "
+        "gap: SEC's payload has 334 ifrs-full concepts incl. Revenue in USD "
+        "(KNOWN GAP, 529 holders)"
+    ),
 }
+
+# Symbols whose `company_facts` copy is truncated the same way TSM's is: a handful
+# of concepts where SEC's payload carries hundreds. Recorded so the next coverage
+# audit reads this instead of re-deriving it, and so a re-ingest can be scoped.
+# None are in CORE — they are listed because the ingest gap is the shared cause.
+INGEST_STARVED_ADRS: tuple[str, ...] = (
+    "ARGX", "AZ", "BHP", "BP", "BTI", "CCJ", "CNQ", "CVE", "DEO", "GRAB",
+    "GSK", "KGC", "NOK", "NU", "NVS", "PAAS", "RIO", "SAP", "SHEL", "SPOT",
+    "TSM", "WPM",
+)
 
 # Refresh cadence by stratum, in days. Showcase is what 500+ demo sessions land on,
 # so it carries the tightest budget; the rest exists to keep measurement and product
@@ -170,6 +227,8 @@ def describe() -> dict:
             "recreated per demo session, not organic user demand",
             "US-listed only — HSBA.L and other non-US lines cannot be priced by a "
             "region='us' pipeline",
-            "ADR gap — 20-F filers (TSM) fail the revenue gate and are absent",
+            "ADR gap — 20-F filers (TSM) fail the revenue gate and are absent; the "
+            "cause is a truncated company_facts ingest, not concept coverage",
         ],
+        "ingest_starved": list(INGEST_STARVED_ADRS),
     }

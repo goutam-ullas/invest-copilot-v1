@@ -17,6 +17,20 @@ def test_core_is_frozen_and_hashes_its_own_membership():
     assert list(ru.CORE_V1) == sorted(ru.CORE_V1), "kept sorted so diffs are readable"
 
 
+def test_membership_hash_is_pinned_so_an_edit_cannot_pass_silently():
+    """`universe_sha` only makes an edit DETECTABLE if something checks the
+    value. Pinning it here is what turns "frozen" into an assertion: changing
+    CORE_V1 now requires changing this literal in the same commit, which is
+    exactly the deliberate act the freeze is meant to force.
+
+    Pinned 2026-07-30, unchanged by the IFRS revenue-concept extension in
+    `forward_model._CONCEPT_MAP` — that widened what the engine can price
+    (15 ADRs) without moving any frozen membership."""
+    assert len(ru.CORE_V1) == 72
+    assert ru.universe_sha() == (
+        "36390ef5818b820b38aaa05785d25a9801a25caa0141f1d5a7b2d2ee43494f70")
+
+
 def test_core_is_a_superset_of_the_measurement_universe_where_runnable():
     """The defect this list exists to fix. On prod only 12 of 47 mu:v1 names had a
     coverage tier, so ledger cells and product rows described different companies.
@@ -44,6 +58,30 @@ def test_the_known_adr_gap_is_recorded_not_quietly_dropped():
     assert "TSM" not in ru.CORE_V1
     assert "ADR" in ru.EXCLUSIONS["TSM"] or "20-F" in ru.EXCLUSIONS["TSM"]
     assert "529" in ru.EXCLUSIONS["TSM"], "the visibility cost should stay visible"
+
+
+def test_the_tsm_reason_names_the_ingest_gap_not_concept_coverage():
+    """The recorded cause used to say "revenue absent from the concepts read",
+    which sent an investigation into extending `forward_model._CONCEPT_MAP`.
+    That fixes nothing: TSM has no revenue row under ANY concept — its
+    company_facts copy holds 2 concepts where SEC's payload holds 334. A wrong
+    stated cause is worse than no cause, so the text must name the ingest."""
+    reason = ru.EXCLUSIONS["TSM"].lower()
+    assert "ingest" in reason, "the reason must point at the ingest, not the mapping"
+    assert "no revenue row under any concept" in reason, (
+        "must be explicit that extending the concept list cannot fix TSM")
+
+
+def test_ingest_starved_names_are_listed_and_disjoint_from_core():
+    """TSM is not a one-off — 22 symbols carry <=3 concepts. Listing the cohort
+    means the next coverage audit reads it instead of re-deriving it."""
+    assert "TSM" in ru.INGEST_STARVED_ADRS
+    assert len(ru.INGEST_STARVED_ADRS) == 22, "the measured cohort size, 2026-07-30"
+    assert list(ru.INGEST_STARVED_ADRS) == sorted(ru.INGEST_STARVED_ADRS)
+    assert len(set(ru.INGEST_STARVED_ADRS)) == len(ru.INGEST_STARVED_ADRS)
+    assert not set(ru.INGEST_STARVED_ADRS) & set(ru.CORE_V1), (
+        "a name the engine cannot price must not sit in the frozen core")
+    assert ru.describe()["ingest_starved"] == list(ru.INGEST_STARVED_ADRS)
 
 
 def test_showcase_is_a_subset_of_core_and_ordered_reproducibly():
