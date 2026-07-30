@@ -13,8 +13,8 @@ def test_core_is_frozen_and_hashes_its_own_membership():
     sha = ru.universe_sha()
     assert len(sha) == 64
     assert ru.universe_sha() == sha           # stable across calls
-    assert len(ru.CORE_V1) == len(set(ru.CORE_V1)), "no duplicate symbols"
-    assert list(ru.CORE_V1) == sorted(ru.CORE_V1), "kept sorted so diffs are readable"
+    assert len(ru.CORE_V2) == len(set(ru.CORE_V2)), "no duplicate symbols"
+    assert list(ru.CORE_V2) == sorted(ru.CORE_V2), "kept sorted so diffs are readable"
 
 
 def test_core_is_a_superset_of_the_measurement_universe_where_runnable():
@@ -24,7 +24,7 @@ def test_core_is_a_superset_of_the_measurement_universe_where_runnable():
     overlap = set(ru.measurement_overlap())
     assert overlap, "core and mu:v1 must not be disjoint"
     # Names in mu:v1 but not core are only permitted if explicitly excluded.
-    missing = set(mu.members()) - set(ru.CORE_V1) - set(ru.EXCLUSIONS)
+    missing = set(mu.members()) - set(ru.CORE_V2) - set(ru.EXCLUSIONS)
     assert len(overlap) >= len(missing), (
         "most of mu:v1 should carry a product row; unexplained gaps defeat the point")
 
@@ -32,23 +32,23 @@ def test_core_is_a_superset_of_the_measurement_universe_where_runnable():
 def test_hygiene_exclusions_are_absent_and_each_carries_a_reason():
     """A frozen list must state its own exceptions rather than discover them later."""
     for sym, reason in ru.EXCLUSIONS.items():
-        assert sym not in ru.CORE_V1, f"{sym} is excluded but present in CORE"
+        assert sym not in ru.CORE_V2, f"{sym} is excluded but present in CORE"
         assert reason and len(reason) > 10, f"{sym} excluded without a stated reason"
     assert "APPL" in ru.EXCLUSIONS   # typo ticker, 0 price rows
-    assert "GOOG" in ru.EXCLUSIONS and "GOOGL" in ru.CORE_V1   # one issuer, one slot
+    assert "GOOG" in ru.EXCLUSIONS and "GOOGL" in ru.CORE_V2   # one issuer, one slot
 
 
 def test_the_known_adr_gap_is_recorded_not_quietly_dropped():
-    """TSM has 529 holders and cannot be priced (20-F filer). Excluding it is
-    correct; excluding it SILENTLY would hide a real product hole."""
-    assert "TSM" not in ru.CORE_V1
-    assert "ADR" in ru.EXCLUSIONS["TSM"] or "20-F" in ru.EXCLUSIONS["TSM"]
-    assert "529" in ru.EXCLUSIONS["TSM"], "the visibility cost should stay visible"
+    """TSM sits in the demo portfolio and cannot be priced (20-F filer). Excluding
+    it is correct; excluding it SILENTLY would hide a real product hole."""
+    assert "TSM" not in ru.CORE_V2
+    assert "20-F" in ru.EXCLUSIONS["TSM"]
+    assert "demo portfolio" in ru.EXCLUSIONS["TSM"], "the cost should stay visible"
 
 
 def test_showcase_is_a_subset_of_core_and_ordered_reproducibly():
-    assert set(ru.SHOWCASE) <= set(ru.CORE_V1)
-    assert ru.showcase() == tuple(s for s in ru.CORE_V1 if s in ru.SHOWCASE)
+    assert set(ru.SHOWCASE) <= set(ru.CORE_V2)
+    assert ru.showcase() == tuple(s for s in ru.CORE_V2 if s in ru.SHOWCASE)
     assert len(ru.showcase()) == len(ru.SHOWCASE)
 
 
@@ -75,16 +75,46 @@ def test_tail_excludes_core_and_the_hygiene_exclusions():
 
 def test_describe_states_its_biases_rather_than_hiding_them():
     d = ru.describe()
-    assert d["universe_id"] == "ru:v1"
+    assert d["universe_id"] == "ru:v2"
     assert d["sha"] == ru.universe_sha()
-    assert d["n_core"] == len(ru.CORE_V1)
+    assert d["n_core"] == len(ru.CORE_V2)
     assert len(d["disclosed_biases"]) >= 4
     joined = " ".join(d["disclosed_biases"]).lower()
     assert "survivorship" in joined
-    assert "demo" in joined, "showcase is demo-portfolio weighted, not organic demand"
+    assert "mega-cap skew" in joined, "the one measured deviation must stay stated"
+    assert "small-cap" in joined, "the pool cannot speak to small caps; say so"
 
 
 def test_cadence_prioritises_the_names_users_actually_see():
     c = ru.CADENCE_DAYS
     assert c["showcase"] < c["core"] < c["tail"], (
         "500+ demo sessions land on showcase; it cannot refresh slowest")
+
+
+def test_v1_is_retained_as_superseded_rather_than_rewritten():
+    """v1 was holdings-weighted on a count of demo sessions. It is kept verbatim:
+    a frozen list that gets quietly rewritten was never frozen, and a run sealed
+    against ru:v1 has to stay interpretable."""
+    assert hasattr(ru, "CORE_V1")
+    assert ru.CORE_V1 != ru.CORE_V2
+    assert ru.members() is ru.CORE_V2, "accessors must serve the ACTIVE list"
+
+
+def test_selection_spans_sectors_rather_than_proxying_one():
+    """Representativeness is a claim about spread. A universe that is 40% one
+    sector cannot support a cross-sectional read, whatever its size."""
+    from collections import Counter
+    # sector membership is not stored here, so assert the weaker structural claim:
+    # the list is large enough and diverse enough in first letters to not be a
+    # single-industry slice. The measured sector check lives in the derivation
+    # script; this pins that the list did not collapse to a handful of names.
+    assert len(ru.CORE_V2) >= 100, "too small to stratify 11 sectors meaningfully"
+    assert len(set(s[0] for s in ru.CORE_V2)) >= 15
+
+
+def test_showcase_is_the_demo_portfolio_not_a_demand_signal():
+    """Naming matters here: the holder counts behind these names are demo sessions,
+    since app_users.is_demo is False on every row and only 6 rows carry an email."""
+    assert set(ru.SHOWCASE) <= set(ru.CORE_V2)
+    assert "TSM" not in ru.SHOWCASE, "in the demo portfolio but not runnable"
+    assert len(ru.SHOWCASE) >= 5

@@ -1,23 +1,35 @@
 # app/evals/research_universe.py
 """The RESEARCH universe — what the expectations engine refreshes, versioned.
 
-Why this exists, and why it is not just "the symbols users hold".
+ru:v2 is REPRESENTATIVE by construction. ru:v1 was holdings-weighted and that was
+built on a miscount; both are kept below so the correction is legible.
 
-Three sets were supposed to describe the same companies and did not. Measured
-2026-07-30 on prod: `active_coverage + recently_researched` held 44 names, users
-held 133, and the sealed measurement universe `mu:v1` held 47 — but only 12 of the
-47 measurement names carried a coverage tier, and 114 held names carried none. So
-the forward ledger accrued cells for companies the product never rendered, and the
-product rendered companies the ledger never scored. Nothing could transfer between
-them. CORE below is deliberately a SUPERSET of `mu:v1` so that every measurement
-cell also has a product row.
+--- why v1 was wrong -------------------------------------------------------
+v1 read `count(DISTINCT user_id) FROM portfolio_positions` as a user count and got
+590, with AAPL/NVDA/GOOGL "held by ~579 users". They are not users. `app_users` has
+582 rows of which exactly **6 carry an email**; the other 576 are demo sessions,
+created per visit. `app_users.is_demo` is **False on all 582 rows**, so the column
+that exists to separate them is never set and nothing in the schema distinguishes a
+demo session from a customer.
 
-The second thing the data said. 590 users hold 4,776 positions, but only 29 symbols
-are held by more than one user: 8 names sit at 529-580 holders (the demo portfolio,
-recreated per demo session), 2 at 51, 19 at 2, and 104 at exactly 1. Product
-visibility is therefore concentrated in ~10 names, not spread over 133 — and those
-10 were being served valuations 22 days old. Refresh priority follows holder count,
-which is why `showcase` is its own stratum rather than a slice of "held".
+Real holdings are 5 email-bearing accounts, 85 positions, 68 symbols — mostly one
+seeded sample portfolio. Weighting a research universe by that weights it by a
+single portfolio and calls the result demand.
+
+--- what v2 does instead ---------------------------------------------------
+Stratifies over the RUNNABLE POOL on the axes that decide whether a cross-sectional
+read generalises — sector, size, style — and forces in only what must be present:
+  * mu:v1 (47/47) so every measurement cell also has a product row. Before this,
+    only 12 of 47 measurement names carried any coverage, so the forward ledger
+    scored companies the product never rendered and vice versa.
+  * the demo portfolio (7 runnable) because it is the product's front door: every
+    demo session renders it, and it was serving 22-day-old valuations.
+  * holdings of the 5 real accounts (52 runnable).
+Then fills to ~120 with a per-sector quota proportional to the pool's own sector
+shares, picking evenly along a value-minus-growth axis inside each sector so the
+selection spans styles rather than clustering on whatever the screener ranks top.
+
+Derivation: `scratchpad/build_ru2.py`, deterministic given the pool.
 
 CORE is FROZEN here (git history is the pre-registration; a table row can be edited
 quietly) and carries a hash of its own membership so a silent change is detectable.
@@ -30,13 +42,17 @@ from __future__ import annotations
 
 import hashlib
 
-RESEARCH_UNIVERSE_ID = "ru:v1"
+RESEARCH_UNIVERSE_ID = "ru:v2"
 
-# --- v1 -------------------------------------------------------------------
-# Derived 2026-07-30 from prod by an explicit, reproducible rule, then FROZEN.
+# --- v2 (ACTIVE) ----------------------------------------------------------
+# Derived 2026-07-30 from prod, deterministic given the pool, then FROZEN.
 #
-# CORE = (showcase ∪ mu:v1 ∪ active_coverage ∪ recently_researched) ∩ runnable
-#        − hygiene exclusions
+# CORE_V2 = forced ∪ stratified_fill, over the RUNNABLE pool (476 names)
+#   forced         = (mu:v1 ∪ demo_portfolio ∪ real_account_holdings) ∩ runnable
+#   stratified_fill= per-sector quota ∝ the pool's own sector shares; within a
+#                    sector, candidates sorted on (score_value − score_growth) and
+#                    sampled at even intervals, so the selection spans the style
+#                    spectrum instead of clustering on the screener's top ranks
 #
 # "runnable" reuses mu:v1's coverage gates so a name cannot enter here and abstain
 # there:
@@ -47,21 +63,48 @@ RESEARCH_UNIVERSE_ID = "ru:v1"
 #   Revenue is matched across the concept set forward_model actually reads
 #   (`Revenues`, `RevenueFromContractWithCustomer{Ex,In}cludingAssessedTax`,
 #   `SalesRevenueNet`) — matching only "Revenues" reports AAPL as having zero
-#   revenue history, which is how this list was nearly built wrong.
+#   revenue history, which is how this list was nearly built inside out.
+#
+# MEASURED representativeness vs the pool (the claim, checked rather than asserted):
+#   sector shares    within 0-2pp on all 11 sectors
+#   value  z-score   pool p25/med/p75 −0.54/−0.17/+0.36  vs  sel −0.53/−0.20/+0.30
+#   growth z-score   pool −0.68/−0.02/+0.64              vs  sel −0.56/+0.10/+0.81
+#   quality z-score  pool −0.58/+0.00/+0.39              vs  sel −0.69/−0.03/+0.58
+#   cap tier         DEVIATES: mega 29% of the selection vs 12% of the pool. The
+#                    forced inclusions are mega-heavy and were not going to be
+#                    dropped, so this skew is accepted and disclosed, not hidden.
 #
 # Hygiene exclusions, recorded because a frozen list must state its own exceptions:
-#   * APPL — a TYPO of AAPL sitting in one user's portfolio, with 0 price rows and
-#     0 company_facts. Unrunnable by construction. Worth fixing at source.
-#   * GOOG — duplicate share class; GOOGL retained (579 holders vs 1). Same rule
-#     mu:v1 applies: one issuer must not occupy two slots.
+#   * APPL — a TYPO of AAPL, 0 price rows and 0 company_facts. Unrunnable.
+#   * GOOG — duplicate share class; GOOGL retained. One issuer, one slot (mu:v1's
+#     rule). GOOG appears in exactly one portfolio, GOOGL in the demo portfolio.
 #   * SQ — superseded by XYZ after the Block rename; both were present.
 #
-# KNOWN GAP, deliberately not hidden: TSM is held by 529 users and FAILS the
+# KNOWN GAP, deliberately not hidden: TSM sits in the demo portfolio and FAILS the
 # revenue gate — it files 20-F as an ADR, so its fundamentals are not in the
-# concepts read here. A top-10-visibility name that the engine cannot price is a
-# real product hole, not a rounding error. It is excluded from CORE rather than
-# admitted on degraded data, and it should be fixed by extending ADR concept
-# coverage, not by relaxing the gate.
+# concepts read here. A front-door name the engine cannot price is a real product
+# hole, not a rounding error. Excluded rather than admitted on degraded data; the
+# fix is extending ADR concept coverage, not relaxing the gate.
+CORE_V2: tuple[str, ...] = (
+    "AA", "AAL", "AAPL", "ABBNY", "ABBV", "ABNB", "ABT", "ACA", "ADBE", "AEP",
+    "ALNY", "AMAT", "AMD", "AMZN", "APP", "APTV", "ARES", "ARM", "ASML", "AVGO",
+    "AXP", "BABA", "BIIB", "BKNG", "BRK-B", "BSX", "BWXT", "CAT", "CDE", "CEG",
+    "CF", "CLSK", "CMI", "COST", "CPT", "CRH", "CRM", "CTSH", "CVX", "DASH",
+    "DIS", "EBAY", "EMR", "ENVX", "EOG", "EQIX", "ET", "EW", "FRSH", "FSLR",
+    "FTAI", "FUTU", "GCT", "GE", "GOOGL", "GWW", "HD", "HUT", "INTC", "ISRG",
+    "JNJ", "JOBY", "JPM", "KO", "KR", "LAMR", "LEU", "LHX", "LI", "LIN",
+    "LLY", "LMT", "MCO", "MDT", "MET", "META", "MMM", "MSCI", "MSFT", "MU",
+    "NFLX", "NKE", "NOC", "NOW", "NVDA", "NVR", "OKTA", "OXY", "PANW", "PCG",
+    "PEP", "PG", "PGR", "PRCT", "QCOM", "RBLX", "RGLD", "RIOT", "RTX", "RUN",
+    "SE", "SHOP", "SMR", "SO", "SONO", "SPG", "SPGI", "SYY", "T", "TOST",
+    "TRV", "TSLA", "UBER", "UNH", "UPS", "VEEV", "WELL", "WMT", "XOM", "XPEV",
+    "XYZ", "YUM",
+)
+
+# SUPERSEDED by CORE_V2 — kept because a frozen list that is quietly rewritten was
+# never frozen. v1 was holdings-weighted on a user count that was really a count of
+# demo sessions (see module docstring). Not used by any accessor; retained for
+# provenance and so a run sealed against ru:v1 stays interpretable.
 CORE_V1: tuple[str, ...] = (
     "AA", "AAPL", "ABBV", "ABT", "ADM", "AEP", "AFL", "AHR", "AMD", "AMZN",
     "ARM", "AVGO", "BABA", "BKNG", "CAH", "CAT", "CEG", "COST", "CPT", "CRH",
@@ -73,34 +116,36 @@ CORE_V1: tuple[str, ...] = (
     "WMT", "XOM",
 )
 
-# Why each name is in CORE. A name can carry several tags; refresh cadence is keyed
-# off the strongest one. Tags exist so a run can be scoped cheaply ("just showcase",
-# "just the measurement overlap") instead of always paying for the whole list.
-SHOWCASE: frozenset[str] = frozenset({          # >= 50 holders; drives what users see
-    "AAPL", "AMZN", "AVGO", "GOOGL", "JPM", "META", "MSFT", "NVDA", "TSLA",
+# The demo portfolio: what EVERY demo session renders, so it is the product's front
+# door regardless of how few real accounts exist. Named `SHOWCASE` rather than
+# "most held" because the holder count behind it is demo sessions, not demand.
+SHOWCASE: frozenset[str] = frozenset({
+    "AAPL", "AMZN", "AVGO", "GOOGL", "META", "MSFT", "NVDA",
 })
 
 EXCLUSIONS: dict[str, str] = {
     "APPL": "typo of AAPL; 0 price rows, 0 company_facts, unrunnable",
-    "GOOG": "duplicate share class of GOOGL (1 holder vs 579)",
+    "GOOG": "duplicate share class of GOOGL; one issuer must not occupy two slots",
     "SQ": "superseded by XYZ after the Block ticker rename",
-    "TSM": "20-F ADR filer; revenue absent from the concepts read (KNOWN GAP, 529 holders)",
+    "TSM": ("20-F ADR filer; revenue absent from the concepts read. KNOWN GAP — it "
+            "sits in the demo portfolio, so it is a front-door name the engine "
+            "cannot price"),
 }
 
-# Refresh cadence by stratum, in days. Showcase is what 500+ demo sessions land on,
-# so it carries the tightest budget; the rest exists to keep measurement and product
-# describing the same companies and moves on the slower clock.
+# Refresh cadence by stratum, in days. Showcase is the demo portfolio — the surface
+# every demo session renders — so it carries the tightest budget; the rest exists to
+# keep measurement and product describing the same companies, on a slower clock.
 CADENCE_DAYS: dict[str, int] = {"showcase": 7, "core": 30, "tail": 90}
 
 
 def members() -> tuple[str, ...]:
-    """The frozen CORE list."""
-    return CORE_V1
+    """The frozen CORE list (v2)."""
+    return CORE_V2
 
 
 def showcase() -> tuple[str, ...]:
-    """The highest-visibility subset, in CORE order so runs are reproducible."""
-    return tuple(s for s in CORE_V1 if s in SHOWCASE)
+    """The demo portfolio, in CORE order so runs are reproducible."""
+    return tuple(s for s in CORE_V2 if s in SHOWCASE)
 
 
 def measurement_overlap() -> tuple[str, ...]:
@@ -111,7 +156,7 @@ def measurement_overlap() -> tuple[str, ...]:
     """
     from .measurement_universe import members as mu_members
     mu = set(mu_members())
-    return tuple(s for s in CORE_V1 if s in mu)
+    return tuple(s for s in CORE_V2 if s in mu)
 
 
 def universe_sha() -> str:
@@ -120,7 +165,7 @@ def universe_sha() -> str:
     Covers the sorted CORE only. Tags and cadence are metadata about how the list is
     USED; membership is what a cross-sectional statistic depends on.
     """
-    return hashlib.sha256("|".join(sorted(CORE_V1)).encode()).hexdigest()
+    return hashlib.sha256("|".join(sorted(CORE_V2)).encode()).hexdigest()
 
 
 def tail_symbols(conn) -> tuple[str, ...]:
@@ -138,7 +183,7 @@ def tail_symbols(conn) -> tuple[str, ...]:
         )).fetchall()
     except Exception:
         return ()
-    core = set(CORE_V1)
+    core = set(CORE_V2)
     return tuple(sorted(
         r[0] for r in rows if r[0] and r[0] not in core and r[0] not in EXCLUSIONS
     ))
@@ -148,28 +193,34 @@ def describe() -> dict:
     """Self-describing record, sealed alongside a run so the list is auditable."""
     return {
         "universe_id": RESEARCH_UNIVERSE_ID,
-        "n_core": len(CORE_V1),
+        "n_core": len(CORE_V2),
         "sha": universe_sha(),
         "derived": "2026-07-30",
         "strata": {
             "showcase": len(SHOWCASE),
-            "core": len(CORE_V1),
+            "core": len(CORE_V2),
             "measurement_overlap": len(measurement_overlap()),
         },
         "cadence_days": dict(CADENCE_DAYS),
         "exclusions": dict(EXCLUSIONS),
         "inclusion_rule": (
-            "(showcase>=50 holders ∪ mu:v1 ∪ active_coverage ∪ recently_researched) "
-            "∩ (>=5 distinct FY revenue years with filed, >=500 daily price rows) "
-            "− hygiene exclusions"
+            "forced((mu:v1 ∪ demo_portfolio ∪ real_account_holdings) ∩ runnable) "
+            "∪ stratified_fill(per-sector quota ∝ pool sector shares, sampled "
+            "evenly along score_value−score_growth) ; runnable = >=5 distinct FY "
+            "revenue years with filed AND >=500 daily price rows ; − hygiene exclusions"
         ),
         "disclosed_biases": [
+            "mega-cap skew — 29% of the selection vs 12% of the pool, because the "
+            "forced inclusions (mu:v1, demo portfolio) are mega-heavy",
+            "small-caps barely present — the runnable pool itself holds only 8 "
+            "names under $2B, so this universe cannot speak to small caps",
             "survivorship — every member is listed and covered TODAY",
-            "large-cap tilt — the coverage gates favour long-established filers",
-            "demo-portfolio weighting — showcase reflects the sample portfolio "
-            "recreated per demo session, not organic user demand",
+            "coverage-pool inheritance — representative OF THE 476 RUNNABLE NAMES, "
+            "not of the investable market; the pool's own gaps are inherited",
             "US-listed only — HSBA.L and other non-US lines cannot be priced by a "
             "region='us' pipeline",
             "ADR gap — 20-F filers (TSM) fail the revenue gate and are absent",
+            "style axis is screener-derived — stratification uses score_value and "
+            "score_growth, so it inherits whatever those definitions encode",
         ],
     }
