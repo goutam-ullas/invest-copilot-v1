@@ -269,12 +269,23 @@ def eval_acc_snapshot_health(max_age_days: int = _ACC_SNAPSHOT_MAX_AGE_DAYS) -> 
             if not latest:
                 return _skip("no_acc_daily_rows_job_not_yet_running")
             latest_date = str(latest)[:10]
+            # 2026-07-30 — the cohort is REAL users only. On prod 2,141 of
+            # 2,205 acc_daily rows belonged to demo sessions, so an unfiltered
+            # mean reported the demo portfolio's ACC as the north star.
+            # Historical demo rows are left in place (nothing is deleted); they
+            # are now identifiable via app_users.is_demo and filtered here.
+            from ..core.demo_users import not_demo_subquery
             cohort = conn.execute(text(
                 "SELECT COUNT(*) AS n, "
                 "AVG(acc_weight_pct) AS mean_acc, "
                 "AVG(price_triggered_share) AS mean_price_share "
-                "FROM acc_daily WHERE snapshot_date = :d"
+                "FROM acc_daily WHERE snapshot_date = :d "
+                f"AND {not_demo_subquery('user_id')}"
             ), {"d": latest_date}).mappings().first()
+            demo_n = conn.execute(text(
+                "SELECT COUNT(*) FROM acc_daily WHERE snapshot_date = :d "
+                f"AND NOT ({not_demo_subquery('user_id')})"
+            ), {"d": latest_date}).scalar() or 0
 
         try:
             age_days = (datetime.now(timezone.utc).date()
@@ -287,6 +298,7 @@ def eval_acc_snapshot_health(max_age_days: int = _ACC_SNAPSHOT_MAX_AGE_DAYS) -> 
             "age_days": age_days,
             "max_age_days": max_age_days,
             "users_in_latest": int(cohort["n"]) if cohort else 0,
+            "demo_sessions_excluded": int(demo_n),
             "cohort_mean_acc_weight_pct": round(float(cohort["mean_acc"]), 1)
             if cohort and cohort["mean_acc"] is not None else None,
             "cohort_mean_price_share": round(float(cohort["mean_price_share"]), 3)

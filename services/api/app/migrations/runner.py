@@ -1278,6 +1278,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260730_0231",
         module="app.migrations.versions.v20260730_0232_consensus_independence",
     ),
+    Migration(
+        revision="20260730_0233",
+        down_revision="20260730_0232",
+        module="app.migrations.versions.v20260730_0233_backfill_demo_user_flag",
+    ),
 ]
 
 

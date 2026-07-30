@@ -36,7 +36,7 @@ def _ensure_app_users_table() -> None:
         )
 
 
-def _touch_user(user_id: str, email: str | None) -> None:
+def _touch_user(user_id: str, email: str | None, is_demo: bool = False) -> None:
     # 2026-05-17 — the actual app_users schema has columns:
     #   id (uuid), email, created_at, country_code, display_currency,
     #   locale, is_demo, onboarding_done, onboarding_reminder_sent_at,
@@ -45,6 +45,13 @@ def _touch_user(user_id: str, email: str | None) -> None:
     # don't exist on the production table — every call threw silently,
     # caught by the outer try/except in `_me_payload`. Result: app_users
     # never gained rows. Use only the columns that actually exist.
+    #
+    # 2026-07-30 — `is_demo` is now written from the JWT claim. This is the
+    # path that created the 576 unflagged demo rows: /auth/demo-session mints
+    # the UUID but writes nothing, then the demo client's first /auth/me lands
+    # here and inserted a row indistinguishable from a customer. The flag is
+    # sticky-true on conflict — a demo UUID is ephemeral and never re-issued to
+    # a real person, so it can only ever have been a demo session.
     is_new = False
     with get_engine().begin() as conn:
         existing = conn.execute(
@@ -54,15 +61,29 @@ def _touch_user(user_id: str, email: str | None) -> None:
         conn.execute(
             text(
                 """
-                INSERT INTO app_users (id, email, onboarding_done)
-                VALUES (:id, :email, TRUE)
+                INSERT INTO app_users (id, email, onboarding_done, is_demo)
+                VALUES (:id, :email, TRUE, :is_demo)
                 ON CONFLICT (id) DO UPDATE SET
                   email = COALESCE(EXCLUDED.email, app_users.email),
-                  onboarding_done = COALESCE(app_users.onboarding_done, TRUE)
+                  onboarding_done = COALESCE(app_users.onboarding_done, TRUE),
+                  is_demo = COALESCE(app_users.is_demo, FALSE) OR EXCLUDED.is_demo
                 """
             ),
-            {"id": user_id, "email": email},
+            {"id": user_id, "email": email, "is_demo": bool(is_demo)},
         )
+
+    if is_demo:
+        # Demo sessions are not customers: no welcome email (they have no
+        # address anyway) and no default-Pro grant. The grant is what wrote
+        # ~28 orphan `user_subscriptions` rows for ephemeral UUIDs that
+        # `subscription_cleanup` then had to delete nightly. Plan gating for
+        # demo already bypasses via the `is_demo` JWT claim (see require_plan).
+        try:
+            from ..core.demo_users import mark_demo
+            mark_demo(user_id)
+        except Exception:
+            pass
+        return
 
     # Send welcome email for brand-new users (non-blocking)
     if is_new and email:
@@ -101,18 +122,29 @@ def backfill_app_users() -> dict:
         now_iso = datetime.now(timezone.utc).isoformat()
         with engine.begin() as conn:
             # Find user_ids in portfolio_positions but not in app_users
+            # 2026-07-30 — carry demo-ness through. This backfill is where 268
+            # of the 576 unflagged rows came from (one boot on 2026-07-03): it
+            # inserts an email-less row for anyone holding positions, and the
+            # overwhelming majority of position-holders are demo sessions. The
+            # seeder writes `source='demo'` on an account_id of `DEMO-<uuid8>`
+            # (demo_seeder.seed_demo_portfolio), so demo-ness is derivable from
+            # the positions themselves rather than guessed from a null email.
             rows = conn.execute(text("""
-                SELECT DISTINCT pp.user_id
+                SELECT pp.user_id,
+                       MAX(CASE WHEN pp.source = 'demo'
+                                  OR pp.account_id LIKE 'DEMO-%' THEN 1 ELSE 0 END) AS is_demo
                 FROM portfolio_positions pp
                 LEFT JOIN app_users au ON CAST(pp.user_id AS TEXT) = CAST(au.id AS TEXT)
                 WHERE au.id IS NULL
                   AND pp.user_id NOT LIKE 'eval_%'
                   AND pp.qty > 0
+                GROUP BY pp.user_id
             """)).fetchall()
             backfilled = 0
             skipped = 0
             for row in rows:
                 uid = str(row[0])
+                uid_is_demo = bool(row[1])
                 # NOTE: the production app_users table has neither `updated_at`
                 # nor `last_seen_at` (see _touch_user comment above — verified
                 # against prod 2026-07-03). Insert only columns that exist, or
@@ -126,10 +158,10 @@ def backfill_app_users() -> dict:
                 try:
                     with conn.begin_nested():
                         conn.execute(text("""
-                            INSERT INTO app_users (id, email, created_at)
-                            VALUES (:id, NULL, :ts)
+                            INSERT INTO app_users (id, email, created_at, is_demo)
+                            VALUES (:id, NULL, :ts, :is_demo)
                             ON CONFLICT (id) DO NOTHING
-                        """), {"id": uid, "ts": now_iso})
+                        """), {"id": uid, "ts": now_iso, "is_demo": uid_is_demo})
                     backfilled += 1
                 except Exception as e:
                     skipped += 1
@@ -187,7 +219,11 @@ def _me_payload(user_id: str, authorization: str):
         payload = decode_access_token(token)
         email = payload.get("email")
         try:
-            _touch_user(user_id, str(email) if email else None)
+            _touch_user(
+                user_id,
+                str(email) if email else None,
+                is_demo=bool(payload.get("is_demo")),
+            )
         except Exception:
             pass  # Don't fail /me if touch_user has a DB issue
         prefs = _get_user_prefs(user_id)
@@ -306,6 +342,35 @@ def demo_session():
     # sessions via the `is_demo: True` JWT claim (see require_plan
     # in core/user_scope.py). The app_users write was also broken —
     # it referenced columns that don't exist in the live schema.
+
+    # 2026-07-30 — write the identity row, and *only* the identity row.
+    # The retired version above also created a subscription; this one inserts
+    # nothing but `id` + `is_demo=TRUE`, so the session is attributable from
+    # the moment it exists rather than from its first /auth/me (a session that
+    # never calls /auth/me previously left demo positions attached to no
+    # app_users row at all). Non-blocking: a demo must still start if this
+    # fails, in which case _touch_user sets the same flag on first /auth/me.
+    #
+    # `onboarding_done` is set here too, not left to the column default:
+    # _touch_user's conflict clause is COALESCE(existing, TRUE), which keeps an
+    # existing FALSE forever, so defaulting it would push demo sessions into
+    # the onboarding flow they have never seen.
+    try:
+        with get_engine().begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO app_users (id, is_demo, onboarding_done)
+                    VALUES (:id, TRUE, TRUE)
+                    ON CONFLICT (id) DO UPDATE SET is_demo = TRUE
+                    """
+                ),
+                {"id": demo_user_id},
+            )
+        from ..core.demo_users import mark_demo
+        mark_demo(demo_user_id)
+    except Exception as e:
+        log.warning("demo_session: is_demo row write failed for %s: %s", demo_user_id, e)
 
     # Seed demo portfolio
     from ..engines.demo_seeder import seed_demo_portfolio

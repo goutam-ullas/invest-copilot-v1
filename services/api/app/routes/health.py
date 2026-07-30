@@ -178,29 +178,52 @@ def user_experience():
     try:
         with engine.connect() as conn:
             # ── Held symbols (qty > 0), capped at 500 ──
-            held_rows = _safe_query(conn, """
-                SELECT symbol, COUNT(DISTINCT user_id) AS holders
-                FROM portfolio_positions
-                WHERE qty > 0
-                GROUP BY symbol
-                ORDER BY COUNT(DISTINCT user_id) DESC
+            # `held_symbols` stays demand-driven and DOES include demo holdings:
+            # the demo portfolio is the product's front door and its data has to
+            # be fresh. The counts below are a different question — "how many
+            # people" — so those exclude demo sessions (see core/demo_users).
+            from ..core.demo_users import not_demo_subquery
+            _not_demo = not_demo_subquery("pp.user_id")
+            held_rows = _safe_query(conn, f"""
+                SELECT pp.symbol,
+                       COUNT(DISTINCT CASE WHEN {_not_demo} THEN pp.user_id END) AS holders,
+                       COUNT(DISTINCT pp.user_id) AS holders_incl_demo
+                FROM portfolio_positions pp
+                WHERE pp.qty > 0
+                GROUP BY pp.symbol
+                ORDER BY COUNT(DISTINCT pp.user_id) DESC
                 LIMIT 500
             """)
             held_symbols = [r["symbol"] for r in held_rows]
             holder_map = {r["symbol"]: int(r["holders"]) for r in held_rows}
+            holder_demo_map = {
+                r["symbol"]: int(r["holders_incl_demo"]) - int(r["holders"])
+                for r in held_rows
+            }
 
-            # Active users (exclude eval_* synthetic users)
-            active_rows = _safe_query(conn, """
-                SELECT COUNT(DISTINCT user_id) AS cnt FROM portfolio_positions
-                WHERE qty > 0 AND user_id NOT LIKE 'eval_%'
+            # Active users (exclude eval_* synthetic users AND demo sessions).
+            # Before 2026-07-30 this counted every "Try demo" click as a user
+            # and reported ~100x the real number.
+            active_rows = _safe_query(conn, f"""
+                SELECT COUNT(DISTINCT pp.user_id) AS cnt FROM portfolio_positions pp
+                WHERE pp.qty > 0 AND pp.user_id NOT LIKE 'eval_%' AND {_not_demo}
             """)
             active_users = int(active_rows[0]["cnt"]) if active_rows else 0
+
+            demo_rows = _safe_query(conn, """
+                SELECT COUNT(DISTINCT pp.user_id) AS cnt FROM portfolio_positions pp
+                WHERE pp.qty > 0 AND pp.user_id NOT LIKE 'eval_%'
+                  AND EXISTS (SELECT 1 FROM app_users _du
+                              WHERE CAST(_du.id AS TEXT) = CAST(pp.user_id AS TEXT)
+                                AND COALESCE(_du.is_demo, FALSE) = TRUE)
+            """)
+            demo_sessions = int(demo_rows[0]["cnt"]) if demo_rows else 0
 
             if not held_symbols:
                 return {
                     "ok": True, "ts_utc": now.isoformat(),
                     "snapshot": {
-                        "active_users": 0, "held_symbols_count": 0,
+                        "active_users": 0, "demo_sessions": 0, "held_symbols_count": 0,
                         "verdict_coverage": _coverage_pct(0, 0),
                         "consensus_coverage": _coverage_pct(0, 0),
                         "sentiment_coverage": _coverage_pct(0, 0),
@@ -263,6 +286,7 @@ def user_experience():
             # ── Snapshot ──
             snapshot = {
                 "active_users": active_users,
+                "demo_sessions": demo_sessions,
                 "held_symbols_count": total,
                 "verdict_coverage": _coverage_pct(len(verdict_set), total),
                 "consensus_coverage": _coverage_pct(len(consensus_set), total),
@@ -300,6 +324,7 @@ def user_experience():
                 gaps.append({
                     "symbol": sym,
                     "holders": holder_map.get(sym, 0),
+                    "demo_holders": holder_demo_map.get(sym, 0),
                     "has_verdict": has_v,
                     "has_consensus": has_c,
                     "has_sentiment": has_s,

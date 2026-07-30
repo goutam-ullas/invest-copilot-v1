@@ -881,13 +881,18 @@ def run_daily_digest_batch(cadence: str = "weekly") -> dict:
             # never-exposed digest_opt_in, which the 0185 migration backfilled to
             # cadence='off'). Legacy NULL → 'weekly'. Also reads notify_depth so
             # the per-user concise/detailed choice flows into send_user_digest.
-            rows = conn.execute(text("""
+            # 2026-07-30 — the email filter is no longer the only thing keeping
+            # demo sessions out: `is_demo` is now written, so say it explicitly
+            # rather than relying on demo users happening to have no address.
+            from ..core.demo_users import not_demo_clause
+            rows = conn.execute(text(f"""
                 SELECT DISTINCT pp.user_id, au.email,
                        COALESCE(au.notify_depth, 'concise') AS depth
                 FROM portfolio_positions pp
                 JOIN app_users au ON CAST(au.id AS TEXT) = pp.user_id
                 WHERE pp.qty > 0
                   AND au.email IS NOT NULL
+                  AND {not_demo_clause("au")}
                   AND COALESCE(au.notify_cadence, 'weekly') = :cadence
                 LIMIT 500
             """), {"cadence": cadence}).fetchall()

@@ -64,13 +64,20 @@ for sym, sec, mc, fy, npx, sv, sg, sq in rows:
 
 # ---- forced inclusions ---------------------------------------------------
 muv1 = set(mu.members())
+# 2026-07-30 — these two predicates used to be "no email" / "has email",
+# because `app_users.is_demo` was False on all 582 prod rows and therefore
+# useless. The flag is now written at demo-session creation and backfilled
+# (migration v20260730_0233), so read it directly. Verified against prod: the
+# demo and real symbol sets are byte-identical to what the email heuristic
+# produced, so ru:v2's frozen membership is unchanged by this switch.
 demo = {r[0] for r in q("""SELECT p.symbol FROM portfolio_positions p
         LEFT JOIN app_users u ON u.id::text=p.user_id
-        WHERE u.email IS NULL OR u.email='' GROUP BY 1
+        WHERE COALESCE(u.is_demo, FALSE) = TRUE GROUP BY 1
         HAVING count(DISTINCT p.user_id) >= 50""")}
 real = {r[0] for r in q("""SELECT DISTINCT p.symbol FROM portfolio_positions p
         JOIN app_users u ON u.id::text=p.user_id
-        WHERE u.email IS NOT NULL AND u.email<>''""")}
+        WHERE u.email IS NOT NULL AND u.email<>''
+          AND COALESCE(u.is_demo, FALSE) = FALSE""")}
 
 forced = {s for s in (muv1 | demo | real) if s in pool}
 print(f"pool={len(pool)}  forced={len(forced)} "

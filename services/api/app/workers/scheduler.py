@@ -414,8 +414,12 @@ def job_acc_snapshot():
             # Idempotent: a re-run (manual trigger, redeploy, double-fire) REPLACES
             # today's snapshot rather than appending duplicate rows for the same day.
             conn.execute(text("DELETE FROM acc_daily WHERE snapshot_date = :d"), {"d": today})
+            # ACC is the north star; counting demo sessions as users makes it
+            # meaningless (581 "users" against 7 real accounts on prod).
+            from ..core.demo_users import not_demo_subquery
             users = [r[0] for r in conn.execute(text(
-                "SELECT DISTINCT user_id FROM portfolio_positions WHERE user_id IS NOT NULL")).fetchall()]
+                "SELECT DISTINCT user_id FROM portfolio_positions WHERE user_id IS NOT NULL "
+                f"AND {not_demo_subquery('user_id')}")).fetchall()]
             accs = []
             for uid in users:
                 m = compute_acc(uid)
@@ -465,9 +469,11 @@ def job_portfolio_review():
         # space-separated and sorts wrong lexically vs the 'T'-separated rows.)
         cutoff_iso = (_dt.now(_tz.utc) - _td(hours=dedup_hours)).isoformat()
         with eng.connect() as conn:
+            from ..core.demo_users import not_demo_subquery
             users = [r[0] for r in conn.execute(text(
                 "SELECT DISTINCT user_id FROM portfolio_positions "
-                "WHERE qty > 0 AND user_id IS NOT NULL LIMIT 500")).fetchall()]
+                "WHERE qty > 0 AND user_id IS NOT NULL "
+                f"AND {not_demo_subquery('user_id')} LIMIT 500")).fetchall()]
             # Drop users whose review already ran inside the dedup window.
             fresh = set()
             for uid in users:
@@ -1788,9 +1794,14 @@ def job_advisor_insights():
             # production; rows are deleted, not soft-deleted. Filtering
             # for active users by qty>0 mirrors what other scheduler
             # jobs use (see ~line 1342).
+            # 2026-07-30 — exclude demo sessions. There are ~575 of them against
+            # ~5 real accounts, so an unfiltered LIMIT 500 spends the entire
+            # budget on ephemeral UUIDs and can miss real users outright.
+            from ..core.demo_users import not_demo_subquery
             rows = conn.execute(text(
                 "SELECT DISTINCT user_id FROM portfolio_positions "
                 "WHERE qty > 0 AND user_id IS NOT NULL "
+                f"AND {not_demo_subquery('user_id')} "
                 "LIMIT 500"
             )).fetchall()
         user_ids = [str(r[0]) for r in rows if r[0]]
@@ -1848,9 +1859,14 @@ def job_morning_brief_prebuild():
         from ..db import get_engine
         from sqlalchemy import text
         with get_engine().connect() as conn:
+            # 2026-07-30 — exclude demo sessions. There are ~575 of them against
+            # ~5 real accounts, so an unfiltered LIMIT 500 spends the entire
+            # budget on ephemeral UUIDs and can miss real users outright.
+            from ..core.demo_users import not_demo_subquery
             rows = conn.execute(text(
                 "SELECT DISTINCT user_id FROM portfolio_positions "
                 "WHERE qty > 0 AND user_id IS NOT NULL "
+                f"AND {not_demo_subquery('user_id')} "
                 "LIMIT 500"
             )).fetchall()
         user_ids = [str(r[0]) for r in rows if r[0]]
@@ -1878,9 +1894,14 @@ def job_advisor_insights_intraday():
         from ..db import get_engine
         from sqlalchemy import text
         with get_engine().connect() as conn:
+            # 2026-07-30 — exclude demo sessions. There are ~575 of them against
+            # ~5 real accounts, so an unfiltered LIMIT 500 spends the entire
+            # budget on ephemeral UUIDs and can miss real users outright.
+            from ..core.demo_users import not_demo_subquery
             rows = conn.execute(text(
                 "SELECT DISTINCT user_id FROM portfolio_positions "
                 "WHERE qty > 0 AND user_id IS NOT NULL "
+                f"AND {not_demo_subquery('user_id')} "
                 "LIMIT 500"
             )).fetchall()
         user_ids = [str(r[0]) for r in rows if r[0]]
@@ -2313,9 +2334,12 @@ def job_factor_exposure():
         from sqlalchemy import text
         eng = _get_engine()
         with eng.connect() as conn:
-            rows = conn.execute(text("SELECT DISTINCT user_id FROM portfolio_positions WHERE qty > 0")).fetchall()
+            from app.core.demo_users import not_demo_subquery
+            rows = conn.execute(text(
+                "SELECT DISTINCT user_id FROM portfolio_positions WHERE qty > 0 "
+                f"AND {not_demo_subquery('user_id')}")).fetchall()
         user_ids = [r[0] for r in rows] if rows else []
-        for uid in user_ids[:20]:  # cap to avoid runaway
+        for uid in user_ids[:20]:  # cap to avoid runaway — demo sessions would fill it
             try:
                 run_factor_exposure(user_id=uid, region="us")
             except Exception as e:
