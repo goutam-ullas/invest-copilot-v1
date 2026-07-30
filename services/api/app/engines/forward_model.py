@@ -292,6 +292,38 @@ _CONCEPT_MAP = {
         # have FY rows for the symbol.
         "RevenuesNetOfInterestExpense",
         "InterestAndDividendIncomeOperating",
+        # 2026-07-30 — Tier-3 IFRS top line for 20-F filers. `company_facts`
+        # stores the taxonomy alongside the concept, and SEC's companyfacts
+        # payload for a foreign private issuer is tagged `ifrs-full`, whose
+        # revenue concepts are named differently from us-gaap. Measured on
+        # prod: 15 symbols (AZN, INFY, GFS, BEPC, BIPC, NEXA, LEGN, ENLT,
+        # AGRO, AU, MMYT, AG, AEM, BLDP, GRRR) carry >= 5 distinct USD FY
+        # revenue years under these two tags and ZERO under the seven above,
+        # so they were silently unpriceable.
+        #
+        # Only the two IFRS *total* revenue tags are listed. The component
+        # tags (`RevenueFromSaleOfGoods`, `RevenueFromRenderingOfServices`)
+        # are deliberately NOT here: a filer that tags a component but not
+        # the total would otherwise be admitted on a partial top line, which
+        # is worse than abstaining. `Revenue` precedes
+        # `RevenueFromContractsWithCustomers` because IFRS 15 contract
+        # revenue excludes interest/lease/other revenue, so it undershoots
+        # the total where a filer tags both (e.g. AZN tags both).
+        #
+        # Strictly additive: `_fetch_concept` is first-match-wins and these
+        # sit LAST, so they only fire when all seven us-gaap tags are empty.
+        # Verified on prod by calling `_fetch_concept` with and without these
+        # two, over all 72 `ru:v1` CORE names (a superset of the 47 sealed
+        # `mu:v1` names): every revenue series is byte-identical. None of the
+        # 15 newly-priceable symbols is in either universe, so neither frozen
+        # membership nor `ru:v1`'s hash moves.
+        #
+        # Currency safety is already handled upstream: `_fetch_concept`
+        # filters `unit IN ('USD','shares','pure')`, so local-currency-only
+        # filers (NVO reports DKK, RACE reports EUR) return no rows and
+        # abstain rather than contaminating a USD-denominated DCF.
+        "Revenue",
+        "RevenueFromContractsWithCustomers",
     ],
     "operating_income": [
         # Tier 1 — OI when the filer tags it (most S&P tech/consumer/retail)

@@ -65,6 +65,17 @@ RESEARCH_UNIVERSE_ID = "ru:v2"
 #   `SalesRevenueNet`) — matching only "Revenues" reports AAPL as having zero
 #   revenue history, which is how this list was nearly built inside out.
 #
+#   Two ways this gate differs from what the engine actually gets, recorded
+#   2026-07-30 so the difference is not rediscovered:
+#     * the gate ORs the concept set; `forward_model._fetch_concept` is
+#       FIRST-MATCH-WINS on one concept, so the gate can overcount. AEM counts 10
+#       FY years across the set while the engine returns 3 from the first matching
+#       tag alone. No CORE member is affected (all match on a single tag), but a
+#       future addition must be checked against `_fetch_concept`, not the OR.
+#     * `_fetch_concept` filters `unit IN ('USD','shares','pure')`. A gate query
+#       without the unit filter overstates coverage for foreign filers reporting in
+#       local currency (BABA tags `Revenues` for 14 FY years in CNY, 12 in USD).
+#
 # MEASURED representativeness vs the pool (the claim, checked rather than asserted):
 #   sector shares    within 0-2pp on all 11 sectors
 #   value  z-score   pool p25/med/p75 −0.54/−0.17/+0.36  vs  sel −0.53/−0.20/+0.30
@@ -81,10 +92,32 @@ RESEARCH_UNIVERSE_ID = "ru:v2"
 #   * SQ — superseded by XYZ after the Block rename; both were present.
 #
 # KNOWN GAP, deliberately not hidden: TSM sits in the demo portfolio and FAILS the
-# revenue gate — it files 20-F as an ADR, so its fundamentals are not in the
-# concepts read here. A front-door name the engine cannot price is a real product
-# hole, not a rounding error. Excluded rather than admitted on degraded data; the
-# fix is extending ADR concept coverage, not relaxing the gate.
+# revenue gate. A front-door name the engine cannot price is a real product hole.
+#
+# The CAUSE was mis-stated here until 2026-07-30. This note used to read "its
+# fundamentals are not in the concepts read here … fix by extending ADR concept
+# coverage". That is wrong and it cost an investigation. Measured on prod:
+#   * `company_facts` holds 45 rows for TSM under exactly TWO concepts, `Assets`
+#     and `Cash`. There is NO revenue row under any concept name, us-gaap or
+#     ifrs-full. There is nothing to alias to.
+#   * SEC's companyfacts payload for CIK 0001046179 holds 334 `ifrs-full`
+#     concepts, including `Revenue` in both TWD and USD.
+#   * Re-running the CURRENT deployed extractor against that live payload yields
+#     3,346 rows across 379 (concept, unit) pairs. The code is not the limitation;
+#     the stored rows are a truncated ingest.
+# So the blocker is an INGEST gap. The unblock is a facts re-ingest, not a mapping
+# change. (The IFRS tier-3 concepts added to `forward_model._CONCEPT_MAP` on the
+# same day are a real fix for 15 OTHER symbols — none of them in CORE — but they
+# do nothing for TSM.)
+#
+# Settle this BEFORE admitting TSM on a re-ingest, so it is not decided by
+# accident: the re-ingest would land exactly 5 distinct USD FY revenue years
+# (2020-2024), the bare minimum, and those USD values are per-filing convenience
+# translations, each 20-F translating at its own spot rate. A series assembled
+# across those vintages mixes FX rates and conflates currency moves with revenue
+# growth. Passing the gate is NOT the same as being priceable. The clean answer is
+# TWD revenue plus an explicit FX conversion, which `_fetch_concept`'s deliberate
+# USD-only filter does not currently allow.
 CORE_V2: tuple[str, ...] = (
     "AA", "AAL", "AAPL", "ABBNY", "ABBV", "ABNB", "ABT", "ACA", "ADBE", "AEP",
     "ALNY", "AMAT", "AMD", "AMZN", "APP", "APTV", "ARES", "ARM", "ASML", "AVGO",
@@ -127,10 +160,23 @@ EXCLUSIONS: dict[str, str] = {
     "APPL": "typo of AAPL; 0 price rows, 0 company_facts, unrunnable",
     "GOOG": "duplicate share class of GOOGL; one issuer must not occupy two slots",
     "SQ": "superseded by XYZ after the Block ticker rename",
-    "TSM": ("20-F ADR filer; revenue absent from the concepts read. KNOWN GAP — it "
-            "sits in the demo portfolio, so it is a front-door name the engine "
-            "cannot price"),
+    "TSM": ("20-F ADR filer; company_facts holds 45 rows under 2 concepts (Assets, "
+            "Cash) and NO revenue row under any concept — an INGEST gap, not a "
+            "concept-mapping gap: SEC's payload carries 334 ifrs-full concepts incl. "
+            "Revenue in USD. KNOWN GAP — it sits in the demo portfolio, so it is a "
+            "front-door name the engine cannot price"),
 }
+
+# Symbols whose `company_facts` copy is truncated the same way TSM's is: a handful
+# of concepts where SEC's payload carries hundreds. Recorded so the next coverage
+# audit reads this instead of re-deriving it, and so a re-ingest can be scoped in
+# one pass. None are in CORE — they are listed because the ingest gap is the shared
+# cause, and because "22 of 2,172 symbols" is the size of the problem.
+INGEST_STARVED_ADRS: tuple[str, ...] = (
+    "ARGX", "AZ", "BHP", "BP", "BTI", "CCJ", "CNQ", "CVE", "DEO", "GRAB",
+    "GSK", "KGC", "NOK", "NU", "NVS", "PAAS", "RIO", "SAP", "SHEL", "SPOT",
+    "TSM", "WPM",
+)
 
 # Refresh cadence by stratum, in days. Showcase is the demo portfolio — the surface
 # every demo session renders — so it carries the tightest budget; the rest exists to

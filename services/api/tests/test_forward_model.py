@@ -6,6 +6,8 @@ from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
 from app.engines.forward_model import (
+    _CONCEPT_MAP,
+    _fetch_concept,
     _extract_historical,
     _compute_wacc,
     _project_scenario,
@@ -153,6 +155,133 @@ def test_extract_historical_five_years(db_engine):
     assert abs(cagr - 0.05) < 0.005
     assert result["latest_revenue"] > 0
     assert result["ebitda_margin_avg"] > 0
+
+
+# ---------------------------------------------------------------------------
+# IFRS / 20-F revenue tags (2026-07-30)
+# ---------------------------------------------------------------------------
+
+
+def _seed_ifrs_filer(conn, symbol: str, rev_concept: str, unit: str = "USD",
+                     years: int = 5, also_us_gaap: bool = False):
+    """Seed a 20-F filer that tags revenue under an `ifrs-full` concept.
+
+    `also_us_gaap` additionally seeds `Revenues` at a DIFFERENT value, so a test
+    can prove which tag first-match-wins actually resolved.
+    """
+    for i in range(years):
+        yr = 2019 + i
+        period_end = f"{yr}-12-31"
+        rev = 1e9 * (1.05 ** i)
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES (:sym, :c, :unit, :val, :pe, :fy, 'FY', '20-F')
+        """), {"sym": symbol, "c": rev_concept, "unit": unit,
+               "val": rev, "pe": period_end, "fy": yr})
+        if also_us_gaap:
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES (:sym, 'Revenues', 'USD', :val, :pe, :fy, 'FY', '20-F')
+            """), {"sym": symbol, "val": rev * 2.0, "pe": period_end, "fy": yr})
+        for c, v, u in (("OperatingIncomeLoss", rev * 0.10, unit),
+                        ("DepreciationDepletionAndAmortization", rev * 0.05, unit),
+                        ("CommonStockSharesOutstanding", 1e7, "shares")):
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES (:sym, :c, :u, :val, :pe, :fy, 'FY', '20-F')
+            """), {"sym": symbol, "c": c, "u": u, "val": v, "pe": period_end, "fy": yr})
+    conn.commit()
+
+
+def test_ifrs_revenue_tag_makes_a_20f_filer_priceable(db_engine):
+    """A foreign private issuer tags `ifrs-full:Revenue`, not `us-gaap:Revenues`.
+    Measured on prod: 15 symbols (AZN, INFY, GFS, BEPC, …) carry >=5 distinct USD
+    FY revenue years under the IFRS tags and ZERO under the us-gaap set, so they
+    were silently unpriceable before these aliases existed."""
+    with db_engine.connect() as conn:
+        _seed_ifrs_filer(conn, "AZNX", "Revenue")
+        result = _extract_historical("AZNX", conn)
+
+    assert result is not None, "an IFRS filer must resolve a revenue history"
+    assert result["years_available"] == 5
+    assert abs(result["rev_cagr_5y"] - 0.05) < 0.005
+
+
+def test_ifrs_contract_revenue_tag_also_resolves(db_engine):
+    with db_engine.connect() as conn:
+        _seed_ifrs_filer(conn, "INFYX", "RevenueFromContractsWithCustomers")
+        result = _extract_historical("INFYX", conn)
+
+    assert result is not None
+    assert result["years_available"] == 5
+
+
+def test_ifrs_tags_are_last_resort_and_never_displace_us_gaap(db_engine):
+    """The safety property that makes the addition additive. `_fetch_concept` is
+    first-match-wins and the IFRS tags sit LAST, so a filer tagging both must
+    still resolve the us-gaap value. Without this, adding an alias could silently
+    re-price names already in the frozen `ru:v1` / `mu:v1` universes."""
+    with db_engine.connect() as conn:
+        _seed_ifrs_filer(conn, "BOTHX", "Revenue", also_us_gaap=True)
+        rev = _fetch_concept("BOTHX", conn, _CONCEPT_MAP["revenue"], fp="FY", limit=6)
+
+    assert rev, "should resolve something"
+    # us-gaap `Revenues` was seeded at 2x the IFRS value; latest year = 1e9*1.05^4
+    assert abs(rev[0][1] - 1e9 * (1.05 ** 4) * 2.0) < 1.0, (
+        "us-gaap must win; the IFRS alias must not displace it")
+
+
+def test_local_currency_filer_abstains_rather_than_contaminating_the_dcf(db_engine):
+    """NVO reports DKK, RACE reports EUR. `_fetch_concept` filters
+    `unit IN ('USD','shares','pure')`, so those return nothing and the name
+    abstains. Admitting a DKK revenue series against a USD share price would
+    misprice by the FX rate — abstaining is the correct degraded behaviour."""
+    with db_engine.connect() as conn:
+        _seed_ifrs_filer(conn, "NVOX", "Revenue", unit="DKK")
+        rev = _fetch_concept("NVOX", conn, _CONCEPT_MAP["revenue"], fp="FY", limit=6)
+
+    assert rev == [], "local-currency rows must not reach a USD-denominated model"
+
+
+def test_ifrs_tags_keep_the_vintage_dedup_one_row_per_period(db_engine):
+    """20-F filers restate comparatives, so `company_facts` holds 2-3 vintages
+    per fiscal period. Callers treat consecutive rows as consecutive years, so a
+    duplicated period_end would annualise over a fake span. The dedup must hold
+    on the new path exactly as it does on the us-gaap one."""
+    with db_engine.connect() as conn:
+        # Same period_end filed twice — the restated (later) vintage must win.
+        for pe, fy in (("2023-12-31", 2023), ("2022-12-31", 2022)):
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES ('VINX', 'Revenue', 'USD', 100.0, :pe, :fy, 'FY', '20-F')
+            """), {"pe": pe, "fy": fy})
+            conn.execute(text("""
+                INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+                VALUES ('VINX', 'Revenue', 'USD', 111.0, :pe, :fy, 'FY', '20-F')
+            """), {"pe": pe, "fy": fy})
+        conn.commit()
+        rev = _fetch_concept("VINX", conn, _CONCEPT_MAP["revenue"], fp="FY", limit=6)
+
+    periods = [p for p, _ in rev]
+    assert periods == ["2023-12-31", "2022-12-31"], "one row per fiscal period"
+    assert len(periods) == len(set(periods))
+
+
+def test_revenue_concept_list_is_extended_not_rewritten():
+    """The seven us-gaap tags are load-bearing for the frozen universes; the
+    IFRS aliases are appended. This anchors both facts so a future reorder is a
+    deliberate act rather than a silent re-pricing."""
+    rev = _CONCEPT_MAP["revenue"]
+    for c in ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
+              "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet",
+              "SalesRevenueGoodsNet", "RevenuesNetOfInterestExpense",
+              "InterestAndDividendIncomeOperating"):
+        assert c in rev, f"{c} must not be removed"
+    assert rev[-2:] == ["Revenue", "RevenueFromContractsWithCustomers"], (
+        "IFRS tags must stay LAST so they are a last resort")
+    # Component tags would admit a partial top line — worse than abstaining.
+    assert "RevenueFromSaleOfGoods" not in rev
+    assert "RevenueFromRenderingOfServices" not in rev
 
 
 # ---------------------------------------------------------------------------

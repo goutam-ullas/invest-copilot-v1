@@ -39,11 +39,31 @@ def test_hygiene_exclusions_are_absent_and_each_carries_a_reason():
 
 
 def test_the_known_adr_gap_is_recorded_not_quietly_dropped():
-    """TSM sits in the demo portfolio and cannot be priced (20-F filer). Excluding
-    it is correct; excluding it SILENTLY would hide a real product hole."""
+    """TSM sits in the demo portfolio and cannot be priced. Excluding it is correct;
+    excluding it SILENTLY would hide a real product hole."""
     assert "TSM" not in ru.CORE_V2
     assert "20-F" in ru.EXCLUSIONS["TSM"]
     assert "demo portfolio" in ru.EXCLUSIONS["TSM"], "the cost should stay visible"
+
+
+def test_the_tsm_exclusion_names_the_real_cause():
+    """The reason recorded here was WRONG until 2026-07-30 ("revenue absent from the
+    concepts read → extend ADR concept coverage") and the wrong reason sent an
+    investigation down a dead end. company_facts has no revenue row for TSM under
+    ANY concept, while SEC's payload carries 334 — an ingest gap, not a mapping
+    gap. A stated cause that is wrong is worse than no cause at all."""
+    reason = ru.EXCLUSIONS["TSM"].lower()
+    assert "ingest" in reason, "must name the ingest gap as the cause"
+    assert "not a concept-mapping gap" in reason or "not a concept" in reason
+
+
+def test_the_other_ingest_starved_symbols_are_listed_not_rediscovered():
+    """22 of 2,172 symbols share TSM's truncated-ingest signature. Listing them lets
+    a re-ingest be scoped in one pass instead of one symbol at a time."""
+    assert "TSM" in ru.INGEST_STARVED_ADRS
+    assert len(ru.INGEST_STARVED_ADRS) >= 20
+    assert not (set(ru.INGEST_STARVED_ADRS) & set(ru.CORE_V2)), (
+        "a starved symbol must never be in CORE — it cannot be priced")
 
 
 def test_showcase_is_a_subset_of_core_and_ordered_reproducibly():

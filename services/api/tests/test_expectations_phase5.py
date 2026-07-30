@@ -218,8 +218,13 @@ def test_run_all_monitors_no_persist(db_engine, monkeypatch):
         conn.commit()
     res = mon.run_all_monitors(persist=False)
     assert res["ok"] is True
+    # `seat_calibration` joined the default set in 405aba66 (Phase 2 — frontier
+    # shadow seat + per-seat calibration). It is not env-gated, so the code is
+    # intentional and this assertion was simply left behind. Asserting the exact
+    # set (rather than a subset) is deliberate: a monitor silently dropping out of
+    # the default run is exactly the regression worth catching here.
     assert set(res["monitors"].keys()) == {"anchor_alarm", "entropy_floor",
-                                           "coverage_autopilot"}
+                                           "coverage_autopilot", "seat_calibration"}
     assert res["snapshots_written"] == 0
 
 
