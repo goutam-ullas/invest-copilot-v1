@@ -88,22 +88,80 @@ failure, which is more useful than a fabricated prior.
 """
 
 _PROMPTS = {"holistic:v1": _HOLISTIC_PROMPT, "structured:v1": _STRUCTURED_PROMPT}
-_MAX_TOKENS = {"holistic:v1": 700, "structured:v1": 900}
+# Raised after observing a real reply truncated mid-object: the holistic arm writes
+# a narrative plus claims, and a cut-off final object is unparseable, which would be
+# recorded as a parse failure that is really a budget failure.
+_MAX_TOKENS = {"holistic:v1": 1400, "structured:v1": 1600}
+
+# Keys used to pick the best candidate object out of a multi-object reply.
+_EXPECT_KEYS = {
+    "holistic:v1": ("ordinal_score", "ev_asymmetry", "narrative", "claims", "citations"),
+    "structured:v1": ("g_base", "g_bull", "g_bear", "terminal_margin", "y1_growth",
+                      "p_base", "claims", "citations"),
+}
 
 
-def _parse_json(text: str | None) -> dict | None:
-    """Extract the JSON object from a model reply. Returns None on failure — a parse
-    failure must stay distinguishable from a legitimate output."""
+def _iter_json_candidates(text: str):
+    r"""Yield every balanced {...} span in `text`.
+
+    A greedy `\{.*\}` match is wrong here and cost a whole run: models sometimes emit
+    several objects in one reply — a first attempt, prose like "let me correct that",
+    then a corrected object — and the greedy span swallows all of them plus the prose,
+    producing invalid JSON. Scanning balanced braces recovers each candidate
+    separately. String-aware so a brace inside a narrative cannot unbalance the count.
+    """
+    depth = 0
+    start = -1
+    in_str = False
+    esc = False
+    for i, ch in enumerate(text):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}":
+            if depth:
+                depth -= 1
+                if depth == 0 and start >= 0:
+                    yield text[start:i + 1]
+
+
+def _parse_json(text: str | None, *, expect: tuple[str, ...] = ()) -> dict | None:
+    """Best complete JSON object in a model reply, or None.
+
+    "Best" is the candidate carrying the most of the expected keys, ties broken by
+    the LAST one — a model that self-corrects puts its intended answer last, while a
+    reply truncated at max_tokens leaves the final object incomplete and unparseable,
+    so position alone is not a safe rule.
+
+    Returning None on failure is deliberate: a parse failure must stay
+    distinguishable from a legitimate output, never be coerced into a row.
+    """
     if not text:
         return None
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        return None
-    try:
-        obj = json.loads(m.group(0))
-        return obj if isinstance(obj, dict) else None
-    except Exception:
-        return None
+    best = None
+    best_score = -1
+    for cand in _iter_json_candidates(text):
+        try:
+            obj = json.loads(cand)
+        except Exception:
+            continue  # truncated or malformed candidate
+        if not isinstance(obj, dict):
+            continue
+        score = sum(1 for k in expect if k in obj) if expect else len(obj)
+        if score >= best_score:      # >= so later candidates win ties
+            best, best_score = obj, score
+    return best
 
 
 def _evidence_digest(pack: dict, *, max_chars: int = 6000) -> str:
@@ -141,7 +199,7 @@ def sample_arm(arm_id: str, *, symbol: str, pack: dict, bar: str,
                         # reproducible; >0 thereafter so self-consistency measures
                         # genuine sampling dispersion rather than nothing.
                         temperature=0.0 if i == 0 else 0.7)
-        parsed = _parse_json(txt)
+        parsed = _parse_json(txt, expect=_EXPECT_KEYS.get(arm_id, ()))
         if parsed is None:
             log.warning("arm %s parse failure for %s (sample %d)", arm_id, symbol, i)
             continue
@@ -283,8 +341,9 @@ def sample_framed(arm_id: str, *, symbol: str, pack: dict, bar: str,
     prompt = _PROMPTS[arm_id].format(symbol=symbol, bar=bar,
                                      evidence=_evidence_digest(pack)) + _FRAMINGS[framing]
     return _parse_json(_llm_chat(prompt, model=spec["model"],
-                                 max_tokens=_MAX_TOKENS.get(arm_id, 700),
-                                 temperature=0.0))
+                                 max_tokens=_MAX_TOKENS.get(arm_id, 1400),
+                                 temperature=0.0),
+                       expect=_EXPECT_KEYS.get(arm_id, ()))
 
 
 def perturb_pack(pack: dict, *, factor: float = 0.5) -> tuple[dict, int]:

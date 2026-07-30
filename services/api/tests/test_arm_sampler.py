@@ -158,3 +158,61 @@ def test_probe_p3_refuses_without_authorization(monkeypatch):
     monkeypatch.setattr(ar, "ARMS_LLM_SPEND_AUTHORIZED", False)
     with pytest.raises(ar.SpendNotAuthorized):
         smp.probe_p3(symbols=["AAPL"])
+
+
+# ---------------------------------------------------------------------------
+# parser hardening — drawn from a REAL reply that killed a run
+# ---------------------------------------------------------------------------
+
+_REAL_MULTI_OBJECT_REPLY = (
+    '{"ordinal_score": -1, "ev_asymmetry": -0.3, "narrative": "first attempt"}\n'
+    '{"ordinal_score": -1, "ev_asymmetry": -0.3, "narrative": "duplicate suppressed"}\n\n'
+    'Let me correct to a single valid JSON object.\n\n'
+    '{"ordinal_score": -1, "ev_asymmetry": -0.25, "narrative": "corrected", '
+    '"claims": [{"statement": "s", "observable": "o", "due_by": "2026-Q4"}], '
+    '"citations": ["e1"]}'
+)
+
+
+def test_multi_object_reply_parses_to_the_best_candidate():
+    """The bug that killed the first run: a greedy {.*} span swallowed three objects
+    plus the prose between them and produced invalid JSON. The model's answer was
+    fine; the parser was not."""
+    got = smp._parse_json(_REAL_MULTI_OBJECT_REPLY,
+                          expect=smp._EXPECT_KEYS["holistic:v1"])
+    assert got is not None, "must recover from a self-correcting reply"
+    assert got["narrative"] == "corrected", "the richest/last candidate wins"
+    assert got["citations"] == ["e1"]
+
+
+def test_truncated_final_object_falls_back_to_a_complete_earlier_one():
+    """A reply cut off at max_tokens leaves the last object unparseable, so position
+    alone is not a safe rule — completeness has to win."""
+    txt = ('{"ordinal_score": 1, "ev_asymmetry": 0.2, "narrative": "complete"}\n'
+           '{"ordinal_score": 1, "narrative": "truncated mid-str')
+    got = smp._parse_json(txt, expect=smp._EXPECT_KEYS["holistic:v1"])
+    assert got is not None and got["narrative"] == "complete"
+
+
+def test_braces_inside_a_narrative_do_not_unbalance_the_scan():
+    txt = '{"narrative": "he said {this} and {that}", "ordinal_score": 0}'
+    got = smp._parse_json(txt, expect=smp._EXPECT_KEYS["holistic:v1"])
+    assert got is not None and got["ordinal_score"] == 0
+
+
+def test_escaped_quotes_inside_strings_are_handled():
+    txt = r'{"narrative": "AA\"s bar", "ordinal_score": -1}'
+    got = smp._parse_json(txt, expect=smp._EXPECT_KEYS["holistic:v1"])
+    assert got is not None and got["ordinal_score"] == -1
+
+
+def test_still_returns_none_when_there_is_no_json_at_all():
+    assert smp._parse_json("I cannot help with that.") is None
+    assert smp._parse_json("") is None
+    assert smp._parse_json(None) is None
+
+
+def test_token_ceilings_were_raised_after_the_truncation():
+    """A cut-off final object is a budget failure recorded as a parse failure."""
+    assert smp._MAX_TOKENS["holistic:v1"] >= 1200
+    assert smp._MAX_TOKENS["structured:v1"] >= 1400
