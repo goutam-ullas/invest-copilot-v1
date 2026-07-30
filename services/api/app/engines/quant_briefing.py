@@ -2469,6 +2469,75 @@ def _canonical_hash(payload: dict) -> str:
 
 # ── Blind-safe evidence assemblers (each returns price-blind structures) ─────
 
+def _pit_anchor_str(as_of: Any) -> str | None:
+    """Normalise an as-of value (date / datetime / ISO string) to YYYY-MM-DD."""
+    if as_of is None:
+        return None
+    try:
+        s = as_of.strftime("%Y-%m-%d") if hasattr(as_of, "strftime") else str(as_of)[:10]
+        return s if len(s) == 10 else None
+    except Exception:
+        return None
+
+
+# Which evidence blocks can honour an anchor, and why the rest cannot.
+#
+# The temporal guarantee here is deliberately narrow: "no naive lookahead on the
+# gated blocks", NOT "point-in-time correct". A `published_at <= anchor` rule is
+# structurally inapplicable to most of this pack — `piotroski_f`, `rev_cagr_5y`,
+# `revision_momentum_90d` are bare floats carrying no date, so there is nothing to
+# compare an anchor against. Gating them requires an as-of capable READER, which
+# three of the six sources do not have. Recording that per block is the honest
+# alternative to a blanket claim: a consumer can see exactly which evidence it is
+# allowed to trust at an anchor.
+_BLOCK_PIT_STATUS: dict[str, dict[str, Any]] = {
+    "snippets": {"gated": True, "via": "retrieve_evidence(as_of=)",
+                 "note": "published_at <= anchor; UNDATED docs are admitted by the "
+                         "retrieval query, so this is not a hard gate"},
+    "growth_margin_history": {"gated": True, "via": "_extract_historical(anchor_date=)",
+                              "note": "company_facts filed <= anchor, latest-filed vintage"},
+    "guidance_track_record": {"gated": True, "via": "get_guidance_track_record(as_of=)",
+                              "note": "earnings_actuals reported_at <= anchor"},
+    "fundamentals": {"gated": False, "via": "fetch_forensic_signals(symbol)",
+                     "note": "no as_of parameter; forensic_signals is current-value"},
+    "segments": {"gated": False, "via": "get_segment_historicals(symbol)",
+                 "note": "no as_of parameter"},
+    "consensus_growth": {"gated": False, "via": "fetch_consensus_signals(symbol)",
+                         "note": "hardcodes now(); consensus_estimates has no "
+                                 "vintage history before ~2026-03"},
+}
+
+
+def _per_block_pit(evidence: dict, as_of: Any) -> dict:
+    """Per-block temporal provenance for an assembled pack.
+
+    `anchored` is only meaningful when an anchor was requested; on the live path
+    every block is trivially 'current' and the report says so rather than implying
+    a guarantee that was never asked for.
+    """
+    anchor = _pit_anchor_str(as_of)
+    blocks = {}
+    for name, status in _BLOCK_PIT_STATUS.items():
+        present = bool(evidence.get(name))
+        blocks[name] = {
+            "present": present,
+            "gated": bool(status["gated"]) if anchor else None,
+            "via": status["via"],
+            "note": status["note"],
+        }
+    gated = [b for b, s in blocks.items() if s["gated"] and s["present"]]
+    ungated = [b for b, s in blocks.items() if s["gated"] is False and s["present"]]
+    return {
+        "anchor": anchor,
+        "mode": "anchored" if anchor else "live",
+        "blocks": blocks,
+        "gated_blocks": sorted(gated),
+        "ungated_blocks": sorted(ungated),
+        # The claim a caller may make about this pack. Never "point-in-time correct".
+        "claim": ("no_naive_lookahead_on_gated_blocks" if anchor else "current_data"),
+    }
+
+
 def _pack_fundamentals(symbol: str, conn) -> dict:
     """Ratio/growth fundamentals — blind-safe (no absolute dollar prices).
     Pulls forensic quality scores + revenue/margin trend labels + valuation
@@ -2489,14 +2558,22 @@ def _pack_fundamentals(symbol: str, conn) -> dict:
     return out
 
 
-def _pack_growth_margin_history(symbol: str, conn) -> dict:
+def _pack_growth_margin_history(symbol: str, conn, as_of: Any = None) -> dict:
     """Revenue / margin / FCF trend labels + multi-year CAGR from the forward
     model's historical extractor — all growth-rate / margin-level based, no
-    absolute price. Never raises."""
+    absolute price. Never raises.
+
+    `as_of` is forwarded to `_extract_historical(anchor_date=...)`, which restricts
+    `company_facts` to filings visible at the anchor. This wrapper previously
+    dropped the anchor, so the block was byte-identical across anchors and leaked
+    the future — verified 2026-07-14 and routed around in the eval layer
+    (`app/evals/pit_fundamentals.py`) rather than fixed here.
+    """
     out: dict[str, Any] = {}
     try:
         from .forward_model import _extract_historical
-        hist = _extract_historical(symbol, conn) if conn is not None else None
+        anchor = _pit_anchor_str(as_of)
+        hist = _extract_historical(symbol, conn, anchor_date=anchor) if conn is not None else None
         if isinstance(hist, dict):
             # BLIND-SAFE keys ONLY — growth RATES + margin RATIOS + trend
             # labels. Deliberately EXCLUDES every absolute-dollar key the
@@ -2557,11 +2634,17 @@ def _pack_consensus_growth(symbol: str, conn) -> dict:
     return out
 
 
-def _pack_guidance_track_record(symbol: str, conn) -> dict:
+def _pack_guidance_track_record(symbol: str, conn, as_of: Any = None) -> dict:
     """Management beat/met/miss credibility band — blind-safe (no prices).
-    Reused by claim_typer for Tier-B weighting."""
+    Reused by claim_typer for Tier-B weighting.
+
+    `as_of` is forwarded so the beat/miss prints are limited to
+    `reported_at <= as_of` (the report date IS the knowable date). The anchored
+    read already existed in `get_guidance_track_record`; this wrapper discarded
+    the parameter, which is why the block leaked.
+    """
     try:
-        return get_guidance_track_record(symbol, conn)
+        return get_guidance_track_record(symbol, conn, as_of=_pit_anchor_str(as_of))
     except Exception as e:
         log.debug("_pack_guidance_track_record(%s): %s", symbol, e)
         return {}
@@ -2714,16 +2797,21 @@ def build_pack(
             "sector": (str(sector) if sector else None),
             "fundamentals": _safe_read(lambda: _pack_fundamentals(sym, conn), {}),
             "growth_margin_history": _safe_read(
-                lambda: _pack_growth_margin_history(sym, conn), {}),
+                lambda: _pack_growth_margin_history(sym, conn, as_of=as_of), {}),
             "segments": _safe_read(lambda: _pack_segments(sym, conn), []),
             "consensus_growth": _safe_read(
                 lambda: _pack_consensus_growth(sym, conn), {}),
             "guidance_track_record": _safe_read(
-                lambda: _pack_guidance_track_record(sym, conn), {}),
+                lambda: _pack_guidance_track_record(sym, conn, as_of=as_of), {}),
             "snippets": snippets,
         }
 
         pack = {**base, "evidence": evidence, "n_snippets": len(snippets)}
+        # Temporal provenance, per block. Deliberately not a single boolean: only
+        # half these blocks can honour an anchor at all, and a consumer needs to
+        # know WHICH evidence it may trust at an anchor rather than a claim that
+        # averages over the leaking ones.
+        pack["per_block_pit"] = _per_block_pit(evidence, as_of)
 
         # ── Anti-leakage firewall (blind mode) ──────────────────────────────
         # Semantics:
@@ -2750,6 +2838,21 @@ def build_pack(
                 pack["linter_findings"] = []
 
         pack["content_hash"] = _canonical_hash(pack)
+        # `content_hash` is a BYTES identity (it drives persist_pack dedup) and it
+        # includes `as_of`, so it changes between anchors even when the leaking
+        # blocks are byte-identical — i.e. it cannot witness knowability, and read
+        # as one it masks the very leak it appears to certify.
+        #
+        # `gated_hash` is the separate, narrower witness: a digest over ONLY the
+        # blocks that actually honoured the anchor, with `as_of` excluded. Two
+        # anchors that legitimately see the same gated evidence hash the same; a
+        # change in gated evidence changes it. Additive — `content_hash` keeps its
+        # existing recipe so dedup is unaffected.
+        pack["gated_hash"] = _canonical_hash({
+            "symbol": sym,
+            "region": region,
+            "gated": {b: evidence.get(b) for b in pack["per_block_pit"]["gated_blocks"]},
+        })
         return pack
     except Exception as e:
         log.warning("build_pack(%s) failed: %s", sym, e)
