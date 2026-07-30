@@ -1987,6 +1987,13 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                     canon["blended_methods"] = (
                         (result.get("blended_valuation") or {}).get("methods") or []
                     )
+                    # F9 — carry the horizon onto the canonical target itself, so a
+                    # consumer reading `target_base` sees whether it is a present
+                    # value, a 12-month price, or (usually) a mix of both.
+                    canon["horizon"] = (
+                        (result.get("blended_valuation") or {}).get("horizon")
+                        or summarize_blend_horizon(canon["blended_methods"])
+                    )
                     canon["dcf_fallback_base"] = (
                         preferred_dcf_triad["base"].get("implied_price")
                         if isinstance(preferred_dcf_triad, dict)
@@ -4627,6 +4634,74 @@ _DEFAULT_METHOD_WEIGHTS: dict[str, float] = {
     "peg": 0.0,  # agent opts in when consensus growth > 10%
 }
 
+# F9 — what each method's price is a price AS OF. These are not the same date, and
+# nothing in the pipeline said so: a DCF returns a present intrinsic value, while
+# forward-P/E, PEG and the Street's PT are all ~12-months-out prices. Blending them
+# yields a number quoted to the cent with no defined date, which then has a +-10%
+# band applied to decide the view, and sits next to a ~50-day time_to_catalyst.
+#
+# Declared here rather than inferred so the mix is auditable. `months=0` means
+# "value today"; a positive number means "price expected that many months out".
+# `None` means the horizon genuinely varies by construction and cannot be pinned —
+# peer regression inherits whatever horizon its comparables' multiples encode.
+METHOD_HORIZON_MONTHS: dict[str, int | None] = {
+    "dcf": 0,             # present value of a multi-year projection
+    "forward_pe": 12,     # NTM EPS x a multiple
+    "peg": 12,            # NTM EPS x growth-adjusted multiple
+    "consensus_pt": 12,   # sell-side targets are 12-month by convention
+    "peer": None,         # inherits the comparables' own horizon
+}
+
+
+def summarize_blend_horizon(active_methods: list[dict]) -> dict:
+    """Describe the horizon a blended target actually carries.
+
+    Does NOT reconcile the legs — reconciling would mean inventing a conversion
+    (a discount rate, a growth path) and burying the disagreement inside it. The
+    honest output is the weighted composition plus an explicit `mixed` flag, so a
+    consumer can see that "$278" is part present-value and part 12-month price
+    rather than being told a single date that was never computed.
+    """
+    weighted: dict[str, float] = {}
+    total = 0.0
+    unknown_w = 0.0
+    for m in active_methods or []:
+        w = float(m.get("weight") or 0.0)
+        if w <= 0:
+            continue
+        total += w
+        h = METHOD_HORIZON_MONTHS.get(m.get("method"))
+        if h is None:
+            unknown_w += w
+            continue
+        weighted[str(h)] = weighted.get(str(h), 0.0) + w
+
+    if total <= 0:
+        return {"horizon_months": None, "mixed": False, "composition": {},
+                "note": "no weighted methods"}
+
+    shares = {k: round(v / total, 4) for k, v in weighted.items()}
+    unknown_share = round(unknown_w / total, 4)
+    distinct = len(shares)
+    single = None
+    if distinct == 1 and unknown_share == 0.0:
+        single = int(next(iter(shares)))
+
+    return {
+        # A single number ONLY when every weighted leg agrees. Otherwise None —
+        # publishing one would be the exact fiction this field exists to remove.
+        "horizon_months": single,
+        "mixed": single is None,
+        "composition_by_months": shares,
+        "unknown_horizon_weight": unknown_share,
+        "note": (
+            "all weighted methods share one horizon"
+            if single is not None else
+            "blend mixes methods with different horizons (a DCF present value and "
+            "~12-month forward prices); the published target has no single date"
+        ),
+    }
+
 # Phase 4B — DCF-forward default weights, selected when BLEND_REWEIGHT_V2_ENABLED.
 # Shifts weight toward the now-institutional DCF (Phases 1–3) and away from the
 # 1-year-proxy methods (forward_pe / consensus_pt). Conservative tuning; refine
@@ -4952,6 +5027,9 @@ def _blend_scenario_valuations(
         "methods": active_methods,
         "active_count": len(active_methods),
         "total_weight_used": round(total_w, 4),
+        # F9 — the horizon this blend actually carries. Additive: no existing key
+        # changes and no price moves; it records what was already happening.
+        "horizon": summarize_blend_horizon(active_methods),
     }
 
 

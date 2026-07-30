@@ -44,8 +44,17 @@ log = logging.getLogger(__name__)
 
 ARTIFACT_SCHEMA_VERSION = "reasoning_artifact:v1"
 
-# Beyond this the artifact is stale — the same 7-day window every other
-# LA read path enforces, named once instead of repeated per caller.
+# F15 — beyond this the artifact is flagged `stale` FOR DISPLAY. This is NOT the
+# read gate, and the previous comment here ("the same 7-day window every other LA
+# read path enforces") was wrong in a way that mattered: the read paths filter on
+# `LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS`, which defaults to **30** days and is a
+# real SQL predicate (`opportunities.py:432`, `portfolio_rebalance.py:406`).
+#
+# The two numbers are deliberately different and both are correct: a 10-day-old row
+# is still eligible to serve (inside 30) while being worth flagging to the reader
+# (outside 7). What was wrong was claiming they were one window — which invited
+# exactly the "make them agree" change that would have silently widened or narrowed
+# one of them. This module applies NO SQL filter of its own; it only sets the flag.
 FRESHNESS_DAYS = 7
 
 # Fields present only at full depth. `summarize()` removes exactly these.
