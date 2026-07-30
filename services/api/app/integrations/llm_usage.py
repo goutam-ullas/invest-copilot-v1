@@ -50,11 +50,23 @@ _PRICE_PER_MTOK: dict[str, dict[str, float]] = {
     "claude-haiku-3-5":         {"input": 0.80,  "output": 4.00,  "cache_read": 0.08, "cache_creation": 1.00},
 }
 # Family fallbacks for unrecognized exact model ids (prices drift / new snapshots).
+#
+# claude-opus-5 and claude-sonnet-5 deliberately have NO exact entry: their real
+# per-token prices are not confirmed here, and inventing numbers that LOOK verified
+# is worse than routing through the family tier. "opus" and "sonnet" both substring-
+# match the 5-series ids, so cost is estimated at the 4.x tier and raw token counts
+# are still recorded for re-pricing. Add exact rows once the published prices are
+# known — until then, treat 5-series cost reporting as approximate.
 _FAMILY_PRICE: dict[str, dict[str, float]] = {
     "opus":   _PRICE_PER_MTOK["claude-opus-4-8"],
     "sonnet": _PRICE_PER_MTOK["claude-sonnet-4-6"],
     "haiku":  _PRICE_PER_MTOK["claude-haiku-4-5"],
 }
+
+# Model ids that must never be a live default again. claude-sonnet-4-20250514 is
+# 404 at the API and past end-of-life; it survives in _PRICE_PER_MTOK only to price
+# rows already logged under it. Enforced by tests/test_model_defaults.py.
+RETIRED_MODEL_IDS: frozenset[str] = frozenset({"claude-sonnet-4-20250514"})
 
 
 def _prices_for(model: str | None) -> dict[str, float]:
