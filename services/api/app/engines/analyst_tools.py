@@ -22,6 +22,60 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
+# F10 — how far a bear/base/bull triad may be out of order before it is treated as
+# incoherent rather than as float noise, as a fraction of the base price. Scenario
+# prices arrive rounded and independently computed, so exact ordering is not
+# guaranteed even for a sound triad; a 1% wobble is arithmetic, a bear case above
+# the bull case is a broken scenario set.
+_TRIAD_INVERSION_TOLERANCE = float(os.getenv("LA_TRIAD_INVERSION_TOLERANCE", "0.01"))
+
+
+def _canonical_triad(source_label: str, triad_dict: dict) -> dict | None:
+    """Turn a bear/base/bull scenario triad into a published target range.
+
+    Module-level so it is testable and defined once. It previously existed as two
+    byte-identical nested closures inside the same handler, the second shadowing
+    the first, so the visible copy was dead code.
+
+    Returns None when the triad is unusable — malformed, non-positive, or
+    MATERIALLY INVERTED. That last case is F10: a bear case pricing above the bull
+    case is a broken scenario set, and sorting it manufactured a well-formed range
+    out of a broken input. Callers treat None as "try the next source", so an
+    inverted blend falls through to segment or aggregate DCF rather than
+    publishing something tidy and wrong.
+    """
+    if not (
+        isinstance(triad_dict.get("bear"), dict)
+        and isinstance(triad_dict.get("base"), dict)
+        and isinstance(triad_dict.get("bull"), dict)
+    ):
+        return None
+    b = triad_dict["bear"].get("implied_price")
+    m = triad_dict["base"].get("implied_price")
+    u = triad_dict["bull"].get("implied_price")
+    if not all(isinstance(p, (int, float)) and not isinstance(p, bool) and p > 0
+               for p in (b, m, u)):
+        return None
+    b, m, u = float(b), float(m), float(u)
+
+    inversion = max(b - m, m - u, b - u, 0.0)
+    tol = max(abs(m), 1e-9) * _TRIAD_INVERSION_TOLERANCE
+    if inversion > tol:
+        log.warning(
+            "_canonical_triad(%s): REFUSED inverted triad bear=%.2f base=%.2f "
+            "bull=%.2f (inversion %.2f > tolerance %.2f)",
+            source_label, b, m, u, inversion, tol,
+        )
+        return None
+
+    vals = sorted([b, m, u])
+    return {
+        "target_low": round(vals[0], 2),
+        "target_base": round(vals[1], 2),
+        "target_high": round(vals[2], 2),
+        "source": source_label,
+    }
+
 
 # ---------------------------------------------------------------------------
 # Phase Q8e (2026-05-15) — evidence-shape patterns for Tier B peer-median
@@ -1899,25 +1953,9 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                 result["segment_scenario_triad"] = seg_triad
 
             # ── 3. Resolve canonical_targets from the preferred source ────────
-            def _pick_canonical(source_label: str, triad_dict: dict) -> dict | None:
-                if not (
-                    isinstance(triad_dict.get("bear"), dict)
-                    and isinstance(triad_dict.get("base"), dict)
-                    and isinstance(triad_dict.get("bull"), dict)
-                ):
-                    return None
-                b = triad_dict["bear"].get("implied_price")
-                m = triad_dict["base"].get("implied_price")
-                u = triad_dict["bull"].get("implied_price")
-                if not all(isinstance(p, (int, float)) and p > 0 for p in (b, m, u)):
-                    return None
-                vals = sorted([float(b), float(m), float(u)])
-                return {
-                    "target_low": round(vals[0], 2),
-                    "target_base": round(vals[1], 2),
-                    "target_high": round(vals[2], 2),
-                    "source": source_label,
-                }
+            # Delegates to the module-level `_canonical_triad` (testable, defined
+            # once). Kept as a local alias so the call sites below are unchanged.
+            _pick_canonical = _canonical_triad
 
             # ── 3. Blended multi-method triad (Phase 7.2d / 7.4) ──────────────
             # Anchor: the `blended_valuation.blended_target` that was already
@@ -1936,25 +1974,9 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                 result["blended_scenario_triad"] = blended_triad
 
             # ── 4. Resolve canonical_targets from the preferred source ────────
-            def _pick_canonical(source_label: str, triad_dict: dict) -> dict | None:
-                if not (
-                    isinstance(triad_dict.get("bear"), dict)
-                    and isinstance(triad_dict.get("base"), dict)
-                    and isinstance(triad_dict.get("bull"), dict)
-                ):
-                    return None
-                b = triad_dict["bear"].get("implied_price")
-                m = triad_dict["base"].get("implied_price")
-                u = triad_dict["bull"].get("implied_price")
-                if not all(isinstance(p, (int, float)) and p > 0 for p in (b, m, u)):
-                    return None
-                vals = sorted([float(b), float(m), float(u)])
-                return {
-                    "target_low": round(vals[0], 2),
-                    "target_base": round(vals[1], 2),
-                    "target_high": round(vals[2], 2),
-                    "source": source_label,
-                }
+            # Delegates to the module-level `_canonical_triad` (testable, defined
+            # once). Kept as a local alias so the call sites below are unchanged.
+            _pick_canonical = _canonical_triad
 
             # Precedence: blended_multi_method > segment_weighted > aggregate_dcf.
             canon = None

@@ -1576,16 +1576,28 @@ def run_lead_analyst(
         n_miss = guidance_track_record.get("n_miss") or 0
         n_beat = guidance_track_record.get("n_beat") or 0
         rs_str = f"{rs:.2f}" if isinstance(rs, (int, float)) else "n/a"
+        # F13: this block measures ACTUAL EPS vs the ANALYST CONSENSUS ESTIMATE
+        # (`earnings_actuals.estimated_eps`, written by consensus_engine) — NOT
+        # company guidance vs what the company delivered. Labelling it "management
+        # guidance track record" inverted its meaning: a chronic sandbagger who
+        # guides low and beats every quarter scored as a maximally CREDIBLE guider,
+        # and the model was told to widen its response to that company's guidance.
+        # The numbers are useful; the claim about management was not.
         track_section = (
-            "\n## MANAGEMENT GUIDANCE TRACK RECORD\n"
+            "\n## CONSENSUS BEAT RATE (actual EPS vs the Street's estimate)\n"
             f"- Quarters evaluated: {n}\n"
-            f"- Beats / Met / Miss: {n_beat} / {n_met} / {n_miss}\n"
-            f"- Reliability score: {rs_str} (band: {band})\n"
+            f"- Beats / In-line / Miss vs consensus: {n_beat} / {n_met} / {n_miss}\n"
+            f"- Beat rate: {rs_str} (band: {band})\n"
             + (f"- Recent streak: {streak}\n" if streak else "")
             + (
-                "\nWeight any guidance-based DCF adjustment by this band — "
-                "credible guiders deserve a wider response; LOW-credibility "
-                "guidance should be discounted (~50%).\n"
+                "\nThis measures how the company prints RELATIVE TO THE STREET, "
+                "not whether management delivers what it promised — the two come "
+                "apart. A high beat rate is consistent with genuine outperformance "
+                "AND with consistently conservative guidance that the Street "
+                "anchors to; it is weak evidence either way about management "
+                "credibility. Treat it as a read on how well consensus is "
+                "calibrated to this company, and do NOT widen a guidance-based DCF "
+                "adjustment on the strength of it alone.\n"
             )
         )
 
