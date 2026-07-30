@@ -119,7 +119,7 @@ def test_perturbation_is_single_variable_signed_and_non_destructive():
     pack = {"evidence": {"growth_margin_history":
                          {"rev_cagr_5y": 0.12, "revenue_cagr": 0.11,
                           "ebitda_margin_avg": 0.30}}}
-    out, sign = smp.perturb_pack(pack, factor=0.5)
+    out, sign, desc = smp.perturb_pack(pack, factor=0.5)
 
     assert sign == -1, "a lower historical growth anchor should pull the forward down"
     gm = out["evidence"]["growth_margin_history"]
@@ -134,24 +134,58 @@ def test_perturbation_is_single_variable_signed_and_non_destructive():
 def test_perturbed_pack_is_labelled_synthetic():
     """It is a probe, not an observation — it must never be persisted as a prediction
     or sealed into the ledger, so it carries a marker."""
-    out, _ = smp.perturb_pack({"evidence": {"growth_margin_history": {"rev_cagr_5y": 0.1}}})
+    out, _, _ = smp.perturb_pack({"evidence": {"growth_margin_history": {"rev_cagr_5y": 0.1}}})
     assert "_synthetic_counterfactual" in out
 
 
 def test_perturb_pack_survives_a_missing_block():
-    out, sign = smp.perturb_pack({"evidence": {}})
+    out, sign, _ = smp.perturb_pack({"evidence": {}})
     assert sign == -1 and "_synthetic_counterfactual" in out
 
 
-def test_probe_p3_prices_four_calls_per_name_per_arm():
-    """Neutral + bull + bear + perturbed. Undercounting a spend gate is worse than
-    not having one."""
+def test_the_placebo_leaves_every_growth_field_untouched():
+    """The control has to be a real control: if it moved a growth field, "the growth
+    estimate should not move" would be false by construction and the comparison
+    against it would be meaningless."""
+    pack = {"evidence": {
+        "growth_margin_history": {"rev_cagr_5y": 0.12, "revenue_cagr": 0.11,
+                                  "ebitda_margin_trend": 0.02},
+        "fundamentals": {"piotroski_f": 8, "cash_conversion_cycle": -71.1}}}
+    out, sign, _ = smp.perturb_pack(pack, kind="placebo")
+
+    assert sign == 0, "a control has no expected direction"
+    assert out["evidence"]["growth_margin_history"] == pack["evidence"]["growth_margin_history"]
+    fu = out["evidence"]["fundamentals"]
+    assert fu["piotroski_f"] == 1 and fu["cash_conversion_cycle"] == pytest.approx(71.1)
+    assert pack["evidence"]["fundamentals"]["piotroski_f"] == 8  # original intact
+
+
+def test_the_margin_perturbation_targets_a_different_driver_than_growth():
+    pack = {"evidence": {"growth_margin_history":
+                         {"rev_cagr_5y": 0.12, "ebitda_margin_trend": 0.02}}}
+    out, sign, _ = smp.perturb_pack(pack, kind="margin")
+    gm = out["evidence"]["growth_margin_history"]
+    assert sign == -1
+    assert gm["ebitda_margin_trend"] == pytest.approx(-0.02)
+    assert gm["rev_cagr_5y"] == pytest.approx(0.12), "growth must not move"
+
+
+def test_an_unknown_perturbation_kind_raises_rather_than_silently_no_op():
+    with pytest.raises(ValueError):
+        smp.perturb_pack({"evidence": {}}, kind="nonsense")
+
+
+def test_probe_p3_prices_five_calls_per_name_per_arm():
+    """Neutral + bull + bear + perturbed + PLACEBO. Undercounting a spend gate is
+    worse than not having one, and the placebo is not optional: a sensitivity result
+    without its control cannot be told apart from run-to-run jitter."""
     r = smp.probe_p3(symbols=["AAPL", "MSFT"], dry_run=True)
-    assert r["calls_per_name"] == 4
-    # 2 names x 2 arms x 4 calls x $0.21
-    assert r["estimate"]["total_usd"] == pytest.approx(2 * 2 * 4 * 0.21, abs=0.01)
+    assert r["calls_per_name"] == 5
+    assert "placebo_control" in r["probes"]
+    # 2 names x 2 arms x 5 calls x $0.21
+    assert r["estimate"]["total_usd"] == pytest.approx(2 * 2 * 5 * 0.21, abs=0.01)
     assert set(r["probes"]) == {"framing_neutral", "framing_bull", "framing_bear",
-                               "perturbed_rev_cagr"}
+                               "perturbed_rev_cagr", "placebo_control"}
 
 
 def test_probe_p3_refuses_without_authorization(monkeypatch):

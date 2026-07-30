@@ -255,6 +255,38 @@ def test_movement_the_wrong_way_is_the_worse_failure():
     assert r["detail"]["failure"] == "moved_the_wrong_way"
 
 
+def test_a_reactive_placebo_disqualifies_apparent_sensitivity():
+    """The whole point of the control. The signal perturbation moved g_base down by
+    0.01 — right direction, looks like a pass. But mutating an IRRELEVANT field moved
+    it 0.03, so the arm is just jittery and the 0.01 is not evidence it read anything.
+    """
+    r = jc.check_evidence_sensitivity(
+        {"g_base": 0.10}, {"g_base": 0.09}, expected_direction=-1,
+        placebo_output={"g_base": 0.13})
+    assert r["passed"] is False
+    assert r["detail"]["failure"] == "within_placebo_noise"
+    assert r["detail"]["beats_placebo"] is False
+
+
+def test_a_quiet_placebo_confirms_real_sensitivity():
+    r = jc.check_evidence_sensitivity(
+        {"g_base": 0.10}, {"g_base": 0.09}, expected_direction=-1,
+        placebo_output={"g_base": 0.10})
+    assert r["passed"] is True
+    assert r["detail"]["beats_placebo"] is True
+    assert r["detail"]["placebo_reactive"] is False
+
+
+def test_sensitivity_without_a_placebo_still_scores_but_reports_no_control():
+    """Back-compatible: the earlier 16-row run had no placebo. Those results stay
+    readable, they just carry no control — which is why they were reported as
+    ambiguous rather than as a finding."""
+    r = jc.check_evidence_sensitivity(
+        {"g_base": 0.10}, {"g_base": 0.09}, expected_direction=-1)
+    assert r["passed"] is True
+    assert "beats_placebo" not in r["detail"]
+
+
 def test_correct_sensitivity_passes():
     r = jc.check_evidence_sensitivity({"g_base": 0.10}, {"g_base": 0.13},
                                       expected_direction=1)

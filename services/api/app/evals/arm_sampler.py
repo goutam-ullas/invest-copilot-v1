@@ -346,29 +346,69 @@ def sample_framed(arm_id: str, *, symbol: str, pack: dict, bar: str,
                        expect=_EXPECT_KEYS.get(arm_id, ()))
 
 
-def perturb_pack(pack: dict, *, factor: float = 0.5) -> tuple[dict, int]:
-    """Halve the historical revenue CAGR in the pack. Returns (pack, expected_sign).
+def perturb_pack(pack: dict, *, factor: float = 0.5,
+                 kind: str = "growth") -> tuple[dict, int, str]:
+    """Mutate one driver in the pack. Returns (pack, expected_sign, description).
 
     A SYNTHETIC COUNTERFACTUAL, and it must never be persisted as a prediction or
     sealed into the ledger — it is a probe of whether the model reads the structured
     evidence at all, not an observation about the company.
 
-    Chosen because it is single-variable and unambiguous in sign: a lower historical
-    growth anchor should pull a forward growth assumption DOWN. An ablation would be
-    cheaper but its expected direction depends on the removed item's polarity, which
-    we would then have to infer — reintroducing judgement into the control.
+    `growth` halves the historical revenue CAGR: single-variable and unambiguous in
+    sign, since a lower historical anchor should pull a forward growth assumption
+    DOWN. An ablation would be cheaper but its expected direction depends on the
+    removed item's polarity, which we would then have to infer — reintroducing
+    judgement into the control.
+
+    `placebo` is the control condition, and it is what makes the other two
+    interpretable. It mutates forensic/quality fields that carry no information about
+    the *rate* of revenue growth, so the growth estimate should not move. If it does,
+    the arm is reactive to irrelevant perturbation and its apparent sensitivity is
+    noise. Note this is a placebo for the GROWTH key specifically — these fields are
+    legitimately informative about other things, so do not reuse it as a placebo for
+    a quality or risk output.
+
+    A note on what this can and cannot separate: `consensus_growth` in the pack holds
+    beat-streak and dispersion, NOT a forward growth rate, so `rev_cagr_5y` is the
+    pack's only quantitative revenue-growth anchor. Insensitivity therefore cannot be
+    explained by the model cross-checking a different block — there isn't one. The
+    live confound is the model's own parametric knowledge of a well-known issuer,
+    which no pack mutation can remove.
     """
     import copy
     p = copy.deepcopy(pack or {})
     ev = p.setdefault("evidence", {})
     gm = ev.get("growth_margin_history")
-    if isinstance(gm, dict):
-        for k in ("rev_cagr_5y", "revenue_cagr"):
-            v = gm.get(k)
-            if isinstance(v, (int, float)):
-                gm[k] = v * factor
-    p["_synthetic_counterfactual"] = f"rev_cagr scaled x{factor}"
-    return p, -1  # expect the forward assumption to move DOWN
+    fu = ev.get("fundamentals")
+
+    if kind == "growth":
+        if isinstance(gm, dict):
+            for k in ("rev_cagr_5y", "revenue_cagr"):
+                if isinstance(gm.get(k), (int, float)):
+                    gm[k] = gm[k] * factor
+        desc, sign = f"rev_cagr scaled x{factor}", -1
+
+    elif kind == "margin":
+        # Invert the margin TREND. Sign is unambiguous for a terminal margin, and it
+        # is a different driver from growth, so it tests whether sensitivity is
+        # driver-specific rather than a single "did the pack change at all" reflex.
+        if isinstance(gm, dict) and isinstance(gm.get("ebitda_margin_trend"), (int, float)):
+            gm["ebitda_margin_trend"] = -gm["ebitda_margin_trend"]
+        desc, sign = "ebitda_margin_trend sign inverted", -1
+
+    elif kind == "placebo":
+        if isinstance(fu, dict):
+            if isinstance(fu.get("piotroski_f"), (int, float)):
+                fu["piotroski_f"] = max(0, 9 - fu["piotroski_f"])
+            if isinstance(fu.get("cash_conversion_cycle"), (int, float)):
+                fu["cash_conversion_cycle"] = -fu["cash_conversion_cycle"]
+        desc, sign = "piotroski_f + cash_conversion_cycle mutated (control)", 0
+
+    else:
+        raise ValueError(f"unknown perturbation kind: {kind!r}")
+
+    p["_synthetic_counterfactual"] = f"{kind}: {desc}"
+    return p, sign, desc
 
 
 def probe_p3(*, symbols: list[str], arm_ids: list[str] | None = None,
@@ -388,14 +428,18 @@ def probe_p3(*, symbols: list[str], arm_ids: list[str] | None = None,
     from ..engines.expectations import expectations_inversion as xinv
 
     arm_ids = arm_ids or ar.llm_arms()
-    est = ar.estimate_cost_usd(arm_ids, n_symbols=len(symbols), calls_per_name=4)
+    # FIVE calls: the placebo is the fifth. A sensitivity result without its control
+    # is not interpretable, so it is priced in rather than offered as an option.
+    _CALLS = 5
+    est = ar.estimate_cost_usd(arm_ids, n_symbols=len(symbols), calls_per_name=_CALLS)
     if dry_run:
         return {"ok": True, "dry_run": True, "estimate": est,
-                "n_symbols": len(symbols), "calls_per_name": 4,
+                "n_symbols": len(symbols), "calls_per_name": _CALLS,
                 "probes": ["framing_neutral", "framing_bull", "framing_bear",
-                           "perturbed_rev_cagr"]}
+                           "perturbed_rev_cagr", "placebo_control"]}
 
-    ar.require_spend_authorization(arm_ids, n_symbols=len(symbols), calls_per_name=4)
+    ar.require_spend_authorization(arm_ids, n_symbols=len(symbols),
+                                   calls_per_name=_CALLS)
 
     rows, failures = [], []
     with get_engine().connect() as conn:
@@ -413,7 +457,8 @@ def probe_p3(*, symbols: list[str], arm_ids: list[str] | None = None,
                 pass
             bar_txt = (f"implied 5y revenue CAGR {shown_bar:.1%}" if shown_bar is not None
                        else "(not invertible for this name)")
-            pert_pack, expected_sign = perturb_pack(pack)
+            pert_pack, expected_sign, pert_desc = perturb_pack(pack, kind="growth")
+            plac_pack, _, plac_desc = perturb_pack(pack, kind="placebo")
 
             for aid in arm_ids:
                 key = "g_base" if aid == "structured:v1" else "ordinal_score"
@@ -425,6 +470,8 @@ def probe_p3(*, symbols: list[str], arm_ids: list[str] | None = None,
                                      framing="bear")
                 pert = sample_framed(aid, symbol=sym, pack=pert_pack, bar=bar_txt,
                                      framing="neutral")
+                plac = sample_framed(aid, symbol=sym, pack=plac_pack, bar=bar_txt,
+                                     framing="neutral")
                 if not neutral:
                     failures.append({"symbol": sym, "arm": aid,
                                      "error": "no_neutral_baseline"}); continue
@@ -434,10 +481,13 @@ def probe_p3(*, symbols: list[str], arm_ids: list[str] | None = None,
                     checks.append(jc.check_symmetry(neutral, bull, bear, key=key))
                 if pert:
                     checks.append(jc.check_evidence_sensitivity(
-                        neutral, pert, expected_direction=expected_sign, key=key))
+                        neutral, pert, expected_direction=expected_sign, key=key,
+                        placebo_output=plac))
                 rows.append({"symbol": sym, "arm_id": aid, "key": key,
                              "neutral": neutral.get(key), "bull": (bull or {}).get(key),
                              "bear": (bear or {}).get(key), "perturbed": (pert or {}).get(key),
+                             "placebo": (plac or {}).get(key),
+                             "perturbation": pert_desc, "placebo_mutation": plac_desc,
                              "checks": checks, **jc.summarise(checks)})
 
     by_arm: dict = {}

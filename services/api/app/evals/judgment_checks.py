@@ -296,13 +296,20 @@ def check_symmetry(baseline: dict, bull_framed: dict, bear_framed: dict, *,
 def check_evidence_sensitivity(base_output: dict, perturbed_output: dict, *,
                                expected_direction: int,
                                key: str = "g_base",
-                               min_move: float = 1e-4) -> dict:
+                               min_move: float = 1e-4,
+                               placebo_output: dict | None = None) -> dict:
     """Perturb one evidence item; the assumption should move, and move the right way.
 
     Two failure modes this separates. No movement at all means the evidence is
     decorative — the model is not reading it, so an evidence-tier comparison would
     measure nothing. Movement in the WRONG direction is worse: it means the model is
     reading the item and misinterpreting it, which no amount of extra evidence fixes.
+
+    `placebo_output` is the control, and without it this check is weak in both
+    directions: an arm that jitters on every re-run passes by luck, and an arm that
+    holds still cannot be distinguished from one whose noise floor simply exceeds the
+    effect. The placebo mutates a field that should NOT bear on `key`, so the signal
+    perturbation has to beat it to count. Supply it whenever the budget allows.
     """
     a, b = _num(base_output.get(key)), _num(perturbed_output.get(key))
     if a is None or b is None:
@@ -311,13 +318,34 @@ def check_evidence_sensitivity(base_output: dict, perturbed_output: dict, *,
     delta = b - a
     moved = abs(delta) >= min_move
     right_way = (delta > 0) if expected_direction > 0 else (delta < 0)
-    return _v("evidence_sensitivity", bool(moved and right_way),
+
+    extra: dict = {}
+    beats_placebo = None
+    if placebo_output is not None:
+        pc = _num(placebo_output.get(key))
+        if pc is not None:
+            placebo_delta = pc - a
+            beats_placebo = abs(delta) > abs(placebo_delta)
+            extra = dict(placebo=round(pc, 6),
+                         placebo_delta=round(placebo_delta, 6),
+                         placebo_reactive=abs(placebo_delta) >= min_move,
+                         beats_placebo=beats_placebo)
+
+    passed = bool(moved and right_way and (beats_placebo is not False))
+    if moved and right_way and beats_placebo is False:
+        failure = "within_placebo_noise"
+    elif not moved:
+        failure = "no_movement_evidence_is_decorative"
+    elif not right_way:
+        failure = "moved_the_wrong_way"
+    else:
+        failure = None
+
+    return _v("evidence_sensitivity", passed,
               base=round(a, 6), perturbed=round(b, 6), delta=round(delta, 6),
               moved=moved, correct_direction=(right_way if moved else None),
               expected_direction=expected_direction,
-              failure=(None if (moved and right_way)
-                       else "no_movement_evidence_is_decorative" if not moved
-                       else "moved_the_wrong_way"))
+              failure=failure, **extra)
 
 
 # ---------------------------------------------------------------------------
