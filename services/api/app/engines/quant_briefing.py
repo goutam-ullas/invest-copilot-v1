@@ -2079,6 +2079,15 @@ def get_guidance_track_record(
         "recent_streak": streak,
         "guidance_credibility_band": band,
         "data_source": data_source,
+        # F13 — states what the numbers above ACTUALLY compare, because the key
+        # names say "guidance credibility" and the comparison is against the
+        # analyst consensus estimate (`earnings_actuals.estimated_eps`), not
+        # against company guidance. Keys are kept for compatibility (6 test files
+        # and several engines read them); this field prevents a consumer from
+        # inferring management provenance that the data does not carry. A chronic
+        # sandbagger beats every quarter and scores maximally "credible" here.
+        "measures": "actual_eps_vs_analyst_consensus_estimate",
+        "not_measured": "management_guidance_vs_delivery",
     }
 
 
