@@ -1,0 +1,214 @@
+# Lead Analyst remediation plan v1
+
+Addresses the 15-item fallacy catalog in `lead-analyst-stack-review-v1.md`
+(branch `claude/la-stack-review`, `f16069b5`). Status audited 2026-07-30.
+
+**Closed: F2, F8. Partial: F5, F14, F15. Open: F1, F3, F4, F6, F7, F9, F10, F11, F12, F13.**
+
+The two closed items are both *measurement* fixes — the calibration loop now
+resolves (1,659 verdicts, 247 accuracy rows) and the reverse-DCF no longer inflates
+the implied bar on user-facing rows. That was the right order: you cannot fix a
+verdict you cannot score. But it means every remaining item is about the **quality of
+the artifact users actually read**, and those are still open.
+
+---
+
+## Organising principle
+
+The ten open items are not one problem. They fail in four different ways and want
+four different fixes, and the ordering below is a dependency order, not a priority
+list.
+
+| class | items | fix mechanism | LLM spend |
+|---|---|---|---|
+| **A. The artifact misstates its own precision** | F9, F10, F13 | local deterministic edits | none |
+| **B. The pipeline does not enforce its own gates** | F5, F11, F12 | plumbing + enforcement | none |
+| **C. The verdict is not independent** | F1, F3, F4 | architectural (two-pass) | yes |
+| **D. Two engines, neither fresh** | F6, F7 | a product decision, then a run | yes |
+
+Class A is free and directly user-visible. Class B makes Class C measurable —
+without it, an independence fix cannot be told apart from an enforcement gap.
+Class C is the item originally flagged and the only one that changes what the
+product *is*. Class D is a decision that is currently being made by default.
+
+**Sequencing constraint that dominates everything:** F1's fix cannot be validated
+until the consensus-independence telemetry (R6) is clean. Its first read was
+inconclusive because of a 0.35×spot target clamp and garbage street PTs (SPCX
++707%). So Phase 3 has a hard prerequisite in Phase 0.
+
+---
+
+## Phase 0 — land what is already in flight (no new work)
+
+1. Merge the two spawned sessions: ADR revenue gap (`task_6f7276f1`) and the
+   `is_demo` flag (`task_bd40385a`).
+2. Land `task_4141d479` — the 0.35×spot target clamp. **This is the R6 blocker.**
+   Until it lands, any independence measurement is contaminated and any Phase 3
+   result is uninterpretable.
+3. Review + merge `claude/model-upgrade-claude5`. Note it changes LA behaviour on
+   the next deploy (`LEAD_ANALYST_MODEL` is unset on Fly, so the code default
+   applies). Do NOT repoint `arm_registry` — that forks the accruing arms.
+4. Fix the dev `.env`, which pins three model vars to the 404'd
+   `claude-sonnet-4-20250514`.
+
+**Gate:** clamp landed and verified before Phase 3 starts.
+
+---
+
+## Phase 1 — artifact honesty (zero LLM spend, ~1 session)
+
+Cheapest real trust wins in the stack. All three are deterministic and testable.
+
+**F13 — guidance category error.** `lead_analyst.py:1580` labels a
+consensus-beat-rate block "MANAGEMENT GUIDANCE TRACK RECORD" and instructs the
+model to discount guidance by it. Chronic sandbaggers score as maximally credible.
+Relabel to what it measures ("consensus beat rate") and adjust the prompt line.
+*Verify:* a fixture where a company beats every quarter must no longer read as
+"credible guidance"; assert the prompt string does not claim management provenance.
+
+**F10 — view/target incoherence.** NEUTRAL rows carry +98%/+46% upside to their own
+target. `_pick_canonical` sorts an inverted triad instead of rejecting it, and the
+divergence check "never flips the view — only surfaces the tension". Reject
+inverted triads, and when `expected_price` is null do not publish a `target_base`
+that contradicts the label.
+*Verify:* seed low>base>high → refused, not silently sorted; seed NEUTRAL with
++98% upside → the row does not publish.
+
+**F9 — undated targets.** Nothing defines the horizon of `target_base`, yet the
+blend mixes a 5y DCF, NTM multiples and a 12m sell-side PT into one number quoted
+to cents, and `time_to_catalyst_days` (~50d) sits beside it. Attach an explicit
+horizon to every published target and refuse to blend legs whose horizons differ
+without recording the mix.
+*Verify:* every persisted target carries a horizon; a blend of mismatched-horizon
+legs records its composition rather than hiding it.
+
+**Also here:** F15 doc drift — freshness is 30 days in config, 7 in CLAUDE.md, and
+`reasoning_artifact` applies no SQL filter at all. Pick one number and make the
+other two follow it.
+
+---
+
+## Phase 2 — enforce the gates that already exist (zero LLM spend, ~1 session)
+
+These are not new gates. They are gates the code already describes and does not
+apply — which is the failure mode this whole session kept finding in my own work.
+
+**F12 — the reconciler's missing external check.** Targets are validated against the
+agent's *own echoed* per-scenario prices, never against the recorded
+`run_scenario_valuation` outputs (written to `run_overrides` at
+`analyst_tools.py:6170`, never read). A self-consistent fabrication passes today.
+Read the recorded tool outputs and reconcile against those.
+*Verify:* a run whose echoed prices differ from the recorded outputs must fail
+reconciliation. This is the single highest-value item in Phase 2.
+
+**F5 — scorecard is advisory.** No `_scorecard_called` check exists; skipping it has
+no consequence. Persistence is now fixed (`diverges_from_derived` lands), so the
+divergence is finally measurable. Two steps, in order: (a) measure the divergence
+rate on real runs for a period; (b) only then decide whether to make it binding.
+Do not skip to (b) — the vote gate may well be worse than the derivation.
+
+**F11 — post-hoc machine authorship.** Caveats, falsifiers and narrative drivers are
+synthesized on agent under-delivery, and thesis/variant/why_now are regenerated
+wholesale after finalize. Mark machine-authored fields as such in the artifact and
+surface it. If prose is generated rather than reasoned, the artifact should say so
+rather than wear the voice of deliberate analysis.
+*Verify:* a run with an under-delivering agent produces an artifact whose
+machine-authored fields are flagged.
+
+---
+
+## Phase 3 — independence (the item originally flagged)
+
+**Prerequisite: Phase 0.2 landed and R6 re-read on clean data.**
+
+**F1 — consensus anchoring, structural at the number level.** Consensus enters
+concentrically: calibrator → DCF base growth → 3 of 5 blend legs (`consensus_pt`
+deliberately raised 0.15→0.30, `analyst_tools.py:4589-4606`) → the scenario ladder
+maps bear/base/bull onto the Street's own PT low/mean/high → prompt reminders →
+a delta gate that taxes divergence and charges nothing for agreement. Prod: median
+|target−PT|/PT 10.4%. Differentiation lives in prose, not price.
+
+Prompt-level "ignore the anchor" is *proven useless* — that is what the
+cutoff-leakage work established. So the fix is architectural:
+
+**R7 blind-then-reconcile, two-pass.** Form assumptions with consensus and spot
+price withheld → reprice deterministically → then reveal consensus and require a
+falsifiable reconciliation. This is the same shape as the af signal that actually
+worked (independent LLM assumptions repriced through a deterministic kernel,
+orth-IC 0.106 vs QV) — the one architecture in this codebase with measured LLM
+alpha.
+
+*Validation, pre-registered before the run:* the primary readout is the R6
+independence gate on clean data — ρ between our implied value gaps and the
+Street's, plus median |target−PT|/PT. Two-pass must move ρ materially or it has
+failed. Second arm accrues to the forward ledger as a NEW arm id (never an edit).
+
+**F3 — no symmetric anti-over-bullish gate.** The bear fix overshot to
+43.6/51.3/5.1; NEGATIVE is nearly extinct. The anti-NEUTRAL machinery is
+one-directional by design (optionality dimension bull-framed at
+`analyst_tools.py:6651-6656`, soft-POSITIVE at 3/6 votes, "a CAVEAT, not a veto").
+Do this *with* F1, not before: if consensus anchoring is the cause and consensus is
+buy-skewed, an independence fix may correct the distribution on its own, and a
+symmetric gate bolted on first would mask whether it did.
+
+**F4 — calibrator-fighting** is bounded and partially mitigated by the researcher
+packet. Leave it; revisit only if F1's fix does not move it.
+
+---
+
+## Phase 4 — resolve the two-engine split (a decision, then a run)
+
+**F7 — XE and LA disagree on the same symbol and the user sees whichever wins
+`read_pref`.** AAPL currently: LA says NEUTRAL/$278/"modestly below Street", XE says
+NEUTRAL-52/"fair value ~26% BELOW price". Same label, different stories, different
+math. Worse, `hard_anchor_verdict` copies XE's *P(beat sector)* into the
+*absolute-view* columns, and `track_record_engine` then scores it against absolute
+±5% thresholds — a semantic overwrite that silently corrupts the track record.
+
+The semantic overwrite is a **bug and should be fixed regardless** of the routing
+decision. The routing itself is a genuine product choice:
+
+- serve LA (rich: macro, news, policy, demand, supply chain — 25 tools) at higher
+  cost per symbol, or
+- serve XE (8 evidence blocks, no macro/news/policy) at near-zero marginal cost.
+
+Today `XE_READ_PREFER_ENGINE=1` means **the thin path wins by default**, which is a
+decision no one made explicitly.
+
+**F6 — coverage.** One fresh row in seven days. `ru:v2` (122 names, representative,
+sha `20375c1a…`) is built and ready; a full refresh is ~$12.20, showcase-only ~$0.90.
+Whatever is decided in F7, the refresh should follow it, not precede it — refreshing
+the thin path entrenches it.
+
+---
+
+## Phase 5 — re-baseline after the model upgrade
+
+Claude 5 changes every verdict. Anything measured on `opus-4-8` is a different
+system. So: land Phases 1–2 first (they are model-independent), then upgrade, then
+re-run the R6 independence read and the verdict-distribution check so the new
+baseline is measured rather than assumed. The accruing arms stay on `opus-4-8`
+until new arm ids are registered.
+
+---
+
+## What this plan deliberately does not do
+
+- **No new engines.** 251 exist; three are fully dark (`theme_engine`,
+  `macro_regime_tilt`, `shared_management_analyst`). Wiring an existing validated
+  engine into the LA beats building anything new, but it is still behind fixing the
+  artifact that already ships.
+- **No more DCF knobs for the KO/CSCO/TXN residual** (F2 gap B). The branch analysis
+  concluded further knobs would erase real "expensive" signal. Let the forward
+  ledger adjudicate.
+- **No prompt-level anchoring fixes.** Measured as cosmetic.
+- **No repointing of accruing arms.** Forks them and orphans the evidence.
+
+## Honest expectations
+
+Phases 1 and 2 are cheap, certain, and improve the artifact users read — but they
+will not change a single verdict's direction. Phase 3 is the only work here that
+could change what the product concludes, it is the most likely to fail, and its
+result will not be economically validated until the forward ledger matures
+(~2027-07). The correct success criterion for Phase 3 in the near term is the
+process readout (independence ρ), not performance.
