@@ -1273,6 +1273,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260730_0230",
         module="app.migrations.versions.v20260730_0231_conviction_calibration_map",
     ),
+    Migration(
+        revision="20260730_0232",
+        down_revision="20260730_0231",
+        module="app.migrations.versions.v20260730_0232_consensus_independence",
+    ),
 ]
 
 
