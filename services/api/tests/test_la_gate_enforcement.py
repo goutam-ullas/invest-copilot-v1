@@ -127,28 +127,58 @@ from app.engines import lead_analyst as la  # noqa: E402
 
 
 def test_a_fully_agent_authored_verdict_reports_as_such():
+    """No composer marker at all — the agent's draft shipped untouched."""
     a = la.summarize_authorship({
-        "_narrative_source": "llm_post_reconcile",
         "caveats": [{"description": "x", "signal_source": "agent"}],
     })
     assert a["fully_agent_authored"] is True
     assert a["n_machine_authored"] == 0
 
 
+def test_the_composer_path_is_machine_authored_not_agent_authored():
+    """The mapping this whole field turns on, and it runs the opposite way to how
+    the marker names read.
+
+    `llm_post_reconcile` is the NORMAL production path: a separate composer LLM
+    regenerates thesis / why_now / variant_perception wholesale after finalize,
+    replacing the agent's draft. Calling that "agent" reported essentially every
+    healthy row as fully agent-authored — which is precisely the claim F11 exists
+    to stop the artifact making, so the field would have shipped vacuous."""
+    a = la.summarize_authorship({"_narrative_source": "llm_post_reconcile"})
+    assert a["fields"]["thesis"] == "machine:llm_composer"
+    assert a["fully_agent_authored"] is False
+
+
+def test_the_fallback_paths_are_the_ones_that_keep_the_agents_own_words():
+    """The counterpart, and the reason the first cut got this backwards.
+    `agent_draft_fallback` and `error_fallback` mean the composer failed, so the
+    agent's OWN prose survived to publication. They read like degradations; for
+    authorship they are the only genuinely agent-authored outcomes."""
+    for src in ("agent_draft_fallback", "error_fallback"):
+        a = la.summarize_authorship({"_narrative_source": src})
+        assert a["fields"]["thesis"] == "agent", src
+        assert a["fully_agent_authored"] is True, src
+
+
 def test_a_template_thesis_is_named_not_hidden():
-    """The composer runs AFTER finalize and replaces the agent's draft, so a
-    canonical-template thesis is not the agent's words even though it ships in the
-    agent's voice."""
+    """The most machine-authored outcome: the composer failed validation and a
+    deterministic template shipped in the agent's voice."""
     a = la.summarize_authorship({"_narrative_source": "canonical_template"})
     assert a["fields"]["thesis"] == "machine:canonical_template"
     assert "thesis" in a["machine_authored_fields"]
     assert a["fully_agent_authored"] is False
 
 
+def test_an_unrecognised_narrative_source_defaults_to_machine():
+    """Fail closed: a marker this map has not been taught is not evidence of agent
+    authorship, and silently crediting the agent is the failure mode that matters."""
+    a = la.summarize_authorship({"_narrative_source": "some_future_path"})
+    assert a["fields"]["thesis"] == "machine:some_future_path"
+
+
 def test_a_synthesized_falsifier_is_recorded():
     """The one synthesized field that previously left no trace anywhere."""
     a = la.summarize_authorship({
-        "_narrative_source": "llm_post_reconcile",
         "_falsifier_source": "synthesized_from_bear_case",
     })
     assert a["fields"]["falsifier"].startswith("machine:")
@@ -157,7 +187,6 @@ def test_a_synthesized_falsifier_is_recorded():
 
 def test_synthesized_caveats_are_counted_against_the_total():
     a = la.summarize_authorship({
-        "_narrative_source": "llm_post_reconcile",
         "caveats": [
             {"signal_source": "adversarial_synthesis"},
             {"signal_source": "adversarial_synthesis"},
@@ -167,14 +196,25 @@ def test_synthesized_caveats_are_counted_against_the_total():
     assert a["fields"]["caveats"] == "machine:2_of_3_synthesized"
 
 
-def test_frame_synthesized_drivers_are_flagged():
-    a = la.summarize_authorship({
-        "_narrative_source": "llm_post_reconcile", "_driver_source": "frame_synth"})
-    assert a["fields"]["narrative_drivers"] == "machine:frame_synth"
-    # a real filing seed is NOT synthesis
-    b = la.summarize_authorship({
-        "_narrative_source": "llm_post_reconcile", "_driver_source": "filing_seed"})
-    assert b["fields"]["narrative_drivers"] == "agent"
+def test_any_substituted_driver_set_is_flagged():
+    """Both fallback sources mean the agent's own drivers were empty or invalid and
+    finalize adopted a substitute. `filing_seed` is pre-extracted by the pipeline,
+    not authored by the agent, so it is machine authorship too."""
+    for src in ("frame_synth", "filing_seed"):
+        a = la.summarize_authorship({"_driver_source": src})
+        assert a["fields"]["narrative_drivers"] == f"machine:{src}", src
+        assert a["fully_agent_authored"] is False, src
+
+
+def test_the_driver_marker_is_actually_written_by_finalize():
+    """Regression pin. `_driver_source` was read here but never written — the
+    adoption source lived in a local that only reached a log line, so
+    frame-synthesized drivers always reported as agent-authored. Asserting on the
+    write site because the fallback needs a full finalize run to reach."""
+    import inspect
+    from app.engines import analyst_tools as _at
+    src = inspect.getsource(_at)
+    assert 'params["_driver_source"] = _adopted_src' in src
 
 
 def test_authorship_never_raises_and_never_blocks():

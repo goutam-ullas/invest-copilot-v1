@@ -9298,6 +9298,11 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
                 run_overrides["_narrative_seed_used_as_fallback"] = True
             params = dict(params)
             params["narrative_sensitivity_drivers"] = _adopted
+            # F11 — carry the substitution onto the VERDICT, not just into this
+            # log line. `_adopted_src` was previously a local read only by the
+            # log call, so `summarize_authorship`'s `_driver_source` lookup could
+            # never fire and frame-synthesized drivers reported as agent-authored.
+            params["_driver_source"] = _adopted_src
             nsd_cleaned = _adopted
             nsd_err = None
             log.info(

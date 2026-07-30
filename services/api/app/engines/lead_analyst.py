@@ -2728,18 +2728,45 @@ def _resolve_prob_weighted_rr(
     return round(reward / risk, 2)
 
 
-_AGENT_AUTHORED_NARRATIVE = "llm_post_reconcile"
+# F11 — how each `_narrative_source` value maps to authorship of the published
+# prose. The mapping is the whole point of the field, so it is declared rather
+# than inlined, and it is worth being precise about which way round it runs:
+#
+#   llm_post_reconcile   the narrative COMPOSER (a separate LLM call, grounded in
+#                        the evidence ledger) regenerated thesis / why_now /
+#                        variant_perception / primary_risk wholesale AFTER
+#                        finalize, replacing the agent's draft. This is the normal
+#                        production path, and it is machine-composed prose — not
+#                        the analyst agent's own reasoning. Labelling it "agent"
+#                        (as the first cut did) reported every healthy row as
+#                        fully agent-authored, which is exactly the claim F11
+#                        exists to stop the artifact making.
+#   canonical_template   the composer failed validation; a deterministic template
+#                        was used instead. The most machine-authored outcome.
+#   agent_draft_fallback composer failed AND no canonical template — the agent's
+#                        OWN draft survives to publication. Genuinely agent prose.
+#   error_fallback       composer crashed; the agent's draft survives. Same.
+#   (absent)             composer never ran. Agent draft.
+#
+# So the two "fallback" values are the only ones where the words are the agent's,
+# which is the reverse of what the names suggest at a glance.
+_NARRATIVE_AUTHORSHIP: dict[str, str] = {
+    "llm_post_reconcile": "machine:llm_composer",
+    "canonical_template": "machine:canonical_template",
+    "agent_draft_fallback": "agent",
+    "error_fallback": "agent",
+}
 
 
 def summarize_authorship(verdict: dict) -> dict:
     """Which published fields the agent authored, and which the pipeline generated.
 
     F11. When the agent under-delivers, finalize fills the gaps: caveats from the
-    bear tool, a falsifier from the bear case, narrative drivers from the modeling
-    frame, and thesis/variant/why_now regenerated wholesale by the narrative
-    composer. Each of those already left a marker — `_narrative_source`, per-caveat
-    `signal_source`, `_driver_source`, and (as of F11) `_falsifier_source` — but
-    they were scattered, so "how much of this Brief is template?" could not be
+    bear tool, a falsifier from the bear case, narrative drivers from the filing
+    seed or the modeling frame, and thesis/variant/why_now regenerated wholesale by
+    the narrative composer. Each of those leaves a marker — `_narrative_source`,
+    per-caveat `signal_source`, `_driver_source` and `_falsifier_source` — but they
+    were scattered, so "how much of this Brief is machine-written?" could not be
     answered without joining them by hand.
 
     Reports rather than blocks. Synthesis is a legitimate degradation path and
@@ -2757,16 +2784,18 @@ def summarize_authorship(verdict: dict) -> dict:
             if isinstance(c, dict) and "synthesis" in str(c.get("signal_source") or "")
         )
         fields = {
-            # The composer runs post-finalize and REPLACES the agent's draft, so
-            # anything other than the normal path means this prose is not the
-            # agent's own words.
-            "thesis": ("agent" if narrative_src == _AGENT_AUTHORED_NARRATIVE
-                       else f"machine:{narrative_src}" if narrative_src else "agent"),
+            "thesis": (
+                _NARRATIVE_AUTHORSHIP.get(narrative_src, f"machine:{narrative_src}")
+                if narrative_src else "agent"
+            ),
             "falsifier": ("machine:" + str(verdict["_falsifier_source"])
                           if verdict.get("_falsifier_source") else "agent"),
+            # ANY `_driver_source` means the agent's own drivers were empty or
+            # invalid and finalize adopted a substitute — the filing seed
+            # (`filing_seed`) or a deterministic build from the modeling frame
+            # (`frame_synth`). Both are pipeline authorship, so neither is "agent".
             "narrative_drivers": ("machine:" + str(verdict["_driver_source"])
-                                  if str(verdict.get("_driver_source") or "").endswith("synth")
-                                  else "agent"),
+                                  if verdict.get("_driver_source") else "agent"),
             "caveats": (f"machine:{synth_caveats}_of_{len(caveats)}_synthesized"
                         if synth_caveats else "agent"),
         }
