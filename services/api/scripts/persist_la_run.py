@@ -172,6 +172,12 @@ def main(symbol: str, model: str | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # Standalone entry point: install the llm_usage ledger, which is
+    # otherwise only applied by main.py's startup patch — without it this
+    # script spends real money invisibly.
+    from app.integrations.llm_usage import ensure_tracking_for_standalone_run
+    ensure_tracking_for_standalone_run('persist la run')
+
     if len(sys.argv) < 2:
         print("Usage: python -m scripts.persist_la_run SYMBOL [MODEL]", file=sys.stderr)
         sys.exit(1)

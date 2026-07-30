@@ -113,19 +113,13 @@ def _load_universe(tier: str | None = None) -> list[str]:
 
 
 def main() -> int:
-    # The llm_usage ledger is installed by a startup monkeypatch in main.py, which a
-    # standalone `python -m scripts.run_expectations_batch` never runs. So every
-    # seat call this batch made was invisible: `SELECT sum(estimated_cost_usd) FROM
-    # llm_usage` read ZERO through a run that was really spending ~$0.10/symbol
-    # across 4 LLM seats, and a spend check against that table reported "nothing
-    # spent" while the meter was simply unplugged. The batch is the single largest
-    # LLM consumer in the codebase, so it is the last thing that should be exempt.
-    try:
-        from app.integrations.llm_usage import install_llm_usage_tracking
-        _tracked = install_llm_usage_tracking()
-        print(f"llm usage tracking installed: {_tracked}")
-    except Exception as e:  # never let observability block the run
-        print(f"llm usage tracking UNAVAILABLE ({e}) — spend will be unrecorded")
+    # The llm_usage ledger is a startup monkeypatch in main.py, which a standalone
+    # `python -m scripts.run_expectations_batch` never runs — so every seat call
+    # this batch made was invisible, and a spend check read "$0.00 spent" through a
+    # run really costing ~$0.10/symbol. See ensure_tracking_for_standalone_run for
+    # the full note, including which providers the patch does NOT cover.
+    from app.integrations.llm_usage import ensure_tracking_for_standalone_run
+    ensure_tracking_for_standalone_run("expectations batch")
 
     symbols: list[str] = []
     tier: str | None = None

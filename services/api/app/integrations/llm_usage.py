@@ -215,6 +215,39 @@ def install_llm_usage_tracking() -> bool:
         return False
 
 
+def ensure_tracking_for_standalone_run(label: str = "") -> bool:
+    """Install the usage ledger from a standalone `python -m scripts.X` entry point.
+
+    `install_llm_usage_tracking` is a startup monkeypatch applied by main.py, so
+    anything run as its own process bypasses it and spends invisibly. That is
+    worse than having no meter: `SELECT sum(estimated_cost_usd) FROM llm_usage`
+    returned ZERO through a batch really spending ~$0.10/symbol, and the zero was
+    read as "nothing spent" rather than "meter unplugged".
+
+    One helper rather than a copy-pasted try/except per script, so every entry
+    point gets the same three properties:
+      * installs the patch;
+      * SAYS whether it succeeded — a zero in llm_usage cannot be read correctly
+        without knowing whether the meter was attached;
+      * never lets an observability failure block a paid run.
+
+    KNOWN LIMIT, stated because a partial meter reads like a complete one: the
+    patch wraps the Anthropic SDK's sync `Messages.create` only. OpenAI calls
+    (`_call_openai` — the XE cross-family seat, and the OpenAI fallback path) are
+    NOT captured, so a run using those seats under-reports rather than reading
+    zero. Streaming calls are also skipped; the advisor route records those itself.
+    """
+    tag = f" ({label})" if label else ""
+    try:
+        ok = install_llm_usage_tracking()
+        print(f"llm usage tracking installed{tag}: {ok}"
+              f"{'' if ok else ' — spend will be UNRECORDED'}")
+        return bool(ok)
+    except Exception as e:  # observability must not stop a paid job it only watches
+        print(f"llm usage tracking UNAVAILABLE{tag} ({e}) — spend will be unrecorded")
+        return False
+
+
 def summarize_spend(hours: int = 24) -> dict:
     """Cost breakdown by feature over the last ``hours``. Never raises."""
     try:

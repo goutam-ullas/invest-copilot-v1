@@ -985,4 +985,10 @@ def main():
 
 
 if __name__ == "__main__":
+    # Standalone entry point: install the llm_usage ledger, which is
+    # otherwise only applied by main.py's startup patch — without it this
+    # script spends real money invisibly.
+    from app.integrations.llm_usage import ensure_tracking_for_standalone_run
+    ensure_tracking_for_standalone_run('run lead analyst batch')
+
     main()

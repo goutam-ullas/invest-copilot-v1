@@ -4701,7 +4701,13 @@ def summarize_blend_horizon(active_methods: list[dict]) -> dict:
         weighted[str(h)] = weighted.get(str(h), 0.0) + w
 
     if total <= 0:
-        return {"horizon_months": None, "mixed": False, "composition": {},
+        # Same key set as every other path. This branch used to return
+        # `composition` instead of `composition_by_months` and omit
+        # `unknown_horizon_weight`, so a consumer reading the documented field got
+        # None here — a shape difference is exactly the ambiguity F9 removes, and
+        # the empty case is the one a reader is least likely to have handled.
+        return {"horizon_months": None, "mixed": False,
+                "composition_by_months": {}, "unknown_horizon_weight": 0.0,
                 "note": "no weighted methods"}
 
     shares = {k: round(v / total, 4) for k, v in weighted.items()}

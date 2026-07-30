@@ -54,3 +54,56 @@ def test_a_detector_failure_does_not_silently_drop_rows():
     import inspect
     src = inspect.getsource(ci.measure_consensus_independence)
     assert "_reason = None" in src
+
+
+# ---------------------------------------------------------------------------
+# The two readers of a persisted target must know the same key aliases
+# ---------------------------------------------------------------------------
+
+# Every shape the column is persisted in. LA and hybrid rows use target_*;
+# expectations-engine rows use bare names; some rows name the base `expected`.
+_SHAPES = (
+    {"target_low": 110.0, "target_base": 145.0, "target_high": 190.0},
+    {"low": 110.0, "base": 145.0, "high": 190.0},
+    {"expected": 145.0, "target_low": 110.0, "target_high": 190.0},
+)
+
+
+@pytest.mark.parametrize("tr", _SHAPES)
+def test_the_degeneracy_filter_reads_every_shape_the_extractor_reads(tr):
+    """The regression this pins. The filter used to read a NARROWER key set than
+    `_target_base`: a row whose base is under `expected` gave the detector
+    p50=None, which returns "no_fair_value" — truthy — so a healthy target was
+    excluded and counted as a clamp artifact. The try/except around the detector
+    cannot catch that, because nothing raises."""
+    assert ci._target_base(tr) == 145.0
+    quantiles = {q: ci._quantile(tr, q) for q in ("p10", "p50", "p90")}
+    assert quantiles == {"p10": 110.0, "p50": 145.0, "p90": 190.0}
+    assert common.degenerate_target_reason(quantiles, 130.0) is None, (
+        "a healthy target in this shape must not be excluded")
+
+
+@pytest.mark.parametrize("tr", _SHAPES)
+def test_a_json_string_column_parses_the_same_as_a_dict(tr):
+    """Postgres hands back a dict, SQLite a TEXT blob. Both readers must agree."""
+    import json
+    assert ci._target_base(json.dumps(tr)) == ci._target_base(tr)
+    for q in ("p10", "p50", "p90"):
+        assert ci._quantile(json.dumps(tr), q) == ci._quantile(tr, q)
+
+
+def test_no_fair_value_is_unreachable_once_the_row_has_passed_extraction():
+    """Rows are only reached by the filter AFTER `_target_base` returned a
+    positive number, and both now read the same aliases — so an exclusion reported
+    as `no_fair_value` would mean the two readers have drifted apart again."""
+    for tr in _SHAPES:
+        base = ci._target_base(tr)
+        assert base is not None
+        q = {k: ci._quantile(tr, k) for k in ("p10", "p50", "p90")}
+        assert common.degenerate_target_reason(q, 130.0) != "no_fair_value"
+
+
+def test_junk_is_still_rejected_by_both_readers():
+    for junk in (None, "", "not-json", [], {}, {"base": 0}, {"base": "x"}):
+        assert ci._target_base(junk) is None
+        assert ci._quantile(junk, "p50") is None

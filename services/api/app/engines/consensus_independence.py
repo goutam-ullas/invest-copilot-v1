@@ -58,25 +58,46 @@ MIN_SAMPLE = int(os.getenv("CONSENSUS_INDEP_MIN_SAMPLE", "20"))
 _EXCLUDED_MODEL_VERSIONS = ("etf_verdict_v1", "etf_verdict_rule_v1")
 
 
-def _target_base(target_range: Any) -> float | None:
-    """Pull the base target out of either persisted shape.
+# The persisted key aliases, per quantile. Lead-Analyst and hybrid rows carry
+# {target_low, target_base, target_high}; expectations-engine rows carry
+# {low, base, high}; some rows name the base `expected`. Declared once because
+# TWO readers need it — the target extractor and the degeneracy filter — and a
+# reader that knows fewer aliases than its sibling drops rows the other keeps.
+_TARGET_KEY_ALIASES: dict[str, tuple[str, ...]] = {
+    "p10": ("target_low", "low"),
+    "p50": ("target_base", "base", "expected"),
+    "p90": ("target_high", "high"),
+}
 
-    Lead-Analyst and hybrid rows carry {target_low, target_base, target_high};
-    expectations-engine rows carry {low, base, high}. Readers that assume one
-    shape silently drop the other half of the universe.
-    """
-    if isinstance(target_range, str):
+
+def _as_dict(raw: Any) -> dict | None:
+    """Parse a persisted JSON column into a dict, or None. Never raises."""
+    if isinstance(raw, str):
         try:
-            target_range = json.loads(target_range)
+            raw = json.loads(raw)
         except Exception:
             return None
-    if not isinstance(target_range, dict):
+    return raw if isinstance(raw, dict) else None
+
+
+def _quantile(target_range: Any, which: str) -> float | None:
+    """One quantile out of any persisted target shape. First matching alias wins."""
+    d = _as_dict(target_range)
+    if d is None:
         return None
-    for key in ("target_base", "base", "expected"):
-        v = target_range.get(key)
-        if isinstance(v, (int, float)) and v > 0:
+    for key in _TARGET_KEY_ALIASES.get(which, ()):
+        v = d.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
             return float(v)
     return None
+
+
+def _target_base(target_range: Any) -> float | None:
+    """Pull the base target out of any persisted shape.
+
+    Readers that assume one shape silently drop the other half of the universe.
+    """
+    return _quantile(target_range, "p50")
 
 
 def _spot(price_snapshot: Any) -> float | None:
@@ -185,16 +206,20 @@ def measure_consensus_independence(region: str = "us", persist: bool = True) -> 
                 # against the Street measures the clamp, not our independence.
                 # Reuse the same detector the pipeline abstains on, so "what R6
                 # scores" and "what the product publishes" cannot drift apart.
+                #
+                # Read through `_quantile`, the SAME alias table `_target_base`
+                # uses. Reading a narrower key set here dropped rows silently in a
+                # way the try/except below cannot catch: a row whose base is under
+                # `expected` yields p50=None, the detector returns "no_fair_value"
+                # (truthy), and a perfectly good target is excluded and counted as
+                # a clamp artifact — the exact failure this exclusion exists to
+                # prevent, pointed the other way.
                 try:
                     from .expectations import common as _xe_common
-                    _tr = tr
-                    if isinstance(_tr, str):
-                        import json as _json
-                        _tr = _json.loads(_tr)
                     _reason = _xe_common.degenerate_target_reason(
-                        {"p10": (_tr or {}).get("low") or (_tr or {}).get("target_low"),
-                         "p50": (_tr or {}).get("base") or (_tr or {}).get("target_base"),
-                         "p90": (_tr or {}).get("high") or (_tr or {}).get("target_high")},
+                        {"p10": _quantile(tr, "p10"),
+                         "p50": _quantile(tr, "p50"),
+                         "p90": _quantile(tr, "p90")},
                         spot,
                     )
                 except Exception:

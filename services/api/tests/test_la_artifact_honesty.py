@@ -171,6 +171,21 @@ def test_horizon_summary_is_safe_on_empty_and_zero_weight_input():
         assert h["horizon_months"] is None and h["mixed"] is False
 
 
+def test_every_horizon_path_returns_the_same_shape():
+    """One contract, whichever branch produced it. The zero-weight early return
+    used to emit `composition` while every other path emits
+    `composition_by_months`, so a consumer reading the documented field got None
+    on exactly the case it was least likely to have handled. Asserted across ALL
+    THREE producers because the earlier check only compared the two populated
+    ones and the odd branch out went unnoticed."""
+    populated = at.summarize_blend_horizon([_m("dcf", 1.0)])
+    empty = at.summarize_blend_horizon([])
+    pure_pv = at._pure_present_value_horizon("aggregate_dcf")
+    assert set(empty) == set(populated) == set(pure_pv)
+    assert empty["composition_by_months"] == {}
+    assert empty["unknown_horizon_weight"] == 0.0
+
+
 def test_the_blend_attaches_its_horizon_without_moving_the_price():
     """Additive: F9 records what was already happening, it does not reprice."""
     r = at._blend_scenario_valuations(
