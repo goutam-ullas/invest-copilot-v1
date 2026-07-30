@@ -86,7 +86,11 @@ _STRUCTURAL_KEYWORD_RE = re.compile(
 
 
 def _model() -> str:
-    return os.getenv("XE_NARRATOR_MODEL", "claude-sonnet-4-6")
+    # Falls through to settings rather than re-declaring a default here: a local
+    # literal shadows config.py silently, so the config default can be upgraded
+    # while this call site stays a generation behind and nothing reports it.
+    from ...core.config import settings
+    return os.getenv("XE_NARRATOR_MODEL") or settings.XE_NARRATOR_MODEL
 
 
 def _enabled() -> bool:

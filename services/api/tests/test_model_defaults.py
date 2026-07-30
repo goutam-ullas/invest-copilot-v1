@@ -1,12 +1,24 @@
 """Model-default hygiene.
 
-Two failures this guards against, both of which actually happened:
+Three failures this guards against, all of which actually happened:
   * a retired model id staying wired as a live default — claude-sonnet-4-20250514
     is a hard 404 at the API and past end-of-life, yet it was still documented as
     the production Lead Analyst model;
   * the complex-analysis path silently sitting a generation behind while the
     frontier ids are available. Verified 2026-07-30 against the live API:
-    claude-opus-5 and claude-sonnet-5 both resolve.
+    claude-opus-5 and claude-sonnet-5 both resolve;
+  * **the config default not being the effective default.** `resolve_llm` reads
+    `os.getenv(legacy_env)`, not `settings.X`, and falls through to
+    `registry.DEFAULT_MODELS` — so upgrading config.py alone left advisor_chat,
+    theme_cascade, lead_analyst_repair and the LA re-analysis queue on the
+    previous generation while every source-text assertion below still passed.
+
+Hence two layers of test here, and both are needed:
+  * SOURCE assertions (`_model_default`) — env-independent, so they cannot pass or
+    fail because of whichever .env happens to be present;
+  * RESOLUTION assertions (`_resolved`) — what the process actually gets with the
+    env cleared, which is the Fly condition. A source-text lint alone is what let
+    the third failure through.
 
 Haiku is deliberately NOT required to be 5-series: claude-haiku-4-5 IS the current
 Haiku, there is no Haiku 5, so demanding one would be wrong.
@@ -70,6 +82,90 @@ def test_lead_analyst_the_deepest_task_runs_on_opus():
 @pytest.mark.parametrize("name", COMPLEX_ANALYSIS_SETTINGS)
 def test_no_retired_model_is_a_live_default(name):
     assert _model_default(name) not in RETIRED_MODEL_IDS
+
+
+# ---------------------------------------------------------------------------
+# What the PROCESS actually resolves — the layer the source assertions miss
+# ---------------------------------------------------------------------------
+
+# Every env var that could mask a registry default. Cleared before resolving so
+# these tests describe the Fly condition (none of them set) rather than whatever
+# the developer's .env happens to pin.
+_MASKING_ENV = (
+    "LLM_PROVIDER_DEFAULT", "ADVISOR_MODEL", "ANALYST_MODEL", "LLM_MODEL",
+    "LEAD_ANALYST_MODEL", "LEAD_ANALYST_MODEL_OPUS", "LEAD_ANALYST_MODEL_SONNET",
+    "THEME_CASCADE_MODEL", "XE_NARRATOR_MODEL", "IPO_ANALYST_MODEL",
+    "LA_FINALIZE_REPAIR_MODEL", "XE_SEAT_SONNET_MODEL",
+)
+
+# Use cases that run genuinely complex analysis. `lead_analyst_coherence` and the
+# news/screenshot classifiers are deliberately absent — they are `fast`-tier work
+# that legitimately runs on Haiku.
+COMPLEX_USE_CASES = (
+    "advisor_chat", "advisor_agentic", "lead_analyst", "lead_analyst_repair",
+    "theme_cascade", "ipo_analyst", "generic_json",
+)
+
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    for var in _MASKING_ENV:
+        monkeypatch.delenv(var, raising=False)
+    for var in list(__import__("os").environ):
+        if var.startswith(("LLM_MODEL_", "LLM_TIER_", "LLM_PROVIDER_")):
+            monkeypatch.delenv(var, raising=False)
+    return None
+
+
+@pytest.mark.parametrize("use_case", COMPLEX_USE_CASES)
+def test_the_resolved_model_is_frontier_not_just_the_source_default(use_case, clean_env):
+    """The test that would have caught the miss. `resolve_llm` never reads
+    `settings` for these — it reads os.getenv(legacy_env) and otherwise falls
+    through to DEFAULT_MODELS — so config.py can say claude-sonnet-5 while the
+    process hands back claude-sonnet-4-6."""
+    from app.llm.registry import resolve_llm
+    model = resolve_llm(use_case).model
+    assert re.search(r"-(5|5\.\d+)$|-5-", model) or model.startswith("gpt-5"), (
+        f"{use_case} resolves to {model!r}; config.py is not the effective "
+        f"default for this path — check registry.DEFAULT_MODELS")
+
+
+def test_the_lead_analyst_resolves_to_opus_through_every_path(clean_env):
+    """Three separate entry points run the SAME agentic loop and each resolves its
+    model differently. All three must land on the same tier, or an operator-
+    approved re-analysis silently runs a generation behind the scheduled one."""
+    from app.llm.registry import resolve_llm, DEFAULT_MODELS
+    import importlib
+    import app.engines.lead_analyst as la
+    import app.engines.reanalysis_queue as rq
+    importlib.reload(la)
+    importlib.reload(rq)
+
+    assert la.LEAD_ANALYST_MODEL == "claude-opus-5", "the agentic loop's own constant"
+    assert resolve_llm("lead_analyst").model == "claude-opus-5", "the registry path"
+    assert rq._resolve_model("opus")[1] == "claude-opus-5", "the operator-label path"
+    assert DEFAULT_MODELS["anthropic"]["deep"] == "claude-opus-5"
+
+
+def test_no_shadow_default_re_declares_a_model_outside_config(clean_env):
+    """These modules used to re-`os.getenv` with their own hardcoded fallback,
+    which shadows config.py silently: the config default gets upgraded, the call
+    site does not, and nothing reports the divergence."""
+    import importlib
+    import app.engines.theme_cascade as tc
+    import app.engines.expectations.narrator as nar
+    importlib.reload(tc)
+    importlib.reload(nar)
+    assert tc.THEME_CASCADE_MODEL == settings.THEME_CASCADE_MODEL
+    assert nar._model() == settings.XE_NARRATOR_MODEL
+
+
+def test_haiku_tiers_are_not_dragged_along(clean_env):
+    """There is no Haiku 5. The fast/bulk tiers must stay put — a blanket
+    's/4-5/5/' over this table would break working extraction jobs."""
+    from app.llm.registry import DEFAULT_MODELS
+    for tier in ("fast", "bulk"):
+        assert "haiku-4-5" in DEFAULT_MODELS["anthropic"][tier]
 
 
 def test_retired_ids_survive_only_in_pricing_tables():

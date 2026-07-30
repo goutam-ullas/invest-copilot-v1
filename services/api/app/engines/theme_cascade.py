@@ -29,6 +29,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from ..core.config import settings
+
 log = logging.getLogger(__name__)
 
 
@@ -39,9 +41,10 @@ log = logging.getLogger(__name__)
 THEME_CASCADE_ENABLED = os.getenv("THEME_CASCADE_ENABLED", "0").lower() in (
     "1", "true", "yes",
 )
-THEME_CASCADE_MODEL = os.getenv(
-    "THEME_CASCADE_MODEL", "claude-sonnet-4-6"
-)
+# Falls through to settings rather than re-declaring a default: a local literal
+# shadows config.py silently, so the config default could be upgraded while this
+# module stayed a generation behind with nothing reporting it.
+THEME_CASCADE_MODEL = os.getenv("THEME_CASCADE_MODEL") or settings.THEME_CASCADE_MODEL
 THEME_CASCADE_QUARTERLY_BUDGET_USD = float(
     os.getenv("THEME_CASCADE_QUARTERLY_BUDGET_USD", "60")
 )
