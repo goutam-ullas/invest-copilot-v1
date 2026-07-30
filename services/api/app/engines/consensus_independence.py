@@ -168,12 +168,40 @@ def measure_consensus_independence(region: str = "us", persist: bool = True) -> 
                 """), {"reg": region}).fetchall()
 
             per_symbol = []
+            n_degenerate = 0
+            degenerate_reasons: dict[str, int] = {}
             for symbol, mv, tr, ps, view, run_ts in rows:
                 if mv in _EXCLUDED_MODEL_VERSIONS:
                     continue
                 our_target = _target_base(tr)
                 spot = _spot(ps)
                 if our_target is None or spot is None:
+                    continue
+
+                # The first read of this telemetry came back INCONCLUSIVE because
+                # it ingested clamp artifacts: rows whose published triple had
+                # collapsed onto a spot-relative bound (TSLA's range was a single
+                # point). Those are not a published VIEW, so correlating them
+                # against the Street measures the clamp, not our independence.
+                # Reuse the same detector the pipeline abstains on, so "what R6
+                # scores" and "what the product publishes" cannot drift apart.
+                try:
+                    from .expectations import common as _xe_common
+                    _tr = tr
+                    if isinstance(_tr, str):
+                        import json as _json
+                        _tr = _json.loads(_tr)
+                    _reason = _xe_common.degenerate_target_reason(
+                        {"p10": (_tr or {}).get("low") or (_tr or {}).get("target_low"),
+                         "p50": (_tr or {}).get("base") or (_tr or {}).get("target_base"),
+                         "p90": (_tr or {}).get("high") or (_tr or {}).get("target_high")},
+                        spot,
+                    )
+                except Exception:
+                    _reason = None  # detector unavailable -> do not silently drop rows
+                if _reason:
+                    n_degenerate += 1
+                    degenerate_reasons[_reason] = degenerate_reasons.get(_reason, 0) + 1
                     continue
                 street = None
                 try:
@@ -217,6 +245,12 @@ def measure_consensus_independence(region: str = "us", persist: bool = True) -> 
                 "ok": True,
                 "region": region,
                 "n_symbols": n,
+                # Recorded, not silent: a reader has to be able to see how much of
+                # the cross-section this measurement dropped and why. A high count
+                # here means the sample is thin for a reason worth knowing about,
+                # not that independence improved.
+                "n_excluded_degenerate": n_degenerate,
+                "excluded_reasons": degenerate_reasons,
                 "median_abs_rel_diff": round(median_diff, 4),
                 "pct_within_10pct": round(within10, 4),
                 "pct_direction_disagree": round(disagree, 4),
