@@ -402,10 +402,49 @@ def settle(*, horizon: int = 365, model_version: str | None = None) -> dict:
     return {"ok": True, "horizon": horizon, "cutoff": cutoff, "arms": arms}
 
 
-def _seat_dispersion(g) -> float:
-    """Uncertainty seat's dispersion component = bull_case_gap - bear_case_gap (0.0 when either advocate parse-failed)."""
+def _seat_dispersion(g) -> float | None:
+    """Uncertainty seat's dispersion component = bull_case_gap - bear_case_gap.
+
+    Returns None — not 0.0 — when either advocate failed to parse. A parse failure
+    is an ABSENT observation, and 0.0 is a real, meaningful value on this scale
+    (bull and bear agreed). Collapsing the two made a failed LLM call
+    indistinguishable from a genuine no-disagreement read, and fed a raw-space
+    zero into the cross-sectional z-score (see `_missing_aware` below).
+    """
     bd, rd = g.get("bull_case_gap"), g.get("bear_case_gap")
-    return (bd - rd) if (bd is not None and rd is not None) else 0.0
+    return (bd - rd) if (bd is not None and rd is not None) else None
+
+
+def _missing_aware(rows, key: str) -> list:
+    """Seat values for `key` with absence preserved as None.
+
+    `pa._z` is already correct about missing data: it computes mu/sd over the
+    PRESENT values and returns 0.0 — the cross-sectional mean in z-space — for the
+    rest, i.e. it neutralises a missing observation. The call sites used to defeat
+    that by writing `g.get(key) or 0.0`, which converts None into a RAW-space zero
+    *before* standardisation. That is wrong twice over: the fabricated zero is
+    included in mu/sd, and unless the raw distribution happens to be centred on
+    zero the missing name receives an extreme z rather than a neutral one. On a
+    signal like `macro_regime_tilt`, where ~20% of values were absent, that is a
+    fifth of the cross-section pushed to one tail.
+    """
+    return [row.get(key) for row in rows]
+
+
+def seat_coverage(rows, keys: tuple[str, ...]) -> dict:
+    """Fraction of `rows` carrying a real value per seat.
+
+    Imputation-at-the-mean is a defensible default but it must not be invisible:
+    a seat scored on 60% coverage is a different claim from one scored on 100%.
+    """
+    n = len(rows) or 1
+    cov = {}
+    for k in keys:
+        present = sum(1 for r in rows if isinstance(r.get(k), (int, float)))
+        cov[k] = {"present": present, "n": len(rows), "frac": round(present / n, 4)}
+    disp = sum(1 for r in rows if _seat_dispersion(r) is not None)
+    cov["_dispersion"] = {"present": disp, "n": len(rows), "frac": round(disp / n, 4)}
+    return cov
 
 
 def ensemble_scores(rows, *, annotate: bool = True) -> dict:
@@ -422,12 +461,12 @@ def ensemble_scores(rows, *, annotate: bool = True) -> dict:
     """
     if not rows:
         return {}
-    zval = pa._z([g.get("value") or 0.0 for g in rows]); zqual = pa._z([g.get("quality") or 0.0 for g in rows])
-    zmom = pa._z([g.get("momentum") or 0.0 for g in rows])
-    zaf = pa._z([g.get("assumption_value_gap") or 0.0 for g in rows]); zlg = pa._z([g.get("beat_logodds") or 0.0 for g in rows])
-    zdisp = pa._z([_seat_dispersion(g) for g in rows]); ztor = pa._z([g.get("dcf_sensitivity_span") or 0.0 for g in rows])
-    zsell = pa._z([g.get("sellside_revision_momentum") or 0.0 for g in rows])
-    z1b = pa._z([g.get("llm_holistic_read") or 0.0 for g in rows])
+    zval = pa._z(_missing_aware(rows, "value")); zqual = pa._z(_missing_aware(rows, "quality"))
+    zmom = pa._z(_missing_aware(rows, "momentum"))
+    zaf = pa._z(_missing_aware(rows, "assumption_value_gap")); zlg = pa._z(_missing_aware(rows, "beat_logodds"))
+    zdisp = pa._z([_seat_dispersion(g) for g in rows]); ztor = pa._z(_missing_aware(rows, "dcf_sensitivity_span"))
+    zsell = pa._z(_missing_aware(rows, "sellside_revision_momentum"))
+    z1b = pa._z(_missing_aware(rows, "llm_holistic_read"))
     out = {}
     for i, g in enumerate(rows):
         seat_qv = 0.5 * zval[i] + 0.5 * zqual[i]
@@ -450,8 +489,8 @@ def spine_scores(rows, *, annotate: bool = True) -> dict:
     Equal-weight the two spine seats per anchor; writes g["_spine"] when `annotate`. Same z-within-anchor rule."""
     if not rows:
         return {}
-    zval = pa._z([g.get("value") or 0.0 for g in rows]); zqual = pa._z([g.get("quality") or 0.0 for g in rows])
-    zmom = pa._z([g.get("momentum") or 0.0 for g in rows])
+    zval = pa._z(_missing_aware(rows, "value")); zqual = pa._z(_missing_aware(rows, "quality"))
+    zmom = pa._z(_missing_aware(rows, "momentum"))
     out = {}
     for i, g in enumerate(rows):
         sp = (0.5 * zval[i] + 0.5 * zqual[i] + zmom[i]) / 2.0
@@ -470,7 +509,7 @@ def ensemble_scores_plus(rows, extra_key: str, *, annotate: bool = False) -> dic
     if not rows:
         return {}
     ensemble_scores(rows, annotate=True)                       # populate the five _seat_* on each row
-    zextra = pa._z([g.get(extra_key) or 0.0 for g in rows])
+    zextra = pa._z(_missing_aware(rows, extra_key))
     out = {}
     for i, g in enumerate(rows):
         six = (g["_seat_qv"] + g["_seat_mom"] + g["_seat_fwd"] + g["_seat_unc"] + g["_seat_street"]
@@ -493,7 +532,7 @@ def fund_scores(rows, spec, *, annotate: bool = True) -> dict:
     if not rows:
         return {}
     ensemble_scores(rows, annotate=True)  # populates g["_seat_qv"] ... g["_seat_street"]
-    extra_z = {c: pa._z([g.get(c) or 0.0 for g in rows]) for c in spec.extra_cols}
+    extra_z = {c: pa._z(_missing_aware(rows, c)) for c in spec.extra_cols}
     keys = [_SEAT_KEY[s] for s in spec.seats]
     n = len(spec.seats) + len(spec.extra_cols)
     out = {}
@@ -573,16 +612,24 @@ def score_forward(*, horizon: int = 365, lam: float = 0.25, region: str = "us",
     out = {
         "ok": True, "matured": len(matured), "anchors": len(by_a), "horizon": horizon,
         "model_version": model_version,
+        # Every seat IC below neutralises absent values at the cross-sectional mean.
+        # That is the right default, but it must be legible: an IC computed where a
+        # third of the seat is imputed is a weaker claim than one at full coverage.
+        "seat_coverage": seat_coverage(matured, (
+            "value", "quality", "momentum", "assumption_value_gap", "beat_logodds",
+            "dcf_sensitivity_span", "sellside_revision_momentum", "llm_holistic_read",
+            "macro_regime_tilt",
+        )),
         "ensemble_ic": {"raw": _raw_ic("_ensemble"), "orth_to_qv": _ic(lambda g: g.get("_ensemble", 0.0))},
         "seat_orth_to_qv_ic": {
-            "forward_analytical_af": _ic(lambda g: g.get("assumption_value_gap") or 0.0),
-            "logit": _ic(lambda g: g.get("beat_logodds") or 0.0),
+            "forward_analytical_af": _ic(lambda g: g.get("assumption_value_gap")),
+            "logit": _ic(lambda g: g.get("beat_logodds")),
             "uncertainty_dispersion": _ic(_dispersion),
-            "uncertainty_tornado": _ic(lambda g: g.get("dcf_sensitivity_span") or 0.0),
-            "momentum": _ic(lambda g: g.get("momentum") or 0.0),
-            "street_sellside": _ic(lambda g: g.get("sellside_revision_momentum") or 0.0),
-            "llm_holistic_read": _ic(lambda g: g.get("llm_holistic_read") or 0.0),
-            "macro_regime_tilt": _ic(lambda g: g.get("macro_regime_tilt") or 0.0),
+            "uncertainty_tornado": _ic(lambda g: g.get("dcf_sensitivity_span")),
+            "momentum": _ic(lambda g: g.get("momentum")),
+            "street_sellside": _ic(lambda g: g.get("sellside_revision_momentum")),
+            "llm_holistic_read": _ic(lambda g: g.get("llm_holistic_read")),
+            "macro_regime_tilt": _ic(lambda g: g.get("macro_regime_tilt")),
             "llm_overlay_af1blogit": _ic(lambda g: g.get("_overlay", 0.0)),
         },
     }
