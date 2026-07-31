@@ -178,6 +178,10 @@ def build(anchors: list[str], with_vol: bool = True) -> dict[str, list[dict]]:
                     "momentum": mom, "investment": inv, "accruals": acc,
                     "lowvol": (-vol[t] if t in vol else None),
                     "size": (-math.log(mc) if (mc and mc > 0) else None),
+                    # PIT characteristics kept raw for the borrow/capacity layers, which need levels
+                    # rather than the log-transform (qv_capacity was reconstructing mktcap as
+                    # exp(-size); carrying it directly removes that round-trip).
+                    "_px": c0, "_mktcap": mc,
                 })
             cells[a] = rows
             log.info("anchor %s: %d names (sf1=%d vol=%d; %d excluded as untradeable)",

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import date
 
 from sqlalchemy import text
@@ -48,6 +49,12 @@ QV2_BOOK_TYPE = "qv_factor_v2"
 QV2_WEIGHTS = (("quality", 0.425), ("value", 0.425), ("nsi", 0.15))
 FWD_DAYS = 30                 # ~monthly forward return for the net series
 COST_BPS = 10.0
+# F4 — short-side borrow. BORROW_MULTIPLIER scales the assumed tiers (0.0 reproduces the pre-F4
+# figures; SWEEP in borrow_costs is what any headline must be quoted across). Excluding
+# hard-to-borrow names from the short leg is the `ftd_pod` test applied to the equity leg: if the
+# edge is concentrated in names you cannot actually short, it is a mirage.
+BORROW_MULTIPLIER = float(os.getenv("QV_BORROW_MULTIPLIER", "1.0"))
+BORROW_EXCLUDE_HTB = os.getenv("QV_BORROW_EXCLUDE_HTB", "1").lower() in ("1", "true", "yes")
 WINSOR = 0.02
 TERCILE = 1.0 / 3.0
 BENCHMARK = "SPY"
@@ -159,6 +166,7 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
     from . import factor_library as flib
     from .factor_library import build, _score_factors
     from .factor_blend import _add_blends, _pctl
+    from . import borrow_costs as bc
     from .deep_backbone import _finite
     from . import realized as rz
     from ..db import get_engine
@@ -175,11 +183,14 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
             _add_blends(cells)
             for a in anchors[i:i + CH]:
                 bysec = defaultdict(list)
+                chars = {}
                 for r in cells.get(a, []):
                     v, rr = r.get(f"_z_{QV_SIG}"), r["realized"].get(FWD_DAYS)
                     if _finite(v) and rr is not None:
                         bysec[r["sector"]].append((v, rr, r["ticker"]))
+                        chars[r["ticker"]] = (r.get("_px"), r.get("_mktcap"))
                 sec_ls, L, S = [], set(), set()
+                n_htb = 0
                 for _s, arr in bysec.items():
                     if len(arr) < 12:
                         continue
@@ -190,11 +201,26 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
                     arr.sort(key=lambda x: x[0])
                     k = max(1, int(len(arr) * TERCILE))
                     longs, shorts = arr[-k:], arr[:k]
-                    sec_ls.append(sum(x[1] for x in longs) / k - sum(x[1] for x in shorts) / k)
+                    # F4: drop short-leg names that could not realistically be borrowed. If the
+                    # edge lives in the unborrowable tail, removing them is what exposes it.
+                    if BORROW_EXCLUDE_HTB:
+                        keep = [x for x in shorts
+                                if not bc.is_hard_to_borrow(*(chars.get(x[2]) or (None, None)))]
+                        n_htb += len(shorts) - len(keep)
+                        shorts = keep
+                    if not shorts:
+                        continue
+                    sec_ls.append(sum(x[1] for x in longs) / k
+                                  - sum(x[1] for x in shorts) / len(shorts))
                     L.update(x[2] for x in longs)
                     S.update(x[2] for x in shorts)
                 if sec_ls:
-                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S}
+                    # Equal-weight within the short leg, so borrow drag is the mean assumed fee.
+                    sw = {t: 1.0 / len(S) for t in S} if S else {}
+                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S,
+                                 "borrow": bc.monthly_short_drag(sw, chars,
+                                                                 multiplier=BORROW_MULTIPLIER),
+                                 "n_htb_dropped": n_htb}
             del cells
         anc = sorted(detail)
         series: dict = {}
@@ -205,7 +231,8 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
                 fl_ = len(cur["long"] - p["long"]) / len(cur["long"]) if cur["long"] else 0
                 fsh = len(cur["short"] - p["short"]) / len(cur["short"]) if cur["short"] else 0
                 c = (fl_ + fsh) * COST_BPS / 10000.0
-            series[a[:7]] = detail[a]["ls"] - c
+            # F4: short-side borrow, an ASSUMED cost (see borrow_costs.provenance()).
+            series[a[:7]] = detail[a]["ls"] - c - detail[a].get("borrow", 0.0)
         with get_engine().connect() as conn:
             _ensure_series_table(conn)
             is_sqlite = conn.engine.dialect.name == "sqlite"
@@ -319,6 +346,7 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
     from . import factor_library as flib
     from .factor_library import build, _score_factors
     from .factor_blend import _pctl
+    from . import borrow_costs as bc
     from .deep_backbone import _finite
     from . import realized as rz
     from ..db import get_engine
@@ -335,11 +363,14 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
             _annotate_nsi(cells)
             for a in anchors[i:i + CH]:
                 bysec = defaultdict(list)
+                chars = {}
                 for r in cells.get(a, []):
                     v, rr = _blend_z(r, QV2_WEIGHTS), r["realized"].get(FWD_DAYS)
                     if _finite(v) and rr is not None:
                         bysec[r["sector"]].append((v, rr, r["ticker"]))
+                        chars[r["ticker"]] = (r.get("_px"), r.get("_mktcap"))
                 sec_ls, L, S = [], set(), set()
+                n_htb = 0
                 for _s, arr in bysec.items():
                     if len(arr) < 12:
                         continue
@@ -350,11 +381,25 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
                     arr.sort(key=lambda x: x[0])
                     k = max(1, int(len(arr) * TERCILE))
                     longs, shorts = arr[-k:], arr[:k]
-                    sec_ls.append(sum(x[1] for x in longs) / k - sum(x[1] for x in shorts) / k)
+                    # F4: same borrow treatment as v1 — an asymmetry here would invalidate the
+                    # v1-vs-v2 comparison the parallel track exists to make.
+                    if BORROW_EXCLUDE_HTB:
+                        keep = [x for x in shorts
+                                if not bc.is_hard_to_borrow(*(chars.get(x[2]) or (None, None)))]
+                        n_htb += len(shorts) - len(keep)
+                        shorts = keep
+                    if not shorts:
+                        continue
+                    sec_ls.append(sum(x[1] for x in longs) / k
+                                  - sum(x[1] for x in shorts) / len(shorts))
                     L.update(x[2] for x in longs)
                     S.update(x[2] for x in shorts)
                 if sec_ls:
-                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S}
+                    sw = {t: 1.0 / len(S) for t in S} if S else {}
+                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S,
+                                 "borrow": bc.monthly_short_drag(sw, chars,
+                                                                 multiplier=BORROW_MULTIPLIER),
+                                 "n_htb_dropped": n_htb}
             del cells
         anc = sorted(detail)
         series: dict = {}
@@ -365,7 +410,8 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
                 fl_ = len(cur["long"] - p["long"]) / len(cur["long"]) if cur["long"] else 0
                 fsh = len(cur["short"] - p["short"]) / len(cur["short"]) if cur["short"] else 0
                 c = (fl_ + fsh) * COST_BPS / 10000.0
-            series[a[:7]] = detail[a]["ls"] - c
+            # F4: short-side borrow, an ASSUMED cost (see borrow_costs.provenance()).
+            series[a[:7]] = detail[a]["ls"] - c - detail[a].get("borrow", 0.0)
         with get_engine().connect() as conn:
             _ensure_series_table(conn)
             is_sqlite = conn.engine.dialect.name == "sqlite"
