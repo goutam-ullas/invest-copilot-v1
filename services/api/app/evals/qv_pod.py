@@ -127,6 +127,64 @@ def persist_qv_book(anchor: str | None = None, *, model_version: str = QV_MODEL_
             "first_seal": (commit or {}).get("first_seal")}
 
 
+# ---- the ACTIVE (long-only) book — the form that actually survived remediation ------------------
+
+QV_ACTIVE_MODEL_VERSION = "qv_active:v1"
+QV_ACTIVE_BOOK_TYPE = "qv_active_lo"
+QV_ACTIVE_BENCHMARK = "sector_matched_universe"
+
+
+def persist_qv_active_book(anchor: str | None = None, *, model_version: str = QV_ACTIVE_MODEL_VERSION,
+                           book_type: str = QV_ACTIVE_BOOK_TYPE, region: str = "us",
+                           **book_kwargs) -> dict:
+    """FREE. Build + persist + SEAL the LONG-ONLY QV book — the one form whose edge survived.
+
+    WHY THIS EXISTS. `persist_qv_book` seals the LONG/SHORT book, and that form is retired: its alpha
+    does not survive the cost and availability of borrowing (t 0.62 with observed shortability from
+    SEC fails-to-deliver plus assumed borrow; it needs blended borrow under ~46bps to stay
+    significant, below even general collateral). Until now the ledger was accruing a year of evidence
+    on the book we had already retired, while the form that works accrued nothing.
+
+    WHAT SURVIVED, and how this book must be read: long top-tercile measured against a SECTOR-MATCHED
+    UNIVERSE earns FF5+MOM alpha +1.51%/yr at t 2.90, deflated-Sharpe probability 0.9915, and it
+    needs no borrowing at all.
+
+    ⚠ THE READOUT IS BENCHMARK-RELATIVE. The ABSOLUTE return of this book is ~pure market beta
+    (long-only QV standalone: market beta 1.011, R² 0.835, FF5+MOM alpha -0.02% at t -0.01 — as clean
+    a null as this stack has produced). Settling it like the L/S books and reporting `sum(weight *
+    realized)` would publish the market's return as though it were the strategy's. The result is
+    `book_return - benchmark_return`, benchmark = the sector-matched tradeable universe. Anything
+    reading this book_type MUST subtract the benchmark; see QV_ACTIVE_BENCHMARK.
+
+    Never raises."""
+    from . import forward_ledger as fl
+    from . import book_construction as bc
+    anchor = anchor or date.today().isoformat()
+    try:
+        scores, sectors = _qv_scores_at(anchor)
+        if len(scores) < 20:
+            return {"ok": False, "error": "too_few_names", "n": len(scores), "anchor": anchor}
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            prev = fl._prev_book(conn, anchor, model_version, book_type)
+            weights = bc.book_weights(scores, sectors, prev=prev,
+                                      book_type=book_kwargs.pop("shape", "long_only"), **book_kwargs)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights, sectors, region)
+    except Exception as e:
+        log.warning("persist_qv_active_book failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "n_names": len(scores), "n_positions": len(weights),
+            "readout": "BENCHMARK-RELATIVE — subtract the sector-matched universe; the absolute "
+                       "return of this book is market beta, not the strategy",
+            "benchmark": QV_ACTIVE_BENCHMARK,
+            "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
 # ---- cached monthly net-return series (for the MV multistrat weighting + analysis) ---------------
 
 def net_return_series(*, model_version: str = QV_MODEL_VERSION, region: str = "us") -> dict:
@@ -487,6 +545,8 @@ if __name__ == "__main__":
         print(json.dumps(rebuild_series_v2(), indent=2, default=str))
     elif mode == "snapshot":
         print(json.dumps(persist_qv_book(), indent=2, default=str))
+    elif mode == "snapshot_active":
+        print(json.dumps(persist_qv_active_book(), indent=2, default=str))
     elif mode == "snapshot_v2":
         print(json.dumps(persist_qv2_book(), indent=2, default=str))
     elif mode == "backtest_v2":

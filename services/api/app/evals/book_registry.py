@@ -87,6 +87,49 @@ ROLE_TESTS = {
               "NO standalone-Sharpe bar — insurance is expected to bleed in calm markets"],
 }
 
+# ---------------------------------------------------------------------------
+# DE-ADMITTED pods that keep accruing — deliberately, as controls
+# ---------------------------------------------------------------------------
+# A de-admitted pod should keep sealing. Accrual is free and deterministic, and the forward track
+# TESTS THE DE-ADMISSION DECISION, which otherwise never gets checked. `options_flow` is the sharpest
+# case: it was killed because its backtested edge was a LOOK-AHEAD artifact (month-aggregated
+# put/call volume overlapped the forward-return window; PIT IC 0.013, t 0.61). A forward track cannot
+# contain look-ahead, so it is a clean out-of-sample test of whether anything was ever there. Killing
+# the track would make that unfalsifiable.
+#
+# But a descriptive label is not enough. Without a pre-commitment, a de-admitted pod that looks good
+# in 2027 is a candidate for quiet promotion, and the effective search space has grown without the
+# statistics noticing. So the label carries a USE RULE, registered now:
+#
+#   * its forward result is reported as a CONTROL / falsification test, never as a book candidate;
+#   * re-admission requires a NEW registration id with family_size incremented — never a promotion
+#     in place;
+#   * it is excluded from any combined-book figure regardless of how it performs.
+DE_ADMITTED: dict[str, dict[str, Any]] = {
+    "options_flow": {
+        "de_admitted_on": "2026-07-27",
+        "reason": "edge was a look-ahead artifact — month-aggregated put/call overlapped the "
+                  "forward-return window; PIT IC 0.013 (t 0.61), ~zero",
+        "keeps_accruing": True,
+        "why_keep": "a forward track cannot contain look-ahead, so it independently tests the "
+                    "de-admission; ~zero forward IC CONFIRMS the kill, non-zero would be a finding",
+    },
+    "trend_tsmom": {
+        "de_admitted_on": "2026-07-27",
+        "reason": "superseded by futures_tsmom — same trend family on real contracts, ~16x the "
+                  "sleeve Sharpe at the same corr_to_SPY",
+        "keeps_accruing": True,
+        "why_keep": "runs as the ETF-proxy control for the futures pod; divergence between them "
+                    "measures what the instrument switch was actually worth",
+    },
+}
+
+DE_ADMITTED_USE_RULE = (
+    "reported as a CONTROL only; re-admission requires a new registration id with family_size "
+    "incremented; excluded from any combined-book figure regardless of performance"
+)
+
+
 PRE_REGISTRATION: dict[str, Any] = {
     "registration_id": REGISTRATION_ID,
     "committed": COMMITTED,
@@ -119,6 +162,7 @@ PRE_REGISTRATION: dict[str, Any] = {
                          "statistics never saw",
     },
     "equity_floor": {"value": 0.60, "rationale": EQUITY_FLOOR_RATIONALE},
+    "de_admitted_controls": {"pods": sorted(DE_ADMITTED), "use_rule": DE_ADMITTED_USE_RULE},
     "validity_conditions": [
         "outcome winsorization OFF (realized.WINSOR_REALIZED_ENABLED is False)",
         "exit-side terminal marks ON (deep_backbone._forward_mark with the window guard)",

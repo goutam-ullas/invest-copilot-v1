@@ -502,6 +502,61 @@ def test_f7_registration_is_hashed():
 
 
 # ---------------------------------------------------------------------------
+# The active book, and the de-admitted controls
+# ---------------------------------------------------------------------------
+
+def test_active_long_only_book_has_its_own_sealed_track():
+    """The form that survived remediation must be the form that accrues.
+
+    `persist_qv_book` seals the LONG/SHORT book, whose alpha does not survive borrow (t 0.62). Until
+    this existed, the ledger was accruing a year of evidence on the retired book while the
+    long-only active form — the one with alpha +1.51% at t 2.90 — accrued nothing.
+    """
+    from app.evals import qv_pod as qp
+    assert hasattr(qp, "persist_qv_active_book")
+    assert qp.QV_ACTIVE_BOOK_TYPE != qp.QV_BOOK_TYPE, "the active book needs its own track"
+    assert qp.QV_ACTIVE_MODEL_VERSION != qp.QV_MODEL_VERSION
+
+
+def test_active_book_is_flagged_benchmark_relative():
+    """Guards the trap this book creates.
+
+    Its ABSOLUTE return is ~pure market beta (long-only QV standalone: market beta 1.011, R² 0.835,
+    FF5+MOM alpha −0.02% at t −0.01). Settling it like the L/S books and publishing
+    `sum(weight * realized)` would report the market's return as the strategy's. Anything reading
+    this book_type has to subtract the benchmark, so the requirement must be stated at the seam.
+    """
+    import inspect
+    from app.evals import qv_pod as qp
+    src = inspect.getsource(qp.persist_qv_active_book)
+    assert "BENCHMARK-RELATIVE" in src, "the benchmark-relative requirement is not stated"
+    assert qp.QV_ACTIVE_BENCHMARK, "no benchmark identified for the active book"
+    out_keys = inspect.getsource(qp.persist_qv_active_book)
+    assert '"benchmark"' in out_keys, "the seal result must carry its benchmark"
+
+
+def test_de_admitted_pods_carry_a_use_rule_not_just_a_label():
+    """De-admitted pods keep accruing — that is deliberate and valuable — but a descriptive label is
+    not enough.
+
+    A forward track on a de-admitted pod TESTS THE DE-ADMISSION, which is worth having: options_flow
+    was killed for a look-ahead artifact, and a forward track cannot contain look-ahead. But without
+    a pre-commitment, a de-admitted pod that looks good later is a candidate for quiet promotion and
+    the effective search space grows unnoticed. The label must bind how the result may be USED.
+    """
+    from app.evals import book_registry as br
+    assert br.DE_ADMITTED, "de-admitted pods must be recorded, not merely stopped or forgotten"
+    for pod, meta in br.DE_ADMITTED.items():
+        assert meta.get("reason"), f"{pod} has no de-admission reason"
+        assert meta.get("de_admitted_on"), f"{pod} has no de-admission date"
+        assert meta.get("why_keep"), f"{pod} keeps accruing with no stated purpose"
+    rule = br.DE_ADMITTED_USE_RULE.lower()
+    assert "control" in rule, "de-admitted results must be reported as controls"
+    assert "new registration" in rule, "re-admission must require a new registration, not a promotion"
+    assert "excluded" in rule, "de-admitted pods must be excluded from combined-book figures"
+
+
+# ---------------------------------------------------------------------------
 # sanity — the synthetic fixture itself is doing what the tests assume
 # ---------------------------------------------------------------------------
 
