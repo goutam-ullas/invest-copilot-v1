@@ -792,7 +792,10 @@ def _summarize_news_for_holding(symbol: str, headlines: list[str], sentiment_lab
             max_tokens=200,
             messages=[{"role": "user", "content": prompt}],
         )
-        text_out = response.content[0].text.strip() if response.content else ""
+        # extract_text scans for the TEXT block: a 5-series model can return a
+        # ThinkingBlock first, and content[0].text raises AttributeError on it.
+        from ..integrations.anthropic_text import extract_text
+        text_out = (extract_text(response) or "").strip()
         if not text_out:
             return _raw_fallback
         return _trim_to_sentence(text_out)

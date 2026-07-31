@@ -101,7 +101,6 @@ def _anthropic_chat(prompt: str, model: str, max_tokens: int = 320) -> str | Non
         try:
             resp = client.messages.create(model=model, max_tokens=max_tokens,
                                            messages=[{"role": "user", "content": prompt}])
-            return resp.content[0].text if resp.content else None
         except Exception as e:
             s = str(e).lower()
             transient = ("429" in s or "overloaded" in s or "529" in s or "500" in s or "timeout" in s)
@@ -113,6 +112,13 @@ def _anthropic_chat(prompt: str, model: str, max_tokens: int = 320) -> str | Non
                 continue
             log.warning("_anthropic_chat failed: %s", e)
             return None
+        # Extraction sits OUTSIDE the retry block on purpose. As written, a
+        # response-shape bug (`content[0].text` on a ThinkingBlock) was caught by
+        # the retry handler, judged non-transient, and then re-sent FIVE MORE
+        # TIMES — so every failed name burned 5 paid calls to reproduce a
+        # deterministic AttributeError. Retrying is for the network, not for us.
+        from ..integrations.anthropic_text import extract_text
+        return extract_text(resp)
 
 
 def _bar_str(imp: dict) -> str:

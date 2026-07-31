@@ -1122,7 +1122,9 @@ def _synthesize_strategy(
             system=system,
             messages=[{"role": "user", "content": context}],
         )
-        raw = resp.content[0].text if resp.content else ""
+        # See anthropic_text: content[0] may be a ThinkingBlock on 5-series models.
+        from ..integrations.anthropic_text import extract_text
+        raw = extract_text(resp) or ""
         parsed = _parse_synth_response(raw)
         if parsed.get("validated_swaps") or parsed.get("trade_sequence"):
             log.info("strategy synthesis: LLM approved %d swaps, %d sequence steps",
