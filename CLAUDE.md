@@ -324,7 +324,7 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 
 **Every symbol gets the same deep analysis** — a single agentic Sonnet loop (Lead Analyst v2) with 23 tools. There is no tiered analysis depth. Analysis quality is uniform across the entire universe.
 
-**Primary analysis path** — Lead Analyst (`lead_analyst.py`): single Sonnet 4 agent with mandatory 6-step tool sequence (DCF → cross-signal → stress/comps → adversarial → scorecard → finalize). Produces POSITIVE / NEUTRAL / NEGATIVE valuation assessments with conviction (0–100) and persists rows with `model_version='lead_analyst:v1'`. Env: `LEAD_ANALYST_ENABLED=1`, `LEAD_ANALYST_MODEL=claude-sonnet-4-20250514`.
+**Primary analysis path** — Lead Analyst (`lead_analyst.py`): single frontier-Opus agent with mandatory 6-step tool sequence (DCF → cross-signal → stress/comps → adversarial → scorecard → finalize). Produces POSITIVE / NEUTRAL / NEGATIVE valuation assessments with conviction (0–100) and persists rows with `model_version='lead_analyst:v1'`. Env: `LEAD_ANALYST_ENABLED=1`, `LEAD_ANALYST_MODEL=claude-opus-5`.
 
 **Cold fallback** — `debate_agent.py` remains behind `ANALYST_ADVERSARIAL_DEBATE=1` only as a cold fallback when Lead Analyst fails to finalize. Removal target was 2026-05-13 (overdue — still present as comments in `lead_analyst.py`).
 
@@ -341,7 +341,7 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 
 **Key env vars** (production values):
 - `LEAD_ANALYST_ENABLED=1` — enables Lead Analyst agentic path
-- `LEAD_ANALYST_MODEL=claude-sonnet-4-20250514` — model for agentic loop
+- `LEAD_ANALYST_MODEL=claude-opus-5` — model for agentic loop (NOT set on Fly, so the code default applies; `claude-sonnet-4-20250514` is 404/EOL and must never be reinstated)
 - `LEAD_ANALYST_MAX_ITERATIONS=12` — max tool-use iterations per symbol
 - `LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS=30` — freshness cutoff for read paths (real SQL filter)
 - `ANALYST_ADVERSARIAL_DEBATE=1` — legacy debate kept as cold fallback (removal overdue)

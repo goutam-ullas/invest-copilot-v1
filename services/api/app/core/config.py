@@ -154,7 +154,7 @@ class Settings:
     # differ only in persona prompt); the outside-view + leak-check seats share
     # XE_SEAT_HAIKU_MODEL; the cross-family seat uses XE_SEAT_CROSS_MODEL
     # (OpenAI). Resolve via env — never hardcode a retired id at a call site.
-    XE_SEAT_SONNET_MODEL: str = os.getenv("XE_SEAT_SONNET_MODEL", "claude-sonnet-4-6")
+    XE_SEAT_SONNET_MODEL: str = os.getenv("XE_SEAT_SONNET_MODEL", "claude-sonnet-5")
     XE_SEAT_HAIKU_MODEL: str = os.getenv("XE_SEAT_HAIKU_MODEL", "claude-haiku-4-5-20251001")
     XE_SEAT_CROSS_MODEL: str = os.getenv("XE_SEAT_CROSS_MODEL", "gpt-5.2")
     # XE_SEAT_FRONTIER_*: the frontier grader seat — a DIVERSE, SHADOWING 5th
@@ -313,7 +313,7 @@ class Settings:
     #   narrative yields a numbers-only brief, explicitly labeled). Adds ~1 LLM call
     #   per published symbol only when ON.
     XE_NARRATOR_ENABLED: bool = os.getenv("XE_NARRATOR_ENABLED", "0").lower() in {"1", "true", "yes"}
-    XE_NARRATOR_MODEL: str = os.getenv("XE_NARRATOR_MODEL", "claude-sonnet-4-6")
+    XE_NARRATOR_MODEL: str = os.getenv("XE_NARRATOR_MODEL", "claude-sonnet-5")
     # XE_SCENARIOS_ENABLED (PR-4.2): cluster bear/base/bull from the posterior MC
     #   draws (quantile slices + dominant-driver attribution) and attach a
     #   falsifier trigger {metric, comparator, threshold, deadline} to each. Pure
@@ -353,7 +353,7 @@ class Settings:
     SECTOR_STRATEGY_HAIKU_CACHE_ENABLED: bool = os.getenv("SECTOR_STRATEGY_HAIKU_CACHE_ENABLED", "true").lower() in {"1", "true", "yes"}
     # Top-down Phase 5 — theme cascade engine (Sonnet-derived cross-sector themes + impact graph).
     THEME_CASCADE_ENABLED: bool = os.getenv("THEME_CASCADE_ENABLED", "false").lower() in {"1", "true", "yes"}
-    THEME_CASCADE_MODEL: str = os.getenv("THEME_CASCADE_MODEL", "claude-sonnet-4-6")
+    THEME_CASCADE_MODEL: str = os.getenv("THEME_CASCADE_MODEL", "claude-sonnet-5")
     THEME_CASCADE_QUARTERLY_BUDGET_USD: float = float(os.getenv("THEME_CASCADE_QUARTERLY_BUDGET_USD", "60.0"))
     THEME_CASCADE_MAX_THEMES: int = int(os.getenv("THEME_CASCADE_MAX_THEMES", "15"))
     THEME_CASCADE_CACHE_ENABLED: bool = os.getenv("THEME_CASCADE_CACHE_ENABLED", "true").lower() in {"1", "true", "yes"}
@@ -407,21 +407,21 @@ class Settings:
     # IPO Research feature
     IPO_ENGINE_ENABLED: bool = os.getenv("IPO_ENGINE_ENABLED", "true").lower() in {"1", "true", "yes"}
     IPO_ANALYST_ENABLED: bool = os.getenv("IPO_ANALYST_ENABLED", "true").lower() in {"1", "true", "yes"}
-    IPO_ANALYST_MODEL: str = os.getenv("IPO_ANALYST_MODEL", "claude-sonnet-4-6")
+    IPO_ANALYST_MODEL: str = os.getenv("IPO_ANALYST_MODEL", "claude-sonnet-5")
     IPO_CALENDAR_SOURCE: str = os.getenv("IPO_CALENDAR_SOURCE", "fmp")
     IPO_TRACKING_WINDOW_DAYS: int = int(os.getenv("IPO_TRACKING_WINDOW_DAYS", "90"))
     # Sonnet, not Haiku: the S-1 extraction is a complex multi-field structured
     # output (nested financials + cap-table objects). Haiku returned empty/partial
     # results even with a schema (same weakness documented for the Assumptions
     # Researcher); Sonnet reliably fills the cap table (validated on SPCX).
-    IPO_S1_EXTRACTION_MODEL: str = os.getenv("IPO_S1_EXTRACTION_MODEL", "claude-sonnet-4-6")
+    IPO_S1_EXTRACTION_MODEL: str = os.getenv("IPO_S1_EXTRACTION_MODEL", "claude-sonnet-5")
     IPO_ANALYST_MAX_ITERATIONS: int = int(os.getenv("IPO_ANALYST_MAX_ITERATIONS", "12"))
     S1_SCAN_LOOKBACK_DAYS: int = int(os.getenv("S1_SCAN_LOOKBACK_DAYS", "30"))
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
-    LLM_MODEL: str = os.getenv("LLM_MODEL", "claude-opus-4-6")
-    ANALYST_MODEL: str = os.getenv("ANALYST_MODEL", "claude-opus-4-6")
+    LLM_MODEL: str = os.getenv("LLM_MODEL", "claude-opus-5")
+    ANALYST_MODEL: str = os.getenv("ANALYST_MODEL", "claude-opus-5")
     # Fallback OpenAI model used when ANALYST_MODEL/ADVISOR_MODEL is Claude but ANTHROPIC_API_KEY is absent
     OPENAI_FALLBACK_MODEL: str = os.getenv("OPENAI_FALLBACK_MODEL", "gpt-5.2")
 
@@ -450,7 +450,7 @@ class Settings:
 
     # Advisor
     ADVISOR_USE_LLM: bool = os.getenv("ADVISOR_USE_LLM", "false").lower() in {"1", "true", "yes"}
-    ADVISOR_MODEL: str = os.getenv("ADVISOR_MODEL", "claude-sonnet-4-6")
+    ADVISOR_MODEL: str = os.getenv("ADVISOR_MODEL", "claude-sonnet-5")
 
     # Broker integrations
     PLAID_CLIENT_ID: str = os.getenv("PLAID_CLIENT_ID", "")
@@ -706,7 +706,7 @@ class Settings:
     # Default 'claude-sonnet-4-6' enables ~$0.12/symbol savings
     # on the ~30% of symbols that hit the reconciler retry path today.
     LA_FINALIZE_REPAIR_MODEL: str = os.getenv(
-        "LA_FINALIZE_REPAIR_MODEL", "claude-sonnet-4-6"
+        "LA_FINALIZE_REPAIR_MODEL", "claude-sonnet-5"
     )
 
     # Phase B cost-optimization (2026-05-21) — pre-compute the

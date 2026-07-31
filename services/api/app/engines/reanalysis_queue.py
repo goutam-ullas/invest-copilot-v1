@@ -30,9 +30,12 @@ log = logging.getLogger(__name__)
 # label to an explicit model string — do NOT reuse the ambiguous
 # LEAD_ANALYST_MODEL default (which may itself be set to sonnet in some envs),
 # or the "opus" label could silently map to a non-opus model. Both overridable
-# via dedicated env vars.
-_MODEL_OPUS = os.getenv("LEAD_ANALYST_MODEL_OPUS", "claude-opus-4-8")
-_MODEL_SONNET = os.getenv("LEAD_ANALYST_MODEL_SONNET", "claude-sonnet-4-6")
+# via dedicated env vars. Kept in step with DEFAULT_MODELS' deep/balanced tiers:
+# these run the SAME Lead Analyst task as the scheduled path, so an operator-
+# approved re-analysis must not silently be a generation behind it.
+_MODEL_OPUS = os.getenv("LEAD_ANALYST_MODEL_OPUS", DEFAULT_MODELS["anthropic"]["deep"])
+_MODEL_SONNET = os.getenv("LEAD_ANALYST_MODEL_SONNET",
+                          DEFAULT_MODELS["anthropic"]["balanced"])
 
 
 def _resolve_model(label: str | None) -> tuple[str, str]:

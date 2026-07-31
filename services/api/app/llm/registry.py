@@ -19,10 +19,19 @@ Tier = str
 PROVIDERS: set[str] = {"anthropic", "openai"}
 TIERS: set[str] = {"deep", "balanced", "fast", "bulk"}
 
+# This table — NOT `settings` — is the effective default for every use case whose
+# `legacy_env` is unset in the environment, which on Fly is most of them
+# (`resolve_llm` reads os.getenv(legacy_env), not settings.X, so a config.py
+# default never reaches these paths). Upgrading the config defaults without
+# upgrading this table left advisor_chat, theme_cascade, the LA repair model and
+# the LA re-analysis queue on the previous generation while the source read as
+# upgraded. Change both together.
+#
+# Haiku deliberately stays at 4.5: it IS the current Haiku, there is no Haiku 5.
 DEFAULT_MODELS: dict[str, dict[str, str]] = {
     "anthropic": {
-        "deep": "claude-opus-4-8",
-        "balanced": "claude-sonnet-4-6",
+        "deep": "claude-opus-5",
+        "balanced": "claude-sonnet-5",
         "fast": "claude-haiku-4-5",
         "bulk": "claude-haiku-4-5",
     },

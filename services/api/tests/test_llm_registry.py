@@ -33,7 +33,13 @@ def test_registry_default_models(db_engine, monkeypatch):
     lead = registry.resolve_llm("lead_analyst")
     assert lead.provider == "anthropic"
     assert lead.tier == "deep"
-    assert lead.model == "claude-opus-4-8"
+    # Asserted against the table rather than a literal: this test pins the
+    # RESOLUTION PATH (registry default wins when nothing else is set), not which
+    # generation the deep tier happens to be on. `test_model_defaults` owns that
+    # question, and duplicating the id here would make a model upgrade look like a
+    # routing regression.
+    assert lead.model == registry.DEFAULT_MODELS["anthropic"]["deep"]
+    assert lead.model == "claude-opus-5"
 
     openai = registry.resolve_llm("lead_analyst", default_provider="openai")
     assert openai.model == "gpt-5.5"

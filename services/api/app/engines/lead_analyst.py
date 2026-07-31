@@ -30,7 +30,7 @@ LEAD_ANALYST_ENABLED = os.getenv("LEAD_ANALYST_ENABLED", "0").lower() in ("1", "
 # propose_assumption_override. Cost: ~5× Sonnet output-token price but
 # quality delta justifies it for the reasoning layer. Haiku stays as
 # data-ingestion layer (filings/transcripts/opportunities).
-LEAD_ANALYST_MODEL = os.getenv("LEAD_ANALYST_MODEL", "claude-opus-4-8")
+LEAD_ANALYST_MODEL = os.getenv("LEAD_ANALYST_MODEL", "claude-opus-5")
 # Phase 7.5 — raised from 12 to 18 to accommodate the seven-stage pipeline
 # (understand_symbol + propose_scenarios + 3× run_scenario_valuation +
 # reconcile_scenario_methods + scorecard + challenges + finalize = 10+
