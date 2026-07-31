@@ -36,6 +36,7 @@ from . import forecast_significance as fs
 from .deep_backbone import (
     HORIZONS, MOM_LOOKBACK, MOM_SKIP, REGIMES, COMMON_CATEGORIES,
     _finite, _regime, _z, _sectors, _closeadj_asof, quarterly_anchors,
+    _delist_state, _mna_targets, _forward_mark,          # F3: exit-side terminal marks
 )
 
 log = logging.getLogger(__name__)
@@ -128,6 +129,8 @@ def build(anchors: list[str], with_vol: bool = True) -> dict[str, list[dict]]:
     cells: dict[str, list[dict]] = {}
     with eng.connect() as conn:
         sec = _sectors(conn)
+        delist = _delist_state(conn)      # F3: exit-side terminal marks
+        mna = _mna_targets(conn)
         for a in anchors:
             ad = datetime.strptime(a, "%Y-%m-%d").date()
             at = _closeadj_asof(conn, a)
@@ -154,8 +157,13 @@ def build(anchors: list[str], with_vol: bool = True) -> dict[str, list[dict]]:
                 mc = f.get("marketcap")
                 realized = {}
                 for h in HORIZONS:
-                    fp = fwd[h].get(t)
-                    realized[h] = (fp / c0 - 1.0) if (fp and c0 > 0) else None
+                    # F3: a name that delists mid-hold gets its TERMINAL mark instead of being
+                    # dropped from the cross-section. See deep_backbone._forward_mark.
+                    dl = delist.get(t)
+                    realized[h] = _forward_mark(
+                        entry_px=c0, fwd_px=fwd[h].get(t),
+                        last_px=(dl[2] if dl else None), is_delisted=bool(dl),
+                        delist_kind=(mna.get(t) if dl else None))
                 rows.append({
                     "ticker": t, "anchor": a, "sector": s, "realized": realized,
                     "value_c": _value_composite(f), "quality_c": _quality_composite(f),

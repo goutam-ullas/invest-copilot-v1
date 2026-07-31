@@ -151,6 +151,25 @@ def _delist_state(conn) -> dict[str, tuple[bool, str | None, float | None]]:
     return {str(r[0]): (True, r[1], float(r[2])) for r in rows if r[2] is not None}
 
 
+def _mna_targets(conn) -> dict[str, str]:
+    """{ticker: 'acquisition'} for names that delisted via a DEAL, from the merger-arb deal database.
+
+    Classifies the exit so the bankruptcy haircut is applied only to non-deal delistings. Reuses
+    `merger_arb_deals` (EDGAR-built, 2001+) rather than inventing a second source. Returns {} if the
+    table is absent — every delisting then falls back to the (haircut-eligible) non-deal branch,
+    which is the conservative direction."""
+    try:
+        rows = conn.execute(text(
+            "SELECT DISTINCT target_symbol FROM merger_arb_deals WHERE target_symbol IS NOT NULL")).fetchall()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {}
+    return {str(r[0]): "acquisition" for r in rows}
+
+
 def _closeadj_asof(conn, d: str, window: int = 12) -> dict[str, float]:
     """{ticker: closeadj} as of date d (latest bar in [d-window, d]) — from sharadar_sep."""
     d0 = (datetime.strptime(d, "%Y-%m-%d").date() - timedelta(days=window)).isoformat()
@@ -202,6 +221,8 @@ def build(anchors: list[str]) -> dict[str, list[dict]]:
     cells: dict[str, list[dict]] = {}
     with eng.connect() as conn:
         sec = _sectors(conn)
+        delist = _delist_state(conn)      # F3: exit-side terminal marks
+        mna = _mna_targets(conn)
         for a in anchors:
             ad = datetime.strptime(a, "%Y-%m-%d").date()
             at = _closeadj_asof(conn, a)
@@ -218,8 +239,13 @@ def build(anchors: list[str]) -> dict[str, list[dict]]:
                 mom = (k / b - 1.0) if (b and k and b > 0) else None
                 realized = {}
                 for h in HORIZONS:
-                    f = fwd[h].get(t)
-                    realized[h] = (f / c0 - 1.0) if (f and c0 > 0) else None
+                    # F3: a name that delists mid-hold gets its TERMINAL mark instead of being
+                    # dropped from the cross-section (see _forward_mark).
+                    dl = delist.get(t)
+                    realized[h] = _forward_mark(
+                        entry_px=c0, fwd_px=fwd[h].get(t),
+                        last_px=(dl[2] if dl else None), is_delisted=bool(dl),
+                        delist_kind=(mna.get(t) if dl else None))
                 rows.append({"ticker": t, "anchor": a, "sector": s, "mom": mom,
                              "val_components": val.get(t), "realized": realized})
             cells[a] = rows
