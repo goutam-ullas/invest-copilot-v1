@@ -269,8 +269,8 @@ export function BacktestEvidence() {
           short leg. This requires no borrowing, so none of the constraints above apply to it.
         </p>
         <div style={{ display: "flex", gap: 26, flexWrap: "wrap", marginTop: 14 }}>
-          {[["Active return", "2.0%/yr"], ["Alpha vs factors", "1.51%/yr"], ["t-statistic", "2.90"],
-            ["Survives search", "0.99"], ["Active drawdown", "−9.2%"]].map(([k, v]) => (
+          {[["Active return", "2.0%/yr"], ["Alpha vs factors", "1.55%/yr"], ["t-statistic", "2.87"],
+            ["Survives search", "0.97"], ["Active drawdown", "−7.6%"]].map(([k, v]) => (
             <div key={k}>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600 }}>{k}</div>
               <div style={{ fontSize: "1.15rem", fontWeight: 800, color: "var(--text)", marginTop: 2 }}>{v}</div>

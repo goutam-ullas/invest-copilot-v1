@@ -104,6 +104,20 @@ any single line of it. Each row adds one thing to the row above.
 | **+ assumed borrow 1.0× (base)** | **0.359** | 2.0% | −20.4% | **0.95%** | **0.99** |
 | + assumed borrow 2.0× | 0.101 | 0.6% | −27.9% | −0.48% | −0.51 |
 
+**FINAL, all corrections applied** (adds F9 per-instrument costs on Σ|Δw| with sqrt-impact at $50M
+AUM, F12 anchor-price value denominators, and the tightened entry window):
+
+| | Sharpe | ann ret | maxDD | alpha | t |
+|---|---|---|---|---|---|
+| published | 1.698 | 8.53% | −7.2% | 7.71% | 8.02 |
+| + F2/F3/universe | 0.910 | 5.63% | −20.7% | 4.46% | 3.97 |
+| + observed shortability + borrow | 0.283 | 1.55% | −17.7% | 0.61% | 0.62 |
+| **+ F9 + F12 + entry window** | **0.159** | **0.76%** | −18.2% | **0.08%** | **0.09** |
+
+**Alpha 0.08% at t = 0.09 is an exact null.** Every correction moved the number the same way and
+none reversed — which is the pattern a real defect leaves. A mis-specified fix would have pushed
+back somewhere along the ladder.
+
 **The single largest step is the hard-to-borrow exclusion at ZERO fee: 0.910 → 0.616.** That is not
 a cost assumption — it is simply removing short-leg names that could not realistically be borrowed
 (< $300M market cap or < $5 price). A third of the remaining Sharpe was living in names the book
@@ -291,6 +305,31 @@ tails that F2's winsorization used to hide, now correctly penalised).
 dispersion of trial Sharpes, which handles that correctly but leniently. And nine counts only the
 blend search: the universe rule, tercile shape, sector-neutrality, monthly cadence and horizon were
 all chosen too. **`n_trials = 9` is a lower bound on the true search.**
+
+### Re-run after F9 + F12 (the final numbers for the sealed book)
+
+| | Sharpe | ann ret | maxDD | alpha | t | deflated Sharpe |
+|---|---|---|---|---|---|---|
+| before F9/F12 | 0.729 | 2.03% | −9.2% | 1.51% | 2.90 | 0.9915 |
+| **after F9/F12** | **0.703** | 2.02% | **−7.6%** | **1.55%** | **2.87** | **0.9734** ✓ |
+
+The claim holds — but by less. Costs took ~0.03 of Sharpe (a long-only book has no borrow and about
+half the L/S turnover), drawdown *improved*, and the deflated Sharpe still clears 0.95. Skew turned
+negative (+0.33 → −0.37) and kurtosis rose (5.71 → 6.63): honest costs leave a fatter left tail,
+which the deflation now correctly penalises.
+
+**A finding that must NOT be acted on yet.** F12 fixed the value factor's denominator specifically,
+and it improved value enough that **`value` alone now dominates the selected `qv` blend** — Sharpe
+0.769 vs 0.703, alpha 2.28% (t 3.86) vs 1.55% (t 2.87). The selected specification is no longer the
+best on either metric.
+
+Switching to `value` *because it now looks best* is precisely the selection error this whole
+registration exists to prevent, and it would not be a free switch: it would be a tenth trial, chosen
+on the outcome. The pre-registered route is a **new registration id with `family_size`
+incremented**, not a swap. Two things argue against urgency anyway: walk-forward selection still
+picks `qv` in **201 of 223** months, and walk-forward now marginally *beats* the fixed choice
+(Sharpe 0.685 vs 0.678, alpha 1.74% vs 1.59%) — so the procedure, not the hindsight pick, is what is
+carrying the result.
 
 ---
 
