@@ -178,6 +178,106 @@ def run(*, hold_days: int = 30) -> dict[str, Any]:
             "vs_FF5_plus_MOM": full, "vs_FF5_only": ff5only}
 
 
+# ---------------------------------------------------------------------------
+# F1 — point the instrument at the BOOKS, not just at momentum                #
+# ---------------------------------------------------------------------------
+# This module was written to "separate ALPHA from repackaged factor premia" and then only ever run
+# on within-sector momentum (i.e. MOM tested against itself, a sanity check). It was never run on
+# `qv_factor`, on any admitted pod, or on any sealed allocator track — so the flagship equity leg's
+# alpha was untested. That matters more than a 60%-of-capital framing suggests: the measured
+# baseline has the best allocator at Sharpe 1.661 against QV standalone at 1.698, so the book is
+# very nearly its equity leg, and QV is `0.5*z(quality) + 0.5*z(value)` — definitionally an
+# RMW + HML portfolio.
+#
+# READ THE OUTPUT CAREFULLY BY POD TYPE:
+#   * EQUITY books (qv_factor, the ensemble, equity-selection pods) — alpha here is the real
+#     question. ~0 means the book is purchasable factor premia in an ETF wrapper.
+#   * NON-EQUITY books (futures, FX, carry, credit, merger-arb) — FF5+MOM are EQUITY factors, so a
+#     near-zero loading is expected and a positive alpha mostly restates the pod's own Sharpe. For
+#     these, the regression is an ORTHOGONALITY check (is this secretly equity beta?), NOT an alpha
+#     test. Reported, but do not read it as skill.
+
+EQUITY_BOOKS = {"qv_factor", "qv_factor_v2", "neutral_ls", "event_pead", "forensic_quality",
+                "insider_flow", "rating_drift", "assumption_value_gap"}
+
+
+def book_alpha(series: dict, label: str, ff: dict | None = None) -> dict:
+    """FF5+MOM and FF5-only regressions for ONE book's monthly net-return series.
+
+    `series` is {ym: net_return} (what every pod's net_return_series returns) or {anchor: return};
+    `_yyyymm` handles both. Never raises — a book that cannot be regressed reports why."""
+    try:
+        ff = ff if ff is not None else load_ff_factors()
+        if not series:
+            return {"book": label, "ok": False, "reason": "empty_series"}
+        full = regress_on_ff(series, ff, factors=("mkt_rf", "smb", "hml", "rmw", "cma", "mom"))
+        ff5 = regress_on_ff(series, ff, factors=("mkt_rf", "smb", "hml", "rmw", "cma"))
+        is_eq = label in EQUITY_BOOKS
+        return {"book": label, "ok": bool(full.get("ok")), "is_equity_book": is_eq,
+                "interpretation": ("alpha is the real question — ~0 means purchasable factor premia"
+                                   if is_eq else
+                                   "NON-equity book: FF5+MOM are equity factors, so read this as an "
+                                   "orthogonality check, not an alpha test"),
+                "vs_FF5_plus_MOM": full, "vs_FF5_only": ff5}
+    except Exception as e:  # noqa: BLE001
+        log.warning("book_alpha(%s) failed: %s", label, e)
+        return {"book": label, "ok": False, "reason": str(e)[:200]}
+
+
+def run_books(*, qv_model_version: str | None = None) -> dict[str, Any]:
+    """Run the FF scorecard over every book the fund track actually seals: the QV equity leg, each
+    admitted diversifier pod, and each sealed allocator track. This is the F1 deliverable.
+
+    `qv_model_version` lets the caller point the equity leg at a staged re-quote (e.g.
+    'qv_factor:v1r2') instead of the canonical cached series. Never raises."""
+    from . import combined_book as cb
+    from . import qv_pod as qp
+    ff = load_ff_factors()
+    out: dict[str, Any] = {"test": "ff_alpha_books", "n_ff_months": len(ff), "books": {}}
+
+    series_by: dict[str, dict] = {}
+    for _mv, bt in cb.deterministic_multistrat_specs():
+        try:
+            s = cb._pod_net_series(bt) or {}
+        except Exception as e:  # noqa: BLE001
+            out["books"][bt] = {"book": bt, "ok": False, "reason": str(e)[:200]}
+            continue
+        if bt == "qv_factor" and qv_model_version:
+            s = qp.net_return_series(model_version=qv_model_version) or s
+        series_by[bt] = s
+
+    for bt, s in series_by.items():
+        out["books"][bt] = book_alpha(s, bt, ff)
+
+    # Equal-capital combined book over the pods' common months — the simplest sealed aggregate.
+    common = sorted(set.intersection(*[set(v) for v in series_by.values()])) if len(series_by) > 1 else []
+    if common:
+        n = len(series_by)
+        combined = {m: sum(v[m] for v in series_by.values()) / n for m in common}
+        out["books"]["_combined_equal_capital"] = book_alpha(combined, "_combined_equal_capital", ff)
+    return out
+
+
+def _summary_books(o) -> str:
+    L = [f"FF5+MOM ALPHA BY BOOK (ff_months={o.get('n_ff_months')})",
+         f"  {'book':24s} {'type':>7s} {'alpha_ann%':>11s} {'t':>6s} {'sig':>5s} "
+         f"{'hml':>7s} {'rmw':>7s} {'mkt':>7s} {'R2':>6s}"]
+    for bt, d in o.get("books", {}).items():
+        if not d.get("ok"):
+            L.append(f"  {bt:24s} {'':>7s} {d.get('reason', 'n/a')}")
+            continue
+        f = d["vs_FF5_plus_MOM"]
+        ld = f.get("loadings", {})
+        typ = "EQUITY" if d.get("is_equity_book") else "other"
+        L.append(f"  {bt:24s} {typ:>7s} {f['alpha_annualized_pct']:>11.2f} {f['alpha_t']:>6.2f} "
+                 f"{str(f['alpha_significant']):>5s} "
+                 f"{ld.get('hml', {}).get('beta', 0):>7.3f} {ld.get('rmw', {}).get('beta', 0):>7.3f} "
+                 f"{ld.get('mkt_rf', {}).get('beta', 0):>7.3f} {str(f.get('r2')):>6s}")
+    L.append("  READ: for EQUITY books, alpha ~0 with large hml/rmw loadings = repackaged premia.")
+    L.append("        for 'other' (futures/FX/carry/credit/merger), this is an ORTHOGONALITY check.")
+    return "\n".join(L)
+
+
 def _summary(o):
     lines = [f"strat={o['strategy']} months={o['n_strategy_months']}"]
     for label, key in (("FF5+MOM", "vs_FF5_plus_MOM"), ("FF5-only", "vs_FF5_only")):
@@ -194,6 +294,15 @@ def _summary(o):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    res = run()
-    print(json.dumps(res, indent=2, default=str))
-    print("\n[FF-ALPHA] " + _summary(res))
+    import sys
+    from . import book_backtest as bb
+    if sys.argv[1:2] == ["books"]:
+        bb._ensure_env()
+        mv = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--qv-version=")), None)
+        res = run_books(qv_model_version=mv)
+        print(json.dumps(res, indent=2, default=str))
+        print("\n" + _summary_books(res))
+    else:
+        res = run()
+        print(json.dumps(res, indent=2, default=str))
+        print("\n[FF-ALPHA] " + _summary(res))
