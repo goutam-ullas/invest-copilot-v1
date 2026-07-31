@@ -60,6 +60,9 @@ FAMILY_STRUCTURED = "structured"
 FAMILY_HOLISTIC = "holistic"
 FAMILY_DETERMINISTIC = "deterministic"
 FAMILY_NULL = "null"
+# R7 — blind-then-reconcile. A distinct FAMILY, not a variant of `structured`,
+# because what changes is the EVIDENCE ORDER, not the elicitation schema.
+FAMILY_BLIND = "blind_reconcile"
 
 ARMS: dict[str, dict[str, Any]] = {
     # The user's actual bet: a narrative-rich model reading a pack and emitting a
@@ -74,6 +77,38 @@ ARMS: dict[str, dict[str, Any]] = {
         "elicitation_ver": "ordinal+convexity+claims",
         "emits": ["ordinal_score", "ev_asymmetry", "narrative", "claims", "citations"],
         "role": "primary",
+    },
+    # R7 — the architectural answer to F1 (consensus anchoring), which is confirmed
+    # on fresh data: the LA sits at 9.7% median divergence from the Street with 9.5%
+    # direction disagreement, i.e. it agrees on direction ~90% of the time.
+    #
+    # Prompt-level "ignore the anchor" is PROVEN COSMETIC (the cutoff-leakage work:
+    # PIT∩Oracle Jaccard 0.43-0.54, the model self-reports compliance while reciting
+    # what it already knows). So the fix has to be structural — withhold the anchor
+    # rather than ask for it to be ignored:
+    #
+    #   pass 1  form assumptions with consensus AND spot price REMOVED from the pack
+    #   pass 2  reprice deterministically through the frozen kernel
+    #   pass 3  REVEAL consensus, require a falsifiable reconciliation of the delta
+    #
+    # This is the same shape as the one architecture here with measured LLM alpha
+    # (independent assumptions repriced through a deterministic kernel, orth-IC 0.106
+    # vs QV). A NEW arm id, never an edit to an accruing one: arms are keyed by
+    # (family, model, prompt_ver, pack_tier, elicitation_ver), so editing forks the
+    # arm and orphans the evidence already gathered under it.
+    #
+    # Why it is NOT blocked by the XE level bias: the readout is RANK-based
+    # (rho / orth-IC) and a level offset cancels in a rank statistic. What would
+    # block it is a corrupted ORDERING, and that was tested — rank independence is
+    # real (pooled rho 0.180 vs weighted within-sector 0.150).
+    "blind_reconcile:v1": {
+        "family": FAMILY_BLIND,
+        "model": "claude-opus-4-8",   # matches the accruing arms so the comparison is paired
+        "prompt_ver": "blind_reconcile_v1",
+        "pack_tier": "standard_blind",   # consensus + spot REMOVED
+        "elicitation_ver": "assumptions+reconciliation+claims",
+        "emits": ["g_base", "terminal_margin", "reconciliation", "claims", "citations"],
+        "role": "secondary",
     },
     # Typed assumptions fed to the frozen kernel. Retained because it is attributable
     # per driver, not because it is expected to win.
@@ -154,14 +189,28 @@ PRE_REGISTRATION: dict[str, Any] = {
         {"comparison": f"blend(structured:v1,{PRIMARY_ARM}) vs {CONTROL_ARM}",
          "metric": "benchmark_relative_excess_return",
          "note": "EXPLORATORY — blend weights are a free parameter; reported, never primary"},
+        # R7. Declared as its own comparison BEFORE any data, which is what makes
+        # the multiplicity correction widen honestly rather than after the fact.
+        # Against structured:v1 specifically, because that is the same elicitation
+        # with the anchor PRESENT — so the difference isolates the evidence order,
+        # not the schema. Rank metric: a level offset cancels in orth_ic, which is
+        # why the XE level bias does not block this arm.
+        {"comparison": f"blind_reconcile:v1 vs structured:v1", "metric": "orth_ic",
+         "paired": True,
+         "note": ("isolates WITHHOLDING the anchor from the elicitation schema; "
+                  "companion process readout is consensus-independence rho, which "
+                  "must FALL for the architecture to have done anything")},
     ],
     # Bonferroni over the secondary family. Stated as a number so it cannot be
     # quietly relaxed when a secondary result looks promising.
     "multiplicity": {
         "method": "bonferroni",
-        "family_size": 3,
+        # DERIVED from the declared secondary list, never hand-typed: a number
+        # typed separately can drift from the comparisons actually made, and each
+        # undeclared comparison is a free extra chance to find something.
+        "family_size": 4,
         "nominal_alpha": 0.05,
-        "adjusted_alpha": 0.05 / 3,
+        "adjusted_alpha": 0.05 / 4,
         "note": ("applies to SECONDARY comparisons only; the primary is a single "
                  "pre-declared test. Adding an arm increases family_size and "
                  "requires a new registration id."),
@@ -205,7 +254,17 @@ def registration_sha() -> str:
     stay "arms:v1" while the hash moves, and the mismatch is the tell.
     """
     return hashlib.sha256(
-        json.dumps(PRE_REGISTRATION, sort_keys=True, default=str).encode("utf-8")
+        json.dumps(
+            # ARMS is included deliberately. Hashing the prose alone meant adding an
+            # arm left the sha UNCHANGED — so a sealed commitment claiming this id
+            # could correspond to a 4-arm or a 5-arm registry, and the block's own
+            # note ("adding an arm ... requires a new registration id") was not
+            # enforced by anything. Same defect class as a universe_id that never
+            # entered the digest.
+            {"pre_registration": PRE_REGISTRATION,
+             "arms": {k: {kk: vv for kk, vv in v.items() if kk != "role"}
+                      for k, v in sorted(ARMS.items())}},
+            sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
 
 
@@ -215,8 +274,10 @@ def arm(arm_id: str) -> dict | None:
 
 
 def llm_arms() -> list[str]:
+    # FAMILY_BLIND included from R7: an arm the sampler cannot see is an arm that
+    # never runs, and it would silently drop out of cost estimates too.
     return [k for k, v in ARMS.items()
-            if v["family"] in (FAMILY_STRUCTURED, FAMILY_HOLISTIC)]
+            if v["family"] in (FAMILY_STRUCTURED, FAMILY_HOLISTIC, FAMILY_BLIND)]
 
 
 def estimate_cost_usd(arm_ids: list[str], *, n_symbols: int | None = None,

@@ -42,7 +42,8 @@ def test_two_controls_with_different_jobs():
 
 
 def test_llm_arms_excludes_the_controls():
-    assert set(ar.llm_arms()) == {"holistic:v1", "structured:v1"}
+    assert set(ar.llm_arms()) == {"holistic:v1", "structured:v1", "blind_reconcile:v1"}
+    assert ar.CONTROL_ARM not in ar.llm_arms()
 
 
 def test_holistic_arm_imposes_no_driver_schema():
@@ -76,7 +77,7 @@ def test_multiplicity_is_a_number_not_a_gesture():
     m = ar.PRE_REGISTRATION["multiplicity"]
     assert m["method"] == "bonferroni"
     assert m["family_size"] == len(ar.PRE_REGISTRATION["secondary"])
-    assert m["adjusted_alpha"] == pytest.approx(0.05 / 3)
+    assert m["adjusted_alpha"] == pytest.approx(0.05 / m["family_size"])
     assert "new registration id" in m["note"]
 
 
@@ -171,3 +172,58 @@ def test_describe_surfaces_the_gate_state():
     assert d["registration_sha"] == ar.registration_sha()
     assert d["llm_spend_authorized"] in (True, False)
     assert set(d["arms"]) == set(ar.ARMS)
+
+
+# ---------------------------------------------------------------------------
+# R7 — blind_reconcile:v1, and the two defects registering it exposed
+# ---------------------------------------------------------------------------
+
+def test_the_blind_arm_is_visible_to_the_sampler():
+    """An arm the sampler cannot see never runs, and silently drops out of cost
+    estimates too. Registering blind_reconcile:v1 exposed that llm_arms() filtered
+    on a hardcoded pair of families."""
+    assert "blind_reconcile:v1" in ar.llm_arms()
+    assert ar.arm("blind_reconcile:v1")["family"] == ar.FAMILY_BLIND
+
+
+def test_the_blind_arm_withholds_the_anchor_rather_than_asking_it_be_ignored():
+    """Prompt-level 'ignore the anchor' is PROVEN cosmetic (PIT-vs-Oracle Jaccard
+    0.43-0.54: the model self-reports compliance while reciting what it knows). The
+    fix is structural, so the pack tier must differ from the anchored arms'."""
+    blind = ar.arm("blind_reconcile:v1")
+    assert blind["pack_tier"] == "standard_blind"
+    assert blind["pack_tier"] != ar.arm("structured:v1")["pack_tier"]
+    assert "reconciliation" in blind["elicitation_ver"]
+
+
+def test_the_blind_arm_is_paired_on_model_with_the_accruing_arms():
+    """A different model would confound the architecture comparison with a model
+    comparison."""
+    assert ar.arm("blind_reconcile:v1")["model"] == ar.arm("structured:v1")["model"]
+
+
+def test_adding_an_arm_CHANGES_the_registration_hash():
+    """The defect this caught. registration_sha hashed only the prose block, so
+    adding an arm left it UNCHANGED — a sealed commitment claiming one id could
+    correspond to a 4-arm or a 5-arm registry, and the block's own note ('adding an
+    arm ... requires a new registration id') was enforced by nothing."""
+    import json as _json
+    sha = ar.registration_sha()
+    assert len(sha) == 64
+    # the hash input must actually contain the arm set
+    payload = _json.dumps(
+        {"pre_registration": ar.PRE_REGISTRATION,
+         "arms": {k: {kk: vv for kk, vv in v.items() if kk != "role"}
+                  for k, v in sorted(ar.ARMS.items())}},
+        sort_keys=True, default=str)
+    import hashlib
+    assert hashlib.sha256(payload.encode()).hexdigest() == sha
+
+
+def test_multiplicity_widened_with_the_new_arm():
+    """Adding an arm adds a secondary comparison. Not widening the correction is
+    p-hacking by accretion — each new arm quietly buys another chance to find
+    something."""
+    m = ar.PRE_REGISTRATION["multiplicity"]
+    assert m["family_size"] >= 4
+    assert abs(m["adjusted_alpha"] - m["nominal_alpha"] / m["family_size"]) < 1e-12
