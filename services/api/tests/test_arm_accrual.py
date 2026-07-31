@@ -303,3 +303,25 @@ def test_the_fingerprint_actually_TRACKS_the_channels(monkeypatch):
     assert one != "xe_inversion:base" and "buyback" in one
     monkeypatch.setenv("XE_INVERSION_QUALITY_WACC_ENABLED", "1")
     assert ar.kernel_fingerprint() != one, "adding a live channel must move it"
+
+
+def test_the_accrual_path_itself_withholds_the_bar_from_the_blind_arm():
+    """The guard moved: the bar is now computed ONCE per symbol and handed to the
+    anchored arms, so the blind exclusion has to live on that path too. A single
+    shared `bar` variable is exactly how the one arm built not to see an anchor
+    would quietly start seeing it."""
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[1] / "app/evals/arm_accrual.py").read_text()
+    body = src[src.index("bar_anchored ="):src.index("out = smp.sample_arm")]
+    assert "FAMILY_BLIND" in body and '"(withheld)"' in body
+
+
+def test_the_blind_arm_declares_only_what_ACCRUAL_elicits():
+    """Accrual runs sample_arm = PASS 1. Declaring pass-3 fields (reconciliation,
+    revised_g_base, delta_drivers) described an arm nobody was running."""
+    emits = ar.ARMS["blind_reconcile:v2"]["emits"]
+    for pass3 in ("reconciliation", "revised_g_base", "delta_drivers"):
+        assert pass3 not in emits, f"{pass3} is pass-3; accrual never elicits it"
+    assert "g_base" in emits and "p_base" in emits
+    assert ar.ARMS["blind_reconcile:v2"]["accrual_pass"] == "blind_forecast_only"
+    assert "anchor_pull" in ar.ARMS["blind_reconcile:v2"]["process_probe"]

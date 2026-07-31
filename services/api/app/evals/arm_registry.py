@@ -164,16 +164,27 @@ ARMS: dict[str, dict[str, Any]] = {
         "prompt_ver": "blind_reconcile_v1",
         "pack_tier": "standard_blind",
         "elicitation_ver": "assumptions+reconciliation+claims",
-        # CORRECTED at v2. The v1 entry declared only five fields, but the blind
-        # prompt IS the structured prompt with the {bar} block deleted, so it
-        # elicits the full driver set including the probability triple. The stale
-        # list made `emits_probability_triple` report False for an arm that does
-        # emit one — i.e. P3 would have been skipped as "unmeasurable" on an arm
-        # where it is perfectly measurable. Left uncorrected on the retired v1
-        # entry, which must keep describing what was actually registered then.
+        # CORRECTED at v2, then corrected AGAIN the same day. The v1 entry declared
+        # only five fields, but the blind prompt IS the structured prompt with the
+        # {bar} block deleted, so it elicits the full driver set including the
+        # probability triple — the stale list made `emits_probability_triple` report
+        # False for an arm where P3 is perfectly measurable.
+        #
+        # My first correction then OVERSHOT: it added reconciliation /
+        # revised_g_base / delta_drivers, which come from PASS 3. Accrual runs
+        # `sample_arm`, i.e. PASS 1 ONLY, so those were never elicited and the
+        # registration was describing an arm nobody was running. `emits` must
+        # describe what the ACCRUAL path produces, or the arm key is fiction.
+        #
+        # Pass 1 is the right SIGNAL source and that is deliberate: the blind
+        # estimate is the anchor-independent view, which is exactly what the R7
+        # comparison isolates. The pass-3 reconciliation readout (`anchor_pull`)
+        # is a PROCESS probe run separately via sample_blind_reconcile(), not a
+        # per-cell field. Recorded here so the gap is a decision, not an omission.
         "emits": ["g_bear", "g_base", "g_bull", "terminal_margin", "y1_growth",
-                  "p_bear", "p_base", "p_bull", "reconciliation", "revised_g_base",
-                  "delta_drivers", "claims", "citations"],
+                  "p_bear", "p_base", "p_bull", "claims", "citations"],
+        "accrual_pass": "blind_forecast_only",
+        "process_probe": "anchor_pull via sample_blind_reconcile (separate run)",
         "role": "secondary",
         "supersedes": "blind_reconcile:v1",
     },

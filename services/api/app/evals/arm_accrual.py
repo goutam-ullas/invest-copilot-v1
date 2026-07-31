@@ -109,7 +109,8 @@ def derive_signal(arm_id: str, output: dict, kernel: dict | None) -> dict | None
     return None
 
 
-def _pack_for(conn, arm_id: str, symbol: str, anchor: str, cache: dict) -> dict | None:
+def _pack_for(conn, arm_id: str, symbol: str, anchor: str, cache: dict,
+              region: str = "us") -> dict | None:
     """One pack per (symbol, pack_tier). Arms sharing a tier share bytes."""
     tier = (ar.ARMS.get(arm_id) or {}).get("pack_tier")
     key = (symbol, tier)
@@ -117,7 +118,10 @@ def _pack_for(conn, arm_id: str, symbol: str, anchor: str, cache: dict) -> dict 
         return cache[key]
     from ..engines import quant_briefing as qb
     try:
-        pack = qb.build_pack(symbol, "us", blind=(tier == "standard_blind"),
+        # region was hardcoded "us" here while accrue_anchor took a region
+        # parameter -- latent, since mu:v1 is entirely US, but it would have
+        # built US packs for a non-US anchor without complaint.
+        pack = qb.build_pack(symbol, region, blind=(tier == "standard_blind"),
                              as_of=anchor, conn=conn)
     except Exception as e:
         log.warning("pack build failed %s@%s (%s): %s", symbol, anchor, tier, e)
@@ -182,14 +186,21 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
                 # that quietly accrued only one family is visible as such.
                 skipped.append({"symbol": sym, "reason": "no_pit_kernel"})
 
+            # ONE inversion per symbol, not one per arm. It is deterministic, so
+            # recomputing it per arm only cost time -- three inversions a name on a
+            # CPU-throttled worker -- but it also meant the anchored arms could in
+            # principle be shown bars computed at different moments.
+            bar_anchored = _bar_text(conn, sym, region, "__anchored__", apply_fix)
             for aid in arm_ids:
                 attempted += 1
                 try:
-                    pack = _pack_for(conn, aid, sym, anchor, pack_cache)
+                    pack = _pack_for(conn, aid, sym, anchor, pack_cache, region)
                     if pack is None:
                         per_arm[aid]["no_sample"] += 1
                         continue
-                    bar = _bar_text(conn, sym, region, aid, apply_fix)
+                    bar = ("(withheld)"
+                           if (ar.ARMS.get(aid) or {}).get("family") == ar.FAMILY_BLIND
+                           else bar_anchored)
                     out = smp.sample_arm(aid, symbol=sym, pack=pack, bar=bar,
                                          n_samples=1)
                     if not out:

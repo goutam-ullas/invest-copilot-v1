@@ -158,8 +158,15 @@ def _family(arm_id: str) -> str | None:
 # Raised after observing a real reply truncated mid-object: the holistic arm writes
 # a narrative plus claims, and a cut-off final object is unparseable, which would be
 # recorded as a parse failure that is really a budget failure.
-_MAX_TOKENS = {ar.FAMILY_HOLISTIC: 1400, ar.FAMILY_STRUCTURED: 1600,
-               ar.FAMILY_BLIND: 1600}
+# RAISED 2026-07-31 for reasoning models. Thinking tokens are billed against the
+# same max_tokens budget as the visible reply, so a ceiling sized for a
+# non-reasoning model squeezes the JSON: measured max_output 1428 with 7 of 74
+# opus-5 calls at >=1300, i.e. already pressing the old 1400. A truncated final
+# object is unparseable and is recorded as a PARSE failure -- a budget problem
+# wearing a data problem's clothes, which is how the previous raise got needed too.
+# Raising a ceiling costs nothing unused: output tokens are billed as produced.
+_MAX_TOKENS = {ar.FAMILY_HOLISTIC: 3000, ar.FAMILY_STRUCTURED: 3400,
+               ar.FAMILY_BLIND: 3400}
 
 # Keys used to pick the best candidate object out of a multi-object reply.
 _EXPECT_KEYS = {
