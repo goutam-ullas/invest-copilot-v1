@@ -346,6 +346,72 @@ variance and scored 0.765 against itself before this was fixed.*
 
 ---
 
+## Tail risk (F10): the gate was wrong in BOTH directions
+
+Unconditional ρ averages the quiet 90% of months, where these pods genuinely are independent, with
+the 10% that decide whether a levered book survives. Two measurements the desks run and this stack
+did not:
+
+### Tail-conditional correlation (leave-one-out book)
+
+| pod | uncond ρ | ρ in book's worst decile | Δ | pod return in book's tail |
+|---|---|---|---|---|
+| **fx_carry** | **−0.213** | **+0.246** | **+0.459** | +1.44% |
+| credit_carry | 0.061 | 0.191 | +0.130 | +0.22% |
+| futures_trend | 0.017 | 0.101 | +0.084 | −0.11% |
+| **long_vol_tail_mt** | −0.176 | **−0.271** | −0.095 | **+4.83%** |
+| merger_arb | −0.165 | −0.189 | −0.024 | +1.07% |
+| qv_factor | 0.074 | −0.071 | −0.145 | +0.33% |
+
+**`fx_carry` is flagged fair-weather.** It looks like the book's best diversifier unconditionally
+(−0.213) and its correlation **flips positive (+0.246) exactly when the book is losing**. Its own
+annotation said "risk-ON / crisis-fragile → NOT a hedge"; this is that sentence as a number.
+
+### Stress panel — cumulative return per named window
+
+| pod | dotcom | **GFC** | EU 2011 | china 15 | volmg 18 | **COVID** | infl 22 |
+|---|---|---|---|---|---|---|---|
+| merger_arb | +82.7% | **−43.2%** | +10.0% | +6.0% | −1.3% | **−22.4%** | −5.0% |
+| fx_carry | +13.9% | **−17.1%** | −1.4% | −0.3% | −1.1% | −5.3% | +1.3% |
+| credit_carry | −1.7% | **−18.1%** | +0.5% | −1.4% | +1.2% | +10.7% | +5.6% |
+| long_vol_tail_mt | — | — | +24.2% | −15.3% | +23.9% | **+84.0%** | −6.1% |
+| carry_curve | +3.5% | +14.9% | +27.2% | +3.8% | −1.2% | +2.3% | −0.8% |
+| qv_factor | — | +14.3% | −1.8% | +3.7% | +0.4% | −1.4% | +0.1% |
+
+**A pod can pass the tail-ρ test and still be destroyed by a crisis.** `merger_arb` has *excellent*
+tail correlation to the book (−0.189) and lost **43% in the GFC and 22% in COVID**. The book's worst
+decile is driven by whichever pod is largest; the named crises are when the world breaks. They are
+different events, and both tests are needed — which is why the panel is fixed in code rather than
+chosen per pod.
+
+### The hedges pay — and the Sharpe test was defaming them
+
+| pod | pays in crisis? | positive windows | mean crisis return |
+|---|---|---|---|
+| **long_vol_tail_mt** | **yes** | 3 / 5 | **+22.1%** |
+| macro_rotation | yes | 5 / 7 | +4.4% |
+| country_rotation | yes | 5 / 8 | +1.7% |
+
+`long_vol_tail_mt` has a standalone Sharpe of **−0.03** and a deflated-Sharpe probability of **0.132**
+— dead last on the F6 table — and it made **+84% in COVID**, +24% in Volmageddon, +24% in the 2011 EU
+crisis, and averages **+22.1%** across the crises it lived through. That is exactly what insurance
+looks like: it bleeds in calm markets and pays when it matters. **Judging it on Sharpe was a category
+error**, and F6's verdict on it should be disregarded rather than stacked with F10's.
+
+### What this means for the gate
+
+The admission rule was wrong in both directions at once:
+
+* it **penalised hedges that work** — they were only ever going to fail a standalone-Sharpe bar; and
+* it **passed alpha pods that break in crises** — `merger_arb`, `fx_carry` and `credit_carry` all
+  clear `corr < 0.30` comfortably and all lose heavily in the GFC.
+
+The fix is to route admission by the pod's *claimed role*: alpha pods face deflated Sharpe plus the
+stress panel, hedges face the stress panel alone. `pod_admission` already has a `crisis_hedge` branch
+— it just never verified the hedging, and it never looked at the tail.
+
+---
+
 ## What is still not in these numbers
 
 Stated so the v2 figures are not over-read in turn:
