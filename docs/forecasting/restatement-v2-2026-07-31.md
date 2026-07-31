@@ -294,6 +294,58 @@ all chosen too. **`n_trials = 9` is a lower bound on the true search.**
 
 ---
 
+## The pod family, once the search is priced (F6)
+
+22 candidate pods were searched and ~10 admitted on `pod_admission(corr < 0.30, sharpe > 0.20)` —
+two unargued constants, evaluated on full-sample series, with no family-wise correction. Applying a
+deflated Sharpe with `n_trials = 22`:
+
+| pod | n | Sharpe | corr to book *(leave-one-out)* | DSR prob | orig gate | + deflation |
+|---|---|---|---|---|---|---|
+| merger_arb | 309 | 0.418 | −0.165 | 0.870 | ✓ | ✗ |
+| fx_carry | 533 | 0.400 | −0.213 | 0.817 | ✓ | ✗ |
+| country_rotation | 345 | 0.318 | −0.079 | 0.622 | ✓ | ✗ |
+| cot_positioning | 245 | 0.295 | −0.063 | 0.559 | ✓ | ✗ |
+| futures_trend | 245 | 0.287 | 0.017 | 0.547 | ✓ | ✗ |
+| qv_factor *(L/S)* | 259 | 0.283 | 0.074 | 0.545 | ✓ | ✗ |
+| credit_carry | 287 | 0.274 | 0.061 | 0.527 | ✓ | ✗ |
+| carry_curve | 288 | 0.246 | −0.016 | 0.471 | ✓ | ✗ |
+| macro_rotation | 312 | 0.102 | 0.000 | 0.212 | ✗ | ✗ |
+| long_vol_tail_mt | 186 | −0.032 | −0.176 | 0.132 | ✗ | ✗ |
+
+**No pod's standalone Sharpe clears a multiplicity-corrected bar at 95%.** The best, merger_arb, sits
+at 0.870 — suggestive, below the conventional threshold.
+
+**Three qualifications, because this test is easy to over-read:**
+
+1. **It is the wrong test for the hedges.** `long_vol_tail_mt` (Sharpe −0.03) and arguably
+   `macro_rotation` were admitted on `pod_admission`'s explicit `crisis_hedge` branch, not on
+   standalone alpha. You do not buy insurance for its Sharpe. Deflating a hedge's standalone Sharpe
+   is a category error; they should be judged on stress-window P&L (F10), which is still outstanding.
+2. **0.87 is not "no evidence."** It is "not 95% confident." Reported as a probability rather than a
+   binary so the distinction stays visible.
+3. **`n_trials = 22` may over-tax the canonical pods.** Carry, trend and merger-arb are motivated by
+   long-standing published literature, not by mining our own data, and a strong prior arguably should
+   not pay the same tax as a discovered signal. Against that: the memos themselves document a repair
+   loop (credit HYG→LQD, COT v1→v2, carry v1→v2→per-market, options-flow admitted then de-admitted),
+   and that *is* mining. 22 remains a lower bound on the true count.
+
+**The correlations, notably, are excellent.** Leave-one-out corr-to-book spans −0.213 to +0.074 —
+these pods genuinely are decorrelated, and that part of the design works. The deflation tests
+standalone alpha, not diversification value.
+
+But that is precisely the problem. The √N argument requires s̄ > 0 to be *established*, not assumed.
+Diversifying across ten books whose individual edges cannot be distinguished from the best draw of a
+22-way search does not manufacture an edge — it averages ten things that may each be noise. The
+elite-Sharpe memo called s̄ "the binding constraint"; the stronger and more accurate statement is
+that **s̄ is not yet established at all once the search is priced.**
+
+*Method note: corr-to-book is leave-one-out. Correlating a pod against a book containing itself is
+self-correlation — merger_arb runs 30.9% vol, so in an equal-capital book it dominates the book's own
+variance and scored 0.765 against itself before this was fixed.*
+
+---
+
 ## What is still not in these numbers
 
 Stated so the v2 figures are not over-read in turn:
