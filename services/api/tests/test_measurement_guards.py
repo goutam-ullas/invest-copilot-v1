@@ -393,6 +393,47 @@ def test_f5_reported_block_length_is_visible_in_the_output():
 
 
 # ---------------------------------------------------------------------------
+# F3b — survivorship filter on the PUBLIC record
+# ---------------------------------------------------------------------------
+
+def test_f3b_delisted_position_settles_instead_of_dropping_its_anchor():
+    """A delisted position must settle, so its anchor is not silently removed from the record.
+
+    The defect was subtler than "unsettled names count as zero" (the COALESCE is a no-op — it only
+    evaluates when fully_settled, where nothing is null). It was: `_fwd_return_any` returns None for
+    a delisted name, so that anchor's `scored < n` FOREVER, `fully_settled` is never true,
+    `book_return_365d` stays None, and the whole anchor never enters published performance.
+
+    Anchors containing delistings are exactly the anchors containing bankruptcies and takeouts, so
+    dropping them is a survivorship filter on the public track record — the credibility asset.
+
+    Guards the seam rather than the DB: the settlement path must consult the same _forward_mark the
+    research path uses, so ledger and backtest cannot disagree about what a delisted position earned.
+    """
+    import inspect
+    from app.evals import forward_ledger as fl
+    src = inspect.getsource(fl._fwd_return_any)
+    assert "_forward_mark" in src, (
+        "settlement does not fall back to a terminal mark — delisted names still drop their anchor"
+    )
+    assert "_delist_state" in src, "settlement cannot tell a delisting from a data gap"
+
+
+def test_f3b_public_record_reports_settled_weight_coverage():
+    """Partial settlement must be legible, not merely absent.
+
+    A matured anchor stuck below full settlement is one the record would otherwise omit without
+    saying so. Reporting settled WEIGHT (not just settled count) makes that visible — a book can be
+    95% settled by name and still carry a large unsettled weight.
+    """
+    import inspect
+    from app.evals import forward_ledger as fl
+    src = inspect.getsource(fl.book_public_record)
+    assert "settled_weight_fraction" in src, "public record does not expose settlement coverage"
+    assert "SUM(ABS(weight))" in src, "coverage is by count only, not by weight"
+
+
+# ---------------------------------------------------------------------------
 # F7 — pre-registration of the deterministic book
 # ---------------------------------------------------------------------------
 

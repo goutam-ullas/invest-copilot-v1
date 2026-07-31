@@ -1121,7 +1121,26 @@ def _fwd_return_any(conn, sym: str, anchor: str, h: int):
                                     "ORDER BY ts DESC LIMIT 1"), {"s": sym, "d": d}).fetchone()
             return float(row[0]) if row else None
         p0 = _mpd(str(anchor)[:10]); p1 = _mpd((ad + timedelta(days=h)).isoformat())
-        return (p1 / p0 - 1.0) if (p0 and p1 and p0 > 0) else None
+        if p0 and p1 and p0 > 0:
+            return p1 / p0 - 1.0
+        # F3b: no forward price. If the name DELISTED inside the holding window, it earned a terminal
+        # return — it did not fail to have one. Returning None here put a SURVIVORSHIP FILTER on the
+        # PUBLIC RECORD: a delisted name never settles, so its anchor's `scored < n` forever,
+        # `fully_settled` is never true, and the whole anchor is silently dropped from published
+        # performance. Anchors containing delistings are exactly the anchors containing bankruptcies
+        # and takeouts, so the exclusion is not random with respect to outcome.
+        #
+        # Uses the SAME _forward_mark the research path uses, so the ledger and the backtest cannot
+        # disagree about what a delisted position earned.
+        from .deep_backbone import _forward_mark, _delist_state, _mna_targets
+        dl = _delist_state(conn).get(sym)
+        if dl and p0 and p0 > 0:
+            return _forward_mark(
+                entry_px=p0, fwd_px=None, last_px=dl[2], is_delisted=True,
+                delist_kind=_mna_targets(conn).get(sym),
+                last_date=dl[1], anchor=str(anchor)[:10],
+                horizon_end=(ad + timedelta(days=h)).isoformat())
+        return None
     except Exception:
         try:
             conn.rollback()
@@ -1199,7 +1218,12 @@ def book_public_record(*, horizon: int = 365, model_version: str | None = None) 
             sql = ("SELECT model_version, book_type, anchor_date, COUNT(*) n, "
                    "SUM(CASE WHEN realized_365d IS NOT NULL THEN 1 ELSE 0 END) scored, "
                    "SUM(weight * COALESCE(realized_365d,0)) book_ret, "
-                   "SUM(CASE WHEN realized_365d IS NOT NULL THEN 1 ELSE 0 END) settled_names "
+                   "SUM(CASE WHEN realized_365d IS NOT NULL THEN 1 ELSE 0 END) settled_names, "
+                   # F3b: settled WEIGHT, not just settled COUNT. A book can be 95% settled by name
+                   # and still have a large unsettled weight, and the reverse. Publishing the
+                   # coverage makes a partially-settled anchor legible instead of merely absent.
+                   "SUM(ABS(weight)) gross_weight, "
+                   "SUM(CASE WHEN realized_365d IS NOT NULL THEN ABS(weight) ELSE 0 END) settled_weight "
                    "FROM paper_book_positions ")
             params: dict = {}
             if model_version:
@@ -1225,6 +1249,11 @@ def book_public_record(*, horizon: int = 365, model_version: str | None = None) 
                     "matures_on": (datetime.fromisoformat(r["anchor_date"]).date()
                                    + timedelta(days=horizon)).isoformat(),
                     "status": "settled" if fully_settled else ("matured" if matured else "sealed"),
+                    # F3b: what share of the book's GROSS actually settled. A matured anchor stuck
+                    # below 1.0 is one the record would otherwise drop without saying so.
+                    "settled_weight_fraction": (
+                        round(float(r["settled_weight"]) / float(r["gross_weight"]), 4)
+                        if r.get("gross_weight") else None),
                     "provenance": prov,     # 'forward' | 'backtest' | 'unverified'
                     "commitment_digest": committed or current,      # immutable write-once seal (legacy: current)
                     "current_digest": current,
