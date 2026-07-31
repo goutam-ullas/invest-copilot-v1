@@ -263,8 +263,18 @@ def _mna_targets(conn) -> dict[str, str]:
     return _MNA_CACHE
 
 
+# How stale an ENTRY price may be. The 12-day default below is right for the momentum LOOKBACKS
+# (finding a bar ~365d ago in a thinner name needs slack) but wrong for the price you notionally
+# transact at: a 12-day-old entry captures up to 12 days of return you could not have earned. 5 days
+# bridges a holiday weekend (Fri close -> Tue, or an anchor landing on a Sunday after a Friday
+# holiday) without admitting a materially stale price.
+ENTRY_WINDOW_DAYS = int(os.getenv("EVAL_ENTRY_WINDOW_DAYS", "5"))
+
+
 def _closeadj_asof(conn, d: str, window: int = 12) -> dict[str, float]:
-    """{ticker: closeadj} as of date d (latest bar in [d-window, d]) — from sharadar_sep."""
+    """{ticker: closeadj} as of date d (latest bar in [d-window, d]) — from sharadar_sep.
+
+    The 12-day default serves the momentum lookbacks; ENTRY prices pass window=ENTRY_WINDOW_DAYS."""
     d0 = (datetime.strptime(d, "%Y-%m-%d").date() - timedelta(days=window)).isoformat()
     rows = conn.execute(text("""
         SELECT DISTINCT ON (ticker) ticker, closeadj FROM sharadar_sep
@@ -318,7 +328,7 @@ def build(anchors: list[str]) -> dict[str, list[dict]]:
         mna = _mna_targets(conn)
         for a in anchors:
             ad = datetime.strptime(a, "%Y-%m-%d").date()
-            at = _closeadj_asof(conn, a)
+            at = _closeadj_asof(conn, a, window=ENTRY_WINDOW_DAYS)  # entry price must be fresh
             back = _closeadj_asof(conn, (ad - timedelta(days=MOM_LOOKBACK)).isoformat())
             skip = _closeadj_asof(conn, (ad - timedelta(days=MOM_SKIP)).isoformat())
             fwd = {h: _closeadj_asof(conn, (ad + timedelta(days=h)).isoformat(), window=15) for h in HORIZONS}

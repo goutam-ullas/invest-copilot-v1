@@ -225,6 +225,7 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
     from .factor_library import build, _score_factors
     from .factor_blend import _add_blends, _pctl
     from . import borrow_costs as bc
+    from . import cost_model as cm
     from .deep_backbone import _finite
     from . import realized as rz
     from ..db import get_engine
@@ -256,6 +257,7 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
                         bysec[r["sector"]].append((v, rr, r["ticker"]))
                         chars[r["ticker"]] = (r.get("_px"), r.get("_mktcap"))
                 sec_ls, L, S = [], set(), set()
+                wmap: dict = {}
                 n_htb = 0
                 for _s, arr in bysec.items():
                     if len(arr) < 12:
@@ -281,10 +283,17 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
                                   - sum(x[1] for x in shorts) / len(shorts))
                     L.update(x[2] for x in longs)
                     S.update(x[2] for x in shorts)
+                    # F9: actual per-name weights, so cost is Sigma|dw| rather than a name-set delta.
+                    for x in longs:
+                        wmap[x[2]] = wmap.get(x[2], 0.0) + 1.0 / k
+                    for x in shorts:
+                        wmap[x[2]] = wmap.get(x[2], 0.0) - 1.0 / len(shorts)
                 if sec_ls:
                     # Equal-weight within the short leg, so borrow drag is the mean assumed fee.
                     sw = {t: 1.0 / len(S) for t in S} if S else {}
-                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S,
+                    nsec = len(sec_ls)
+                    detail[a] = {"ls": sum(sec_ls) / nsec, "long": L, "short": S,
+                                 "w": {t: w / nsec for t, w in wmap.items()},
                                  "borrow": bc.monthly_short_drag(sw, chars,
                                                                  multiplier=BORROW_MULTIPLIER),
                                  "n_htb_dropped": n_htb}
@@ -292,12 +301,10 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
         anc = sorted(detail)
         series: dict = {}
         for j, a in enumerate(anc):
-            c = 0.0
-            if j > 0:
-                p, cur = detail[anc[j - 1]], detail[a]
-                fl_ = len(cur["long"] - p["long"]) / len(cur["long"]) if cur["long"] else 0
-                fsh = len(cur["short"] - p["short"]) / len(cur["short"]) if cur["short"] else 0
-                c = (fl_ + fsh) * COST_BPS / 10000.0
+            # F9: per-instrument rate on Sigma|dw| (see cost_model). The old measure charged only
+            # the ENTRY of new names — never exits, never weight drift, never the short leg.
+            c = cm.rebalance_cost(detail[anc[j - 1]].get("w") if j > 0 else None,
+                                  detail[a].get("w") or {}, QV_BOOK_TYPE)
             # F4: short-side borrow, an ASSUMED cost (see borrow_costs.provenance()).
             series[a[:7]] = detail[a]["ls"] - c - detail[a].get("borrow", 0.0)
         with get_engine().connect() as conn:
@@ -414,6 +421,7 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
     from .factor_library import build, _score_factors
     from .factor_blend import _pctl
     from . import borrow_costs as bc
+    from . import cost_model as cm
     from .deep_backbone import _finite
     from . import realized as rz
     from ..db import get_engine
@@ -445,6 +453,7 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
                         bysec[r["sector"]].append((v, rr, r["ticker"]))
                         chars[r["ticker"]] = (r.get("_px"), r.get("_mktcap"))
                 sec_ls, L, S = [], set(), set()
+                wmap: dict = {}
                 n_htb = 0
                 for _s, arr in bysec.items():
                     if len(arr) < 12:
@@ -470,9 +479,16 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
                                   - sum(x[1] for x in shorts) / len(shorts))
                     L.update(x[2] for x in longs)
                     S.update(x[2] for x in shorts)
+                    # F9: actual per-name weights, so cost is Sigma|dw| rather than a name-set delta.
+                    for x in longs:
+                        wmap[x[2]] = wmap.get(x[2], 0.0) + 1.0 / k
+                    for x in shorts:
+                        wmap[x[2]] = wmap.get(x[2], 0.0) - 1.0 / len(shorts)
                 if sec_ls:
                     sw = {t: 1.0 / len(S) for t in S} if S else {}
-                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S,
+                    nsec = len(sec_ls)
+                    detail[a] = {"ls": sum(sec_ls) / nsec, "long": L, "short": S,
+                                 "w": {t: w / nsec for t, w in wmap.items()},
                                  "borrow": bc.monthly_short_drag(sw, chars,
                                                                  multiplier=BORROW_MULTIPLIER),
                                  "n_htb_dropped": n_htb}
@@ -480,12 +496,10 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
         anc = sorted(detail)
         series: dict = {}
         for j, a in enumerate(anc):
-            c = 0.0
-            if j > 0:
-                p, cur = detail[anc[j - 1]], detail[a]
-                fl_ = len(cur["long"] - p["long"]) / len(cur["long"]) if cur["long"] else 0
-                fsh = len(cur["short"] - p["short"]) / len(cur["short"]) if cur["short"] else 0
-                c = (fl_ + fsh) * COST_BPS / 10000.0
+            # F9: per-instrument rate on Sigma|dw| (see cost_model). The old measure charged only
+            # the ENTRY of new names — never exits, never weight drift, never the short leg.
+            c = cm.rebalance_cost(detail[anc[j - 1]].get("w") if j > 0 else None,
+                                  detail[a].get("w") or {}, QV_BOOK_TYPE)
             # F4: short-side borrow, an ASSUMED cost (see borrow_costs.provenance()).
             series[a[:7]] = detail[a]["ls"] - c - detail[a].get("borrow", 0.0)
         with get_engine().connect() as conn:

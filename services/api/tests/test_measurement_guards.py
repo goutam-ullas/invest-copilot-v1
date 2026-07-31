@@ -557,6 +557,83 @@ def test_de_admitted_pods_carry_a_use_rule_not_just_a_label():
 
 
 # ---------------------------------------------------------------------------
+# F9 — costs; F12 — value denominators; entry-price staleness
+# ---------------------------------------------------------------------------
+
+def test_f9_turnover_counts_exits_and_drift_not_just_new_names():
+    """Σ|Δw|, not a name-set delta.
+
+    The old measure charged the ENTRY of new names only. It missed exits entirely (dropping a
+    position is a trade), missed weight drift within retained names, and missed the short leg
+    rebalancing alongside the long.
+    """
+    from app.evals import cost_model as cm
+    prev = {"A": 0.5, "B": 0.5}
+    # B is dropped and C added: a name-set delta sees "1 of 2 new" = 0.5; the truth is
+    # |0.4-0.5| + |0-0.5| + |0.6-0| = 1.2 of notional traded.
+    assert cm.turnover_from_weights(prev, {"A": 0.4, "C": 0.6}) == pytest.approx(1.2)
+    # pure drift, no membership change at all — the old measure scored this ZERO
+    assert cm.turnover_from_weights(prev, {"A": 0.9, "B": 0.1}) == pytest.approx(0.8)
+    assert cm.turnover_from_weights(prev, dict(prev)) == pytest.approx(0.0)
+
+
+def test_f9_costs_differ_by_instrument_and_unknowns_are_not_cheap():
+    """One global 10bps constant spanned G10 FX to mid-cap shorts — a ~40x range."""
+    from app.evals import cost_model as cm
+    assert cm.cost_bps_for("fx_carry") < cm.cost_bps_for("qv_factor"), "FX must be cheaper than mid-cap equity"
+    assert cm.cost_bps_for("futures_trend") < cm.cost_bps_for("country_rotation")
+    # an unmapped pod must not default to the cheap end
+    assert cm.cost_bps_for("some_unmapped_pod") >= cm.cost_bps_for("etf_broad")
+
+
+def test_f9_unknown_liquidity_is_expensive_not_free():
+    """Unknown ADV must cost the cap, not zero — otherwise illiquidity is free."""
+    from app.evals import cost_model as cm
+    assert cm.impact_bps(0.05, None) == cm.IMPACT_CAP_BPS
+    assert cm.impact_bps(0.05, 1e9) < cm.impact_bps(0.05, 1e6), "impact must rise as ADV falls"
+    # impact must scale with AUM — a figure quoted without its AUM is implicitly "at zero"
+    assert cm.impact_bps(0.05, 1e7, aum=1e9) > cm.impact_bps(0.05, 1e7, aum=1e6)
+
+
+def test_f12_value_uses_anchor_price_not_report_date_snapshot():
+    """A name that halved since its last filing must look CHEAPER, not unchanged.
+
+    SF1's ev/marketcap/ps/pe are computed at the REPORT date, so up to a quarter of price movement is
+    missing from the denominator. That is point-in-time safe but it is not a value factor — it is
+    value blended with ~1 quarter of reversal.
+    """
+    from app.evals.factor_library import _value_composite
+    f = {"ebitda": 100.0, "fcf": 50.0, "revenue": 1000.0, "netinc": 60.0,
+         "sharesbas": 100.0, "netdebt": 0.0,
+         "ev": 2000.0, "marketcap": 2000.0, "ps": 2.0, "pe": 33.0}
+    rich = _value_composite(f, 20.0)     # mktcap 2000
+    cheap = _value_composite(f, 10.0)    # price halved -> mktcap 1000
+    assert cheap["fcf_mc"] > rich["fcf_mc"], "halving the price must raise the yield"
+    assert cheap["earn_yield"] > rich["earn_yield"]
+    # and the legacy report-date path must still be reachable so pre-F12 figures reproduce
+    legacy = _value_composite(f)
+    assert legacy and legacy["fcf_mc"] == pytest.approx(50.0 / 2000.0)
+
+
+def test_entry_price_window_is_tight():
+    """An entry price may not be 12 days stale.
+
+    The 12-day default is right for the momentum LOOKBACKS (finding a bar ~365d back in a thin name
+    needs slack) and wrong for the price you notionally transact at — it captures up to 12 days of
+    return you could not have earned. The entry call site must pass the tighter window.
+    """
+    import inspect
+    from app.evals import deep_backbone as db
+    from app.evals import factor_library as fl
+    assert db.ENTRY_WINDOW_DAYS <= 5, "entry window too loose to be an entry price"
+    assert db.ENTRY_WINDOW_DAYS >= 3, "below ~3 days a holiday weekend drops the whole cross-section"
+    for mod in (db, fl):
+        assert "window=ENTRY_WINDOW_DAYS" in inspect.getsource(mod.build), (
+            f"{mod.__name__}.build still takes its entry price on the 12-day default"
+        )
+
+
+# ---------------------------------------------------------------------------
 # sanity — the synthetic fixture itself is doing what the tests assume
 # ---------------------------------------------------------------------------
 
