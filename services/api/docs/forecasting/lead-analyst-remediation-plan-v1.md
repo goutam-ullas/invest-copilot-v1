@@ -409,3 +409,45 @@ calibration constant with no reproducible derivation is how this drifted.
 **3b (R7) stays blocked** until the level bias is understood — not because the
 kernel is broken, but because repricing LLM assumptions through a −28pp
 configured offset would measure the offset, not the judgment.
+
+## CORRECTION to the 3a conclusion (2026-07-31, same day)
+
+**The section above calls the per-sector config "THE DOMINANT MECHANISM". That is
+wrong, and the test that disproves it takes four minutes: force every scale to 1.0
+and see what is left.**
+
+| | median gap |
+|---|---|
+| prod (scales 0.35–1.00 + global 0.7) | −35.7% (n=84) |
+| all scales forced to 1.0 | **−24.0%** (n=30) |
+
+The config carries roughly **12pp of a ~36pp bias — about a third.** Two-thirds
+originates in the model. It is a meaningful contributor, not the cause.
+
+**How the error was made:** the evidence was real — the scale ordering does track
+the sector residual, and the constants do lack provenance — but I inferred
+"explains the sector ORDERING" → "dominates the LEVEL". Different claims. The
+ordering finding stands; the level claim does not. Same shape as every other
+mistake in this session: verifying the thing found rather than the thing asserted.
+
+**Second finding from the same run — sector heterogeneity is NOT purely configured.**
+Unscaled: Industrials −43.1%, Consumer Defensive −29.9%, Technology −24.2%,
+Healthcare −17.3%, Energy −0.6%. Real sector variation exists in the model itself.
+
+**And a mechanism for why the old fit went stale.** Industrials is already the most
+bearish sector unscaled, and prod scales it a further 0.65. The scales were fitted
+when the engine was **+50pp BULLISH** — whichever sectors were most bullish then
+took the heaviest suppression. As the underlying model drifted bearish, that
+suppression stopped correcting and started compounding. A constant fitted to a
+transient state, with no mechanism tying it to anything durable, is the failure —
+not the arithmetic that produced it.
+
+**Revised priority.** Re-deriving the scales is a ~12pp cleanup, worth doing and
+still the right way to do it (fit committed, rank-independence guard), but it is
+NOT the main event. The ~24pp model-side bias is, and the tornado points at the
+levers with the right magnitude: `wacc −200bps` → +33.5%, `g_term +200bps` →
++25.0%, versus the exit multiple which moved the published level ~1pp.
+
+**Caveats on the correction itself:** n=30 vs n=84 are different samples, and
+`run_llm=False` exercises deterministic seats only, which may run more bearish than
+the full path. The one-third/two-thirds split is approximate; the direction is not.
