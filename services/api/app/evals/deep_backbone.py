@@ -176,6 +176,65 @@ def _delist_state(conn) -> dict[str, tuple[bool, str | None, float | None]]:
     return _DELIST_CACHE
 
 
+# --- TRADEABLE-UNIVERSE ENTRY FILTER (the implementable replacement for outcome clipping) --------
+# `_winsor_realized` justified clipping realized returns as "MANDATORY spine discipline —
+# survivorship-free / mid-cap fat tails otherwise flip L/S signs". The problem it named is REAL; the
+# fix was not implementable. Diagnosis of the fat tails, once F3 stopped discarding delisted names:
+#
+#   LRCI  $0.0001 -> $0.05   = +49,900%      sub-penny shell, not a tradeable return
+#   CLWA  $0.0020 -> $0.02   =    +900%      sub-penny shell
+#   GEVA  $94.14  -> $238.60 =    +153%      REAL — a genuine mid-2015 takeout
+#   ICEL  $6.40   -> $16.55  =    +159%      REAL
+#
+# So the tail is a MIXTURE: real acquisitions (which the book should absolutely earn) and sub-penny
+# arithmetic (which no one could trade). Winsorizing the outcome throws both away and is a
+# look-ahead besides. Excluding untradeable names AT ENTRY keeps the real ones, is knowable at trade
+# time, and states the capacity assumption explicitly instead of burying it in a percentile.
+#
+# Thresholds match the house standard already in pit_survivorship_test (MIN_DOLLAR_VOL = $1M).
+MIN_PRICE = float(os.getenv("EVAL_MIN_PRICE", "1.0"))                 # no sub-$1 names
+MIN_DOLLAR_VOL = float(os.getenv("EVAL_MIN_DOLLAR_VOL", "1000000"))   # >= $1M/day ADV
+ADV_LOOKBACK_DAYS = 90
+
+
+def _adv_asof(conn, anchor: str, lookback: int = ADV_LOOKBACK_DAYS) -> dict[str, float]:
+    """{ticker: mean daily DOLLAR volume} over the `lookback` days ending at `anchor`.
+
+    STRICTLY PIT (date <= anchor) — this gates entry, so any leak here would be a live look-ahead.
+    Samples Wednesdays only (the pattern qv_capacity._adv already uses) to keep the scan bounded;
+    a weekly sample is ample for a liquidity floor. Never raises."""
+    try:
+        d0 = (datetime.strptime(anchor, "%Y-%m-%d").date() - timedelta(days=lookback)).isoformat()
+        rows = conn.execute(text("""
+            SELECT ticker, close, volume FROM sharadar_sep
+             WHERE date <= :a AND date >= :d0
+               AND volume IS NOT NULL AND close IS NOT NULL
+               AND EXTRACT(DOW FROM date) = 3"""), {"a": anchor, "d0": d0}).fetchall()
+    except Exception as e:
+        log.warning("_adv_asof(%s) failed: %s — liquidity filter will not bind", anchor, e)
+        return {}
+    agg: dict[str, list] = defaultdict(list)
+    for t, c, v in rows:
+        if c and v:
+            agg[str(t)].append(float(c) * float(v))
+    return {t: sum(xs) / len(xs) for t, xs in agg.items() if xs}
+
+
+def is_tradeable(price, adv, *, min_price: float | None = None, min_adv: float | None = None) -> bool:
+    """Is this name investable at the anchor? Pure, so the universe rule is testable on its own.
+
+    Both inputs are knowable at trade time. A name with UNKNOWN liquidity is excluded rather than
+    admitted — the conservative direction, and it keeps a gap in the volume panel from quietly
+    widening the universe."""
+    mp = MIN_PRICE if min_price is None else min_price
+    ma = MIN_DOLLAR_VOL if min_adv is None else min_adv
+    if price is None or price < mp:
+        return False
+    if ma > 0 and (adv is None or adv < ma):
+        return False
+    return True
+
+
 # Delisting state and the M&A classification are STATIC reference data — cache them per process so
 # a multi-chunk rebuild pays for them once rather than once per build() call.
 _DELIST_CACHE: dict[str, tuple] = {}
@@ -263,11 +322,16 @@ def build(anchors: list[str]) -> dict[str, list[dict]]:
             back = _closeadj_asof(conn, (ad - timedelta(days=MOM_LOOKBACK)).isoformat())
             skip = _closeadj_asof(conn, (ad - timedelta(days=MOM_SKIP)).isoformat())
             fwd = {h: _closeadj_asof(conn, (ad + timedelta(days=h)).isoformat(), window=15) for h in HORIZONS}
+            adv = _adv_asof(conn, a)                     # PIT liquidity for the entry filter
             val = _sf1_value_asof(conn, a)
             rows = []
+            n_untradeable = 0
             for t, c0 in at.items():
                 s = sec.get(t)
                 if not s:
+                    continue
+                if not is_tradeable(c0, adv.get(t)):     # PIT entry filter — see MIN_PRICE/MIN_DOLLAR_VOL
+                    n_untradeable += 1
                     continue
                 b, k = back.get(t), skip.get(t)
                 mom = (k / b - 1.0) if (b and k and b > 0) else None
@@ -285,7 +349,8 @@ def build(anchors: list[str]) -> dict[str, list[dict]]:
                 rows.append({"ticker": t, "anchor": a, "sector": s, "mom": mom,
                              "val_components": val.get(t), "realized": realized})
             cells[a] = rows
-            log.info("anchor %s: %d names", a, len(rows))
+            log.info("anchor %s: %d names (%d excluded as untradeable: <$%.2f or <$%.0fk ADV)",
+                     a, len(rows), n_untradeable, MIN_PRICE, MIN_DOLLAR_VOL / 1000.0)
     return cells
 
 

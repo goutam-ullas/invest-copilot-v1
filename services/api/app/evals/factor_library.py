@@ -37,6 +37,7 @@ from .deep_backbone import (
     HORIZONS, MOM_LOOKBACK, MOM_SKIP, REGIMES, COMMON_CATEGORIES,
     _finite, _regime, _z, _sectors, _closeadj_asof, quarterly_anchors,
     _delist_state, _mna_targets, _forward_mark,          # F3: exit-side terminal marks
+    _adv_asof, is_tradeable,                             # PIT tradeable-universe entry filter
 )
 
 log = logging.getLogger(__name__)
@@ -138,12 +139,17 @@ def build(anchors: list[str], with_vol: bool = True) -> dict[str, list[dict]]:
             skip = _closeadj_asof(conn, (ad - timedelta(days=MOM_SKIP)).isoformat())
             fwd = {h: _closeadj_asof(conn, (ad + timedelta(days=h)).isoformat(), window=15) for h in HORIZONS}
             sf1 = _sf1_raw_asof(conn, a)
+            adv = _adv_asof(conn, a)                     # PIT liquidity for the entry filter
             a_prior = _assets_prioryear(conn, a)
             vol = _trailing_vol_asof(conn, a) if with_vol else {}
             rows = []
+            n_untradeable = 0
             for t, c0 in at.items():
                 s = sec.get(t)
                 if not s:
+                    continue
+                if not is_tradeable(c0, adv.get(t)):     # PIT entry filter — see MIN_PRICE/MIN_DOLLAR_VOL
+                    n_untradeable += 1
                     continue
                 f = sf1.get(t) or {}
                 b, k = back.get(t), skip.get(t)
@@ -174,7 +180,8 @@ def build(anchors: list[str], with_vol: bool = True) -> dict[str, list[dict]]:
                     "size": (-math.log(mc) if (mc and mc > 0) else None),
                 })
             cells[a] = rows
-            log.info("anchor %s: %d names (sf1=%d vol=%d)", a, len(rows), len(sf1), len(vol))
+            log.info("anchor %s: %d names (sf1=%d vol=%d; %d excluded as untradeable)",
+                     a, len(rows), len(sf1), len(vol), n_untradeable)
     return cells
 
 

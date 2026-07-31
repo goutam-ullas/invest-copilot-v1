@@ -260,6 +260,51 @@ def test_f3_terminal_mark_only_inside_the_holding_window():
 
 
 # ---------------------------------------------------------------------------
+# Tradeable universe — the implementable replacement for outcome winsorization
+# ---------------------------------------------------------------------------
+
+def test_universe_excludes_untradeable_names_at_entry():
+    """Sub-penny and illiquid names must be excluded AT ENTRY, not clipped at exit.
+
+    This is what `_winsor_realized` was really reaching for when it called clipping "MANDATORY
+    spine discipline". The fat tail it feared is a MIXTURE: sub-penny arithmetic (LRCI $0.0001 ->
+    $0.05 = +49,900%) that nobody could trade, and genuine takeouts (GEVA $94 -> $239 = +153%)
+    that the book should absolutely earn. Clipping the outcome discards both and is a look-ahead;
+    an entry filter discards only the first and is knowable at trade time.
+    """
+    assert db.is_tradeable(50.0, 5e6) is True, "a liquid $50 name must be tradeable"
+    assert db.is_tradeable(0.0001, 5e6) is False, "a sub-penny shell is not tradeable (LRCI)"
+    assert db.is_tradeable(0.002, 5e6) is False, "a sub-penny shell is not tradeable (CLWA)"
+    assert db.is_tradeable(94.14, 5e6) is True, "a real takeout candidate must stay in (GEVA)"
+    assert db.is_tradeable(50.0, 1000.0) is False, "a $1k/day name cannot carry a position"
+    # Unknown liquidity must EXCLUDE, not admit — a gap in the volume panel must never widen
+    # the universe.
+    assert db.is_tradeable(50.0, None) is False, "unknown liquidity must be excluded, not admitted"
+
+
+def test_universe_filter_thresholds_are_the_house_standard():
+    """The liquidity floor matches pit_survivorship_test's existing $1M/day, rather than being a
+    fresh number chosen to make a result look better."""
+    from app.evals import pit_survivorship_test as pit
+    assert db.MIN_DOLLAR_VOL == pit.MIN_DOLLAR_VOL, (
+        f"liquidity floor {db.MIN_DOLLAR_VOL} diverges from the house standard {pit.MIN_DOLLAR_VOL}"
+    )
+    assert db.MIN_PRICE >= 1.0, "a price floor below $1 readmits the sub-penny grid artifacts"
+
+
+def test_adv_query_is_point_in_time():
+    """The liquidity used to gate ENTRY must never see past the anchor.
+
+    This one gates what goes into the book, so a leak here is a live look-ahead rather than a
+    reporting error. Asserts on the emitted SQL because the bound is in the query text.
+    """
+    import inspect
+    src = inspect.getsource(db._adv_asof)
+    assert "date <= :a" in src, "ADV window is not bounded at the anchor — entry filter would leak"
+    assert "date >= :d0" in src, "ADV window has no lower bound"
+
+
+# ---------------------------------------------------------------------------
 # F5 — the bootstrap that names a correction it does not apply
 # ---------------------------------------------------------------------------
 
