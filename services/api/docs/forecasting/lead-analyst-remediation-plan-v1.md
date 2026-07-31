@@ -451,3 +451,46 @@ levers with the right magnitude: `wacc −200bps` → +33.5%, `g_term +200bps` �
 **Caveats on the correction itself:** n=30 vs n=84 are different samples, and
 `run_llm=False` exercises deterministic seats only, which may run more bearish than
 the full path. The one-third/two-thirds split is approximate; the direction is not.
+
+---
+
+## 2026-07-31 — exit-mult provenance recorded; arms repointed to Opus 5 (arms:v2)
+
+**Provenance note committed** (`444431f5`). The ten per-sector exit-multiple scales
+now carry their own defect record in `_exit_mult_scale_for_sector`, enforced by
+`tests/test_exit_mult_scale_provenance.py`: the values and their effect, the
+**measured** ~12pp-of-~36pp contribution (about a third — "dominant" was my first
+reading and it was wrong), why the fit went stale (fitted to correct a **+50pp
+bullish** bias, so the then-most-bullish sectors took the heaviest suppression;
+Industrials is now the most bearish sector even unscaled at −43.1% and is scaled a
+further 0.65 — suppression stopped correcting and began compounding), and that the
+level is **disputed rather than known-wrong** (CAPE at the 99th percentile of 155
+years). Values deliberately unchanged.
+
+**Arms repointed** (`b62d2908`). `claude-opus-4-8` → `claude-opus-5` as **new ids**
+(`holistic:v2`, `structured:v2`, `blind_reconcile:v2`); v1 retired, not deleted.
+Prompt/pack/elicitation identical, so v1→v2 is the model and nothing else. Done
+before the first forward cell accrued — the only cheap moment.
+
+Five defects surfaced, four **silent**: id-keyed sampler branches that skipped P3 as
+"unmeasured" and scored zero sensitivity comparisons; id-keyed lookup tables whose
+guard returned `[]` (indistinguishable from unparseable replies) with no request
+sent; `llm_arms()` about to sample six arms; opus-5 unpriced so the spend gate quoted
+$0.00; and `reasoning_model_for` labelling every arm with one global constant, which
+would have published **false model provenance** on the Track-Along surface.
+
+### Correction to this plan's own next-steps
+
+"Start arm accrual to the forward ledger" was written as if it were a run. **It is a
+build.** `arm_id` appears in no ledger module — `signal_forward_ledger` keys on
+`model_version`. The convention the code now assumes is `model_version =
+"arm:<arm_id>"`, which `forward_ledger.registered_arm_model()` parses.
+
+### Open, unchanged
+
+* `scales_off` as a ledger arm. Ordering verified: the scale is applied in
+  `build_distribution` at step 1, but the seats at step 4 are **price-blind**, so one
+  seat run can serve both variants — **zero additional LLM spend**. Needs a variant
+  parameter threaded through `run_symbol`, not a config flip.
+* The product question: whether publishing a known −24% level bias is acceptable
+  while the ledger arbitrates.
