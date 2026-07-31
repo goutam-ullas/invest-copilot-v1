@@ -176,6 +176,7 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
     try:
         anchors = _monthly_anchors(lo, hi)
         detail: dict = {}
+        _ftd_cache: dict = {}
         CH = 12
         for i in range(0, len(anchors), CH):
             cells = build(anchors[i:i + CH], with_vol=False)
@@ -184,6 +185,13 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
             for a in anchors[i:i + CH]:
                 bysec = defaultdict(list)
                 chars = {}
+                # F4: OBSERVED shortability where SEC FTD covers the anchor; proxy elsewhere.
+                _ftd_ok = bc.has_ftd_coverage(a)
+                _ftd = _ftd_cache.get(a)
+                if _ftd is None and _ftd_ok:
+                    with get_engine().connect() as _c:
+                        _ftd = bc.ftd_htb_symbols(_c, a)
+                    _ftd_cache[a] = _ftd
                 for r in cells.get(a, []):
                     v, rr = r.get(f"_z_{QV_SIG}"), r["realized"].get(FWD_DAYS)
                     if _finite(v) and rr is not None:
@@ -205,7 +213,8 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
                     # edge lives in the unborrowable tail, removing them is what exposes it.
                     if BORROW_EXCLUDE_HTB:
                         keep = [x for x in shorts
-                                if not bc.is_hard_to_borrow(*(chars.get(x[2]) or (None, None)))]
+                                if not bc.hard_to_borrow_at(x[2], *(chars.get(x[2]) or (None, None)),
+                                                            _ftd, ftd_available=_ftd_ok)]
                         n_htb += len(shorts) - len(keep)
                         shorts = keep
                     if not shorts:
@@ -356,6 +365,7 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
     try:
         anchors = _monthly_anchors(lo, hi)
         detail: dict = {}
+        _ftd_cache: dict = {}
         CH = 12
         for i in range(0, len(anchors), CH):
             cells = build(anchors[i:i + CH], with_vol=False)
@@ -364,6 +374,13 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
             for a in anchors[i:i + CH]:
                 bysec = defaultdict(list)
                 chars = {}
+                # F4: OBSERVED shortability where SEC FTD covers the anchor; proxy elsewhere.
+                _ftd_ok = bc.has_ftd_coverage(a)
+                _ftd = _ftd_cache.get(a)
+                if _ftd is None and _ftd_ok:
+                    with get_engine().connect() as _c:
+                        _ftd = bc.ftd_htb_symbols(_c, a)
+                    _ftd_cache[a] = _ftd
                 for r in cells.get(a, []):
                     v, rr = _blend_z(r, QV2_WEIGHTS), r["realized"].get(FWD_DAYS)
                     if _finite(v) and rr is not None:
@@ -385,7 +402,8 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
                     # v1-vs-v2 comparison the parallel track exists to make.
                     if BORROW_EXCLUDE_HTB:
                         keep = [x for x in shorts
-                                if not bc.is_hard_to_borrow(*(chars.get(x[2]) or (None, None)))]
+                                if not bc.hard_to_borrow_at(x[2], *(chars.get(x[2]) or (None, None)),
+                                                            _ftd, ftd_available=_ftd_ok)]
                         n_htb += len(shorts) - len(keep)
                         shorts = keep
                     if not shorts:

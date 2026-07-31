@@ -160,6 +160,27 @@ def ftd_htb_symbols(conn, anchor: str) -> set:
         return set()
 
 
+def hard_to_borrow_at(ticker, price, mktcap, ftd_set=None, *, ftd_available: bool = False) -> bool:
+    """HYBRID shortability test: OBSERVED fails where available, characteristic proxy elsewhere.
+
+    UNION rather than replacement, because the two signals catch different failures and neither
+    dominates:
+      * FTD-only hits  — a LARGE, high-priced name with persistent fails. The proxy would have
+        cleared it as borrowable; the fails say otherwise. Observation wins.
+      * proxy-only hits — a micro-cap with no recorded fails. Absence of fails is NOT evidence of
+        availability: it is equally consistent with nobody having tried to short it. Excluding is
+        the conservative reading.
+
+    Conservative here means EXCLUDING more short-leg names, which can only expose a mirage, never
+    manufacture one — so the union is the direction that cannot flatter the book.
+
+    Before FTD coverage begins (2009-07) `ftd_available` is False and this degrades cleanly to the
+    proxy alone, rather than silently treating an empty FTD set as "everything is borrowable"."""
+    if ftd_available and ftd_set and ticker in ftd_set:
+        return True
+    return is_hard_to_borrow(price, mktcap)
+
+
 def has_ftd_coverage(anchor: str) -> bool:
     """Is the OBSERVED signal available at this anchor, or must the caller use the proxy?"""
     from datetime import datetime, timedelta

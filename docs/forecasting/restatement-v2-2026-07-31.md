@@ -159,6 +159,41 @@ short-side work, not to re-litigate this one.
 It also sharpens why the long-only active form matters: it requires no borrow at all, so this entire
 question is moot for it.
 
+### The shortability proxy was badly calibrated — and the observed signal is worse for the book
+
+The $300M / $5 thresholds were a guess. `sec_fails_to_deliver` (23.2M rows, 2009-07 →) lets them be
+graded against OBSERVED borrow failure on the 2009+ overlap:
+
+| anchor | names | proxy flags | FTD flags | both | **FTD-only** | proxy-only | recall | precision |
+|---|---|---|---|---|---|---|---|---|
+| 2012-01 | 2,860 | 486 | 614 | 121 | **493** | 365 | 19.7% | 24.9% |
+| 2015-01 | 3,331 | 425 | 673 | 114 | **559** | 311 | 16.9% | 26.8% |
+| 2018-01 | 3,349 | 457 | 669 | 140 | **529** | 317 | 20.9% | 30.6% |
+| 2021-01 | 3,843 | 832 | 962 | 295 | **667** | 537 | 30.7% | 35.5% |
+| 2024-01 | 3,350 | 574 | 699 | 220 | **479** | 354 | 31.5% | 38.3% |
+
+**The proxy was wrong in both directions.** It caught only 17–32% of names with persistent borrow
+failures, and only 25–38% of what it flagged actually failed. At every anchor the **FTD-only** column
+— observed-hard names the proxy cleared as borrowable — is *larger than the overlap*. The proxy
+missed more than it caught.
+
+That means the F4 exclusion was **under-excluding**, so its 0.616 was too generous. Replacing the
+proxy with a hybrid (observed fails ∪ proxy, degrading to proxy-only before 2009) confirms it:
+
+| shortability rule | Sharpe | ann ret | maxDD | alpha | t |
+|---|---|---|---|---|---|
+| proxy $300M/$5 + borrow 1.0× | 0.359 | 1.98% | −20.4% | 0.95% | 0.99 |
+| **hybrid observed-FTD + borrow 1.0×** | **0.283** | 1.55% | −17.7% | **0.61%** | **0.62** |
+
+**Better data made the book worse.** That is the direction that matters: the L/S result did not
+survive replacing a guess with a measurement, which is a stronger conclusion than the breakeven
+alone. (maxDD improves because excluding more junk shorts genuinely removes tail risk — the one
+thing the exclusion gives back.)
+
+Recall and precision both drift upward over time (19.7% → 31.5%). Most likely the nominal $300M/$5
+cutoffs age badly against market-level drift; worth adjusting if the proxy is ever needed as more
+than a pre-2009 fallback.
+
 ### The caveat that cuts both ways
 
 The borrow levels are **assumptions**, not measurements, because no PIT borrow history exists in
