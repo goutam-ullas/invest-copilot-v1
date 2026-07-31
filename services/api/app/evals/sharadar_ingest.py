@@ -247,9 +247,15 @@ def ingest_sep(*, start: int = 1998, end: int | None = None) -> dict[str, Any]:
     stage_ddl = ("ticker TEXT,date DATE,open REAL,high REAL,low REAL,close REAL,closeadj REAL,"
                  "closeunadj REAL,volume BIGINT,dividends REAL,lastupdated DATE")
     total = 0
+    this_year = date.today().year
     for yr in range(start, end + 1):
         chunk = str(yr)
-        if chunk in done:
+        # The resume chunk is a YEAR, so once the CURRENT year is logged the panel freezes at
+        # whatever date that first run reached and every later run skips it. Observed 2026-07-31:
+        # the log said 2026 was done, the panel ended 2026-07-17, and `--sep --start 2026` returned
+        # rows=0 — silently, with ok=true. Completed years are immutable and may skip; the current
+        # year must always re-fetch.
+        if chunk in done and yr < this_year:
             continue
         buf = io.StringIO()
         rows = 0
