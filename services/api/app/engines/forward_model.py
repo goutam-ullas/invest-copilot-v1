@@ -219,6 +219,48 @@ def _parse_exit_mult_scale_by_sector() -> dict[str, float]:
 def _exit_mult_scale_for_sector(sector: str | None) -> float:
     """Per-sector tv_exit calibration scale.
 
+    ── PROVENANCE GAP, recorded 2026-07-31 ────────────────────────────────────
+    The values in production live ONLY as a Fly env var. They appear nowhere in
+    this repo — not in code, not in docs, not in an artifact. Commit a76e2cae
+    added this reader; nothing records what produced the numbers, and the
+    "3-way tuner" its message credits does not exist. Production carries:
+
+        Health Care 0.35 · Comm Services 0.60 · Industrials 0.65 · Energy 0.70
+        Financials 0.75 · InfoTech 0.78 · Staples 0.85 · Cons Disc 0.90
+        Utilities 0.95 · Materials 1.00        (plus global XE_FV_EXIT_MULT_SCALE=0.7)
+
+    So Healthcare's effective terminal multiple is ~15 x 0.35 ~= 5.2x.
+
+    MEASURED CONTRIBUTION: ~12pp of a ~36pp below-spot level bias — about a
+    THIRD, not the whole. Forcing every scale to 1.0 still leaves the engine at
+    median -24.0% (n=30) against prod's -35.7% (n=84). Two-thirds is model-side.
+
+    WHY THE FIT WENT STALE, which is the part worth understanding: these were
+    fitted 2026-07-06 to correct a +50pp BULLISH bias, so whichever sectors were
+    most bullish THEN took the heaviest suppression. Industrials is now the most
+    bearish sector even unscaled (-43.1%) and is scaled a further 0.65 — the
+    suppression stopped correcting and began compounding. A constant fitted to a
+    transient state, with no mechanism tying it to anything durable, is the
+    failure; the arithmetic that produced it was fine.
+
+    DELIBERATELY NOT CHANGED. The level is disputed, not obviously wrong: CAPE
+    sits at the 99th percentile of 155 years (40.7 vs a 16.1 median) with ERP at
+    0.05, so a mean-reverting model reading "expensive" may be correct. Three
+    analytical attempts (exit multiple, kernel tornado, config attribution) each
+    answered a different sub-question without resolving it, and the last change
+    to these numbers went ~78pp wrong on a plausible diagnosis. Outcomes are the
+    arbiter; see the plan's 3a conclusion. Re-deriving constants from a single
+    snapshot would reproduce the same fragility with fresher values, and a
+    sector-history reference to condition them on is NOT reconstructible (FY
+    fundamentals coverage runs 278 names in 2010 to ~1,600 in 2023 — a
+    reconstruction would measure ingest, not valuation).
+
+    `scripts/fit_exit_mult_scales.py` exists as the MEASUREMENT harness for this
+    (median objective, rank-independence guard) and deliberately does not ship
+    values.
+    ── end note ──────────────────────────────────────────────────────────────
+
+
     One global XE_FV_EXIT_MULT_SCALE forces a SINGLE de-bias scale across every
     sector, so a scale that unbiases the blended fair value drives the most
     over-valued sectors (e.g. Tech) to an implausibly low exit multiple. This
