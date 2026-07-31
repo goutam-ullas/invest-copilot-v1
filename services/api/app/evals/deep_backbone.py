@@ -101,6 +101,7 @@ BANKRUPTCY_HAIRCUT = float(os.getenv("EVAL_BANKRUPTCY_HAIRCUT", "0.0"))   # 0 = 
 
 
 def _forward_mark(*, entry_px, fwd_px, last_px, is_delisted, delist_kind=None,
+                  last_date=None, anchor=None, horizon_end=None,
                   bankruptcy_haircut: float | None = None):
     """The return a position ACTUALLY earned over the holding window. None only when unknowable.
 
@@ -108,11 +109,22 @@ def _forward_mark(*, entry_px, fwd_px, last_px, is_delisted, delist_kind=None,
     which is why this behaviour had no test before.
 
       * forward bar present            -> the ordinary return
-      * no forward bar, delisted       -> terminal mark at the final traded price, with the
+      * no forward bar, delisted
+        INSIDE the holding window      -> terminal mark at the final traded price, with the
                                           bankruptcy haircut applied for non-M&A exits
-      * no forward bar, still listed   -> None. A gap in the price panel is a DATA problem and
+      * no forward bar, still listed
+        at the horizon end             -> None. A gap in the price panel is a DATA problem and
                                           must never be silently marked as a return; that would
                                           swap one fabrication for another.
+
+    THE WINDOW CHECK IS LOAD-BEARING. Without it, "is this ticker delisted?" is answered over all
+    time, so a name that delisted in 2023 supplied its 2023 price as the terminal mark for a 2009
+    horizon — a 15-year return recorded as a 1-year one. Measured on real data before the guard
+    existed: a recovered-set mean of +145% against a panel mean of +3.2% at the 2015 anchor, with
+    a maximum of +49,900%. That is a LOOK-AHEAD, and it biases the book UPWARD, which is the
+    direction that would have made the remediation look like an improvement. `last_date` must fall
+    in (anchor, horizon_end]; when the dates are unavailable the mark is refused rather than
+    guessed.
     """
     if not entry_px or entry_px <= 0:
         return None
@@ -120,6 +132,14 @@ def _forward_mark(*, entry_px, fwd_px, last_px, is_delisted, delist_kind=None,
         return fwd_px / entry_px - 1.0
     if not is_delisted or not last_px or last_px <= 0:
         return None
+    if last_date is not None and (anchor is not None or horizon_end is not None):
+        ld = str(last_date)[:10]
+        if anchor is not None and ld <= str(anchor)[:10]:
+            return None          # not trading at entry — should not be in the panel at all
+        if horizon_end is not None and ld > str(horizon_end)[:10]:
+            return None          # still trading at the horizon end -> the missing bar is a DATA gap
+    elif last_date is None and (anchor is not None or horizon_end is not None):
+        return None              # caller knows the window but not the exit date -> refuse, don't guess
     mark = last_px / entry_px - 1.0
     if str(delist_kind or "").lower() not in ("acquisition", "merger", "cash_merger"):
         h = BANKRUPTCY_HAIRCUT if bankruptcy_haircut is None else bankruptcy_haircut
@@ -259,7 +279,9 @@ def build(anchors: list[str]) -> dict[str, list[dict]]:
                     realized[h] = _forward_mark(
                         entry_px=c0, fwd_px=fwd[h].get(t),
                         last_px=(dl[2] if dl else None), is_delisted=bool(dl),
-                        delist_kind=(mna.get(t) if dl else None))
+                        delist_kind=(mna.get(t) if dl else None),
+                        last_date=(dl[1] if dl else None), anchor=a,
+                        horizon_end=(ad + timedelta(days=h)).isoformat())
                 rows.append({"ticker": t, "anchor": a, "sector": s, "mom": mom,
                              "val_components": val.get(t), "realized": realized})
             cells[a] = rows

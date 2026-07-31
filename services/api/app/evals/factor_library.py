@@ -163,7 +163,9 @@ def build(anchors: list[str], with_vol: bool = True) -> dict[str, list[dict]]:
                     realized[h] = _forward_mark(
                         entry_px=c0, fwd_px=fwd[h].get(t),
                         last_px=(dl[2] if dl else None), is_delisted=bool(dl),
-                        delist_kind=(mna.get(t) if dl else None))
+                        delist_kind=(mna.get(t) if dl else None),
+                        last_date=(dl[1] if dl else None), anchor=a,
+                        horizon_end=(ad + timedelta(days=h)).isoformat())
                 rows.append({
                     "ticker": t, "anchor": a, "sector": s, "realized": realized,
                     "value_c": _value_composite(f), "quality_c": _quality_composite(f),

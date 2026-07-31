@@ -222,6 +222,43 @@ def test_f3_delisted_name_returns_a_terminal_mark_not_none():
     assert gap is None, f"a non-delisted data gap must stay None, got {gap}"
 
 
+def test_f3_terminal_mark_only_inside_the_holding_window():
+    """A delisting AFTER the horizon end must not be marked into this window.
+
+    REGRESSION GUARD for a look-ahead introduced by the F3 fix itself and caught only by running it
+    on real data: "is this ticker delisted?" was answered over all time, so a name that delisted in
+    2023 supplied its 2023 price as the terminal mark for a 2009 horizon — a 15-year return booked
+    as a 1-year one. Measured before the guard: the recovered set averaged +145% against a panel
+    mean of +3.2% at the 2015 anchor, topping out at +49,900%.
+
+    The direction is what makes it dangerous: it inflates returns, so the defect would have shown
+    up as the remediation IMPROVING the book.
+    """
+    mark = getattr(db, "_forward_mark", None)
+    assert mark is not None, "F3 seam missing"
+
+    common = dict(entry_px=40.0, fwd_px=None, last_px=20000.0, is_delisted=True,
+                  delist_kind="bankruptcy", anchor="2008-01-02", horizon_end="2009-01-01")
+
+    # Delisted long AFTER the horizon end -> the missing bar is a data gap, not an exit.
+    assert mark(**{**common, "last_date": "2023-05-01"}) is None, (
+        "a delisting after the horizon end was marked into this window — 15 years of return "
+        "booked as one (the +49,900% artifact)"
+    )
+    # Delisted BEFORE the anchor -> the name was not tradeable at entry.
+    assert mark(**{**common, "last_date": "2007-06-01"}) is None, (
+        "a name that stopped trading before the anchor must not carry a return"
+    )
+    # Delisted INSIDE the window -> this is the real exit, so it must be marked.
+    inside = mark(**{**common, "last_date": "2008-06-01"})
+    assert inside is not None, "a genuine mid-hold delisting must still earn a terminal mark"
+
+    # Knowing the window but not the exit date must REFUSE, not guess.
+    assert mark(**{**common, "last_date": None}) is None, (
+        "an unknown exit date must be refused rather than assumed to fall in the window"
+    )
+
+
 # ---------------------------------------------------------------------------
 # F5 — the bootstrap that names a correction it does not apply
 # ---------------------------------------------------------------------------
