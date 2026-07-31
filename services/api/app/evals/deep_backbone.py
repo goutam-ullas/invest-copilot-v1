@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
@@ -80,6 +81,74 @@ def _sectors(conn) -> dict[str, str]:
         "SELECT ticker, sector FROM sharadar_tickers WHERE sector IS NOT NULL AND category = ANY(:c)"),
         {"c": list(COMMON_CATEGORIES)}).fetchall()
     return {str(r[0]): r[1] for r in rows}
+
+
+# --- F3: exit-side survivorship -------------------------------------------------------------
+# The panel is survivorship-free in MEMBERSHIP (delisted names are present for the dates they
+# traded) but was survivorship-biased in REALIZATION: the forward price was resolved as the last
+# bar within 15 days of the horizon end, so a name that stopped trading mid-hold produced
+# realized=None and was dropped by every downstream `if rr is not None`. A name was therefore
+# scored, assigned to a leg, and then deleted from the cross-section BECAUSE of what happened to
+# it — selection on outcome. Bankruptcies concentrate in the short leg and cash acquisitions in
+# the long leg, so the two biases push opposite ways and the net was never measured.
+#
+# The fix marks a genuine delisting to its final traded price. That is the standard conservative
+# treatment and is what makes the merger-arb pod's P&L real (see merger_pod's note on the
+# delisting mark being load-bearing). Its known residual bias: the last print often PRECEDES the
+# final collapse, so bankruptcy losses are understated. BANKRUPTCY_HAIRCUT exists to bound that —
+# publish the sweep, do not pick a value that flatters the book.
+BANKRUPTCY_HAIRCUT = float(os.getenv("EVAL_BANKRUPTCY_HAIRCUT", "0.0"))   # 0 = last price, 1 = -100%
+
+
+def _forward_mark(*, entry_px, fwd_px, last_px, is_delisted, delist_kind=None,
+                  bankruptcy_haircut: float | None = None):
+    """The return a position ACTUALLY earned over the holding window. None only when unknowable.
+
+    Pure and DB-free so the delisting path is testable — `build` is Postgres-only (DISTINCT ON),
+    which is why this behaviour had no test before.
+
+      * forward bar present            -> the ordinary return
+      * no forward bar, delisted       -> terminal mark at the final traded price, with the
+                                          bankruptcy haircut applied for non-M&A exits
+      * no forward bar, still listed   -> None. A gap in the price panel is a DATA problem and
+                                          must never be silently marked as a return; that would
+                                          swap one fabrication for another.
+    """
+    if not entry_px or entry_px <= 0:
+        return None
+    if fwd_px and fwd_px > 0:
+        return fwd_px / entry_px - 1.0
+    if not is_delisted or not last_px or last_px <= 0:
+        return None
+    mark = last_px / entry_px - 1.0
+    if str(delist_kind or "").lower() not in ("acquisition", "merger", "cash_merger"):
+        h = BANKRUPTCY_HAIRCUT if bankruptcy_haircut is None else bankruptcy_haircut
+        if h:
+            mark = mark * (1.0 - h) + (-1.0) * h      # h=1 -> a total loss
+    return mark
+
+
+def _delist_state(conn) -> dict[str, tuple[bool, str | None, float | None]]:
+    """{ticker: (is_delisted, lastpricedate, last_closeadj)} for DELISTED names only.
+
+    One bounded query rather than a per-name lookup: `sharadar_tickers.isdelisted` is a BOOLEAN
+    (not 'Y'/'N') and `lastpricedate` is a DATE. The final price comes from SEP so it is the same
+    adjusted series every other return in the panel uses."""
+    try:
+        rows = conn.execute(text("""
+            SELECT t.ticker, CAST(t.lastpricedate AS text), s.closeadj
+              FROM sharadar_tickers t
+              JOIN LATERAL (
+                    SELECT closeadj FROM sharadar_sep p
+                     WHERE p.ticker = t.ticker AND p.closeadj IS NOT NULL AND p.closeadj > 0
+                     ORDER BY p.date DESC LIMIT 1
+                   ) s ON TRUE
+             WHERE t.isdelisted IS TRUE AND t.lastpricedate IS NOT NULL
+        """)).fetchall()
+    except Exception as e:
+        log.warning("_delist_state failed (%s) — falling back to no terminal marks", e)
+        return {}
+    return {str(r[0]): (True, r[1], float(r[2])) for r in rows if r[2] is not None}
 
 
 def _closeadj_asof(conn, d: str, window: int = 12) -> dict[str, float]:

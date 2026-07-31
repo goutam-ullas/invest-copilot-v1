@@ -1,0 +1,328 @@
+# tests/test_measurement_guards.py
+"""MEASUREMENT GUARDS — tests that must FAIL on the pre-remediation code.
+
+These encode three defects found by the adversarial review
+(`docs/forecasting/adversarial-review-quant-stack-v1.md`). Each one is written to fail
+*now*, for the *specific* reason named, so that "the fix landed" is a behavioural fact
+rather than an intention. The standing lesson this file exists to honour: a harness that
+verifies intent rather than behaviour is worse than no harness, because it reports
+success. Test the guard by making the thing it guards actually break.
+
+  F2  outcome winsorization — realized forward returns are clipped at p2/p98 before the
+      L/S spread is formed. You cannot know the forward-return percentiles at trade time;
+      clipping them cuts variance and inflates Sharpe, and it contaminates the pod
+      admission gate (`pod_orthogonality`) that decides which pods get seats.
+      Sites: qv_pod.rebuild_series(+_v2), qv_capacity._ls, pod_orthogonality._realized_at_horizon.
+
+  F3  exit-side survivorship — deep_backbone.build resolves the forward price as the last
+      bar within 15 days of the horizon end, so a name that delists mid-hold yields
+      realized=None and is dropped by every downstream `if rr is not None`. The panel is
+      survivorship-free in MEMBERSHIP and survivorship-biased in REALIZATION.
+
+  F5  the "anchor-block bootstrap" is an iid bootstrap — book_backtest._anchor_block_ci
+      resamples individual per-anchor diffs independently and reports sd/sqrt(n). With
+      monthly anchors and 365d holds, adjacent diffs share ~11/12 of their window; the
+      true SE is roughly sqrt(12)x larger. Every clears_mde admission is anti-conservative.
+
+EXPECTED RED (pre-fix):
+  F2 tests  -> AssertionError (the clipped and unclipped spreads differ)
+  F3 tests  -> AttributeError (deep_backbone._forward_mark does not exist yet)
+  F5 tests  -> TypeError (_anchor_block_ci takes no block-length argument)
+
+The F3 and F5 reds are contract-shaped rather than behavioural, and that is deliberate:
+both fixes require a seam that does not exist yet. Their ASSERTIONS are behavioural — they
+fail for the right reason once the seam exists but the behaviour is wrong.
+"""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from app.evals import book_backtest as bb
+from app.evals import deep_backbone as db
+from app.evals import pod_orthogonality as po
+from app.evals import qv_capacity as qc
+
+pytestmark = pytest.mark.unit
+
+
+# ---------------------------------------------------------------------------
+# helpers — synthetic cross-sections, no DB
+# ---------------------------------------------------------------------------
+
+# _pctl(sorted, p) indexes at int(p*n), so winsorization only bites once
+# int(0.02*n) >= 1, i.e. n >= 50. 60 names clips exactly the top and bottom one.
+N_NAMES = 60
+ANCHOR = "2015-01-02"
+HORIZON = 180
+
+# The two names whose outcomes the p2/p98 clip removes. Both are real, tradeable
+# events: a takeout in the long leg and a collapse in the short leg.
+BIG_WINNER_RET = 3.00     # +300%, held by the highest-scoring name (long leg)
+BIG_LOSER_RET = -0.95     # -95%, held by the lowest-scoring name (short leg)
+
+
+def _synthetic_cells(anchor: str = ANCHOR, horizon: int = HORIZON) -> dict:
+    """One sector, N_NAMES names, scores strictly increasing so the tercile split is
+    deterministic. Ordinary returns in the middle; one extreme winner at the top of the
+    long leg and one extreme loser at the bottom of the short leg."""
+    rows = []
+    for i in range(N_NAMES):
+        if i == N_NAMES - 1:
+            ret = BIG_WINNER_RET
+        elif i == 0:
+            ret = BIG_LOSER_RET
+        else:
+            ret = 0.01 * (i % 7) - 0.02      # bounded, well inside the p2/p98 fence
+        rows.append({
+            "ticker": f"SYM{i:03d}",
+            "anchor": anchor,
+            "sector": "Technology",
+            "_z_quality": i / 10.0,
+            "_z_value": i / 10.0,
+            "_z_momentum": 0.0,
+            "_mktcap": 1e9,
+            "_advv": 1e7,
+            "_capq": 2,
+            "realized": {horizon: ret},
+        })
+    return {anchor: rows}
+
+
+# ---------------------------------------------------------------------------
+# F2 — outcome winsorization
+# ---------------------------------------------------------------------------
+
+def test_f2_qv_capacity_ls_does_not_clip_realized_returns():
+    """The default L/S path must not winsorize OUTCOMES.
+
+    Clipping realized returns at p2/p98 is not implementable: the percentiles of the
+    forward-return cross-section are unknown at trade time. Winsorizing the SCORE is fine
+    and is a separate, legitimate control (book_construction does it for capacity).
+
+    PRE-FIX RED: the clipped spread differs from the unclipped one because the +300%
+    takeout in the long leg is pulled down to the second-highest return.
+    """
+    cells = _synthetic_cells()
+
+    default = qc._ls(cells, HORIZON)                 # whatever the shipped default does
+    unclipped = qc._ls(cells, HORIZON, winsor=0.0)   # explicit: no outcome clipping
+
+    assert default and unclipped, "synthetic cross-section produced no L/S spread"
+    got = default[ANCHOR][0]
+    want = unclipped[ANCHOR][0]
+    assert got == pytest.approx(want, rel=1e-9), (
+        f"default L/S spread {got:.6f} != unclipped {want:.6f} — realized returns are "
+        f"being winsorized (F2). The tails removed are a +{BIG_WINNER_RET:.0%} long-leg "
+        f"takeout and a {BIG_LOSER_RET:.0%} short-leg collapse, both real and tradeable."
+    )
+
+
+def test_f2_clipping_materially_inflates_the_spread_direction(monkeypatch):
+    """Characterises the SIZE of the F2 distortion, and proves the A/B flag still reproduces it.
+
+    Two jobs. First, it asserts the defect was material rather than cosmetic — which is why it
+    had to be removed rather than documented. Second, it exercises EVAL_WINSOR_REALIZED: the
+    re-quote's credibility depends on being able to reproduce the OLD published numbers on
+    demand, so the legacy path has to stay reachable and has to still clip.
+    """
+    from app.evals import realized as rz
+
+    cells = _synthetic_cells()
+    unclipped = qc._ls(cells, HORIZON, winsor=0.02)[ANCHOR][0]   # flag off => no clipping
+
+    monkeypatch.setattr(rz, "WINSOR_REALIZED_ENABLED", True)     # opt into the legacy path
+    clipped = qc._ls(cells, HORIZON, winsor=0.02)[ANCHOR][0]
+
+    # k = 20 per leg; removing a +300% winner moves the long leg by ~(3.00 - next)/20.
+    assert abs(unclipped - clipped) > 0.05, (
+        f"expected a material gap between clipped ({clipped:.4f}) and unclipped "
+        f"({unclipped:.4f}) spreads on a cross-section with fat tails"
+    )
+
+
+def test_f2_pod_orthogonality_does_not_clip_realized_returns(monkeypatch):
+    """The POD ADMISSION gate must not clip outcomes either.
+
+    This is the more damaging of the F2 sites: pods are compared on winsorized outcomes,
+    so a pod whose edge lives in the tail is systematically under-credited relative to one
+    whose edge is a smooth middle-of-distribution tilt. That is a DIRECTIONAL distortion
+    of which pods hold seats in the book.
+
+    PRE-FIX RED: the returned dict is clipped relative to the batch-fetched truth.
+    """
+    truth = {f"SYM{i:03d}": (0.01 * (i % 7) - 0.02) for i in range(N_NAMES)}
+    truth["SYM059"] = BIG_WINNER_RET
+    truth["SYM000"] = BIG_LOSER_RET
+
+    from app.evals import alpha_phase_a as pa
+    monkeypatch.setattr(pa, "_batch_fwd_returns", lambda conn, syms, anchor, h: dict(truth))
+
+    grp = [{"sym": s} for s in truth]
+    got = po._realized_at_horizon(conn=None, grp=grp, anchor=ANCHOR, horizon=90)
+
+    assert got == pytest.approx(truth, rel=1e-9), (
+        "pod_orthogonality._realized_at_horizon winsorized the realized cross-section "
+        "(F2) — the admission gate is scoring pods on outcomes no one could have earned"
+    )
+
+
+# ---------------------------------------------------------------------------
+# F3 — exit-side survivorship
+# ---------------------------------------------------------------------------
+
+def test_f3_forward_mark_seam_exists():
+    """deep_backbone must expose a pure forward-mark decision.
+
+    The realized return is currently computed inline inside `build`, which is DB-bound and
+    Postgres-only (DISTINCT ON), so the delisting behaviour cannot be tested at all. The
+    fix needs a pure seam: given the forward bar (or its absence), the last traded bar, and
+    the delisting state, what return did the position actually earn?
+
+    PRE-FIX RED: AttributeError — the seam does not exist.
+    """
+    assert hasattr(db, "_forward_mark"), (
+        "deep_backbone._forward_mark(entry_px, fwd_px, last_px, is_delisted, delist_kind) "
+        "does not exist — the mid-hold delisting path is untestable (F3)"
+    )
+
+
+def test_f3_delisted_name_returns_a_terminal_mark_not_none():
+    """A name that stops trading mid-hold must earn a return, not vanish.
+
+    Dropping it is selection on outcome: the name was scored, assigned to a leg, and then
+    deleted from the cross-section BECAUSE of what happened to it. Bankruptcies concentrate
+    in the short leg and cash acquisitions in the long leg, so the two biases push opposite
+    ways and the net is unknown — which is exactly why it cannot be asserted to be zero.
+
+    PRE-FIX RED: AttributeError from the missing seam.
+    """
+    mark = getattr(db, "_forward_mark", None)
+    assert mark is not None, "F3 seam missing (see test_f3_forward_mark_seam_exists)"
+
+    # Acquired at $50 having entered at $40: a +25% long-leg win that is currently discarded.
+    acquired = mark(entry_px=40.0, fwd_px=None, last_px=50.0,
+                    is_delisted=True, delist_kind="acquisition")
+    assert acquired == pytest.approx(0.25, rel=1e-6), (
+        f"acquisition terminal mark should be +25%, got {acquired}"
+    )
+
+    # Bankrupt, last print $0.40 from $40: a -99% short-leg win that is currently discarded.
+    bankrupt = mark(entry_px=40.0, fwd_px=None, last_px=0.40,
+                    is_delisted=True, delist_kind="bankruptcy")
+    assert bankrupt is not None and bankrupt < -0.9, (
+        f"bankruptcy terminal mark should be a near-total loss, got {bankrupt}"
+    )
+
+    # Still trading with no bar in the window is a DATA gap, not a delisting — must stay
+    # None so a stale/missing panel is never silently marked as a return.
+    gap = mark(entry_px=40.0, fwd_px=None, last_px=38.0,
+               is_delisted=False, delist_kind=None)
+    assert gap is None, f"a non-delisted data gap must stay None, got {gap}"
+
+
+# ---------------------------------------------------------------------------
+# F5 — the bootstrap that names a correction it does not apply
+# ---------------------------------------------------------------------------
+
+def _overlapping_diffs(n_months: int = 120, block: int = 12, seed: int = 11) -> list[float]:
+    """Per-anchor diffs shaped like the real thing: monthly anchors, each holding a `block`-
+    month forward window, so adjacent observations share (block-1)/block of their return.
+    Deterministic."""
+    import random
+    rnd = random.Random(seed)
+    increments = [rnd.gauss(0.0, 0.01) for _ in range(n_months + block)]
+    return [sum(increments[t:t + block]) for t in range(n_months)]
+
+
+def _naive_se(xs: list[float]) -> float:
+    n = len(xs)
+    m = sum(xs) / n
+    return (sum((x - m) ** 2 for x in xs) / (n - 1)) ** 0.5 / (n ** 0.5)
+
+
+def test_f5_bootstrap_accepts_a_block_length():
+    """The estimator must take the dependence length it claims to correct for.
+
+    The current docstring says "n is small + overlapping -> this is the honest arbiter,
+    not a t-stat", but the body resamples anchors independently, which reproduces the iid
+    SE exactly. An estimator cannot correct for an overlap it is never told about.
+
+    PRE-FIX RED: TypeError — unexpected keyword argument 'block'.
+    """
+    diffs = _overlapping_diffs()
+    ci = bb._anchor_block_ci(diffs, block=12)
+    assert ci is not None and "se" in ci
+
+
+def test_f5_block_bootstrap_inflates_se_under_overlap():
+    """With a 12-month block the SE must materially exceed the iid SE; at block=1 it must
+    degenerate back to it.
+
+    The degeneracy check is the important half: it proves the block machinery is actually
+    engaged rather than a constant fudge factor applied to everything.
+
+    PRE-FIX RED: TypeError from the missing parameter.
+    """
+    diffs = _overlapping_diffs(n_months=120, block=12)
+    iid = _naive_se(diffs)
+
+    blocked = bb._anchor_block_ci(diffs, block=12)
+    degenerate = bb._anchor_block_ci(diffs, block=1)
+
+    assert blocked["se"] > 1.5 * iid, (
+        f"block-12 SE {blocked['se']:.5f} is not materially above the iid SE {iid:.5f} — "
+        f"the overlap correction is not being applied (F5). Expected roughly sqrt(12)x."
+    )
+    assert degenerate["se"] == pytest.approx(iid, rel=0.25), (
+        f"block-1 SE {degenerate['se']:.5f} should degenerate to the iid SE {iid:.5f}; "
+        f"it does not, so the correction is not a function of the block length"
+    )
+
+
+def test_f5_mde_tracks_the_corrected_se():
+    """The admission threshold must inherit the correction.
+
+    `mde_80pw` is what `pod_orthogonality.seat_test` compares against to decide whether a
+    signal earns a seat. If the SE is corrected but the MDE is not, every admission
+    decision keeps the old anti-conservative bar.
+
+    PRE-FIX RED: TypeError from the missing parameter.
+    """
+    diffs = _overlapping_diffs()
+    blocked = bb._anchor_block_ci(diffs, block=12)
+    # Both fields are rounded to 5dp and the MDE is derived from the UNROUNDED se, so the
+    # comparison has to tolerate one ulp at that granularity rather than assert exact equality.
+    assert blocked["mde_80pw"] == pytest.approx(2.8 * blocked["se"], abs=1.5e-5), (
+        "mde_80pw is not derived from the corrected SE — admissions would keep the old bar"
+    )
+
+
+def test_f5_reported_block_length_is_visible_in_the_output():
+    """The block length is a methodological parameter, so it has to travel with the result.
+
+    A CI whose dependence assumption is invisible cannot be audited later, which is the
+    whole point of the sealed record.
+    """
+    diffs = _overlapping_diffs()
+    ci = bb._anchor_block_ci(diffs, block=12)
+    assert ci.get("block") == 12, f"block length absent from the CI payload: {ci}"
+
+
+# ---------------------------------------------------------------------------
+# sanity — the synthetic fixture itself is doing what the tests assume
+# ---------------------------------------------------------------------------
+
+def test_fixture_places_the_tails_in_the_intended_legs():
+    """Guards the guards: if the tercile split moved, the F2 tests would pass vacuously."""
+    cells = _synthetic_cells()
+    rows = cells[ANCHOR]
+    assert len(rows) == N_NAMES
+    scores = [qc._score_qv(r) for r in rows]
+    assert scores == sorted(scores), "scores must be monotonically increasing"
+    assert rows[-1]["realized"][HORIZON] == BIG_WINNER_RET, "winner must be top-scored (long leg)"
+    assert rows[0]["realized"][HORIZON] == BIG_LOSER_RET, "loser must be bottom-scored (short leg)"
+    # winsorization only bites when int(0.02*n) >= 1
+    assert int(0.02 * N_NAMES) >= 1, "fixture too small for p2/p98 clipping to engage"
+    assert math.isclose(1 / 3, qc._ls.__defaults__[-1]), "tercile split assumption changed"

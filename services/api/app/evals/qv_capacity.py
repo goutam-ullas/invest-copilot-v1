@@ -29,6 +29,7 @@ from .factor_library import build, _score_factors, semiannual_anchors
 from .factor_confirm import _pctl, _sharpe, _dd_calmar_sortino
 from .deep_backbone import _finite
 from . import factor_panel as fp
+from . import realized as rz
 
 log = logging.getLogger(__name__)
 
@@ -101,8 +102,10 @@ def _ls(cells, h, weight="equal", capq=None, gated=False, trend=None, winsor=0.0
         for s, arr in bysec.items():
             if len(arr) < 12:
                 continue
-            rets = sorted(x[1] for x in arr); lo, hi = _pctl(rets, winsor), _pctl(rets, 1 - winsor)
-            arr = [(v, min(hi, max(lo, rr)), t, mc, av) for v, rr, t, mc, av in arr]
+            # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
+            _b = rz.clip_bounds([x[1] for x in arr], winsor)
+            if _b:
+                arr = [(v, rz.clip(rr, _b), t, mc, av) for v, rr, t, mc, av in arr]
             arr.sort(key=lambda x: x[0]); k = max(1, int(len(arr) * q))
             longs, shorts = arr[-k:], arr[:k]
 

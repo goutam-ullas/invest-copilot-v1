@@ -160,6 +160,7 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
     from .factor_library import build, _score_factors
     from .factor_blend import _add_blends, _pctl
     from .deep_backbone import _finite
+    from . import realized as rz
     from ..db import get_engine
     from collections import defaultdict
     hi = hi or date.today().isoformat()[:7]
@@ -182,9 +183,10 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
                 for _s, arr in bysec.items():
                     if len(arr) < 12:
                         continue
-                    rets = sorted(x[1] for x in arr)
-                    loq, hiq = _pctl(rets, WINSOR), _pctl(rets, 1 - WINSOR)
-                    arr = [(v, min(hiq, max(loq, rr)), sym) for v, rr, sym in arr]
+                    # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
+                    _b = rz.clip_bounds([x[1] for x in arr], WINSOR)
+                    if _b:
+                        arr = [(v, rz.clip(rr, _b), sym) for v, rr, sym in arr]
                     arr.sort(key=lambda x: x[0])
                     k = max(1, int(len(arr) * TERCILE))
                     longs, shorts = arr[-k:], arr[:k]
@@ -318,6 +320,7 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
     from .factor_library import build, _score_factors
     from .factor_blend import _pctl
     from .deep_backbone import _finite
+    from . import realized as rz
     from ..db import get_engine
     from collections import defaultdict
     hi = hi or date.today().isoformat()[:7]
@@ -340,9 +343,10 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
                 for _s, arr in bysec.items():
                     if len(arr) < 12:
                         continue
-                    rets = sorted(x[1] for x in arr)
-                    loq, hiq = _pctl(rets, WINSOR), _pctl(rets, 1 - WINSOR)
-                    arr = [(v, min(hiq, max(loq, rr)), sym) for v, rr, sym in arr]
+                    # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
+                    _b = rz.clip_bounds([x[1] for x in arr], WINSOR)
+                    if _b:
+                        arr = [(v, rz.clip(rr, _b), sym) for v, rr, sym in arr]
                     arr.sort(key=lambda x: x[0])
                     k = max(1, int(len(arr) * TERCILE))
                     longs, shorts = arr[-k:], arr[:k]

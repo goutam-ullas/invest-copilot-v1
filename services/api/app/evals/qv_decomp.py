@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
+from . import realized as _rz
 from .factor_library import build, _score_factors, semiannual_anchors
 from .factor_confirm import _pctl, _sharpe, _dd_calmar_sortino, _net_series
 from .deep_backbone import COMMON_CATEGORIES, _finite
@@ -50,8 +51,10 @@ def _qv_ls(cells, h, winsor=0.02, q=1 / 3):
         for s, arr in bysec.items():
             if len(arr) < 12:
                 continue
-            rets = sorted(x[1] for x in arr); lo, hi = _pctl(rets, winsor), _pctl(rets, 1 - winsor)
-            arr = [(v, min(hi, max(lo, rr)), t) for v, rr, t in arr]
+            # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
+            _b = _rz.clip_bounds([x[1] for x in arr], winsor)
+            if _b:
+                arr = [(v, _rz.clip(rr, _b), t) for v, rr, t in arr]
             arr.sort(key=lambda x: x[0]); k = max(1, int(len(arr) * q))
             longs, shorts = arr[-k:], arr[:k]
             sec_ls.append(sum(x[1] for x in longs) / k - sum(x[1] for x in shorts) / k)

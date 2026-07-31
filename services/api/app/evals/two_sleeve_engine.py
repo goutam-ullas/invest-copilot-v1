@@ -22,6 +22,7 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
+from . import realized as _rz
 from .regime_qv_engine import build, _score_within, _macro_tilt, _ls_detail, HORIZONS
 from .factor_confirm import _sharpe, _dd_calmar_sortino, _pctl, _net_series
 from .deep_backbone import REGIMES, _regime, _finite
@@ -39,17 +40,17 @@ def _cross_sector_series(cells, state, h, winsor=0.02, top_k=TOP_K_SECTORS):
         if state[a]["crisis"]:
             out[a] = 0.0                       # credit-crisis guard: Layer A sleeve flat
             continue
-        # winsorize forward returns across the whole universe at this anchor
+        # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
         rr_all = sorted(r["realized"].get(h) for r in rows if r["realized"].get(h) is not None)
         if len(rr_all) < 50:
             continue
-        lo, hi = _pctl(rr_all, winsor), _pctl(rr_all, 1 - winsor)
+        _b = _rz.clip_bounds(rr_all, winsor)
         sec_tilt = defaultdict(list); sec_ret = defaultdict(list)
         for r in rows:
             za = r.get("_z_macro"); rr = r["realized"].get(h)
             if rr is None:
                 continue
-            rc = min(hi, max(lo, rr))
+            rc = _rz.clip(rr, _b)
             sec_ret[r["sector"]].append(rc)
             if _finite(za):
                 sec_tilt[r["sector"]].append(za)
