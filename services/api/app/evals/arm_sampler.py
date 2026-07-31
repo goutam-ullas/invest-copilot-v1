@@ -87,17 +87,76 @@ keys entirely rather than guessing; an omitted probability is recorded as a pars
 failure, which is more useful than a fabricated prior.
 """
 
-_PROMPTS = {"holistic:v1": _HOLISTIC_PROMPT, "structured:v1": _STRUCTURED_PROMPT}
+
+# R7 pass 1 — the SAME elicitation as structured:v1 with the {bar} block removed.
+#
+# Deliberately identical wording everywhere else, so the paired comparison isolates
+# WITHHOLDING THE ANCHOR rather than a prompt rewrite. And deliberately silent about
+# the fact that an anchor exists: telling the model "we are not showing you the
+# market's expectation" primes it to perform independence, which is the behaviour
+# under test. The anchor is absent, not discussed.
+_BLIND_PROMPT = """You are a buy-side analyst forecasting {symbol}.
+
+EVIDENCE (everything knowable as of the assessment date):
+{evidence}
+
+Forecast the company's revenue growth and terminal margin from this evidence.
+
+Output ONLY compact JSON, decimals only (0.12 = 12%):
+{{"y1_growth": <float>, "g_bear": <float>, "g_base": <float>, "g_bull": <float>,
+  "terminal_margin": <float>,
+  "p_bear": <float 0..1>, "p_base": <float 0..1>, "p_bull": <float 0..1>,
+  "claims": [{{"statement": "<falsifiable claim>", "observable": "<what would show it>", "due_by": "<YYYY-QN>"}}],
+  "citations": ["<evidence_id you used>"]}}
+bear <= base <= bull. Probabilities sum to 1.0 — if you cannot form them, omit the
+keys entirely rather than guessing; an omitted probability is recorded as a parse
+failure, which is more useful than a fabricated prior.
+"""
+
+# R7 pass 3 — reveal the anchor and require a FALSIFIABLE reconciliation.
+#
+# The point is not to let the model revise toward the market. It is to make the
+# disagreement explicit and checkable: if the delta is real, something observable
+# must follow from it. `revised_g_base` is elicited so revision is MEASURABLE
+# rather than silent — an arm that always snaps to the anchor when shown it has
+# not formed an independent view, it has deferred, and that has to be visible.
+_RECONCILE_PROMPT = """You previously forecast {symbol} from the evidence alone.
+
+YOUR FORECAST: 5-year revenue CAGR {own_g:.1%}, terminal margin {own_m:.1%}
+
+The market's current price IMPLIES: {bar}
+
+You may keep your forecast or revise it. Both are legitimate — the market is
+sometimes right. What is NOT legitimate is an unexplained gap.
+
+Output ONLY compact JSON, decimals only:
+{{"revised_g_base": <float — your g_base after seeing the implied bar; repeat your
+                    original if you do not revise>,
+  "revision_reason": "<why you moved, or why you did not>",
+  "delta_drivers": [{{"driver": "<revenue|margin|wacc|shares|multiple>",
+                     "direction": "<up|down>",
+                     "mechanism": "<the specific thing the market is pricing that you are not, or vice versa>",
+                     "falsifier": "<the observable that would settle it>",
+                     "due_by": "<YYYY-QN>"}}],
+  "confidence_in_own_view": <float 0..1>}}
+If you cannot name a mechanism for the gap, say so in revision_reason rather than
+inventing one — "I cannot account for the difference" is a real finding.
+"""
+
+_PROMPTS = {"holistic:v1": _HOLISTIC_PROMPT, "structured:v1": _STRUCTURED_PROMPT,
+            "blind_reconcile:v1": _BLIND_PROMPT}
 # Raised after observing a real reply truncated mid-object: the holistic arm writes
 # a narrative plus claims, and a cut-off final object is unparseable, which would be
 # recorded as a parse failure that is really a budget failure.
-_MAX_TOKENS = {"holistic:v1": 1400, "structured:v1": 1600}
+_MAX_TOKENS = {"holistic:v1": 1400, "structured:v1": 1600, "blind_reconcile:v1": 1600}
 
 # Keys used to pick the best candidate object out of a multi-object reply.
 _EXPECT_KEYS = {
     "holistic:v1": ("ordinal_score", "ev_asymmetry", "narrative", "claims", "citations"),
     "structured:v1": ("g_base", "g_bull", "g_bear", "terminal_margin", "y1_growth",
                       "p_base", "claims", "citations"),
+    "blind_reconcile:v1": ("g_base", "g_bull", "g_bear", "terminal_margin", "y1_growth",
+                           "p_base", "claims", "citations"),
 }
 
 
@@ -514,3 +573,127 @@ if __name__ == "__main__":  # pragma: no cover
     r = sample_and_score(n_samples=n, dry_run=dry)
     r.pop("rows", None)
     print(json.dumps(r, indent=2, default=str))
+
+
+# ---------------------------------------------------------------------------
+# R7 — blind-then-reconcile
+# ---------------------------------------------------------------------------
+
+def sample_blind_reconcile(*, symbols: list[str], anchor: str | None = None,
+                           dry_run: bool = False) -> dict:
+    """Two passes per symbol: forecast blind, then reconcile against the anchor.
+
+    Pass 1 uses the SAME elicitation as `structured:v1` with the `{bar}` block
+    removed — the pack is already price-blind, so the anchor those arms receive is
+    that single scalar in the prompt. Withholding it is therefore the whole
+    architectural change, and the paired comparison isolates exactly that.
+
+    Pass 2 (deterministic repricing through the frozen kernel) is NOT run here.
+    Its input is `g_base`, which pass 1 produces, and the kernel is unchanged — so
+    repricing adds no information about the ARCHITECTURE and would only import the
+    kernel's level bias into a rank comparison that is immune to it.
+
+    Pass 3 reveals the anchor and requires a falsifiable reconciliation.
+
+    The readout is `anchor_pull`: how far the arm moves toward the market once
+    shown it. An arm that snaps to the anchor has deferred rather than formed a
+    view, and that must be visible rather than inferred from a rank statistic.
+    """
+    from ..db import get_engine
+    from ..engines import quant_briefing as qb
+    from ..engines.expectations import expectations_inversion as xinv
+
+    ARM = "blind_reconcile:v1"
+    _CALLS = 2
+    est = ar.estimate_cost_usd([ARM], n_symbols=len(symbols), calls_per_name=_CALLS)
+    if dry_run:
+        return {"ok": True, "dry_run": True, "estimate": est,
+                "n_symbols": len(symbols), "calls_per_name": _CALLS,
+                "passes": ["blind_forecast", "reveal_and_reconcile"]}
+    ar.require_spend_authorization([ARM], n_symbols=len(symbols),
+                                   calls_per_name=_CALLS)
+
+    from .variant_expectations import _llm_chat
+    spec = ar.arm(ARM)
+    rows, failures = [], []
+
+    with get_engine().connect() as conn:
+        for sym in symbols:
+            try:
+                pack = qb.build_pack(sym, "us", blind=True, as_of=anchor, conn=conn)
+            except Exception as e:
+                failures.append({"symbol": sym, "error": f"pack: {str(e)[:100]}"})
+                continue
+
+            # --- pass 1: BLIND -------------------------------------------------
+            blind = _parse_json(_llm_chat(
+                _BLIND_PROMPT.format(symbol=sym, evidence=_evidence_digest(pack)),
+                model=spec["model"], max_tokens=_MAX_TOKENS[ARM], temperature=0.0),
+                expect=_EXPECT_KEYS[ARM])
+            if not blind or blind.get("g_base") is None:
+                failures.append({"symbol": sym, "error": "blind pass produced no g_base"})
+                continue
+
+            # The anchor — computed AFTER pass 1 so there is no path by which it
+            # could reach the blind call.
+            shown_bar = None
+            try:
+                inv = xinv.invert_expectations(sym, "us", conn, apply_fix=True)
+                if isinstance(inv, dict) and inv.get("invertible"):
+                    shown_bar = (inv.get("implied") or {}).get("implied_5y_cagr")
+            except Exception:
+                pass
+            if shown_bar is None:
+                # No anchor to reconcile against. Record the blind view and say so
+                # rather than dropping the symbol — a non-invertible name is a
+                # legitimate outcome, not a failure of the arm.
+                rows.append({"symbol": sym, "arm_id": ARM,
+                             "pack_sha": pack.get("gated_hash") or pack.get("content_hash"),
+                             "registration_sha": ar.registration_sha(),
+                             "blind": blind, "reconcile": None,
+                             "shown_bar": None, "anchor_pull": None,
+                             "note": "not invertible — no anchor to reconcile against"})
+                continue
+
+            # --- pass 3: REVEAL + RECONCILE -----------------------------------
+            recon = _parse_json(_llm_chat(
+                _RECONCILE_PROMPT.format(
+                    symbol=sym, own_g=float(blind["g_base"]),
+                    own_m=float(blind.get("terminal_margin") or 0.0),
+                    bar=f"5y revenue CAGR {shown_bar:.1%}"),
+                model=spec["model"], max_tokens=1200, temperature=0.0),
+                expect=("revised_g_base", "revision_reason", "delta_drivers"))
+
+            # anchor_pull: 0.0 = held the blind view, 1.0 = moved fully to the
+            # market. Undefined when the blind view already equals the anchor.
+            pull = None
+            try:
+                g0, rev = float(blind["g_base"]), float((recon or {}).get("revised_g_base"))
+                span = float(shown_bar) - g0
+                if abs(span) > 1e-9:
+                    pull = round((rev - g0) / span, 4)
+            except (TypeError, ValueError, KeyError):
+                pass
+
+            rows.append({
+                "symbol": sym, "arm_id": ARM,
+                "pack_sha": pack.get("gated_hash") or pack.get("content_hash"),
+                "registration_sha": ar.registration_sha(),
+                "blind": blind, "reconcile": recon,
+                "shown_bar": shown_bar,
+                "blind_g_base": blind.get("g_base"),
+                "revised_g_base": (recon or {}).get("revised_g_base"),
+                "anchor_pull": pull,
+                "named_a_mechanism": bool((recon or {}).get("delta_drivers")),
+            })
+
+    pulls = [r["anchor_pull"] for r in rows if r.get("anchor_pull") is not None]
+    summary = {"n_rows": len(rows), "n_failures": len(failures),
+               "n_with_anchor": len(pulls)}
+    if pulls:
+        pulls_sorted = sorted(pulls)
+        summary["anchor_pull_median"] = pulls_sorted[len(pulls_sorted) // 2]
+        summary["fully_deferred"] = sum(1 for p in pulls if p >= 0.9)
+        summary["held_view"] = sum(1 for p in pulls if abs(p) <= 0.1)
+    return {"ok": True, "arm": ARM, "rows": rows, "failures": failures[:5],
+            "summary": summary, "estimate": est}
