@@ -288,6 +288,11 @@ def _upsert(conn, *, symbol: str, region: str, anchor: str, arm_id: str,
         "pj": json.dumps({"arm_id": arm_id, "output": output,
                           "components": sig.get("components"),
                           "pack_sha": pack_sha,
+                          # WHICH KERNEL priced this cell. apply_fix=True alone
+                          # does not identify it -- four independent channels do --
+                          # so without this a later kernel change makes old and new
+                          # cells incomparable while both cite the same registration.
+                          "kernel": ar.kernel_fingerprint(),
                           "registration_sha": ar.registration_sha()}, default=str),
     }
     try:

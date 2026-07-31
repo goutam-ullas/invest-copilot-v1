@@ -334,6 +334,25 @@ PRE_REGISTRATION: dict[str, Any] = {
         FAMILY_BLIND: {"source": "ev_div", "column": "assumption_value_gap",
                        "transform": "assumption_signals(reprice through PIT kernel)"},
         "kernel_apply_fix": True,
+        # The KERNEL IDENTITY, not just the opt-in flag. Recording only
+        # `apply_fix: True` was not enough: the inversion's behaviour is set by
+        # four independently-gated channels, so two runs can both say
+        # "apply_fix=True" and reprice differently. Without this, fixing the
+        # reverse-DCF would silently make post-fix cells incomparable to pre-fix
+        # ones while BOTH claim registration arms:v2 / sha 89f379c4 — the same
+        # class of hole as a universe_id that never entered the digest.
+        #
+        # Measured 2026-07-31 under this exact configuration (n=86): implied 5y
+        # CAGR median 11.1%, and vs sell-side consensus median +3.8pp with 41/86
+        # inside 5pp. The over-attribution is TAIL-concentrated — the 20 names
+        # implying >20% over-attribute by +14.5pp median. Recorded here because a
+        # cell's interpretation depends on it.
+        "kernel_channels": {
+            "buyback": "XE_INVERSION_BUYBACK_ENABLED",
+            "exit_multiple": "XE_INVERSION_EXIT_MULTIPLE_ENABLED",
+            "quality_exit_premium": "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED",
+            "quality_wacc": "XE_INVERSION_QUALITY_WACC_ENABLED",
+        },
         "kernel_note": ("apply_fix=True to MATCH the bar the sampler shows the model "
                         "(expectations_inversion is called with apply_fix=True). A "
                         "kernel that differs from the anchor the model saw would "
@@ -382,6 +401,21 @@ def registration_sha() -> str:
              "arms": {k: dict(v) for k, v in sorted(ARMS.items())}},
             sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
+
+
+def kernel_fingerprint() -> str:
+    """Which inversion channels are LIVE, read at call time.
+
+    Written into every accrued cell so a reader can tell which kernel produced it.
+    The four channels are independent env gates, so `apply_fix=True` alone does not
+    identify the pricing behaviour — and a cell whose kernel cannot be identified
+    cannot be compared to one from a different day.
+    """
+    import os
+    chans = (PRE_REGISTRATION.get("signal_derivation") or {}).get("kernel_channels") or {}
+    on = [name for name, env in sorted(chans.items())
+          if os.getenv(env, "0").lower() in ("1", "true", "yes")]
+    return "xe_inversion:" + ("+".join(on) if on else "base")
 
 
 def arm(arm_id: str) -> dict | None:

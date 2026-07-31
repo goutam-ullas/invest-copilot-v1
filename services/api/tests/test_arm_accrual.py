@@ -278,3 +278,28 @@ def test_coverage_reports_per_arm_and_names_the_model(db):
     assert cov["arms"]["holistic:v2"]["model"] == "claude-opus-5"
     assert cov["arms"]["structured:v2"]["n_cells"] == 0
     assert cov["arms"]["holistic:v1"]["retired"] is True
+
+
+def test_every_cell_records_WHICH_KERNEL_priced_it(db):
+    """`apply_fix=True` does not identify the kernel — four independent env
+    channels do. Without the fingerprint, fixing the reverse-DCF would make
+    post-fix cells incomparable to pre-fix ones while both cite registration
+    arms:v2 / sha 89f379c4."""
+    _write_one(db, "holistic:v2", {"ordinal_score": 1})
+    with db.connect() as c:
+        pj = json.loads(c.execute(text("SELECT packet_json FROM signal_forward_ledger")).scalar())
+    assert pj["kernel"].startswith("xe_inversion:")
+
+
+def test_the_fingerprint_actually_TRACKS_the_channels(monkeypatch):
+    """A fingerprint that does not move when the kernel does is decoration."""
+    for env in ("XE_INVERSION_BUYBACK_ENABLED", "XE_INVERSION_EXIT_MULTIPLE_ENABLED",
+                "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED",
+                "XE_INVERSION_QUALITY_WACC_ENABLED"):
+        monkeypatch.setenv(env, "0")
+    assert ar.kernel_fingerprint() == "xe_inversion:base"
+    monkeypatch.setenv("XE_INVERSION_BUYBACK_ENABLED", "1")
+    one = ar.kernel_fingerprint()
+    assert one != "xe_inversion:base" and "buyback" in one
+    monkeypatch.setenv("XE_INVERSION_QUALITY_WACC_ENABLED", "1")
+    assert ar.kernel_fingerprint() != one, "adding a live channel must move it"
