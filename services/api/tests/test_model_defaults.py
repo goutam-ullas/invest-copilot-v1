@@ -200,9 +200,46 @@ def test_haiku_stays_on_its_current_version():
 def test_the_accruing_arms_are_not_silently_repointed():
     """Arms are keyed by (family, model, prompt_ver, pack_tier, elicitation_ver), so
     changing an arm's model FORKS it and orphans the evidence already gathered under
-    the old id. Upgrading arms means registering NEW arms, never editing these."""
+    the old id. Upgrading arms means registering NEW arms, never editing existing ones.
+
+    This used to assert every sampled arm was literally claude-opus-4-8, which stated
+    the invariant as a constant: it forbade the repoint outright rather than requiring
+    it be done correctly, and would have had to be deleted — losing the guard — the
+    first time an upgrade was legitimate. The property that actually matters is that
+    a model change SHOWS UP as a new id with the lineage recorded at both ends.
+    """
+    from app.evals import arm_registry as ar
+
+    for aid in ar.llm_arms(include_retired=True):
+        a = ar.arm(aid)
+        prior = a.get("supersedes")
+        if not prior:
+            continue
+        assert prior in ar.ARMS, f"{aid} supersedes {prior}, which is not registered"
+        assert ar.ARMS[prior].get("superseded_by") == aid, "one-way lineage"
+        # the superseded arm must be retired, or BOTH would sample and the
+        # comparison would silently become a model bake-off nobody registered
+        assert ar.ARMS[prior]["role"] == "retired"
+        assert prior not in ar.llm_arms()
+        # and it must still describe the model its evidence was gathered under
+        assert ar.ARMS[prior]["model"] != a["model"]
+
+
+def test_a_repoint_moves_the_registration_sha_and_the_registration_id():
+    """Otherwise a sealed commitment citing one registration could correspond to
+    two different model generations, which is the same hole that hashing the prose
+    alone left open."""
+    from app.evals import arm_registry as ar
+    assert ar.PRE_REGISTRATION["registration_id"] != \
+        ar.PRE_REGISTRATION.get("supersedes_registration")
+    assert ar.PRE_REGISTRATION["supersedes_registration"] == "arms:v1"
+    assert len(ar.registration_sha()) == 64
+
+
+def test_the_sampled_arms_run_the_frontier_model():
+    """The point of the repoint. If the arms sat a generation behind the product
+    path, the ledger would be arbitrating a model nothing else runs."""
     from app.evals import arm_registry as ar
     for aid in ar.llm_arms():
-        assert ar.arm(aid)["model"] == "claude-opus-4-8", (
-            f"{aid} was repointed in place; register a new arm id instead so the "
-            f"P2/P3 evidence gathered under claude-opus-4-8 stays interpretable")
+        model = ar.arm(aid)["model"]
+        assert re.search(r"-(5|5\.\d+)$|-5-", model), f"{aid} on {model}"

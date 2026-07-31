@@ -143,20 +143,31 @@ If you cannot name a mechanism for the gap, say so in revision_reason rather tha
 inventing one — "I cannot account for the difference" is a real finding.
 """
 
-_PROMPTS = {"holistic:v1": _HOLISTIC_PROMPT, "structured:v1": _STRUCTURED_PROMPT,
-            "blind_reconcile:v1": _BLIND_PROMPT}
+# Keyed by FAMILY, not by arm id. Three tables and two branches here used to key
+# off literal ids like "structured:v1", which meant registering any new arm — the
+# opus-5 repoint, say — either KeyError'd here or, worse, fell through to a
+# default and scored the wrong thing without saying so. Family is the property
+# that actually determines the prompt; the model is not.
+_PROMPTS = {ar.FAMILY_HOLISTIC: _HOLISTIC_PROMPT,
+            ar.FAMILY_STRUCTURED: _STRUCTURED_PROMPT,
+            ar.FAMILY_BLIND: _BLIND_PROMPT}
+
+
+def _family(arm_id: str) -> str | None:
+    return (ar.ARMS.get(arm_id) or {}).get("family")
 # Raised after observing a real reply truncated mid-object: the holistic arm writes
 # a narrative plus claims, and a cut-off final object is unparseable, which would be
 # recorded as a parse failure that is really a budget failure.
-_MAX_TOKENS = {"holistic:v1": 1400, "structured:v1": 1600, "blind_reconcile:v1": 1600}
+_MAX_TOKENS = {ar.FAMILY_HOLISTIC: 1400, ar.FAMILY_STRUCTURED: 1600,
+               ar.FAMILY_BLIND: 1600}
 
 # Keys used to pick the best candidate object out of a multi-object reply.
 _EXPECT_KEYS = {
-    "holistic:v1": ("ordinal_score", "ev_asymmetry", "narrative", "claims", "citations"),
-    "structured:v1": ("g_base", "g_bull", "g_bear", "terminal_margin", "y1_growth",
-                      "p_base", "claims", "citations"),
-    "blind_reconcile:v1": ("g_base", "g_bull", "g_bear", "terminal_margin", "y1_growth",
+    ar.FAMILY_HOLISTIC: ("ordinal_score", "ev_asymmetry", "narrative", "claims", "citations"),
+    ar.FAMILY_STRUCTURED: ("g_base", "g_bull", "g_bear", "terminal_margin", "y1_growth",
                            "p_base", "claims", "citations"),
+    ar.FAMILY_BLIND: ("g_base", "g_bull", "g_bear", "terminal_margin", "y1_growth",
+                      "p_base", "claims", "citations"),
 }
 
 
@@ -246,19 +257,27 @@ def sample_arm(arm_id: str, *, symbol: str, pack: dict, bar: str,
     from .variant_expectations import _llm_chat
 
     spec = ar.arm(arm_id)
-    if not spec or arm_id not in _PROMPTS:
-        return []
-    prompt = _PROMPTS[arm_id].format(symbol=symbol, bar=bar,
+    # RAISES rather than returning []. This guard read `arm_id not in _PROMPTS`
+    # while _PROMPTS was keyed by arm id; the moment the table moved to family
+    # keys, every call returned an empty list and said nothing — a whole sampling
+    # run would have looked like "the arm produced no parseable output" when in
+    # fact no request was ever sent. An unregistered arm is a programming error,
+    # not a data outcome, and the two must not share a return value. Every entry
+    # point draws arm_ids from llm_arms(), so this cannot fire on a real run.
+    fam = _family(arm_id)
+    if not spec or fam not in _PROMPTS:
+        raise KeyError(f"unregistered or unpromptable arm: {arm_id!r} (family={fam!r})")
+    prompt = _PROMPTS[_family(arm_id)].format(symbol=symbol, bar=bar,
                                      evidence=_evidence_digest(pack))
     out: list[dict] = []
     for i in range(max(1, n_samples)):
         txt = _llm_chat(prompt, model=spec["model"],
-                        max_tokens=_MAX_TOKENS.get(arm_id, 700),
+                        max_tokens=_MAX_TOKENS.get(_family(arm_id), 700),
                         # temperature 0 for the first sample so the primary reading is
                         # reproducible; >0 thereafter so self-consistency measures
                         # genuine sampling dispersion rather than nothing.
                         temperature=0.0 if i == 0 else 0.7)
-        parsed = _parse_json(txt, expect=_EXPECT_KEYS.get(arm_id, ()))
+        parsed = _parse_json(txt, expect=_EXPECT_KEYS.get(_family(arm_id), ()))
         if parsed is None:
             log.warning("arm %s parse failure for %s (sample %d)", arm_id, symbol, i)
             continue
@@ -342,7 +361,10 @@ def sample_and_score(*, symbols: list[str] | None = None,
                 # P3's probability + anchoring checks apply to the structured arm; the
                 # holistic arm emits no probability triple, so those read as
                 # unmeasured rather than failing.
-                if aid == "structured:v1":
+                # Derived from what the arm EMITS, not from its id. As an id
+                # comparison this silently skipped P3 for every arm but one, and a
+                # skipped check reads as "unmeasured" rather than "failed".
+                if ar.emits_probability_triple(aid):
                     row["p3"] = pg.score_p3(output=primary, shown_bar=shown_bar)
                 results.append(row)
 
@@ -395,14 +417,22 @@ def sample_framed(arm_id: str, *, symbol: str, pack: dict, bar: str,
     """
     from .variant_expectations import _llm_chat
     spec = ar.arm(arm_id)
-    if not spec or arm_id not in _PROMPTS or framing not in _FRAMINGS:
+    # The two conditions are NOT the same kind of thing and must not share an
+    # exit. An unknown framing is a legitimate refusal the caller handles (and is
+    # tested as such); an unregistered arm is a config error that previously
+    # returned None indistinguishably, so a mis-keyed lookup table silently
+    # produced "no framed samples" for every name.
+    fam = _family(arm_id)
+    if not spec or fam not in _PROMPTS:
+        raise KeyError(f"unregistered or unpromptable arm: {arm_id!r} (family={fam!r})")
+    if framing not in _FRAMINGS:
         return None
-    prompt = _PROMPTS[arm_id].format(symbol=symbol, bar=bar,
+    prompt = _PROMPTS[_family(arm_id)].format(symbol=symbol, bar=bar,
                                      evidence=_evidence_digest(pack)) + _FRAMINGS[framing]
     return _parse_json(_llm_chat(prompt, model=spec["model"],
-                                 max_tokens=_MAX_TOKENS.get(arm_id, 1400),
+                                 max_tokens=_MAX_TOKENS.get(_family(arm_id), 1400),
                                  temperature=0.0),
-                       expect=_EXPECT_KEYS.get(arm_id, ()))
+                       expect=_EXPECT_KEYS.get(_family(arm_id), ()))
 
 
 def perturb_pack(pack: dict, *, factor: float = 0.5,
@@ -520,7 +550,17 @@ def probe_p3(*, symbols: list[str], arm_ids: list[str] | None = None,
             plac_pack, _, plac_desc = perturb_pack(pack, kind="placebo")
 
             for aid in arm_ids:
-                key = "g_base" if aid == "structured:v1" else "ordinal_score"
+                # Registry-derived. As `aid == "structured:v1" else "ordinal_score"`
+                # this handed every other arm a key it may not emit, and a probe
+                # that scores zero comparisons reports no failures — which is how
+                # the P2 self-consistency check came to be vacuous for the
+                # holistic arm. None is surfaced, never defaulted.
+                _ck = ar.consistency_key_for(aid)
+                if _ck is None:
+                    failures.append({"symbol": sym, "arm": aid,
+                                     "error": "no_consistency_key_for_arm"})
+                    continue
+                key = _ck[0]
                 neutral = sample_framed(aid, symbol=sym, pack=pack, bar=bar_txt,
                                         framing="neutral")
                 bull = sample_framed(aid, symbol=sym, pack=pack, bar=bar_txt,
@@ -603,7 +643,7 @@ def sample_blind_reconcile(*, symbols: list[str], anchor: str | None = None,
     from ..engines import quant_briefing as qb
     from ..engines.expectations import expectations_inversion as xinv
 
-    ARM = "blind_reconcile:v1"
+    ARM = "blind_reconcile:v2"
     _CALLS = 2
     est = ar.estimate_cost_usd([ARM], n_symbols=len(symbols), calls_per_name=_CALLS)
     if dry_run:
@@ -628,8 +668,8 @@ def sample_blind_reconcile(*, symbols: list[str], anchor: str | None = None,
             # --- pass 1: BLIND -------------------------------------------------
             blind = _parse_json(_llm_chat(
                 _BLIND_PROMPT.format(symbol=sym, evidence=_evidence_digest(pack)),
-                model=spec["model"], max_tokens=_MAX_TOKENS[ARM], temperature=0.0),
-                expect=_EXPECT_KEYS[ARM])
+                model=spec["model"], max_tokens=_MAX_TOKENS[_family(ARM)], temperature=0.0),
+                expect=_EXPECT_KEYS[_family(ARM)])
             if not blind or blind.get("g_base") is None:
                 failures.append({"symbol": sym, "error": "blind pass produced no g_base"})
                 continue

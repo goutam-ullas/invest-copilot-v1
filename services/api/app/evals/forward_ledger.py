@@ -115,11 +115,40 @@ _LLM_CURRENT_MODEL_VERSIONS = {
 }
 
 
+def registered_arm_model(model_version: str) -> str | None:
+    """The model an ARM REGISTRY arm actually ran, resolved per-arm.
+
+    Exists because `CURRENT_LLM_MODEL` is one global constant standing in for a
+    per-row fact. Every arm classed `llm_current` was labelled claude-opus-4-8
+    regardless of what it ran, which was harmless only while exactly one frontier
+    arm existed. The moment arms are repointed (opus-4-8 -> opus-5) or two
+    generations accrue side by side, that constant publishes a false provenance —
+    on the one surface whose entire claim is that the record is checkable.
+
+    Ledger model_versions of the form `arm:<arm_id>` resolve through the registry,
+    so the label follows the registration rather than a default. Lazy import: the
+    registry is an eval-side module and this one is read by product paths.
+    """
+    if not model_version or not model_version.startswith("arm:"):
+        return None
+    try:
+        from .arm_registry import arm as _arm
+        spec = _arm(model_version.split("arm:", 1)[1])
+        model = (spec or {}).get("model")
+        return model if model not in (None, "deterministic", "null") else None
+    except Exception:
+        return None
+
+
 def reasoning_model_for(model_version: str) -> str:
     """Human model label for a ledger arm / book model_version. Frontier arm = the current Claude frontier;
     dated LLM arm = gpt-4o-2024-08-06; deterministic pods have no LLM (labeled 'deterministic (no LLM)')."""
     if not model_version:
         return "deterministic (no LLM)"
+    # Per-arm registration beats the global constant. See registered_arm_model.
+    exact = registered_arm_model(model_version)
+    if exact:
+        return exact
     if model_version in _LLM_CURRENT_MODEL_VERSIONS or "frontier" in model_version:
         return CURRENT_LLM_MODEL
     if model_version in _LLM_DATED_MODEL_VERSIONS:
@@ -135,6 +164,10 @@ def llm_provenance(model_version: str) -> str:
     Never raises."""
     if not model_version:
         return "deterministic"
+    # A registered LLM arm is llm_current by construction — it names the model it
+    # ran, so there is nothing dated or ambiguous to resolve.
+    if registered_arm_model(model_version):
+        return "llm_current"
     if model_version in _LLM_CURRENT_MODEL_VERSIONS or "frontier" in model_version:
         return "llm_current"
     if model_version in _LLM_DATED_MODEL_VERSIONS:
