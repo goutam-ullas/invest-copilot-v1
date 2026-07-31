@@ -311,6 +311,36 @@ PRE_REGISTRATION: dict[str, Any] = {
         "continue_only_if": "primary threshold met OR claim realisation beats control",
     },
 
+    # HOW each arm's reply becomes the ONE number the ledger scores. Declared here,
+    # inside the sealed registration, because the choice is a free parameter: with
+    # the outcomes in hand, "ordinal_score" versus "ordinal_score + w*ev_asymmetry"
+    # is two chances at a result, and picking the better one afterwards is the whole
+    # failure mode this registry exists to prevent.
+    #
+    # holistic -> `ordinal_score` PLAIN (int -2..2). It is the arm's direct answer to
+    #   the pre-registered question (beat or miss the implied bar). Any blend with
+    #   ev_asymmetry introduces a weight nothing has fixed in advance; ev_asymmetry is
+    #   still STORED, so a future registration may declare a blend as its own arm.
+    # structured / blind -> `ev_div` from assumption_formation.assumption_signals:
+    #   the EV-weighted fair-value divergence, repriced through the PIT DCF kernel.
+    #   Named PRIMARY in that function and the conversion carrying the one measured
+    #   LLM alpha in this repo (orth-IC 0.106 vs QV); the raw cagr_gap without the
+    #   DCF conversion does NOT carry it.
+    "signal_derivation": {
+        FAMILY_HOLISTIC: {"source": "ordinal_score", "column": "llm_holistic_read",
+                          "transform": "identity"},
+        FAMILY_STRUCTURED: {"source": "ev_div", "column": "assumption_value_gap",
+                            "transform": "assumption_signals(reprice through PIT kernel)"},
+        FAMILY_BLIND: {"source": "ev_div", "column": "assumption_value_gap",
+                       "transform": "assumption_signals(reprice through PIT kernel)"},
+        "kernel_apply_fix": True,
+        "kernel_note": ("apply_fix=True to MATCH the bar the sampler shows the model "
+                        "(expectations_inversion is called with apply_fix=True). A "
+                        "kernel that differs from the anchor the model saw would "
+                        "measure the gap against a different model than the one the "
+                        "arm was anchored to."),
+    },
+
     "honest_expectations": (
         "The recorded prior evidence argues for a null: the assumption arm's orth-IC "
         "advantage failed a 95% bootstrap bar (frac>0 0.857), verbalised probabilities "
