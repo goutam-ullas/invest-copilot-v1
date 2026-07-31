@@ -34,6 +34,8 @@ from __future__ import annotations
 import logging
 import os
 
+from sqlalchemy import text
+
 log = logging.getLogger(__name__)
 
 # Tier thresholds are PIT-observable (price and market cap at the anchor).
@@ -100,6 +102,72 @@ def monthly_short_drag(short_weights: dict, chars: dict, *, multiplier: float = 
         p, mc = (chars.get(t) or (None, None))
         tot += abs(w) * annual_borrow_bps(p, mc, multiplier=multiplier) / 10000.0 / 12.0
     return tot
+
+
+# ---------------------------------------------------------------------------
+# OBSERVED shortability from SEC fails-to-deliver — better than the characteristic proxy
+# ---------------------------------------------------------------------------
+# The price/market-cap thresholds above are a PROXY for "can this be borrowed". `sec_fails_to_deliver`
+# is the thing itself: a fail-to-deliver occurs when a short seller could not locate or deliver the
+# shares, so persistent fails are OBSERVED borrow failure rather than a characteristic that
+# correlates with it. 23.2M rows, 59,160 symbols, 2009-07 -> 2026-06, ~11,300 symbols/month.
+#
+# Modelled on Reg SHO's threshold-securities test (the SEC's own operational definition of a
+# hard-to-borrow name): fails at or above 10,000 shares on 5+ settlement days. SIMPLIFICATION,
+# stated rather than hidden: Reg SHO requires 5 CONSECUTIVE days and adds a >= 0.5%-of-shares-
+# outstanding test. This counts days within a window and omits the shares-outstanding leg (which
+# needs an SF1 join per anchor). It is therefore slightly BROADER than the official list.
+#
+# THREE LIMITS THAT MUST TRAVEL WITH ANY RESULT USING THIS:
+#   1. Coverage starts 2009-07. The 2005-2009 window — including the GFC and the 2008 short-selling
+#      ban, when borrow constraints bound hardest — has none, and must fall back to the proxy.
+#   2. FTD is a LOWER BOUND on hard-to-borrow: it catches "could not borrow at all", not "borrowable
+#      at 800bps". The expensive-but-available middle is invisible to it.
+#   3. SEC publishes twice monthly with a lag, so PUBLICATION_LAG_DAYS is load-bearing for PIT.
+
+FTD_MIN_SHARES = int(os.getenv("BORROW_FTD_MIN_SHARES", "10000"))
+FTD_MIN_DAYS = int(os.getenv("BORROW_FTD_MIN_DAYS", "5"))
+FTD_LOOKBACK_DAYS = int(os.getenv("BORROW_FTD_LOOKBACK_DAYS", "60"))
+FTD_PUBLICATION_LAG_DAYS = int(os.getenv("BORROW_FTD_LAG_DAYS", "15"))
+FTD_COVERAGE_START = "2009-07-01"
+
+
+def ftd_htb_symbols(conn, anchor: str) -> set:
+    """Symbols OBSERVED to be hard-to-borrow as of `anchor`, from SEC fails-to-deliver.
+
+    Strictly PIT: only settlement dates at or before `anchor - FTD_PUBLICATION_LAG_DAYS` are used,
+    because the SEC publishes on a lag and using same-day fails would be a look-ahead.
+
+    Returns an EMPTY set before FTD coverage begins — callers must fall back to the characteristic
+    proxy there rather than treating "no fails" as "borrowable". Never raises."""
+    from datetime import datetime, timedelta
+    try:
+        a = datetime.strptime(str(anchor)[:10], "%Y-%m-%d").date()
+        asof = (a - timedelta(days=FTD_PUBLICATION_LAG_DAYS)).isoformat()
+        if asof < FTD_COVERAGE_START:
+            return set()
+        lo = (a - timedelta(days=FTD_LOOKBACK_DAYS + FTD_PUBLICATION_LAG_DAYS)).isoformat()
+        rows = conn.execute(text("""
+            SELECT symbol FROM sec_fails_to_deliver
+             WHERE settlement_date <= :asof AND settlement_date >= :lo
+               AND quantity >= :minq AND symbol IS NOT NULL
+             GROUP BY symbol
+            HAVING COUNT(DISTINCT settlement_date) >= :mind
+        """), {"asof": asof, "lo": lo, "minq": FTD_MIN_SHARES, "mind": FTD_MIN_DAYS}).fetchall()
+        return {str(r[0]) for r in rows}
+    except Exception as e:  # noqa: BLE001
+        log.warning("ftd_htb_symbols(%s) failed: %s — falling back to the proxy", anchor, e)
+        return set()
+
+
+def has_ftd_coverage(anchor: str) -> bool:
+    """Is the OBSERVED signal available at this anchor, or must the caller use the proxy?"""
+    from datetime import datetime, timedelta
+    try:
+        a = datetime.strptime(str(anchor)[:10], "%Y-%m-%d").date()
+        return (a - timedelta(days=FTD_PUBLICATION_LAG_DAYS)).isoformat() >= FTD_COVERAGE_START
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def provenance() -> dict:

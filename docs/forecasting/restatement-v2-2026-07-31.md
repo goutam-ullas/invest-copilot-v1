@@ -129,6 +129,36 @@ shortability.
 **The honest summary: under any borrow assumption at or above half our base tiers, QV's alpha is
 not statistically distinguishable from zero.**
 
+### Breakeven: how high can borrow go before the edge dies?
+
+Rather than estimating a fee that cannot be measured, solve for the fee at which the answer changes.
+Borrow is a near-deterministic drag, so the net series is exactly linear in the assumed rate and the
+solve is exact rather than interpolated.
+
+| blended borrow (bps/yr, short notional) | alpha% | t |
+|---|---|---|
+| 0 | 2.40 | 2.48 |
+| 36 | 2.04 | 2.11 |
+| 71 | 1.68 | 1.74 |
+| 142 *(our base assumption)* | 0.95 | 0.99 |
+| 285 | −0.48 | −0.51 |
+
+> **Alpha stays significant (t > 2) only below ~46 bps/yr. It reaches zero at ~236 bps/yr.**
+
+**46 bps is not a plausible blended rate for this book.** General collateral — the *cheapest* tier,
+large liquid names — is ~30 bps/yr. The QV short leg is the bottom tercile on quality *and* value.
+Keeping the alpha significant would require borrowing a book of junk at barely above large-cap
+rates. And this is already the blended rate across the short book *after* hard-to-borrow names have
+been excluded, i.e. across the more borrowable remainder.
+
+**So the L/S form is very likely dead regardless of the true fee, and a borrow-data purchase would
+confirm that rather than rescue it.** That is a useful thing to know for $0: it removes ORTEX from
+the critical path for this decision. The reason to archive borrow data now is to support *future*
+short-side work, not to re-litigate this one.
+
+It also sharpens why the long-only active form matters: it requires no borrow at all, so this entire
+question is moot for it.
+
 ### The caveat that cuts both ways
 
 The borrow levels are **assumptions**, not measurements, because no PIT borrow history exists in
