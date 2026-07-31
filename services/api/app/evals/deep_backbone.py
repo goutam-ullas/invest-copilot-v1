@@ -134,21 +134,32 @@ def _delist_state(conn) -> dict[str, tuple[bool, str | None, float | None]]:
     One bounded query rather than a per-name lookup: `sharadar_tickers.isdelisted` is a BOOLEAN
     (not 'Y'/'N') and `lastpricedate` is a DATE. The final price comes from SEP so it is the same
     adjusted series every other return in the panel uses."""
+    if _DELIST_CACHE:
+        return _DELIST_CACHE
     try:
+        # Equi-join on (ticker, lastpricedate) rather than a LATERAL with ORDER BY per ticker:
+        # the correlated form ran ~5 min over 12k delisted names against a multi-million-row SEP,
+        # and build() is called once per chunk, so rebuild_series paid it ~22 times.
         rows = conn.execute(text("""
-            SELECT t.ticker, CAST(t.lastpricedate AS text), s.closeadj
+            SELECT t.ticker, CAST(t.lastpricedate AS text), p.closeadj
               FROM sharadar_tickers t
-              JOIN LATERAL (
-                    SELECT closeadj FROM sharadar_sep p
-                     WHERE p.ticker = t.ticker AND p.closeadj IS NOT NULL AND p.closeadj > 0
-                     ORDER BY p.date DESC LIMIT 1
-                   ) s ON TRUE
-             WHERE t.isdelisted IS TRUE AND t.lastpricedate IS NOT NULL
+              JOIN sharadar_sep p
+                ON p.ticker = t.ticker AND p.date = t.lastpricedate
+             WHERE t.isdelisted IS TRUE
+               AND t.lastpricedate IS NOT NULL
+               AND p.closeadj IS NOT NULL AND p.closeadj > 0
         """)).fetchall()
     except Exception as e:
         log.warning("_delist_state failed (%s) — falling back to no terminal marks", e)
         return {}
-    return {str(r[0]): (True, r[1], float(r[2])) for r in rows if r[2] is not None}
+    _DELIST_CACHE.update({str(r[0]): (True, r[1], float(r[2])) for r in rows if r[2] is not None})
+    return _DELIST_CACHE
+
+
+# Delisting state and the M&A classification are STATIC reference data — cache them per process so
+# a multi-chunk rebuild pays for them once rather than once per build() call.
+_DELIST_CACHE: dict[str, tuple] = {}
+_MNA_CACHE: dict[str, str] = {}
 
 
 def _mna_targets(conn) -> dict[str, str]:
@@ -158,6 +169,8 @@ def _mna_targets(conn) -> dict[str, str]:
     `merger_arb_deals` (EDGAR-built, 2001+) rather than inventing a second source. Returns {} if the
     table is absent — every delisting then falls back to the (haircut-eligible) non-deal branch,
     which is the conservative direction."""
+    if _MNA_CACHE:
+        return _MNA_CACHE
     try:
         rows = conn.execute(text(
             "SELECT DISTINCT target_symbol FROM merger_arb_deals WHERE target_symbol IS NOT NULL")).fetchall()
@@ -167,7 +180,8 @@ def _mna_targets(conn) -> dict[str, str]:
         except Exception:
             pass
         return {}
-    return {str(r[0]): "acquisition" for r in rows}
+    _MNA_CACHE.update({str(r[0]): "acquisition" for r in rows})
+    return _MNA_CACHE
 
 
 def _closeadj_asof(conn, d: str, window: int = 12) -> dict[str, float]:
