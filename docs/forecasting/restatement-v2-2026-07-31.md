@@ -181,10 +181,51 @@ universe**, not a market-neutral L/S fund. That is a different product with diff
   living in unborrowable names, plus fees on an assumption we cannot measure — vanishes when nothing
   is shorted.
 
-**Still owed on this number:** no multiplicity correction (F6) and no walk-forward specification
-selection (F8) — the 0.5/0.5 quality/value blend and the tercile shape were chosen on this same
-history. The t = 2.90 is clean on its own terms (259 non-overlapping monthly observations) but has
-not paid for the search that produced the specification.
+### Does the 1.51% survive the search that produced it? — yes (F6 + F8)
+
+`qv` was chosen from the nine candidates in `factor_blend.BLENDS` after seeing the whole history, so
+the number had not paid for its own selection. Three tests, all on the active return:
+
+**1. The search landscape — what `qv` was selected FROM.**
+
+| spec | Sharpe | ann ret | alpha% | t |
+|---|---|---|---|---|
+| blend3 | 0.503 | 2.30% | 2.04 | 3.28 |
+| **qv** *(selected)* | **0.729** | 2.03% | **1.51** | **2.90** |
+| qvm | 0.620 | 2.29% | 1.87 | 3.29 |
+| qvlv | 0.449 | 2.32% | 2.58 | 3.37 |
+| cons | 0.490 | 2.32% | 2.48 | 3.51 |
+| value | 0.478 | 2.10% | 1.54 | 2.66 |
+| quality | 0.418 | 1.33% | 0.90 | 1.66 |
+| momentum | 0.308 | 1.89% | 1.75 | 2.45 |
+| lowvol | 0.262 | 2.03% | 2.89 | 2.83 |
+
+**Every one of the nine has positive active alpha**, t from 1.66 to 3.51. This is the important
+line. A cherry-picked result looks like eight specs scattered around zero and one lucky winner;
+this looks like a family that works. Note also that `qv` has the best *Sharpe* but one of the
+*lower* alphas — so the selection was not made on the metric now being defended, which is the
+opposite of the pattern that would indicate mining.
+
+**2. Walk-forward selection.** Choosing the spec each month by best trailing Sharpe on prior months
+only, then taking the next month's return:
+
+| | Sharpe | ann ret | alpha | t |
+|---|---|---|---|---|
+| fixed `qv` (the in-sample choice) | 0.723 | 2.11% | 1.52% | 2.56 |
+| **walk-forward selected** | **0.666** | 2.05% | **1.51%** | **2.27** |
+
+The procedure costs **~0.06 of Sharpe**, not the edge. And walk-forward picked `qv` in **208 of 223**
+months — the choice was stable, not a hindsight artifact.
+
+**3. Deflated Sharpe (F6), n_trials = 9.** Observed 0.728 against a best-of-nine null benchmark of
+0.218; **deflated Sharpe probability 0.9915, passes at 95%** (skew 0.33, kurtosis 5.71 — the fat
+tails that F2's winsorization used to hide, now correctly penalised).
+
+**Two honest limits on this.** The nine specs are blends of the same four underlying factors, so the
+*effective* number of independent trials is well below nine — the benchmark uses the realised
+dispersion of trial Sharpes, which handles that correctly but leniently. And nine counts only the
+blend search: the universe rule, tercile shape, sector-neutrality, monthly cadence and horizon were
+all chosen too. **`n_trials = 9` is a lower bound on the true search.**
 
 ---
 
