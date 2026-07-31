@@ -326,3 +326,86 @@ currently a second opinion: one is anchored, the other is biased.
   silently aged past the run (rows written 20:00–00:00, queried at 07:58), and I
   had reproduced the very alias bug just fixed elsewhere. **A filter that silently
   returns fewer rows looks exactly like a real finding.**
+
+---
+
+# 3a conclusion — the level bias is CONFIGURED, and its fit is unreproducible
+
+3a asked whether the XE mispricing is one mechanism or several, so that R7 would
+not be built on a kernel whose errors were unknown. Answer: **three**, and the
+largest is not a modelling defect at all.
+
+## What was measured (all deterministic, zero LLM spend)
+
+**1. `g0` premium-attribution — CONFIRMED, explains part of the SPREAD.**
+Monotone dose-response in valuation multiple:
+
+| fwd P/E | 9.3–21.7 | 21.9–26.8 | 27.1–30.1 | 31.5–45.1 | 45.2–225 | 261–465 |
+|---|---|---|---|---|---|---|
+| mean gap | −15.1% | −16.4% | −32.9% | −35.8% | −40.5% | −44.8% |
+
+EV/EBITDA r=−0.289, ROE −0.229, P/E −0.223; revenue growth +0.096 and EBITDA
+margin +0.02 are ~nil. **A multiple story, not a growth story** — consistent with a
+premium having nowhere to go but `g0`.
+
+**2. Exit-multiple shortfall — REAL but NOT the lever. Hypothesis refuted.**
+Every sector's engine exit multiple sits below traded (Industrials/Financials/
+Comm-Svcs +78%, Tech +70% … Utilities +5%). But lifting it halfway moved the
+published level by only **1.2pp mean** against a 25–40pp defect, and CAT moved the
+WRONG way (−60.4% → −64.7%) — a lever that can invert is not tunable.
+
+Two reasons, both found afterwards: mature names blend 50/50 Gordon/exit, so a half
+lift moves ~25% of terminal; and the binding scale is applied DOWNSTREAM of
+`_sector_exit_multiple`, which is what I lifted. A kernel tornado (fixed drivers,
+perturbed ctx) shows the kernel IS sensitive — `exit_mult +50%` → **+22.2% of
+spot**, `wacc −200bps` → +33.5%, `g_term +200bps` → +25.0%. Kernel sensitive,
+published output damped ~7×. That gap was the clue.
+
+**3. THE DOMINANT MECHANISM — a hand-tuned prod env var with no provenance.**
+`XE_FV_EXIT_MULT_SCALE_BY_SECTOR` scales tv_exit per sector inside
+`run_dcf_distribution` (spine-only; the LA path is deliberately untouched). Prod:
+
+| Health Care | Comm Svcs | Industrials | Energy | Financials | InfoTech | Staples | Cons Disc | Utilities | Materials |
+|---|---|---|---|---|---|---|---|---|---|
+| **0.35** | 0.60 | 0.65 | 0.70 | 0.75 | 0.78 | 0.85 | 0.90 | 0.95 | **1.00** |
+
+plus a global `XE_FV_EXIT_MULT_SCALE=0.7`. Healthcare's effective terminal multiple
+is ~15 × 0.35 ≈ **5.2×**. The ordering tracks the unexplained sector residual:
+hardest-scaled sectors are the most bearish, and the two at ~1.0 (Materials,
+Utilities) are bullish. **This is 3a's third mechanism.**
+
+## Why it cannot be evaluated as it stands
+
+- The fitted values appear **NOWHERE in the repo** — not code, not docs, not an
+  artifact. One commit added the *reader*; nothing records what produced the
+  *numbers*. The commit credits "the 3-way tuner"; no such tuner exists.
+- The fit ran **2026-07-06 to correct a +50pp BULLISH bias**. The cross-section now
+  reads **−27.7%**. A ~78pp swing. Whatever the fit was, it does not hold — and it
+  cannot be re-run to check.
+
+Fair to the original work: the engineering is careful (clamp [0.2,1.5], default 1.0
+byte-identical, spine-only scoping, 21 tests), and its diagnosis is not obviously
+wrong — a multiple BELOW today's traded level can still bake in expansion once
+applied to grown-out year-N EBITDA. What is missing is not rigour in the code. It
+is the derivation of ten constants that set every published valuation.
+
+## 3a's recommendation — do NOT change the kernel
+
+The kernel's parameters are sensitive and roughly sane; the level bias is
+configuration. So:
+
+**3a-i. Re-derive the ten scales against the current cross-section, and COMMIT the
+fit** — script, target and resulting values in the repo, not in `fly secrets`. A
+calibration constant with no reproducible derivation is how this drifted.
+
+**3a-ii. Two decisions that precede the arithmetic, both judgment not technique:**
+  * *What is the target?* "Unbias fair value against spot" makes the engine agree
+    with the market on average. That is a defensible calibration, but it sits oddly
+    with wanting a second opinion, and it is what took +50pp → −28pp. The choice
+    should be explicit rather than inherited.
+  * *Is a per-sector constant the right instrument at all?* Ten hand-fitted numbers
+    with no provenance is the failure mode, not just the symptom.
+
+**3b (R7) stays blocked** until the level bias is understood — not because the
+kernel is broken, but because repricing LLM assumptions through a −28pp
+configured offset would measure the offset, not the judgment.
