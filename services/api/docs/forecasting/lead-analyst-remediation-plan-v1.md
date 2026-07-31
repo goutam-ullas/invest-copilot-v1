@@ -232,3 +232,97 @@ could change what the product concludes, it is the most likely to fail, and its
 result will not be economically validated until the forward ledger matures
 (~2027-07). The correct success criterion for Phase 3 in the near term is the
 process readout (independence ρ), not performance.
+
+---
+
+# Journal — 2026-07-31: the refresh landed, and it moved the problem
+
+The `ru:v2` coverage refresh completed (90/103 coverable, error=0, ~$12). It was
+run to clear F6 and to un-stale the R6 read. It did both, and in doing so it
+relocated the engine problem — enough that the plan's Phase 3 is no longer the
+right next build.
+
+## What the fresh data says
+
+**Degenerate-guard rate: 6/90 = 6.7%** (`base_pinned_to_low` ×4, `collapsed_band`
+×2 — AAL, ARM, INTC, KR, SYY, TSLA). BELOW the 9.2% first estimated on stale rows.
+An intermediate "~15%, 1.6× higher" reading was extrapolated from a single 20-name
+chunk and was noise; recorded because acting on it would have delayed a fix that
+should ship.
+
+**Suppression is directionally safe.** Every suppressed row sits at EXACTLY −65.0%
+— the 0.35×spot clamp floor. So suppression removes the *most* bearish rows, and
+any surviving-sample bearishness is UNDERSTATED, not inflated. This was tested
+rather than assumed, because the same composition trap had already caught the
+pooled ρ below.
+
+**R6, split by engine — the split was load-bearing:**
+
+| engine | n | ρ | median abs diff | direction disagree | our gap vs street |
+|---|---|---|---|---|---|
+| `expectations_engine` | 82 | 0.180 | 48.1% | 72.0% | −25.8% vs +24.6% |
+| `lead_analyst` | 21 | 0.348 | **9.7%** | **9.5%** | +22.8% vs +69.2% |
+| pooled | 103 | 0.259 | 39.0% | 59.2% | −15.9% vs +33.7% |
+
+Pooled ρ fell 0.470 → 0.259, which reads as a large independence gain. It is not:
+the sample inverted from 33 LA / 14 XE to 21 LA / 82 XE, so pooled ρ moved because
+the MIX moved. Reporting the pooled number alone would have been wrong in the
+direction that flatters us.
+
+## Two conclusions, pointing opposite ways
+
+**F1 stands against the Lead Analyst, on fresh evidence.** 9.7% median divergence
+and 9.5% direction disagreement — the LA agrees with the Street's direction ~90% of
+the time and sits inside 10% of its number. The refresh did not dissolve the
+anchoring charge; it sharpened it.
+
+**XE's "independence" is a structural mispricing, not judgment.** −27.7% mean /
+−35.7% median gap, 86% of names below spot — but the SPREAD is the tell (sd 31.9%):
+
+| sector | n | mean gap | | sector | n | mean gap |
+|---|---|---|---|---|---|---|
+| Industrials | 14 | −46.3% | | Energy | 7 | **+5.4%** |
+| Healthcare | 11 | −43.8% | | Basic Materials | 6 | **+27.9%** |
+| Technology | 19 | −38.4% | | | | |
+
+The most bearish names are quality compounders and premium-multiple growth (LLY,
+SHOP, CAT, PANW, EW all −59% to −61%); the only names above spot are commodity
+cyclicals (CDE +100%, AA +99%, LEU +70%, RGLD +43%). That is the reverse-DCF
+premium-attribution signature: the kernel can place a valuation premium only in
+revenue `g0`, so a premium multiple reads as an implausible growth requirement.
+Fixes #1+#2 are LIVE and it persists.
+
+The recorded KO/CSCO/TXN residual was accepted as "partly legitimate richness" on a
+~14-name sample. At −46% mean on Industrials across the cross-section, that reading
+no longer holds. It is a whole-population effect.
+
+## What this changes in the plan
+
+**The computation layer must be fixed before the judgment layer.** R7 is "LLM forms
+assumptions → reprice deterministically". Repricing through a kernel that marks
+quality compounders down 40–60% inherits that error wholesale, and any measurement
+of LLM judgment would be taken through a broken lens. Building R7 first would burn
+the spend and produce an uninterpretable result.
+
+So Phase 3 is RE-ORDERED:
+1. **3a (new, zero spend, deterministic): quantify and fix the premium-attribution
+   defect.** Regress the gap on multiple / quality / growth to confirm the `g0`
+   mechanism rather than several causes; test whether the exit-multiple and buyback
+   channels are sufficient at cross-section scale, not on 14 names.
+2. **3b: R7 blind-then-reconcile**, on a kernel whose errors are understood.
+
+F7 (the XE-vs-LA read-path choice) is explicitly DEFERRED — it is a productisation
+question, and the instruction is to build the right engine first and decide what to
+productise later. Noting only that it stays open, and that neither engine is
+currently a second opinion: one is anchored, the other is biased.
+
+## Process notes worth keeping
+
+- A "sweep" over a hand-written 1-element list left the most expensive script
+  unmetered; an exclusion filter reading fewer key aliases than its extractor
+  rejected HEALTHY rows; a coverage gate quoted a sector clause it never applied.
+  All three read like coverage and were not.
+- I nearly reported an engine-bias finding off **n=10**: an 8-hour query window had
+  silently aged past the run (rows written 20:00–00:00, queried at 07:58), and I
+  had reproduced the very alias bug just fixed elsewhere. **A filter that silently
+  returns fewer rows looks exactly like a real finding.**
