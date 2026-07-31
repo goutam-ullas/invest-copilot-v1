@@ -21,8 +21,12 @@ the cost model are unchanged except where a defect *was* one of those things.
 | Annual vol | 5.0% | **6.2%** | +24% |
 | **Max drawdown** | **−7.2%** | **−20.7%** | **2.9× deeper** |
 | FF5+MOM alpha (ann) | 7.71% | **4.46%** | −42% |
-| alpha t-stat | 8.02 | **3.97** | still significant |
+| alpha t-stat | 8.02 | **3.97** | significant *before* short-side frictions |
 | FF5+MOM R² | 0.258 | **0.355** | more factor-explained |
+
+> **These headline rows exclude short-side frictions.** Adding the hard-to-borrow exclusion and
+> assumed borrow fees takes Sharpe to **0.359** and alpha to **0.95% (t = 0.99)** at the base tier —
+> see *The short leg* below. Do not quote the 0.910 / 4.46% without that ladder attached.
 
 `qv_factor:v2` (the +NSI track) moves the same way: Sharpe 1.734 → 0.986, alpha 8.74% → 5.38%.
 
@@ -86,18 +90,60 @@ need re-running.
 
 ---
 
-## What survived
+## The short leg: where the alpha actually goes
 
-**QV's alpha is real.** The adversarial review predicted FF5+MOM alpha ≈ 0 — that the equity leg was
-purchasable HML+RMW in an ETF wrapper. **That prediction was wrong.** After every fix above, QV
-still shows **+4.46%/yr FF5+MOM alpha at t = 3.97**, with modest loadings (HML 0.183, RMW 0.375) and
-R² of 0.355 — a factor clone would show large loadings and high R².
+Adding the short-side frictions changes the conclusion, so the full ladder is reported rather than
+any single line of it. Each row adds one thing to the row above.
 
-The loadings and R² both *rose* under remediation, which is the expected direction: the defects were
-contributing non-factor "return" that inflated the intercept.
+| | Sharpe | ann ret | maxDD | FF5+MOM alpha | t |
+|---|---|---|---|---|---|
+| v1 PRE-FIX (published) | 1.698 | 8.5% | −7.2% | 7.71% | 8.02 |
+| + F2/F3/universe (v2 headline) | 0.910 | 5.6% | −20.7% | 4.46% | 3.97 |
+| **+ hard-to-borrow excluded, zero fee** | **0.616** | 3.4% | −16.4% | **2.40%** | **2.48** |
+| + assumed borrow 0.5× | 0.488 | 2.7% | −17.6% | 1.68% | 1.74 |
+| **+ assumed borrow 1.0× (base)** | **0.359** | 2.0% | −20.4% | **0.95%** | **0.99** |
+| + assumed borrow 2.0× | 0.101 | 0.6% | −27.9% | −0.48% | −0.51 |
 
-So the honest description is not "factor replication." It is **a genuine but much smaller alpha than
-was published** — roughly half the Sharpe, a third less return, and three times the drawdown.
+**The single largest step is the hard-to-borrow exclusion at ZERO fee: 0.910 → 0.616.** That is not
+a cost assumption — it is simply removing short-leg names that could not realistically be borrowed
+(< $300M market cap or < $5 price). A third of the remaining Sharpe was living in names the book
+could not actually short.
+
+Then fees finish the job. At the base tier the alpha is **0.95% with t = 0.99 — statistically
+indistinguishable from zero.** At half the base tier it is marginal (t = 1.74). Only at zero
+assumed fee does it clear t = 2.
+
+**This reverses the "QV's alpha is real" reading** taken from the row above it, which was measured
+before short-side frictions. But note carefully what it does and does not say:
+
+* It is **NOT** "QV is repackaged HML+RMW." The loadings stay modest (HML 0.183, RMW 0.375) and R²
+  stays ~0.355 throughout. QV is not a factor clone.
+* It **IS** "QV's edge is concentrated in the short leg, in names that are expensive or impossible
+  to borrow." Which is precisely what `ftd_pod` warned about in prose and never had applied to it:
+  *"if the whole edge is the untradable short leg, it is a MIRAGE."*
+
+So the adversarial review's headline prediction — that the equity leg would not survive scrutiny —
+was right, and its stated *mechanism* (factor replication) was wrong. The real mechanism is
+shortability.
+
+**The honest summary: under any borrow assumption at or above half our base tiers, QV's alpha is
+not statistically distinguishable from zero.**
+
+### The caveat that cuts both ways
+
+The borrow levels are **assumptions**, not measurements, because no PIT borrow history exists in
+data in hand. The result is therefore assumption-sensitive across exactly the range where the answer
+changes: t = 2.48 at zero fee, 0.99 at base. **That sensitivity is itself the finding** — it means
+the viability of the entire equity leg currently rests on a number we cannot measure.
+
+Two consequences follow directly:
+
+1. **A dated borrow feed (ORTEX, ~$350–950/yr) is now the highest-value data purchase on the board.**
+   It is no longer a "corr-check, low priority" item as the data-requirements matrix has it — it is
+   the input that decides whether the book's main leg works.
+2. **The long-only / long-tilted variant becomes the important question.** If the edge is
+   short-concentrated and the short leg is untradeable, a long-tilted QV book may be the actual
+   deployable product. That is cheap to measure with machinery already in place.
 
 ---
 
@@ -105,9 +151,6 @@ was published** — roughly half the Sharpe, a third less return, and three time
 
 Stated so the v2 figures are not over-read in turn:
 
-- **No borrow cost (F4).** The QV short leg is by construction the low-quality, expensive tercile —
-  exactly where borrow runs 100–1000+ bps and availability is intermittent. This is the outstanding
-  fix most likely to bite the 0.910. Estimated impact 0.15–0.30 of Sharpe.
 - **Costs are still one global 10bps constant, entry-side only** in the equity leg (F9).
 - **Pod admissions have not been re-run** against the corrected MDE (F5) or with multiplicity
   control (F6).
