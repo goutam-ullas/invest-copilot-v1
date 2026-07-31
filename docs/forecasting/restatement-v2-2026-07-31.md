@@ -147,6 +147,47 @@ Two consequences follow directly:
 
 ---
 
+## Is there a deployable equity book at all? — yes, but not the one being built
+
+The F4 result forces the question. Three forms of the same QV signal, same 259 months, same panel:
+
+| form | Sharpe | ann ret | maxDD | alpha | t | mkt β | R² |
+|---|---|---|---|---|---|---|---|
+| **long-only** (absolute) | 0.457 | 9.7% | −57.4% | **−0.02%** | **−0.01** | **1.011** | **0.835** |
+| **long vs sector-matched universe** (active) | **0.729** | 2.0% | −9.2% | **+1.51%** | **2.90** | 0.013 | 0.313 |
+| L/S, borrowable names only, borrow charged | 0.359 | 2.0% | −20.4% | 0.95% | 0.99 | 0.038 | 0.415 |
+
+*(The L/S row reproduces `rebuild_series` exactly — an independent one-pass implementation landing on
+the same four figures, which is the check that this table is measuring what it claims.)*
+
+**Long-only, in absolute terms, is pure beta.** Market β = 1.011, R² = 0.835, alpha = −0.02% at
+t = −0.01. That is as clean a null as this stack has produced. Here the adversarial review's
+"repackaged factor premia" claim is exactly right — a long-only quality+value book *is* HML + RMW +
+market, and you would buy it as an ETF.
+
+**The active form is where the skill is.** Long top-tercile measured against its sector-matched
+universe earns **+1.51%/yr FF5+MOM alpha at t = 2.90**, with market β 0.013 and small factor
+loadings — and it **requires no shorting at all**, so none of the borrow assumptions that dominate
+the L/S result apply to it.
+
+So the deployable object is **a long-only ACTIVE equity book benchmarked to a sector-matched
+universe**, not a market-neutral L/S fund. That is a different product with different economics:
+
+* It is an **overlay on an equity allocation**, not an absolute-return strategy. The −9.2% figure is
+  the *active* drawdown; a holder still wears the full −57% market drawdown underneath.
+* The edge is **modest and honest**: ~2%/yr active return. That is a real active-management result,
+  not a hedge-fund one.
+* It **sidesteps the binding constraint entirely.** The whole F4 problem — a third of the Sharpe
+  living in unborrowable names, plus fees on an assumption we cannot measure — vanishes when nothing
+  is shorted.
+
+**Still owed on this number:** no multiplicity correction (F6) and no walk-forward specification
+selection (F8) — the 0.5/0.5 quality/value blend and the tercile shape were chosen on this same
+history. The t = 2.90 is clean on its own terms (259 non-overlapping monthly observations) but has
+not paid for the search that produced the specification.
+
+---
+
 ## What is still not in these numbers
 
 Stated so the v2 figures are not over-read in turn:
