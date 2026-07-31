@@ -100,3 +100,21 @@ def test_the_run_refuses_without_spend_authorization(monkeypatch):
 def test_it_prices_itself_before_running():
     r = s.sample_blind_reconcile(symbols=["A", "B", "C"], dry_run=True)
     assert r["estimate"]["total_usd"] == pytest.approx(3 * 2 * 0.21, abs=0.01)
+
+
+def test_the_reconcile_prompt_carries_the_UNIT_example():
+    """Cost a $8.40 run. The blind prompt says 'decimals only (0.12 = 12%)'; the
+    reconcile prompt said only 'decimals only', and 15 of 20 replies came back
+    percent-scale (revised_g_base of 850.0 meaning 8.5%). anchor_pull was computed
+    across mismatched units and produced values like -622. Every prompt eliciting a
+    rate must carry the worked example, not just the word 'decimals'."""
+    assert "0.12 = 12%" in s._RECONCILE_PROMPT
+    assert "0.12 = 12%" in s._BLIND_PROMPT
+
+
+def test_every_rate_prompt_states_its_units_the_same_way():
+    """A schema is only unambiguous if every prompt that shares it says so
+    identically — the drift is what let one of them mean something else."""
+    for name, p in (("blind", s._BLIND_PROMPT), ("structured", s._STRUCTURED_PROMPT),
+                    ("reconcile", s._RECONCILE_PROMPT)):
+        assert "0.12 = 12%" in p, f"{name} prompt does not state its units"

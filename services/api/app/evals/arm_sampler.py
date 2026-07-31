@@ -129,9 +129,9 @@ The market's current price IMPLIES: {bar}
 You may keep your forecast or revise it. Both are legitimate — the market is
 sometimes right. What is NOT legitimate is an unexplained gap.
 
-Output ONLY compact JSON, decimals only:
-{{"revised_g_base": <float — your g_base after seeing the implied bar; repeat your
-                    original if you do not revise>,
+Output ONLY compact JSON, decimals only (0.12 = 12%, NOT 12):
+{{"revised_g_base": <float, DECIMAL — your g_base after seeing the implied bar;
+                    repeat your original if you do not revise>,
   "revision_reason": "<why you moved, or why you did not>",
   "delta_drivers": [{{"driver": "<revenue|margin|wacc|shares|multiple>",
                      "direction": "<up|down>",
