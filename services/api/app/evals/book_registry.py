@@ -1,0 +1,150 @@
+# app/evals/book_registry.py
+"""Pre-registration for the DETERMINISTIC book (F7) — one primary, declared before the outcome.
+
+`arm_registry.PRE_REGISTRATION` does this properly for the LLM arms: one primary comparison,
+Bonferroni over a stated secondary family, validity conditions that void the run rather than the
+result. Its scope is the LLM arms only. The deterministic book had no equivalent, and instead sealed
+FIVE allocator tracks in parallel — `multistrat`, `multistrat_rp`, `multistrat_mv`, `multistrat_mvf`,
+`multistrat_mvf_vt` — each documented as "the forward ledger arbitrates all five head-to-head".
+
+Committing to five predictions and reporting the winner is a 5-way max-statistic. It is the same
+selection the ledger was built to prevent, arriving one layer up. This file fixes that by naming one
+primary IN ADVANCE and demoting the rest to a corrected secondary family.
+
+    from .book_registry import PRE_REGISTRATION, PRIMARY_ALLOCATOR, registration_sha
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+REGISTRATION_ID = "book:v1"
+COMMITTED = "2026-07-31"
+
+# ---------------------------------------------------------------------------
+# The primary allocator — chosen on PRINCIPLE, and deliberately not the best backtest
+# ---------------------------------------------------------------------------
+# In-sample Sharpe by scheme: equal_capital 0.684, risk_parity 1.231, meanvar 1.199,
+# meanvar_floored 1.661. The floored mean-variance track is the best of these and is NOT the primary,
+# because "backtests best" is exactly the criterion pre-registration exists to neutralise.
+#
+# The argument for risk-parity, stated so it can be attacked:
+#
+#   1. F6 found that NO pod's standalone Sharpe clears a multiplicity-corrected bar (best,
+#      merger_arb, at 0.870). Edge-weighted schemes — meanvar and both floored variants — allocate in
+#      proportion to per-pod edge ESTIMATES. Weighting by a quantity the evidence cannot establish is
+#      an unsupported claim compounded across ten pods.
+#   2. Risk-parity needs only each pod's volatility, which is far better identified than its mean and
+#      is estimable PIT from trailing data (`combined_book._pit_vol`, walk-forward).
+#   3. Equal-capital is not the conservative default it appears to be. Pod vols span 5.0%
+#      (qv_factor) to 30.9% (merger_arb); equal CAPITAL is therefore wildly unequal RISK, and it
+#      hands ~1/N of the book's variance to the pods with the worst-documented crisis behaviour.
+#      It is unfitted because it is not thinking, which is not the same as being unbiased.
+#
+# So the primary makes the fewest claims the evidence does not support. If the forward record later
+# shows edge-weighting winning, that is a finding — but it must be reported against THIS primary, at
+# the corrected alpha, not swapped in silently.
+PRIMARY_ALLOCATOR = "multistrat_rp"          # PIT risk-parity (combined_book.persist_multistrat_riskparity)
+CONTROL_ALLOCATOR = "multistrat"             # equal-capital 1/N — the naive baseline to beat
+
+SECONDARY_ALLOCATORS = ("multistrat_mv", "multistrat_mvf", "multistrat_mvf_vt")
+
+# ---------------------------------------------------------------------------
+# EQUITY_FLOOR, re-derived from an argument rather than a sweep
+# ---------------------------------------------------------------------------
+# `combined_book.EQUITY_FLOOR = 0.60` was selected after observing OOS Sharpes of 1.52 / 1.54 / 1.55
+# at floors 0.55 / 0.60 / 0.65, in a function whose docstring then certified it Goodhart-clean because
+# "the floor is a fixed constant". The numeric damage is trivial — the plateau is 3bps wide — but the
+# reasoning pattern (diagnose an unwelcome result, engineer a constant that removes it, certify the
+# fix as clean) is the thing to kill.
+#
+# The argued replacement uses ONE governance parameter instead of two fitted ones:
+#   * MV_MAX_WEIGHT = 0.60 is a concentration CAP: no single pod may exceed 60% of capital.
+#   * The equity leg is the only sleeve whose edge is established (long-only active form: FF5+MOM
+#     alpha +1.51%, t = 2.90, deflated-Sharpe probability 0.9915, survives walk-forward selection).
+#   * An established edge should therefore sit AT the concentration limit — neither diluted below it
+#     by adding unestablished pods, nor allowed above it.
+# Floor == cap == the single governance constant. It lands on the same 0.60 the sweep chose; that is
+# stated plainly rather than presented as independent confirmation.
+EQUITY_FLOOR_RATIONALE = "floor == concentration cap (MV_MAX_WEIGHT); the one established edge sits at the limit"
+
+# ---------------------------------------------------------------------------
+# Role-routed admission (F10) — the gate erred in BOTH directions
+# ---------------------------------------------------------------------------
+# A single standalone-Sharpe bar penalised hedges that work (long_vol_tail_mt: Sharpe -0.03, deflated
+# probability 0.132 — and +84% in COVID, +22.1% mean across crises) while passing alpha pods that
+# break in crises (merger_arb GFC -43.2%, credit_carry -18.1%, fx_carry -17.1%, all clearing
+# corr < 0.30). A pod must now declare its ROLE and be judged on the test that matches it.
+ROLE_TESTS = {
+    "alpha": ["deflated_sharpe > 0.95 at the family n_trials",
+              "leave-one-out corr to book < 0.30",
+              "tail-conditional corr does not exceed unconditional by > 0.20 (not fair-weather)",
+              "stress panel: no single named crisis worse than -25%"],
+    "hedge": ["stress panel: positive in a majority of covered crisis windows",
+              "at least 2 covered windows — otherwise hedging is unverified",
+              "tail-conditional corr to book <= unconditional",
+              "NO standalone-Sharpe bar — insurance is expected to bleed in calm markets"],
+}
+
+PRE_REGISTRATION: dict[str, Any] = {
+    "registration_id": REGISTRATION_ID,
+    "committed": COMMITTED,
+    "scope": "deterministic multistrat book (combined_book.deterministic_multistrat_specs)",
+
+    "primary": {
+        "comparison": f"{PRIMARY_ALLOCATOR} vs {CONTROL_ALLOCATOR}",
+        "metric": "net Sharpe of the sealed monthly book",
+        "threshold": "paired mean excess > 0 AND anchor-block bootstrap frac>0 >= 0.95",
+        "rationale": "risk-parity claims only vols, which are identified; edge-weighting claims "
+                     "per-pod means, which F6 shows are not established",
+        "note": "deliberately NOT the best-backtesting scheme — see the argument in this module",
+    },
+    "secondary": [{"comparison": f"{a} vs {CONTROL_ALLOCATOR}", "metric": "net Sharpe"}
+                  for a in SECONDARY_ALLOCATORS],
+    "multiplicity": {
+        "method": "bonferroni",
+        "family_size": len(SECONDARY_ALLOCATORS),
+        "nominal_alpha": 0.05,
+        "adjusted_alpha": round(0.05 / len(SECONDARY_ALLOCATORS), 5),
+        "note": "applies to SECONDARY allocators only; the primary is a single pre-declared test. "
+                "Adding an allocator raises family_size and requires a NEW registration id.",
+    },
+    "pod_admission": {
+        "routed_by": "declared role",
+        "roles": ROLE_TESTS,
+        "n_trials_for_deflation": 22,
+        "n_trials_note": "22 pod modules; a LOWER BOUND — the memos document a repair loop "
+                         "(credit HYG->LQD, COT v1->v2, carry v1->v2->per-market) that the "
+                         "statistics never saw",
+    },
+    "equity_floor": {"value": 0.60, "rationale": EQUITY_FLOOR_RATIONALE},
+    "validity_conditions": [
+        "outcome winsorization OFF (realized.WINSOR_REALIZED_ENABLED is False)",
+        "exit-side terminal marks ON (deep_backbone._forward_mark with the window guard)",
+        "tradeable-universe entry filter applied (price + ADV, PIT)",
+        "CIs from the circular block bootstrap with block = horizon / anchor spacing",
+        "corr-to-book computed LEAVE-ONE-OUT, never against a book containing the pod",
+    ],
+    "known_open": [
+        "F9: costs are still one global constant, entry-side only in the equity leg",
+        "F12: the value factor uses SF1 report-date ratios, so it blends value with 1q reversal",
+        "F3b: book_public_record credits unsettled names 0 return at full weight",
+        "no PIT borrow data exists; borrow remains an assumption with a mandatory sweep",
+    ],
+}
+
+
+def registration_sha() -> str:
+    """SHA-256 over the registration, so a later edit is detectable the way mu:v1's hash makes a
+    quiet universe change detectable. A changed registration means a NEW id, not a quiet edit."""
+    return hashlib.sha256(
+        json.dumps(PRE_REGISTRATION, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def describe() -> dict:
+    return {"registration_id": REGISTRATION_ID, "committed": COMMITTED,
+            "registration_sha": registration_sha(),
+            "primary_allocator": PRIMARY_ALLOCATOR, "control": CONTROL_ALLOCATOR,
+            "secondary": list(SECONDARY_ALLOCATORS),
+            "adjusted_alpha": PRE_REGISTRATION["multiplicity"]["adjusted_alpha"]}

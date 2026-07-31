@@ -339,6 +339,9 @@ def _pit_vol(book_type: str, anchor: str, *, window_m: int = RP_TRAILING_M, min_
 # ~20% less vol / shallower maxDD — and the concentration did NOT overfit (it survived walk-forward). This is that
 # scheme, PIT (trailing data only), capped for robustness, so it is Goodhart-defensible and sealable.
 MV_MAX_WEIGHT = 0.60     # cap any single pod's capital (robustness — avoid all-in the top pod)
+# F7: the PRIMARY allocator is pre-registered in book_registry (multistrat_rp, risk-parity). The
+# tracks below still seal in parallel, but they are now a CORRECTED SECONDARY FAMILY, not five
+# co-equal candidates to be arbitrated after the fact. See book_registry.PRE_REGISTRATION.
 MV_TRAILING_M = 36
 MV_MIN_OBS = 18
 # Concentration floor for the dominant EQUITY leg (the meanvar_floored track). Plain score-proportional mean-var
@@ -347,7 +350,12 @@ MV_MIN_OBS = 18
 # floor and edge-weighting the REST fixes it: the 9-pod OOS recovers to ~1.54 and the added diversifiers help
 # (validated 2013-26, floor 0.55/0.60/0.65 -> 1.52/1.54/1.55). Floored at MV_MAX_WEIGHT for symmetry with the cap.
 EQUITY_LEG_BOOK = "qv_factor"
-EQUITY_FLOOR = 0.60
+# F7: 0.60 is no longer the sweep's answer (0.55/0.60/0.65 -> 1.52/1.54/1.55, chosen after seeing
+# them). It is now ONE governance constant: floor == MV_MAX_WEIGHT, i.e. the only sleeve whose edge
+# is established sits exactly AT the concentration cap — not diluted below it by adding
+# unestablished pods, not allowed above it. It lands on the same number the sweep chose; that is
+# stated rather than presented as independent confirmation. See book_registry.EQUITY_FLOOR_RATIONALE.
+EQUITY_FLOOR = MV_MAX_WEIGHT
 
 
 def _pit_meanvar(book_type: str, anchor: str, *, window_m: int = MV_TRAILING_M, min_obs: int = MV_MIN_OBS):

@@ -393,6 +393,74 @@ def test_f5_reported_block_length_is_visible_in_the_output():
 
 
 # ---------------------------------------------------------------------------
+# F7 — pre-registration of the deterministic book
+# ---------------------------------------------------------------------------
+
+def test_f7_one_primary_allocator_and_a_corrected_secondary_family():
+    """Exactly one primary, and every other sealed allocator pays a stated multiplicity penalty.
+
+    Five allocators sealing in parallel and "arbitrated head-to-head" is a 5-way max-statistic — the
+    same selection the write-once ledger exists to prevent, one layer up.
+    """
+    from app.evals import book_registry as br
+    assert isinstance(br.PRIMARY_ALLOCATOR, str) and br.PRIMARY_ALLOCATOR
+    assert br.PRIMARY_ALLOCATOR not in br.SECONDARY_ALLOCATORS, "primary cannot also be secondary"
+    m = br.PRE_REGISTRATION["multiplicity"]
+    assert m["family_size"] == len(br.SECONDARY_ALLOCATORS)
+    assert m["adjusted_alpha"] < m["nominal_alpha"], "secondaries must pay a penalty"
+
+
+def test_f7_primary_is_not_the_best_backtest():
+    """The primary must not be the best-backtesting scheme.
+
+    In-sample: equal_capital 0.684, meanvar 1.199, risk_parity 1.231, meanvar_floored 1.661. If the
+    top scorer were named primary, pre-registration would be laundering the selection it exists to
+    prevent — the registration would be a formality wrapped around the same choice.
+    """
+    from app.evals import book_registry as br
+    assert br.PRIMARY_ALLOCATOR != "multistrat_mvf", (
+        "the best-backtesting allocator was named primary — that is the selection this file prevents"
+    )
+
+
+def test_f7_equity_floor_is_the_governance_cap_not_a_swept_value():
+    """The floor must be tied to the concentration cap, not left as an independently fitted number.
+
+    0.60 was originally picked after seeing 0.55/0.60/0.65 -> 1.52/1.54/1.55. Binding it to
+    MV_MAX_WEIGHT makes it ONE governance constant rather than two fitted ones — if someone retunes
+    the cap the floor follows, and neither can be quietly swept again.
+    """
+    from app.evals import combined_book as cb
+    assert cb.EQUITY_FLOOR == cb.MV_MAX_WEIGHT, (
+        "EQUITY_FLOOR has drifted away from the concentration cap and is a free parameter again"
+    )
+
+
+def test_f7_hedges_are_not_judged_on_standalone_sharpe():
+    """Role-routing: the hedge branch must carry NO standalone-Sharpe bar.
+
+    F6 ranked long_vol_tail_mt dead last (Sharpe -0.03, deflated probability 0.132). F10 showed it
+    made +84% in COVID and averages +22.1% across crises. Insurance is expected to bleed in calm
+    markets; scoring it on Sharpe is a category error, and this guard stops that bar being
+    reintroduced.
+    """
+    from app.evals import book_registry as br
+    hedge = " ".join(br.ROLE_TESTS["hedge"]).lower()
+    assert "deflated_sharpe >" not in hedge, "a Sharpe bar has been reintroduced for hedges"
+    assert "majority" in hedge and "crisis" in hedge, "hedges must be judged on crisis P&L"
+    alpha = " ".join(br.ROLE_TESTS["alpha"]).lower()
+    assert "deflated_sharpe" in alpha, "alpha pods must still face the multiplicity correction"
+    assert "stress" in alpha, "alpha pods must also face the stress panel (merger_arb: GFC -43%)"
+
+
+def test_f7_registration_is_hashed():
+    """A registration that can be edited quietly is not a registration."""
+    from app.evals import book_registry as br
+    a = br.registration_sha()
+    assert len(a) == 64 and a == br.registration_sha(), "sha must be stable and full-length"
+
+
+# ---------------------------------------------------------------------------
 # sanity — the synthetic fixture itself is doing what the tests assume
 # ---------------------------------------------------------------------------
 
