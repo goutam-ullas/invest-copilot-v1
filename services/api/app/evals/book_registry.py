@@ -179,6 +179,71 @@ PRE_REGISTRATION: dict[str, Any] = {
 }
 
 
+# ---------------------------------------------------------------------------
+# book:v2 — the quality/value weight question, registered BEFORE the sweep runs
+# ---------------------------------------------------------------------------
+# F12 rebuilt the value factor's denominators from the anchor price. Re-running the nine-spec
+# landscape afterwards, ONLY the factor the fix targeted moved:
+#
+#     value     0.478 -> 0.769   (price denominator — F12 targets it)
+#     quality   0.418 -> 0.416   (no price denominator)
+#     momentum  0.308 -> 0.307   (price-only, no fundamental denominator)
+#     lowvol    0.262 -> 0.266   (no price denominator)
+#
+# Three placebos that should not move, and did not. So the mechanism is established, and the live
+# question is NOT "value beats qv" — that is a post-hoc read on the searched sample. It is: the
+# 50/50 blend was calibrated when the value input was contaminated with ~1 quarter of price
+# reversal, so is 50/50 still right now that the input is repaired?
+#
+# Asking costs a larger family. That is priced here, in advance, rather than after seeing the sweep.
+V2_REGISTRATION_ID = "book:v2"
+V2_COMMITTED = "2026-07-31"
+V2_WEIGHT_SWEEP = (0.4, 0.5, 0.6, 0.7, 0.8, 1.0)      # w_value; w_quality = 1 - w_value
+V2_N_TRIALS = 15                                       # 9 existing specs + 6 sweep points
+
+V2_PRE_REGISTRATION: dict[str, Any] = {
+    "registration_id": V2_REGISTRATION_ID,
+    "committed": V2_COMMITTED,
+    "supersedes_family_of": REGISTRATION_ID,
+    "question": ("is w_value = 0.5 still optimal once the value factor's denominators are repaired "
+                 "(F12)? NOT 'is value better than qv'"),
+    "primary": {
+        "test": "argmax-by-alpha over V2_WEIGHT_SWEEP differs from 0.5 AND that blend clears "
+                "deflated Sharpe > 0.95 at n_trials = 15",
+        "metric": "FF5+MOM alpha t-stat on the ACTIVE (long-only vs sector-matched universe) return",
+        "why_active": "the deployable form; the long/short book is retired (alpha 0.08%, t 0.09)",
+        "deflation": "realised dispersion of all 15 trial Sharpes — NOT the analytic fallback, "
+                     "which produced a spurious 0.9382 earlier in this workstream",
+    },
+    "secondary": [
+        {"test": "walk-forward selection over the enlarged spec set", "note": "qv currently wins 201/223"},
+        {"test": "horizon robustness at 90d and 180d", "note": "the search used 30d"},
+        {"test": "size-slice robustness, large-cap vs mid-cap"},
+    ],
+    "multiplicity": {"method": "bonferroni", "family_size": 3, "nominal_alpha": 0.05,
+                     "adjusted_alpha": round(0.05 / 3, 5)},
+    "validity_conditions": [
+        "full post-remediation pipeline (no outcome winsorization, exit-side marks, tradeable "
+        "universe, per-instrument costs on sum|dw|)",
+        "PLACEBO RE-CHECK: quality/momentum/lowvol must stay ~unchanged across the sweep, since the "
+        "sweep does not touch them — if they move, the harness is wrong, not the finding",
+        "deflation uses realised trial dispersion",
+    ],
+    "decision_rule": {
+        "switch_requires_all": [
+            "primary clears (argmax != 0.5 AND deflated Sharpe > 0.95 at n_trials=15)",
+            "walk-forward prefers the new weight in a clear majority of months",
+            "direction consistent across BOTH horizons and BOTH size slices",
+            "this registration committed BEFORE any reseal",
+        ],
+        "otherwise": "keep 50/50 and PUBLISH THE NEGATIVE with equal prominence — '50/50 is robust "
+                     "to repairing value' is a real finding",
+        "not_permitted": ["reseal without a new registration", "a finer sweep after seeing the "
+                          "coarse one", "changing the metric", "dropping a slice that disagrees"],
+    },
+}
+
+
 def registration_sha() -> str:
     """SHA-256 over the registration, so a later edit is detectable the way mu:v1's hash makes a
     quiet universe change detectable. A changed registration means a NEW id, not a quiet edit."""
