@@ -2,6 +2,28 @@
 
 *Strategy memo · 2026-07-31 · companion to `adversarial-review-quant-stack-v1.md`*
 
+> **STATUS 2026-07-31: the inputs to §1's table are now MEASURED, and two were wrong.**
+>
+> | | assumed here | **measured** |
+> |---|---|---|
+> | s̄ (admitted pods, ex-duplicate) | 0.35 | **0.40** |
+> | ρ (mean pairwise, unconditional) | 0.12 | **0.0095** |
+>
+> ρ is an order of magnitude lower than assumed, so the formula's ceiling is ~4.1, not 1.01.
+> **But the formula does not describe this book.** Realized equal-capital Sharpe is **0.684**
+> against a predicted ~1.6, because pod vols span **5.0% (QV) to 30.9% (merger_arb)** and
+> equal-*capital* is nowhere near equal-*risk*. Allocation alone already moves **0.684 → 1.661**
+> (floored mean-variance) — more than this memo credited it.
+>
+> Two further corrections that change the argument's motivation, not its direction:
+> * ρ = 0.0095 is **selection-biased** — pods were admitted *on* a corr < 0.30 gate, so it cannot be
+>   read as an unbiased estimate of the next pod's correlation.
+> * §2's premise that the equity leg is probably factor replication is **refuted** (see
+>   `restatement-v2-2026-07-31.md`): QV carries real FF5+MOM alpha. That makes the
+>   transfer-coefficient work **more** valuable, not less — there is genuine signal to transfer.
+> * `merger_arb` shows mkt beta **0.438** and HML **0.585** — materially less orthogonal than its
+>   unconditional correlation implied, which is direct evidence for §4's tail-dependence argument.
+
 **Premise.** Assume F1–F12 are fixed: honest frictions, no outcome winsorization, exit-side survivorship, a real
 block bootstrap, factor attribution, one pre-registered allocator. The measurement is now trustworthy. The
 question is what has to change *architecturally* to get from the resulting number (my estimate: net portfolio

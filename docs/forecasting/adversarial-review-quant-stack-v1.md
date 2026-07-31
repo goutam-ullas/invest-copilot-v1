@@ -2,6 +2,22 @@
 
 *Review memo · 2026-07-31 · adversarial pass, code-anchored*
 
+> **STATUS 2026-07-31 (post-remediation). Two of this memo's own claims were WRONG. Read
+> `restatement-v2-2026-07-31.md` alongside it.**
+>
+> 1. **F1's prediction is REFUTED.** This memo argued the equity leg was probably purchasable
+>    HML+RMW. It is not. After every fix below, `qv_factor` still shows **+4.46%/yr FF5+MOM alpha at
+>    t = 3.97**, with modest loadings (HML 0.183, RMW 0.375) and R² 0.355. A factor clone shows large
+>    loadings and high R². The alpha is smaller than published but real.
+> 2. **F2 was ELEVEN sites, not three.** The count below is a ~4× undercount. The missed sites
+>    include `book_backtest._winsor_realized`, which reaches the pod admission gate by a second path.
+> 3. **F4 could not be built as specified.** `finra_short_interest` holds a single settlement date
+>    (2026-06-15); no PIT borrow history exists in data in hand, so borrow is now an explicitly
+>    labelled ASSUMPTION with a mandatory sensitivity sweep, not a measurement.
+>
+> What the remediation DID establish, on identical 259-month spans: QV Sharpe **1.698 → 0.910**,
+> maxDD **−7.2% → −20.7%**. The drawdown, not the Sharpe, is the figure that most misled.
+
 **Scope.** The forecasting/fund track as it stands on `main`: the survivorship-free Sharadar factor panel
 (`deep_backbone`/`factor_library`), the deterministic equity leg (`qv_pod`), the 22 pod modules, the pod
 admission gate (`pod_orthogonality`/`combined_book.pod_admission`), the five allocator tracks
