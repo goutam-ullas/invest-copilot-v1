@@ -1283,6 +1283,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260730_0232",
         module="app.migrations.versions.v20260730_0233_backfill_demo_user_flag",
     ),
+    Migration(
+        revision="20260731_0234",
+        down_revision="20260730_0233",
+        module="app.migrations.versions.v20260731_0234_ledger_scope",
+    ),
 ]
 
 

@@ -220,8 +220,33 @@ def _ensure_table(conn) -> None:
     # Additive columns for the pursued orthogonal threads (2026-07-23): the logprob log-odds tilt + the
     # adversarial bull/bear fair-value divergences (dispersion = bull_case_gap - bear_case_gap is derived at scoring)
     # + the deterministic seats tornado + sell-side (the equal-weight ensemble's remaining seats).
-    for col in ("beat_logodds REAL", "bull_case_gap REAL", "bear_case_gap REAL", "dcf_sensitivity_span REAL", "sellside_revision_momentum REAL"):
+    for col in ("beat_logodds REAL", "bull_case_gap REAL", "bear_case_gap REAL", "dcf_sensitivity_span REAL", "sellside_revision_momentum REAL",
+                # scope: lets one anchor hold an exploratory run and a real one
+                # without either seal invalidating the other. Default '' so every
+                # pre-existing row stays in the default-scope digest.
+                "scope TEXT DEFAULT ''"):
         _safe_add_column(conn, "signal_forward_ledger", col)
+    conn.execute(text("UPDATE signal_forward_ledger SET scope='' WHERE scope IS NULL"))
+    # Uniqueness must include scope, or the same symbol cannot exist under two
+    # scopes and a DELETE-then-INSERT writer would remove the sealed row.
+    #
+    # A NEW NAME, not a drop-and-recreate of ux_sfl_key. _ensure_table runs on
+    # every ledger operation, so rebuilding the index in place would re-do the work
+    # each call AND leave a window on every call where uniqueness is unenforced.
+    # Creating the wider index under its own name makes IF NOT EXISTS a real no-op
+    # after the first run, and the narrow index is dropped only once it is redundant.
+    try:
+        with conn.begin_nested():
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ux_sfl_key_scoped ON "
+                "signal_forward_ledger(symbol, region, anchor_date, model_version, scope)"))
+    except Exception:
+        pass
+    try:
+        with conn.begin_nested():
+            conn.execute(text("DROP INDEX IF EXISTS ux_sfl_key"))
+    except Exception:
+        pass
     conn.commit()
 
 
@@ -1648,12 +1673,25 @@ def _get_commitment_open(ledger: str, anchor: str, model_version: str, scope: st
         return None
 
 
-def _compute_signal_digest(conn, anchor_date: str, model_version: str) -> tuple[str | None, int]:
-    """(digest, n) over the signal ledger's sealed prediction columns for one (anchor, arm).
-    Shared by anchor_digest (read) and the seal-time commitment (write)."""
+def _compute_signal_digest(conn, anchor_date: str, model_version: str,
+                           scope: str = "") -> tuple[str | None, int]:
+    """(digest, n) over the signal ledger's sealed prediction columns for one
+    (anchor, arm, SCOPE). Shared by anchor_digest (read) and the seal-time
+    commitment (write).
+
+    `scope` defaults to "" and every pre-existing row is "", so the row set behind
+    every historical digest is unchanged byte-for-byte — which is the only reason
+    this can be added to a table backing a published record. Scope deliberately
+    does NOT enter the canonical string below: changing the recipe would make every
+    historical seal look tampered with, the exact failure it exists to detect.
+
+    Without this, a 3-name smoke run and the 47-name real run at one anchor were
+    indistinguishable, so the second seal broke the first one's commitment.
+    """
     rows = conn.execute(text(
         "SELECT * FROM signal_forward_ledger WHERE anchor_date=:a AND model_version=:mv "
-        "ORDER BY symbol"), {"a": anchor_date, "mv": model_version}).fetchall()
+        "AND COALESCE(scope,'')=:sc ORDER BY symbol"),
+        {"a": anchor_date, "mv": model_version, "sc": scope or ""}).fetchall()
     h = hashlib.sha256()
     n = 0
     for r in rows:

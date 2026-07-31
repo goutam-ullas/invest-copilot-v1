@@ -132,11 +132,19 @@ def _pack_for(conn, arm_id: str, symbol: str, anchor: str, cache: dict,
 
 def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None,
                   arm_ids: list[str] | None = None, region: str = "us",
-                  dry_run: bool = True, progress: str | None = None) -> dict:
+                  dry_run: bool = True, progress: str | None = None,
+                  scope: str = "") -> dict:
     """Sample every arm on every symbol at `anchor` and write one ledger cell each.
 
     `dry_run` defaults TRUE. This spends money, and a spend path whose safe state
     is "go" is one typo from an unintended run.
+
+    `scope` names the RUN, and each scope seals independently at the same anchor.
+    Without it an exploratory run permanently burned a date: a 3-name smoke and the
+    47-name real run were indistinguishable to the digest, so the second seal broke
+    the first one's commitment and the anchor read `verified=False` forever, with
+    nothing actually tampered with. Default "" is the plain production run; pass
+    e.g. "smoke" for a test pass so it cannot poison the real one.
     """
     anchor = anchor or fl._today()
     arm_ids = list(arm_ids or ar.llm_arms())      # retired arms excluded by default
@@ -145,7 +153,7 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
     est = ar.estimate_cost_usd(arm_ids, n_symbols=len(syms), calls_per_name=1)
     if dry_run:
         return {"ok": True, "dry_run": True, "anchor": anchor, "arms": arm_ids,
-                "n_symbols": len(syms), "estimate": est,
+                "n_symbols": len(syms), "estimate": est, "scope": scope,
                 "model_versions": [model_version_for(a) for a in arm_ids]}
 
     # A stale anchor is REFUSED, not warned about. Sealing one after the fact
@@ -212,7 +220,7 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
                         continue
                     _upsert(conn, symbol=sym, region=region, anchor=anchor,
                             arm_id=aid, kernel=kernel, sig=sig, output=out[0],
-                            pack_sha=(pack or {}).get("pack_sha"))
+                            pack_sha=(pack or {}).get("pack_sha"), scope=scope)
                     conn.commit()
                     written += 1
                     per_arm[aid]["written"] += 1
@@ -234,9 +242,9 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
                 continue
             mv = model_version_for(aid)
             try:
-                dig, n = fl._compute_signal_digest(conn, anchor, mv)
+                dig, n = fl._compute_signal_digest(conn, anchor, mv, scope)
                 seals[aid] = fl._record_commitment(
-                    conn, fl._COMMIT_LEDGER_SIGNAL, anchor, mv, "", dig, n,
+                    conn, fl._COMMIT_LEDGER_SIGNAL, anchor, mv, scope, dig, n,
                     universe_id=mu.MEASUREMENT_UNIVERSE_ID,
                     universe_sha=getattr(mu, "universe_sha", lambda: None)(),
                     readout_rule=mu.READOUT_RULE)
@@ -244,7 +252,7 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
                 log.warning("seal failed for %s@%s: %s", aid, anchor, e)
 
     return {"ok": True, "anchor": anchor, "arms": arm_ids, "attempted": attempted,
-            "written": written, "per_arm": per_arm,
+            "written": written, "per_arm": per_arm, "scope": scope,
             "registration_sha": ar.registration_sha(),
             "skipped": skipped[:50], "n_skipped": len(skipped),
             "seals": {k: {"digest": (v or {}).get("committed_digest"),
@@ -277,7 +285,7 @@ def _bar_text(conn, symbol: str, region: str, arm_id: str, apply_fix: bool) -> s
 
 def _upsert(conn, *, symbol: str, region: str, anchor: str, arm_id: str,
             kernel: dict | None, sig: dict, output: dict,
-            pack_sha: str | None) -> None:
+            pack_sha: str | None, scope: str = "") -> None:
     mv = model_version_for(arm_id)
     col = sig["column"]
     # Column name comes from the sealed registration, never from a caller. Checked
@@ -291,6 +299,7 @@ def _upsert(conn, *, symbol: str, region: str, anchor: str, arm_id: str,
 
     row = {
         "sym": symbol, "reg": region, "anc": anchor, "mv": mv, "uni": ARM_UNIVERSE,
+        "scope": scope or "",
         "spot": (kernel or {}).get("spot"),
         "ic5": (kernel or {}).get("implied_5y_cagr"),
         "tm": output.get("terminal_margin") if isinstance(output, dict) else None,
@@ -311,29 +320,38 @@ def _upsert(conn, *, symbol: str, region: str, anchor: str, arm_id: str,
     except (TypeError, ValueError):
         row["tm"] = None
 
+    # DELETE is SCOPE-QUALIFIED. Without the scope predicate this would delete the
+    # sealed row of a different run for the same symbol — silently destroying
+    # committed evidence to make room for a re-run.
     conn.execute(text("DELETE FROM signal_forward_ledger WHERE symbol=:sym AND "
-                      "region=:reg AND anchor_date=:anc AND model_version=:mv"), row)
+                      "region=:reg AND anchor_date=:anc AND model_version=:mv "
+                      "AND COALESCE(scope,'')=:scope"), row)
     pj_expr = ":pj" if conn.engine.dialect.name == "sqlite" else "CAST(:pj AS JSONB)"
     conn.execute(text(f"""
         INSERT INTO signal_forward_ledger
           (symbol, region, anchor_date, model_version, universe, spot,
-           implied_5y_cagr, terminal_margin, wacc, {col}, packet_json)
-        VALUES (:sym,:reg,:anc,:mv,:uni,:spot,:ic5,:tm,:wacc,:sigval,{pj_expr})
+           implied_5y_cagr, terminal_margin, wacc, {col}, packet_json, scope)
+        VALUES (:sym,:reg,:anc,:mv,:uni,:spot,:ic5,:tm,:wacc,:sigval,{pj_expr},:scope)
     """), row)
 
 
-def coverage(anchor: str | None = None) -> dict:
-    """What each arm has accrued at an anchor. Read-only; costs nothing."""
+def coverage(anchor: str | None = None, scope: str | None = None) -> dict:
+    """What each arm has accrued at an anchor. Read-only; costs nothing.
+
+    `scope=None` counts EVERY scope, so a coverage read cannot report a run as
+    empty just because it landed under a different one."""
     anchor = anchor or fl._today()
-    out: dict = {"anchor": anchor, "arms": {}}
+    out: dict = {"anchor": anchor, "scope": scope, "arms": {}}
     try:
         with get_engine().connect() as conn:
             for aid in ar.llm_arms(include_retired=True):
                 mv = model_version_for(aid)
-                n = conn.execute(text(
-                    "SELECT COUNT(*) FROM signal_forward_ledger "
-                    "WHERE anchor_date=:a AND model_version=:mv"),
-                    {"a": anchor, "mv": mv}).scalar() or 0
+                q = ("SELECT COUNT(*) FROM signal_forward_ledger "
+                     "WHERE anchor_date=:a AND model_version=:mv")
+                p = {"a": anchor, "mv": mv}
+                if scope is not None:
+                    q += " AND COALESCE(scope,'')=:sc"; p["sc"] = scope
+                n = conn.execute(text(q), p).scalar() or 0
                 out["arms"][aid] = {"model_version": mv, "n_cells": int(n),
                                     "retired": ar.ARMS[aid].get("role") == "retired",
                                     "model": ar.ARMS[aid]["model"]}

@@ -16,6 +16,8 @@ returns under a readout rule fixed before any outcome existed.
     python -m scripts.accrue_arm_anchor --coverage         # read-only, costs nothing
     python -m scripts.accrue_arm_anchor --go --symbols=A,B # subset (smoke first)
     python -m scripts.accrue_arm_anchor --go --universe=ru # ru:v2 instead of mu:v1
+    python -m scripts.accrue_arm_anchor --go --scope=smoke   # a test pass that
+                                                             # cannot burn the anchor
 
 Spending also requires ARMS_LLM_SPEND_AUTHORIZED=1; --go alone will not do it.
 Two independent gates, because the estimate is the thing worth reading twice.
@@ -45,17 +47,20 @@ def main() -> int:
 
     symbols = None
     anchor = None
+    scope = ""
     for a in args:
         if a.startswith("--symbols="):
             symbols = [x.strip().upper() for x in a.split("=", 1)[1].split(",") if x.strip()]
         elif a.startswith("--anchor="):
             anchor = a.split("=", 1)[1]
+        elif a.startswith("--scope="):
+            scope = a.split("=", 1)[1]
         elif a == "--universe=ru":
             from app.evals import research_universe as ru
             symbols = list(ru.xe_coverable())
 
     go = "--go" in args
-    res = aa.accrue_anchor(anchor=anchor, symbols=symbols, dry_run=not go)
+    res = aa.accrue_anchor(anchor=anchor, symbols=symbols, dry_run=not go, scope=scope)
     print(json.dumps(res, indent=1, default=str))
 
     if not go:
