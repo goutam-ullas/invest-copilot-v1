@@ -75,16 +75,22 @@ export function MaturityBar({ pct, label }: { pct: number; label?: string }) {
   );
 }
 
-/** The realistic-vs-optimistic haircut table (design §4.2) — always adjacent to any backtest number. */
+/** The realistic-vs-optimistic haircut table (design §4.2) — always adjacent to any backtest number.
+ *  RESTATED 2026-07-31. These rows are now measured rather than estimated; see
+ *  docs/forecasting/restatement-v2-2026-07-31.md. The market-beta row previously said "≈ 0 by
+ *  design", which is no longer true and was a risk statement, not a performance one — the long/short
+ *  book that made it true has been retired. */
 const HAIRCUT_ROWS = [
-  { component: "Equity leg (long/short)", backtest: "~1.3 Sharpe (n≈19)", realistic: "~0.6",
-    why: "Deterministic proxy, single regime, borrow/impact costs, no live edge yet proven." },
-  { component: "Blended multi-strat book", backtest: "~1.15–1.5 (equal-capital, in-sample)", realistic: "~1.0",
-    why: "Pods are drawdown insurance, not Sharpe boosters; a QV-only book already ties the diversified one out-of-sample." },
-  { component: "Drawdown", backtest: "~ −4% (backtest, smooth)", realistic: "size for ~ −15%",
-    why: "Backtests understate tails; crisis-fragile pods (merger-arb, FX carry) cluster losses." },
-  { component: "Market beta / correlation", backtest: "≈ 0 by design", realistic: "≈ 0 (this one holds)",
-    why: "The value is diversification, NOT beating the S&P. Index funds win bull markets; this book is meant to not move with them." },
+  { component: "Equity leg (long-only, active)", backtest: "0.73 Sharpe · 1.51% alpha (t 2.90)", realistic: "~2%/yr active return",
+    why: "Measured over 259 months after removing a look-ahead in the research code, marking delisted companies, and excluding untradeable ones. Survives re-choosing the signal point-in-time and a penalty for the nine variants tested." },
+  { component: "Equity leg (long/short) — RETIRED", backtest: "previously ~1.3–1.7 Sharpe", realistic: "0.28 · alpha not significant",
+    why: "Does not survive the cost and availability of borrowing shares to short. The edge sat in small, cheap companies that often cannot be borrowed at any price; it needs blended borrow under ~46bps to stay significant, below even large-cap rates." },
+  { component: "Blended multi-strat book", backtest: "previously ~1.15–1.5 (equal-capital)", realistic: "no figure published",
+    why: "None of the return-seeking pods currently beats what the best of 22 tested strategies would show by chance. Averaging strategies whose individual edges are not established does not create one." },
+  { component: "Drawdown", backtest: "previously ~ −4% (smooth)", realistic: "−20.7% measured; assume worse",
+    why: "The old figure came from code that clipped the worst monthly outcomes, so a real drawdown could never appear. Removing that nearly tripled it. Crisis-fragile pods (merger-arb −43% in 2008, credit carry −18%, FX carry −17%) cluster losses." },
+  { component: "Market beta / correlation", backtest: "previously ≈ 0 by design", realistic: "FULL equity beta underneath",
+    why: "NO LONGER MARKET-NEUTRAL. The long-only book is an overlay on an equity allocation: its −9.2% is how far it fell behind its benchmark, while a holder still takes the full fall of the market, which exceeded −50% in 2008. The crisis-hedge sleeve offsets part of that and is held on its crisis record, not its Sharpe." },
 ];
 
 export function HaircutTable() {
