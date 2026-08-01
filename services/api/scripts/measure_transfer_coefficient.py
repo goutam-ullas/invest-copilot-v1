@@ -52,6 +52,7 @@ def main() -> int:
     from app.evals.qv_pod import QV_SIG, TERCILE, FWD_DAYS, _monthly_anchors
     from app.evals.deep_backbone import _finite
     from app.evals.risk_model import RiskModel, estimate
+    from app.evals.mvo import book_weights_mvo
     from app.db import get_engine
 
     flib.HORIZONS = (FWD_DAYS,)
@@ -137,25 +138,46 @@ def main() -> int:
         except Exception as e:  # noqa: BLE001
             rm_note = f"ERROR {e}"[:90]
 
+        # --- MVO on the identical cross-section, across the risk-weight dial
+        mvo_out = {}
+        if rm is not None:
+            for theta in (0.0, 0.5, 1.0):
+                _w, _d = book_weights_mvo(alpha, sectors, rm, risk_weight=theta,
+                                          return_diagnostics=True)
+                if _d.get("ok"):
+                    mvo_out[theta] = {"tc": _d["tc"], "vol": _d["vol_ann"],
+                                      "n": _d["n_nonzero"]}
+
         rows.append({"anchor": a, "n": len(alpha), "tc_tercile": tc_terc, "tc_prop": tc_prop,
                      "book_vol_gross2": vol_t, "mkt_exposure": ex.get("market"),
                      "uncovered_names": n_drop, "net_drift_from_uncovered": drift,
-                     "risk_model": rm_note})
+                     "mvo": mvo_out, "risk_model": rm_note})
+        m1 = mvo_out.get(1.0) or {}
         print(f"  {a}  n={len(alpha):>4}  TC(tercile)={tc_terc if tc_terc is None else round(tc_terc,3)}"
-              f"  TC(prop)={tc_prop if tc_prop is None else round(tc_prop,3)}"
-              f"  vol@gross2={None if vol_t is None else round(vol_t,4)}"
-              f"  uncovered={n_drop} drift={drift}  [{rm_note}]", flush=True)
+              f"  TC(mvo θ=1)={m1.get('tc')}  vol(mvo)={m1.get('vol')}"
+              f"  TC(mvo θ=.5)={(mvo_out.get(0.5) or {}).get('tc')}"
+              f"  uncovered={n_drop}  [{rm_note}]", flush=True)
+
+    def _med(vals):
+        vals = [v for v in vals if v is not None]
+        return round(statistics.median(vals), 4) if vals else None
 
     tcs = [r["tc_tercile"] for r in rows if r["tc_tercile"] is not None]
     out = {
         "n_anchors": len(rows),
-        "tc_tercile_median": round(statistics.median(tcs), 4) if tcs else None,
-        "tc_tercile_mean": round(statistics.fmean(tcs), 4) if tcs else None,
+        "tc_tercile_median": _med(tcs),
         "tc_tercile_min": round(min(tcs), 4) if tcs else None,
         "tc_tercile_max": round(max(tcs), 4) if tcs else None,
         "risk_model_ok": sum(1 for r in rows if (r["risk_model"] or "").startswith("K=")),
-        "detail": rows,
     }
+    for th in (0.0, 0.5, 1.0):
+        out[f"tc_mvo_theta{th}_median"] = _med([(r["mvo"].get(th) or {}).get("tc") for r in rows])
+        out[f"vol_mvo_theta{th}_median"] = _med([(r["mvo"].get(th) or {}).get("vol") for r in rows])
+    if out["tc_tercile_median"] and out.get("tc_mvo_theta1.0_median"):
+        out["tc_multiplier_theta1"] = round(out["tc_mvo_theta1.0_median"] / out["tc_tercile_median"], 3)
+    if out["tc_tercile_median"] and out.get("tc_mvo_theta0.5_median"):
+        out["tc_multiplier_theta0.5"] = round(out["tc_mvo_theta0.5_median"] / out["tc_tercile_median"], 3)
+    out["detail"] = rows
     print(json.dumps(out, indent=2, default=str))
     return 0
 
