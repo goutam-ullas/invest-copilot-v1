@@ -282,6 +282,27 @@ PRE_REGISTRATION: dict[str, Any] = {
          "note": ("isolates WITHHOLDING the anchor from the elicitation schema; "
                   "companion process readout is consensus-independence rho, which "
                   "must FALL for the architecture to have done anything")},
+        # Declared 2026-08-01, BEFORE the first full accrual. The bar handed to the
+        # anchored arms is over-attributed for a minority of names: measured on
+        # n=86, 41 sit within 5pp of sell-side consensus revenue growth while ~20
+        # imply >20% CAGR and over-attribute by a median +14.5pp. SIX candidate
+        # causes were measured and none explain it (margin_start, operating NWC,
+        # the reinvestment identity, the fade parameter, the prior widths, TTM
+        # margins), so it is being carried rather than fixed.
+        #
+        # A saturation probe showed the primary arm SPREADS on well-behaved names
+        # (0/4 at the floor, one +1) and pins to -2 only where the bar is extreme —
+        # a true signal about the bar, not noise. So the tail is a COVARIATE, not a
+        # contaminant, and the honest treatment is to declare the split in advance
+        # rather than discover it in the results. `implied_minus_consensus` is
+        # recorded on every cell so this is computable without re-deriving anything.
+        {"comparison": f"{PRIMARY_ARM} vs {CONTROL_ARM} | STRATUM: bar_well_behaved "
+                       f"(|implied - consensus| < 5pp at the anchor)",
+         "metric": "benchmark_relative_excess_return", "paired": True,
+         "note": ("pre-declared stratification on BAR QUALITY, fixed before any "
+                  "cell accrued. Splitting after seeing outcomes would be two "
+                  "chances at a result; splitting on a covariate measured at the "
+                  "anchor is not.")},
     ],
     # Bonferroni over the secondary family. Stated as a number so it cannot be
     # quietly relaxed when a secondary result looks promising.
@@ -363,6 +384,13 @@ PRE_REGISTRATION: dict[str, Any] = {
             "exit_multiple": "XE_INVERSION_EXIT_MULTIPLE_ENABLED",
             "quality_exit_premium": "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED",
             "quality_wacc": "XE_INVERSION_QUALITY_WACC_ENABLED",
+            # Phase 0 repairs, added 2026-08-01 when they were enabled in prod.
+            # Omitting them would have left every cell unable to say whether it
+            # was priced before or after the repair -- exactly the hole this
+            # fingerprint exists to close.
+            "margin_start_latest": "XE_INVERSION_MARGIN_START_LATEST",
+            "nwc_operating_only": "XE_NWC_OPERATING_ONLY",
+            "growth_reinvestment": "XE_INVERSION_GROWTH_REINVESTMENT",
         },
         "kernel_note": ("apply_fix=True to MATCH the bar the sampler shows the model "
                         "(expectations_inversion is called with apply_fix=True). A "

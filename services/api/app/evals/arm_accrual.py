@@ -199,6 +199,7 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
             # CPU-throttled worker -- but it also meant the anchored arms could in
             # principle be shown bars computed at different moments.
             bar_anchored = _bar_text(conn, sym, region, "__anchored__", apply_fix)
+            gap_meta = _consensus_gap(conn, sym, (kernel or {}).get("implied_5y_cagr"))
             for aid in arm_ids:
                 attempted += 1
                 try:
@@ -220,7 +221,8 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
                         continue
                     _upsert(conn, symbol=sym, region=region, anchor=anchor,
                             arm_id=aid, kernel=kernel, sig=sig, output=out[0],
-                            pack_sha=(pack or {}).get("pack_sha"), scope=scope)
+                            pack_sha=(pack or {}).get("pack_sha"), scope=scope,
+                            gap_meta=gap_meta)
                     conn.commit()
                     written += 1
                     per_arm[aid]["written"] += 1
@@ -261,6 +263,56 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
                       for k, v in seals.items()}}
 
 
+def _consensus_gap(conn, symbol: str, implied: float | None) -> dict | None:
+    """implied 5y CAGR minus sell-side consensus revenue growth, at the anchor.
+
+    Recorded on every cell so the PRE-DECLARED bar-quality stratification is
+    computable later without re-deriving the kernel — which would be impossible
+    after any kernel change, since `implied_expectations` holds no rows.
+
+    Consensus is a legitimate YARDSTICK here even though it is NOT a legitimate
+    PRIOR: measuring against the street is fine, being anchored to it is not.
+
+    KNOWN LIMIT, stated because it is unmeasured noise in every gap number: the
+    consensus series spans 1-4 years depending on how many annual estimates a name
+    has, while `implied` is always 5y. The horizons are not matched.
+    """
+    if implied is None:
+        return None
+    try:
+        from datetime import date, datetime
+
+        def _d(x):
+            if isinstance(x, datetime):
+                return x.date()
+            if isinstance(x, date):
+                return x
+            return datetime.strptime(str(x)[:10], "%Y-%m-%d").date()
+
+        est = conn.execute(text(
+            "SELECT period_end, rev_est_mean FROM consensus_estimates "
+            "WHERE symbol=:s AND period_type='annual' AND rev_est_mean > 0 "
+            "ORDER BY period_end"), {"s": symbol}).fetchall()
+        if len(est) < 2:
+            return None
+        d0, r0 = _d(est[0][0]), float(est[0][1])
+        d1, r1 = _d(est[-1][0]), float(est[-1][1])
+        yrs = (d1 - d0).days / 365.25
+        if yrs < 0.9 or r0 <= 0:
+            return None
+        cg = (r1 / r0) ** (1 / yrs) - 1
+        return {"consensus_rev_cagr": round(cg, 6),
+                "consensus_span_years": round(yrs, 2),
+                "implied_minus_consensus": round(float(implied) - cg, 6),
+                "bar_well_behaved": abs(float(implied) - cg) < 0.05}
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
 def _bar_text(conn, symbol: str, region: str, arm_id: str, apply_fix: bool) -> str:
     """The implied-expectations line shown to anchored arms.
 
@@ -285,7 +337,8 @@ def _bar_text(conn, symbol: str, region: str, arm_id: str, apply_fix: bool) -> s
 
 def _upsert(conn, *, symbol: str, region: str, anchor: str, arm_id: str,
             kernel: dict | None, sig: dict, output: dict,
-            pack_sha: str | None, scope: str = "") -> None:
+            pack_sha: str | None, scope: str = "",
+            gap_meta: dict | None = None) -> None:
     mv = model_version_for(arm_id)
     col = sig["column"]
     # Column name comes from the sealed registration, never from a caller. Checked
@@ -313,6 +366,9 @@ def _upsert(conn, *, symbol: str, region: str, anchor: str, arm_id: str,
                           # so without this a later kernel change makes old and new
                           # cells incomparable while both cite the same registration.
                           "kernel": ar.kernel_fingerprint(),
+                          # Bar quality at the anchor — the covariate the
+                          # pre-declared stratified secondary splits on.
+                          "bar_quality": gap_meta,
                           "registration_sha": ar.registration_sha()}, default=str),
     }
     try:
