@@ -71,22 +71,24 @@ const EQUITY_LADDER: Step[] = [
 // ---------------------------------------------------------------------------
 // ALPHA pods — judged on edge. corr→book is LEAVE-ONE-OUT. "Survives search" is the
 // deflated-Sharpe probability at 22 candidate pods (Bailey & López de Prado).
+// Recomputed 2026-08-01 at PER-INSTRUMENT costs (previously a flat 10bps for every pod, from FX to
+// mid-cap equity). The ranking changed — fx_carry and merger_arb swapped — but no pod's verdict did.
 // ---------------------------------------------------------------------------
 type AlphaRow = {
   pod: string; sharpe: number; vol: number | null; cbook: number; dsr: number;
   gfc: number | null; cspy: number | null; n: number; flag?: string;
 };
 const ALPHA_PODS: AlphaRow[] = [
-  { pod: "merger_arb:v1", sharpe: 0.418, vol: 0.309, cbook: -0.165, dsr: 0.870, gfc: -0.432, cspy: 0.220, n: 309,
+  { pod: "merger_arb:v1", sharpe: 0.404, vol: 0.309, cbook: -0.164, dsr: 0.832, gfc: -0.432, cspy: 0.220, n: 309,
     flag: "GFC −43%, COVID −22%" },
-  { pod: "fx_carry:v1 — G10", sharpe: 0.400, vol: 0.073, cbook: -0.213, dsr: 0.817, gfc: -0.171, cspy: 0.434, n: 533,
+  { pod: "fx_carry:v1 — G10", sharpe: 0.419, vol: 0.073, cbook: -0.216, dsr: 0.834, gfc: -0.171, cspy: 0.434, n: 533,
     flag: "fair-weather: correlation flips to +0.25 in the book's worst months" },
-  { pod: "cot_positioning:v2", sharpe: 0.295, vol: 0.050, cbook: -0.063, dsr: 0.559, gfc: -0.078, cspy: 0.105, n: 245 },
-  { pod: "futures_tsmom:v1 — futures trend", sharpe: 0.287, vol: 0.035, cbook: 0.017, dsr: 0.547, gfc: 0.061, cspy: -0.020, n: 245 },
+  { pod: "cot_positioning:v2", sharpe: 0.366, vol: 0.050, cbook: -0.062, dsr: 0.661, gfc: -0.078, cspy: 0.105, n: 245 },
+  { pod: "futures_tsmom:v1 — futures trend", sharpe: 0.323, vol: 0.035, cbook: 0.015, dsr: 0.595, gfc: 0.061, cspy: -0.020, n: 245 },
   { pod: "qv_factor:v1 — quality+value, long/short", sharpe: 0.283, vol: 0.062, cbook: 0.074, dsr: 0.545, gfc: 0.143, cspy: -0.086, n: 259,
     flag: "retired as a long/short book — see the equity core above" },
-  { pod: "credit_carry:v1 — IG", sharpe: 0.274, vol: 0.045, cbook: 0.061, dsr: 0.527, gfc: -0.181, cspy: 0.184, n: 287 },
-  { pod: "carry_curve:v1 — duration", sharpe: 0.246, vol: 0.104, cbook: -0.016, dsr: 0.471, gfc: 0.149, cspy: -0.260, n: 288 },
+  { pod: "credit_carry:v1 — IG", sharpe: 0.295, vol: 0.045, cbook: 0.06, dsr: 0.549, gfc: -0.181, cspy: 0.184, n: 287 },
+  { pod: "carry_curve:v1 — duration", sharpe: 0.25, vol: 0.104, cbook: -0.015, dsr: 0.462, gfc: 0.149, cspy: -0.260, n: 288 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -95,11 +97,11 @@ const ALPHA_PODS: AlphaRow[] = [
 // ---------------------------------------------------------------------------
 type HedgeRow = { pod: string; sharpe: number; cbook: number; tailCorr: number; pays: string; meanCrisis: number; best: string };
 const HEDGE_PODS: HedgeRow[] = [
-  { pod: "long_vol_tail_mt:v1 — VIXM", sharpe: -0.032, cbook: -0.176, tailCorr: -0.271, pays: "3 of 5", meanCrisis: 0.221,
+  { pod: "long_vol_tail_mt:v1 — VIXM", sharpe: -0.039, cbook: -0.176, tailCorr: -0.271, pays: "3 of 5", meanCrisis: 0.221,
     best: "COVID +84.0%, Volmageddon +23.9%, EU 2011 +24.2%" },
-  { pod: "macro_rotation:v1", sharpe: 0.102, cbook: 0.000, tailCorr: -0.109, pays: "5 of 7", meanCrisis: 0.044,
+  { pod: "macro_rotation:v1", sharpe: 0.124, cbook: 0.000, tailCorr: -0.109, pays: "5 of 7", meanCrisis: 0.044,
     best: "dot-com +12.7%, inflation 2022 +15.2%" },
-  { pod: "country_rotation:v1", sharpe: 0.318, cbook: -0.079, tailCorr: -0.015, pays: "5 of 8", meanCrisis: 0.017,
+  { pod: "country_rotation:v1", sharpe: 0.309, cbook: -0.079, tailCorr: -0.015, pays: "5 of 8", meanCrisis: 0.017,
     best: "dot-com +5.4%, GFC +5.5%" },
 ];
 
