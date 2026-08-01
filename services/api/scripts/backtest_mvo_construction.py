@@ -173,7 +173,14 @@ def main() -> int:
             nsec = len(sec_ls)
             if args.book == "long_only":
                 nl = len(sec_ls)
-                w_t = {t: w / nl for t, w in lo_w.items()}
+                # Non-held names must appear at weight ZERO, not be absent. transfer_coefficient()
+                # intersects its two dicts, so a book containing only its holdings gets its TC
+                # measured over the top tercile ALONE -- where every weight is equal by construction,
+                # giving a spurious ~0.02. Returns are unaffected (absent == 0 contribution); only
+                # the TC statistic was wrong.
+                w_t = {t: 0.0 for t in alpha}
+                for t, w in lo_w.items():
+                    w_t[t] = w / nl
                 bw = {t: w / nl for t, w in bench_w.items()}
                 det_t[a] = {"w": w_t, "bench_w": bw, "shorts": set(),
                             "ret": (sum(w_t[s] * rets[s] for s in w_t if s in rets)
