@@ -241,6 +241,11 @@ XE_INVERSION_GROWTH_REINVESTMENT = os.getenv(
 # Sales-to-capital sanity band. Outside it the invested-capital figure is not
 # usable (negative equity, financials, data gaps) and the legacy path is kept.
 _S2C_LO, _S2C_HI = 0.2, 12.0
+# Reinvestment ceiling as a fraction of NOPAT. Section 2.4 of the design program
+# mandated a cap "so the identity cannot make growth impossible"; omitting it made
+# the price function non-monotone and negative, and cost 31.3% of panel
+# invertibility. A firm cannot reinvest more than it earns indefinitely.
+_REINVEST_MAX_FRAC = float(os.getenv("XE_INVERSION_REINVEST_MAX_FRAC", "0.80"))
 
 
 # Driver bounds (g0, fade λ, steady-state margin m*, margin-ramp horizon T).
@@ -319,16 +324,42 @@ def implied_price(drivers: dict[str, float], ctx: _Ctx) -> float:
         # With the identity on: maintenance (D&A proxy) + growth capital
         # (delta-revenue / sales-to-capital), which are disjoint, so growth is
         # charged exactly once.
+        nopat_proxy = ebitda * (1.0 - ctx.tax)
         if (XE_INVERSION_GROWTH_REINVESTMENT and ctx.s2c and ctx.maint_pct is not None
                 and _S2C_LO <= ctx.s2c <= _S2C_HI):
             reinvest = rev * ctx.maint_pct + max(0.0, rev - rev_prev) / ctx.s2c
+            # CAP, mandated by economic-constraints-program-v1 section 2.4 ("so the
+            # identity cannot make growth impossible") and NOT implemented in the
+            # first version. Without it `implied_price` becomes HUMP-SHAPED in g0 and
+            # goes negative: measured, ADI's maximum reachable price at ANY growth
+            # rate was ~56 against a spot of 162, so the solve was genuinely
+            # ill-posed and 238 of 736 panel cells stopped inverting (-31.3%).
+            # A firm cannot reinvest more than it earns indefinitely; beyond this it
+            # is raising capital, which the equity-value kernel does not model.
+            reinvest = min(reinvest, max(0.0, nopat_proxy) * _REINVEST_MAX_FRAC)
         else:
             reinvest = rev * ctx.capex
-        fcf = ebitda * (1.0 - ctx.tax) - reinvest - rev * ctx.nwc
+        fcf = nopat_proxy - reinvest - rev * ctx.nwc
         pv += fcf / ((1.0 + ctx.wacc) ** _disc_exp(t, ctx.midyear))
         last_fcf = fcf
     tg = min(ctx.g_term, ctx.wacc - 0.01)
-    tv_gordon = last_fcf * (1.0 + tg) / (ctx.wacc - tg)
+    # TERMINAL FCF must carry the TERMINAL growth charge, not year 5's.
+    #
+    # The first version capitalised `last_fcf` at ~11-13x while that cash flow still
+    # bore the year-5 GROWTH capital charge — capitalising a transitional burden
+    # into perpetuity. Measured as ~70% of the price gap that made ADI uninvertible.
+    # In perpetuity the firm grows at g_term, so it reinvests to fund g_term:
+    # Damodaran's reinvestment rate = g / ROIC, expressed here through the same
+    # sales-to-capital conversion the explicit period uses.
+    if (XE_INVERSION_GROWTH_REINVESTMENT and ctx.s2c and ctx.maint_pct is not None
+            and _S2C_LO <= ctx.s2c <= _S2C_HI):
+        _nopat_n = rev * margin * (1.0 - ctx.tax)
+        _term_reinvest = rev * ctx.maint_pct + (rev * max(0.0, tg)) / ctx.s2c
+        _term_reinvest = min(_term_reinvest, max(0.0, _nopat_n) * _REINVEST_MAX_FRAC)
+        terminal_fcf = _nopat_n - _term_reinvest - rev * ctx.nwc
+    else:
+        terminal_fcf = last_fcf
+    tv_gordon = terminal_fcf * (1.0 + tg) / (ctx.wacc - tg)
     if ctx.exit_multiple is not None:
         # Blend Gordon growth with a terminal EV/EBITDA exit multiple, mirroring
         # the production forward_model. `rev` and `margin` hold their year-N
