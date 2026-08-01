@@ -157,6 +157,56 @@ _DEFENSIVE_SECTORS = {
     "Consumer Staples", "Consumer Defensive", "Utilities",
 }
 
+# --- Phase 0 fix A: margin_start must be the CURRENT margin ------------------
+# `margin_now` reads `ebitda_margin_avg`, a 5-FY RECENCY-WEIGHTED AVERAGE, and
+# feeds it to `_Ctx(margin_start=...)` — the year-0 margin a projection ramps
+# FROM. A trailing average is not a starting point. forward_model already computes
+# `ebitda_margin_latest` and its own comment says it exists "for scenario starting
+# point"; the inversion simply reads the wrong key.
+#
+# MEASURED across ru:v2 (n=91): the average understates the current margin for
+# 76.9% of names — median -2.70pp, p90 -19.58pp, >5pp for 42.9%. AVGO 37.6% vs
+# 56.2%; NVDA 54.1% vs 76.1%. Starting a projection ~19pp below where the company
+# actually is digs a hole that the solver then fills with revenue growth, which is
+# a large part of the "over-attribution" this work set out to explain.
+#
+# BOTH USES MOVE TOGETHER, and that is load-bearing. `margin_now` also anchors the
+# terminal prior (`mstar_mu = margin_now + cohort_delta`). Fixing only the start
+# would have AVGO begin at 56.2% and ramp DOWN to ~37.6% — a large modelled margin
+# collapse that would demand MORE growth, not less, making the defect worse. The
+# cohort prior is a CHANGE in margin, so it belongs on top of where the company
+# actually is.
+#
+# Default OFF → byte-identical to the sealed kernel. Gate it on, measure against
+# docs/forecasting/artifacts/xe_inversion_baseline_pre_phase0.json, then decide.
+XE_INVERSION_MARGIN_START_LATEST = os.getenv(
+    "XE_INVERSION_MARGIN_START_LATEST", "0").lower() in ("1", "true", "yes")
+
+
+def _margin_now(historical: dict) -> float:
+    """The margin a projection starts FROM.
+
+    Returns the latest observed margin when the fix is enabled, else the legacy
+    trailing average. Falls back through avg -> 0.15 so a missing latest can never
+    make this raise or return None.
+    """
+    latest = historical.get("ebitda_margin_latest")
+    avg = historical.get("ebitda_margin_avg")
+    if XE_INVERSION_MARGIN_START_LATEST and latest is not None:
+        try:
+            v = float(latest)
+            # A single loss-making or blowout year should not become the whole
+            # projection's starting point; fall back rather than propagate an
+            # obviously unusable value.
+            if -0.50 < v < 0.90:
+                return v
+        except (TypeError, ValueError):
+            pass
+    if avg is not None:
+        return float(avg)
+    return float(latest) if latest is not None else 0.15
+
+
 # Driver bounds (g0, fade λ, steady-state margin m*, margin-ramp horizon T).
 _BOUNDS = {
     "g0": (-0.15, 0.60),
@@ -490,9 +540,7 @@ def _driver_priors(historical: dict, cohort: dict | None, conn) -> tuple[dict, d
     conservative historical / default fallbacks. Weakly-identified shape
     drivers (λ, T) get wide priors so the regularizer moves them first."""
     hist_g = historical.get("rev_cagr_5y")
-    margin_now = historical.get("ebitda_margin_avg")
-    if margin_now is None:
-        margin_now = historical.get("ebitda_margin_latest") or 0.15
+    margin_now = _margin_now(historical)
 
     # g0 prior: 1y forward-CAGR cohort mean, else trailing growth.
     g_prior = bre.get_prior(cohort, "rev_cagr", 1, conn=conn)
@@ -692,9 +740,7 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     if _qwacc_comp:
         wacc = max(wacc - _qwacc_comp, _QWACC_WACC_FLOOR)
 
-    margin_now = historical.get("ebitda_margin_avg")
-    if margin_now is None:
-        margin_now = historical.get("ebitda_margin_latest") or 0.15
+    margin_now = _margin_now(historical)
     g_term = min(WACC_TERMINAL_GROWTH_BASE, wacc - 0.01)
 
     # Clamp the FCF-drag inputs to base-rate-plausible steady-state ranges.
