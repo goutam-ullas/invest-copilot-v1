@@ -36,13 +36,17 @@ from collections import defaultdict
 
 from sqlalchemy import text
 
+from . import cost_model as _cm
+
 log = logging.getLogger(__name__)
 
 ROTATION_MODEL_VERSION = "macro_rotation:v1"   # DETERMINISTIC pod -> its own arm, not the LLM arms
 ROTATION_HORIZON_DAYS = 90
 MOM_LOOKBACK_M = 12
 TOP_K = 3
-COST_BPS = 10.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("macro_rotation")   # etf_sector
 
 
 def _prev_ym(ym: str, n: int = 1) -> str:

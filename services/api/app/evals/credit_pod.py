@@ -31,12 +31,16 @@ import logging
 
 from sqlalchemy import text
 
+from . import cost_model as _cm
+
 log = logging.getLogger(__name__)
 
 CREDIT_MODEL_VERSION = "credit_carry:v1"
 CREDIT_HORIZON_DAYS = 90
 BENCHMARK = "SPY"
-COST_BPS = 10.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("credit_carry")   # etf_broad
 FRED_SERIES = "BAA10Y"     # Moody's Baa (IG) corporate spread over 10y Treasury
 Z_WINDOW_M = 120           # trailing months for the level z-score (uses the DEEP 1990+ FRED history)
 SCALE = 1.5                # z / SCALE, clipped to [-1, 1]

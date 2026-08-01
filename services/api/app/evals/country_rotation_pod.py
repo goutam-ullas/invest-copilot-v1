@@ -28,9 +28,15 @@ import logging
 from sqlalchemy import text
 
 from .rotation_pod import (_regime_labels, sector_scores, _rotation_weights, _prev_ym, _next_ym,
-                           MOM_LOOKBACK_M, COST_BPS)
+                           MOM_LOOKBACK_M)
+
+from . import cost_model as _cm
 
 log = logging.getLogger(__name__)
+
+# Country ETFs are ~4x the spread of the broad ETFs carry_pod trades. This module was
+# IMPORTING carry_pod.COST_BPS, so it silently inherited the wrong instrument class.
+COST_BPS = _cm.cost_bps_for("country_rotation")   # etf_country
 
 COUNTRY_MODEL_VERSION = "country_rotation:v1"
 COUNTRY_HORIZON_DAYS = 90

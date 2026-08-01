@@ -42,13 +42,17 @@ from sqlalchemy import text
 
 from .rotation_pod import _prev_ym, _next_ym   # reuse the month arithmetic
 
+from . import cost_model as _cm
+
 log = logging.getLogger(__name__)
 
 TREND_MODEL_VERSION = "trend_tsmom:v1"          # DETERMINISTIC pod -> its own arm, not the LLM arms
 TREND_HORIZON_DAYS = 90
 LOOKBACKS_M = (3, 6, 12)                          # blended time-series-momentum lookbacks
 VOL_LOOKBACK_M = 12                              # trailing window for inverse-vol scaling
-COST_BPS = 10.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("trend_tsmom")   # etf_broad
 
 # Tradeable cross-asset sleeve (SPY EXCLUDED — benchmark/corr only). Asset-class label per ETF for diagnostics.
 TREND_ETFS: dict[str, str] = {

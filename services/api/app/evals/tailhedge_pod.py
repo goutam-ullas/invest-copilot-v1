@@ -65,6 +65,8 @@ from sqlalchemy import text
 
 from .rotation_pod import _next_ym
 
+from . import cost_model as _cm
+
 log = logging.getLogger(__name__)
 
 TAIL_MODEL_VERSION = "long_vol_tail:v1"
@@ -75,7 +77,9 @@ VIX_SERIES = "VIXCLS"
 BENCHMARK = "SPY"
 MA_MONTHS = 6             # trailing window for the VIX moving average
 THRESH = 0.20            # VIX 20% above its trailing MA -> full long-vol position
-COST_BPS = 10.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("long_vol_tail_mt")   # etf_vol
 TAIL_ALLOC = 0.10        # the small overlay allocation used in the drawdown-reduction admission test
 
 
@@ -301,7 +305,12 @@ def midterm_overlay(*, use_db: bool = True) -> dict:
             for i in range(len(months) - 1):
                 t = months[i]; nxt = _next_ym(t)
                 w = tail_weight(vix[t], ma.get(t)) if mode == "timed" else 1.0
-                tail_net.append(w * vr[nxt] - COST_BPS / 10000.0 * abs(w))   # rough cost
+                # F9: charge |Δw|, not |w|. Charging |w| every month bills a CONSTANT overlay for
+                # trading it in full, monthly, forever — at the correct etf_vol rate that is
+                # ~180bps/yr for never trading, and it was the routine that produced the numbers
+                # admitting VIXM over VIXY. `w` here is fixed across the loop, so the honest charge
+                # is the initial entry and nothing after.
+                tail_net.append(w * vr[nxt] - COST_BPS / 10000.0 * (abs(w) if not tail_net else 0.0))
                 spy_al.append(spy.get(nxt))
             if len(tail_net) >= 24:
                 out[f"{inst}_{mode}"] = _overlay_test(tail_net, spy_al, alloc=TAIL_ALLOC)

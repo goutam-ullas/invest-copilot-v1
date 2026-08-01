@@ -32,12 +32,16 @@ import logging
 
 from sqlalchemy import text
 
+from . import cost_model as _cm
+
 log = logging.getLogger(__name__)
 
 FUTURES_MODEL_VERSION = "futures_tsmom:v1"
 FUTURES_HORIZON_DAYS = 30
 BENCHMARK = "SPY"
-COST_BPS = 10.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("futures_trend")   # futures_liquid
 MOM_LOOKBACK_M = 12       # trailing 12-1 month time-series momentum
 VOL_WINDOW_M = 12         # trailing window for inverse-vol sizing
 CONTRACTS = ["@CL", "@GC", "@SI", "@NG", "@HG", "@ZC", "@ZN", "@ZB", "@ZT", "@6E", "@6J", "@6B", "@ES", "@NQ"]

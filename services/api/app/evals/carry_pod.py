@@ -33,6 +33,8 @@ from sqlalchemy import text
 
 from .rotation_pod import _prev_ym, _next_ym
 
+from . import cost_model as _cm
+
 log = logging.getLogger(__name__)
 
 CARRY_MODEL_VERSION = "carry_curve:v1"
@@ -40,7 +42,9 @@ CARRY_HORIZON_DAYS = 90
 DURATION_ETF = "TLT"        # the long-duration vehicle the carry signal times
 BENCHMARK = "SPY"
 SLOPE_SCALE = 1.5           # a +1.5pp curve slope -> full long; scales the position in [-1, 1]
-COST_BPS = 10.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("carry_curve")   # etf_broad
 
 
 def _fred_monthly(conn, series_id: str) -> dict:

@@ -39,12 +39,16 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import text
 
+from . import cost_model as _cm
+
 log = logging.getLogger(__name__)
 
 COT_MODEL_VERSION = "cot_positioning:v2"
 COT_HORIZON_DAYS = 30
 BENCHMARK = "SPY"
-COST_BPS = 10.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("cot_positioning")   # futures_liquid
 LAG_DAYS = 7            # PIT: Tue positions publish ~Fri; act only on reports date <= anchor - LAG_DAYS
 LOOKBACK_W = 156       # trailing weeks for the COT-index percentile (~3y)
 EXTREME_THR = 0.25     # fade only the crowded tails (|COT-index - 0.5| >= thr); edge lives in the extremes
