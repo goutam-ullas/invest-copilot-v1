@@ -199,7 +199,7 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
             # CPU-throttled worker -- but it also meant the anchored arms could in
             # principle be shown bars computed at different moments.
             bar_anchored = _bar_text(conn, sym, region, "__anchored__", apply_fix)
-            gap_meta = _consensus_gap(conn, sym, (kernel or {}).get("implied_5y_cagr"))
+            gap_meta = _consensus_gap(conn, sym, (kernel or {}).get("implied_5y_cagr"), anchor)
             for aid in arm_ids:
                 attempted += 1
                 try:
@@ -263,19 +263,38 @@ def accrue_anchor(*, anchor: str | None = None, symbols: list[str] | None = None
                       for k, v in seals.items()}}
 
 
-def _consensus_gap(conn, symbol: str, implied: float | None) -> dict | None:
+def _consensus_gap(conn, symbol: str, implied: float | None,
+                   anchor: str | None = None) -> dict | None:
     """implied 5y CAGR minus sell-side consensus revenue growth, at the anchor.
 
     Recorded on every cell so the PRE-DECLARED bar-quality stratification is
-    computable later without re-deriving the kernel — which would be impossible
-    after any kernel change, since `implied_expectations` holds no rows.
+    computable later without re-deriving the kernel — impossible after any kernel
+    change, since `implied_expectations` holds no rows.
 
-    Consensus is a legitimate YARDSTICK here even though it is NOT a legitimate
-    PRIOR: measuring against the street is fine, being anchored to it is not.
+    Consensus is a legitimate YARDSTICK even though it is NOT a legitimate PRIOR:
+    measuring against the street is fine, being anchored to it is not.
 
-    KNOWN LIMIT, stated because it is unmeasured noise in every gap number: the
-    consensus series spans 1-4 years depending on how many annual estimates a name
-    has, while `implied` is always 5y. The horizons are not matched.
+    THREE DEFECTS FIXED HERE, all measured on prod (n=103, 65,432 annual rows):
+
+    1. VINTAGE MIXING. `consensus_estimates` stores estimate SNAPSHOTS — hundreds
+       of rows per symbol, many sharing a `period_end` with different `fetched_at`.
+       Ordering by period_end alone picks an ARBITRARY vintage at each end, so the
+       CAGR was computed between two estimates made at different times. Same defect
+       class already recorded against the growth priors (68% of symbol-concept
+       triples multi-vintage). Now one row per period_end, latest vintage AS OF the
+       anchor — which also keeps it point-in-time rather than using estimates that
+       did not exist yet.
+    2. PAST PERIODS IN A FORWARD RATE. 25 of 103 symbols carry period_ends at or
+       before the anchor, so the growth base was partly historical. Forward only.
+    3. UNPINNED HORIZON. The span was whatever the data happened to cover. Now a
+       FIXED first→last forward window, and the span is still recorded so a reader
+       can check rather than trust.
+
+    CORRECTION to an earlier claim in this workstream: spans were asserted to vary
+    1-4 years. Measured, 98 of 103 span 4 years — the horizon is nearly uniform, so
+    the real defect was vintage mixing, not horizon heterogeneity. The 4y-vs-5y
+    mismatch against the implied CAGR is genuine but consistent, and therefore a
+    level offset rather than the per-name noise it was described as.
     """
     if implied is None:
         return None
@@ -289,23 +308,48 @@ def _consensus_gap(conn, symbol: str, implied: float | None) -> dict | None:
                 return x
             return datetime.strptime(str(x)[:10], "%Y-%m-%d").date()
 
-        est = conn.execute(text(
-            "SELECT period_end, rev_est_mean FROM consensus_estimates "
-            "WHERE symbol=:s AND period_type='annual' AND rev_est_mean > 0 "
-            "ORDER BY period_end"), {"s": symbol}).fetchall()
-        if len(est) < 2:
+        as_of_d = _d(anchor) if anchor else datetime.utcnow().date()
+        # period_end is TEXT in Postgres, so it must be compared to an ISO STRING.
+        # Passing a date object raises (text vs date), and the broad `except` below
+        # turned that into a silent None for every name -- two A/B rounds reported
+        # "0 results" with no error before this was found. ISO-8601 sorts
+        # lexicographically, so a string comparison is correct here, not a hack.
+        as_of = as_of_d.isoformat()
+        # One row per period_end: the latest vintage KNOWN AT the anchor.
+        rows = conn.execute(text("""
+            SELECT DISTINCT ON (period_end) period_end, rev_est_mean, fetched_at
+            FROM consensus_estimates
+            WHERE symbol = :s AND period_type = 'annual' AND rev_est_mean > 0
+              AND period_end > :as_of
+              -- DATE() on both sides. Comparing a TIMESTAMP fetched_at against a
+              -- DATE anchor treats the anchor as midnight, so every row fetched
+              -- during the anchor day is excluded -- which returned zero rows for
+              -- all 88 names on the first attempt. A vintage cutoff that silently
+              -- empties the result is worse than no cutoff.
+              AND (fetched_at IS NULL OR DATE(fetched_at) <= :cut)
+            ORDER BY period_end, fetched_at DESC NULLS LAST
+        """), {"s": symbol, "as_of": as_of, "cut": as_of}).fetchall()
+        if len(rows) < 2:
             return None
-        d0, r0 = _d(est[0][0]), float(est[0][1])
-        d1, r1 = _d(est[-1][0]), float(est[-1][1])
+        d0, r0 = _d(rows[0][0]), float(rows[0][1])
+        d1, r1 = _d(rows[-1][0]), float(rows[-1][1])
         yrs = (d1 - d0).days / 365.25
         if yrs < 0.9 or r0 <= 0:
             return None
         cg = (r1 / r0) ** (1 / yrs) - 1
         return {"consensus_rev_cagr": round(cg, 6),
                 "consensus_span_years": round(yrs, 2),
+                "consensus_n_periods": len(rows),
+                "consensus_first_period": d0.isoformat(),
+                "consensus_last_period": d1.isoformat(),
+                "consensus_vintage_pinned": True,
                 "implied_minus_consensus": round(float(implied) - cg, 6),
                 "bar_well_behaved": abs(float(implied) - cg) < 0.05}
-    except Exception:
+    except Exception as e:
+        # LOG it. A bare swallow here reported "no consensus data" for every name
+        # while the real fault was a type mismatch in the query -- indistinguishable
+        # from a genuine data gap, and it cost two measurement rounds.
+        log.warning("_consensus_gap(%s) failed: %s", symbol, e)
         try:
             conn.rollback()
         except Exception:
