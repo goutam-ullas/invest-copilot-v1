@@ -160,6 +160,25 @@ The correlation is zero to three decimal places, and the point estimate runs *mi
 
 ### 2.4 Constraint C4 — the reinvestment identity (the one that is actually free and actually a fact)
 
+> **MEASURED 2026-08-01 — built, arbitrated against outcomes, NOT ENABLED.**
+> See [`fixc-outcome-arbitration-results.md`](fixc-outcome-arbitration-results.md).
+> The identity survives; the v1 implementation does not. Charging Δrevenue/`s2c`
+> inside `implied_price` makes the price **hump-shaped in `g0` and eventually
+> negative**, destroying invertibility on **238 of 736** panel cells (−32%,
+> uniform across nine anchors) — failure condition §6.4 #2, in a worse form than
+> anticipated (solves are removed, not degraded to bound reads).
+> **The dominant cause is the terminal**: the Gordon leg capitalises year-5 FCF at
+> ~11–13× while that FCF still carries the *year-5 growth* reinvestment, so a
+> transitional burden is capitalised into perpetuity (~70% of the price gap on
+> ADI). It must be charged `g_term / ROIC` instead. The cap this section itself
+> mandates — "so the identity cannot make growth impossible" — was **not
+> implemented**, and that omission is precisely what went wrong.
+> The `[0.2, 12.0]` `s2c` band is also too permissive: ELV passes it at 2.57 yet
+> breaks, because a 6.3%-margin health insurer's revenue is not convertible to
+> capital at all. Gate on margin as well as `s2c`.
+> Failure condition §6.4 #6 also fired: **no improvement on the outcome panel** —
+> though honestly, the panel had no power to show one (neither arm predicts).
+
 The genuinely economic constraint hiding in plain sight is an **accounting identity**, not an empirical regularity, and it is therefore immune to both the fitted-constant risk and the encoded-view risk:
 
 ```

@@ -1,0 +1,1284 @@
+{
+  "artifact": "xe_fixc_panel_stats",
+  "prereg": "docs/forecasting/fixc-outcome-arbitration-prereg.md",
+  "flags": {
+    "XE_INVERSION_MARGIN_START_LATEST": true,
+    "XE_NWC_OPERATING_ONLY": "1",
+    "XE_INVERSION_BUYBACK_ENABLED": true,
+    "XE_INVERSION_EXIT_MULTIPLE_ENABLED": true,
+    "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED": false,
+    "XE_INVERSION_QUALITY_WACC_ENABLED": false,
+    "DCF_MIDYEAR_DISCOUNTING_ENABLED": true,
+    "apply_fix_used_by_harness": false,
+    "note": "fix C is toggled IN-PROCESS on the module attribute; the env var is never set, so nothing about the machine changes."
+  },
+  "ref_growth_key": "rev_cagr_5y",
+  "solver_health": {
+    "n_panel": 794,
+    "shared_drop": {
+      "insufficient_history": 1
+    },
+    "off": {
+      "_solved": 736,
+      "_converged": 736,
+      "_capped_at_bound": 0,
+      "_multi_driver": 722,
+      "_method:newton_kkt": 722,
+      "non_fcf_invertible_fundamentals": 33,
+      "_method:g0_bisection": 9,
+      "solve_did_not_converge": 24,
+      "_method:prior_reproduces_spot": 5
+    },
+    "on": {
+      "_solved": 506,
+      "_converged": 506,
+      "_capped_at_bound": 0,
+      "_multi_driver": 494,
+      "_method:newton_kkt": 494,
+      "_method:prior_reproduces_spot": 3,
+      "non_fcf_invertible_fundamentals": 262,
+      "solve_did_not_converge": 25,
+      "_method:g0_bisection": 9
+    },
+    "off_only": [
+      {
+        "cell": "COP@2021-01-04",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "EOG@2021-01-04",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "CI@2022-01-03",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "MU@2023-01-03",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "VZ@2023-01-03",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "VZ@2024-01-02",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "BMY@2025-01-02",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "CI@2025-01-02",
+        "gained_reason": "solve_did_not_converge"
+      }
+    ],
+    "on_only": [
+      {
+        "cell": "ABT@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADBE@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADI@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AMGN@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CAT@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "COP@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CSCO@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CSX@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DHR@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ECL@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ELV@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "GILD@2017-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "INTC@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ISRG@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "LLY@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDT@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MSFT@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NFLX@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NVDA@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "QCOM@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SO@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "T@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "WMT@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "XOM@2017-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ABT@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADI@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AMGN@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "APD@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CAT@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "COP@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CSCO@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CSX@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DHR@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ELV@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "EOG@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "GE@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "GILD@2018-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "HLT@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "IBM@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "INTC@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ISRG@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "LLY@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "LMT@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDT@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MSFT@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NFLX@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NVDA@2018-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "OXY@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SO@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SYK@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "T@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "WMT@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "XOM@2018-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AAPL@2019-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "ABT@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADI@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AMGN@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "APD@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CAT@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "COP@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CSCO@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DHR@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ELV@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "EOG@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "HLT@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "IBM@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "INTC@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "LLY@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDLZ@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDT@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MSFT@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MU@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NFLX@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "OXY@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "PEP@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "RTX@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SHW@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "T@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "XOM@2019-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ABT@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADI@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CI@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CRM@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CVS@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DIS@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ELV@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "IBM@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ISRG@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDLZ@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDT@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEM@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NFLX@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "PG@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "RTX@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SBUX@2020-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "SHW@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SLB@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SYK@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "T@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "XOM@2020-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ABT@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADI@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AMD@2021-01-04",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "APD@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CAT@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CRM@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CVS@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DHR@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DIS@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ELV@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "FCX@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "IBM@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "INTC@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ISRG@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDLZ@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDT@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MU@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEM@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "OXY@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "PANW@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "RTX@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SHW@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SYK@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "TMUS@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "VZ@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "WMT@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "XOM@2021-01-04",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ABT@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADI@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AMD@2022-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "APD@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CAT@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "COP@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CRM@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CVS@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DHR@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DIS@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ELV@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "EOG@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ETN@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "FCX@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "GILD@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "IBM@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "INTC@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "INTU@2022-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "ISRG@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDLZ@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDT@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "META@2022-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "MU@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEE@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEM@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NVDA@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "RTX@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SHW@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SO@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "T@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "TMUS@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "WMT@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "XOM@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADI@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "APD@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "APP@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "BMY@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CAT@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CRM@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CVS@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DHR@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DIS@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ELV@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ETN@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "IBM@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "INTC@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "INTU@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ISRG@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDLZ@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDT@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEE@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEM@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NOW@2023-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "OXY@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "RTX@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SO@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SYK@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "T@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "TMUS@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "WMT@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADI@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AMD@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AMZN@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "APD@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "APP@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "BMY@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CRM@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CVS@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DHR@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DIS@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ELV@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "EMR@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ETN@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "IBM@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ISRG@2024-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "MDLZ@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDT@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEE@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEM@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NOW@2024-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "RTX@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SO@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SYK@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "TMUS@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "WMT@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ABT@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ADI@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AMGN@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "APP@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "AVGO@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CEG@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CRM@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DHR@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "DIS@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ELV@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "EMR@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ETN@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "IBM@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "ISRG@2025-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "LLY@2025-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "MDLZ@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MDT@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MU@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEE@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NOW@2025-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "OXY@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "PFE@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SO@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "SYK@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "TMUS@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "WMT@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      }
+    ],
+    "neither": 49,
+    "fixc_inactive": 112,
+    "no_realized": 0,
+    "no_ref_growth": 0,
+    "n_paired_usable": 498
+  },
+  "signals": {
+    "value_gap": {
+      "sign_convention": "skill = +rho",
+      "per_anchor_skill_off": {
+        "2017-01-03": 0.12210915818686402,
+        "2018-01-02": 0.11897524967433784,
+        "2019-01-02": -0.24415416868247056,
+        "2020-01-02": -0.015430402930402928,
+        "2021-01-04": 0.03679653679653679,
+        "2022-01-03": -0.029795918367346935,
+        "2023-01-03": -0.007881947067563145,
+        "2024-01-02": -0.18783712321523005,
+        "2025-01-02": 0.026884862653419047
+      },
+      "per_anchor_skill_on": {
+        "2017-01-03": 0.08684088806660499,
+        "2018-01-02": 0.10214937038645248,
+        "2019-01-02": -0.16650540235445893,
+        "2020-01-02": -9.157509157509156e-05,
+        "2021-01-04": 0.0795093795093795,
+        "2022-01-03": -0.06581632653061224,
+        "2023-01-03": 0.05028833320742364,
+        "2024-01-02": -0.06573241671073506,
+        "2025-01-02": -0.006545879602571594
+      },
+      "mean_skill_off": -0.02003708366131732,
+      "mean_skill_on": 0.0015662634311008556,
+      "delta_mean_skill": 0.02160334709241818,
+      "sign_test_on_anchor_deltas": {
+        "n": 9,
+        "n_pos": 5,
+        "n_neg": 4,
+        "p_two_sided": 1.0
+      },
+      "boot_anchor_delta": {
+        "n_draws": 10000,
+        "mean": 0.0217326785652907,
+        "ci90_lo": -0.006625502148539097,
+        "ci90_hi": 0.05219888984240576,
+        "p_le_0": 0.1099
+      },
+      "boot_symbol_delta": {
+        "n_draws": 10000,
+        "mean": 0.021413365021106846,
+        "ci90_lo": -0.00799109871248107,
+        "ci90_hi": 0.05171919032124716,
+        "p_le_0": 0.1165
+      },
+      "boot_anchor_skill_off": {
+        "n_draws": 10000,
+        "mean": -0.020030763143969146,
+        "ci90_lo": -0.08580056931537869,
+        "ci90_hi": 0.0415213387142496,
+        "p_le_0": 0.6839
+      },
+      "boot_anchor_skill_on": {
+        "n_draws": 10000,
+        "mean": 0.0017019154213215525,
+        "ci90_lo": -0.04513938917690164,
+        "ci90_hi": 0.045945867982801675,
+        "p_le_0": 0.4649
+      }
+    },
+    "demand_gap": {
+      "sign_convention": "skill = -rho",
+      "per_anchor_skill_off": {
+        "2017-01-03": 0.07701202590194264,
+        "2018-01-02": 0.13167607468519324,
+        "2019-01-02": -0.23399451701338492,
+        "2020-01-02": -0.038278388278388274,
+        "2021-01-04": -0.004689754689754689,
+        "2022-01-03": -0.06887755102040816,
+        "2023-01-03": 0.13424491954370327,
+        "2024-01-02": -0.07895293495505024,
+        "2025-01-02": 0.04909409701928696
+      },
+      "per_anchor_skill_on": {
+        "2017-01-03": 0.09609158186864016,
+        "2018-01-02": 0.13905775075987845,
+        "2019-01-02": -0.12933397839058217,
+        "2020-01-02": -0.014468864468864466,
+        "2021-01-04": 0.030447330447330445,
+        "2022-01-03": -0.09377551020408162,
+        "2023-01-03": 0.15509556546045178,
+        "2024-01-02": -0.04531993654151242,
+        "2025-01-02": 0.01922852133255406
+      },
+      "mean_skill_off": -0.0036406698674289048,
+      "mean_skill_on": 0.017446940029312692,
+      "delta_mean_skill": 0.021087609896741598,
+      "sign_test_on_anchor_deltas": {
+        "n": 9,
+        "n_pos": 7,
+        "n_neg": 2,
+        "p_two_sided": 0.1796875
+      },
+      "boot_anchor_delta": {
+        "n_draws": 10000,
+        "mean": 0.021175948546173776,
+        "ci90_lo": 0.0022150882037910197,
+        "ci90_hi": 0.042329765981340764,
+        "p_le_0": 0.0318
+      },
+      "boot_symbol_delta": {
+        "n_draws": 10000,
+        "mean": 0.021060301606681257,
+        "ci90_lo": -0.009704729930152513,
+        "ci90_hi": 0.05371197175031516,
+        "p_le_0": 0.133
+      },
+      "boot_anchor_skill_off": {
+        "n_draws": 10000,
+        "mean": -0.003664439770331991,
+        "ci90_lo": -0.06563625325163634,
+        "ci90_hi": 0.05413569983332375,
+        "p_le_0": 0.5264
+      },
+      "boot_anchor_skill_on": {
+        "n_draws": 10000,
+        "mean": 0.01751150877584179,
+        "ci90_lo": -0.03335131523669005,
+        "ci90_hi": 0.0682842851406761,
+        "p_le_0": 0.2885
+      }
+    },
+    "implied_5y_cagr": {
+      "sign_convention": "skill = -rho",
+      "per_anchor_skill_off": {
+        "2017-01-03": -0.14812673450508787,
+        "2018-01-02": -0.03452019105514547,
+        "2019-01-02": -0.3327689082406063,
+        "2020-01-02": -0.2356227106227106,
+        "2021-01-04": -0.20187590187590185,
+        "2022-01-03": 0.23938775510204077,
+        "2023-01-03": -0.3615371055878724,
+        "2024-01-02": -0.34034902168164993,
+        "2025-01-02": -0.006545879602571594
+      },
+      "per_anchor_skill_on": {
+        "2017-01-03": -0.10823311748381129,
+        "2018-01-02": 0.0037993920972644382,
+        "2019-01-02": -0.24818577648766324,
+        "2020-01-02": -0.1579212454212454,
+        "2021-01-04": -0.13448773448773446,
+        "2022-01-03": 0.1858163265306122,
+        "2023-01-03": -0.26700410465614066,
+        "2024-01-02": -0.25171866737176096,
+        "2025-01-02": -0.0336645236703682
+      },
+      "mean_skill_off": -0.1579954108966117,
+      "mean_skill_on": -0.11239993899453861,
+      "delta_mean_skill": 0.04559547190207307,
+      "sign_test_on_anchor_deltas": {
+        "n": 9,
+        "n_pos": 7,
+        "n_neg": 2,
+        "p_two_sided": 0.1796875
+      },
+      "boot_anchor_delta": {
+        "n_draws": 10000,
+        "mean": 0.045812320275398055,
+        "ci90_lo": 0.017189116838531686,
+        "ci90_hi": 0.0714770484156202,
+        "p_le_0": 0.0062
+      },
+      "boot_symbol_delta": {
+        "n_draws": 10000,
+        "mean": 0.04505184826780917,
+        "ci90_lo": 0.007631805463422718,
+        "ci90_hi": 0.08640303674354732,
+        "p_le_0": 0.0224
+      },
+      "boot_anchor_skill_off": {
+        "n_draws": 10000,
+        "mean": -0.15872597702594843,
+        "ci90_lo": -0.25341995891650615,
+        "ci90_hi": -0.05140071899590059,
+        "p_le_0": 0.9914
+      },
+      "boot_anchor_skill_on": {
+        "n_draws": 10000,
+        "mean": -0.11291365675055037,
+        "ci90_lo": -0.18445808964293534,
+        "ci90_hi": -0.03286836591955545,
+        "p_le_0": 0.9893
+      }
+    }
+  },
+  "sample": {
+    "n_paired_cells": 498,
+    "n_anchors": 9,
+    "n_symbols": 83,
+    "anchors": [
+      "2017-01-03",
+      "2018-01-02",
+      "2019-01-02",
+      "2020-01-02",
+      "2021-01-04",
+      "2022-01-03",
+      "2023-01-03",
+      "2024-01-02",
+      "2025-01-02"
+    ],
+    "n_fixc_active": 386,
+    "effective_n_note": "The independent unit is the ANCHOR COHORT, not the cell. All names in an anchor share one 365d market window, so cross-sectional errors are strongly dependent: effective n = 9 cohorts, NOT 498 rows. Anchors are annual, so the return windows are contiguous and essentially non-overlapping; the residual dependence is symbol persistence (a name recurs in up to 9 anchors), which the symbol cluster bootstrap addresses."
+  },
+  "fixc_active_only": {
+    "n": 386,
+    "value_gap": {
+      "mean_skill_off": -0.05968354561368979,
+      "mean_skill_on": -0.049057249635412116,
+      "boot_anchor_delta": {
+        "n_draws": 10000,
+        "mean": 0.01073374649508736,
+        "ci90_lo": -0.0236371892472402,
+        "ci90_hi": 0.04565847054069761,
+        "p_le_0": 0.3093
+      }
+    }
+  },
+  "kernel_movement": {
+    "d_implied_5y_cagr_pp": {
+      "median": 1.4416560414269863,
+      "p10": -0.3773601843630092,
+      "p90": 8.661858556563628,
+      "frac_abs_gt_1pp": 0.6024096385542169
+    },
+    "d_value_gap": {
+      "median": -0.0032781279093182514,
+      "p10": -1.503591004962682,
+      "p90": 0.05889364719391578
+    },
+    "within_anchor_rank_corr_off_vs_on_value_gap": {
+      "per_anchor": [
+        0.9296,
+        0.9594,
+        0.959,
+        0.9437,
+        0.9671,
+        0.9556,
+        0.9059,
+        0.9322,
+        0.962
+      ],
+      "mean": 0.9460570002639233
+    }
+  }
+}
