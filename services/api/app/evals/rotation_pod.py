@@ -38,6 +38,10 @@ from sqlalchemy import text
 
 from . import cost_model as _cm
 
+# TOTAL RETURN: reads close_tr, not close. `close` is split-adjusted ONLY, so this pod was
+# dividend-blind in BOTH signal and realized return (TLT −3.44%/yr, HYG −6.31%/yr). NULL must
+# stay NULL — an instrument without coverage is ABSENT from the book, never silently priced
+# off `close`. See app/evals/price_source.py.
 log = logging.getLogger(__name__)
 
 ROTATION_MODEL_VERSION = "macro_rotation:v1"   # DETERMINISTIC pod -> its own arm, not the LLM arms
@@ -74,7 +78,7 @@ def _load_etf_monthly_returns(conn):
     out = {}
     sector_of = {}
     for sector, etf in _SECTOR_ETFS.items():
-        rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND close IS NOT NULL "
+        rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND close_tr IS NOT NULL "
                                  "ORDER BY ts"), {"s": etf}).fetchall()
         hist = [{"ts": str(r[0]), "close": r[1]} for r in rows]
         closes = _monthly_closes_from_history(hist)
@@ -170,8 +174,8 @@ def backtest(*, use_db: bool = True) -> dict:
         labels, crisis = _regime_labels(conn, all_months)
         # SPY monthly returns for the market-decorrelation number (the deep, powered pod-admission input)
         from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-        spy_rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol='SPY' "
-                                     "AND close IS NOT NULL ORDER BY ts")).fetchall()
+        spy_rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol='SPY' "
+                                     "AND close_tr IS NOT NULL ORDER BY ts")).fetchall()
         spy_ret = _monthly_returns_from_closes(_monthly_closes_from_history(
             [{"ts": str(r[0]), "close": r[1]} for r in spy_rows]))
     # walk-forward: score at t, realize t+1

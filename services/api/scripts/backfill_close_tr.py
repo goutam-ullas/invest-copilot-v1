@@ -43,8 +43,13 @@ def _ensure_env() -> None:
 
 
 # Every instrument the cross-asset / macro pods trade.
+# NOTE: the 11 sector SPDRs were MISSED on the first pass — they are not literals in the pod source,
+# rotation_pod imports _SECTOR_ETFS from macro_regime_outcomes. price_source.coverage_report caught
+# it (macro_rotation, an ADMITTED hedge, had 1 of 10 instruments covered). Deriving a universe by
+# grepping for ticker-shaped strings is exactly the kind of shortcut this session keeps punishing.
 UNIVERSE = ("SPY AGG TLT IEF HYG LQD VNQ GLD SLV DBC DBA USO UUP EEM EFA VIXM VIXY "
-            "EWA EWC EWD EWG EWH EWI EWJ EWK EWL EWM EWN EWP EWQ EWS EWT EWU EWW EWY EWZ EZA").split()
+            "EWA EWC EWD EWG EWH EWI EWJ EWK EWL EWM EWN EWP EWQ EWS EWT EWU EWW EWY EWZ EZA "
+            "XLB XLC XLE XLF XLI XLK XLP XLRE XLU XLV XLY").split()
 
 # DIRECTION OF THE ADJUSTMENT (I had this backwards first time; the check caught it, which is the
 # argument for having it). `auto_adjust=True` BACK-ADJUSTS historical prices DOWNWARD so that the

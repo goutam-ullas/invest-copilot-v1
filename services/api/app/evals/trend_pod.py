@@ -44,6 +44,10 @@ from .rotation_pod import _prev_ym, _next_ym   # reuse the month arithmetic
 
 from . import cost_model as _cm
 
+# TOTAL RETURN: reads close_tr, not close. `close` is split-adjusted ONLY, so this pod was
+# dividend-blind in BOTH signal and realized return (TLT −3.44%/yr, HYG −6.31%/yr). NULL must
+# stay NULL — an instrument without coverage is ABSENT from the book, never silently priced
+# off `close`. See app/evals/price_source.py.
 log = logging.getLogger(__name__)
 
 TREND_MODEL_VERSION = "trend_tsmom:v1"          # DETERMINISTIC pod -> its own arm, not the LLM arms
@@ -77,8 +81,8 @@ def _std(xs) -> float:
 def _monthly_returns(conn, symbol: str) -> dict:
     """{ 'YYYY-MM': monthly_return } for one symbol from market_price_daily (split-adjusted closes)."""
     from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-    rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                             "AND close IS NOT NULL ORDER BY ts"), {"s": symbol}).fetchall()
+    rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                             "AND close_tr IS NOT NULL ORDER BY ts"), {"s": symbol}).fetchall()
     hist = [{"ts": str(r[0]), "close": r[1]} for r in rows]
     return _monthly_returns_from_closes(_monthly_closes_from_history(hist))
 
@@ -98,7 +102,7 @@ def coverage(conn) -> dict:
     rows = {}
     for etf in TREND_ETFS:
         r = conn.execute(text("SELECT COUNT(*), MIN(ts), MAX(ts) FROM market_price_daily "
-                              "WHERE symbol=:s AND region='us' AND close IS NOT NULL"), {"s": etf}).fetchone()
+                              "WHERE symbol=:s AND region='us' AND close_tr IS NOT NULL"), {"s": etf}).fetchone()
         rows[etf] = {"rows": (r[0] if r else 0),
                      "earliest": (str(r[1])[:10] if r and r[1] else None),
                      "latest": (str(r[2])[:10] if r and r[2] else None)}

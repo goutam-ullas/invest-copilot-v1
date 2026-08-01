@@ -67,6 +67,10 @@ from .rotation_pod import _next_ym
 
 from . import cost_model as _cm
 
+# TOTAL RETURN: reads close_tr, not close. `close` is split-adjusted ONLY, so this pod was
+# dividend-blind in BOTH signal and realized return (TLT −3.44%/yr, HYG −6.31%/yr). NULL must
+# stay NULL — an instrument without coverage is ABSENT from the book, never silently priced
+# off `close`. See app/evals/price_source.py.
 log = logging.getLogger(__name__)
 
 TAIL_MODEL_VERSION = "long_vol_tail:v1"
@@ -96,16 +100,16 @@ def _vix_monthly(conn) -> dict:
 
 def _vixy_monthly_returns(conn) -> dict:
     from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-    rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                             "AND close IS NOT NULL ORDER BY ts"), {"s": VOL_ETF}).fetchall()
+    rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                             "AND close_tr IS NOT NULL ORDER BY ts"), {"s": VOL_ETF}).fetchall()
     return _monthly_returns_from_closes(_monthly_closes_from_history(
         [{"ts": str(r[0]), "close": r[1]} for r in rows]))
 
 
 def _spy_monthly_returns(conn) -> dict:
     from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-    rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol='SPY' AND region='us' "
-                             "AND close IS NOT NULL ORDER BY ts")).fetchall()
+    rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol='SPY' AND region='us' "
+                             "AND close_tr IS NOT NULL ORDER BY ts")).fetchall()
     return _monthly_returns_from_closes(_monthly_closes_from_history(
         [{"ts": str(r[0]), "close": r[1]} for r in rows]))
 
@@ -279,8 +283,8 @@ def persist_tail_book(anchor: str | None = None, *, model_version: str = TAIL_MT
 
 def _sym_monthly_returns(conn, sym: str) -> dict:
     from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-    rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                             "AND close IS NOT NULL ORDER BY ts"), {"s": sym}).fetchall()
+    rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                             "AND close_tr IS NOT NULL ORDER BY ts"), {"s": sym}).fetchall()
     return _monthly_returns_from_closes(_monthly_closes_from_history(
         [{"ts": str(r[0]), "close": r[1]} for r in rows]))
 

@@ -33,6 +33,10 @@ from sqlalchemy import text
 
 from . import cost_model as _cm
 
+# TOTAL RETURN: reads close_tr, not close. `close` is split-adjusted ONLY, so this pod was
+# dividend-blind in BOTH signal and realized return (TLT −3.44%/yr, HYG −6.31%/yr). NULL must
+# stay NULL — an instrument without coverage is ABSENT from the book, never silently priced
+# off `close`. See app/evals/price_source.py.
 log = logging.getLogger(__name__)
 
 CREDIT_MODEL_VERSION = "credit_carry:v1"
@@ -66,8 +70,8 @@ def _load(conn):
         conn.rollback(); baa = {}
     ret = {}
     for etf in (LONG_ETF, HEDGE_ETF):
-        rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                                 "AND close IS NOT NULL ORDER BY ts"), {"s": etf}).fetchall()
+        rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                                 "AND close_tr IS NOT NULL ORDER BY ts"), {"s": etf}).fetchall()
         ret[etf] = _monthly_returns_from_closes(_monthly_closes_from_history(
             [{"ts": str(r[0]), "close": r[1]} for r in rows]))
     return baa, ret

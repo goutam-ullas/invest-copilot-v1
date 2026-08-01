@@ -35,6 +35,10 @@ from .rotation_pod import _prev_ym, _next_ym
 
 from . import cost_model as _cm
 
+# TOTAL RETURN: reads close_tr, not close. `close` is split-adjusted ONLY, so this pod was
+# dividend-blind in BOTH signal and realized return (TLT −3.44%/yr, HYG −6.31%/yr). NULL must
+# stay NULL — an instrument without coverage is ABSENT from the book, never silently priced
+# off `close`. See app/evals/price_source.py.
 log = logging.getLogger(__name__)
 
 CARRY_MODEL_VERSION = "carry_curve:v1"
@@ -79,8 +83,8 @@ def carry_weight(slope: float, *, scale: float = SLOPE_SCALE) -> float:
 
 def _tlt_monthly_returns(conn) -> dict:
     from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-    rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                             "AND close IS NOT NULL ORDER BY ts"), {"s": DURATION_ETF}).fetchall()
+    rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                             "AND close_tr IS NOT NULL ORDER BY ts"), {"s": DURATION_ETF}).fetchall()
     return _monthly_returns_from_closes(_monthly_closes_from_history([{"ts": str(r[0]), "close": r[1]} for r in rows]))
 
 
@@ -98,8 +102,8 @@ def backtest(*, use_db: bool = True) -> dict:
     with get_engine().connect() as conn:
         slope = _slope_series(conn)
         tlt = _tlt_monthly_returns(conn)
-        spy_rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol='SPY' "
-                                     "AND region='us' AND close IS NOT NULL ORDER BY ts")).fetchall()
+        spy_rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol='SPY' "
+                                     "AND region='us' AND close_tr IS NOT NULL ORDER BY ts")).fetchall()
         spy = _monthly_returns_from_closes(_monthly_closes_from_history(
             [{"ts": str(r[0]), "close": r[1]} for r in spy_rows]))
     months = sorted(m for m in slope if m in tlt or _next_ym(m) in tlt)
@@ -291,12 +295,12 @@ def backtest_xasset(*, use_db: bool = True) -> dict:
         proxies = _carry_proxies(conn)
         rets = {}
         for a in XASSET:
-            rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                                     "AND close IS NOT NULL ORDER BY ts"), {"s": a}).fetchall()
+            rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                                     "AND close_tr IS NOT NULL ORDER BY ts"), {"s": a}).fetchall()
             rets[a] = _monthly_returns_from_closes(_monthly_closes_from_history(
                 [{"ts": str(r[0]), "close": r[1]} for r in rows]))
-        spy_rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol='SPY' "
-                                     "AND region='us' AND close IS NOT NULL ORDER BY ts")).fetchall()
+        spy_rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol='SPY' "
+                                     "AND region='us' AND close_tr IS NOT NULL ORDER BY ts")).fetchall()
         spy = _monthly_returns_from_closes(_monthly_closes_from_history(
             [{"ts": str(r[0]), "close": r[1]} for r in spy_rows]))
     months = sorted(m for m in proxies["TLT"] if all(_next_ym(m) in rets[a] for a in XASSET))
@@ -348,8 +352,8 @@ def xasset_net_return_series() -> dict:
             proxies = _carry_proxies(conn)
             rets = {}
             for a in XASSET:
-                rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                                         "AND close IS NOT NULL ORDER BY ts"), {"s": a}).fetchall()
+                rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                                         "AND close_tr IS NOT NULL ORDER BY ts"), {"s": a}).fetchall()
                 rets[a] = _monthly_returns_from_closes(_monthly_closes_from_history(
                     [{"ts": str(r[0]), "close": r[1]} for r in rows]))
         months = sorted(m for m in proxies["TLT"] if all(_next_ym(m) in rets[a] for a in XASSET))
