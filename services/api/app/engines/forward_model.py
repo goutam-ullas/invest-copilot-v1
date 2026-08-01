@@ -448,6 +448,15 @@ _CONCEPT_MAP = {
     "current_liabilities": [
         "LiabilitiesCurrent",
     ],
+    # Short-term debt — needed to strip FINANCING out of working capital. Ordered
+    # most-specific first; _fetch_concept is first-match-wins, so a company using
+    # DebtCurrent must not be matched on a broader tag first.
+    "short_term_debt": [
+        "DebtCurrent",
+        "ShortTermBorrowings",
+        "LongTermDebtCurrent",
+        "OtherShortTermBorrowings",
+    ],
     "stockholders_equity": [
         "StockholdersEquity",
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
@@ -803,8 +812,60 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
     # --- Actual NWC delta from balance sheet ---
     ca_series = _fetch_concept(sym, conn, _CONCEPT_MAP["current_assets"], anchor_date=anchor_date)
     cl_series = _fetch_concept(sym, conn, _CONCEPT_MAP["current_liabilities"], anchor_date=anchor_date)
+    # --- Phase 0 fix B: OPERATING working capital, not the balance-sheet subtotal
+    # `AssetsCurrent - LiabilitiesCurrent` is not working capital. It includes CASH
+    # (an investing balance, not an operating one) and SHORT-TERM DEBT (financing).
+    # So a company accumulating cash, or paying down revolver debt, shows rising
+    # "NWC" — and this feeds the projection as a PERMANENT per-year FCF drag on a
+    # business that did nothing of the kind.
+    #
+    # MEASURED across ru:v2: 24.2% of 99 names sit at exactly 0.100 — the clamp
+    # ceiling — and 38.4% exceed the inversion's own 0.05 clamp. A quarter of the
+    # universe pinned to a bound is a defect signature, not a distribution.
+    #
+    # Operating NWC = (CurrentAssets - Cash) - (CurrentLiabilities - ShortTermDebt).
+    # Short-term debt is optional: absent, only cash is stripped, which is still
+    # strictly closer than the raw subtotal.
+    #
+    # ALSO fixed: a ONE-YEAR delta was used as the permanent rate, so a single
+    # working-capital swing became the perpetual reinvestment assumption. Now the
+    # MEDIAN of available year-over-year deltas — robust to one-off swings without
+    # coupling reinvestment to growth (that is the separate reinvestment-identity
+    # change, deliberately not bundled here so each stays attributable).
+    #
+    # Default OFF -> byte-identical.
     nwc_delta_pct = 0.02  # default conservative
-    if len(ca_series) >= 2 and len(cl_series) >= 2 and latest_revenue > 0:
+    _nwc_fix = os.getenv("XE_NWC_OPERATING_ONLY", "0").lower() in ("1", "true", "yes")
+    if _nwc_fix and latest_revenue > 0:
+        cash_series = _fetch_concept(sym, conn, _CONCEPT_MAP["cash_and_equivalents"],
+                                     anchor_date=anchor_date)
+        std_series = _fetch_concept(sym, conn, _CONCEPT_MAP["short_term_debt"],
+                                    anchor_date=anchor_date)
+        _cash = {pe: v for pe, v in (cash_series or [])}
+        _std = {pe: v for pe, v in (std_series or [])}
+
+        def _op_nwc(idx):
+            pe, ca = ca_series[idx]
+            cl = dict(cl_series).get(pe)
+            if cl is None:
+                return None
+            return (ca - _cash.get(pe, 0.0)) - (cl - _std.get(pe, 0.0))
+
+        deltas = []
+        for i in range(min(len(ca_series), 5) - 1):
+            a, b = _op_nwc(i), _op_nwc(i + 1)
+            if a is not None and b is not None:
+                deltas.append((a - b) / latest_revenue)
+        if deltas:
+            deltas.sort()
+            mid = deltas[len(deltas) // 2] if len(deltas) % 2 else \
+                (deltas[len(deltas) // 2 - 1] + deltas[len(deltas) // 2]) / 2.0
+            nwc_delta_pct = _clamp(mid, -0.05, 0.10)
+        elif len(ca_series) >= 2 and len(cl_series) >= 2:
+            nwc_delta_pct = _clamp(
+                ((ca_series[0][1] - cl_series[0][1])
+                 - (ca_series[1][1] - cl_series[1][1])) / latest_revenue, -0.05, 0.10)
+    elif len(ca_series) >= 2 and len(cl_series) >= 2 and latest_revenue > 0:
         nwc_now = ca_series[0][1] - cl_series[0][1]
         nwc_prev = ca_series[1][1] - cl_series[1][1]
         delta_nwc = nwc_now - nwc_prev
