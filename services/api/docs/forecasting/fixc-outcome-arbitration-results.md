@@ -209,6 +209,24 @@ the other third would simply go dark.
 
 ## 6. One finding worth keeping, unrelated to the verdict
 
+> **FOLLOWED UP AND RESOLVED 2026-08-01 — it is a STYLE EXPOSURE, and the
+> universe selection makes it worse.** See
+> [`implied-bar-ic-results.md`](implied-bar-ic-results.md) (pre-registration:
+> [`implied-bar-ic-prereg.md`](implied-bar-ic-prereg.md)).
+> The raw ρ reproduces exactly (+0.172 on the 736 OFF-solved cells, CI90
+> [+0.058, +0.271], 8/9 anchors). Residualised against QV + momentum it falls to
+> **+0.079 with a CI90 of [−0.008, +0.154]** — and the deterministic-hash **null
+> floor on these same cells is +0.056**, so it beats pure noise by 0.023.
+> Mechanism measured directly: the bar is ρ **−0.53** to QV and **+0.30** to
+> momentum, and on this panel QV itself scored **−0.10** while momentum scored
+> **+0.10**. The one negative anchor is 2022, the year the growth factor broke.
+> Separately, a survivorship-free anchor-time universe attenuates the effect
+> **2.7× at matched size** (+0.128 → +0.048), so the 2026-frozen panel is
+> inflating it. **The "wrong sign" alarm is retired; the product caution below
+> STANDS** — the bar is mostly a style score, which is a stronger reason not to
+> surface it as a valuation read. Note also `value_gap`'s raw −0.079 dissolves the
+> same way: the kernel's output is noise, not anti-skill.
+
 `implied_5y_cagr` is the only quantity here with an interval that **excludes**
 zero in both arms — **with the wrong sign**. Skill is `−ρ` and is negative, i.e.
 **ρ ≈ +0.16**: higher implied growth predicted *higher* subsequent 365d returns
