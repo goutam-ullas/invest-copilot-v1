@@ -37,6 +37,20 @@ log = logging.getLogger(__name__)
 
 QV_MODEL_VERSION = "qv_factor:v1"
 QV_BOOK_TYPE = "qv_factor"
+# TIER 0 — the SEALED-TRACK identity and the ANALYSIS series must be separate constants.
+#
+# They were one, and that was a live error: `net_return_series()` returned the PRE-remediation
+# `qv_factor:v1` cache (Sharpe 1.698, annual mean 8.53%) — the figures the restatement says must not
+# be quoted again — while the remediated series sat in the same table, unread. `combined_book`'s
+# mean-variance allocators weight on each pod's TRAILING MEAN, so they were sizing the equity leg on
+# a mean overstated **11.2x** (8.53% vs 0.76%). Risk-parity was ~unaffected (vols are similar), which
+# is why this hid: the harm is mean-based, not vol-based.
+#
+# Repointing QV_MODEL_VERSION itself would have been wrong — it keys the WRITE-ONCE sealed book, and
+# changing it silently forks the forward track's identity. So the seal keeps its name and the
+# analysis read moves. They are allowed to differ, and the reason they differ is that seals from
+# 2026-07-27/28 were built by pre-remediation code; that vintage is history and stays as sealed.
+QV_SERIES_VERSION = os.getenv("QV_SERIES_VERSION", "qv_factor:v5_f9f12")
 QV_HORIZON_DAYS = 90
 QV_SIG = "qv"                 # quality 0.5 + value 0.5 blend (factor_blend.BLENDS['qv'])
 # --- v2 (Lever-2): add NET-SHARE-ISSUANCE as a seat. The equity-factor-expansion research (docs/forecasting/
@@ -187,7 +201,7 @@ def persist_qv_active_book(anchor: str | None = None, *, model_version: str = QV
 
 # ---- cached monthly net-return series (for the MV multistrat weighting + analysis) ---------------
 
-def net_return_series(*, model_version: str = QV_MODEL_VERSION, region: str = "us") -> dict:
+def net_return_series(*, model_version: str = QV_SERIES_VERSION, region: str = "us") -> dict:
     """{ym: net monthly return} read from the cached `factor_pod_series` table (populated by rebuild_series).
     Deterministic pods elsewhere recompute from prices each call; the QV series needs the ~11-min Sharadar build,
     so it is CACHED. Returns {} if the table is empty/absent. Never raises."""
@@ -521,7 +535,7 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
         return {"ok": False, "error": str(e)}
 
 
-def backtest(*, model_version: str = QV_MODEL_VERSION) -> dict:
+def backtest(*, model_version: str = QV_SERIES_VERSION) -> dict:
     """Sharpe/maxDD/corr_to_SPY from the cached monthly series. Never raises."""
     from .combined_book import _pearson
     from . import tailhedge_pod as th
