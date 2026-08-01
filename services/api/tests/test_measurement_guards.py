@@ -477,21 +477,81 @@ def test_f7_equity_floor_is_the_governance_cap_not_a_swept_value():
     )
 
 
-def test_f7_hedges_are_not_judged_on_standalone_sharpe():
-    """Role-routing: the hedge branch must carry NO standalone-Sharpe bar.
+def _stress(**windows):
+    """Shape of tail_risk.stress_pnl output."""
+    return {k: {"covered": True, "cum_return": v, "n_months": 3} for k, v in windows.items()}
 
-    F6 ranked long_vol_tail_mt dead last (Sharpe -0.03, deflated probability 0.132). F10 showed it
-    made +84% in COVID and averages +22.1% across crises. Insurance is expected to bleed in calm
-    markets; scoring it on Sharpe is a category error, and this guard stops that bar being
-    reintroduced.
+
+def test_f7_role_routing_is_IMPLEMENTED_not_merely_declared():
+    """The gate must be CODE, not a registry entry.
+
+    This guard previously asserted on `book_registry.ROLE_TESTS` STRINGS. It therefore passed for
+    days while `pod_admission` still ran the old two-factor corr/Sharpe rule — a test that verified
+    intent rather than behaviour, inside the suite built to prevent exactly that. It now calls the
+    executing function.
     """
-    from app.evals import book_registry as br
-    hedge = " ".join(br.ROLE_TESTS["hedge"]).lower()
-    assert "deflated_sharpe >" not in hedge, "a Sharpe bar has been reintroduced for hedges"
-    assert "majority" in hedge and "crisis" in hedge, "hedges must be judged on crisis P&L"
-    alpha = " ".join(br.ROLE_TESTS["alpha"]).lower()
-    assert "deflated_sharpe" in alpha, "alpha pods must still face the multiplicity correction"
-    assert "stress" in alpha, "alpha pods must also face the stress panel (merger_arb: GFC -43%)"
+    from app.evals import combined_book as cb
+    assert hasattr(cb, "pod_admission_routed"), "role routing is declared but not implemented"
+
+
+def test_f7_hedge_with_terrible_sharpe_but_real_crisis_payoff_is_ADMITTED():
+    """long_vol_tail_mt's real numbers: dead last on Sharpe, and it paid +84% in COVID.
+
+    F6 ranked it bottom (Sharpe −0.039, deflated probability 0.120). F10 showed +84.0% COVID, +23.9%
+    Volmageddon, +24.2% EU-2011, mean +22.1% across the crises it lived through. Insurance is
+    supposed to bleed in calm markets. If a Sharpe bar is ever reintroduced for hedges, this fails.
+    """
+    from app.evals import combined_book as cb
+    v = cb.pod_admission_routed(
+        role="hedge", corr_to_book=-0.176, tail_corr=-0.271, uncond_corr=-0.176,
+        stress=_stress(eu_debt_2011=0.242, china_deval_2015=-0.153, volmageddon_2018=0.239,
+                       covid_2020=0.840, inflation_2022=-0.061))
+    assert v["admit"] is True, f"a crisis-verified hedge was rejected: {v['reason']}"
+
+
+def test_f7_alpha_pod_that_breaks_in_a_crisis_is_REJECTED():
+    """merger_arb's real numbers: passes every old test, loses 43% in the GFC.
+
+    Leave-one-out corr −0.165 (well inside 0.30) and the top deflated probability in the family
+    (0.832) — it cleared the old gate comfortably. The committed alpha rule says no single named
+    crisis worse than −25%. GFC −43.2%, COVID −22.4%.
+    """
+    from app.evals import combined_book as cb
+    v = cb.pod_admission_routed(
+        role="alpha", corr_to_book=-0.165, deflated_prob=0.832, tail_corr=-0.189, uncond_corr=-0.165,
+        stress=_stress(dotcom_2000_02=0.827, gfc_2008=-0.432, covid_2020=-0.224, inflation_2022=-0.050))
+    assert v["admit"] is False, "an alpha pod losing 43% in the GFC was admitted"
+    assert any(c["check"] == "no_crisis_worse_than_limit" and c["passed"] is False for c in v["checks"])
+
+
+def test_f7_fair_weather_diversifier_is_REJECTED():
+    """fx_carry: the book's best-looking diversifier until the book is losing.
+
+    Unconditional corr −0.213 — the most negative in the family. In the book's worst decile it flips
+    to +0.246. Its own annotation says "risk-ON / crisis-fragile -> NOT a hedge"; the gate must act
+    on that rather than leave it in prose.
+    """
+    from app.evals import combined_book as cb
+    v = cb.pod_admission_routed(
+        role="alpha", corr_to_book=-0.213, deflated_prob=0.99, tail_corr=0.246, uncond_corr=-0.213,
+        stress=_stress(gfc_2008=-0.171, covid_2020=-0.053, inflation_2022=0.013))
+    assert v["admit"] is False, "a fair-weather diversifier was admitted"
+    assert any(c["check"] == "not_fair_weather" and c["passed"] is False for c in v["checks"])
+
+
+def test_f7_absence_of_evidence_does_not_admit():
+    """Missing tests must block, not default open.
+
+    The old rule's failure mode was admitting on two numbers because those were the two it happened
+    to have. A hedge with too few covered crisis windows is UNVERIFIED, not merely unproven, and an
+    alpha pod with no deflated Sharpe has not cleared the search.
+    """
+    from app.evals import combined_book as cb
+    thin = cb.pod_admission_routed(role="hedge", stress=_stress(covid_2020=0.84))
+    assert thin["admit"] is False and "INCOMPLETE" in thin["reason"]
+    no_dsr = cb.pod_admission_routed(role="alpha", corr_to_book=0.0, tail_corr=0.0, uncond_corr=0.0,
+                                     stress=_stress(gfc_2008=0.05))
+    assert no_dsr["admit"] is False, "an alpha pod with no deflated Sharpe was admitted"
 
 
 def test_f7_registration_is_hashed():

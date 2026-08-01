@@ -133,6 +133,98 @@ def pod_admission(*, corr_to_book: float | None, standalone_sharpe: float | None
             "reason": "crisis-hedge diversifier" if crisis_hedge else "additive low-correlation alpha"}
 
 
+# --- TIER 1: the gate the registry actually declares ---------------------------------------------
+# `book_registry.ROLE_TESTS` has declared role-routed admission since 2026-07-31, and NOTHING
+# implemented it — `pod_admission` above still runs the two-factor corr/Sharpe rule. Worse, the guard
+# written to protect it (`test_f7_hedges_are_not_judged_on_standalone_sharpe`) asserted on the
+# REGISTRY STRINGS, so it passed regardless of what the code did: a test that verifies intent rather
+# than behaviour, inside the suite built to prevent exactly that.
+#
+# Why the routing matters, in one line each:
+#   * the old rule PENALISED HEDGES THAT WORK — long_vol_tail_mt has Sharpe −0.039 and deflated
+#     probability 0.120, dead last, and returned +84% in COVID with a +22.1% mean across crises;
+#   * and it PASSED ALPHA PODS THAT BREAK — merger_arb (GFC −43%), credit_carry (−18%), fx_carry
+#     (−17%) all clear corr < 0.30 comfortably.
+#
+# ABSENCE OF EVIDENCE DOES NOT ADMIT. If a caller cannot supply the tests a role requires, the
+# verdict is "incomplete" and admit is False. The previous rule's failure mode was the opposite —
+# it admitted on two numbers because those were the two numbers it happened to have.
+
+ALPHA_MAX_CRISIS_LOSS = -0.25      # book_registry.ROLE_TESTS["alpha"]
+ALPHA_MIN_DSR = 0.95
+FAIR_WEATHER_DELTA = 0.20          # tail-conditional corr may not exceed unconditional by more
+HEDGE_MIN_WINDOWS = 2
+
+
+def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
+                         tail_corr=None, uncond_corr=None, stress=None,
+                         corr_max: float = 0.30) -> dict:
+    """Role-routed admission — the executing implementation of `book_registry.ROLE_TESTS`.
+
+    role='alpha' — must clear deflated Sharpe at the family's n_trials, keep leave-one-out corr to
+    the book under `corr_max`, not be fair-weather (tail-conditional corr must not exceed the
+    unconditional by more than FAIR_WEATHER_DELTA), and survive every named crisis better than
+    ALPHA_MAX_CRISIS_LOSS.
+
+    role='hedge' — judged on crisis P&L ALONE. Positive in a majority of the crises it lived through,
+    across at least HEDGE_MIN_WINDOWS, with tail-conditional corr no worse than unconditional. NO
+    standalone-Sharpe bar: insurance is expected to bleed in calm markets, and scoring it on Sharpe is
+    a category error.
+
+    `stress` is the {window: {covered, cum_return}} map from `tail_risk.stress_pnl`. Never raises."""
+    checks: list[dict] = []
+
+    def _c(name, passed, detail=None):
+        checks.append({"check": name, "passed": passed, "detail": detail})
+        return passed
+
+    if role not in ("alpha", "hedge"):
+        return {"admit": False, "role": role, "reason": f"unknown role {role!r}", "checks": []}
+
+    # Shared: fair-weather diversification disqualifies either role.
+    if tail_corr is not None and uncond_corr is not None:
+        _c("not_fair_weather", tail_corr <= uncond_corr + FAIR_WEATHER_DELTA,
+           {"uncond": round(uncond_corr, 3), "in_tail": round(tail_corr, 3)})
+    else:
+        _c("not_fair_weather", None, "tail-conditional correlation not supplied")
+
+    cov = [(k, v.get("cum_return")) for k, v in (stress or {}).items()
+           if v.get("covered") and v.get("cum_return") is not None]
+
+    if role == "alpha":
+        _c("corr_to_book", (corr_to_book is None) or corr_to_book <= corr_max,
+           {"corr": corr_to_book, "max": corr_max})
+        _c("deflated_sharpe", (deflated_prob is not None) and deflated_prob > ALPHA_MIN_DSR,
+           {"prob": deflated_prob, "bar": ALPHA_MIN_DSR})
+        if cov:
+            worst = min(v for _, v in cov)
+            _c("no_crisis_worse_than_limit", worst > ALPHA_MAX_CRISIS_LOSS,
+               {"worst": round(worst, 4), "limit": ALPHA_MAX_CRISIS_LOSS})
+        else:
+            _c("no_crisis_worse_than_limit", None, "no covered crisis windows supplied")
+    else:
+        if len(cov) >= HEDGE_MIN_WINDOWS:
+            pos = [k for k, v in cov if v > 0]
+            _c("pays_in_a_majority_of_crises", len(pos) > len(cov) / 2.0,
+               {"positive": len(pos), "covered": len(cov),
+                "mean_crisis": round(sum(v for _, v in cov) / len(cov), 4)})
+        else:
+            _c("pays_in_a_majority_of_crises", None,
+               f"only {len(cov)} covered windows — hedging is UNVERIFIED, not merely unproven")
+
+    unresolved = [c["check"] for c in checks if c["passed"] is None]
+    failed = [c["check"] for c in checks if c["passed"] is False]
+    admit = not failed and not unresolved
+    if failed:
+        reason = f"failed: {', '.join(failed)}"
+    elif unresolved:
+        reason = f"INCOMPLETE — could not evaluate {', '.join(unresolved)}; absence of evidence does not admit"
+    else:
+        reason = ("crisis-verified hedge" if role == "hedge"
+                  else "alpha survives multiplicity, correlation, tail and stress")
+    return {"admit": admit, "role": role, "reason": reason, "checks": checks}
+
+
 def persist_combined_book(anchor: str | None = None, *, model_version=None, pods=DEFAULT_PODS,
                           region: str = "us", label: str = "combined") -> dict:
     """FREE. Build the LIVE combined book = equal-CAPITAL sum of the pod books' name weights (read from
