@@ -207,6 +207,42 @@ def _margin_now(historical: dict) -> float:
     return float(latest) if latest is not None else 0.15
 
 
+# --- Phase 0 fix C: GROWTH MUST COST CAPITAL ---------------------------------
+# `implied_price` computes
+#     fcf = ebitda*(1-tax) - rev*capex - rev*nwc
+# where `capex` and `nwc` are FIXED RATIOS OF REVENUE, decoupled from the growth
+# path g_t. Faster growth therefore raises revenue, EBITDA and FCF while costing
+# no incremental capital — growth is very nearly FREE in the objective. A solver
+# offered free growth will buy it, however well calibrated the priors are, which
+# is why neither input repair (fixes A and B, each ~0.6pp at the median) touched
+# the tail.
+#
+# This is an ACCOUNTING IDENTITY, not a fitted regularity: to grow revenue you
+# must add capital, and the conversion is sales-to-capital. It therefore cannot
+# encode a view the way a tuned prior can — the distinction that matters after a
+# fitted constant went ~78pp wrong here.
+#
+# ANTI-DOUBLE-COUNT, which is the whole difficulty. The existing `rev*capex` term
+# uses the HISTORICAL capex ratio, and for a company that grew, that ratio already
+# contains growth capex. Simply adding a growth term on top would charge it twice
+# and crush every growing name — a "fix" that overshoots is indistinguishable from
+# a bias. So when this is enabled the reinvestment is DECOMPOSED rather than added
+# to:
+#     maintenance  = rev_t * (D&A % of revenue)      <- replaces the blended ratio
+#     growth capital = max(0, rev_t - rev_(t-1)) / sales_to_capital
+# D&A is the standard maintenance-capex proxy and growth capital is the increment,
+# so the two are disjoint by construction. Falls back to the legacy blended ratio
+# whenever D&A or invested capital is missing — never a partial application that
+# charges growth without crediting maintenance.
+#
+# Default OFF -> byte-identical to the sealed kernel.
+XE_INVERSION_GROWTH_REINVESTMENT = os.getenv(
+    "XE_INVERSION_GROWTH_REINVESTMENT", "0").lower() in ("1", "true", "yes")
+# Sales-to-capital sanity band. Outside it the invested-capital figure is not
+# usable (negative equity, financials, data gaps) and the legacy path is kept.
+_S2C_LO, _S2C_HI = 0.2, 12.0
+
+
 # Driver bounds (g0, fade λ, steady-state margin m*, margin-ramp horizon T).
 _BOUNDS = {
     "g0": (-0.15, 0.60),
@@ -229,14 +265,16 @@ def _flag_brief_enabled() -> bool:
 
 class _Ctx:
     """Frozen per-symbol projection context (everything except the 4 drivers)."""
-    __slots__ = ("rev0", "margin_start", "capex", "nwc", "tax", "net_debt",
+    __slots__ = ("s2c", "maint_pct", "rev0", "margin_start", "capex", "nwc", "tax", "net_debt",
                  "shares", "wacc", "g_term", "midyear", "share_growth",
                  "exit_multiple", "tv_gordon_weight")
 
-    def __init__(self, *, rev0, margin_start, capex, nwc, tax, net_debt,
+    def __init__(self, *, s2c=None, maint_pct=None, rev0, margin_start, capex, nwc, tax, net_debt,
                  shares, wacc, g_term, midyear, share_growth=0.0,
                  exit_multiple=None, tv_gordon_weight=1.0):
         self.rev0 = rev0
+        self.s2c = s2c              # revenue / invested capital; None -> legacy path
+        self.maint_pct = maint_pct  # D&A as a share of revenue (maintenance proxy)
         self.margin_start = margin_start
         self.capex = capex
         self.nwc = nwc
@@ -273,10 +311,20 @@ def implied_price(drivers: dict[str, float], ctx: _Ctx) -> float:
     last_fcf = 0.0
     for t in range(1, _N_EXPLICIT + 1):
         g_t = ctx.g_term + (g0 - ctx.g_term) * math.exp(-lam * (t - 1))
+        rev_prev = rev
         rev = rev * (1.0 + g_t)
         margin = ctx.margin_start + (mstar - ctx.margin_start) * min(1.0, t / T)
         ebitda = rev * margin
-        fcf = ebitda * (1.0 - ctx.tax) - rev * ctx.capex - rev * ctx.nwc
+        # Reinvestment. Legacy: a fixed share of revenue, so growth is free.
+        # With the identity on: maintenance (D&A proxy) + growth capital
+        # (delta-revenue / sales-to-capital), which are disjoint, so growth is
+        # charged exactly once.
+        if (XE_INVERSION_GROWTH_REINVESTMENT and ctx.s2c and ctx.maint_pct is not None
+                and _S2C_LO <= ctx.s2c <= _S2C_HI):
+            reinvest = rev * ctx.maint_pct + max(0.0, rev - rev_prev) / ctx.s2c
+        else:
+            reinvest = rev * ctx.capex
+        fcf = ebitda * (1.0 - ctx.tax) - reinvest - rev * ctx.nwc
         pv += fcf / ((1.0 + ctx.wacc) ** _disc_exp(t, ctx.midyear))
         last_fcf = fcf
     tg = min(ctx.g_term, ctx.wacc - 0.01)
@@ -765,6 +813,10 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     ctx = _Ctx(
         rev0=rev0,
         margin_start=margin_now,
+        s2c=((float(historical["latest_revenue"]) / float(historical["invested_capital"]))
+             if (historical.get("invested_capital") or 0) > 0
+             and (historical.get("latest_revenue") or 0) > 0 else None),
+        maint_pct=historical.get("da_pct_rev"),
         capex=capex_in,
         nwc=nwc_in,
         tax=historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE,

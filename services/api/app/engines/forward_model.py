@@ -834,6 +834,7 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
     # change, deliberately not bundled here so each stays attributable).
     #
     # Default OFF -> byte-identical.
+    invested_capital: float | None = None  # hoisted: see UnboundLocalError note
     nwc_delta_pct = 0.02  # default conservative
     _nwc_fix = os.getenv("XE_NWC_OPERATING_ONLY", "0").lower() in ("1", "true", "yes")
     if _nwc_fix and latest_revenue > 0:
@@ -899,7 +900,6 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
         ta_series = _fetch_concept(sym, conn, _CONCEPT_MAP["total_assets"], anchor_date=anchor_date)
         total_assets_latest = ta_series[0][1] if ta_series else None
         cl_latest = cl_series[0][1] if cl_series else None
-        invested_capital: float | None = None
         if book_equity is not None:
             invested_capital = float(book_equity) + float(total_debt or 0) - float(cash or 0)
         elif total_assets_latest is not None and cl_latest is not None:
@@ -929,6 +929,10 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
         "capex_pct_rev_avg": capex_pct_rev_avg,
         "nwc_delta_approx": nwc_delta_pct,
         "hist_roic": hist_roic,
+        # Exported for the reinvestment identity: growth costs CAPITAL, and
+        # sales-to-capital (revenue / invested capital) is the conversion. It was
+        # already computed here for hist_roic and simply never surfaced.
+        "invested_capital": invested_capital,
         "da_pct_rev": da_pct_rev,
         "sector": _lookup_sector(sym, conn),
         "effective_tax_rate": effective_tax_rate,
