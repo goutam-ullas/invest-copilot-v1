@@ -105,9 +105,11 @@ def build_pit_kernel(sym: str, conn, anchor: str, region: str = "us",
                    if apply_fix else 0.0)
     if _qwacc_comp:
         wacc = max(wacc - _qwacc_comp, xe._QWACC_WACC_FLOOR)
-    margin_now = historical.get("ebitda_margin_avg")
-    if margin_now is None:
-        margin_now = historical.get("ebitda_margin_latest") or 0.15
+    # DELEGATE to the engine. This used to read `ebitda_margin_avg` directly, so it
+    # silently IGNORED Phase 0 fix A (XE_INVERSION_MARGIN_START_LATEST) — meaning a
+    # kernel measured through this helper ran a DIFFERENT kernel from production,
+    # and any A/B routed here would return a confident false null.
+    margin_now = xe._margin_now(historical)
     g_term = min(WACC_TERMINAL_GROWTH_BASE, wacc - 0.01)
     capex_in = historical.get("capex_pct_rev_avg")
     capex_in = 0.04 if capex_in is None else max(0.0, min(0.18, capex_in))
@@ -123,8 +125,18 @@ def build_pit_kernel(sym: str, conn, anchor: str, region: str = "us",
     exit_mult_in, tv_gordon_w_in = (
         xe.exit_multiple_ctx_params(historical, sector) if apply_fix else (None, 1.0)
     )
+    # s2c / maint_pct are what fix C (XE_INVERSION_GROWTH_REINVESTMENT) needs. Omitted
+    # here, `_Ctx` defaulted them to None and the reinvestment branch could never fire,
+    # so this helper reported "no difference" for a flag it was structurally incapable
+    # of exercising. Same failure shape as the margin read above: an instrument that
+    # cannot see the thing it is measuring, reporting a clean null.
+    _ic = historical.get("invested_capital")
+    _rev_latest = historical.get("latest_revenue")
+    s2c_in = ((float(_rev_latest) / float(_ic))
+              if (_ic or 0) > 0 and (_rev_latest or 0) > 0 else None)
     ctx = xe._Ctx(
         rev0=rev0, margin_start=margin_now, capex=capex_in, nwc=nwc_in,
+        s2c=s2c_in, maint_pct=historical.get("da_pct_rev"),
         tax=historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE,
         net_debt=(historical.get("total_debt") or 0) - (historical.get("cash_and_equivalents") or 0),
         shares=shares, wacc=wacc, g_term=g_term, midyear=DCF_MIDYEAR_DISCOUNTING_ENABLED,
