@@ -766,7 +766,13 @@ Two design decisions worth keeping:
 
 Zero LLM spend is enforced rather than claimed: `run_symbol` accepts an injected
 `seats` vector and a test fails if the variant pass calls the seat runner at all.
-Nothing schedules it yet.
+
+**Wired into `run_symbol_batch`** (`23282f4c`) behind `XE_SCALES_OFF_VARIANT_ENABLED`,
+default OFF and unset on Fly. Leaving it uncalled would have reproduced the exact
+failure this workstream opened with — a pre-registered comparison accruing nothing
+because no writer ran. Enabling it is now one env var. It runs after the published
+write, in its own savepoint, with its failures counted separately, so the
+experiment cannot fail the row a user reads.
 
 **Step 6 — already done, and the plan said otherwise.** See the corrected DO item.
 All six of Phases 1–2 landed 2026-07-30, two days before the section that called
