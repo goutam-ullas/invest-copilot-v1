@@ -788,7 +788,11 @@ class TestNarrativeGrounding:
         monkeypatch.setattr(lqe, "get_engine", lambda: empty_engine)
         result = lqe.eval_narrative_grounding()
         assert result["ok"] is True
-        assert result["passed"] is False
+        # No narratives now SKIPS rather than fails. `passed: True` means "not evaluated" and is only
+        # honest because `skipped` says so, so assert BOTH — a consumer reading `passed` and ignoring
+        # `skipped` would count a non-evaluation as a genuine pass.
+        assert result["skipped"] is True, "no-data case was not marked skipped"
+        assert result["passed"] is True
         assert result["metrics"].get("reason") == "no_narratives"
 
     def test_result_shape(self, empty_engine, monkeypatch):
@@ -822,7 +826,10 @@ class TestNarrativeGrounding:
         monkeypatch.setattr(lqe, "get_engine", lambda: eng)
         result = lqe.eval_narrative_grounding()
         assert result["ok"] is True
-        assert result["passed"] is False
+        # A thesis with no numbers yields no claims -> the same SKIP contract as the no-data case.
+        assert result["skipped"] is True, "no-claims case was not marked skipped"
+        assert result["passed"] is True
+        assert result["metrics"].get("reason") == "no_narratives"
 
 
 class TestThesisConsistency:
