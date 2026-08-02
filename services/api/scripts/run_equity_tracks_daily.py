@@ -23,8 +23,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pathlib
 import sys
 from datetime import date, timedelta
+
+# Make the package importable regardless of how this is invoked. Locally it runs with `PYTHONPATH=.`;
+# inside the Fly image there is no such default, and the first scheduled run died on
+# `ModuleNotFoundError: No module named 'app'`. Putting the fix HERE rather than in the scheduler's
+# env means the job cannot be silently broken by recreating the machine without the variable.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 
 def _ensure_env() -> None:
