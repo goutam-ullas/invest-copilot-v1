@@ -22,6 +22,30 @@ def db_engine(tmp_path):
     return eng
 
 
+
+def _fwd_quarters(n: int = 5) -> list[str]:
+    """`n` quarter-ends strictly in the FUTURE, relative to today.
+
+    The consensus seat reads FORWARD periods only, so hardcoded period_end dates are a time bomb:
+    these tests pinned 2026-04-30..2027-04-30 and passed when written, then silently changed meaning
+    as the clock advanced past the first two. By 2026-08-02 only 3 of the 5 were still forward, which
+    flips `_fwd_growth_rate` from its >=5-period year-ahead branch to the 2-4 period first->last
+    branch — 13.3% instead of 30.8%, inside the neutral band, so no notch fired and the assertion
+    failed for reasons that had nothing to do with the code under test.
+    """
+    from datetime import date
+    today = date.today()
+    out, y, m = [], today.year, today.month
+    for _ in range(n):
+        m += 3
+        while m > 12:
+            m -= 12
+            y += 1
+        d = 31 if m in (1, 3, 5, 7, 8, 10, 12) else (30 if m != 2 else 28)
+        out.append(f"{y}-{m:02d}-{d:02d}")
+    return out
+
+
 # ── (a) the falsifier line is in the blind contract ─────────────────────────
 
 def test_blind_contract_has_fundamental_falsifier_line():
@@ -35,9 +59,9 @@ def test_blind_contract_has_fundamental_falsifier_line():
 def test_consensus_seat_emits_for_covered_name(db_engine):
     with db_engine.begin() as c:
         # forward quarterly estimates, growing revenue (NVDA-like)
-        q = [("2026-04-30", 1.00, 26000), ("2026-07-31", 1.05, 28000),
-             ("2026-10-31", 1.12, 30000), ("2027-01-31", 1.20, 32000),
-             ("2027-04-30", 1.30, 34000)]
+        q = list(zip(_fwd_quarters(5),
+                     [1.00, 1.05, 1.12, 1.20, 1.30],
+                     [26000, 28000, 30000, 32000, 34000]))
         for pe, eps, rev in q:
             c.execute(text(
                 "INSERT INTO consensus_estimates(symbol,region,period_end,"
@@ -81,7 +105,7 @@ def test_consensus_ref_basis_aware_moderate_growth_neutral(db_engine):
     with db_engine.begin() as c:
         # 5 quarters, ~12% YoY revenue growth (rev[4]/rev[0]-1 ≈ 0.12)
         revs = [1000, 1028, 1057, 1086, 1120]
-        pes = ["2026-04-30", "2026-07-31", "2026-10-31", "2027-01-31", "2027-04-30"]
+        pes = _fwd_quarters(5)
         for pe, rev in zip(pes, revs):
             c.execute(text(
                 "INSERT INTO consensus_estimates(symbol,region,period_end,"
@@ -102,7 +126,7 @@ def test_consensus_ref_high_growth_trips_bull(db_engine):
     """Genuinely high YoY growth (>17%) still trips the bull branch."""
     with db_engine.begin() as c:
         revs = [1000, 1060, 1120, 1180, 1250]  # ~25% YoY
-        pes = ["2026-04-30", "2026-07-31", "2026-10-31", "2027-01-31", "2027-04-30"]
+        pes = _fwd_quarters(5)
         for pe, rev in zip(pes, revs):
             c.execute(text(
                 "INSERT INTO consensus_estimates(symbol,region,period_end,"

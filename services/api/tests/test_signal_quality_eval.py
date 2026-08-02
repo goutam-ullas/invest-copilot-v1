@@ -1014,7 +1014,14 @@ class TestThesisUpdateResponsiveness:
         eng = create_engine("sqlite:///:memory:")
         with eng.begin() as conn:
             _create_core_tables(conn)
-            for sym in ["AAPL", "MSFT", "GOOG"]:
+            # ONE qualifying symbol. The production gate is `_MIN_QUALIFYING_SYMBOLS = 2`,
+            # deliberately lowered in Phase FF3 Path B from >=5 because earnings_events coverage is
+            # sparse pre-launch (the code says to raise it back to >=5 after the backfill). This test
+            # seeded THREE symbols, which was insufficient under the old >=5 gate and is sufficient
+            # under the current >=2 one — so it was asserting the insufficient-data branch while
+            # actually exercising the sufficient one. Seeding 1 restores the intent; if the threshold
+            # is raised back to >=5 this still tests what it says it tests.
+            for sym in ["AAPL"]:
                 conn.execute(text("""
                     INSERT INTO coverage_universe (user_id, symbol, tier)
                     VALUES ('user1', :sym, 'active_coverage')
@@ -1027,8 +1034,13 @@ class TestThesisUpdateResponsiveness:
         monkeypatch.setattr(lqe, "get_engine", lambda: eng)
         result = lqe.eval_thesis_update_responsiveness()
         assert result["ok"] is True
-        assert result["passed"] is False
-        assert result["metrics"].get("reason") == "insufficient_data"
+        # The contract changed: insufficient data now SKIPS rather than fails. `passed: True` here
+        # means "not evaluated", which is only safe because `skipped: True` says so — a consumer that
+        # reads `passed` and ignores `skipped` would count this as a genuine pass. Assert BOTH, so
+        # the flag that makes passed=True honest cannot be dropped without this failing.
+        assert result["skipped"] is True, "insufficient data was not marked skipped"
+        assert result["passed"] is True
+        assert result["metrics"].get("reason") == "insufficient_earnings_events_data"
 
     def test_all_events_have_updates(self, seeded_engine, monkeypatch):
         """Seeded: 5 symbols × 3 events each, all with thesis_updates within 2h → pass."""

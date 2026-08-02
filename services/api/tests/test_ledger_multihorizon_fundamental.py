@@ -109,7 +109,11 @@ def _seats():
 
 
 def _mock_build_distribution(symbol, region="us", conn=None, n=None, seed=12345,
-                             anchor_date=None):
+                             anchor_date=None, anchor_pit=False, apply_fix=False):
+    # `anchor_pit` and `apply_fix` were added to the real `build_distribution` and this mock was
+    # missed (its sibling in test_expectations_pipeline.py was updated). The resulting TypeError is
+    # swallowed by run_symbol's never-raises contract and resurfaces as `assert (False is True)`,
+    # which points nowhere near the cause.
     prior = _prior()
     return {"ok": True, "invertible": True, "symbol": symbol, "region": region,
             "run_ts": "2026-07-03T00:00:00+00:00", "sector": "Technology",
