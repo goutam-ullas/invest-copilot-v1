@@ -5,6 +5,35 @@
  *
  * Answers: "what growth rate is the market pricing in, and how does
  * that compare to consensus / our model?"
+ *
+ * ── 2026-08-02: THIS CARD NO LONGER RENDERS A VALUATION VERDICT ───────────
+ * It used to colour the implied growth rate on a good/warn/bad scale (>=15%
+ * red, >=8% amber, below green), subtitle it "High expectations", paint the
+ * axis green->amber->red, and colour the consensus gap by sign under a
+ * variable literally named `overvalued`. Every one of those encodes the claim
+ * "high implied growth => expensive => avoid".
+ *
+ * That claim was MEASURED on 736 point-in-time cells (9 annual anchors, 96
+ * symbols, 2017-2025) and is not supported:
+ *
+ *   - the implied bar is largely a STYLE EXPOSURE, rho -0.53 to quality-value
+ *     and +0.30 to momentum. Residualised against those, its raw +0.172 IC
+ *     falls to +0.079 (CI90 [-0.008, +0.154]) against a measured null floor of
+ *     +0.056 on the same cells;
+ *   - the RAW relationship runs the OPPOSITE way to the colouring: higher
+ *     implied growth preceded HIGHER forward returns over that window;
+ *   - the value gap itself has no measurable skill in either direction
+ *     (-0.018, CI90 [-0.080, +0.048], inside the null band);
+ *   - and a survivorship-free universe attenuates what is left by 2.7x.
+ *
+ * See services/api/docs/forecasting/implied-bar-ic-results.md.
+ *
+ * The NUMBERS stay: "the growth rate that makes a DCF equal today's price" is
+ * a well-defined, useful fact, and the comparison to consensus is real
+ * information about disagreement. What is gone is the part that told the user
+ * what to conclude from it. Colouring a factor loading red is publishing a
+ * style tilt as a valuation judgement.
+ * ─────────────────────────────────────────────────────────────────────────
  */
 
 import React from "react";
@@ -50,21 +79,19 @@ export function ReverseDcfCard({ reverseDcf, modelGrowthPct }: ReverseDcfCardPro
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 180 }}>
+          {/* No `tone`. A growth rate is not good or bad — see the header note. */}
           <StatTile
             label="Market-implied growth (5y)"
             value={typeof implied === "number" ? `${(implied * 100).toFixed(1)}%` : "—"}
-            tone={typeof implied === "number" ? (implied >= 0.15 ? "bad" : implied >= 0.08 ? "warn" : "good") : undefined}
-            subtitle={typeof implied === "number" && implied >= 0.15 ? "High expectations" : "Modest expectations"}
+            subtitle="What today's price has to assume"
           />
+          {/* 2026-05-15 gave this the same tone scale as implied growth "so the
+              two cards read consistently". Both are gone: consistency with an
+              unsupported claim is not a reason to keep it. */}
           {typeof consensus === "number" && (
             <StatTile
               label="Consensus NTM growth"
               value={`${(consensus * 100).toFixed(1)}%`}
-              // 2026-05-15 — same tone scale as implied growth so the
-              // two cards read consistently. ≥15% = warn (peak Street
-              // optimism is a fade risk); ≥8% = good (reasonable growth
-              // expectation); below = neutral (could be mature / value).
-              tone={consensus >= 0.15 ? "warn" : consensus >= 0.08 ? "good" : undefined}
               subtitle="Street average"
             />
           )}
@@ -95,31 +122,44 @@ export function ReverseDcfCard({ reverseDcf, modelGrowthPct }: ReverseDcfCardPro
               {reverseDcf.interpretation}
             </div>
           )}
+          {/* Says out loud what the colours used to imply. Removing a
+              misleading signal without replacing it leaves the reader to
+              supply the same conclusion from habit. */}
+          <div
+            style={{
+              fontSize: "0.7rem",
+              color: "var(--muted)",
+              lineHeight: 1.45,
+              borderTop: "1px solid var(--border-soft, var(--border))",
+              paddingTop: 6,
+            }}
+          >
+            A gap either way is disagreement, not a verdict. We tested this bar
+            against realised 12-month returns on 736 point-in-time cells: it
+            behaves mostly as a growth/momentum tilt, and a high implied rate did
+            not predict weaker returns. Read it as what the price assumes — not
+            as cheap or expensive.
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
+// The `tone` prop is REMOVED, not merely unused. Leaving an optional
+// good/warn/bad on a growth-rate tile is an invitation to pass it again, and
+// the next person to do so would have no way of knowing it encodes a claim
+// that was measured and did not hold.
 function StatTile({
   label,
   value,
   subtitle,
-  tone,
 }: {
   label: string;
   value: string;
   subtitle?: string;
-  tone?: "good" | "bad" | "warn";
 }) {
-  const color =
-    tone === "good"
-      ? "var(--tone-good, #4ade80)"
-      : tone === "bad"
-      ? "var(--tone-bad, #f87171)"
-      : tone === "warn"
-      ? "var(--tone-warn, #fbbf24)"
-      : "var(--text)";
+  const color = "var(--text)";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
       <div
@@ -171,11 +211,16 @@ function DivergenceBar({
   const span = maxV - minV;
   const pos = (v: number) => ((v - minV) / span) * 100;
 
-  const overvalued = gapBps > 0;
-  const gapColor = overvalued ? "var(--tone-bad, #f87171)" : "var(--tone-good, #4ade80)";
+  // Was `overvalued = gapBps > 0`, painting the gap red above consensus and
+  // green below. On 736 PIT cells the gap has no measurable skill in either
+  // direction, so the sign is not a verdict and is no longer coloured as one.
+  // The marker keeps the ACCENT so it stays the prominent one to read.
+  const gapColor = "var(--accent, #1A8FD4)";
 
   return (
     <div style={{ position: "relative", height: 52 }}>
+      {/* Neutral track. The old green→amber→red gradient made "further right"
+          mean "worse", which is the claim the measurement does not support. */}
       <div
         style={{
           position: "absolute",
@@ -183,8 +228,7 @@ function DivergenceBar({
           left: 0,
           right: 0,
           height: 6,
-          background:
-            "linear-gradient(90deg, rgba(74,222,128,0.25), rgba(251,191,36,0.25), rgba(248,113,113,0.3))",
+          background: "var(--border, rgba(255,255,255,0.10))",
           borderRadius: 3,
         }}
       />
@@ -219,7 +263,7 @@ function DivergenceBar({
           fontWeight: 700,
         }}
       >
-        {overvalued ? "+" : ""}
+        {gapBps > 0 ? "+" : ""}
         {gapBps} bps
       </div>
     </div>
