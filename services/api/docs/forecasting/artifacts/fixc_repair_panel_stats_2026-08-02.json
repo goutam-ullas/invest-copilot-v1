@@ -1,0 +1,440 @@
+{
+  "artifact": "xe_fixc_panel_stats",
+  "prereg": "docs/forecasting/fixc-outcome-arbitration-prereg.md",
+  "flags": {
+    "XE_INVERSION_MARGIN_START_LATEST": true,
+    "XE_NWC_OPERATING_ONLY": "1",
+    "XE_INVERSION_BUYBACK_ENABLED": true,
+    "XE_INVERSION_EXIT_MULTIPLE_ENABLED": true,
+    "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED": false,
+    "XE_INVERSION_QUALITY_WACC_ENABLED": false,
+    "DCF_MIDYEAR_DISCOUNTING_ENABLED": true,
+    "apply_fix_used_by_harness": false,
+    "note": "fix C is toggled IN-PROCESS on the module attribute; the env var is never set, so nothing about the machine changes."
+  },
+  "ref_growth_key": "rev_cagr_5y",
+  "solver_health": {
+    "n_panel": 794,
+    "shared_drop": {
+      "insufficient_history": 1
+    },
+    "off": {
+      "_solved": 736,
+      "_converged": 736,
+      "_capped_at_bound": 0,
+      "_multi_driver": 722,
+      "_method:newton_kkt": 722,
+      "non_fcf_invertible_fundamentals": 33,
+      "_method:g0_bisection": 9,
+      "solve_did_not_converge": 24,
+      "_method:prior_reproduces_spot": 5
+    },
+    "on": {
+      "_solved": 721,
+      "_converged": 721,
+      "_capped_at_bound": 0,
+      "_multi_driver": 699,
+      "_method:newton_kkt": 699,
+      "solve_did_not_converge": 34,
+      "non_fcf_invertible_fundamentals": 38,
+      "_method:g0_bisection": 18,
+      "_method:prior_reproduces_spot": 4
+    },
+    "off_only": [
+      {
+        "cell": "TSLA@2020-01-02",
+        "gained_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "COP@2021-01-04",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "EOG@2021-01-04",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "T@2021-01-04",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "CI@2022-01-03",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "MU@2023-01-03",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "VZ@2023-01-03",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "VZ@2024-01-02",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "BMY@2025-01-02",
+        "gained_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "CI@2025-01-02",
+        "gained_reason": "solve_did_not_converge"
+      }
+    ],
+    "on_only": [
+      {
+        "cell": "ADBE@2017-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "GILD@2017-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "NVDA@2017-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "ISRG@2018-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "AAPL@2019-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "ADI@2019-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "SBUX@2020-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "CRM@2021-01-04",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "ISRG@2021-01-04",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "PANW@2021-01-04",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "VZ@2021-01-04",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "CAT@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "COP@2022-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "CRM@2022-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "ISRG@2022-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "NVDA@2022-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "APP@2023-01-03",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEE@2023-01-03",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "AMD@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "APP@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "NEM@2024-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "APP@2025-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "CEG@2025-01-02",
+        "lost_reason": "non_fcf_invertible_fundamentals"
+      },
+      {
+        "cell": "MU@2025-01-02",
+        "lost_reason": "solve_did_not_converge"
+      },
+      {
+        "cell": "NOW@2025-01-02",
+        "lost_reason": "solve_did_not_converge"
+      }
+    ],
+    "neither": 47,
+    "fixc_inactive": 112,
+    "no_realized": 0,
+    "no_ref_growth": 0,
+    "n_paired_usable": 711
+  },
+  "signals": {
+    "value_gap": {
+      "sign_convention": "skill = +rho",
+      "per_anchor_skill_off": {
+        "2017-01-03": -0.002443027827613849,
+        "2018-01-02": 0.07729323308270677,
+        "2019-01-02": -0.04592775645407224,
+        "2020-01-02": -0.0692112989774223,
+        "2021-01-04": 0.05249181198548287,
+        "2022-01-03": -0.1349965823650034,
+        "2023-01-03": -0.20390755996209087,
+        "2024-01-02": -0.24904496032912143,
+        "2025-01-02": -0.1251580849141825
+      },
+      "per_anchor_skill_on": {
+        "2017-01-03": 0.05760201549795778,
+        "2018-01-02": 0.058509911141490095,
+        "2019-01-02": 0.0731373889268626,
+        "2020-01-02": -0.06143565860078972,
+        "2021-01-04": 0.13150140998242263,
+        "2022-01-03": -0.1525316788474683,
+        "2023-01-03": -0.1542611358168696,
+        "2024-01-02": -0.1585785651316066,
+        "2025-01-02": -0.12457091237579045
+      },
+      "mean_skill_off": -0.07787824730681299,
+      "mean_skill_on": -0.036736358358199064,
+      "delta_mean_skill": 0.04114188894861393,
+      "sign_test_on_anchor_deltas": {
+        "n": 9,
+        "n_pos": 7,
+        "n_neg": 2,
+        "p_two_sided": 0.1796875
+      },
+      "boot_anchor_delta": {
+        "n_draws": 10000,
+        "mean": 0.041330602697514394,
+        "ci90_lo": 0.015839630651131198,
+        "ci90_hi": 0.06791963601155204,
+        "p_le_0": 0.0021
+      },
+      "boot_symbol_delta": {
+        "n_draws": 10000,
+        "mean": 0.04088202162960682,
+        "ci90_lo": 0.014957493193315513,
+        "ci90_hi": 0.06819837165682024,
+        "p_le_0": 0.0036
+      },
+      "boot_anchor_skill_off": {
+        "n_draws": 10000,
+        "mean": -0.07795638685593158,
+        "ci90_lo": -0.13593772324108552,
+        "ci90_hi": -0.020970034415508296,
+        "p_le_0": 0.9904
+      },
+      "boot_anchor_skill_on": {
+        "n_draws": 10000,
+        "mean": -0.036625784158417184,
+        "ci90_lo": -0.09576385113154817,
+        "ci90_hi": 0.024421709326131837,
+        "p_le_0": 0.8336
+      }
+    },
+    "demand_gap": {
+      "sign_convention": "skill = -rho",
+      "per_anchor_skill_off": {
+        "2017-01-03": -0.018322708707103865,
+        "2018-01-02": 0.06110731373889269,
+        "2019-01-02": -0.0400651979599348,
+        "2020-01-02": -0.09887617697681482,
+        "2021-01-04": 0.02133309728246437,
+        "2022-01-03": -0.1707765918292234,
+        "2023-01-03": -0.059324196252824965,
+        "2024-01-02": -0.21126317115150503,
+        "2025-01-02": -0.10941734417344177
+      },
+      "per_anchor_skill_on": {
+        "2017-01-03": 0.03175936175898003,
+        "2018-01-02": 0.05738892686261108,
+        "2019-01-02": 0.09361690940638308,
+        "2020-01-02": -0.07214741318214032,
+        "2021-01-04": 0.12032271525942412,
+        "2022-01-03": -0.17195961932804038,
+        "2023-01-03": 0.004720419916891448,
+        "2024-01-02": -0.16262961252676214,
+        "2025-01-02": -0.10456187895212288
+      },
+      "mean_skill_off": -0.06951166400327684,
+      "mean_skill_on": -0.022610021198308444,
+      "delta_mean_skill": 0.046901642804968405,
+      "sign_test_on_anchor_deltas": {
+        "n": 9,
+        "n_pos": 7,
+        "n_neg": 2,
+        "p_two_sided": 0.1796875
+      },
+      "boot_anchor_delta": {
+        "n_draws": 10000,
+        "mean": 0.04699761364808552,
+        "ci90_lo": 0.02364761268516669,
+        "ci90_hi": 0.07192572578546334,
+        "p_le_0": 0.0
+      },
+      "boot_symbol_delta": {
+        "n_draws": 10000,
+        "mean": 0.04652570074840188,
+        "ci90_lo": 0.021749286640976122,
+        "ci90_hi": 0.07253756960754437,
+        "p_le_0": 0.0003
+      },
+      "boot_anchor_skill_off": {
+        "n_draws": 10000,
+        "mean": -0.0696101071822811,
+        "ci90_lo": -0.11536415611258223,
+        "ci90_hi": -0.02428184442413221,
+        "p_le_0": 0.996
+      },
+      "boot_anchor_skill_on": {
+        "n_draws": 10000,
+        "mean": -0.02261249353419558,
+        "ci90_lo": -0.0796924980175862,
+        "ci90_hi": 0.0337372339002519,
+        "p_le_0": 0.7385
+      }
+    },
+    "implied_5y_cagr": {
+      "sign_convention": "skill = -rho",
+      "per_anchor_skill_off": {
+        "2017-01-03": -0.17948620071000496,
+        "2018-01-02": -0.1159535201640465,
+        "2019-01-02": -0.20271833429728164,
+        "2020-01-02": -0.3057811076237724,
+        "2021-01-04": -0.09834469328140213,
+        "2022-01-03": 0.2613964982386035,
+        "2023-01-03": -0.4212838084129183,
+        "2024-01-02": -0.3348096217623106,
+        "2025-01-02": -0.08877597109304429
+      },
+      "per_anchor_skill_on": {
+        "2017-01-03": -0.06447303126312173,
+        "2018-01-02": -0.12514012303485988,
+        "2019-01-02": -0.05155370944844628,
+        "2020-01-02": -0.24278627113496004,
+        "2021-01-04": -0.008712806181160613,
+        "2022-01-03": 0.21373363478626634,
+        "2023-01-03": -0.24887001530947003,
+        "2024-01-02": -0.2148524411233786,
+        "2025-01-02": -0.09467028003613373
+      },
+      "mean_skill_off": -0.1650840843451308,
+      "mean_skill_on": -0.09303611586058495,
+      "delta_mean_skill": 0.07204796848454587,
+      "sign_test_on_anchor_deltas": {
+        "n": 9,
+        "n_pos": 6,
+        "n_neg": 3,
+        "p_two_sided": 0.5078125
+      },
+      "boot_anchor_delta": {
+        "n_draws": 10000,
+        "mean": 0.07239894366694598,
+        "ci90_lo": 0.031876400033946546,
+        "ci90_hi": 0.11171693725272434,
+        "p_le_0": 0.0015
+      },
+      "boot_symbol_delta": {
+        "n_draws": 10000,
+        "mean": 0.07127024102179114,
+        "ci90_lo": 0.04138537835034271,
+        "ci90_hi": 0.10245801103476083,
+        "p_le_0": 0.0
+      },
+      "boot_anchor_skill_off": {
+        "n_draws": 10000,
+        "mean": -0.16577178733168146,
+        "ci90_lo": -0.2600421026619968,
+        "ci90_hi": -0.056432242727745024,
+        "p_le_0": 0.9935
+      },
+      "boot_anchor_skill_on": {
+        "n_draws": 10000,
+        "mean": -0.09337284366473547,
+        "ci90_lo": -0.1638659123544469,
+        "ci90_hi": -0.012535084623130074,
+        "p_le_0": 0.9716
+      }
+    }
+  },
+  "sample": {
+    "n_paired_cells": 711,
+    "n_anchors": 9,
+    "n_symbols": 94,
+    "anchors": [
+      "2017-01-03",
+      "2018-01-02",
+      "2019-01-02",
+      "2020-01-02",
+      "2021-01-04",
+      "2022-01-03",
+      "2023-01-03",
+      "2024-01-02",
+      "2025-01-02"
+    ],
+    "n_fixc_active": 599,
+    "effective_n_note": "The independent unit is the ANCHOR COHORT, not the cell. All names in an anchor share one 365d market window, so cross-sectional errors are strongly dependent: effective n = 9 cohorts, NOT 711 rows. Anchors are annual, so the return windows are contiguous and essentially non-overlapping; the residual dependence is symbol persistence (a name recurs in up to 9 anchors), which the symbol cluster bootstrap addresses."
+  },
+  "fixc_active_only": {
+    "n": 599,
+    "value_gap": {
+      "mean_skill_off": -0.1098866497763283,
+      "mean_skill_on": -0.06106257494063172,
+      "boot_anchor_delta": {
+        "n_draws": 10000,
+        "mean": 0.04906773351412727,
+        "ci90_lo": 0.016720949873384804,
+        "ci90_hi": 0.08226496575638233,
+        "p_le_0": 0.0041
+      }
+    }
+  },
+  "kernel_movement": {
+    "d_implied_5y_cagr_pp": {
+      "median": 2.057572316729961,
+      "p10": -0.3967034822324744,
+      "p90": 9.484011977665464,
+      "frac_abs_gt_1pp": 0.6638537271448663
+    },
+    "d_value_gap": {
+      "median": -0.032137011638925794,
+      "p10": -0.8241567019172339,
+      "p90": 0.0516111874283659
+    },
+    "within_anchor_rank_corr_off_vs_on_value_gap": {
+      "per_anchor": [
+        0.8919,
+        0.9366,
+        0.9067,
+        0.9508,
+        0.9386,
+        0.9683,
+        0.9432,
+        0.9511,
+        0.9143
+      ],
+      "mean": 0.9335087440615608
+    }
+  }
+}
