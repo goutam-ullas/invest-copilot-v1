@@ -10,13 +10,30 @@ Addresses the 15-item fallacy catalog in `lead-analyst-stack-review-v1.md`
 > open, killed and superseded across this workstream:
 > [`HANDOVER-2026-08-01.md`](HANDOVER-2026-08-01.md).
 
-**Closed: F2, F8. Partial: F5, F14, F15. Open: F1, F3, F4, F6, F7, F9, F10, F11, F12, F13.**
+**Closed: F2, F8, F9, F10, F11, F12, F13, F15. Partial: F5 (step (a) done — the
+divergence is now measurable; step (b) deliberately not taken), F14.
+Open: F1, F3, F4, F6, F7.**
 
-The two closed items are both *measurement* fixes — the calibration loop now
-resolves (1,659 verdicts, 247 accuracy rows) and the reverse-DCF no longer inflates
-the implied bar on user-facing rows. That was the right order: you cannot fix a
-verdict you cannot score. But it means every remaining item is about the **quality of
-the artifact users actually read**, and those are still open.
+> **STATUS LINE CORRECTED 2026-08-02.** It read "Open: … F9, F10, F11, F12, F13"
+> and was audited **2026-07-30** — the same day Phases 1 and 2 were implemented.
+> The commits (`d155fd4d`, `6a623a79`, `00bd8a79`, `1e4392be`, `9e550d49`,
+> `9c875313`) landed after the audit and the line was never refreshed, so the
+> 2026-08-02 next-steps section below inherited it and listed six closed items as
+> "the highest-value *build* work here". Verified rather than assumed: 43 tests in
+> `tests/test_la_artifact_honesty.py` + `tests/test_la_gate_enforcement.py` pass,
+> and unwiring F12's external check fails
+> `test_the_check_is_wired_into_the_reconciler_not_just_defined` — the suite
+> distinguishes "defined" from "enforced".
+
+The first two closed items (F2, F8) were both *measurement* fixes — the calibration
+loop now resolves (1,659 verdicts, 247 accuracy rows) and the reverse-DCF no longer
+inflates the implied bar on user-facing rows. That was the right order: you cannot
+fix a verdict you cannot score.
+
+The six that followed (F9, F10, F11, F12, F13, F15) are the **artifact-honesty and
+gate-enforcement** work, all landed 2026-07-30. What remains open is independence
+(F1, F3, F4 — now better served by the accruing `blind_reconcile:v2` arm than by the
+two-pass rebuild) and the product decisions (F6, F7).
 
 ---
 
@@ -81,6 +98,11 @@ inconclusive because of a 0.35×spot target clamp and garbage street PTs (SPCX
 
 ## Phase 1 — artifact honesty (zero LLM spend, ~1 session)
 
+> **DONE 2026-07-30** — `d155fd4d` (F13, F10), `6a623a79` (F9, F15), `9e550d49`
+> (F9 completeness, F10 record). Covered by `tests/test_la_artifact_honesty.py`.
+> The specifications below are kept as the record of what was asked for; they are
+> no longer a to-do list.
+
 Cheapest real trust wins in the stack. All three are deterministic and testable.
 
 **F13 — guidance category error.** `lead_analyst.py:1580` labels a
@@ -113,6 +135,13 @@ other two follow it.
 ---
 
 ## Phase 2 — enforce the gates that already exist (zero LLM spend, ~1 session)
+
+> **DONE 2026-07-30 except F5 step (b)** — `00bd8a79` (F12, F11), `1e4392be` (the
+> F11 authorship map ran backwards), `9c875313` (F5 step (a)). Covered by
+> `tests/test_la_gate_enforcement.py` and
+> `tests/test_scorecard_divergence_persisted.py`. F5 step (b) — making the
+> scorecard vote binding — is deliberately still open and waits on divergence-rate
+> volume.
 
 These are not new gates. They are gates the code already describes and does not
 apply — which is the failure mode this whole session kept finding in my own work.
@@ -606,11 +635,29 @@ improvement.* Everything below follows from that, not from the original ambition
    price-blind, so one run serves both variants); needs a variant parameter threaded
    through `run_symbol`. This turns the level-bias question into something outcomes
    can answer instead of something we argue about.
-6. **Phases 1 and 2 of this plan (F13, F10, F9, F12, F5, F11) — still open, still
-   zero spend, and now the highest-value *build* work here.** They are the only items
-   whose value does not depend on an unresolved measurement: they fix what the user
-   actually reads. F12 (reconcile targets against the *recorded* tool outputs, not
-   the agent's echo) remains the single highest-value item in Phase 2.
+6. ~~**Phases 1 and 2 of this plan (F13, F10, F9, F12, F5, F11)**~~ **ALREADY DONE —
+   this item should never have been written.** All six landed **2026-07-30**, two
+   days before this section was drafted: `d155fd4d` (F13, F10), `6a623a79` (F9,
+   F15), `00bd8a79` (F12, F11), `1e4392be` (F11 fix — the authorship map ran
+   backwards), `9e550d49` (F9 completeness, F10 record), `9c875313` (F5 step (a):
+   the scorecard persisted next to the derived view so divergence is measurable).
+   43 tests cover them and pass.
+
+   F12 in particular — named here as "the single highest-value item in Phase 2" —
+   has been enforced since `00bd8a79`: `_echo_vs_recorded_errors` compares the
+   agent's echoed scenario prices against the recorded `run_scenario_valuation`
+   output at 2% tolerance, wired in last and unconditionally, with a test that
+   fails if it is defined but not called.
+
+   **How the error was made:** this section inherited the file's status line, which
+   was audited 2026-07-30 and never refreshed after that same day's commits. The
+   lesson is the one this document keeps recording — verify the thing asserted, not
+   the thing remembered. Checking cost one grep.
+
+   **Genuinely still open from Phase 2: F5 step (b) only** — whether to make the
+   scorecard vote BINDING. Step (a) deliberately precedes it: measure the
+   divergence rate on real runs first, because the vote gate may well be worse than
+   the derivation. That is a measurement waiting on volume, not a build.
 
 ### DECIDE — a product call the evidence now supports
 
@@ -688,3 +735,52 @@ technique: the plan says re-derive or delete, while the provenance note committe
 `444431f5` argues against re-deriving from a single snapshot on the grounds that a
 constant fitted to a transient state is what failed the first time. Those two
 positions need reconciling by a decision, not by more measurement.
+
+---
+
+# 2026-08-02 (later still) — step 5 built, step 6 was already done
+
+**Step 5 — `scales_off` (`01a129a0`, `bf172c60`).** The exit-multiple level-bias
+question now has an arbiter instead of an argument: `run_scales_off_variant`
+re-prices a published run with the per-sector scale disabled, **reusing its seats**,
+and `persist_variant_ledger` writes it to `forecast_ledger` under
+`expectations_engine:scales_off_v1`. Both seats resolve against the same realised
+prices.
+
+Two design decisions worth keeping:
+
+* **A parameter, not an env flip** — the plan insisted on this and it is right. A
+  flip is process-wide: it cannot produce both variants in one run, it moves the
+  live product read as a side effect, and no stored row could say which setting
+  produced it. The override rides on `prior["params"]["terminal"]`, so the
+  aggregator's deepcopy carries it into the posterior pass for free.
+* **NOT a registry arm**, which is what the plan's wording implied. Two reasons,
+  and the second is decisive. First, `registration_sha()` hashes `ARMS`, and the
+  registry's own rule is that adding an arm needs a new registration id — with 136
+  cells already sealed under `arms:v2`. Second, and **measured**: the per-sector
+  scale is applied only inside `run_dcf_distribution`; `exit_multiple_ctx_params`
+  calls the shared `_sector_exit_multiple`, which the scale never touches. The
+  inversion kernel, and therefore **every arm cell**, is untouched by these
+  constants. A `scales_off` field on an arm cell would have recorded something that
+  cannot vary — a vacuous check, the failure shape this repo has now hit twice.
+
+Zero LLM spend is enforced rather than claimed: `run_symbol` accepts an injected
+`seats` vector and a test fails if the variant pass calls the seat runner at all.
+Nothing schedules it yet.
+
+**Step 6 — already done, and the plan said otherwise.** See the corrected DO item.
+All six of Phases 1–2 landed 2026-07-30, two days before the section that called
+them "the highest-value build work here" was written. The bad status line was
+audited the same morning those commits landed and never refreshed. One grep would
+have caught it — which is exactly what the rest of this document keeps saying.
+
+## What is actually left
+
+| item | why |
+|---|---|
+| **F5 step (b)** | make the scorecard vote binding — a decision waiting on divergence-rate volume, deliberately sequenced after step (a) because the vote gate may be worse than the derivation |
+| **F1, F3, F4** (independence) | superseded in practice: `blind_reconcile:v2` is accruing against outcomes, which is a better test than the two-pass rebuild |
+| **F6, F7** | a product decision (which engine the user reads) plus a coverage run |
+| **Step 3** — the ten exit-multiple constants | not technique. Now partly overtaken: `scales_off` turns it into a question outcomes can answer, which is the resolution the provenance note was reaching for |
+| **The DECIDE item** | stop surfacing the implied bar / value gap as a valuation read |
+| **Outcomes** | 2027-08 at the earliest. Everything above is small next to waiting |
