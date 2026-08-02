@@ -39,10 +39,26 @@ WANT_FORMS = {"424B4"}
 # a ticker for 1 filing in 30. The symbol is stated in every prospectus -- GCACU at char 7,604, VENAU
 # at 14,624, TCACU at 8,284 -- all far past the 3,500-char cover slice, and the word "symbol" never
 # appeared in the assembled window. The extraction was not failing; it was never shown the field.
+# SECOND MEASURED CHANGE, from the 2024-2026 holdout crawl. ~6% of filings were rejected as
+# `no_trust_value` -- a tenfold rise on the 0.4% of 2019-2023, so systematic rather than noise.
+# The cause was the SAME failure as the ticker fix above: not a model failure, a WINDOW failure.
+# The windows were 2.6-4.1k chars against an 8k budget -- not a budget problem -- and "$10.00 per
+# unit" was present in the document but OUTSIDE the window. The generic "trust account" centre
+# matched redemption boilerplate ("the aggregate amount then on deposit in our trust account")
+# hundreds of characters from any number, while post-2023 prospectuses state the floor as
+# "pro rata redemption price to be approximately $10.00 per public share" at ~160-390k chars.
+#
+# This matters beyond recall: the rejects skewed to Cayman-domiciled SPACs ("ordinary shares"),
+# so the filter was dropping a SUBGROUP rather than a random sample.
 KEYWORDS = (
     "under the symbol",
     "per share held in the trust account",
     "will be deposited into the trust account",
+    "redemption price to be approximately",   # post-2023: states the floor outright
+    "per public share",                       # post-2023 phrasing of the same figure
+    "will be placed in a",                    # "...($10.00 per unit in either case), will be placed"
+    "will be placed into a",
+    "has an offering price of",               # cover page
     "trust account",
     "$10.00 per unit",
     "per unit",
