@@ -581,3 +581,82 @@ if __name__ == "__main__":
         print(json.dumps(backtest(model_version=QV2_MODEL_VERSION), indent=2, default=str))
     else:
         print(json.dumps(backtest(), indent=2, default=str))
+
+
+# ---- ARM C: the calibrated long-only book — FORWARD-REGISTERED, not adopted ---------------------
+
+QV_CALIB_MODEL_VERSION = "qv_calib_active:v1"
+QV_CALIB_BOOK_TYPE = "qv_calib_lo"
+QV_CALIB_BENCHMARK = QV_ACTIVE_BENCHMARK
+
+
+def persist_calibrated_active_book(anchor: str | None = None, *,
+                                   model_version: str = QV_CALIB_MODEL_VERSION,
+                                   book_type: str = QV_CALIB_BOOK_TYPE, region: str = "us") -> dict:
+    """FREE. Build + persist + SEAL arm C: calibrated E[r] -> PROPORTIONAL long-only weights.
+
+    WHAT THIS IS AND IS NOT. Arm C posted the best point estimates of the Phase-2 construction work
+    (Sharpe 0.723 vs the production book's 0.606, max drawdown -7.4% vs -8.3%, t 3.34, deflated-Sharpe
+    0.997) and STILL MISSED its pre-registered bar: paired bootstrap 0.772 against a required 0.90.
+    A near-miss is a miss. It is therefore **not adopted** — `qv_active:v1` remains the sealed book —
+    and this seals a SEPARATE forward track so the question can be settled by evidence the search
+    cannot contaminate. See `docs/forecasting/prereg-forward-arm-c-v1.md`.
+
+    WHY IT CANNOT BE SETTLED ON THE EXISTING PANEL. The decile shape that motivates the calibration
+    was found by inspecting the full in-sample profile; every backtest on that panel inherits it.
+    Walk-forward fitting reduces the contamination but cannot remove the fact that the *decision to
+    build a calibrator* was made after seeing the answer. Only forward data is clean.
+
+    ⚠ BENCHMARK-RELATIVE, exactly like `qv_active:v1`. The absolute return of a long-only equity book
+    is market beta; settling it as `sum(weight * realized)` would publish the market's return as the
+    strategy's. Readers MUST subtract the sector-matched universe (`QV_CALIB_BENCHMARK`).
+
+    NO OPTIMISER. Weights are proportional to the calibrated expected return, not mean-variance.
+    That is the whole point: across 2B and 2E, every MVO arm blew the drawdown gate whatever alpha it
+    was fed, while this construction improved on every dimension. Never raises."""
+    from . import forward_ledger as fl
+    from . import book_construction as bc
+    from . import score_calibration as sc
+    anchor = anchor or date.today().isoformat()
+    try:
+        scores, sectors = _qv_scores_at(anchor)
+        if len(scores) < 20:
+            return {"ok": False, "error": "too_few_names", "n": len(scores), "anchor": anchor}
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            calib = sc.calibrator_from_db(conn, anchor)
+            ev_map = calib.fit_walk_forward(anchor)
+            if ev_map is None:
+                # REFUSE rather than fall back to the raw score. In the backtest a fallback was
+                # correct (early anchors had no history); for a sealed forward book it would silently
+                # seal arm A's construction under arm C's model_version, and the ledger would carry a
+                # year of evidence about the wrong thing.
+                return {"ok": False, "error": "calibration_unavailable", "anchor": anchor,
+                        "n_prior_anchors": calib.n_prior(anchor),
+                        "min_required": calib.min_prior,
+                        "hint": "run scripts/backfill_score_calibration.py first"}
+            bins = sc.assign_bins(scores, sectors)
+            alpha = {s: ev_map[b] for s, b in bins.items() if b in ev_map}
+            # long-only: keep the positive-expected-return names, weight proportional to E[r], then
+            # project onto the SAME name/sector caps the production book uses so the two are
+            # comparable on everything except the alpha and the weighting rule.
+            pos = {s: v for s, v in alpha.items() if v is not None and v > 0}
+            if len(pos) < 20:
+                return {"ok": False, "error": "degenerate_alpha", "anchor": anchor, "n_pos": len(pos)}
+            weights = bc._project_lo(pos, sectors, bc.NAME_CAP, bc.SECTOR_CAP)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights,
+                                            sectors, region)
+    except Exception as e:
+        log.warning("persist_calibrated_active_book failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "n_names": len(scores), "n_positions": len(weights),
+            "n_prior_anchors": calib.n_prior(anchor),
+            "status": "FORWARD-REGISTERED CANDIDATE — not adopted; qv_active:v1 remains the book",
+            "readout": "BENCHMARK-RELATIVE — subtract the sector-matched universe",
+            "benchmark": QV_CALIB_BENCHMARK,
+            "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}

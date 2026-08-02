@@ -39,6 +39,7 @@ import logging
 import os
 
 import numpy as np
+from sqlalchemy import text
 
 log = logging.getLogger(__name__)
 
@@ -169,3 +170,65 @@ def bin_excess_returns(bins: dict, rets: dict, sectors: dict) -> dict:
             continue
         agg.setdefault(int(b), []).append(float(r) - mu)
     return {b: float(np.mean(v)) for b, v in agg.items() if v}
+
+
+# --------------------------------------------------------------------------------------------------
+# persistence — the calibrator's memory, so a FORWARD seal need not replay twenty years each month
+# --------------------------------------------------------------------------------------------------
+
+CALIB_MODEL_VERSION = os.getenv("CALIB_MODEL_VERSION", "qv_calib:v1")
+
+
+def save_history(conn, anchor: str, bin_means: dict, n_by_bin: dict | None = None, *,
+                 model_version: str = CALIB_MODEL_VERSION, region: str = "us") -> int:
+    """UPSERT one anchor's per-bin realised excess returns. Idempotent by (mv, region, anchor, bin).
+
+    Upsert rather than insert because a backfill will be re-run: duplicated rows would silently
+    double-weight the replayed anchors in every later fit, and nothing downstream would notice."""
+    if not bin_means:
+        return 0
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    sql = ("INSERT OR REPLACE INTO score_calibration_history"
+           "(model_version,region,anchor,bin,mean_excess,n_names) VALUES(:mv,:r,:a,:b,:v,:n)"
+           if is_sqlite else
+           "INSERT INTO score_calibration_history(model_version,region,anchor,bin,mean_excess,n_names) "
+           "VALUES(:mv,:r,:a,:b,:v,:n) ON CONFLICT (model_version,region,anchor,bin) "
+           "DO UPDATE SET mean_excess=EXCLUDED.mean_excess, n_names=EXCLUDED.n_names")
+    rows = [{"mv": model_version, "r": region, "a": anchor, "b": int(b), "v": float(v),
+             "n": int((n_by_bin or {}).get(b, 0))}
+            for b, v in bin_means.items() if v is not None and v == v]
+    if rows:
+        conn.execute(text(sql), rows)
+    return len(rows)
+
+
+def load_history(conn, *, before: str | None = None, model_version: str = CALIB_MODEL_VERSION,
+                 region: str = "us") -> dict:
+    """{anchor: {bin: mean_excess}}. `before` applies the PIT filter IN SQL — `anchor < :before`.
+
+    Filtering here as well as in `fit_walk_forward` is deliberate belt-and-braces: the SQL bound is
+    what stops a caller from loading the full history and then forgetting to pass the anchor."""
+    q = ("SELECT anchor, bin, mean_excess FROM score_calibration_history "
+         "WHERE model_version=:mv AND region=:r")
+    p = {"mv": model_version, "r": region}
+    if before:
+        q += " AND anchor < :before"          # STRICTLY before. Never <=.
+        p["before"] = before
+    out: dict = {}
+    for a, b, v in conn.execute(text(q), p).fetchall():
+        if v is not None:
+            out.setdefault(str(a), {})[int(b)] = float(v)
+    return out
+
+
+def calibrator_from_db(conn, anchor: str, *, model_version: str = CALIB_MODEL_VERSION,
+                       region: str = "us", **kw) -> "Calibrator":
+    """A Calibrator loaded with history strictly before `anchor`. Never raises."""
+    c = Calibrator(**kw)
+    try:
+        for a, bm in load_history(conn, before=anchor, model_version=model_version,
+                                  region=region).items():
+            c.observe(a, bm)
+    except Exception as e:  # noqa: BLE001
+        log.warning("calibrator_from_db(%s) failed: %s", anchor, e)
+    return c

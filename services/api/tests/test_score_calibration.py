@@ -169,3 +169,83 @@ def test_shape_stability_detects_a_sign_flip():
         c2.observe(a, up)
     st2 = c2.shape_stability()
     assert st2["corr_first_vs_second_half"] > 0.9 and st2["sign_flips"] == 0, st2
+
+
+# --------------------------------------------------------------------------------------------------
+# persistence + the sealed forward book (arm C)
+# --------------------------------------------------------------------------------------------------
+
+def _db(tmp_path):
+    from sqlalchemy import create_engine
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path}/calib.db")
+    run_migrations(engine=eng)
+    return eng
+
+
+def test_history_roundtrips_and_is_idempotent(tmp_path):
+    """Re-running the backfill must UPDATE, never duplicate.
+
+    Duplicated rows would silently DOUBLE-WEIGHT the replayed anchors inside every later fit, and
+    nothing downstream would notice — the fit still returns a number. The unique index is the guard;
+    this proves it is actually load-bearing by writing the same anchor twice with different values.
+    """
+    eng = _db(tmp_path)
+    with eng.connect() as c:
+        sc.save_history(c, "2020-01-02", {0: -0.01, 9: 0.02}, {0: 50, 9: 50})
+        c.commit()
+        sc.save_history(c, "2020-01-02", {0: -0.03, 9: 0.04}, {0: 50, 9: 50})   # same anchor again
+        c.commit()
+        hist = sc.load_history(c)
+        # Assert the ROW COUNT, not the dict. `load_history` folds into {anchor: {bin: v}}, so
+        # duplicate rows collapse invisibly and a dict-shaped assertion passes with the unique index
+        # DELETED — which is exactly what the first version of this test did.
+        from sqlalchemy import text as _t
+        n_rows = c.execute(_t("SELECT COUNT(*) FROM score_calibration_history")).scalar()
+    assert n_rows == 2, f"re-run duplicated rows: {n_rows} rows for 2 bins x 1 anchor"
+    assert list(hist) == ["2020-01-02"], f"anchor duplicated: {hist}"
+    assert hist["2020-01-02"] == {0: -0.03, 9: 0.04}, "re-run did not overwrite"
+
+
+def test_load_history_applies_the_pit_bound_in_sql(tmp_path):
+    """`anchor < :before` in SQL, belt-and-braces with the same filter in `fit_walk_forward`.
+
+    The SQL bound is what stops a caller loading the full history and then forgetting to pass the
+    anchor — the failure mode that would look like a working calibration.
+    """
+    eng = _db(tmp_path)
+    with eng.connect() as c:
+        for a in ("2020-01-02", "2020-02-02", "2020-03-02"):
+            sc.save_history(c, a, {0: -0.01})
+        c.commit()
+        assert set(sc.load_history(c, before="2020-03-02")) == {"2020-01-02", "2020-02-02"}
+        assert set(sc.load_history(c)) == {"2020-01-02", "2020-02-02", "2020-03-02"}
+    import inspect
+    src = inspect.getsource(sc.load_history)
+    assert "anchor < :before" in src and "anchor <= :before" not in src, "PIT bound wrong in SQL"
+
+
+def test_calibrated_book_REFUSES_rather_than_falling_back(tmp_path, monkeypatch):
+    """A sealed forward book must never silently seal arm A's construction under arm C's version.
+
+    In the BACKTEST, falling back to the raw score below the history floor was correct — early
+    anchors have no history. For a SEALED book it would put a year of evidence about the wrong
+    construction into the ledger under `qv_calib_active:v1`, and the label would be a lie that no
+    later check could detect. So the forward path refuses.
+    """
+    from app.evals import qv_pod
+    eng = _db(tmp_path)
+    monkeypatch.setattr("app.evals.forward_ledger.get_engine", lambda: eng)
+    monkeypatch.setattr(qv_pod, "_qv_scores_at",
+                        lambda a: ({f"S{i}": float(i) for i in range(60)},
+                                   {f"S{i}": "TECH" for i in range(60)}))
+    # history present but BELOW the floor
+    with eng.connect() as c:
+        for i in range(5):
+            sc.save_history(c, f"2020-{i+1:02d}-02", {0: -0.01, 9: 0.02})
+        c.commit()
+
+    res = qv_pod.persist_calibrated_active_book("2021-01-02")
+    assert res["ok"] is False, f"sealed a book without a calibration: {res}"
+    assert res["error"] == "calibration_unavailable", res
+    assert res["n_prior_anchors"] == 5 and res["min_required"] >= 36

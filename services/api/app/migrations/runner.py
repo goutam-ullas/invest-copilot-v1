@@ -1283,6 +1283,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260730_0232",
         module="app.migrations.versions.v20260801_0233_market_price_close_tr",
     ),
+    Migration(
+        revision="20260802_0234",
+        down_revision="20260801_0233",
+        module="app.migrations.versions.v20260802_0234_score_calibration_history",
+    ),
 ]
 
 
