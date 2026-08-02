@@ -1288,6 +1288,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260801_0233",
         module="app.migrations.versions.v20260802_0234_score_calibration_history",
     ),
+    Migration(
+        revision="20260802_0235",
+        down_revision="20260802_0234",
+        module="app.migrations.versions.v20260802_0235_paper_book_daily_marks",
+    ),
 ]
 
 
