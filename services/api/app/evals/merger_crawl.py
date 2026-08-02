@@ -139,35 +139,12 @@ def _quarters(start_year: int, end_year: int):
 
 
 def index_filings(year: int, q: int) -> list[dict]:
-    """Merger-proxy filings in one quarter's master.idx: [{cik, company, form, date, accession, txt_url}]. []
-    on any failure (e.g. a future quarter). Deterministic. Never raises."""
-    url = FULL_INDEX.format(year=year, q=q)
-    try:
-        time.sleep(FETCH_SLEEP)
-        r = requests.get(url, headers=SEC_HEADERS, timeout=45)
-        if r.status_code != 200:
-            return []
-        lines = r.text.splitlines()
-    except Exception as e:
-        log.warning("index %s Q%s failed: %s", year, q, e)
-        return []
-    start = 0
-    for i, ln in enumerate(lines):
-        if ln.strip() and set(ln.strip()) == {"-"}:
-            start = i + 1
-            break
-    out = []
-    for ln in lines[start:]:
-        parts = ln.split("|")
-        if len(parts) != 5:
-            continue
-        cik, company, form, dt, fn = parts
-        if form.strip() not in WANT_FORMS:
-            continue
-        acc = fn.rsplit("/", 1)[-1].replace(".txt", "")
-        out.append({"cik": cik.strip().zfill(10), "company": company.strip(), "form": form.strip(),
-                    "date": dt.strip(), "accession": acc, "txt_url": ARCHIVES + fn.strip()})
-    return out
+    """Merger-proxy filings in one quarter's master.idx. DELEGATES to the 4A engine with this crawl's
+    WANT_FORMS — the form filter is a parameter there, so a spec asking for other forms actually gets
+    them. This version hardcoded the filter, which would have made every non-merger spec enumerate
+    zero filings while appearing to work."""
+    from . import edgar_event_crawl as _gen
+    return _gen.index_filings(year, q, WANT_FORMS, headers=SEC_HEADERS)
 
 
 def _dedupe_to_deals(filings: list[dict]) -> list[dict]:

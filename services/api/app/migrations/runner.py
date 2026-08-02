@@ -1311,6 +1311,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260802_0234",
         module="app.migrations.versions.v20260802_0235_paper_book_daily_marks",
     ),
+    Migration(
+        revision="20260802_0236",
+        down_revision="20260802_0235",
+        module="app.migrations.versions.v20260802_0236_spac_trust_events",
+    ),
 ]
 
 

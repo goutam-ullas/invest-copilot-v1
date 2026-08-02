@@ -63,6 +63,13 @@ class EventSpec:
     dedupe_window_days: int = 0                  # 0 = every filing is its own event
     is_relevant: Callable | None = None          # (terms) -> bool; None = accept anything extracted
     require_price_history: bool = True           # the pre-LLM filter that saved 31% of the merger spend
+    # A CHEAP, DETERMINISTIC filter on the index row, applied BEFORE any model call. The merger crawl
+    # has one already (does the target have survivorship-free prices?) which rejected 31% of filings
+    # for free. SPAC needs a different one for the same reason: 424B4 is the form for EVERY
+    # prospectus, not just blank-check IPOs, so without a filter two-thirds of the spend classifies
+    # secondary offerings. Measured on 2021: 1,360 424B4s -> 450 name-matching SPACs, 910 calls
+    # avoided. None = no filter.
+    name_prefilter: Callable | None = None       # (filing_row) -> bool
     model: str = HAIKU_MODEL
     extra_ensure: Callable | None = None         # (conn) -> None, to create the target table
     notes: str = field(default="")
@@ -183,3 +190,48 @@ def clean(v):
         return None
     s = str(v).strip()
     return None if (not s or s.lower() in ("<unknown>", "unknown", "null", "n/a", "none")) else s
+
+
+FULL_INDEX = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{q}/master.idx"
+ARCHIVES = "https://www.sec.gov/Archives/"
+
+
+def index_filings(year: int, q: int, forms, *, headers=None) -> list[dict]:
+    """Filings of the wanted `forms` in one quarter's master.idx. [] on any failure. Never raises.
+
+    FORMS ARE A PARAMETER, and that is the whole point of moving this here. The merger crawl's version
+    hardcoded `if form not in WANT_FORMS`, so a SPAC 424B4 could never appear in its output no matter
+    what spec asked for it — the generalisation would have looked complete and silently enumerated
+    nothing. Caught by a validation run that printed its candidate count instead of assuming one.
+    """
+    import time as _t
+    import requests as _rq
+    from .merger_crawl import SEC_HEADERS as _H
+    url = FULL_INDEX.format(year=year, q=q)
+    want = {str(f).strip().upper() for f in forms}
+    try:
+        _t.sleep(FETCH_SLEEP)
+        r = _rq.get(url, headers=headers or _H, timeout=45)
+        if r.status_code != 200:
+            return []
+        lines = r.text.splitlines()
+    except Exception as e:  # noqa: BLE001
+        log.warning("index %s Q%s failed: %s", year, q, e)
+        return []
+    start = 0
+    for i, ln in enumerate(lines):
+        if ln.strip() and set(ln.strip()) == {"-"}:
+            start = i + 1
+            break
+    out = []
+    for ln in lines[start:]:
+        parts = ln.split("|")
+        if len(parts) != 5:
+            continue
+        cik, company, form, dt, fn = parts
+        if form.strip().upper() not in want:
+            continue
+        acc = fn.rsplit("/", 1)[-1].replace(".txt", "")
+        out.append({"cik": cik.strip().zfill(10), "company": company.strip(), "form": form.strip(),
+                    "date": dt.strip(), "accession": acc, "txt_url": ARCHIVES + fn.strip()})
+    return out
