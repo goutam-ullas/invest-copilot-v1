@@ -579,23 +579,29 @@ improvement.* Everything below follows from that, not from the original ambition
 
 ### DO — zero LLM spend, finite, each independently falsifiable
 
-1. **Re-test the repaired fix C on the 9-anchor panel.** Harness exists
-   (`app/evals/xe_fixc_outcome_panel.py`), shared-context two-arm design, read-only.
-   This is the one measurement that can still change a kernel decision, because the
-   readout is **solver health** (invertibility), not skill — the panel *does* have
-   power for that. Success = invertibility loss ≈ 0 across all nine anchors,
-   including ADI/ELV/MDT.
-2. **Fix `assumption_formation.build_pit_kernel`** to pass `s2c`/`maint_pct` and use
-   `_margin_now`. Today it silently cannot fire fix C and ignores fix A, so **any
-   future flag measured through it is unmeasured** and returns a confident false null.
+1. ~~**Re-test the repaired fix C on the 9-anchor panel.**~~ **DONE 2026-08-02**
+   (`533f27c2`, [`fixc-repair-panel-retest-results.md`](fixc-repair-panel-retest-results.md)).
+   Success criterion met: invertibility loss **−31.3% → −2.0%**, ADI 9/9→1, ELV and
+   MDT →0, `capped_at_bound` 0/0. OFF arm reproduces the prior run bit-for-bit.
+   Skill INCONCLUSIVE — the raw Δ (+0.041, CI90 excluding 0) passes every clause of
+   the pre-declared rule but loses **71%** of itself under QV+momentum
+   residualisation and both arms then sit at zero. **Flag stays OFF.**
+2. ~~**Fix `assumption_formation.build_pit_kernel`**~~ **DONE 2026-08-02**
+   (`ce07452a`). `margin_start` delegates to `xe._margin_now`; `s2c`/`maint_pct`
+   passed through; five tests pin it, including that `_margin_now` actually switches
+   in both flag states.
 3. **Re-derive and COMMIT the ten `XE_FV_EXIT_MULT_SCALE_BY_SECTOR` constants, or
    delete them.** They carry ~12pp of a ~36pp level bias, were fitted 2026-07-06 to
    correct a **+50pp bullish** bias that has since become −28pp, and their derivation
    exists nowhere in the repo. Either outcome is acceptable; leaving ten
    underived constants setting every published valuation is not.
-4. **Commit or delete `implied_frontier.py`.** It was withheld because it rested on
-   the broken `margin_start`; that is fixed and live, so it is unblocked. Re-measure
-   and decide on merit — do not leave it untracked indefinitely.
+4. ~~**Commit or delete `implied_frontier.py`.**~~ **DONE 2026-08-02** — COMMITTED
+   (`ce8019fe`, [`implied-frontier-measurement-2026-08-02.md`](implied-frontier-measurement-2026-08-02.md)).
+   Median CAGR span **16.9pp** over 74 of 122 ru:v2 names (80% of the invertible
+   set), so the tie-break the point solve hides is load-bearing. The measurement
+   found a real defect first — 7 names returned a one-point "range" — now guarded by
+   `_MIN_POINTS=3`. **Not wired into any read path**; publishing a range instead of a
+   number remains a product decision, and it belongs with the DECIDE item below.
 5. **Build `scales_off` as a ledger arm.** Zero additional LLM spend (the seats are
    price-blind, so one run serves both variants); needs a variant parameter threaded
    through `run_symbol`. This turns the level-bias question into something outcomes
@@ -630,3 +636,55 @@ that could change what the product concludes, and it is now recommended against 
 its own evidence. What is left is (a) making the artifact honest, (b) making the
 instruments measurable, and (c) waiting for outcomes. That is a smaller programme
 than the one this document opened with. It is the part that is arbitrable.
+
+---
+
+# 2026-08-02 (later) — journal: steps 1, 2 and 4 closed
+
+**Step 2** (`ce07452a`) — `build_pit_kernel` now builds the same kernel production
+runs. It read `ebitda_margin_avg` directly (ignoring fix A) and omitted
+`s2c`/`maint_pct` (making the fix-C branch unreachable), so anything measured
+through it returned a confident false null.
+
+**Step 1** (`533f27c2`) — the repaired fix C re-tested on the 9-anchor panel.
+Invertibility loss **−31.3% → −2.0%**; ADI 9/9 lost → 1, ELV and MDT → 0;
+`capped_at_bound` 0/0. The OFF arm reproduces the 2026-08-01 run **bit-for-bit**
+(736/736, max |Δ| 0.00e+00), so the only thing in motion is fix C's implementation.
+
+The uncomfortable part is worth carrying forward. **Read literally, the
+pre-declared rule now says ENABLE** — primary Δ +0.041, CI90 [+0.016, +0.068], every
+clause satisfied. It should not be acted on, because a study that was pre-registered
+and published *after* this one's pre-registration, on the same 736 cells, showed the
+primary signal is largely a style score. Residualised on QV+momentum the Δ falls
+**71% to +0.012** with a CI straddling zero, and both arms sit at zero skill — which
+fires this study's own second inconclusive route verbatim.
+
+That is a general lesson about pre-registration, not a one-off: **a pre-declared rule
+is only as good as the statistic it names.** When a later measurement shows the
+statistic is contaminated, the rule inherits the contamination. The defence against
+motivated reasoning here is that the residualised rung was not chosen after seeing
+the result — it is another committed document's primary rung, on the same cells,
+about the same signal. The placebo (deterministic null, identical in both arms)
+returns exactly 0.0 at every rung, so the machinery is not manufacturing the Δ.
+
+**Step 4** (`ce8019fe`) — `implied_frontier.py` measured and committed. Median CAGR
+span **16.9pp** across 74 names: the published "the market implies X% growth" is one
+draw from a ~17pp-wide set, and the point solve does not sit at the middle of it
+(flat-margin point vs published number: median 2.6pp apart, max 21.4pp). The
+measurement found a defect before the commit — 7 names, NVDA among them, returned a
+single grid point rendered as "21.1%–21.1% depending on the terminal margin" — now
+guarded.
+
+**It does not rescue the tail**, and that is the useful negative: PANW still demands
+29.2% revenue CAGR against 14.7% consensus even granted +20pp of terminal-margin
+expansion. A second, independent instrument agreeing that these prices embed
+expectations no assumption set justifies.
+
+## Still open, unchanged
+
+Steps **3** (the ten exit-multiple constants), **5** (`scales_off` as a ledger arm)
+and **6** (Phases 1–2, F13/F10/F9/F12/F5/F11). Step 3 is the one that is *not*
+technique: the plan says re-derive or delete, while the provenance note committed in
+`444431f5` argues against re-deriving from a single snapshot on the grounds that a
+constant fitted to a transient state is what failed the first time. Those two
+positions need reconciling by a decision, not by more measurement.
