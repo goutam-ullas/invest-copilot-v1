@@ -2,8 +2,17 @@
 
 *2026-08-02 · the last untested Phase-4 mechanism · resolves the open item in `plan-event-quadrant-v2.md`*
 
-**This is the first lead in this programme to survive measurement.** It is not an adoption and not a
-GO on capital — see §5 for what remains unestablished.
+> ## ⛔ REFUTED OUT OF WINDOW — see `result-spac-holdout-2024-2026.md`
+>
+> The pre-registered 2024–2026 holdout **fails all three thresholds**, and not marginally: the sign
+> reverses. 82.2% of shares traded below the trust floor in 2019–23; **2.5%** do in 2024–25, where the
+> median excess is **−0.82%/yr** against +1.015% here. n=79, above the inconclusive floor.
+>
+> **Everything below stands as measured but is regime-specific.** It is NOT evidence of a harvestable
+> mechanism and must not be cited as one. Phase 4 is closed NO-GO.
+
+**This was the first lead in this programme to survive measurement** — and it did not survive the
+held-out window. It is not an adoption and not a GO on capital; see §5 for what remains unestablished.
 
 ---
 
