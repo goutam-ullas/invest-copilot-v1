@@ -2343,6 +2343,27 @@ def run_dcf_distribution(prior: dict, *, n: int = 2000, seed: int = 12345,
         # the shared _sector_exit_multiple() (live LA path untouched).
         _exit_sector = tp.get("_sector") or prior.get("sector")
         exit_mult_scale = _exit_mult_scale_for_sector(_exit_sector)
+        # VARIANT OVERRIDE, carried on the prior rather than read from the
+        # environment. The ten per-sector scales carry ~12pp of a ~36pp level bias
+        # and their derivation exists nowhere in the repo (see the provenance note
+        # on `_exit_mult_scale_for_sector`). Arguing about whether they should be
+        # 1.0 is not resolvable by inspection, so the alternative is a `scales_off`
+        # variant run beside the published one and arbitrated by outcomes.
+        #
+        # It travels on `prior["params"]["terminal"]` on purpose. An env flip is a
+        # PROCESS-WIDE switch: it cannot produce both variants in one run, it
+        # changes the live product read as a side effect, and nothing in a stored
+        # row would say which setting produced it. A per-prior field is copied by
+        # `_apply_posterior_to_prior`'s deepcopy, so it reaches the aggregator's
+        # second pass without a second parameter to forget to thread.
+        #
+        # None (the default everywhere) → this branch never fires → byte-identical.
+        _scale_override = tp.get("_exit_mult_scale_override")
+        if _scale_override is not None:
+            try:
+                exit_mult_scale = float(_scale_override)
+            except (TypeError, ValueError):
+                pass
         exit_mult_base = exit_mult_base * exit_mult_scale
 
         # wacc_base is the kept _compute_wacc output (already includes the size

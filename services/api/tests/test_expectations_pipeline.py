@@ -124,8 +124,10 @@ _BUILD_DIST_CALLS: list[dict] = []
 
 
 def _mock_build_distribution(symbol, region="us", conn=None, n=None, seed=12345,
-                             anchor_date=None, anchor_pit=False, apply_fix=False):
-    _BUILD_DIST_CALLS.append({"symbol": symbol, "apply_fix": apply_fix})
+                             anchor_date=None, anchor_pit=False, apply_fix=False,
+                             exit_mult_scale=None):
+    _BUILD_DIST_CALLS.append({"symbol": symbol, "apply_fix": apply_fix,
+                              "exit_mult_scale": exit_mult_scale})
     prior = _prior()
     # a plausible prior-only fair-value (p50 ABOVE spot → variant = undervalued)
     return {"ok": True, "invertible": True, "symbol": symbol, "region": region,
@@ -329,7 +331,8 @@ def test_run_symbol_abstains_on_not_invertible(db_engine, monkeypatch):
     _install_mocks(monkeypatch)
 
     def _not_invertible(symbol, region="us", conn=None, n=None, seed=12345,
-                        anchor_date=None, anchor_pit=False, apply_fix=False):
+                        anchor_date=None, anchor_pit=False, apply_fix=False,
+                        exit_mult_scale=None):
         return {"ok": True, "invertible": False,
                 "reason": "sector_not_fcf_invertible", "symbol": symbol,
                 "sector": "Financials", "spot": 50.0,

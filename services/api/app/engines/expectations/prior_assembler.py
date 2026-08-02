@@ -1400,7 +1400,8 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
                        n: int | None = None, seed: int = 12345,
                        anchor_date: str | None = None,
                        anchor_pit: bool = False,
-                       apply_fix: bool = False) -> dict:
+                       apply_fix: bool = False,
+                       exit_mult_scale: float | None = None) -> dict:
     """The full prior-only spine for one symbol: assemble the prior, Monte-Carlo
     the fair-value distribution (seeded), enforce the idio-vol min-spread floor,
     and decompose the expected return. Returns a rich dict; never raises.
@@ -1415,7 +1416,18 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
     correction. Because this function feeds BOTH the product renderer and the
     eval/journal baselines, the choice belongs to the caller: the product
     pipeline passes True, every research harness keeps the default so its
-    recorded numbers do not move underneath it."""
+    recorded numbers do not move underneath it.
+
+    `exit_mult_scale` (default None) OVERRIDES the per-sector terminal
+    exit-multiple calibration for this call only — `1.0` is the `scales_off`
+    variant. The ten production scales carry ~12pp of a ~36pp level bias and have
+    no derivation anywhere in the repo, so the honest way to settle them is to run
+    both variants and let outcomes arbitrate. It is a PARAMETER rather than an env
+    flip because a flip is process-wide: it cannot produce both variants in one
+    run, it moves the live product read as a side effect, and no stored row would
+    record which setting produced it. Written onto the prior's terminal params, so
+    `forecast_aggregator._apply_posterior_to_prior`'s deepcopy carries it into the
+    posterior pass for free. None → nothing is written → byte-identical."""
     from ..forward_model import run_dcf_distribution, decompose_expected_return
 
     own_conn = False
@@ -1434,6 +1446,13 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
                     "reason": prior.get("reason", "not_invertible"),
                     "symbol": symbol.upper(), "sector": prior.get("sector"),
                     "spot": prior.get("spot"), "prior": prior}
+
+        if exit_mult_scale is not None:
+            # Written BEFORE the MC and left on the returned prior on purpose: the
+            # aggregator's second pass reads the same object, and a row carrying
+            # the variant is self-describing at readout.
+            prior.setdefault("params", {}).setdefault(
+                "terminal", {})["_exit_mult_scale_override"] = float(exit_mult_scale)
 
         dist = run_dcf_distribution(prior, n=n, seed=seed)
         if not dist.get("ok") or not dist.get("invertible", False):

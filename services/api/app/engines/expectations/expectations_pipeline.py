@@ -517,7 +517,8 @@ def _view_from_conviction(p_beat_pct: float) -> str:
 
 def run_symbol(symbol: str, region: str = "us", *, conn=None,
                run_llm: bool = True, seed: int = 12345,
-               n: int | None = None) -> dict:
+               n: int | None = None,
+               exit_mult_scale: float | None = None) -> dict:
     """Run the whole engine for one symbol and RETURN the assembled object
     (the pipeline does NOT persist here — the batch runner persists). Steps:
 
@@ -531,7 +532,20 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
       6. build the compat-adapter payload
 
     Returns a rich dict {ok, symbol, abstain, distribution, compat, ...}; never
-    raises. When run_llm is False only the deterministic seats run (cheap smoke)."""
+    raises. When run_llm is False only the deterministic seats run (cheap smoke).
+
+    `exit_mult_scale` (default None) is the `scales_off` VARIANT parameter: pass
+    `1.0` to price this symbol with the per-sector terminal exit-multiple
+    calibration disabled, leaving everything else identical. It is a parameter and
+    not an env flip so both variants can be produced in ONE process, without
+    moving the live product read and without a stored row being unable to say
+    which setting produced it.
+
+    **The seats do not depend on it.** Step 4 is price-blind by construction, so a
+    variant pass reuses the same seat outputs and costs ZERO additional LLM spend
+    — which is what makes running the variant on every anchor affordable. The
+    parameter reaches the aggregator's second MC pass by riding on the prior, not
+    by a second argument."""
     from . import prior_assembler
     from . import forecast_seats
     from . import forecast_aggregator
@@ -545,6 +559,9 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         "run_ts": now.isoformat(), "model_version": MODEL_VERSION,
         "abstain": False, "abstain_decision": None,
         "distribution": None, "compat": None,
+        # Self-describing: a result that cannot say which variant produced it is
+        # not comparable to one from the other variant. None = as published.
+        "exit_mult_scale_variant": exit_mult_scale,
     }
     if not sym:
         return {**result, "ok": False, "reason": "no_symbol"}
@@ -583,7 +600,8 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         # stay byte-identical, and the sealed forward-ledger seat never reaches
         # this path at all (it goes through assumption_formation.build_pit_kernel).
         prior_dist = prior_assembler.build_distribution(
-            sym, region, conn=conn, n=n or _n_draws(), seed=seed, apply_fix=True)
+            sym, region, conn=conn, n=n or _n_draws(), seed=seed, apply_fix=True,
+            exit_mult_scale=exit_mult_scale)
         prior = prior_dist.get("prior") if isinstance(prior_dist, dict) else None
         result["prior_distribution"] = {
             k: prior_dist.get(k) for k in
