@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import date, timedelta
 import os
 
 
@@ -260,6 +261,44 @@ def main() -> None:
     except Exception as e:
         print("VRP skipped: " + str(e), flush=True)
 
+    # ---- THE EQUITY ARBITRATION TRACKS ---------------------------------------------------------
+    # Three constructions of the SAME QV signal, judged PAIRWISE against the incumbent
+    # (prereg-forward-arm-c-v1.md, prereg-forward-exclusion-v1.md). They must seal on the SAME
+    # anchor as each other, on the YYYY-MM-02 grid the backtest measured, or the comparison has no
+    # overlapping anchors to compare. They were NOT wired here when first sealed: each had exactly
+    # ONE anchor and would never have accrued a second, which would have made every decision rule in
+    # those registrations unreachable while looking like evidence was being gathered.
+    # The anchor is the GRID date, not the run date. Guard against sealing a future-dated anchor:
+    # run on the 1st and the current month's 2nd has not happened yet, so fall back to last month's.
+    # This is what makes a DAILY cadence safe — the seal is write-once, so every run after the first
+    # success in a month is a no-op, and a missed day costs nothing.
+    _t = date.today()
+    if _t.day >= 2:
+        eq_anchor = f"{_t.year}-{_t.month:02d}-02"
+    else:
+        _p = _t.replace(day=1) - timedelta(days=1)
+        eq_anchor = f"{_p.year}-{_p.month:02d}-02"
+    out["equity_tracks"] = []
+    for label, fn in (("qv_active_lo", qp.persist_qv_active_book),
+                      ("qv_calib_lo", qp.persist_calibrated_active_book),
+                      ("qv_excl_lo", qp.persist_exclusion_active_book)):
+        try:
+            r = fn(eq_anchor)
+        except Exception as e:  # noqa: BLE001
+            r = {"ok": False, "error": str(e)[:200]}
+        out["equity_tracks"].append({"track": label, "anchor": eq_anchor,
+                                     **{k: r.get(k) for k in ("ok", "n_positions", "first_seal",
+                                                              "commitment_digest", "error")}})
+        print("EQTRACK " + json.dumps(out["equity_tracks"][-1], default=str), flush=True)
+
+    # ---- DAILY MARKS — the control instrument (monitoring only, never touches a seal) -----------
+    try:
+        from app.evals.daily_marks import mark_all
+        out["marks"] = {k: v for k, v in mark_all().items() if k != "detail"}
+        print("MARKS " + json.dumps(out["marks"], default=str), flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("MARKS skipped: " + str(e), flush=True)
+
     persisted = sum(int(s.get("persisted") or 0) for s in out["snapshots"])
     books_ok = sum(1 for b in out["books"] if b.get("ok"))
     print("SUMMARY " + json.dumps({
@@ -268,6 +307,8 @@ def main() -> None:
         "books_persisted": books_ok,
         "signal_settled": (out["settle"] or {}).get("horizon"),
         "book_settled": (out["settle_book"] or {}).get("settled"),
+        "equity_tracks_sealed": sum(1 for t in out.get("equity_tracks", []) if t.get("ok")),
+        "marks": (out.get("marks") or {}).get("marked"),
     }, default=str), flush=True)
 
 

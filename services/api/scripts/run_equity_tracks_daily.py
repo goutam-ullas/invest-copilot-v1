@@ -1,0 +1,113 @@
+"""DAILY: seal the equity arbitration tracks (idempotently), mark every book, settle what matured.
+
+WHY THIS IS SEPARATE FROM `run_monthly_forward_book.py`. That script carries GATED LLM SPEND — it
+persists ensemble snapshots for the gpt-4o and Claude-Opus arms. Running it daily would be expensive
+and wrong. This one is FREE and fully deterministic: no LLM, no external API, three sealed books plus
+marks and settlement.
+
+WHY DAILY WHEN THE SEAL IS MONTHLY. The seal is WRITE-ONCE on a `YYYY-MM-02` anchor, so every run
+after the first success in a month is a no-op. A daily cadence therefore costs nothing extra and buys
+robustness: a missed day, a failed deploy or an outage does not cost a month of the ledger. The marks
+genuinely are daily, and settlement needs to notice maturity promptly.
+
+WHAT IT WOULD HAVE COST NOT TO HAVE THIS. The three equity tracks were registered with decision rules
+at 12 and 24 matured anchors and then sealed exactly ONCE, because nothing called their persist
+functions on a cadence. Every rule in those registrations was unreachable while the ledger looked
+like it was gathering evidence.
+
+    python scripts/run_equity_tracks_daily.py
+    python scripts/run_equity_tracks_daily.py --dry-run
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import date, timedelta
+
+
+def _ensure_env() -> None:
+    if os.getenv("NEON_CONN_STR"):
+        return
+    try:
+        from dotenv import load_dotenv
+    except Exception:
+        return
+    for p in ("${PROJECT_ROOT}",
+              os.path.expanduser("~/Developer/invest-copilot-v1/services/.env")):
+        if os.path.exists(p):
+            load_dotenv(p)
+            if os.getenv("NEON_CONN_STR"):
+                return
+
+
+def grid_anchor(today: date | None = None) -> str:
+    """The monthly grid date the backtest measured (`YYYY-MM-02`), never in the future.
+
+    Running on the 1st must NOT seal this month's 2nd — that would date a book to a day that has not
+    happened. Fall back to the previous month's anchor, which is already sealed, so the run no-ops."""
+    t = today or date.today()
+    if t.day >= 2:
+        return f"{t.year}-{t.month:02d}-02"
+    p = t.replace(day=1) - timedelta(days=1)
+    return f"{p.year}-{p.month:02d}-02"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="report the anchor and exit")
+    ap.add_argument("--anchor", default=None, help="override the grid anchor (testing)")
+    args = ap.parse_args()
+    _ensure_env()
+
+    anchor = args.anchor or grid_anchor()
+    out: dict = {"anchor": anchor, "utc_date": date.today().isoformat(), "tracks": []}
+    if args.dry_run:
+        print(json.dumps({**out, "dry_run": True}, default=str))
+        return 0
+
+    from app.evals import qv_pod as qp
+    from app.evals import forward_ledger as fl
+
+    # ---- the three equity arbitration tracks, all on the SAME anchor ---------------------------
+    # They must share a grid or the pairwise comparison has no overlapping anchors to compare.
+    for label, fn in (("qv_active_lo", qp.persist_qv_active_book),
+                      ("qv_calib_lo", qp.persist_calibrated_active_book),
+                      ("qv_excl_lo", qp.persist_exclusion_active_book)):
+        try:
+            r = fn(anchor)
+        except Exception as e:  # noqa: BLE001
+            r = {"ok": False, "error": str(e)[:200]}
+        out["tracks"].append({
+            "track": label, "ok": r.get("ok"), "first_seal": r.get("first_seal"),
+            "n_positions": r.get("n_positions"), "error": r.get("error"),
+            "benchmark_ok": (r.get("benchmark_seal") or {}).get("ok"),
+            "digest": (r.get("commitment_digest") or "")[:16],
+        })
+
+    # ---- marks: the control instrument. Monitoring only; never touches a seal. -----------------
+    try:
+        from app.evals.daily_marks import mark_all
+        m = mark_all()
+        out["marks"] = {k: v for k, v in m.items() if k != "detail"}
+    except Exception as e:  # noqa: BLE001
+        out["marks"] = {"error": str(e)[:200]}
+
+    # ---- settlement: notice anchors that have matured -------------------------------------------
+    try:
+        out["settle_book"] = fl.settle_book(horizon=365)
+    except Exception as e:  # noqa: BLE001
+        out["settle_book"] = {"error": str(e)[:200]}
+
+    sealed = sum(1 for t in out["tracks"] if t.get("ok"))
+    first = sum(1 for t in out["tracks"] if t.get("first_seal"))
+    print(json.dumps(out, indent=2, default=str), flush=True)
+    print(f"SUMMARY anchor={anchor} tracks_ok={sealed}/3 new_seals={first} "
+          f"marked={(out.get('marks') or {}).get('marked')}", flush=True)
+    # Non-zero exit if a track failed, so a scheduler surfaces it rather than logging into the void.
+    return 0 if sealed == 3 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
