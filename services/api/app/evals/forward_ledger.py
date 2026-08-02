@@ -1231,9 +1231,29 @@ def book_public_record(*, horizon: int = 365, model_version: str | None = None) 
             sql += "GROUP BY model_version, book_type, anchor_date ORDER BY model_version, book_type, anchor_date"
             rows = [dict(r._mapping) for r in conn.execute(text(sql), params).fetchall()]
             books: dict = {}
+            # Benchmark row sets are inputs to an active return, not books in their own right --
+            # publishing them as separate "books" would put the market's return on the surface under
+            # its own heading, which is the defect this machinery exists to prevent.
+            bench_ret = {(r["model_version"], r["book_type"][:-len(BENCH_SUFFIX)], r["anchor_date"]):
+                         (r["book_ret"], r["scored"], r["n"])
+                         for r in rows if r["book_type"].endswith(BENCH_SUFFIX)}
+            rows = [r for r in rows if not r["book_type"].endswith(BENCH_SUFFIX)]
             for r in rows:
                 key = (r["model_version"], r["book_type"])
                 b = books.setdefault(key, {"anchors": [], "returns": [], "backtest_returns": []})
+                # ACTIVE return for benchmark-relative books. The absolute return of a long-only
+                # equity book is market beta; see BENCHMARK_RELATIVE_BOOKS.
+                if is_benchmark_relative(r["book_type"]):
+                    bk = (r["model_version"], r["book_type"], r["anchor_date"])
+                    bench = bench_ret.get(bk)
+                    if bench is None:
+                        # REFUSE rather than fall back to the absolute number.
+                        r["book_ret"] = None
+                        r["benchmark_missing"] = True
+                    else:
+                        r["book_ret"] = r["book_ret"] - bench[0]
+                        r["benchmark_ret"] = bench[0]
+                    r["readout"] = "ACTIVE (book - sector-matched benchmark)"
                 matured = r["anchor_date"] <= cutoff
                 fully_settled = matured and r["scored"] == r["n"]
                 current = _book_anchor_digest(conn, r["anchor_date"], r["model_version"], r["book_type"])
@@ -1841,3 +1861,74 @@ if __name__ == "__main__":
         print(json.dumps(book_public_record(), indent=2, default=str))
     else:
         print(json.dumps(status(), indent=2, default=str))
+
+
+# ---- BENCHMARK-RELATIVE BOOKS --------------------------------------------------------------------
+# A long-only equity book's ABSOLUTE return is market beta. `qv_active:v1` measured standalone shows
+# market beta 1.011, R^2 0.835, FF5+MOM alpha -0.02% at t -0.01 -- as clean a null as this stack has
+# produced. Publishing `SUM(weight * realized)` for such a book therefore publishes THE MARKET'S
+# RETURN AS THE STRATEGY'S. `persist_qv_active_book` has always warned about this in its docstring,
+# but nothing in the read path acted on it: every book_type was summed the same way.
+#
+# Caught 2026-08-02 while building the daily-mark layer, BEFORE any long-only anchor matured (the
+# first settles ~2027-07), so nothing wrong was ever published. The fix stores the benchmark AS ITS
+# OWN SEALED BOOK under `<book_type>__bench`, which means it settles through the same `settle_book`
+# path, uses the same `_fwd_return_any`, and is auditable by the same digest machinery. Active return
+# is then simply book minus benchmark, with both sides settled by identical code.
+
+BENCH_SUFFIX = "__bench"
+
+# book_type -> what its published number MUST be measured against.
+BENCHMARK_RELATIVE_BOOKS = {
+    "qv_active_lo": "sector_matched_universe",
+    "qv_calib_lo": "sector_matched_universe",
+}
+
+
+def is_benchmark_relative(book_type: str) -> bool:
+    return book_type in BENCHMARK_RELATIVE_BOOKS
+
+
+def bench_book_type(book_type: str) -> str:
+    return f"{book_type}{BENCH_SUFFIX}"
+
+
+def sector_matched_benchmark(scores: dict, sectors: dict, *, min_names: int = 12) -> dict:
+    """Equal weight WITHIN each qualifying sector, then equal weight ACROSS sectors. Sums to 1.
+
+    This is the same construction the backtest measured the active return against, reproduced here so
+    the forward track and the research number mean the same thing. Sectors below `min_names` are
+    excluded exactly as the book's own construction excludes them — a benchmark spanning sectors the
+    book cannot hold would not be a fair comparison in either direction."""
+    bysec: dict = {}
+    for s in scores:
+        bysec.setdefault(sectors.get(s) or "_UNK_", []).append(s)
+    qual = {k: v for k, v in bysec.items() if len(v) >= min_names}
+    if not qual:
+        return {}
+    n_sec = len(qual)
+    out: dict = {}
+    for _sec, syms in qual.items():
+        w = 1.0 / (n_sec * len(syms))
+        for s in syms:
+            out[s] = out.get(s, 0.0) + w
+    return out
+
+
+def persist_benchmark_book(conn, anchor: str, model_version: str, book_type: str,
+                           scores: dict, sectors: dict, region: str = "us") -> dict:
+    """Seal the benchmark for a benchmark-relative book, as its own book_type. Never raises."""
+    if not is_benchmark_relative(book_type):
+        return {"ok": True, "skipped": "not benchmark-relative"}
+    try:
+        bw = sector_matched_benchmark(scores, sectors)
+        if not bw:
+            return {"ok": False, "error": "degenerate_benchmark"}
+        diag, commit = _persist_book(conn, anchor, model_version, bench_book_type(book_type),
+                                     bw, sectors, region)
+        return {"ok": True, "n_positions": len(bw), "book_type": bench_book_type(book_type),
+                "commitment_digest": (commit or {}).get("committed_digest"),
+                "first_seal": (commit or {}).get("first_seal")}
+    except Exception as e:  # noqa: BLE001
+        log.warning("persist_benchmark_book(%s, %s) failed: %s", anchor, book_type, e)
+        return {"ok": False, "error": str(e)[:200]}

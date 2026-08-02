@@ -186,6 +186,10 @@ def persist_qv_active_book(anchor: str | None = None, *, model_version: str = QV
             if not weights:
                 return {"ok": False, "error": "degenerate_book", "anchor": anchor}
             diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights, sectors, region)
+            # Seal the BENCHMARK alongside the book. Without it the read path publishes
+            # SUM(weight*realized) -- the absolute return of a long-only equity book, i.e. market
+            # beta -- as the strategy's performance. See forward_ledger.BENCHMARK_RELATIVE_BOOKS.
+            bench = fl.persist_benchmark_book(conn, anchor, model_version, book_type, scores, sectors, region)
     except Exception as e:
         log.warning("persist_qv_active_book failed: %s", e)
         return {"ok": False, "error": str(e)}
@@ -194,6 +198,7 @@ def persist_qv_active_book(anchor: str | None = None, *, model_version: str = QV
             "readout": "BENCHMARK-RELATIVE — subtract the sector-matched universe; the absolute "
                        "return of this book is market beta, not the strategy",
             "benchmark": QV_ACTIVE_BENCHMARK,
+            "benchmark_seal": bench,
             "diagnostics": diag,
             "commitment_digest": (commit or {}).get("committed_digest"),
             "first_seal": (commit or {}).get("first_seal")}
@@ -661,6 +666,8 @@ def persist_calibrated_active_book(anchor: str | None = None, *,
             _caps_bind = _l1 > 1e-9
             diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights,
                                             sectors, region)
+            bench = fl.persist_benchmark_book(conn, anchor, model_version, book_type, scores,
+                                              sectors, region)
     except Exception as e:
         log.warning("persist_calibrated_active_book failed: %s", e)
         return {"ok": False, "error": str(e)}
@@ -675,6 +682,7 @@ def persist_calibrated_active_book(anchor: str | None = None, *,
             "status": "FORWARD-REGISTERED CANDIDATE — not adopted; qv_active:v1 remains the book",
             "readout": "BENCHMARK-RELATIVE — subtract the sector-matched universe",
             "benchmark": QV_CALIB_BENCHMARK,
+            "benchmark_seal": bench,
             "diagnostics": diag,
             "commitment_digest": (commit or {}).get("committed_digest"),
             "first_seal": (commit or {}).get("first_seal")}
