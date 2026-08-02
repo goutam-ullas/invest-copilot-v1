@@ -189,18 +189,52 @@ def _batch_price_asof(conn, syms, d):
 
 
 def _batch_fwd_returns(conn, syms, anchor, h):
-    """{ticker: h-day forward return} for a whole cross-section in 2 queries (vs 2N). Never raises."""
+    """{ticker: h-day forward return} for a whole cross-section in 2 queries (vs 2N). Never raises.
+
+    TIER 0 / F3 — this path feeds `pod_orthogonality._realized_at_horizon`, i.e. THE POD ADMISSION
+    GATE at 90d/252d, and it was never covered by the F3 remediation (which reached deep_backbone,
+    factor_library and forward_ledger only).
+
+    Measured before fixing, at 2015-01-02 over 800 names: **0 dropped, 7 exact-zero returns.** So the
+    defect is NOT the F3 "delisted names get dropped" pattern — `_batch_price_asof` has no lower
+    bound, so it always finds *some* prior close and nothing is ever dropped. The defect is the
+    mirror image, and it is the same one that had to be fixed in `_forward_mark`:
+
+      * a name that stops trading mid-window silently receives its final price as the "forward"
+        price, with NO check that the delisting fell inside the holding window — so a stale name can
+        contribute p0 == p1 as a FABRICATED ZERO return rather than being marked or refused;
+      * an unbounded lookback means the further a name is from the anchor, the more wrong it is,
+        with no signal that anything is off.
+
+    Routing through `deep_backbone._forward_mark` gives the gate the same window-guarded terminal
+    marks the research panel and the ledger already use — one definition, three call sites, so they
+    cannot drift apart again."""
     from datetime import datetime, timedelta
     try:
         ad = datetime.strptime(anchor, "%Y-%m-%d").date()
+        from .deep_backbone import _forward_mark, _delist_state, _mna_targets
+        end = (ad + timedelta(days=h)).isoformat()
         p0 = _batch_price_asof(conn, syms, anchor)
-        p1 = _batch_price_asof(conn, syms, (ad + timedelta(days=h)).isoformat())
+        p1 = _batch_price_asof(conn, syms, end)
+        dl = _delist_state(conn)
+        mna = _mna_targets(conn)
         out = {}
         for s in syms:
             a, b = p0.get(s), p1.get(s)
-            if a and b and a > 0:
+            if not a or a <= 0:
+                continue
+            d = dl.get(s)
+            if d:
+                # Delisted at some point: refuse the unbounded fallback and let _forward_mark decide
+                # whether the exit actually fell inside (anchor, end]. A stale name now returns None
+                # instead of a fabricated 0.0.
+                out[s] = _forward_mark(entry_px=a, fwd_px=(b if b and b != a else None),
+                                       last_px=d[2], is_delisted=True, delist_kind=mna.get(s),
+                                       last_date=d[1], anchor=anchor, horizon_end=end)
+            elif b and b != a:
                 out[s] = b / a - 1.0
-        return out
+            # b == a with no delisting = no new bar in the window: a DATA gap, not a zero return.
+        return {k: v for k, v in out.items() if v is not None}
     except Exception:
         try:
             conn.rollback()

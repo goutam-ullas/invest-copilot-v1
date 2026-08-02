@@ -62,12 +62,14 @@ from sqlalchemy import text
 
 from .rotation_pod import _next_ym
 
+from . import cost_model as _cm
+
 log = logging.getLogger(__name__)
 
 MERGER_MODEL_VERSION = "merger_arb:v1"
 MERGER_HORIZON_DAYS = 90
 BENCHMARK = "SPY"
-COST_BPS = float(os.getenv("MERGER_ARB_COST_BPS", "10.0"))
+COST_BPS = float(os.getenv("MERGER_ARB_COST_BPS", str(_cm.cost_bps_for("merger_arb"))))
 
 # Tunables (env-overridable, safe defaults) --------------------------------------------------------------------
 MAX_PENDENCY_DAYS = int(os.getenv("MERGER_ARB_MAX_PENDENCY_DAYS", "400"))   # cap the hold if a deal never resolves

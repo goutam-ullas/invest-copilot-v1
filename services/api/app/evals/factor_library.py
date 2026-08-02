@@ -36,6 +36,9 @@ from . import forecast_significance as fs
 from .deep_backbone import (
     HORIZONS, MOM_LOOKBACK, MOM_SKIP, REGIMES, COMMON_CATEGORIES,
     _finite, _regime, _z, _sectors, _closeadj_asof, quarterly_anchors,
+    ENTRY_WINDOW_DAYS,
+    _delist_state, _mna_targets, _forward_mark,          # F3: exit-side terminal marks
+    _adv_asof, is_tradeable,                             # PIT tradeable-universe entry filter
 )
 
 log = logging.getLogger(__name__)
@@ -46,18 +49,19 @@ FACTORS = ("value", "momentum", "quality", "investment", "accruals", "lowvol", "
 
 def _sf1_raw_asof(conn, anchor: str) -> dict[str, dict]:
     """Latest ART (trailing, as-reported) SF1 row with datekey <= anchor (PIT) -> raw fields per ticker."""
-    rows = conn.execute(text("""
-        SELECT DISTINCT ON (ticker) ticker, gp, assets, equity, roe, roic, netinc, ncfo,
-               ebitda, ev, fcf, marketcap, ps, pe, revenue
+    # F12: sharesbas + netdebt are fetched so the value denominators can be rebuilt from the ANCHOR
+    # price rather than SF1's report-date snapshot. See _value_composite.
+    fields = ("gp", "assets", "equity", "roe", "roic", "netinc", "ncfo",
+              "ebitda", "ev", "fcf", "marketcap", "ps", "pe", "revenue", "sharesbas", "netdebt")
+    rows = conn.execute(text(f"""
+        SELECT DISTINCT ON (ticker) ticker, {", ".join(fields)}
           FROM sharadar_sf1
          WHERE dimension='ART' AND datekey <= :a
          ORDER BY ticker, datekey DESC"""), {"a": anchor}).fetchall()
     out = {}
     for r in rows:
         m = r._mapping
-        out[str(m["ticker"])] = {k: (float(m[k]) if m[k] is not None else None)
-                                 for k in ("gp", "assets", "equity", "roe", "roic", "netinc", "ncfo",
-                                           "ebitda", "ev", "fcf", "marketcap", "ps", "pe", "revenue")}
+        out[str(m["ticker"])] = {k: (float(m[k]) if m[k] is not None else None) for k in fields}
     return out
 
 
@@ -99,8 +103,37 @@ def _trailing_vol_asof(conn, anchor: str, window: int = 365) -> dict[str, float]
     return out
 
 
-def _value_composite(f: dict) -> dict | None:
-    ys = {}
+def _value_composite(f: dict, px: float | None = None) -> dict | None:
+    """Value yields. With `px` (the ANCHOR close) the price-bearing denominators are rebuilt from the
+    anchor-date market cap; without it, SF1's report-date snapshot is used (the legacy path).
+
+    F12 — WHY THIS MATTERS. SF1's `ev`, `marketcap`, `ps` and `pe` are computed as of the REPORT
+    date, not the anchor. Using them means up to a full quarter of price movement is missing from the
+    denominator, so a name that fell 35% since its last filing still scores as expensive. That is
+    point-in-time SAFE (no look-ahead — the report-date values were knowable) but it is not a value
+    factor: it is value blended with roughly one quarter of price reversal, and it will not behave
+    like the thing it is labelled as.
+
+    Numerators stay PIT-as-reported (datekey <= anchor); only the denominators move to the anchor
+    price. EV is rebuilt as anchor market cap + net debt. Falls back per-yield when an input is
+    missing rather than dropping the name."""
+    ys: dict = {}
+    shares = f.get("sharesbas")
+    mc = (px * shares) if (px and shares and px > 0 and shares > 0) else None
+    if mc:
+        nd = f.get("netdebt")
+        ev = (mc + nd) if nd is not None else None
+        if f.get("ebitda") is not None and ev and ev > 0:
+            ys["ebitda_ev"] = f["ebitda"] / ev
+        if f.get("fcf") is not None:
+            ys["fcf_mc"] = f["fcf"] / mc
+        if f.get("revenue") is not None and f["revenue"] > 0:
+            ys["sales_yield"] = f["revenue"] / mc
+        if f.get("netinc") is not None:
+            ys["earn_yield"] = f["netinc"] / mc
+        if ys:
+            return ys
+    # Legacy report-date path — kept so the pre-F12 figures stay reproducible.
     if f.get("ebitda") is not None and f.get("ev") and f["ev"] > 0:
         ys["ebitda_ev"] = f["ebitda"] / f["ev"]
     if f.get("fcf") is not None and f.get("marketcap") and f["marketcap"] > 0:
@@ -128,19 +161,26 @@ def build(anchors: list[str], with_vol: bool = True) -> dict[str, list[dict]]:
     cells: dict[str, list[dict]] = {}
     with eng.connect() as conn:
         sec = _sectors(conn)
+        delist = _delist_state(conn)      # F3: exit-side terminal marks
+        mna = _mna_targets(conn)
         for a in anchors:
             ad = datetime.strptime(a, "%Y-%m-%d").date()
-            at = _closeadj_asof(conn, a)
+            at = _closeadj_asof(conn, a, window=ENTRY_WINDOW_DAYS)  # entry price must be fresh
             back = _closeadj_asof(conn, (ad - timedelta(days=MOM_LOOKBACK)).isoformat())
             skip = _closeadj_asof(conn, (ad - timedelta(days=MOM_SKIP)).isoformat())
             fwd = {h: _closeadj_asof(conn, (ad + timedelta(days=h)).isoformat(), window=15) for h in HORIZONS}
             sf1 = _sf1_raw_asof(conn, a)
+            adv = _adv_asof(conn, a)                     # PIT liquidity for the entry filter
             a_prior = _assets_prioryear(conn, a)
             vol = _trailing_vol_asof(conn, a) if with_vol else {}
             rows = []
+            n_untradeable = 0
             for t, c0 in at.items():
                 s = sec.get(t)
                 if not s:
+                    continue
+                if not is_tradeable(c0, adv.get(t)):     # PIT entry filter — see MIN_PRICE/MIN_DOLLAR_VOL
+                    n_untradeable += 1
                     continue
                 f = sf1.get(t) or {}
                 b, k = back.get(t), skip.get(t)
@@ -154,17 +194,31 @@ def build(anchors: list[str], with_vol: bool = True) -> dict[str, list[dict]]:
                 mc = f.get("marketcap")
                 realized = {}
                 for h in HORIZONS:
-                    fp = fwd[h].get(t)
-                    realized[h] = (fp / c0 - 1.0) if (fp and c0 > 0) else None
+                    # F3: a name that delists mid-hold gets its TERMINAL mark instead of being
+                    # dropped from the cross-section. See deep_backbone._forward_mark.
+                    dl = delist.get(t)
+                    realized[h] = _forward_mark(
+                        entry_px=c0, fwd_px=fwd[h].get(t),
+                        last_px=(dl[2] if dl else None), is_delisted=bool(dl),
+                        delist_kind=(mna.get(t) if dl else None),
+                        last_date=(dl[1] if dl else None), anchor=a,
+                        horizon_end=(ad + timedelta(days=h)).isoformat())
                 rows.append({
                     "ticker": t, "anchor": a, "sector": s, "realized": realized,
-                    "value_c": _value_composite(f), "quality_c": _quality_composite(f),
+                    # F12: c0 is the ANCHOR close, so value denominators are rebuilt at the anchor
+                    # rather than taken from SF1's report-date snapshot.
+                    "value_c": _value_composite(f, c0), "quality_c": _quality_composite(f),
                     "momentum": mom, "investment": inv, "accruals": acc,
                     "lowvol": (-vol[t] if t in vol else None),
                     "size": (-math.log(mc) if (mc and mc > 0) else None),
+                    # PIT characteristics kept raw for the borrow/capacity layers, which need levels
+                    # rather than the log-transform (qv_capacity was reconstructing mktcap as
+                    # exp(-size); carrying it directly removes that round-trip).
+                    "_px": c0, "_mktcap": mc,
                 })
             cells[a] = rows
-            log.info("anchor %s: %d names (sf1=%d vol=%d)", a, len(rows), len(sf1), len(vol))
+            log.info("anchor %s: %d names (sf1=%d vol=%d; %d excluded as untradeable)",
+                     a, len(rows), len(sf1), len(vol), n_untradeable)
     return cells
 
 

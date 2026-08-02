@@ -27,6 +27,7 @@ from collections import defaultdict
 from typing import Any
 
 from . import forecast_significance as fs
+from . import realized as _rz
 from .deep_backbone import HORIZONS, REGIMES, _regime, _finite
 from .factor_library import build, _score_factors, semiannual_anchors, _ic_rows
 
@@ -82,10 +83,10 @@ def _ls_series(cells, sig, h, regime=None, q=1 / 3, winsor=0.0):
         for s, arr in bysec.items():
             if len(arr) < 12:
                 continue
-            if winsor > 0:
-                rets = sorted(x[1] for x in arr)
-                lo, hi = _pctl(rets, winsor), _pctl(rets, 1 - winsor)
-                arr = [(v, min(hi, max(lo, rr))) for v, rr in arr]
+            # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
+            _b = _rz.clip_bounds([x[1] for x in arr], winsor)
+            if _b:
+                arr = [(v, _rz.clip(rr, _b)) for v, rr in arr]
             arr.sort(key=lambda x: x[0])
             k = max(1, int(len(arr) * q))
             longs = arr[-k:]; shorts = arr[:k]

@@ -294,7 +294,8 @@ def _pin_inversion_gd(monkeypatch, gd_pct):
     on/off share the mock."""
     monkeypatch.setattr(
         pa.inv, "invert_expectations",
-        lambda sym, region="us", conn=None, anchor_date=None, persist=False: {
+        lambda sym, region="us", conn=None, anchor_date=None, persist=False,
+               apply_fix=False: {
             "ok": True, "invertible": True, "implied": {},
             "growth_durability_pct": gd_pct})
 
@@ -518,7 +519,8 @@ def test_v3_non_invertible_inversion_falls_back_to_uniform(
     _seed_goodco(db_engine)
     monkeypatch.setattr(
         pa.inv, "invert_expectations",
-        lambda sym, region="us", conn=None, anchor_date=None, persist=False: {
+        lambda sym, region="us", conn=None, anchor_date=None, persist=False,
+               apply_fix=False: {
             "ok": True, "invertible": False, "reason": "sparse"})
     prior_off = pa.assemble_prior("GOODCO")
 

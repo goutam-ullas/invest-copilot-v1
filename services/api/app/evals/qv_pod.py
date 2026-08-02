@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import date
 
 from sqlalchemy import text
@@ -36,6 +37,20 @@ log = logging.getLogger(__name__)
 
 QV_MODEL_VERSION = "qv_factor:v1"
 QV_BOOK_TYPE = "qv_factor"
+# TIER 0 — the SEALED-TRACK identity and the ANALYSIS series must be separate constants.
+#
+# They were one, and that was a live error: `net_return_series()` returned the PRE-remediation
+# `qv_factor:v1` cache (Sharpe 1.698, annual mean 8.53%) — the figures the restatement says must not
+# be quoted again — while the remediated series sat in the same table, unread. `combined_book`'s
+# mean-variance allocators weight on each pod's TRAILING MEAN, so they were sizing the equity leg on
+# a mean overstated **11.2x** (8.53% vs 0.76%). Risk-parity was ~unaffected (vols are similar), which
+# is why this hid: the harm is mean-based, not vol-based.
+#
+# Repointing QV_MODEL_VERSION itself would have been wrong — it keys the WRITE-ONCE sealed book, and
+# changing it silently forks the forward track's identity. So the seal keeps its name and the
+# analysis read moves. They are allowed to differ, and the reason they differ is that seals from
+# 2026-07-27/28 were built by pre-remediation code; that vintage is history and stays as sealed.
+QV_SERIES_VERSION = os.getenv("QV_SERIES_VERSION", "qv_factor:v5_f9f12")
 QV_HORIZON_DAYS = 90
 QV_SIG = "qv"                 # quality 0.5 + value 0.5 blend (factor_blend.BLENDS['qv'])
 # --- v2 (Lever-2): add NET-SHARE-ISSUANCE as a seat. The equity-factor-expansion research (docs/forecasting/
@@ -48,6 +63,12 @@ QV2_BOOK_TYPE = "qv_factor_v2"
 QV2_WEIGHTS = (("quality", 0.425), ("value", 0.425), ("nsi", 0.15))
 FWD_DAYS = 30                 # ~monthly forward return for the net series
 COST_BPS = 10.0
+# F4 — short-side borrow. BORROW_MULTIPLIER scales the assumed tiers (0.0 reproduces the pre-F4
+# figures; SWEEP in borrow_costs is what any headline must be quoted across). Excluding
+# hard-to-borrow names from the short leg is the `ftd_pod` test applied to the equity leg: if the
+# edge is concentrated in names you cannot actually short, it is a mirage.
+BORROW_MULTIPLIER = float(os.getenv("QV_BORROW_MULTIPLIER", "1.0"))
+BORROW_EXCLUDE_HTB = os.getenv("QV_BORROW_EXCLUDE_HTB", "1").lower() in ("1", "true", "yes")
 WINSOR = 0.02
 TERCILE = 1.0 / 3.0
 BENCHMARK = "SPY"
@@ -120,9 +141,72 @@ def persist_qv_book(anchor: str | None = None, *, model_version: str = QV_MODEL_
             "first_seal": (commit or {}).get("first_seal")}
 
 
+# ---- the ACTIVE (long-only) book — the form that actually survived remediation ------------------
+
+QV_ACTIVE_MODEL_VERSION = "qv_active:v1"
+QV_ACTIVE_BOOK_TYPE = "qv_active_lo"
+QV_ACTIVE_BENCHMARK = "sector_matched_universe"
+
+
+def persist_qv_active_book(anchor: str | None = None, *, model_version: str = QV_ACTIVE_MODEL_VERSION,
+                           book_type: str = QV_ACTIVE_BOOK_TYPE, region: str = "us",
+                           **book_kwargs) -> dict:
+    """FREE. Build + persist + SEAL the LONG-ONLY QV book — the one form whose edge survived.
+
+    WHY THIS EXISTS. `persist_qv_book` seals the LONG/SHORT book, and that form is retired: its alpha
+    does not survive the cost and availability of borrowing (t 0.62 with observed shortability from
+    SEC fails-to-deliver plus assumed borrow; it needs blended borrow under ~46bps to stay
+    significant, below even general collateral). Until now the ledger was accruing a year of evidence
+    on the book we had already retired, while the form that works accrued nothing.
+
+    WHAT SURVIVED, and how this book must be read: long top-tercile measured against a SECTOR-MATCHED
+    UNIVERSE earns FF5+MOM alpha +1.51%/yr at t 2.90, deflated-Sharpe probability 0.9915, and it
+    needs no borrowing at all.
+
+    ⚠ THE READOUT IS BENCHMARK-RELATIVE. The ABSOLUTE return of this book is ~pure market beta
+    (long-only QV standalone: market beta 1.011, R² 0.835, FF5+MOM alpha -0.02% at t -0.01 — as clean
+    a null as this stack has produced). Settling it like the L/S books and reporting `sum(weight *
+    realized)` would publish the market's return as though it were the strategy's. The result is
+    `book_return - benchmark_return`, benchmark = the sector-matched tradeable universe. Anything
+    reading this book_type MUST subtract the benchmark; see QV_ACTIVE_BENCHMARK.
+
+    Never raises."""
+    from . import forward_ledger as fl
+    from . import book_construction as bc
+    anchor = anchor or date.today().isoformat()
+    try:
+        scores, sectors = _qv_scores_at(anchor)
+        if len(scores) < 20:
+            return {"ok": False, "error": "too_few_names", "n": len(scores), "anchor": anchor}
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            prev = fl._prev_book(conn, anchor, model_version, book_type)
+            weights = bc.book_weights(scores, sectors, prev=prev,
+                                      book_type=book_kwargs.pop("shape", "long_only"), **book_kwargs)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights, sectors, region)
+            # Seal the BENCHMARK alongside the book. Without it the read path publishes
+            # SUM(weight*realized) -- the absolute return of a long-only equity book, i.e. market
+            # beta -- as the strategy's performance. See forward_ledger.BENCHMARK_RELATIVE_BOOKS.
+            bench = fl.persist_benchmark_book(conn, anchor, model_version, book_type, scores, sectors, region)
+    except Exception as e:
+        log.warning("persist_qv_active_book failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "n_names": len(scores), "n_positions": len(weights),
+            "readout": "BENCHMARK-RELATIVE — subtract the sector-matched universe; the absolute "
+                       "return of this book is market beta, not the strategy",
+            "benchmark": QV_ACTIVE_BENCHMARK,
+            "benchmark_seal": bench,
+            "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
 # ---- cached monthly net-return series (for the MV multistrat weighting + analysis) ---------------
 
-def net_return_series(*, model_version: str = QV_MODEL_VERSION, region: str = "us") -> dict:
+def net_return_series(*, model_version: str = QV_SERIES_VERSION, region: str = "us") -> dict:
     """{ym: net monthly return} read from the cached `factor_pod_series` table (populated by rebuild_series).
     Deterministic pods elsewhere recompute from prices each call; the QV series needs the ~11-min Sharadar build,
     so it is CACHED. Returns {} if the table is empty/absent. Never raises."""
@@ -159,7 +243,10 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
     from . import factor_library as flib
     from .factor_library import build, _score_factors
     from .factor_blend import _add_blends, _pctl
+    from . import borrow_costs as bc
+    from . import cost_model as cm
     from .deep_backbone import _finite
+    from . import realized as rz
     from ..db import get_engine
     from collections import defaultdict
     hi = hi or date.today().isoformat()[:7]
@@ -167,6 +254,7 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
     try:
         anchors = _monthly_anchors(lo, hi)
         detail: dict = {}
+        _ftd_cache: dict = {}
         CH = 12
         for i in range(0, len(anchors), CH):
             cells = build(anchors[i:i + CH], with_vol=False)
@@ -174,36 +262,70 @@ def rebuild_series(lo: str = "2005-01", hi: str | None = None, *, region: str = 
             _add_blends(cells)
             for a in anchors[i:i + CH]:
                 bysec = defaultdict(list)
+                chars = {}
+                # F4: OBSERVED shortability where SEC FTD covers the anchor; proxy elsewhere.
+                _ftd_ok = bc.has_ftd_coverage(a)
+                _ftd = _ftd_cache.get(a)
+                if _ftd is None and _ftd_ok:
+                    with get_engine().connect() as _c:
+                        _ftd = bc.ftd_htb_symbols(_c, a)
+                    _ftd_cache[a] = _ftd
                 for r in cells.get(a, []):
                     v, rr = r.get(f"_z_{QV_SIG}"), r["realized"].get(FWD_DAYS)
                     if _finite(v) and rr is not None:
                         bysec[r["sector"]].append((v, rr, r["ticker"]))
+                        chars[r["ticker"]] = (r.get("_px"), r.get("_mktcap"))
                 sec_ls, L, S = [], set(), set()
+                wmap: dict = {}
+                n_htb = 0
                 for _s, arr in bysec.items():
                     if len(arr) < 12:
                         continue
-                    rets = sorted(x[1] for x in arr)
-                    loq, hiq = _pctl(rets, WINSOR), _pctl(rets, 1 - WINSOR)
-                    arr = [(v, min(hiq, max(loq, rr)), sym) for v, rr, sym in arr]
+                    # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
+                    _b = rz.clip_bounds([x[1] for x in arr], WINSOR)
+                    if _b:
+                        arr = [(v, rz.clip(rr, _b), sym) for v, rr, sym in arr]
                     arr.sort(key=lambda x: x[0])
                     k = max(1, int(len(arr) * TERCILE))
                     longs, shorts = arr[-k:], arr[:k]
-                    sec_ls.append(sum(x[1] for x in longs) / k - sum(x[1] for x in shorts) / k)
+                    # F4: drop short-leg names that could not realistically be borrowed. If the
+                    # edge lives in the unborrowable tail, removing them is what exposes it.
+                    if BORROW_EXCLUDE_HTB:
+                        keep = [x for x in shorts
+                                if not bc.hard_to_borrow_at(x[2], *(chars.get(x[2]) or (None, None)),
+                                                            _ftd, ftd_available=_ftd_ok)]
+                        n_htb += len(shorts) - len(keep)
+                        shorts = keep
+                    if not shorts:
+                        continue
+                    sec_ls.append(sum(x[1] for x in longs) / k
+                                  - sum(x[1] for x in shorts) / len(shorts))
                     L.update(x[2] for x in longs)
                     S.update(x[2] for x in shorts)
+                    # F9: actual per-name weights, so cost is Sigma|dw| rather than a name-set delta.
+                    for x in longs:
+                        wmap[x[2]] = wmap.get(x[2], 0.0) + 1.0 / k
+                    for x in shorts:
+                        wmap[x[2]] = wmap.get(x[2], 0.0) - 1.0 / len(shorts)
                 if sec_ls:
-                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S}
+                    # Equal-weight within the short leg, so borrow drag is the mean assumed fee.
+                    sw = {t: 1.0 / len(S) for t in S} if S else {}
+                    nsec = len(sec_ls)
+                    detail[a] = {"ls": sum(sec_ls) / nsec, "long": L, "short": S,
+                                 "w": {t: w / nsec for t, w in wmap.items()},
+                                 "borrow": bc.monthly_short_drag(sw, chars,
+                                                                 multiplier=BORROW_MULTIPLIER),
+                                 "n_htb_dropped": n_htb}
             del cells
         anc = sorted(detail)
         series: dict = {}
         for j, a in enumerate(anc):
-            c = 0.0
-            if j > 0:
-                p, cur = detail[anc[j - 1]], detail[a]
-                fl_ = len(cur["long"] - p["long"]) / len(cur["long"]) if cur["long"] else 0
-                fsh = len(cur["short"] - p["short"]) / len(cur["short"]) if cur["short"] else 0
-                c = (fl_ + fsh) * COST_BPS / 10000.0
-            series[a[:7]] = detail[a]["ls"] - c
+            # F9: per-instrument rate on Sigma|dw| (see cost_model). The old measure charged only
+            # the ENTRY of new names — never exits, never weight drift, never the short leg.
+            c = cm.rebalance_cost(detail[anc[j - 1]].get("w") if j > 0 else None,
+                                  detail[a].get("w") or {}, QV_BOOK_TYPE)
+            # F4: short-side borrow, an ASSUMED cost (see borrow_costs.provenance()).
+            series[a[:7]] = detail[a]["ls"] - c - detail[a].get("borrow", 0.0)
         with get_engine().connect() as conn:
             _ensure_series_table(conn)
             is_sqlite = conn.engine.dialect.name == "sqlite"
@@ -317,7 +439,10 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
     from . import factor_library as flib
     from .factor_library import build, _score_factors
     from .factor_blend import _pctl
+    from . import borrow_costs as bc
+    from . import cost_model as cm
     from .deep_backbone import _finite
+    from . import realized as rz
     from ..db import get_engine
     from collections import defaultdict
     hi = hi or date.today().isoformat()[:7]
@@ -325,6 +450,7 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
     try:
         anchors = _monthly_anchors(lo, hi)
         detail: dict = {}
+        _ftd_cache: dict = {}
         CH = 12
         for i in range(0, len(anchors), CH):
             cells = build(anchors[i:i + CH], with_vol=False)
@@ -332,36 +458,69 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
             _annotate_nsi(cells)
             for a in anchors[i:i + CH]:
                 bysec = defaultdict(list)
+                chars = {}
+                # F4: OBSERVED shortability where SEC FTD covers the anchor; proxy elsewhere.
+                _ftd_ok = bc.has_ftd_coverage(a)
+                _ftd = _ftd_cache.get(a)
+                if _ftd is None and _ftd_ok:
+                    with get_engine().connect() as _c:
+                        _ftd = bc.ftd_htb_symbols(_c, a)
+                    _ftd_cache[a] = _ftd
                 for r in cells.get(a, []):
                     v, rr = _blend_z(r, QV2_WEIGHTS), r["realized"].get(FWD_DAYS)
                     if _finite(v) and rr is not None:
                         bysec[r["sector"]].append((v, rr, r["ticker"]))
+                        chars[r["ticker"]] = (r.get("_px"), r.get("_mktcap"))
                 sec_ls, L, S = [], set(), set()
+                wmap: dict = {}
+                n_htb = 0
                 for _s, arr in bysec.items():
                     if len(arr) < 12:
                         continue
-                    rets = sorted(x[1] for x in arr)
-                    loq, hiq = _pctl(rets, WINSOR), _pctl(rets, 1 - WINSOR)
-                    arr = [(v, min(hiq, max(loq, rr)), sym) for v, rr, sym in arr]
+                    # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
+                    _b = rz.clip_bounds([x[1] for x in arr], WINSOR)
+                    if _b:
+                        arr = [(v, rz.clip(rr, _b), sym) for v, rr, sym in arr]
                     arr.sort(key=lambda x: x[0])
                     k = max(1, int(len(arr) * TERCILE))
                     longs, shorts = arr[-k:], arr[:k]
-                    sec_ls.append(sum(x[1] for x in longs) / k - sum(x[1] for x in shorts) / k)
+                    # F4: same borrow treatment as v1 — an asymmetry here would invalidate the
+                    # v1-vs-v2 comparison the parallel track exists to make.
+                    if BORROW_EXCLUDE_HTB:
+                        keep = [x for x in shorts
+                                if not bc.hard_to_borrow_at(x[2], *(chars.get(x[2]) or (None, None)),
+                                                            _ftd, ftd_available=_ftd_ok)]
+                        n_htb += len(shorts) - len(keep)
+                        shorts = keep
+                    if not shorts:
+                        continue
+                    sec_ls.append(sum(x[1] for x in longs) / k
+                                  - sum(x[1] for x in shorts) / len(shorts))
                     L.update(x[2] for x in longs)
                     S.update(x[2] for x in shorts)
+                    # F9: actual per-name weights, so cost is Sigma|dw| rather than a name-set delta.
+                    for x in longs:
+                        wmap[x[2]] = wmap.get(x[2], 0.0) + 1.0 / k
+                    for x in shorts:
+                        wmap[x[2]] = wmap.get(x[2], 0.0) - 1.0 / len(shorts)
                 if sec_ls:
-                    detail[a] = {"ls": sum(sec_ls) / len(sec_ls), "long": L, "short": S}
+                    sw = {t: 1.0 / len(S) for t in S} if S else {}
+                    nsec = len(sec_ls)
+                    detail[a] = {"ls": sum(sec_ls) / nsec, "long": L, "short": S,
+                                 "w": {t: w / nsec for t, w in wmap.items()},
+                                 "borrow": bc.monthly_short_drag(sw, chars,
+                                                                 multiplier=BORROW_MULTIPLIER),
+                                 "n_htb_dropped": n_htb}
             del cells
         anc = sorted(detail)
         series: dict = {}
         for j, a in enumerate(anc):
-            c = 0.0
-            if j > 0:
-                p, cur = detail[anc[j - 1]], detail[a]
-                fl_ = len(cur["long"] - p["long"]) / len(cur["long"]) if cur["long"] else 0
-                fsh = len(cur["short"] - p["short"]) / len(cur["short"]) if cur["short"] else 0
-                c = (fl_ + fsh) * COST_BPS / 10000.0
-            series[a[:7]] = detail[a]["ls"] - c
+            # F9: per-instrument rate on Sigma|dw| (see cost_model). The old measure charged only
+            # the ENTRY of new names — never exits, never weight drift, never the short leg.
+            c = cm.rebalance_cost(detail[anc[j - 1]].get("w") if j > 0 else None,
+                                  detail[a].get("w") or {}, QV_BOOK_TYPE)
+            # F4: short-side borrow, an ASSUMED cost (see borrow_costs.provenance()).
+            series[a[:7]] = detail[a]["ls"] - c - detail[a].get("borrow", 0.0)
         with get_engine().connect() as conn:
             _ensure_series_table(conn)
             is_sqlite = conn.engine.dialect.name == "sqlite"
@@ -381,7 +540,7 @@ def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str
         return {"ok": False, "error": str(e)}
 
 
-def backtest(*, model_version: str = QV_MODEL_VERSION) -> dict:
+def backtest(*, model_version: str = QV_SERIES_VERSION) -> dict:
     """Sharpe/maxDD/corr_to_SPY from the cached monthly series. Never raises."""
     from .combined_book import _pearson
     from . import tailhedge_pod as th
@@ -419,9 +578,111 @@ if __name__ == "__main__":
         print(json.dumps(rebuild_series_v2(), indent=2, default=str))
     elif mode == "snapshot":
         print(json.dumps(persist_qv_book(), indent=2, default=str))
+    elif mode == "snapshot_active":
+        print(json.dumps(persist_qv_active_book(), indent=2, default=str))
     elif mode == "snapshot_v2":
         print(json.dumps(persist_qv2_book(), indent=2, default=str))
     elif mode == "backtest_v2":
         print(json.dumps(backtest(model_version=QV2_MODEL_VERSION), indent=2, default=str))
     else:
         print(json.dumps(backtest(), indent=2, default=str))
+
+
+# ---- ARM C: the calibrated long-only book — FORWARD-REGISTERED, not adopted ---------------------
+
+QV_CALIB_MODEL_VERSION = "qv_calib_active:v1"
+QV_CALIB_BOOK_TYPE = "qv_calib_lo"
+QV_CALIB_BENCHMARK = QV_ACTIVE_BENCHMARK
+
+
+def persist_calibrated_active_book(anchor: str | None = None, *,
+                                   model_version: str = QV_CALIB_MODEL_VERSION,
+                                   book_type: str = QV_CALIB_BOOK_TYPE, region: str = "us") -> dict:
+    """FREE. Build + persist + SEAL arm C: calibrated E[r] -> PROPORTIONAL long-only weights.
+
+    WHAT THIS IS AND IS NOT. Arm C posted the best point estimates of the Phase-2 construction work
+    (Sharpe 0.723 vs the production book's 0.606, max drawdown -7.4% vs -8.3%, t 3.34, deflated-Sharpe
+    0.997) and STILL MISSED its pre-registered bar: paired bootstrap 0.772 against a required 0.90.
+    A near-miss is a miss. It is therefore **not adopted** — `qv_active:v1` remains the sealed book —
+    and this seals a SEPARATE forward track so the question can be settled by evidence the search
+    cannot contaminate. See `docs/forecasting/prereg-forward-arm-c-v1.md`.
+
+    WHY IT CANNOT BE SETTLED ON THE EXISTING PANEL. The decile shape that motivates the calibration
+    was found by inspecting the full in-sample profile; every backtest on that panel inherits it.
+    Walk-forward fitting reduces the contamination but cannot remove the fact that the *decision to
+    build a calibrator* was made after seeing the answer. Only forward data is clean.
+
+    ⚠ BENCHMARK-RELATIVE, exactly like `qv_active:v1`. The absolute return of a long-only equity book
+    is market beta; settling it as `sum(weight * realized)` would publish the market's return as the
+    strategy's. Readers MUST subtract the sector-matched universe (`QV_CALIB_BENCHMARK`).
+
+    NO OPTIMISER. Weights are proportional to the calibrated expected return, not mean-variance.
+    That is the whole point: across 2B and 2E, every MVO arm blew the drawdown gate whatever alpha it
+    was fed, while this construction improved on every dimension. Never raises."""
+    from . import forward_ledger as fl
+    from . import book_construction as bc
+    from . import score_calibration as sc
+    anchor = anchor or date.today().isoformat()
+    try:
+        scores, sectors = _qv_scores_at(anchor)
+        if len(scores) < 20:
+            return {"ok": False, "error": "too_few_names", "n": len(scores), "anchor": anchor}
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            calib = sc.calibrator_from_db(conn, anchor)
+            ev_map = calib.fit_walk_forward(anchor)
+            if ev_map is None:
+                # REFUSE rather than fall back to the raw score. In the backtest a fallback was
+                # correct (early anchors had no history); for a sealed forward book it would silently
+                # seal arm A's construction under arm C's model_version, and the ledger would carry a
+                # year of evidence about the wrong thing.
+                return {"ok": False, "error": "calibration_unavailable", "anchor": anchor,
+                        "n_prior_anchors": calib.n_prior(anchor),
+                        "min_required": calib.min_prior,
+                        "hint": "run scripts/backfill_score_calibration.py first"}
+            bins = sc.assign_bins(scores, sectors)
+            alpha = {s: ev_map[b] for s, b in bins.items() if b in ev_map}
+            # long-only: keep the positive-expected-return names, weight proportional to E[r], then
+            # project onto the SAME name/sector caps the production book uses so the two are
+            # comparable on everything except the alpha and the weighting rule.
+            pos = {s: v for s, v in alpha.items() if v is not None and v > 0}
+            if len(pos) < 20:
+                return {"ok": False, "error": "degenerate_alpha", "anchor": anchor, "n_pos": len(pos)}
+            weights = bc._project_lo(pos, sectors, bc.NAME_CAP, bc.SECTOR_CAP)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            # THE CAPS MUST NOT BIND, or this book stops being the thing that was measured. Arm C as
+            # backtested was UNCAPPED proportional weighting; the caps are applied here only so the
+            # track is comparable to `qv_active:v1` on everything except alpha and weighting rule.
+            # Verified identical (L1 = 0) at the registration anchor -- 2,492 positions, max name
+            # 0.00068 against a 0.05 cap, max sector 0.180 against 0.25. Because bins are
+            # WITHIN-sector, sector weight tracks sector SIZE, so binding would take a large shift in
+            # universe composition. If it ever happens the forward track has silently diverged from
+            # the measured construction, so it is surfaced rather than left to be discovered later.
+            _tot = sum(pos.values()) or 1.0
+            _uncapped = {k: v / _tot for k, v in pos.items()}
+            _l1 = sum(abs(weights.get(k, 0.0) - _uncapped.get(k, 0.0))
+                      for k in set(weights) | set(_uncapped))
+            _caps_bind = _l1 > 1e-9
+            diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights,
+                                            sectors, region)
+            bench = fl.persist_benchmark_book(conn, anchor, model_version, book_type, scores,
+                                              sectors, region)
+    except Exception as e:
+        log.warning("persist_calibrated_active_book failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "n_names": len(scores), "n_positions": len(weights),
+            "n_prior_anchors": calib.n_prior(anchor),
+            "caps_bind": _caps_bind,
+            "caps_l1_vs_uncapped": round(_l1, 9),
+            "caps_note": ("CAPS BOUND — this book has DIVERGED from the construction that was "
+                          "measured (arm C was uncapped); disclose before reading the track"
+                          if _caps_bind else "caps non-binding — identical to the measured arm C"),
+            "status": "FORWARD-REGISTERED CANDIDATE — not adopted; qv_active:v1 remains the book",
+            "readout": "BENCHMARK-RELATIVE — subtract the sector-matched universe",
+            "benchmark": QV_CALIB_BENCHMARK,
+            "benchmark_seal": bench,
+            "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}

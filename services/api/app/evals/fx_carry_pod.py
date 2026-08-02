@@ -34,12 +34,16 @@ import logging
 
 from sqlalchemy import text
 
+from . import cost_model as _cm
+
 log = logging.getLogger(__name__)
 
 FX_MODEL_VERSION = "fx_carry:v1"
 FX_HORIZON_DAYS = 30          # monthly-rebalanced carry
 BENCHMARK = "SPY"
-COST_BPS = 15.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("fx_carry")   # fx_g10
 TOP_K = 3
 FUND_CCY = "USD"
 # currency code in fx_short_rates -> (FRED DEX spot series, is_usd_per_ccy). USD-per-CCY needed for spot returns.

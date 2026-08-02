@@ -47,16 +47,21 @@ def _load_grid(use_db: bool = True):
 
 
 def _realized_at_horizon(conn, grp, anchor: str, horizon):
-    """{sym: realized return}. horizon=None -> the saved 365d winsorized `_wret` (reproduces event_pod exactly).
-    Else recompute the forward return at `horizon` days (batched) and winsorize the cross-section p2/p98."""
+    """{sym: realized return}. horizon=None -> the saved 365d `_wret` (reproduces event_pod exactly).
+    Else recompute the forward return at `horizon` days (batched).
+
+    F2: the recomputed cross-section is NO LONGER winsorized at p2/p98. This function feeds the
+    POD ADMISSION GATE, so clipping outcomes here did not merely inflate a reported number — it
+    decided which pods got seats, systematically under-crediting any pod whose edge lives in the
+    tail. See app/evals/realized.py for the full argument and the A/B flag."""
     if horizon is None:
         return {r["sym"]: r["_wret"] for r in grp}
     from . import alpha_phase_a as pa
+    from . import realized as rz
     rr = pa._batch_fwd_returns(conn, [r["sym"] for r in grp], anchor, horizon)
-    vals = sorted(rr.values())
-    if len(vals) >= 5:
-        lo = vals[int(0.02 * len(vals))]; hi = vals[min(len(vals) - 1, int(0.98 * len(vals)))]
-        rr = {k: min(hi, max(lo, v)) for k, v in rr.items()}
+    b = rz.clip_bounds(list(rr.values()))
+    if b:
+        rr = {k: rz.clip(v, b) for k, v in rr.items()}
     return rr
 
 
@@ -142,8 +147,14 @@ def seat_test(pod_key: str, pod_scores_fn, *, horizon_days=None, use_db: bool = 
               name_cap: float = NAME_CAP) -> dict:
     """The SEAT gate, part 2: does a 6-seat 1/N ensemble (5 seats + this pod signal) BEAT the 5-seat ensemble?
     Per anchor, build the 5-seat book AND the 6-seat book (`ensemble_scores_plus`) on the SAME shaped rows, take
-    the paired per-anchor return difference (6-seat − 5-seat), and run the MDE-bearing anchor-block bootstrap
-    (`book_backtest._anchor_block_ci`). Add as a seat ONLY if the mean diff is positive AND clears the MDE.
+    the paired per-anchor return difference (6-seat − 5-seat), and run the MDE-bearing CIRCULAR BLOCK bootstrap
+    (`book_backtest._anchor_block_ci`, block from the pod's own horizon). Add as a seat ONLY if the mean diff is
+    positive AND clears the MDE.
+
+    F5 NOTE (2026-07-31): the bootstrap this gate depends on used to resample anchors INDEPENDENTLY while calling
+    itself a block bootstrap, so on the easy_games grid (roughly monthly anchors) a 365d-horizon seat test carried
+    an SE ~sqrt(12) too small. Every seat/pod admission decided before this date was made against an
+    anti-conservative bar and must be re-run — see docs/forecasting/adversarial-review-quant-stack-v1.md F5.
     Never raises."""
     from . import book_backtest as bb
     if use_db:
@@ -182,7 +193,9 @@ def seat_test(pod_key: str, pod_scores_fn, *, horizon_days=None, use_db: bool = 
     except Exception as e:
         log.warning("seat_test(%s) failed: %s", pod_key, e)
         return {"pod": pod_key, "ok": False, "error": str(e)}
-    ci = bb._anchor_block_ci(diffs) if len(diffs) >= 4 else None
+    # horizon_days=None means the saved 365d realized; the easy_games grid is ~monthly.
+    blk = bb.block_for(horizon_days or 365, 30)
+    ci = bb._anchor_block_ci(diffs, block=blk) if len(diffs) >= 4 else None
     clears = bool(ci and ci["point"] > 0 and ci["point"] > ci["mde_80pw"])
     return {"pod": pod_key, "ok": True, "horizon_days": horizon_days, "n_anchors": len(diffs),
             "six_minus_five": ci, "clears_mde": clears,

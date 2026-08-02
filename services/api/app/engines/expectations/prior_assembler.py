@@ -966,6 +966,15 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
     try:
         imp_res = inv.invert_expectations(sym, region, conn, anchor_date=as_of,
                                           apply_fix=apply_fix)
+    except TypeError as e:
+        # A TypeError here is SIGNATURE DRIFT, not a data problem: invert_expectations never raises,
+        # so the only way to land in this branch with a TypeError is a caller/callee mismatch. It
+        # used to be logged at DEBUG alongside genuine failures, where it was invisible -- the
+        # inversion would silently return {} and the prior would lose its anchoring in PRODUCTION
+        # with no signal. (Found 2026-08-02: two test mocks predating the `apply_fix` parameter
+        # failed this way, surfacing as a baffling `assert None == 0.95` three call frames away.)
+        log.warning("inversion anchoring SIGNATURE MISMATCH for %s: %s -- anchoring is silently "
+                    "disabled until this is fixed", sym, e)
     except Exception as e:  # invert_expectations never raises; belt-and-braces
         log.debug("inversion anchoring failed for %s: %s", sym, e)
 

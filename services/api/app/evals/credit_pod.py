@@ -31,12 +31,20 @@ import logging
 
 from sqlalchemy import text
 
+from . import cost_model as _cm
+
+# TOTAL RETURN: reads close_tr, not close. `close` is split-adjusted ONLY, so this pod was
+# dividend-blind in BOTH signal and realized return (TLT −3.44%/yr, HYG −6.31%/yr). NULL must
+# stay NULL — an instrument without coverage is ABSENT from the book, never silently priced
+# off `close`. See app/evals/price_source.py.
 log = logging.getLogger(__name__)
 
 CREDIT_MODEL_VERSION = "credit_carry:v1"
 CREDIT_HORIZON_DAYS = 90
 BENCHMARK = "SPY"
-COST_BPS = 10.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("credit_carry")   # etf_broad
 FRED_SERIES = "BAA10Y"     # Moody's Baa (IG) corporate spread over 10y Treasury
 Z_WINDOW_M = 120           # trailing months for the level z-score (uses the DEEP 1990+ FRED history)
 SCALE = 1.5                # z / SCALE, clipped to [-1, 1]
@@ -62,8 +70,8 @@ def _load(conn):
         conn.rollback(); baa = {}
     ret = {}
     for etf in (LONG_ETF, HEDGE_ETF):
-        rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                                 "AND close IS NOT NULL ORDER BY ts"), {"s": etf}).fetchall()
+        rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                                 "AND close_tr IS NOT NULL ORDER BY ts"), {"s": etf}).fetchall()
         ret[etf] = _monthly_returns_from_closes(_monthly_closes_from_history(
             [{"ts": str(r[0]), "close": r[1]} for r in rows]))
     return baa, ret

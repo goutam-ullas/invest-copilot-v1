@@ -28,6 +28,7 @@ from .factor_library import (_sectors, _closeadj_asof, _sf1_raw_asof, _value_com
 from .factor_confirm import _pctl, _sharpe
 from . import forecast_significance as fs
 from . import factor_panel as fp
+from . import realized as _rz
 from .deep_backbone import _finite
 
 log = logging.getLogger(__name__)
@@ -153,8 +154,10 @@ def _ls_sharpe(cells, trend, mode, h, ppy, winsor=0.02, q=1 / 3):
         for s, arr in bysec.items():
             if len(arr) < 12:
                 continue
-            rets = sorted(x[1] for x in arr); lo, hi = _pctl(rets, winsor), _pctl(rets, 1 - winsor)
-            arr = [(v, min(hi, max(lo, rr))) for v, rr in arr]
+            # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
+            _b = _rz.clip_bounds([x[1] for x in arr], winsor)
+            if _b:
+                arr = [(v, _rz.clip(rr, _b)) for v, rr in arr]
             arr.sort(key=lambda x: x[0]); k = max(1, int(len(arr) * q))
             sec_ls.append(sum(x[1] for x in arr[-k:]) / k - sum(x[1] for x in arr[:k]) / k)
         if sec_ls:

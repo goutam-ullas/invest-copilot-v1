@@ -28,9 +28,19 @@ import logging
 from sqlalchemy import text
 
 from .rotation_pod import (_regime_labels, sector_scores, _rotation_weights, _prev_ym, _next_ym,
-                           MOM_LOOKBACK_M, COST_BPS)
+                           MOM_LOOKBACK_M)
 
+from . import cost_model as _cm
+
+# TOTAL RETURN: reads close_tr, not close. `close` is split-adjusted ONLY, so this pod was
+# dividend-blind in BOTH signal and realized return (TLT −3.44%/yr, HYG −6.31%/yr). NULL must
+# stay NULL — an instrument without coverage is ABSENT from the book, never silently priced
+# off `close`. See app/evals/price_source.py.
 log = logging.getLogger(__name__)
+
+# Country ETFs are ~4x the spread of the broad ETFs carry_pod trades. This module was
+# IMPORTING carry_pod.COST_BPS, so it silently inherited the wrong instrument class.
+COST_BPS = _cm.cost_bps_for("country_rotation")   # etf_country
 
 COUNTRY_MODEL_VERSION = "country_rotation:v1"
 COUNTRY_HORIZON_DAYS = 90
@@ -45,7 +55,7 @@ def _load_country_monthly_returns(conn):
     from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
     out, country_of = {}, {}
     for etf in COUNTRY_ETFS:
-        rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND close IS NOT NULL "
+        rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND close_tr IS NOT NULL "
                                  "ORDER BY ts"), {"s": etf}).fetchall()
         closes = _monthly_closes_from_history([{"ts": str(r[0]), "close": r[1]} for r in rows])
         out[etf] = _monthly_returns_from_closes(closes)
@@ -69,8 +79,8 @@ def backtest(*, use_db: bool = True) -> dict:
         all_months = sorted({m for e in mret for m in mret[e]})
         labels, crisis = _regime_labels(conn, all_months)
         from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-        spy_rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol='SPY' "
-                                     "AND close IS NOT NULL ORDER BY ts")).fetchall()
+        spy_rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol='SPY' "
+                                     "AND close_tr IS NOT NULL ORDER BY ts")).fetchall()
         spy_ret = _monthly_returns_from_closes(_monthly_closes_from_history(
             [{"ts": str(r[0]), "close": r[1]} for r in spy_rows]))
     gross, net, turns, prev = [], [], [], {}

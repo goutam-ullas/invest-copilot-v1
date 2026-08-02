@@ -343,11 +343,10 @@ def horizon_probe(horizons=(90, 365), *, winsor_p: float = 0.02) -> dict:
             by_a.setdefault(r["anchor"], []).append(r)
 
     def _winsor(vals):
-        s = sorted(vals); n = len(s)
-        if n < 5:
-            return vals
-        lo, hi = s[int(winsor_p * n)], s[min(n - 1, int((1 - winsor_p) * n))]
-        return [min(hi, max(lo, v)) for v in vals]
+        # F2: realized returns are NOT clipped by default — see app/evals/realized.py.
+        from . import realized as _rz
+        b = _rz.clip_bounds(vals, winsor_p)
+        return [_rz.clip(v, b) for v in vals] if b else list(vals)
 
     def _score(sig_of, h):
         """sig_of(row) -> signal value or None. Per-anchor z + tercile L/S at horizon h."""

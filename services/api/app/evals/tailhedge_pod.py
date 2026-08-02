@@ -65,6 +65,12 @@ from sqlalchemy import text
 
 from .rotation_pod import _next_ym
 
+from . import cost_model as _cm
+
+# TOTAL RETURN: reads close_tr, not close. `close` is split-adjusted ONLY, so this pod was
+# dividend-blind in BOTH signal and realized return (TLT −3.44%/yr, HYG −6.31%/yr). NULL must
+# stay NULL — an instrument without coverage is ABSENT from the book, never silently priced
+# off `close`. See app/evals/price_source.py.
 log = logging.getLogger(__name__)
 
 TAIL_MODEL_VERSION = "long_vol_tail:v1"
@@ -75,7 +81,9 @@ VIX_SERIES = "VIXCLS"
 BENCHMARK = "SPY"
 MA_MONTHS = 6             # trailing window for the VIX moving average
 THRESH = 0.20            # VIX 20% above its trailing MA -> full long-vol position
-COST_BPS = 10.0
+# F9: per-instrument rate from cost_model, not a flat 10bps. One constant spanned G10 FX
+# (~1.5bps) to mid-cap equity (~15bps) — a ~10x real range collapsed to a single number.
+COST_BPS = _cm.cost_bps_for("long_vol_tail_mt")   # etf_vol
 TAIL_ALLOC = 0.10        # the small overlay allocation used in the drawdown-reduction admission test
 
 
@@ -92,16 +100,16 @@ def _vix_monthly(conn) -> dict:
 
 def _vixy_monthly_returns(conn) -> dict:
     from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-    rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                             "AND close IS NOT NULL ORDER BY ts"), {"s": VOL_ETF}).fetchall()
+    rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                             "AND close_tr IS NOT NULL ORDER BY ts"), {"s": VOL_ETF}).fetchall()
     return _monthly_returns_from_closes(_monthly_closes_from_history(
         [{"ts": str(r[0]), "close": r[1]} for r in rows]))
 
 
 def _spy_monthly_returns(conn) -> dict:
     from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-    rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol='SPY' AND region='us' "
-                             "AND close IS NOT NULL ORDER BY ts")).fetchall()
+    rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol='SPY' AND region='us' "
+                             "AND close_tr IS NOT NULL ORDER BY ts")).fetchall()
     return _monthly_returns_from_closes(_monthly_closes_from_history(
         [{"ts": str(r[0]), "close": r[1]} for r in rows]))
 
@@ -275,8 +283,8 @@ def persist_tail_book(anchor: str | None = None, *, model_version: str = TAIL_MT
 
 def _sym_monthly_returns(conn, sym: str) -> dict:
     from app.engines.macro_regime_outcomes import _monthly_closes_from_history, _monthly_returns_from_closes
-    rows = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol=:s AND region='us' "
-                             "AND close IS NOT NULL ORDER BY ts"), {"s": sym}).fetchall()
+    rows = conn.execute(text("SELECT ts, close_tr FROM market_price_daily WHERE symbol=:s AND region='us' "
+                             "AND close_tr IS NOT NULL ORDER BY ts"), {"s": sym}).fetchall()
     return _monthly_returns_from_closes(_monthly_closes_from_history(
         [{"ts": str(r[0]), "close": r[1]} for r in rows]))
 
@@ -301,7 +309,12 @@ def midterm_overlay(*, use_db: bool = True) -> dict:
             for i in range(len(months) - 1):
                 t = months[i]; nxt = _next_ym(t)
                 w = tail_weight(vix[t], ma.get(t)) if mode == "timed" else 1.0
-                tail_net.append(w * vr[nxt] - COST_BPS / 10000.0 * abs(w))   # rough cost
+                # F9: charge |Δw|, not |w|. Charging |w| every month bills a CONSTANT overlay for
+                # trading it in full, monthly, forever — at the correct etf_vol rate that is
+                # ~180bps/yr for never trading, and it was the routine that produced the numbers
+                # admitting VIXM over VIXY. `w` here is fixed across the loop, so the honest charge
+                # is the initial entry and nothing after.
+                tail_net.append(w * vr[nxt] - COST_BPS / 10000.0 * (abs(w) if not tail_net else 0.0))
                 spy_al.append(spy.get(nxt))
             if len(tail_net) >= 24:
                 out[f"{inst}_{mode}"] = _overlay_test(tail_net, spy_al, alloc=TAIL_ALLOC)

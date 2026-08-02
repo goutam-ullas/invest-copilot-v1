@@ -1,0 +1,219 @@
+{
+  "captured_at": "2026-07-31T09:20:21.703725+00:00",
+  "purpose": "pre-remediation baseline; the 'before' column for the F1-F12 restatement",
+  "code_state": "pre-fix (outcome winsorization ON, no exit-side marks, no borrow, iid bootstrap)",
+  "conventions": {
+    "sharpe": "mean/sd * sqrt(12), population sd, no risk-free subtraction",
+    "costs": "global COST_BPS per pod, entry-side only in the equity leg (F9 defect)"
+  },
+  "pods": {
+    "qv_factor": {
+      "model_version": "qv_factor:v1",
+      "n_months": 259,
+      "span": "2005-01..2026-07",
+      "sharpe_ann": 1.6976,
+      "vol_ann": 0.0503,
+      "ann_return": 0.0853,
+      "max_drawdown": -0.0717,
+      "corr_to_spy": -0.0862
+    },
+    "macro_rotation": {
+      "model_version": "macro_rotation:v1",
+      "n_months": 312,
+      "span": "2000-08..2026-07",
+      "sharpe_ann": 0.1016,
+      "vol_ann": 0.0565,
+      "ann_return": 0.0057,
+      "max_drawdown": -0.2161,
+      "corr_to_spy": -0.0692
+    },
+    "futures_trend": {
+      "model_version": "futures_tsmom:v1",
+      "n_months": 245,
+      "span": "2006-03..2026-07",
+      "sharpe_ann": 0.2867,
+      "vol_ann": 0.0346,
+      "ann_return": 0.0099,
+      "max_drawdown": -0.1167,
+      "corr_to_spy": -0.0201
+    },
+    "carry_curve": {
+      "model_version": "carry_curve:v1",
+      "n_months": 288,
+      "span": "2002-08..2026-07",
+      "sharpe_ann": 0.2456,
+      "vol_ann": 0.1044,
+      "ann_return": 0.0256,
+      "max_drawdown": -0.254,
+      "corr_to_spy": -0.2598
+    },
+    "long_vol_tail_mt": {
+      "model_version": "long_vol_tail_mt:v1",
+      "n_months": 186,
+      "span": "2011-02..2026-07",
+      "sharpe_ann": -0.0315,
+      "vol_ann": 0.2266,
+      "ann_return": -0.0071,
+      "max_drawdown": -0.6198,
+      "corr_to_spy": -0.5781
+    },
+    "country_rotation": {
+      "model_version": "country_rotation:v1",
+      "n_months": 345,
+      "span": "1997-11..2026-07",
+      "sharpe_ann": 0.3176,
+      "vol_ann": 0.0658,
+      "ann_return": 0.0209,
+      "max_drawdown": -0.2361,
+      "corr_to_spy": 0.1168
+    },
+    "cot_positioning": {
+      "model_version": "cot_positioning:v2",
+      "n_months": 245,
+      "span": "2006-03..2026-07",
+      "sharpe_ann": 0.2947,
+      "vol_ann": 0.0502,
+      "ann_return": 0.0148,
+      "max_drawdown": -0.129,
+      "corr_to_spy": 0.1047
+    },
+    "credit_carry": {
+      "model_version": "credit_carry:v1",
+      "n_months": 287,
+      "span": "2002-09..2026-07",
+      "sharpe_ann": 0.2743,
+      "vol_ann": 0.0448,
+      "ann_return": 0.0123,
+      "max_drawdown": -0.1988,
+      "corr_to_spy": 0.1845
+    },
+    "fx_carry": {
+      "model_version": "fx_carry:v1",
+      "n_months": 533,
+      "span": "1982-02..2026-07",
+      "sharpe_ann": 0.3999,
+      "vol_ann": 0.0728,
+      "ann_return": 0.0291,
+      "max_drawdown": -0.2814,
+      "corr_to_spy": 0.4339
+    },
+    "merger_arb": {
+      "model_version": "merger_arb:v1",
+      "n_months": 309,
+      "span": "2000-11..2026-07",
+      "sharpe_ann": 0.4181,
+      "vol_ann": 0.3086,
+      "ann_return": 0.129,
+      "max_drawdown": -0.5704,
+      "corr_to_spy": 0.2201
+    },
+    "qv_factor_v2": {
+      "model_version": "qv_factor:v2",
+      "n_months": 259,
+      "span": "2005-01..2026-07",
+      "sharpe_ann": 1.7341,
+      "vol_ann": 0.0545,
+      "ann_return": 0.0945,
+      "max_drawdown": -0.1041,
+      "corr_to_spy": -0.1349
+    }
+  },
+  "pairwise_corr": {
+    "carry_curve~cot_positioning": 0.127,
+    "carry_curve~country_rotation": -0.0072,
+    "carry_curve~credit_carry": -0.1322,
+    "carry_curve~futures_trend": 0.2386,
+    "carry_curve~fx_carry": -0.131,
+    "carry_curve~long_vol_tail_mt": 0.2575,
+    "carry_curve~macro_rotation": -0.1315,
+    "carry_curve~merger_arb": -0.0863,
+    "carry_curve~qv_factor": 0.0993,
+    "carry_curve~qv_factor_v2": 0.1289,
+    "cot_positioning~country_rotation": -0.031,
+    "cot_positioning~credit_carry": 0.101,
+    "cot_positioning~futures_trend": -0.1424,
+    "cot_positioning~fx_carry": 0.2264,
+    "cot_positioning~long_vol_tail_mt": -0.0187,
+    "cot_positioning~macro_rotation": -0.0651,
+    "cot_positioning~merger_arb": 0.0431,
+    "cot_positioning~qv_factor": -0.0219,
+    "cot_positioning~qv_factor_v2": -0.0182,
+    "country_rotation~credit_carry": -0.1076,
+    "country_rotation~futures_trend": 0.1461,
+    "country_rotation~fx_carry": 0.0426,
+    "country_rotation~long_vol_tail_mt": -0.1232,
+    "country_rotation~macro_rotation": 0.1146,
+    "country_rotation~merger_arb": 0.02,
+    "country_rotation~qv_factor": -0.0545,
+    "country_rotation~qv_factor_v2": -0.0579,
+    "credit_carry~futures_trend": -0.0821,
+    "credit_carry~fx_carry": 0.0506,
+    "credit_carry~long_vol_tail_mt": 0.3027,
+    "credit_carry~macro_rotation": 0.0062,
+    "credit_carry~merger_arb": 0.0112,
+    "credit_carry~qv_factor": -0.0345,
+    "credit_carry~qv_factor_v2": -0.0502,
+    "futures_trend~fx_carry": -0.0008,
+    "futures_trend~long_vol_tail_mt": -0.0702,
+    "futures_trend~macro_rotation": 0.1517,
+    "futures_trend~merger_arb": 0.0003,
+    "futures_trend~qv_factor": -0.0934,
+    "futures_trend~qv_factor_v2": -0.058,
+    "fx_carry~long_vol_tail_mt": -0.4832,
+    "fx_carry~macro_rotation": -0.0685,
+    "fx_carry~merger_arb": 0.1617,
+    "fx_carry~qv_factor": -0.1393,
+    "fx_carry~qv_factor_v2": -0.1649,
+    "long_vol_tail_mt~macro_rotation": 0.2578,
+    "long_vol_tail_mt~merger_arb": -0.1851,
+    "long_vol_tail_mt~qv_factor": -0.0466,
+    "long_vol_tail_mt~qv_factor_v2": -0.0238,
+    "macro_rotation~merger_arb": -0.0529,
+    "macro_rotation~qv_factor": -0.1147,
+    "macro_rotation~qv_factor_v2": -0.0809,
+    "merger_arb~qv_factor": -0.0336,
+    "merger_arb~qv_factor_v2": -0.032,
+    "qv_factor~qv_factor_v2": 0.9787
+  },
+  "allocators": {
+    "equal_capital": {
+      "n_months": 185,
+      "span": "2011-02..2026-07",
+      "sharpe_ann": 0.6838,
+      "vol_ann": 0.0402,
+      "ann_return": 0.0275,
+      "max_drawdown": -0.0608
+    },
+    "meanvar": {
+      "n_months": 185,
+      "span": "2011-02..2026-07",
+      "sharpe_ann": 1.1993,
+      "vol_ann": 0.0251,
+      "ann_return": 0.0301,
+      "max_drawdown": -0.039
+    },
+    "meanvar_floored": {
+      "n_months": 185,
+      "span": "2011-02..2026-07",
+      "sharpe_ann": 1.6607,
+      "vol_ann": 0.0318,
+      "ann_return": 0.0529,
+      "max_drawdown": -0.0353
+    },
+    "risk_parity": {
+      "n_months": 185,
+      "span": "2011-02..2026-07",
+      "sharpe_ann": 1.2312,
+      "vol_ann": 0.0172,
+      "ann_return": 0.0212,
+      "max_drawdown": -0.0205
+    }
+  },
+  "headline": {
+    "n_pods": 11,
+    "s_bar": 0.5217,
+    "rho_mean_pairwise": 0.0095,
+    "note": "s_bar and rho are the two terms that set the portfolio Sharpe ceiling s_bar/sqrt(rho); see docs/forecasting/path-to-elite-sharpe-v1.md",
+    "ceiling_at_N_infinity": 5.3525
+  }
+}

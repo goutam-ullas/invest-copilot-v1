@@ -1288,6 +1288,29 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260730_0233",
         module="app.migrations.versions.v20260731_0234_ledger_scope",
     ),
+    # MERGE 2026-08-02 — `claude/measurement-remediation` branched at
+    # 20260730_0232 and allocated 0233/0234 in parallel with main, so both sides
+    # claimed the same sequence numbers off the same parent. The REVISION STRINGS
+    # do not collide (20260730_0233 vs 20260801_0233), and `run_migrations` walks
+    # this list in order and skips by revision string — `down_revision` is
+    # documentation, never consulted. So the fix is to re-parent the first
+    # migration below onto main's tail rather than renumber anything: renaming a
+    # revision would orphan it in any database that already applied it.
+    Migration(
+        revision="20260801_0233",
+        down_revision="20260731_0234",   # was 20260730_0232 — re-chained at merge
+        module="app.migrations.versions.v20260801_0233_market_price_close_tr",
+    ),
+    Migration(
+        revision="20260802_0234",
+        down_revision="20260801_0233",
+        module="app.migrations.versions.v20260802_0234_score_calibration_history",
+    ),
+    Migration(
+        revision="20260802_0235",
+        down_revision="20260802_0234",
+        module="app.migrations.versions.v20260802_0235_paper_book_daily_marks",
+    ),
 ]
 
 

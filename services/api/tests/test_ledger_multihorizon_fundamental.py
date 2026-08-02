@@ -111,10 +111,14 @@ def _seats():
 def _mock_build_distribution(symbol, region="us", conn=None, n=None, seed=12345,
                              anchor_date=None, anchor_pit=False, apply_fix=False,
                              exit_mult_scale=None):
-    # Signature must track prior_assembler.build_distribution — the product path
-    # passes apply_fix=True (cd441410) and exit_mult_scale (the scales_off
-    # variant), and a double that doesn't accept them makes run_symbol swallow a
-    # TypeError and return ok=False for every test here.
+    # Signature must track prior_assembler.build_distribution. `anchor_pit` and
+    # `apply_fix` (cd441410) were added to the real function and this mock was
+    # missed — its sibling in test_expectations_pipeline.py was updated, this one
+    # was not. The resulting TypeError is swallowed by run_symbol's never-raises
+    # contract and resurfaces as `assert (False is True)`, which points nowhere
+    # near the cause. `exit_mult_scale` (the scales_off variant) is the third
+    # parameter to arrive this way; both branches found the same trap
+    # independently, which is the argument for keeping this comment.
     prior = _prior()
     return {"ok": True, "invertible": True, "symbol": symbol, "region": region,
             "run_ts": "2026-07-03T00:00:00+00:00", "sector": "Technology",

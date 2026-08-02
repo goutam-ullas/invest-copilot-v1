@@ -140,12 +140,27 @@ def _ledger_shape(r) -> dict:
 
 
 def _winsor_realized(grp):
-    """Winsorize realized forward returns cross-sectionally per anchor at p2/p98 (MANDATORY spine discipline —
-    survivorship-free / mid-cap fat tails otherwise flip L/S signs)."""
-    from .book_construction import _winsorize
-    wr = _winsorize([g["realized"] for g in grp], RETURN_WINSOR)
+    """Set `_wret` from `realized`. NO LONGER clips by default (F2).
+
+    This used to winsorize the realized cross-section at p2/p98 and describe it as "MANDATORY
+    spine discipline — survivorship-free / mid-cap fat tails otherwise flip L/S signs". The
+    stated justification is the tell: if trimming the outcome distribution is what keeps the L/S
+    sign stable, the sign was being produced by the trim rather than by the signal. The
+    percentiles of the FORWARD return cross-section are not knowable at trade time, so no book
+    could have earned the trimmed return.
+
+    This is the highest-traffic of the F2 sites — `book_backtest.run`, `event_pod.backtest`, and
+    `pod_orthogonality._load_grid` all reach it, so the POD ADMISSION GATE was clipping outcomes
+    through this path as well as through `_realized_at_horizon`. Fat tails are a real problem;
+    the implementable answers are the per-name cap and vol-scaled sizing that
+    `book_construction` already applies, not editing the outcome.
+
+    Keeps the `_wret` key so every downstream reader is unchanged. See app/evals/realized.py."""
+    from . import realized as rz
+    vals = [g["realized"] for g in grp]
+    b = rz.clip_bounds(vals, RETURN_WINSOR)
     for i, g in enumerate(grp):
-        g["_wret"] = wr[i]
+        g["_wret"] = rz.clip(vals[i], b)
 
 
 def _books_over_grid(by_anchor, *, which: str, book_type: str, adv_by_anchor, name_cap, sector_cap,
@@ -185,25 +200,65 @@ def _net_series(detail, turns, cost_bps):
     return [r - cost * t for r, t in zip(rets, turns)]
 
 
-def _anchor_block_ci(diffs, n_boot=2000, seed=17):
-    """Anchor-block bootstrap of the mean of a paired per-anchor difference series. Returns point/p5/p50/p95 +
-    frac>0 + the MDE (min |mean| detectable at ~80% power, two-sided 5%) ~ 2.8*SE. n is small + overlapping ->
-    this is the honest arbiter, not a t-stat."""
+def block_for(horizon_days, anchor_spacing_days: int = 30) -> int:
+    """How many consecutive anchors share a return window — the dependence length the CI must
+    resample in one piece. Monthly anchors x 365d holds -> 12; monthly x 90d -> 3; a
+    non-overlapping design -> 1 (which degenerates the block bootstrap back to iid).
+
+    This is the parameter whose absence made `_anchor_block_ci` an iid bootstrap wearing a
+    block bootstrap's name (F5). It has to be supplied by the caller because only the caller
+    knows the horizon and the anchor grid."""
+    if not horizon_days or horizon_days <= 0:
+        return 1
+    return max(1, math.ceil(float(horizon_days) / float(anchor_spacing_days or 30)))
+
+
+def _anchor_block_ci(diffs, n_boot=2000, seed=17, block: int = 1):
+    """CIRCULAR BLOCK bootstrap of the mean of a paired per-anchor difference series.
+
+    Returns point/p5/p50/p95 + frac>0 + the MDE (min |mean| detectable at ~80% power,
+    two-sided 5%) ~ 2.8*SE, and the `block` it used.
+
+    WHY A BLOCK: with monthly anchors and a 365d hold, adjacent diffs share ~11/12 of their
+    return window. Resampling anchors INDEPENDENTLY (what this function used to do) destroys
+    that dependence in the resample and reproduces the naive iid SE `sd/sqrt(n)` exactly — so
+    the CI corrected nothing while its name and docstring claimed it did, and every
+    `clears_mde` admission built on it was anti-conservative by roughly sqrt(block). Sampling
+    CONTIGUOUS runs of length `block` preserves the serial dependence, which is what makes the
+    spread of the bootstrap means an honest standard error.
+
+    `se` is now the bootstrap SD of the resampled means (the estimator's own dispersion), NOT
+    the closed-form iid formula — that is what lets it respond to `block` at all. At block=1
+    it degenerates back to ~sd/sqrt(n), which is the check that the correction is a real
+    function of the dependence length rather than a constant fudge factor.
+
+    Use `block_for(horizon_days, anchor_spacing_days)` to derive the block; block=1 is only
+    correct for a genuinely non-overlapping design."""
     if len(diffs) < 4:
         return None
-    rnd = random.Random(seed)
     n = len(diffs)
+    block = max(1, min(int(block or 1), n))
+    rnd = random.Random(seed)
+    n_blocks = math.ceil(n / block)
     means = []
     for _ in range(n_boot):
-        s = [diffs[rnd.randrange(n)] for _ in range(n)]
+        s = []
+        for _ in range(n_blocks):
+            start = rnd.randrange(n)
+            for j in range(block):
+                s.append(diffs[(start + j) % n])      # circular: every index equally likely
+        s = s[:n]
         means.append(sum(s) / n)
     means.sort()
     point = sum(diffs) / n
-    se = (sum((d - point) ** 2 for d in diffs) / (n - 1)) ** 0.5 / (n ** 0.5)
+    mb = sum(means) / n_boot
+    se = (sum((m - mb) ** 2 for m in means) / (n_boot - 1)) ** 0.5
+    eff_n = (n / block) if block > 1 else n
     return {"point": round(point, 5), "p5": round(means[int(0.05 * n_boot)], 5),
             "p50": round(means[n_boot // 2], 5), "p95": round(means[int(0.95 * n_boot)], 5),
             "frac_gt_0": round(sum(1 for m in means if m > 0) / n_boot, 3),
-            "se": round(se, 5), "mde_80pw": round(2.8 * se, 5), "n_anchors": n}
+            "se": round(se, 5), "mde_80pw": round(2.8 * se, 5), "n_anchors": n,
+            "block": block, "effective_n": round(eff_n, 1)}
 
 
 def run(*, use_db: bool = True, name_cap=None, sector_cap=None, turnover_budget=None, capacity_frac=None) -> dict:
@@ -248,7 +303,9 @@ def run(*, use_db: bool = True, name_cap=None, sector_cap=None, turnover_budget=
                       "turnover_budget": turnover_budget, "capacity_frac": capacity_frac},
            "score_ic": score_ic, "books": {}, "capacity_aum_sweep": {}, "ensemble_minus_spine": {},
            "caveats": ["IN-SAMPLE 2024-25 single-regime; NOT a performance claim (forward ledger is the arbiter).",
-                       "Monthly anchors x 365d hold => heavily overlapping => t-stats inflated; see bootstrap CI + MDE.",
+                       "Monthly anchors x 365d hold => heavily overlapping => t-stats inflated. The CI/MDE now "
+                       "correct for this with a circular BLOCK bootstrap (block=12); before 2026-07-31 they did "
+                       "not (F5) and every clears_mde verdict was anti-conservative by ~sqrt(12).",
                        "Market proxy = equal-weight cohort (easy_games), not the literal S&P (ETFs absent from sharadar_sep).",
                        "Sectors are static (current), not PIT — a mild pipeline-wide leak; GICS reassignments are rare."]}
 
@@ -285,7 +342,8 @@ def run(*, use_db: bool = True, name_cap=None, sector_cap=None, turnover_budget=
         # net-of-10bps per anchor for the paired diff
         te = dict(zip(sorted(det_e), turn_e)); ts = dict(zip(sorted(det_s), turn_s))
         diffs = [(e_net[a] - 0.001 * te.get(a, 0)) - (s_net[a] - 0.001 * ts.get(a, 0)) for a in common]
-        ci = _anchor_block_ci(diffs)
+        # 365d hold on monthly anchors -> 12 consecutive anchors share a return window (F5).
+        ci = _anchor_block_ci(diffs, block=block_for(365, 30))
         ep = pm._perf([e_net[a] for a in common], ppy)
         spp = pm._perf([s_net[a] for a in common], ppy)
         out["ensemble_minus_spine"][book_type] = {
