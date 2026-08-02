@@ -214,8 +214,12 @@ function DivergenceBar({
   // Was `overvalued = gapBps > 0`, painting the gap red above consensus and
   // green below. On 736 PIT cells the gap has no measurable skill in either
   // direction, so the sign is not a verdict and is no longer coloured as one.
-  // The marker keeps the ACCENT so it stays the prominent one to read.
-  const gapColor = "var(--accent, #1A8FD4)";
+  // The marker stays the PROMINENT one to read, but it must NOT be --accent:
+  // the Dawo marker below already uses it, so both rendered identically and the
+  // reader could not tell "what the market assumes" from "what Dawo assumes" —
+  // the one distinction this chart exists to draw. Caught by looking at it in
+  // both themes; a type-check cannot see a colour collision.
+  const gapColor = "var(--text)";
 
   return (
     <div style={{ position: "relative", height: 52 }}>
