@@ -97,6 +97,19 @@ trailing would erase real "this name is expensive" signal and manufacture false 
 gated, but do not enable by default without outcome evidence that the residual is error, not signal.
 
 ## Enablement — two hard blockers (do NOT flip a global flag)
+
+> **SUPERSEDED 2026-08-02 — BOTH BLOCKERS ARE RESOLVED. Do not act on this section
+> as written.**
+> 1. The `apply_fix` parameter described below as "recommended, not yet built" **was
+>    built**: `expectations_inversion.invert_expectations(..., apply_fix=False)`
+>    (`:742`) and `assumption_formation.build_pit_kernel(..., apply_fix=False)`
+>    (`:63`). Default `False` → byte-identical to the sealed seat, so read paths opt
+>    in per call site and the R1 seat is not contaminated.
+> 2. Fixes **#1 (buyback) + #2 (exit multiple) are LIVE on the read path** — see the
+>    2026-07-31 journal in `lead-analyst-remediation-plan-v1.md` ("Fixes #1+#2 are
+>    LIVE and it persists"). `XE_INVERSION_*` is no longer a no-op.
+>
+> Index: [`HANDOVER-2026-08-01.md`](HANDOVER-2026-08-01.md) §2 row 6.
 1. **Not deployed.** The fix lives on branch `claude/nice-villani-a278d4`; prod runs the pre-fix
    image, which does not read these env vars. `fly secrets set XE_INVERSION_*=1` today is a **no-op**
    (and a gratuitous prod restart). Enabling requires merge-to-main + a backend deploy first.
@@ -113,6 +126,23 @@ gated, but do not enable by default without outcome evidence that the residual i
    sites pin it False (byte-identical even if the env var is set globally). Then set the env flags.
 
 ## Verdict + next step
+
+> **SUPERSEDED 2026-08-02 on two points. The fix-#1/#2 verdict itself stands.**
+> * **"The residual is a partly-legitimate expensive signal (KO/CSCO/TXN)" was read
+>   off ~14 names and does NOT generalise.** On a fresh cross-section (n=84) the
+>   mark-down is whole-population and sector-structured: Industrials **−46.3%**,
+>   Healthcare −43.8%, Technology −38.4%, against Energy +5.4% and Basic Materials
+>   +27.9% (`lead-analyst-remediation-plan-v1.md`, 2026-07-31 journal). A further
+>   ~12pp of the ~36pp level bias is a hand-fitted per-sector exit-multiple config
+>   with no committed derivation.
+> * **"Let the forward ledger adjudicate whether KO's 17% bar is too high" has been
+>   partly answered, and the answer is neither.** On 736 anchored cells / 9 anchors
+>   the kernel's `value_gap` residualised against QV+momentum is **−0.018**, CI90
+>   [−0.080, +0.048] — inside the measured null band, i.e. **no skill in either
+>   direction**; its raw −0.079 dissolves under the same residualisation. The raw
+>   implied bar's apparent +0.17 is a style exposure (ρ −0.53 to QV, +0.30 to
+>   momentum) inflated 2.7× by a 2026-frozen universe.
+>   See [`implied-bar-ic-results.md`](implied-bar-ic-results.md).
 - **Fixes #1 (buyback) + #2 (exit multiple) are the workhorses** — solid, safe, prod-validated;
   together they neutralise ~2/3 of the researcher "systematically bearish" artifact and leave the
   average name's realistic growth essentially at its market bar (mean bar_gap −1.7%).

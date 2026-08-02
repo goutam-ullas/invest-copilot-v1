@@ -243,6 +243,21 @@ perverse loading (Δ +0.046, CI excluding 0 in both bootstraps), which is
 
 ## 7. If fix C is revisited — what to fix first
 
+> **ITEMS 1 AND 2 WERE IMPLEMENTED THE SAME DAY — commit `df7566d6`. FLAG STILL OFF.**
+> The terminal is now charged `g_term / ROIC` through the same sales-to-capital
+> conversion the explicit period uses, and reinvestment is capped at **80% of NOPAT**
+> (`XE_INVERSION_REINVEST_MAX_FRAC`, the cap `economic-constraints-program-v1.md`
+> §2.4 mandated and the v1 omitted).
+> **Measured on ru:v2 with Phase 0 A+B live, OFF vs ON:** n **88 → 90** (was −31.3%),
+> retained 87/88, lost 1 (AAL), gained 3, `capped_at_bound` 0/0, `unconverged` 0/0,
+> Δ implied CAGR median **+1.61pp** with |Δ| > 1pp on 55/87.
+> **LIMITATION, stated because the numbers invite over-reading:** that is **ru:v2,
+> NOT** the 9-anchor `xe_iter_context` panel where the −31.3% was measured. **ADI and
+> ELV are not in ru:v2 at all**, so the "previously-lost names" line says nothing
+> about them — only MDT is informative. Re-running `app/evals/xe_fixc_outcome_panel.py`
+> is what would confirm the repair. Recovered invertibility earns fix C the right to
+> be **measured**, not to be enabled. Items 3–6 below remain open.
+
 Not a recommendation to proceed; a note so the next attempt does not repeat this
 one.
 

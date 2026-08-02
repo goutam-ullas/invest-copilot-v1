@@ -3,6 +3,13 @@
 Addresses the 15-item fallacy catalog in `lead-analyst-stack-review-v1.md`
 (branch `claude/la-stack-review`, `f16069b5`). Status audited 2026-07-30.
 
+> **CURRENT NEXT STEPS ARE AT THE END OF THIS FILE** — see
+> *"2026-08-02 — journal, and the next steps rewritten from the current state"*.
+> The phase plan below is the original design and its **ordering and Phase 3
+> recommendation are superseded** by that section. Index of everything settled,
+> open, killed and superseded across this workstream:
+> [`HANDOVER-2026-08-01.md`](HANDOVER-2026-08-01.md).
+
 **Closed: F2, F8. Partial: F5, F14, F15. Open: F1, F3, F4, F6, F7, F9, F10, F11, F12, F13.**
 
 The two closed items are both *measurement* fixes — the calibration loop now
@@ -494,3 +501,132 @@ build.** `arm_id` appears in no ledger module — `signal_forward_ledger` keys o
   parameter threaded through `run_symbol`, not a config flip.
 * The product question: whether publishing a known −24% level bias is acceptable
   while the ledger arbitrates.
+
+---
+
+# 2026-08-02 — journal, and the next steps rewritten from the current state
+
+## What happened since 2026-07-31
+
+**Kernel Phase 0 built; A+B enabled in prod.** `XE_INVERSION_MARGIN_START_LATEST=1`
+and `XE_NWC_OPERATING_ONLY=1`. Aggregate implied-vs-consensus gap median
+**+3.85 → +2.62pp**, `>20pp` 6 → 5, within-5pp 41 → 43 (n 86 → 88), guards 0/0.
+Fix B resolved its defect signature outright (clamp-pinning **24.2% → 6.1%**). Both
+baselines frozen and committed, so the change stays checkable.
+
+**Fix C (the reinvestment identity) was arbitrated against outcomes, failed, was
+repaired, and is still OFF.** v1 destroyed invertibility on **238 of 736** panel
+cells (−32%, uniform across nine anchors; ADI/ELV/MDT lost all nine) because the
+Gordon terminal capitalised a *transitional* year-5 growth charge into perpetuity
+and the cap §2.4 of the constraints programme mandated was never implemented.
+Repaired in `df7566d6` (terminal charged `g_term/ROIC`, reinvestment capped at 80%
+of NOPAT): ru:v2 n **88 → 90**, retained 87/88. **Validated on ru:v2, not on the
+9-anchor panel** — ADI and ELV are not in ru:v2 at all.
+
+**The first LLM-arm anchor accrued and sealed.** 136/141 cells, three arms,
+`verified=True`, **$5.08**. Monthly accrual is now a durable scheduled task, first
+fire **2026-09-01**, ~12 cohorts before the 2027-07 kill date.
+
+**Two "promising leads" were killed** — the fade parameter `lam` (median |σ·J| 10.4
+vs g0 131.5; freezing it moves the gap **0.00pp**) and TTM margins (+0.34pp, and
+**PANW moves the wrong way**). Six causes now measured against the tail, none
+explanatory.
+
+**The implied bar's +0.16 was audited and is a STYLE EXPOSURE.** Raw +0.172 →
+**+0.079** against QV+momentum (CI90 [−0.008, +0.154]) → +0.039 with size/sector,
+against a **measured null of +0.056 on these cells**. ρ −0.53 to QV, +0.30 to
+momentum; the only negative anchor is 2022. A survivorship-free anchor-time
+universe attenuates it **2.7× at matched size**.
+
+## The three facts that should drive everything below
+
+1. **The kernel's `value_gap` has no measurable skill in either direction.** C2
+   −0.018, CI90 [−0.080, +0.048], 4/9 anchors positive, inside the null band. Its
+   raw −0.079 dissolves under residualisation, so even the apparent *anti*-skill
+   was a style artifact.
+2. **The instrument that would arbitrate kernel changes has no power.** Effective
+   n = **9** anchor cohorts, and neither arm of the primary signal predicts. Two
+   pre-registered studies both returned "inconclusive on outcomes" for this reason.
+3. **The economic-constraints programme's rigorous version is not achievable.** TAM
+   is not obtainable non-circularly; unit economics are not obtainable at any sane
+   price; the share constraint's denominator is blocked on an **empty `fx_rates`
+   table (0 rows)**; and the growth↔margin coupling is **measurably false**
+   (corr 0.0013, n=41,103).
+
+Together these say: *we cannot currently tell whether a kernel change is an
+improvement.* Everything below follows from that, not from the original ambition.
+
+## Next steps
+
+### STOP (explicit, so momentum does not carry them)
+
+* **Stop hunting a seventh cause of the implied-growth tail.** Six measured, none
+  explanatory; expected value of a seventh is poor. Carry it as the declared
+  `bar_quality` covariate until outcomes arbitrate.
+* **Do not build the economic-constraints programme as briefed.** Two of three legs
+  are unobtainable or false. The one survivor (C1, a survivorship-free margin
+  *containment* band) is buildable — and should still **not** be built now, because
+  its only honest acceptance criterion is outcome skill and the panel that would
+  measure it has none. Revisit if and when an arbiter with power exists.
+* **Do not enable fix C**, repaired or not, before the panel re-test.
+* **Do not build fix A2 (TTM `margin_start`).** 0.34pp, adverse sign on the target names.
+* **Do not build R7 (blind-then-reconcile) as specified.** Its plan was "LLM forms
+  assumptions → reprice deterministically through the kernel". That kernel carries a
+  ~−24pp model-side level bias and produces an output with **no measured skill**, so
+  the readout would measure the kernel. Cheaper and already running: `blind_reconcile:v2`
+  is one of the three accruing ledger arms and tests the same judgment claim against
+  **outcomes** rather than against a broken lens. Let it read out first.
+
+### DO — zero LLM spend, finite, each independently falsifiable
+
+1. **Re-test the repaired fix C on the 9-anchor panel.** Harness exists
+   (`app/evals/xe_fixc_outcome_panel.py`), shared-context two-arm design, read-only.
+   This is the one measurement that can still change a kernel decision, because the
+   readout is **solver health** (invertibility), not skill — the panel *does* have
+   power for that. Success = invertibility loss ≈ 0 across all nine anchors,
+   including ADI/ELV/MDT.
+2. **Fix `assumption_formation.build_pit_kernel`** to pass `s2c`/`maint_pct` and use
+   `_margin_now`. Today it silently cannot fire fix C and ignores fix A, so **any
+   future flag measured through it is unmeasured** and returns a confident false null.
+3. **Re-derive and COMMIT the ten `XE_FV_EXIT_MULT_SCALE_BY_SECTOR` constants, or
+   delete them.** They carry ~12pp of a ~36pp level bias, were fitted 2026-07-06 to
+   correct a **+50pp bullish** bias that has since become −28pp, and their derivation
+   exists nowhere in the repo. Either outcome is acceptable; leaving ten
+   underived constants setting every published valuation is not.
+4. **Commit or delete `implied_frontier.py`.** It was withheld because it rested on
+   the broken `margin_start`; that is fixed and live, so it is unblocked. Re-measure
+   and decide on merit — do not leave it untracked indefinitely.
+5. **Build `scales_off` as a ledger arm.** Zero additional LLM spend (the seats are
+   price-blind, so one run serves both variants); needs a variant parameter threaded
+   through `run_symbol`. This turns the level-bias question into something outcomes
+   can answer instead of something we argue about.
+6. **Phases 1 and 2 of this plan (F13, F10, F9, F12, F5, F11) — still open, still
+   zero spend, and now the highest-value *build* work here.** They are the only items
+   whose value does not depend on an unresolved measurement: they fix what the user
+   actually reads. F12 (reconcile targets against the *recorded* tool outputs, not
+   the agent's echo) remains the single highest-value item in Phase 2.
+
+### DECIDE — a product call the evidence now supports
+
+**Stop surfacing the implied bar and the value gap as a valuation read.** Not a
+research finding to sit on: on 736 cells the bar is mostly a style score
+(ρ −0.53 QV / +0.30 momentum) whose apparent predictive sign is the *opposite* of
+"high implied growth ⇒ expensive ⇒ avoid", and the gap itself is noise. Serving it
+as a second opinion publishes a factor loading as a valuation judgment. This is
+narrower than F7 (which engine wins `read_pref`) and does not wait on it.
+
+### WAIT — and this is the point
+
+The primary comparison resolves at **365d**. The arms accrue **monthly and
+automatically**; the first outcome-bearing read is 2027-08 at the earliest, with the
+pre-registered kill at 2027-07 (18 months). Between now and then the correct posture
+is: keep the cadence firing, keep the seals intact, do not re-run a sealed anchor
+date under `scope='full'`, and check `consensus_vintage_pinned` before pooling cells
+from different anchors. Nothing in the DO list is urgent enough to justify breaking
+that.
+
+**Honest expectation, restated.** This plan's original Phase 3 was the only work
+that could change what the product concludes, and it is now recommended against on
+its own evidence. What is left is (a) making the artifact honest, (b) making the
+instruments measurable, and (c) waiting for outcomes. That is a smaller programme
+than the one this document opened with. It is the part that is arbitrable.

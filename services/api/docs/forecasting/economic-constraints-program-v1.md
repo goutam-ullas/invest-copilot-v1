@@ -7,6 +7,18 @@
 
 ---
 
+> **STATUS NOTE 2026-08-02 — read before §0.** Phase 0 was built and its two input
+> repairs (**A** `margin_start` → latest FY, **B** operating NWC) are **LIVE in
+> prod**. C4 (the reinvestment identity) was built, arbitrated against outcomes and
+> is **NOT enabled** (see §2.4). Three claims in this document have been overtaken
+> by measurement and carry dated notes below: the **AVGO reframing** in §0, the
+> **"Phase 0 may close a large share of the over-attribution"** expectation in §0/§5,
+> the **TTM-margin recommendation** in §5, and the **power of the `xe_iter_context`
+> panel** in §6.3. The document's central negative results — C3 measurably false,
+> TAM not obtainable, unit economics not obtainable, margins sticky not
+> mean-reverting — all **stand**. Index:
+> [`HANDOVER-2026-08-01.md`](HANDOVER-2026-08-01.md) §2.
+
 ## 0. Executive summary — read this if you read nothing else
 
 **The data verdict, up front:**
@@ -26,6 +38,17 @@
 2. **`nwc_delta_approx` is a noise term pinned at its clamp.** It is a *one-year* balance-sheet delta, `AssetsCurrent − LiabilitiesCurrent` (`forward_model.py:372,375`, `:685-694`) — a series that **includes cash and short-term debt**, so a debt paydown or an equity raise registers as a permanent working-capital drag. Measured: **24.2% of 99 names sit at exactly 0.100** (the extractor's own clamp ceiling), and **38.4% exceed 0.05**, the inversion's internal clamp — i.e. for well over a third of the universe this term is a saturated constant, applying a perpetual 5%-of-revenue FCF drag.
 
 This reframes AVGO entirely. The brief records AVGO as "solved with margin falling 37.6% → 34.4% while revenue compounds 46%/yr — backwards for that business." It is not that the solver chose a falling margin. **The starting margin was wrong by 18.6pp and the FCF was being drained by a saturated noise term.** The solver was handed an impoverished cash-flow engine and the only lever that could reach a $1.87T market cap was growth.
+
+> **SUPERSEDED 2026-08-02 — the AVGO reframing did not survive the repair.** Both
+> input defects were fixed and enabled in prod (A + B), and AVGO **still implies
+> 36.4% 5y revenue CAGR against 7.6% consensus**; PANW still implies 44.5% against
+> 14.7%. Going further to a TTM `margin_start` lifts AVGO's starting margin by only
+> +3.4pp (44.2% TTM vs 40.8% latest FY) and improves its gap 27.6 → 26.4pp
+> ([`xe-lam-and-ttm-investigation-2026-08-01.md`](xe-lam-and-ttm-investigation-2026-08-01.md) §2).
+> Six causes have now been measured against the tail — `margin_start`, operating
+> NWC, the reinvestment identity, the fade parameter `lam`, the prior widths, TTM
+> margins — and **none** account for it. D1/D2 were real input bugs and worth
+> fixing; they were not the reason AVGO's price needs implausible growth.
 
 **Therefore: do not build economic constraints first.** If you impose an industry margin ceiling on top of a margin path that starts 19pp too low, you will calibrate the ceiling to absorb an input bug and you will have rebuilt the fitted-constant failure exactly. Phase 0 (input repair, §5) is a prerequisite, uses only data already in prod, and is independently falsifiable.
 
@@ -267,10 +290,30 @@ Nothing in this phase is an "economic constraint". It is bug-fixing, and it must
 
 0. **Freeze the baseline.** Re-run the current solver over `xe_coverable()` (103 names), persist implied 5y CAGR / terminal margin / solve method / residual to a committed fixture file. Without this there is no before-picture.
 1. **Fix `margin_start`.** Use the latest TTM margin (or a 2-year weighted blend), not the 5-FY `[1,1,1,2,3]` average, as the *starting* point of the glide. The cohort average remains appropriate for the *terminal* prior; it is wrong as a starting level. Guard: keep the average as a fallback where TTM is missing or non-sane.
+
+   > **AMENDED 2026-08-02 — shipped as latest FY, and TTM should NOT be added.**
+   > Fix A uses the **latest fiscal year**, not TTM. TTM is derivable at 83%
+   > coverage (86/103) via `FY + framed quarters − matched prior-year quarters`, but
+   > on a three-way A/B (n=71) it buys **0.34pp** of median gap on top of fix A and
+   > moves the tail counts not at all — and the sign is **adverse for the very names
+   > it was proposed to fix** (PANW 24.3 → 28.2pp, LEU 27.2 → 28.8, JNJ +4.2pp).
+   > Do not build A2.
+   > [`xe-lam-and-ttm-investigation-2026-08-01.md`](xe-lam-and-ttm-investigation-2026-08-01.md) §2.
 2. **Fix `nwc_delta_approx`.** Exclude cash and short-term debt from the working-capital definition (currently raw `AssetsCurrent − LiabilitiesCurrent`), and average over multiple years rather than taking a single-year delta. Sanity target: the fraction of names pinned at the clamp should fall from 24.2% toward zero. If it does not, the term should be set to a cohort constant rather than a per-firm noise draw.
 3. **Re-measure the implied-vs-consensus gap.** This is the ablation that settles D1+D2 vs D3.
 
 **Phase 0 is cheap, is entirely (a)-data, and may on its own close a large share of the +14.5pp over-attribution.** If it does, Phases 1–2 are much smaller than the brief anticipates. If it does not, the σ²-ratio diagnosis is vindicated and Phase 1 proceeds with a clean baseline.
+
+> **MEASURED 2026-08-01/02 — it did not.** Phase 0 A+B, live in prod, moved the
+> **aggregate** implied-vs-consensus gap median +3.85 → **+2.62pp**, `>20pp` 6 → 5,
+> within-5pp 41 → 43 (n 86 → 88), with `capped_at_bound`/`unconverged` 0/0
+> throughout. Real, symmetric, modest. **The >20% tail was not closed** (PANW 44.5%
+> vs 14.7%, AVGO 36.4% vs 7.6%), so pre-declared failure condition §6.4 #5 did NOT
+> fire. But the σ²-tie-break diagnosis is not thereby vindicated either: tightening
+> the `g0` prior was measured and **relocates** the deviation into margin rather
+> than removing it (`>20pp` gets **worse**, 6 → 9, when both level priors are
+> treated honestly). Both baselines are frozen and committed
+> (`artifacts/xe_inversion_baseline_pre_phase0.json`, `..._post_phase0_AB.json`).
 
 ### Phase 1 — the reinvestment identity (C4) (only (a)/(b) data)
 
@@ -322,6 +365,25 @@ The median-gap guard rail matters as much as the primary target: **driving the g
 `xe_iter_context` gives **794 anchored inversions across 96 symbols, anchors 2017-01-03 → 2025-01-02, with `realized_180d` and `realized_365d` populated on every row.** This is a PIT panel with outcomes and it is the only thing here that can distinguish "the implied path looks more sensible" from "the implied path is more accurate".
 
 Pre-register on this panel: does the constrained inversion's implied growth predict realised forward return better than the unconstrained one? Paired, per-anchor, against the measured null floor. Note the standing lesson that the LLM-arm accrual work established: **process improvements must be arbitrated by outcomes, and n is small** — 96 symbols is not many, and anchors overlap, so effective n is far below 794. Report the paired statistic with an honest effective-n, not the raw count.
+
+> **USED, AND IT COULD NOT DECIDE — 2026-08-02. Do not re-run expecting resolution.**
+> The panel was used exactly as specified, twice
+> ([`fixc-outcome-arbitration-results.md`](fixc-outcome-arbitration-results.md),
+> [`implied-bar-ic-results.md`](implied-bar-ic-results.md)). Three limits, all measured:
+> 1. **Effective n = 9 anchor cohorts**, not 794 rows — annual anchors, each sharing
+>    one 365-day market window. With n=9 the smallest attainable two-sided sign-test
+>    p is 0.0039 and 6/9 gives p = 0.51.
+> 2. **Neither arm of the primary signal predicts anything.** `value_gap` skill is
+>    −0.020 (OFF) / +0.002 (ON), both CIs straddling zero; residualised against
+>    QV+momentum it is **−0.018**, CI90 [−0.080, +0.048], inside the measured null
+>    band. **A panel with no baseline signal has no power to rank two versions of it.**
+> 3. **The panel is survivorship-selected.** Its 96 symbols are a 2026-frozen
+>    mega-cap list back-run to 2017; a survivorship-free anchor-time universe
+>    attenuates the one apparently-significant effect **2.7× at matched size**.
+>
+> **And the null floor must be re-measured on the cells in hand.** The repo's
+> recorded floor of −0.067 is panel-specific and **its sign flips** — on these cells
+> the same deterministic-hash control prints **+0.056** (CI90 [+0.030, +0.084]).
 
 ### 6.4 Pre-declared failure conditions — any one of these kills the phase
 
