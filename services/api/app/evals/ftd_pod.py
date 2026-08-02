@@ -69,9 +69,9 @@ def _load(conn):
             "GROUP BY symbol HAVING AVG(close*volume) >= :adv"), {"adv": MIN_ADV_USD}).fetchall()]
     except Exception:
         conn.rollback()
-        return {}, {}, {}
+        return {}, {}, {}, {}
     if not liq:
-        return {}, {}, {}
+        return {}, {}, {}, {}
     # 2) monthly mean daily FTD quantity — only for the liquid universe (chunked ANY)
     ftd: dict = {}
     for i in range(0, len(liq), 1000):
@@ -88,6 +88,7 @@ def _load(conn):
     # 3) prices/volume only for liquid names that actually have FTD data
     syms = [s for s in liq if s in ftd]
     adv: dict = {}
+    shv: dict = {}
     ret: dict = {}
     CH = 500
     for i in range(0, len(syms), CH):
@@ -101,15 +102,22 @@ def _load(conn):
                                                 "vol": float(vol or 0.0)})
         for sym, hist in by.items():
             ret[sym] = _monthly_returns_from_closes(_monthly_closes_from_history(hist))
-            # mean daily $volume per month
+            # mean daily $volume per month, AND mean daily SHARE volume per month.
+            # Both are needed and they are not interchangeable: the liquidity floor is a dollar
+            # question ("can I trade this?") while the FTD intensity is a share question ("what
+            # fraction of turnover failed?"). Conflating them is the bug this fixes -- see
+            # `_intensity_at`.
             m: dict = {}
+            sv: dict = {}
             cnt: dict = {}
             for r in hist:
                 ym = r["ts"][:7]
                 m[ym] = m.get(ym, 0.0) + r["close"] * r["vol"]
+                sv[ym] = sv.get(ym, 0.0) + r["vol"]
                 cnt[ym] = cnt.get(ym, 0) + 1
             adv[sym] = {ym: (m[ym] / cnt[ym]) for ym in m if cnt[ym]}
-    return ftd, adv, ret
+            shv[sym] = {ym: (sv[ym] / cnt[ym]) for ym in sv if cnt[ym]}
+    return ftd, adv, ret, shv
 
 
 def _ym_minus(ym: str, n: int) -> str:
@@ -121,11 +129,29 @@ def _ym_minus(ym: str, n: int) -> str:
     return f"{y}-{m:02d}"
 
 
-def _intensity_at(t_ym: str, ftd: dict, adv: dict) -> dict:
+def _intensity_at(t_ym: str, ftd: dict, adv: dict, shv: dict | None = None,
+                  *, legacy_dollar_denominator: bool = False) -> dict:
     """{sym: FTD intensity} at month t (PIT): trailing-LOOKBACK_MONTHS mean daily FTD qty / mean daily share vol,
-    using only FTD months ending >= LAG_MONTHS before t. Liquid names only (ADV >= floor). Never raises."""
+    using only FTD months ending >= LAG_MONTHS before t. Liquid names only (ADV >= floor). Never raises.
+
+    THE DIMENSIONAL BUG THIS FIXES. The original divided FTD SHARES by DOLLAR volume and defended it
+    in a comment: intensity is a rank signal, so a monotone transform is harmless. The premise is
+    true and the conclusion does not follow. Since dollar_volume = share_volume x price,
+
+        intensity_computed = (FTD shares / share_volume) / price = intensity_true / price
+
+    Dividing by price is monotone WITHIN a symbol but not ACROSS symbols, and this signal is ranked
+    cross-sectionally. So the computed intensity was systematically low for high-priced names (-> LONG
+    leg) and high for low-priced ones (-> SHORT leg): the pod was partly a price factor, and "short
+    low-priced stocks" is a separately-compensated exposure. The module docstring said "share volume"
+    all along; only the implementation disagreed.
+
+    `legacy_dollar_denominator=True` reproduces the old behaviour so the delta can be MEASURED
+    rather than asserted. It is not a fallback and nothing in production sets it.
+    """
     hi = _ym_minus(t_ym, LAG_MONTHS)                    # newest usable FTD month (publish-lag safe)
     win = [_ym_minus(hi, k) for k in range(LOOKBACK_MONTHS)]
+    shv = shv or {}
     out = {}
     for sym, fm in ftd.items():
         qs = [fm[w] for w in win if w in fm]
@@ -133,12 +159,19 @@ def _intensity_at(t_ym: str, ftd: dict, adv: dict) -> dict:
         advs = [am[w] for w in win if w in am and am[w] > 0]
         if len(qs) < LOOKBACK_MONTHS or not advs:
             continue
+        # The floor stays in DOLLARS — "can I trade this?" is a dollar question.
         adv_usd = sum(advs) / len(advs)
         if adv_usd < MIN_ADV_USD:
             continue
-        # FTD qty / average daily SHARE volume; use $-ADV/price? approximate share-vol via $vol — intensity is a
-        # RANK signal so a monotone transform is fine: use FTD_qty vs $-ADV-scaled proxy -> keep qty/adv_usd ratio.
-        out[sym] = (sum(qs) / len(qs)) / adv_usd
+        if legacy_dollar_denominator:
+            out[sym] = (sum(qs) / len(qs)) / adv_usd
+            continue
+        # The signal is in SHARES: what fraction of daily turnover failed to deliver. Dimensionless.
+        sm = shv.get(sym, {})
+        svs = [sm[w] for w in win if w in sm and sm[w] > 0]
+        if not svs:
+            continue
+        out[sym] = (sum(qs) / len(qs)) / (sum(svs) / len(svs))
     return out
 
 
@@ -156,13 +189,16 @@ def _ls_weights(intensity: dict, *, exclude_extreme: bool = False) -> dict:
     return w
 
 
-def _series(ftd, adv, ret, *, exclude_extreme=False, leg=None) -> dict:
+def _series(ftd, adv, ret, shv=None, *, exclude_extreme=False, leg=None,
+            legacy_dollar_denominator=False) -> dict:
     """{ym: net monthly L/S return}. leg='long'/'short' isolates a leg (for attribution). Never raises."""
     months = sorted(set().union(*[set(r) for r in ret.values()])) if ret else []
     out, prev = {}, {}
     for i in range(len(months) - 1):
         t, nxt = months[i], months[i + 1]
-        w = _ls_weights(_intensity_at(t, ftd, adv), exclude_extreme=exclude_extreme)
+        w = _ls_weights(_intensity_at(t, ftd, adv, shv,
+                                      legacy_dollar_denominator=legacy_dollar_denominator),
+                        exclude_extreme=exclude_extreme)
         if not w:
             continue
         if leg == "long":
@@ -183,8 +219,8 @@ def net_return_series() -> dict:
     from ..db import get_engine
     try:
         with get_engine().connect() as conn:
-            ftd, adv, ret = _load(conn)
-        return _series(ftd, adv, ret, exclude_extreme=True)
+            ftd, adv, ret, shv = _load(conn)
+        return _series(ftd, adv, ret, shv, exclude_extreme=True)
     except Exception as e:
         log.warning("ftd net_return_series failed: %s", e)
         return {}
@@ -200,7 +236,7 @@ def backtest(*, use_db: bool = True) -> dict:
     from . import tailhedge_pod as th
     from ..db import get_engine
     with get_engine().connect() as conn:
-        ftd, adv, ret = _load(conn)
+        ftd, adv, ret, shv = _load(conn)
         spy = th._sym_monthly_returns(conn, BENCHMARK)
     if not ret:
         return {"test": "ftd_pod", "ok": False, "error": "no_data"}
@@ -213,10 +249,10 @@ def backtest(*, use_db: bool = True) -> dict:
         return {"n": len(v), "span": f"{d[0]}..{d[-1]}" if d else None,
                 "sharpe": sh(v), "H1": sh(v[:mid]), "H2": sh(v[mid:])} if len(v) >= 12 else {"n": len(v)}
 
-    full = _series(ftd, adv, ret, exclude_extreme=False)         # incl. untradable tail
-    trad = _series(ftd, adv, ret, exclude_extreme=True)          # the honest tradable pod
-    longs = _series(ftd, adv, ret, exclude_extreme=True, leg="long")
-    shorts = _series(ftd, adv, ret, exclude_extreme=True, leg="short")
+    full = _series(ftd, adv, ret, shv, exclude_extreme=False)         # incl. untradable tail
+    trad = _series(ftd, adv, ret, shv, exclude_extreme=True)          # the honest tradable pod
+    longs = _series(ftd, adv, ret, shv, exclude_extreme=True, leg="long")
+    shorts = _series(ftd, adv, ret, shv, exclude_extreme=True, leg="short")
     # corr to ex-FTD combined book
     series = [s for mv, bt in deterministic_multistrat_specs() if bt != "ftd_short_interest"
               for s in [_pod_net_series(bt)] if s and len(s) >= 12]
@@ -255,8 +291,8 @@ def persist_ftd_book(anchor: str | None = None, *, model_version: str = FTD_MODE
     try:
         with fl.get_engine().connect() as conn:
             fl._ensure_book_table(conn)
-            ftd, adv, ret = _load(conn)
-            intensity = _intensity_at(ym, ftd, adv)
+            ftd, adv, ret, shv = _load(conn)
+            intensity = _intensity_at(ym, ftd, adv, shv)
             raw = _ls_weights(intensity, exclude_extreme=True)
             if not raw:
                 return {"ok": False, "error": "degenerate_book", "anchor": anchor}
