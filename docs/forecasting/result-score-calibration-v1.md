@@ -7,8 +7,7 @@
 > **`result-construction-lever-v1.md`** — read that first.
 
 **VERDICT: KILL, per the pre-registered criterion.** MVO stays out of production, `qv_active:v1`
-stands unchanged, and Phase 2C/2D resume as originally sequenced. The construction lever is declared
-dead.
+stands unchanged. The construction lever is declared dead.
 
 ---
 
@@ -98,7 +97,10 @@ Same shape — C best, both MVO arms worse. Reported for consistency only: this 
    for risk reporting and as the second half of any future pipeline.
 2. **The risk model stands on its own merits** — first covariance estimate in the stack, giving factor
    exposures, marginal risk and tail attribution that nothing else provided.
-3. **2C/2D resume as originally sequenced.**
+3. **2C/2D proceed, but 2C's MOTIVATION is restated.** It was scheduled to give the allocator a fast
+   clock; there is now no new allocator to feed. The honest reason to build it is that every forward
+   result here is gated on a 365-day settle, so daily marks turn a 1-year loop into a daily one for
+   *monitoring* — which is what makes item 4 observable before 2027. See the plan's N2.
 4. **Arm C is a forward-validation candidate**, needing its own pre-registration and a forward clock,
    not a backtest re-run on this panel.
 5. **The next lever is signal, not construction.** Four measurements now agree that construction is
