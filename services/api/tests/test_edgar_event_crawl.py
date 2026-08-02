@@ -30,17 +30,64 @@ def _filing(body_kw: str = "per share") -> str:
     return header + cover + filler + hits + "</body></html>"
 
 
-def test_extraction_window_is_byte_identical_to_the_merger_crawls():
-    """The window IS the cost ceiling and the model's entire input. A one-character difference is a
-    different prompt, so equivalence here is what licenses reusing the merger crawl's measured cost
-    and its extraction quality for a new event type."""
-    raw = _filing()
-    a = mc._extraction_window(raw)
-    b = gen.extraction_window(raw, mc._KW_LITERALS)
-    assert a == b, (
-        f"windows differ: len {len(a)} vs {len(b)}; "
-        f"first divergence at {next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))}")
-    assert len(a) <= gen.EXTRACT_MAX_CHARS
+def _pre_port_window():
+    """The ORIGINAL `_extraction_window`, reconstructed from git history (commit be73cce8~1).
+
+    Comparing `merger_crawl._extraction_window` against `gen.extraction_window` is VACUOUS now that
+    the former delegates to the latter — it asserts gen(x) == gen(x). The regression that matters is
+    against the implementation that actually produced the 5,335-deal set, so it is reconstructed here
+    and run side by side.
+    """
+    import re as _re
+    _TAG = _re.compile(r"<[^>]+>")
+    _WS = _re.compile(r"\s+")
+    MAXC = 8000
+
+    def _w(raw_txt: str, kws) -> str:
+        h = raw_txt.find("</SEC-HEADER>")
+        body = raw_txt[h + 13:] if h != -1 else raw_txt
+        low = body.lower()
+        slices = [body[:3500]]
+        used = 3500
+        seen = set()
+        for kw in kws:
+            pos = 0
+            for _ in range(4):
+                i = low.find(kw, pos)
+                if i == -1 or used >= MAXC:
+                    break
+                st = max(0, i - 450)
+                if st not in seen:
+                    slices.append(body[st:i + 450])
+                    seen.add(st)
+                    used += 900
+                pos = i + 1
+            if used >= MAXC:
+                break
+        txt = _WS.sub(" ", _TAG.sub(" ", " ... ".join(slices)))
+        return txt[:MAXC]
+    return _w
+
+
+def test_generalised_window_reproduces_the_PRE_PORT_implementation():
+    """THE 4A REGRESSION GATE. The window IS the cost ceiling and the model's entire input, so a
+    one-character change is a different prompt — and every one of the 5,335 existing deals was
+    extracted through the pre-port implementation.
+
+    Compared against a reconstruction of that original, NOT against the module that now delegates to
+    the code under test, which would assert nothing.
+    """
+    ref = _pre_port_window()
+    for label, raw in (("standard", _filing()),
+                       ("no header", _filing().replace("</SEC-HEADER>", "")),
+                       ("no keyword hits", _filing(body_kw="zzzz")),
+                       ("tiny", "<SEC-HEADER>x</SEC-HEADER>short body")):
+        a = ref(raw, mc._KW_LITERALS)
+        b = gen.extraction_window(raw, mc._KW_LITERALS)
+        assert a == b, (f"{label}: generalised window diverged from the pre-port implementation "
+                        f"(len {len(a)} vs {len(b)})")
+        c = mc._extraction_window(raw)
+        assert a == c, f"{label}: merger_crawl's own path diverged from the pre-port implementation"
 
 
 def test_window_is_capped_regardless_of_document_size():

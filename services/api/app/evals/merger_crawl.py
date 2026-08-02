@@ -55,6 +55,30 @@ DOC_MAX_BYTES = 1_200_000        # cap the full-submission fetch (cover/summary 
 EXTRACT_MAX_CHARS = 8000         # bounded text sent to Haiku
 HAIKU_MODEL = "claude-haiku-4-5"
 
+# ---- 4A: this module is now the generalised crawler's FIRST CALLER ------------------------------
+# The generic machinery (bounded window, coercions, resume log) lives in `edgar_event_crawl` and is
+# used from there rather than duplicated here. The spec below is the whole of what makes this crawl
+# "merger" rather than any other event type. `name="merger"` is load-bearing: it resolves the resume
+# log to the EXISTING `merger_crawl_log`, so the 8,153 filings already processed stay covered and a
+# re-run does not silently re-pay ~$30.
+def _merger_spec():
+    from . import edgar_event_crawl as _gen
+    return _gen.EventSpec(
+        name="merger",
+        forms=WANT_FORMS,
+        keywords=_KW_LITERALS,
+        schema=_SCHEMA,
+        system_prompt=("You extract merger-and-acquisition deal terms from SEC filing text. Return "
+                       "ONLY the requested fields. Be precise about the per-share CASH price and "
+                       "whether consideration is cash, stock, or mixed. If the filing is not about "
+                       "the filer being acquired, set is_merger false."),
+        writer=lambda conn, filing, terms: "written",
+        dedupe_window_days=SAME_DEAL_WINDOW_DAYS,
+        require_price_history=True,
+        notes="the original crawl; 5,335 deals over 2000-2026",
+    )
+
+
 _TAG = re.compile(r"<[^>]+>")
 _WS = re.compile(r"\s+")
 # literal keywords for a CHEAP str.find scan (regex over 1MB+ under the throttled worker CPU is the bottleneck)
@@ -188,32 +212,11 @@ def _fetch_text(url: str) -> str | None:
 
 
 def _extraction_window(raw_txt: str) -> str:
-    """Bounded text for Haiku, CHEAPLY: skip the SGML header, take the cover/summary + small windows around the
-    first few consideration/price mentions from the RAW text (str.find, no regex over the whole doc), and strip
-    tags ONLY on those ~10KB of slices (not the full 1MB+ submission — that full-doc regex was the CPU bottleneck
-    under the throttled worker). Caps at EXTRACT_MAX_CHARS."""
-    h = raw_txt.find("</SEC-HEADER>")
-    body = raw_txt[h + 13:] if h != -1 else raw_txt
-    low = body.lower()
-    slices = [body[:3500]]                       # cover / summary (where the price usually is)
-    used = 3500
-    seen = set()
-    for kw in _KW_LITERALS:
-        pos = 0
-        for _ in range(4):                       # a few hits per keyword is plenty
-            i = low.find(kw, pos)
-            if i == -1 or used >= EXTRACT_MAX_CHARS:
-                break
-            s = max(0, i - 450)
-            if s not in seen:
-                slices.append(body[s:i + 450])
-                seen.add(s)
-                used += 900
-            pos = i + 1
-        if used >= EXTRACT_MAX_CHARS:
-            break
-    txt = _WS.sub(" ", _TAG.sub(" ", " ... ".join(slices)))    # strip tags on ~10KB, not the whole doc
-    return txt[:EXTRACT_MAX_CHARS]
+    """Bounded text for Haiku. DELEGATES to `edgar_event_crawl.extraction_window` (4A) — the slicing
+    logic now has one implementation shared with every other event type, and the byte-for-byte
+    equivalence of this call is asserted in `tests/test_edgar_event_crawl.py`."""
+    from . import edgar_event_crawl as _gen
+    return _gen.extraction_window(raw_txt, _KW_LITERALS, max_chars=EXTRACT_MAX_CHARS)
 
 
 _SCHEMA = {
@@ -230,18 +233,16 @@ _SCHEMA = {
 
 
 def _as_bool(v) -> bool:
-    """Haiku returns booleans as the STRINGS 'true'/'false' — 'false' is truthy in Python, so coerce explicitly."""
-    if isinstance(v, bool):
-        return v
-    return str(v).strip().lower() in ("true", "1", "yes")
+    """Haiku returns booleans as the STRINGS 'true'/'false' — 'false' is truthy in Python. Delegates
+    to the shared coercion so a new event type cannot re-acquire this bug independently."""
+    from . import edgar_event_crawl as _gen
+    return _gen.as_bool(v)
 
 
 def _clean(v):
-    """Normalize Haiku's placeholder strings ('<UNKNOWN>', 'null', '') to None."""
-    if v is None:
-        return None
-    s = str(v).strip()
-    return None if (not s or s.lower() in ("<unknown>", "unknown", "null", "n/a", "none")) else s
+    """Normalize Haiku's placeholder strings to None. Delegates to the shared coercion."""
+    from . import edgar_event_crawl as _gen
+    return _gen.clean(v)
 
 
 def extract_terms(raw_txt: str, *, model: str = HAIKU_MODEL) -> dict | None:
