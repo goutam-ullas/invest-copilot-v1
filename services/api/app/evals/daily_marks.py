@@ -286,7 +286,8 @@ def mark_all(mark_date: str | None = None, *, model_version: str | None = None,
     Benchmark row sets are skipped as marking targets — they are an input to an active return, not a
     book, and marking them would put the market's return in the monitoring table under its own row."""
     mark_date = mark_date or date.today().isoformat()
-    out = {"mark_date": mark_date, "marked": 0, "refused": 0, "detail": [], "refusals": {}}
+    out = {"mark_date": mark_date, "marked": 0, "refused": 0, "detail": [],
+           "refusals": {}, "refused_detail": []}
     try:
         with fl.get_engine().connect() as conn:
             fl._ensure_book_table(conn)
@@ -311,6 +312,18 @@ def mark_all(mark_date: str | None = None, *, model_version: str | None = None,
                     out["refused"] += 1
                     key = res.get("error", "unknown")
                     out["refusals"][key] = out["refusals"].get(key, 0) + 1
+                    # KEEP THE NAMES. `mark_book` already identifies the unpriced symbols precisely
+                    # because a ratio is not actionable — and this loop was discarding them, leaving
+                    # only a count. "2 books refused for insufficient_price_coverage" cannot be acted
+                    # on; "DBMF and MTUM stopped on 2026-05-22" can. The whole point of naming the
+                    # symbols downstream was lost one frame up.
+                    out["refused_detail"].append({
+                        "anchor": str(anchor), "model_version": str(mv), "book_type": str(bt),
+                        "error": key,
+                        "unpriced_symbols": res.get("unpriced_symbols"),
+                        "n_unpriced": res.get("n_unpriced"),
+                        "priced_weight": res.get("priced_weight"),
+                    })
     except Exception as e:  # noqa: BLE001
         log.warning("mark_all failed: %s", e)
         out["error"] = str(e)[:200]

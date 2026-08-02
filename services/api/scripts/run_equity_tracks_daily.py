@@ -93,6 +93,7 @@ def main() -> int:
             refused=sum(1 for t in out.get("tracks") or [] if not t.get("ok"))
                     + int(marks.get("refused") or 0),
             payload={"anchor": anchor, "tracks": out.get("tracks"), "marks": marks,
+                     "price_refresh": out.get("price_refresh"),
                      "settle_book": out.get("settle_book")},
         )
     return rc
@@ -115,6 +116,17 @@ def _run(anchor: str, out: dict, qp, fl) -> int:
             "benchmark_ok": (r.get("benchmark_seal") or {}).get("ok"),
             "digest": (r.get("commitment_digest") or "")[:16],
         })
+
+    # ---- price refresh: the marks' DEPENDENCY, refreshed before they are taken ------------------
+    # `job_price_history_refresh` lives in the scheduler and the prod scheduler is deliberately OFF,
+    # so nothing kept these current. Five books drifted unmarkable while the ledger looked healthy.
+    # This is the only process that runs daily, so the dependency belongs here or nowhere.
+    # Bounded: one dead vendor feed must never cost the whole marking run.
+    try:
+        from app.evals.book_price_refresh import refresh_book_prices
+        out["price_refresh"] = refresh_book_prices(limit=40)
+    except Exception as e:  # noqa: BLE001
+        out["price_refresh"] = {"ok": False, "error": str(e)[:200]}
 
     # ---- marks: the control instrument. Monitoring only; never touches a seal. -----------------
     try:
