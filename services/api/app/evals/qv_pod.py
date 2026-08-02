@@ -646,6 +646,19 @@ def persist_calibrated_active_book(anchor: str | None = None, *,
             weights = bc._project_lo(pos, sectors, bc.NAME_CAP, bc.SECTOR_CAP)
             if not weights:
                 return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            # THE CAPS MUST NOT BIND, or this book stops being the thing that was measured. Arm C as
+            # backtested was UNCAPPED proportional weighting; the caps are applied here only so the
+            # track is comparable to `qv_active:v1` on everything except alpha and weighting rule.
+            # Verified identical (L1 = 0) at the registration anchor -- 2,492 positions, max name
+            # 0.00068 against a 0.05 cap, max sector 0.180 against 0.25. Because bins are
+            # WITHIN-sector, sector weight tracks sector SIZE, so binding would take a large shift in
+            # universe composition. If it ever happens the forward track has silently diverged from
+            # the measured construction, so it is surfaced rather than left to be discovered later.
+            _tot = sum(pos.values()) or 1.0
+            _uncapped = {k: v / _tot for k, v in pos.items()}
+            _l1 = sum(abs(weights.get(k, 0.0) - _uncapped.get(k, 0.0))
+                      for k in set(weights) | set(_uncapped))
+            _caps_bind = _l1 > 1e-9
             diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights,
                                             sectors, region)
     except Exception as e:
@@ -654,6 +667,11 @@ def persist_calibrated_active_book(anchor: str | None = None, *,
     return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
             "n_names": len(scores), "n_positions": len(weights),
             "n_prior_anchors": calib.n_prior(anchor),
+            "caps_bind": _caps_bind,
+            "caps_l1_vs_uncapped": round(_l1, 9),
+            "caps_note": ("CAPS BOUND — this book has DIVERGED from the construction that was "
+                          "measured (arm C was uncapped); disclose before reading the track"
+                          if _caps_bind else "caps non-binding — identical to the measured arm C"),
             "status": "FORWARD-REGISTERED CANDIDATE — not adopted; qv_active:v1 remains the book",
             "readout": "BENCHMARK-RELATIVE — subtract the sector-matched universe",
             "benchmark": QV_CALIB_BENCHMARK,

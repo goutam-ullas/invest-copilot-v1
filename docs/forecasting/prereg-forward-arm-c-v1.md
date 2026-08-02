@@ -53,6 +53,16 @@ Frozen at registration, and **not** to be tuned while the track accrues:
 | book | long-only, **benchmark-relative** vs the sector-matched universe | `QV_CALIB_BENCHMARK` |
 | cadence | monthly seal, write-once | `forward_ledger._persist_book` |
 
+**One disclosed difference between what was measured and what is sealed.** Arm C as backtested used
+**uncapped** proportional weights; the sealed book projects them onto the production name/sector caps
+so the two tracks differ only in alpha and weighting rule. Verified at the registration anchor: the
+caps **do not bind** — L1 distance between capped and uncapped books is exactly **0** across 2,492
+positions (max name weight 0.00068 against a 0.05 cap; max sector 0.180 against 0.25). Because bins
+are assigned *within* sector, sector weight tracks sector *size*, so binding would require a large
+shift in universe composition. `persist_calibrated_active_book` recomputes this L1 on every seal and
+returns `caps_bind` / `caps_l1_vs_uncapped`; if it ever becomes true the forward track has silently
+diverged from the measured construction and that must be disclosed before the track is read.
+
 The forward book **refuses to seal** if the calibration is unavailable, rather than falling back to
 the raw score. A fallback was correct in the backtest (early anchors have no history); in a sealed
 forward track it would put a year of evidence about arm A's construction into the ledger under arm
