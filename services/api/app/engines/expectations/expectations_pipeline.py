@@ -66,6 +66,37 @@ log = logging.getLogger(__name__)
 MODEL_VERSION = "expectations_engine:v1"
 _LEDGER_HORIZON_DAYS = 365
 
+# `scales_off` — the exit-multiple VARIANT, scored as its own ledger seat.
+#
+# The ten XE_FV_EXIT_MULT_SCALE_BY_SECTOR constants carry ~12pp of a ~36pp
+# below-spot level bias, were fitted 2026-07-06 to correct a +50pp BULLISH bias
+# that has since become −28pp, and their derivation exists nowhere in this repo.
+# Arguing about whether they should be 1.0 has now consumed three analytical
+# passes without resolving it, and the last change to them went ~78pp wrong on a
+# plausible diagnosis. So: publish both, and let realised prices decide.
+#
+# NOT a registry arm, deliberately. An arm there is (family, model, prompt_ver,
+# pack_tier, elicitation_ver) — a judgement source — and `registration_sha()`
+# hashes ARMS, so adding one forks a registration with 136 cells already sealed
+# under it. This variant changes none of those things: the same seats judge the
+# same pack, and only the deterministic spine prices it differently. The
+# forecast_ledger already discriminates by `model_version` and already carries a
+# `resolve_at`, so a second seat under a second model_version is the whole
+# mechanism. Verified: the per-sector scale is applied ONLY in
+# `run_dcf_distribution` (spine), never in `_sector_exit_multiple` — so the
+# inversion kernel, and therefore every arm cell, is untouched by it.
+SCALES_OFF_MODEL_VERSION = "expectations_engine:scales_off_v1"
+
+
+def variant_model_version(exit_mult_scale: float | None) -> str:
+    """The ledger tag for an exit-multiple variant. None → the published engine."""
+    if exit_mult_scale is None:
+        return MODEL_VERSION
+    s = float(exit_mult_scale)
+    if s == 1.0:
+        return SCALES_OFF_MODEL_VERSION
+    return f"expectations_engine:exit_scale_{s:g}_v1"
+
 # E0.3 — fundamental-path ledger journaling (ship-dark).
 # Max forward quarters journaled per fundamental_path row (plan: 2-4Q paths).
 _FUNDAMENTAL_MAX_QUARTERS = 4
@@ -518,7 +549,8 @@ def _view_from_conviction(p_beat_pct: float) -> str:
 def run_symbol(symbol: str, region: str = "us", *, conn=None,
                run_llm: bool = True, seed: int = 12345,
                n: int | None = None,
-               exit_mult_scale: float | None = None) -> dict:
+               exit_mult_scale: float | None = None,
+               seats: list | None = None) -> dict:
     """Run the whole engine for one symbol and RETURN the assembled object
     (the pipeline does NOT persist here — the batch runner persists). Steps:
 
@@ -545,7 +577,15 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
     variant pass reuses the same seat outputs and costs ZERO additional LLM spend
     — which is what makes running the variant on every anchor affordable. The
     parameter reaches the aggregator's second MC pass by riding on the prior, not
-    by a second argument."""
+    by a second argument.
+
+    `seats` (default None) INJECTS an already-computed seat vector and skips step
+    4 entirely. This is what makes the variant free: the seats are the only paid
+    step, and they are price-blind, so the published run's seats are valid for the
+    variant by construction. Supplying seats computed for a DIFFERENT symbol or
+    anchor would silently mis-pair a judgement with a company — so the only
+    supported caller is `run_scales_off_variant`, which passes the seats from the
+    run it is the variant OF."""
     from . import prior_assembler
     from . import forecast_seats
     from . import forecast_aggregator
@@ -556,7 +596,8 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
     now = datetime.now(timezone.utc)
     result: dict[str, Any] = {
         "ok": True, "symbol": sym, "region": region,
-        "run_ts": now.isoformat(), "model_version": MODEL_VERSION,
+        "run_ts": now.isoformat(),
+        "model_version": variant_model_version(exit_mult_scale),
         "abstain": False, "abstain_decision": None,
         "distribution": None, "compat": None,
         # Self-describing: a result that cannot say which variant produced it is
@@ -623,14 +664,23 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         spot = prior_dist.get("spot") or (prior or {}).get("spot")
         sector = prior_dist.get("sector")
 
-        # 4: the price-blind grader seats.
-        seats_res = forecast_seats.run_seats_for_symbol(
-            sym, region, conn=conn, run_llm=run_llm)
+        # 4: the price-blind grader seats. REUSED when the caller supplies them —
+        # the whole reason a variant pass costs nothing. `seats_reused` is recorded
+        # rather than inferred: a run that silently skipped the only paid step
+        # should say so on its own face.
+        if seats is not None:
+            seats_res = {"seats": seats, "n_seats": len(seats),
+                         "n_abstained": sum(1 for s in seats if s.get("abstained")),
+                         "pack_content_hash": None, "reused": True}
+        else:
+            seats_res = forecast_seats.run_seats_for_symbol(
+                sym, region, conn=conn, run_llm=run_llm)
         seats = seats_res.get("seats") or []
         result["seats_summary"] = {
             "n_seats": seats_res.get("n_seats"),
             "n_abstained": seats_res.get("n_abstained"),
             "pack_content_hash": seats_res.get("pack_content_hash"),
+            "seats_reused": bool(seats_res.get("reused")),
         }
         # Persist the seats we JUST computed (gated by XE_SEATS_ENABLED) so the
         # per-seat calibration monitor has data — reuses the in-hand seats, with NO
@@ -776,6 +826,12 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         distribution = _build_distribution_object(
             sym, region, now, spot, sector, prior, prior_dist, agg,
             widened_q, cal, p_beat_pct)
+        if exit_mult_scale is not None:
+            # Re-tag AFTER assembly: the distribution object is what persistence
+            # reads, and a variant row landing under the published model_version
+            # would overwrite the thing it is supposed to be compared against.
+            distribution["model_version"] = variant_model_version(exit_mult_scale)
+            distribution["exit_mult_scale_variant"] = float(exit_mult_scale)
         if kappa_prov.get("fv_convergence"):
             distribution["fv_convergence"] = kappa_prov["fv_convergence"]
         if gap_cap_prov.get("fv_gap_cap"):
@@ -1245,6 +1301,10 @@ def _persist_ledger(conn, distribution: dict) -> bool:
     q = (distribution.get("fair_value") or {}).get("quantiles") or {}
     if not (q.get("p10") and q.get("p50") and q.get("p90")):
         return False
+    # The distribution's OWN tag wins, so an exit-multiple variant lands as its
+    # own scoreable seat instead of overwriting the published one. Absent (every
+    # existing caller) it is MODEL_VERSION — byte-identical.
+    model_version = distribution.get("model_version") or MODEL_VERSION
     sym = distribution["symbol"]
     region = distribution.get("region", "us")
     run_ts = distribution.get("run_ts")
@@ -1268,7 +1328,7 @@ def _persist_ledger(conn, distribution: dict) -> bool:
         try:
             with conn.begin_nested():
                 if common.ledger_row_exists(conn, symbol=sym, region=region,
-                                            model_version=MODEL_VERSION,
+                                            model_version=model_version,
                                             object_type="price_quantiles",
                                             horizon_days=horizon_days,
                                             since=common._day_start(run_ts)):
@@ -1278,7 +1338,7 @@ def _persist_ledger(conn, distribution: dict) -> bool:
                     snap_loaded = True
                 if common.insert_ledger_row(
                         conn, symbol=sym, region=region, run_ts=run_ts,
-                        model_version=MODEL_VERSION, object_type="price_quantiles",
+                        model_version=model_version, object_type="price_quantiles",
                         payload=payload, horizon_days=horizon_days,
                         resolve_at=resolve_at, consensus_snapshot_json=snap or None,
                         spot_at_publish=spot):
@@ -1739,6 +1799,83 @@ def persist_compat_rows(conn, compat: dict) -> dict:
         log.warning("persist_compat_rows(%s) analyst_rankings failed: %s", sym, e)
 
     return out
+
+
+# ---------------------------------------------------------------------------
+# `scales_off` — the exit-multiple variant, run and persisted as its own seat
+# ---------------------------------------------------------------------------
+
+def run_scales_off_variant(published: dict, region: str = "us", *, conn=None,
+                           seed: int = 12345, n: int | None = None,
+                           exit_mult_scale: float = 1.0) -> dict | None:
+    """Re-price ONE already-published `run_symbol` result with the per-sector exit
+    multiple disabled, reusing its seats. Returns a `run_symbol`-shaped result
+    tagged with the variant model_version, or None when there is nothing to vary.
+
+    ZERO LLM SPEND. The seats are the only paid step and they are price-blind, so
+    the published run's seats are valid here by construction — they are passed in
+    rather than recomputed, which is the property that makes running this on every
+    anchor affordable rather than a doubling of cost.
+
+    An abstained publication produces no variant: an abstention is not a scoreable
+    price forecast, so a variant of one would be a row with nothing to resolve
+    against. The pair must be scoreable on BOTH sides or it cannot be paired.
+    """
+    if not isinstance(published, dict) or not published.get("ok"):
+        return None
+    if published.get("abstain"):
+        return None
+    if published.get("exit_mult_scale_variant") is not None:
+        return None                       # already a variant — never recurse
+    sym = published.get("symbol")
+    seats = published.get("_seats")
+    if not sym or not seats:
+        return None
+    try:
+        out = run_symbol(sym, region, conn=conn, run_llm=False, seed=seed, n=n,
+                         exit_mult_scale=exit_mult_scale, seats=seats)
+    except Exception as e:               # pragma: no cover - run_symbol is guarded
+        log.warning("run_scales_off_variant(%s) failed: %s", sym, e)
+        return None
+    # Do NOT let the variant carry the seats forward: `persist_symbol` writes them
+    # from `_seats`, and a second write of the same seat vector under a variant run
+    # would double-count every seat in the calibration monitor.
+    out.pop("_seats", None)
+    out.pop("_seat_meta", None)
+    return out
+
+
+def persist_variant_ledger(conn, variant: dict) -> bool:
+    """Persist ONLY the scoreable ledger row of a variant run.
+
+    Deliberately NOT `persist_symbol`. The variant must never reach
+    `analyst_research` / `analyst_rankings` / `forecast_distributions`: those are
+    what the product reads, and a second row per symbol competing for "freshest"
+    is precisely how an experiment becomes a user-visible regression. The ledger
+    is the only place it belongs, because the ledger is the only place with a
+    `resolve_at` — which is the entire point of running the variant.
+
+    Returns False (never raises) when the variant abstained or has no
+    distribution.
+    """
+    if not isinstance(variant, dict) or variant.get("abstain"):
+        return False
+    dist = variant.get("distribution")
+    if not dist:
+        return False
+    if dist.get("model_version") in (None, MODEL_VERSION):
+        # A variant that lost its tag would overwrite the published seat it is
+        # supposed to be compared against. Refuse rather than corrupt the pair.
+        log.warning("persist_variant_ledger(%s): untagged variant refused",
+                    variant.get("symbol"))
+        return False
+    try:
+        with conn.begin_nested():
+            return _persist_ledger(conn, dist)
+    except Exception as e:
+        log.warning("persist_variant_ledger(%s) rolled back: %s",
+                    variant.get("symbol"), e)
+        return False
 
 
 def persist_symbol(conn, result: dict) -> dict:

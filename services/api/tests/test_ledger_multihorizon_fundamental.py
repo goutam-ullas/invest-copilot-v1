@@ -109,10 +109,12 @@ def _seats():
 
 
 def _mock_build_distribution(symbol, region="us", conn=None, n=None, seed=12345,
-                             anchor_date=None, anchor_pit=False, apply_fix=False):
+                             anchor_date=None, anchor_pit=False, apply_fix=False,
+                             exit_mult_scale=None):
     # Signature must track prior_assembler.build_distribution — the product path
-    # passes apply_fix=True (cd441410), and a double that doesn't accept it makes
-    # run_symbol swallow a TypeError and return ok=False for every test here.
+    # passes apply_fix=True (cd441410) and exit_mult_scale (the scales_off
+    # variant), and a double that doesn't accept them makes run_symbol swallow a
+    # TypeError and return ok=False for every test here.
     prior = _prior()
     return {"ok": True, "invertible": True, "symbol": symbol, "region": region,
             "run_ts": "2026-07-03T00:00:00+00:00", "sector": "Technology",

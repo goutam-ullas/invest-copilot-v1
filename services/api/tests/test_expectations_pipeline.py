@@ -454,3 +454,137 @@ def test_product_path_requests_the_implied_growth_correction(db_engine, monkeypa
     assert all(c["apply_fix"] is True for c in _BUILD_DIST_CALLS), (
         f"product path must pass apply_fix=True, got {_BUILD_DIST_CALLS}"
     )
+
+
+# ── `scales_off` — the exit-multiple variant as its own ledger seat ──────────
+#
+# The variant exists so realised prices can settle whether the ten per-sector
+# exit-multiple constants should be 1.0. Two properties make it worth anything,
+# and both are asserted here rather than argued: it must cost NO extra LLM call,
+# and it must land as a SEPARATE scoreable row instead of overwriting the
+# published one it is meant to be compared against.
+
+def test_variant_model_version_is_distinct_and_stable():
+    assert P.variant_model_version(None) == P.MODEL_VERSION
+    assert P.variant_model_version(1.0) == P.SCALES_OFF_MODEL_VERSION
+    assert P.SCALES_OFF_MODEL_VERSION != P.MODEL_VERSION
+    assert P.variant_model_version(0.7) == "expectations_engine:exit_scale_0.7_v1"
+
+
+def test_scales_off_variant_reuses_the_seats_and_spends_nothing(db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        published = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        assert published["ok"] and not published["abstain"]
+
+        # any seat call during the variant pass is a paid step that should not
+        # have happened — the seats are price-blind, so the published run's are valid
+        from app.engines.expectations import forecast_seats
+        calls = []
+        monkeypatch.setattr(forecast_seats, "run_seats_for_symbol",
+                            lambda *a, **k: calls.append(1) or _seats())
+
+        variant = P.run_scales_off_variant(published, "us", conn=conn)
+    assert variant is not None and variant["ok"]
+    assert calls == [], "the variant pass recomputed the seats"
+    assert variant["seats_summary"]["seats_reused"] is True
+    assert variant["exit_mult_scale_variant"] == 1.0
+    # …and it asked the spine for the override
+    assert _BUILD_DIST_CALLS[-1]["exit_mult_scale"] == 1.0
+
+
+def test_scales_off_variant_is_tagged_so_it_cannot_overwrite_the_published_seat(
+        db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        published = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        variant = P.run_scales_off_variant(published, "us", conn=conn)
+    assert published["distribution"]["model_version"] == P.MODEL_VERSION
+    assert variant["distribution"]["model_version"] == P.SCALES_OFF_MODEL_VERSION
+
+
+def test_variant_writes_a_second_ledger_row_not_a_replacement(db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        published = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        variant = P.run_scales_off_variant(published, "us", conn=conn)
+        assert P.persist_symbol(conn, published)["ledger"] is True
+        assert P.persist_variant_ledger(conn, variant) is True
+        conn.commit()
+        rows = conn.execute(text(
+            "SELECT model_version, COUNT(*) FROM forecast_ledger "
+            "WHERE symbol='NVDA' AND object_type='price_quantiles' "
+            "GROUP BY model_version")).fetchall()
+    got = {r[0]: r[1] for r in rows}
+    assert P.MODEL_VERSION in got and P.SCALES_OFF_MODEL_VERSION in got, got
+    assert got[P.MODEL_VERSION] == got[P.SCALES_OFF_MODEL_VERSION] == 1
+
+
+def test_variant_never_reaches_the_product_surfaces(db_engine, monkeypatch):
+    """`persist_variant_ledger` writes the ledger and NOTHING else. A second row
+    per symbol competing to be the freshest in analyst_research is how an
+    experiment turns into a user-visible regression."""
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    monkeypatch.setenv("XE_ENGINE_WRITE_COMPAT", "1")
+    with db_engine.connect() as conn:
+        published = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        variant = P.run_scales_off_variant(published, "us", conn=conn)
+        assert P.persist_variant_ledger(conn, variant) is True
+        conn.commit()
+        n_ledger = conn.execute(text(
+            "SELECT COUNT(*) FROM forecast_ledger WHERE symbol='NVDA'")).scalar()
+        n_research = conn.execute(text(
+            "SELECT COUNT(*) FROM analyst_research WHERE symbol='NVDA'")).scalar()
+        n_dist = conn.execute(text(
+            "SELECT COUNT(*) FROM forecast_distributions WHERE symbol='NVDA'")).scalar()
+    # the ledger row DID land — otherwise the two zeros below are vacuous
+    assert n_ledger == 1
+    assert n_research == 0
+    assert n_dist == 0
+
+
+def test_an_untagged_variant_is_refused_rather_than_written(db_engine, monkeypatch):
+    """The one corruption that would be silent: a variant whose tag was lost
+    overwrites the published seat it exists to be compared against."""
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        published = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        variant = P.run_scales_off_variant(published, "us", conn=conn)
+        variant["distribution"]["model_version"] = P.MODEL_VERSION   # lose the tag
+        assert P.persist_variant_ledger(conn, variant) is False
+        conn.commit()
+        n = conn.execute(text(
+            "SELECT COUNT(*) FROM forecast_ledger WHERE symbol='NVDA'")).scalar()
+    assert n == 0
+
+
+def test_variant_refuses_abstained_runs_and_never_recurses(db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        published = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        variant = P.run_scales_off_variant(published, "us", conn=conn)
+        # a variant of a variant would pair a row with itself
+        assert P.run_scales_off_variant(variant, "us", conn=conn) is None
+        # an abstention is not a scoreable price forecast
+        assert P.run_scales_off_variant(
+            {**published, "abstain": True}, "us", conn=conn) is None
+        assert P.run_scales_off_variant({"ok": False}, "us", conn=conn) is None
+        assert P.run_scales_off_variant({**published, "_seats": []}, "us",
+                                        conn=conn) is None
+
+
+def test_variant_does_not_double_count_the_seats(db_engine, monkeypatch):
+    """`persist_symbol` writes seats from `_seats`; carrying them onto the variant
+    would write the same seat vector twice into the calibration monitor."""
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        published = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
+        variant = P.run_scales_off_variant(published, "us", conn=conn)
+    assert "_seats" not in variant and "_seat_meta" not in variant
