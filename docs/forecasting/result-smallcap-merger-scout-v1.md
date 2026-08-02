@@ -108,3 +108,55 @@ crawled — was enough to invert the thesis's central mechanism before any of th
 3. **The open question is no longer "which event strategy"** but whether the capacity-constrained
    quadrant exists at all in the form the strategy memo assumed. That deserves an answer before nine
    more weeks are committed to it.
+
+
+---
+
+## ADDENDUM 2026-08-02 — LARGE's mechanism is REFUTED. No forward track.
+
+The correction above argued LARGE was a legitimate candidate and recommended a forward track. **The
+mechanism check kills it, and the recommendation is withdrawn.**
+
+The claim was that large deals win on *reliability* — committed financing, sophisticated
+counterparties, therefore fewer breaks. That is a checkable prediction. Measured:
+
+| bucket | n | breaks | break rate |
+|---|---|---|---|
+| < $250M | 1,478 | 133 | 9.00% |
+| $250–500M | 460 | 29 | 6.30% |
+| $500M–2B | 789 | 57 | 7.22% |
+| **≥ $2B (LARGE)** | 562 | 65 | **11.57%** |
+
+**Large deals break the MOST.** The mechanism is wrong on the data.
+
+Under the admissibility test (*price the search, do not forbid discovery*), LARGE clears (a)
+multiplicity — DSR 0.961 at the true arm count — but **fails (b): a mechanism statable independently
+that makes other predictions.** Its one prediction is refuted.
+
+What remains is that LARGE has lower return *and* lower volatility (+10.43% / 20.7% against FULL's
++12.46% / 30.9%), so the Sharpe edge is a volatility effect from larger, more liquid targets rather
+than a deal-quality effect. An unexplained artifact, not a thesis. **No track is opened.**
+
+This is criterion (b) doing the work it exists for: without the break-rate check, a fourth forward
+clock would have been started on a story that is false.
+
+## ADDENDUM 2026-08-02 — the break-risk revival is DEAD
+
+The scout's finding (small deals earn the widest spread AND break far more) suggested the harvestable
+object was *spread minus predicted breaks*. Walk-forward logistic fit, expanding window, every
+prediction out-of-sample, 3,254 resolved deals at an 8.1% break rate:
+
+| model | OOS AUC |
+|---|---|
+| spread only | **0.606** |
+| spread + structure (size, tender-vs-vote, acquirer named) | **0.569** |
+| structure adds | **−0.037** |
+
+The spread alone predicts breaks — modestly but genuinely. Structural features add nothing and
+**degrade** out-of-sample. The market prices break risk efficiently relative to the deal record.
+
+**A precision that matters:** this tested the DEAL RECORD, not filing text. An earlier claim of mine —
+that the filings were already crawled and the LLM extraction pipeline could be pointed at them — was
+wrong: only **77 of 3,597** deal targets have any `company_docs`. So the honest conclusion is *"break
+risk is not predictable from the deal record"*, not *"break risk is unpredictable"*. The filing-text
+version is untested and needs a crawl.
