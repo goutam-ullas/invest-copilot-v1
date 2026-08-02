@@ -32,7 +32,15 @@ WANT_FORMS = {"424B4"}
 # Centres for the bounded extraction window. A SPAC prospectus states the trust amount within a few
 # hundred characters of these phrases, and the cover page carries the unit price. Ordered by how
 # reliably each one sits next to the number we actually need.
+# The window must reach BOTH load-bearing fields. `under the symbol` is listed FIRST because the
+# ticker is what joins this table to prices, and without it the strategy cannot be measured at all.
+#
+# Measured, and the reason this list changed: with trust-account phrases alone the extractor returned
+# a ticker for 1 filing in 30. The symbol is stated in every prospectus -- GCACU at char 7,604, VENAU
+# at 14,624, TCACU at 8,284 -- all far past the 3,500-char cover slice, and the word "symbol" never
+# appeared in the assembled window. The extraction was not failing; it was never shown the field.
 KEYWORDS = (
+    "under the symbol",
     "per share held in the trust account",
     "will be deposited into the trust account",
     "trust account",
@@ -44,7 +52,8 @@ SCHEMA = {
     "is_spac_ipo": "true if this is the IPO prospectus of a blank-check / special purpose acquisition "
                    "company (SPAC) raising money into a trust account; false for any other offering",
     "company_name": "the SPAC's legal name",
-    "ticker": "the trading symbol the UNITS or Class A common stock will trade under; null if not stated",
+    "ticker": "the exchange trading symbol, as stated in phrases like 'under the symbol \"XYZU\"'. "
+              "Return the bare symbol only (e.g. XYZU), no quotes. Null if not stated",
     "unit_price": "the IPO price per unit as a plain number, usually 10.0; null if not stated",
     "trust_per_share": "the amount PER SHARE deposited into the trust account, as a plain number "
                        "(e.g. 10.00 or 10.20). This is the redemption floor. Null if not stated",

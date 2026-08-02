@@ -80,3 +80,23 @@ def test_spec_disables_the_price_prefilter():
     assert s.name_prefilter is not None, "no cheap filter -> paying to classify every prospectus"
     assert s.forms == {"424B4"}
     assert s.dedupe_window_days == 0, "every 424B4 is its own IPO; collapsing would merge distinct SPACs"
+
+
+def test_keywords_reach_the_TICKER_not_just_the_trust_value():
+    """Both fields are load-bearing, and only one of them was being extracted.
+
+    The ticker is what joins this table to prices — without it the strategy cannot be measured at
+    all, so a crawl that captures a perfect trust value and no symbol is worthless. Measured: with
+    trust-account phrases alone the extractor returned a ticker for 1 filing in 30, because the
+    symbol sits at char ~7,600–14,600 in real prospectuses (GCACU, VENAU, TCACU) — far past the
+    3,500-char cover slice — and the word 'symbol' never entered the assembled window. After adding
+    'under the symbol' as the FIRST keyword: 8/8.
+
+    Guarded on the keyword list rather than on a live filing so it cannot regress silently offline.
+    """
+    assert "under the symbol" in sc.KEYWORDS, (
+        "the extraction window cannot reach the ticker; the price join will be empty")
+    assert sc.KEYWORDS[0] == "under the symbol", (
+        "the symbol keyword must come FIRST — the window fills in keyword order and the trust "
+        "phrases alone consume the budget")
+    assert any("trust account" in k for k in sc.KEYWORDS), "the trust value is still load-bearing"

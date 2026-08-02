@@ -235,3 +235,97 @@ def index_filings(year: int, q: int, forms, *, headers=None) -> list[dict]:
         out.append({"cik": cik.strip().zfill(10), "company": company.strip(), "form": form.strip(),
                     "date": dt.strip(), "accession": acc, "txt_url": ARCHIVES + fn.strip()})
     return out
+
+
+def crawl(spec: EventSpec, *, start_year: int, end_year: int, skip_covered: bool = True,
+          limit: int | None = None, progress_every: int = 25) -> dict:
+    """Enumerate -> pre-filter -> extract -> write, for any EventSpec. Resumable. Never raises.
+
+    THE ORDER OF THE FILTERS IS THE COST MODEL. Everything cheap runs before anything paid:
+
+        1. form filter (in the index read)     free
+        2. `name_prefilter`                    free      -- 910 calls avoided in 2021 for SPAC
+        3. `covered` (the resume log)          free      -- a re-run costs nothing
+        4. `require_price_history`             one query -- 31% of the merger crawl, never paid
+        5. fetch + model call                  PAID
+
+    Reordering these silently multiplies the bill, which is why they live in the engine rather than
+    in each spec.
+    """
+    import time
+    from . import merger_crawl as mc          # index reader deps + the price pre-filter
+    from ..db import get_engine
+
+    eng = get_engine()
+    st = {"quarters": 0, "enumerated": 0, "after_name_filter": 0, "skipped_covered": 0,
+          "skipped_no_price": 0, "fetch_failed": 0, "extract_failed": 0, "written": 0,
+          "by_status": {}}
+    try:
+        with eng.connect() as conn:
+            ensure_log(conn, spec)
+            if spec.extra_ensure:
+                spec.extra_ensure(conn)
+            done = covered(conn, spec) if skip_covered else set()
+            name_idx = mc.load_sharadar_name_index(conn) if spec.require_price_history else {}
+
+        filings = []
+        for y in range(start_year, end_year + 1):
+            for q in (1, 2, 3, 4):
+                filings.extend(index_filings(y, q, spec.forms))
+                st["quarters"] += 1
+        st["enumerated"] = len(filings)
+
+        if spec.name_prefilter:
+            filings = [f for f in filings if spec.name_prefilter(f)]
+        st["after_name_filter"] = len(filings)
+
+        filings.sort(key=lambda f: f.get("date") or "")
+        if limit:
+            filings = filings[:limit]
+
+        for i, f in enumerate(filings):
+            acc = f.get("accession")
+            if acc in done:
+                st["skipped_covered"] += 1
+                continue
+            if spec.require_price_history:
+                with eng.connect() as conn:
+                    if not mc._sharadar_has_prices(conn, name_idx, f["company"], f["date"]):
+                        st["skipped_no_price"] += 1
+                        log_filing(conn, spec, acc, f.get("cik"), f.get("form"), "no_price")
+                        conn.commit()
+                        continue
+            raw = mc._fetch_text(f["txt_url"])
+            if not raw:
+                st["fetch_failed"] += 1
+                with eng.connect() as conn:
+                    log_filing(conn, spec, acc, f.get("cik"), f.get("form"), "fetch_failed")
+                    conn.commit()
+                continue
+            terms = extract(raw, spec)
+            with eng.connect() as conn:
+                if not terms:
+                    st["extract_failed"] += 1
+                    log_filing(conn, spec, acc, f.get("cik"), f.get("form"), "extract_failed")
+                    conn.commit()
+                    continue
+                try:
+                    status = spec.writer(conn, f, terms) or "written"
+                except Exception as e:  # noqa: BLE001
+                    log.warning("%s writer failed on %s: %s", spec.name, acc, e)
+                    status = "write_failed"
+                st["by_status"][status] = st["by_status"].get(status, 0) + 1
+                if status == "written":
+                    st["written"] += 1
+                log_filing(conn, spec, acc, f.get("cik"), f.get("form"), status)
+                conn.commit()
+            time.sleep(FETCH_SLEEP)
+            if progress_every and (i + 1) % progress_every == 0:
+                log.info("%s crawl %d/%d written=%d", spec.name, i + 1, len(filings), st["written"])
+                print(f"  [{i+1}/{len(filings)}] written={st['written']} "
+                      f"statuses={st['by_status']}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        log.warning("%s crawl failed: %s", spec.name, e)
+        st["error"] = str(e)[:300]
+    st["est_cost_usd"] = round(sum(st["by_status"].values()) * 0.0037, 4)
+    return st
