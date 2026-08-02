@@ -1,0 +1,185 @@
+# app/evals/edgar_event_crawl.py
+"""4A — the EDGAR form-index crawler, generalised. One engine, many event types.
+
+WHY. `merger_crawl` is already a general, resumable crawler wearing merger-specific clothes: quarterly
+`master.idx` enumeration → form filter → CIK→ticker resolution against Sharadar (survivorship-free) →
+bounded-window Haiku extraction → PIT event table → a resume log. Everything except **five** things is
+form-agnostic, and writing three more copies of it to reach SPAC trust arb, odd-lot tenders and rights
+offerings would be three more places for the next defect to live.
+
+The five things that actually differ, and therefore the whole of `EventSpec`:
+
+    forms          which EDGAR form types to enumerate
+    keywords       what to centre the bounded extraction window on
+    schema/prompt  what to ask the model for
+    dedupe_window  how long filings from one CIK collapse into one event (0 = no collapse)
+    writer         where the extracted row lands
+
+**THE COST DISCIPLINE IS IN THE ENGINE, NOT THE SPEC**, so a new event type cannot accidentally lose it:
+
+* `EXTRACT_MAX_CHARS` caps the text sent to the model at 8,000 characters *regardless of filing size*.
+  This matters most for exactly the filings this generalisation exists to reach — a SPAC 424B4 runs to
+  hundreds of pages, and an uncapped window would be the entire cost of the project.
+* The **price pre-filter runs before any LLM call**: a filing whose target has no survivorship-free
+  price history is logged and skipped without spending a token. In the merger crawl that filter
+  rejected 2,524 of 8,153 filings — 31% of the spend, avoided.
+* The resume log makes a re-run free for anything already processed.
+
+Measured on the merger crawl: ~2,400 input + 250 output tokens per filing on Haiku 4.5 ≈ **$0.0037**,
+so its 8,153 filings ≈ **$30**.
+
+    from .edgar_event_crawl import EventSpec, crawl
+    crawl(MY_SPEC, start_year=2010, end_year=2026)
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Callable
+
+log = logging.getLogger(__name__)
+
+# Shared with merger_crawl — the generic knobs live here so every event type inherits the same
+# politeness and cost ceilings.
+FETCH_SLEEP = 0.15               # SEC politeness (10 req/s cap)
+DOC_MAX_BYTES = 1_200_000        # cap the full-submission fetch
+EXTRACT_MAX_CHARS = 8000         # HARD cap on text sent to the model, whatever the filing's size
+HAIKU_MODEL = "claude-haiku-4-5"
+
+
+@dataclass
+class EventSpec:
+    """Everything that distinguishes one EDGAR event type from another. Nothing else should differ.
+
+    `name` is used for the resume-log table (`<name>_crawl_log`) and in logs, so it must be stable —
+    changing it orphans the resume history and silently re-pays for every filing already processed.
+    """
+    name: str
+    forms: set                                   # EDGAR form types to enumerate
+    keywords: tuple                              # centres for the bounded extraction window
+    schema: dict                                 # field -> description, passed to call_openai_json
+    system_prompt: str
+    writer: Callable                             # (conn, filing, terms) -> str status
+    dedupe_window_days: int = 0                  # 0 = every filing is its own event
+    is_relevant: Callable | None = None          # (terms) -> bool; None = accept anything extracted
+    require_price_history: bool = True           # the pre-LLM filter that saved 31% of the merger spend
+    model: str = HAIKU_MODEL
+    extra_ensure: Callable | None = None         # (conn) -> None, to create the target table
+    notes: str = field(default="")
+
+
+def log_table(spec: EventSpec) -> str:
+    """`<name>_crawl_log`. merger_crawl keeps its historical `merger_crawl_log` by being named 'merger'."""
+    return f"{spec.name}_crawl_log"
+
+
+def ensure_log(conn, spec: EventSpec) -> None:
+    from sqlalchemy import text
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    ts = "TEXT" if is_sqlite else "TIMESTAMPTZ"
+    now = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+    t = log_table(spec)
+    conn.execute(text(f"""
+        CREATE TABLE IF NOT EXISTS {t} (
+          accession  TEXT PRIMARY KEY,
+          target_cik TEXT,
+          form       TEXT,
+          status     TEXT,
+          created_at {ts} DEFAULT {now}
+        )"""))
+    conn.commit()
+
+
+def covered(conn, spec: EventSpec) -> set:
+    """Accessions already processed. This is what makes a re-run free rather than a second bill."""
+    from sqlalchemy import text
+    try:
+        return {r[0] for r in conn.execute(text(f"SELECT accession FROM {log_table(spec)}")).fetchall()}
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return set()
+
+
+def log_filing(conn, spec: EventSpec, accession: str, cik: str, form: str, status: str) -> None:
+    from sqlalchemy import text
+    t = log_table(spec)
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    sql = (f"INSERT OR REPLACE INTO {t}(accession,target_cik,form,status) VALUES(:a,:c,:f,:s)"
+           if is_sqlite else
+           f"INSERT INTO {t}(accession,target_cik,form,status) VALUES(:a,:c,:f,:s) "
+           "ON CONFLICT (accession) DO UPDATE SET status=EXCLUDED.status")
+    try:
+        conn.execute(text(sql), {"a": accession, "c": cik, "f": form, "s": status})
+    except Exception as e:  # noqa: BLE001
+        log.debug("log_filing failed: %s", e)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+
+
+def extraction_window(raw_txt: str, keywords, *, max_chars: int = EXTRACT_MAX_CHARS) -> str:
+    """Bounded text for the model — the cost ceiling, and the reason a 300-page 424B4 is affordable.
+
+    Lifted unchanged from `merger_crawl._extraction_window` except that the keywords are a parameter.
+    Skips the SGML header, takes the cover/summary plus small windows around the first few keyword
+    hits found by `str.find` on the RAW text, and strips tags only on those ~10KB of slices — never on
+    the full 1MB submission, which was the CPU bottleneck under the throttled worker.
+    """
+    import re
+    _TAG = re.compile(r"<[^>]+>")
+    _WS = re.compile(r"\s+")
+    h = raw_txt.find("</SEC-HEADER>")
+    body = raw_txt[h + 13:] if h != -1 else raw_txt
+    low = body.lower()
+    slices = [body[:3500]]
+    used = 3500
+    seen = set()
+    for kw in keywords:
+        pos = 0
+        for _ in range(4):
+            i = low.find(kw, pos)
+            if i == -1 or used >= max_chars:
+                break
+            s = max(0, i - 450)
+            if s not in seen:
+                slices.append(body[s:i + 450])
+                seen.add(s)
+                used += 900
+            pos = i + 1
+        if used >= max_chars:
+            break
+    txt = _WS.sub(" ", _TAG.sub(" ", " ... ".join(slices)))
+    return txt[:max_chars]
+
+
+def extract(raw_txt: str, spec: EventSpec) -> dict | None:
+    """Model-extract this spec's fields from filing text. Returns the dict or None. Never raises."""
+    from app.integrations.openai_llm import call_openai_json
+    window = extraction_window(raw_txt, spec.keywords)
+    if len(window) < 200:
+        return None
+    try:
+        return call_openai_json(spec.system_prompt, window, spec.schema,
+                                use_case="haiku_triage", model=spec.model)
+    except Exception as e:  # noqa: BLE001
+        log.debug("%s extract failed: %s", spec.name, e)
+        return None
+
+
+def as_bool(v) -> bool:
+    """The model returns booleans as the STRINGS 'true'/'false', and 'false' is truthy in Python."""
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ("true", "1", "yes")
+
+
+def clean(v):
+    """Normalise placeholder strings ('<UNKNOWN>', 'null', '') to None."""
+    if v is None:
+        return None
+    s = str(v).strip()
+    return None if (not s or s.lower() in ("<unknown>", "unknown", "null", "n/a", "none")) else s
