@@ -782,5 +782,5 @@ have caught it — which is exactly what the rest of this document keeps saying.
 | **F1, F3, F4** (independence) | superseded in practice: `blind_reconcile:v2` is accruing against outcomes, which is a better test than the two-pass rebuild |
 | **F6, F7** | a product decision (which engine the user reads) plus a coverage run |
 | **Step 3** — the ten exit-multiple constants | not technique. Now partly overtaken: `scales_off` turns it into a question outcomes can answer, which is the resolution the provenance note was reaching for |
-| **The DECIDE item** | stop surfacing the implied bar / value gap as a valuation read |
+| ~~The DECIDE item~~ | **DONE 2026-08-02** (`16ae6248`). `ReverseDcfCard` no longer colours the implied bar good/warn/bad, no longer subtitles it "High expectations", no longer paints the axis green→amber→red, and no longer colours the consensus gap by sign under a variable named `overvalued`. The numbers stay; the verdict does not. `tone` was removed from `StatTile` rather than left unused. **Not visually verified** — the preview server resolves `.claude/launch.json` from the session cwd and serves the main checkout, not this worktree |
 | **Outcomes** | 2027-08 at the earliest. Everything above is small next to waiting |
