@@ -126,8 +126,52 @@ def get_book_public_record(horizon: int = Query(365, ge=30, le=1095)):
         rec = book_public_record(horizon=horizon)
         if not rec.get("ok"):
             return {"ok": False, "horizon_days": horizon, "books": [], "error": "record_unavailable"}
-        live, archival = [], []
+        # HONESTY GUARD (3): DE-ADMITTED SLEEVES. A seal containing a pod that was later de-admitted
+        # must never appear on the public surface as a clean track. Pre-launch, nobody has seen these,
+        # so they are WITHHELD from display rather than annotated -- but the sealed rows stay in the
+        # database untouched, because the ledger is write-once and deleting the inconvenient rows is
+        # precisely the thing that would make the record worthless.
+        #
+        # WITHHELD WHOLE-BOOK, NOT PER-ANCHOR, and that is deliberate: `performance` is an aggregate
+        # over a book's anchors, so dropping a contaminated anchor while keeping the aggregate would
+        # leave the contaminated return in the published headline. Any contaminated OR unclassified
+        # anchor withholds the entire book.
+        # HONESTY GUARD (4): THE DE-ADMITTED POD ITSELF. A de-admitted pod KEEPS ACCRUING on purpose
+        # (`keeps_accruing: True`) — a forward track cannot contain look-ahead, so ~zero forward IC
+        # independently confirms the kill. But `DE_ADMITTED_USE_RULE` says it is "reported as a
+        # CONTROL only", and the surface was emitting `options_flow` and `trend_tsmom` in `books`
+        # with EXACTLY the shape of a live book. A viewer could not tell a killed pod from a live
+        # one — and options_flow was killed for LOOKAHEAD, i.e. its edge was not real.
+        from ..evals.book_registry import DE_ADMITTED, DE_ADMITTED_USE_RULE
+        from ..evals.combined_book import is_clean_seal, seal_sleeves
+
+        live, archival, withheld, controls = [], [], [], []
         for bk in rec.get("books", []):
+            bt = str(bk.get("book_type") or "")
+            if bt in DE_ADMITTED:
+                meta = DE_ADMITTED[bt] or {}
+                controls.append({**bk,
+                                 "de_admitted": True,
+                                 "de_admitted_on": meta.get("de_admitted_on"),
+                                 "de_admitted_reason": meta.get("reason"),
+                                 "use_rule": DE_ADMITTED_USE_RULE})
+                continue
+            anchors = bk.get("anchors") or []
+            # Only books that are actually part of the audited multistrat family are subject to this
+            # guard; everything else (single pods, equity arms) is unaffected.
+            audited = [a for a in anchors if seal_sleeves(bt, a.get("anchor_date")) is not None]
+            if audited or bt.startswith("multistrat"):
+                bad = [a for a in anchors if not is_clean_seal(bt, a.get("anchor_date"))]
+                if bad:
+                    withheld.append({
+                        "book_type": bt,
+                        "anchors": [a.get("anchor_date") for a in bad],
+                        "de_admitted_sleeves": sorted(
+                            {s for a in bad for s in (seal_sleeves(bt, a.get("anchor_date")) or {"unclassified"})}),
+                        "reason": "seal contains a pod later de-admitted; excluded from any "
+                                  "combined-book figure regardless of performance",
+                    })
+                    continue
             (archival if bk.get("llm_provenance") == "llm_dated" else live).append(bk)
         result = {
             "ok": True,
@@ -139,6 +183,12 @@ def get_book_public_record(horizon: int = Query(365, ge=30, le=1095)):
             "forward_guard": rec.get("forward_guard"),
             "books": live,                       # current-LLM + deterministic — the live forward record
             "archival_backtest_books": archival,  # dated-LLM arms — shown only as labeled backtest
+            # Disclosed as a COUNT and reason, never as a performance figure. The surface says that
+            # books were withheld and why; it does not publish their returns.
+            "withheld_contaminated_books": withheld,
+            # De-admitted pods still accruing as CONTROLS. Never in `books`: they are the falsified
+            # sleeves, kept because a forward track independently tests the kill.
+            "de_admitted_controls": controls,
             "disclaimer": rec.get("disclaimer"),
         }
         _cache_set(key, result)

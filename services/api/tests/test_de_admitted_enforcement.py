@@ -63,3 +63,42 @@ def test_contaminated_anchors_are_declared_not_silently_carried():
     # or the disclosure over-claims and loses meaning.
     assert not any(bt == "multistrat_mvf" for bt, _a in c), (
         "multistrat_mvf was measured clean; listing it would over-claim the contamination")
+
+
+def test_every_multistrat_seal_is_classified_clean_or_contaminated():
+    """THE MECHANISM. The hand-maintained CONTAMINATED_MULTISTRAT_ANCHORS was INCOMPLETE: it named
+    the options_flow window and missed that the 2026-07-22 seals carry `trend_tsmom`, de-admitted the
+    same day. Nothing failed, because a list of bad rows cannot notice a row nobody added.
+
+    So the invariant is completeness, not membership: every sealed multistrat book must be
+    classified, and an unclassified seal must NOT read as clean.
+    """
+    seals = {("multistrat", "2026-07-22"), ("multistrat_ec", "2026-07-22"),
+             ("multistrat_rp", "2026-07-22"),
+             ("multistrat_det_ec", "2026-07-27"), ("multistrat_mv", "2026-07-27"),
+             ("multistrat_det_ec", "2026-07-28"), ("multistrat_mv", "2026-07-28"),
+             ("multistrat_det_ec_ds", "2026-07-28"),
+             ("multistrat_mvf", "2026-07-28"), ("multistrat_mvf_vt", "2026-07-28")}
+    unclassified = [s for s in seals if cb.seal_sleeves(*s) is None]
+    assert not unclassified, f"seals with no contamination classification: {unclassified}"
+
+
+def test_the_missed_trend_tsmom_contamination_is_now_declared():
+    """The specific defect: at 2026-07-25 the spec still carried (TREND_MODEL_VERSION,
+    'trend_tsmom'), and trend_tsmom is in DE_ADMITTED. The 07-22 seals were never declared."""
+    from app.evals.book_registry import DE_ADMITTED
+    assert "trend_tsmom" in DE_ADMITTED
+    for bt in ("multistrat", "multistrat_ec", "multistrat_rp"):
+        assert cb.seal_sleeves(bt, "2026-07-22") == {"trend_tsmom"}
+        assert not cb.is_clean_seal(bt, "2026-07-22")
+
+
+def test_unclassified_seal_fails_closed():
+    """A book sealed tomorrow must not default to publishable."""
+    assert cb.seal_sleeves("multistrat_brand_new", "2027-01-01") is None
+    assert cb.is_clean_seal("multistrat_brand_new", "2027-01-01") is False
+
+
+def test_exactly_the_two_audited_books_are_clean():
+    clean = sorted(k for k, v in cb.SEAL_SLEEVE_AUDIT.items() if v == set())
+    assert clean == [("multistrat_mvf", "2026-07-28"), ("multistrat_mvf_vt", "2026-07-28")]

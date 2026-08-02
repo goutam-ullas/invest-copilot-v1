@@ -310,11 +310,61 @@ def drop_de_admitted(specs, *, who: str = "combined_book"):
 
 # Sealed anchors that predate the enforcement above and DO contain a de-admitted sleeve. Write-once,
 # so they are disclosed rather than rewritten. Any read of these must say so.
+#
+# THIS SET WAS INCOMPLETE AND THAT IS THE POINT OF THE AUDIT BELOW. It named only the options_flow
+# window and missed that the 2026-07-22 seals carry `trend_tsmom`, de-admitted the same day. A
+# hand-maintained list of the bad rows fails silently, because nothing forces a NEW seal to be
+# considered at all -- the omission is invisible until someone re-derives it by hand, which is how
+# `multistrat`/`multistrat_ec`/`multistrat_rp` sat undeclared.
+#
+# The fix is not a longer list. It is SEAL_SLEEVE_AUDIT below, which must classify EVERY seal, and
+# a completeness test that fails when one is unclassified. Kept for backwards compatibility.
 CONTAMINATED_MULTISTRAT_ANCHORS = {
     ("multistrat_det_ec", "2026-07-27"), ("multistrat_mv", "2026-07-27"),
     ("multistrat_det_ec", "2026-07-28"), ("multistrat_mv", "2026-07-28"),
     ("multistrat_det_ec_ds", "2026-07-28"),
 }
+
+# Every sealed multistrat book -> the de-admitted sleeves it contained AT SEAL TIME.
+# An empty set means AUDITED CLEAN. Absence means UNCLASSIFIED, which is NOT the same as clean and
+# is treated as contaminated by `is_clean_seal` (fail closed).
+#
+# Why this cannot be derived from commit timestamps, though that was the first design: the seal at
+# 2026-07-27 12:43 UTC carries options_flow even though the commit ADMITTING options_flow landed at
+# 17:00 UTC. Code runs from the working tree before it is committed, so commit time is a lower bound
+# on when a sleeve was live, never a bound on when it was in use. The classification is therefore
+# empirical -- from inspecting what each seal actually contains -- and the mechanism that keeps it
+# honest is the completeness test, not the derivation.
+#
+#   trend_tsmom  -- in the spec until the trend->futures swap (3f209e25, 2026-07-27 09:25 UTC)
+#   options_flow -- in the spec for a ~4.5h window on 2026-07-27 (b71e3dcc admit -> 62fd2e89 kill)
+SEAL_SLEEVE_AUDIT: dict[tuple[str, str], set[str]] = {
+    ("multistrat", "2026-07-22"): {"trend_tsmom"},
+    ("multistrat_ec", "2026-07-22"): {"trend_tsmom"},
+    ("multistrat_rp", "2026-07-22"): {"trend_tsmom"},
+    ("multistrat_det_ec", "2026-07-27"): {"options_flow"},
+    ("multistrat_mv", "2026-07-27"): {"options_flow"},
+    ("multistrat_det_ec", "2026-07-28"): {"options_flow"},
+    ("multistrat_mv", "2026-07-28"): {"options_flow"},
+    ("multistrat_det_ec_ds", "2026-07-28"): {"options_flow"},
+    # Sealed after BOTH de-admissions took effect -- audited clean.
+    ("multistrat_mvf", "2026-07-28"): set(),
+    ("multistrat_mvf_vt", "2026-07-28"): set(),
+}
+
+
+def seal_sleeves(book_type: str, anchor: str) -> set[str] | None:
+    """De-admitted sleeves in this seal. `None` means UNCLASSIFIED — never treat as clean."""
+    return SEAL_SLEEVE_AUDIT.get((str(book_type), str(anchor)[:10]))
+
+
+def is_clean_seal(book_type: str, anchor: str) -> bool:
+    """True only for a seal AUDITED to contain no de-admitted sleeve.
+
+    FAILS CLOSED. An unclassified seal is not clean: a new book sealed tomorrow would otherwise
+    default to publishable, which is exactly the silent-omission failure this replaces.
+    """
+    return seal_sleeves(book_type, anchor) == set()
 
 
 def default_multistrat_specs():
