@@ -276,6 +276,47 @@ def persist_combined_book(anchor: str | None = None, *, model_version=None, pods
 # The multi-strat pod set: (model_version, book_type) pairs spanning DIFFERENT arms — the equity market-neutral
 # fund (an LLM arm) + the sector-rotation crisis hedge (its own deterministic arm). This is the real diversifier
 # pairing (a ~market-neutral equity book + a negatively-correlated stress hedge).
+def drop_de_admitted(specs, *, who: str = "combined_book"):
+    """Strip DE-ADMITTED pods from a spec list, loudly. The one place the use rule is ENFORCED.
+
+    `book_registry.DE_ADMITTED_USE_RULE` says a de-admitted pod is "excluded from any combined-book
+    figure regardless of performance". Until now that was enforced by HAND — both spec builders
+    simply omitted `options_flow`, with a comment. Nothing stopped it being re-added, and nothing
+    caught the window in which it had not yet been removed.
+
+    That window is not hypothetical. options_flow was de-admitted 2026-07-27 for LOOKAHEAD
+    (month-aggregated put/call overlapping the forward-return window; PIT IC 0.013, t 0.61). The
+    multistrat books sealed at 12:43 and 17:52-17:55 that day carry ~5% of gross in options_flow-only
+    legs; `multistrat_mvf`, sealed the following morning, is clean. Those seals are WRITE-ONCE and
+    stay as they are — see CONTAMINATED_MULTISTRAT_ANCHORS below — but no future seal should be able
+    to repeat it, and a hand-maintained omission is not a mechanism.
+    """
+    from .book_registry import DE_ADMITTED
+
+    def _bt(spec):
+        return spec[1] if isinstance(spec, (tuple, list)) and len(spec) > 1 else spec
+
+    # ONE predicate, used for both the return and the log. The first version of this computed the
+    # kept/dropped split for LOGGING and then returned via a separate comprehension — two
+    # implementations of the same rule, free to drift, and a sabotage that broke the logging split
+    # left the filtering (and the guard) untouched.
+    keep = [sp for sp in specs if _bt(sp) not in DE_ADMITTED]
+    dropped = [_bt(sp) for sp in specs if _bt(sp) in DE_ADMITTED]
+    if dropped:
+        log.warning("%s: DROPPED de-admitted pods from the combined book: %s "
+                    "(book_registry.DE_ADMITTED_USE_RULE)", who, dropped)
+    return keep
+
+
+# Sealed anchors that predate the enforcement above and DO contain a de-admitted sleeve. Write-once,
+# so they are disclosed rather than rewritten. Any read of these must say so.
+CONTAMINATED_MULTISTRAT_ANCHORS = {
+    ("multistrat_det_ec", "2026-07-27"), ("multistrat_mv", "2026-07-27"),
+    ("multistrat_det_ec", "2026-07-28"), ("multistrat_mv", "2026-07-28"),
+    ("multistrat_det_ec_ds", "2026-07-28"),
+}
+
+
 def default_multistrat_specs():
     """The ADMITTED pods merged into the multistrat book: the market-neutral equity book + the deterministic
     diversifier pods that cleared pod_admission — sector rotation + cross-asset trend + curve-carry duration
@@ -290,7 +331,7 @@ def default_multistrat_specs():
     from . import cot_pod as ctp
     # NOTE: options-flow was admitted 2026-07-27 then DE-ADMITTED same day — its edge was a LOOKAHEAD artifact
     # (month-aggregated put/call overlapped the forward-return window; PIT IC 0.013 t=0.61 ~zero). See options_pod.
-    return [(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
+    return drop_de_admitted([(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
             # E7/10x-plan 2A: futures TSMOM (Sharpe 0.332) REPLACES the ETF trend_tsmom (~0.02) — same trend family,
             # real contracts, 16x the sleeve Sharpe, same corr_to_SPY -0.02. Swapped at a FRESH anchor (write-once).
@@ -302,7 +343,8 @@ def default_multistrat_specs():
             # 1G: country/regional-equity rotation — crisis-hedge diversifier (corr +0.065 to the US-sector pod →
             # not redundant; positive dotcom/GFC/COVID). See deterministic_multistrat_specs.
             (crp.COUNTRY_MODEL_VERSION, "country_rotation"),
-            (ctp.COT_MODEL_VERSION, "cot_positioning")]  # breadth Tier-1 #1 — see deterministic_multistrat_specs
+            (ctp.COT_MODEL_VERSION, "cot_positioning")],  # breadth Tier-1 #1
+        who="default_multistrat_specs")
 
 
 def deterministic_multistrat_specs():
@@ -324,7 +366,7 @@ def deterministic_multistrat_specs():
     from . import fx_carry_pod as fxp
     from . import merger_pod as mgp
     # NOTE: options-flow (1B) was DE-ADMITTED 2026-07-27 — lookahead artifact, PIT edge ~zero (see options_pod).
-    return [(qp.QV_MODEL_VERSION, "qv_factor"),
+    return drop_de_admitted([(qp.QV_MODEL_VERSION, "qv_factor"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
             (fp.FUTURES_MODEL_VERSION, "futures_trend"),
             (cp.CARRY_MODEL_VERSION, "carry_curve"),
@@ -350,7 +392,8 @@ def deterministic_multistrat_specs():
             # -0.13 to the hedge sleeve). Was built + admitted but ORPHANED on an unmerged branch; rescued 2026-07-28.
             # CRISIS-FRAGILE (GFC -1.09, maxDD -57%) — a decorrelated return stream, NOT drawdown insurance; the
             # drawdown-stop / risk-parity tracks contain its tail.
-            (mgp.MERGER_MODEL_VERSION, "merger_arb")]
+            (mgp.MERGER_MODEL_VERSION, "merger_arb")],
+        who="deterministic_multistrat_specs")
 
 
 # ---------------------------------------------------------------------------
