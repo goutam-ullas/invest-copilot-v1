@@ -89,3 +89,85 @@ def test_exclusion_holds_far_more_names_than_the_tercile():
     _b, arms = excl.build_arms(qual, _bins(qual), nsec=len(qual), tercile=0.33)
     assert len(arms["E1"]) > 2 * len(arms["A"]), (
         f"E1 holds {len(arms['E1'])} vs A {len(arms['A'])} — the breadth premise does not hold")
+
+
+# --------------------------------------------------------------------------------------------------
+# the sealed FORWARD track (prereg-forward-exclusion-v1.md §6)
+# --------------------------------------------------------------------------------------------------
+
+def _db(tmp_path):
+    from sqlalchemy import create_engine
+    from app.migrations.runner import run_migrations
+    e = create_engine(f"sqlite:///{tmp_path}/excl.db")
+    run_migrations(engine=e)
+    return e
+
+
+def test_exclusion_book_is_registered_benchmark_relative():
+    """Without this the read path publishes the ABSOLUTE return of a long-only equity book —
+    i.e. market beta — as the strategy's. The registry is what the read path consults."""
+    from app.evals import forward_ledger as fl
+    from app.evals.qv_pod import QV_EXCL_BOOK_TYPE
+    assert fl.is_benchmark_relative(QV_EXCL_BOOK_TYPE), (
+        f"{QV_EXCL_BOOK_TYPE} not registered — its published number would be beta")
+
+
+def test_seal_writes_the_benchmark_alongside_the_book(tmp_path, monkeypatch):
+    """The pair must be sealed together, or the track is unreadable until someone notices."""
+    from sqlalchemy import text
+    from app.evals import forward_ledger as fl
+    from app.evals import qv_pod
+
+    eng = _db(tmp_path)
+    monkeypatch.setattr(fl, "get_engine", lambda: eng)
+    # 3 sectors x 40 names, monotone scores so decile ranks are unambiguous
+    scores = {f"S{i:03d}": float(i) for i in range(120)}
+    sectors = {f"S{i:03d}": f"SEC{i % 3}" for i in range(120)}
+    monkeypatch.setattr(qv_pod, "_qv_scores_at", lambda a: (scores, sectors))
+
+    res = qv_pod.persist_exclusion_active_book("2026-08-02")
+    assert res["ok"], res
+    assert res["first_seal"] is True
+    assert (res.get("benchmark_seal") or {}).get("ok"), res.get("benchmark_seal")
+
+    with eng.connect() as c:
+        bts = {r[0] for r in c.execute(text(
+            "SELECT DISTINCT book_type FROM paper_book_positions")).fetchall()}
+    assert qv_pod.QV_EXCL_BOOK_TYPE in bts
+    assert fl.bench_book_type(qv_pod.QV_EXCL_BOOK_TYPE) in bts, (
+        "benchmark not sealed alongside — the book would publish market beta")
+
+
+def test_seal_excludes_exactly_the_bottom_decile_and_is_write_once(tmp_path, monkeypatch):
+    """The construction is FROZEN at registration: exclude bin 0 only, nothing else."""
+    from app.evals import forward_ledger as fl
+    from app.evals import qv_pod
+    from app.evals import score_calibration as sc
+
+    eng = _db(tmp_path)
+    monkeypatch.setattr(fl, "get_engine", lambda: eng)
+    scores = {f"S{i:03d}": float(i) for i in range(120)}
+    sectors = {f"S{i:03d}": f"SEC{i % 3}" for i in range(120)}
+    monkeypatch.setattr(qv_pod, "_qv_scores_at", lambda a: (scores, sectors))
+
+    r1 = qv_pod.persist_exclusion_active_book("2026-08-02")
+    assert r1["ok"] and r1["first_seal"] is True
+
+    bins = sc.assign_bins(scores, sectors, n_bins=qv_pod.QV_EXCL_N_BINS)
+    d0 = {s for s, b in bins.items() if b == 0}
+    d1 = {s for s, b in bins.items() if b == 1}
+    assert d0 and d1
+    # read the SEALED ROWS directly rather than through a helper whose shape could change
+    from sqlalchemy import text as _t
+    with eng.connect() as c:
+        held = {r[0] for r in c.execute(_t(
+            "SELECT symbol FROM paper_book_positions WHERE book_type=:bt AND anchor_date='2026-08-02'"),
+            {"bt": qv_pod.QV_EXCL_BOOK_TYPE}).fetchall()}
+    assert held, "nothing sealed"
+    assert not (held & d0), f"{len(held & d0)} bottom-decile names were sealed"
+    assert d1 <= held, "D1 was dropped, which the frozen construction must hold"
+    assert r1["n_kept"] == len(scores) - len(d0), (r1["n_kept"], len(d0))
+
+    r2 = qv_pod.persist_exclusion_active_book("2026-08-02")
+    assert r2["ok"] and r2["first_seal"] is False, "seal is not write-once"
+    assert r2["commitment_digest"] == r1["commitment_digest"], "digest changed on re-seal"

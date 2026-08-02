@@ -1953,6 +1953,7 @@ BENCH_SUFFIX = "__bench"
 BENCHMARK_RELATIVE_BOOKS = {
     "qv_active_lo": "sector_matched_universe",
     "qv_calib_lo": "sector_matched_universe",
+    "qv_excl_lo": "sector_matched_universe",
 }
 
 

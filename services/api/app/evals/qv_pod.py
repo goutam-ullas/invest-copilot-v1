@@ -686,3 +686,81 @@ def persist_calibrated_active_book(anchor: str | None = None, *,
             "diagnostics": diag,
             "commitment_digest": (commit or {}).get("committed_digest"),
             "first_seal": (commit or {}).get("first_seal")}
+
+
+# ---- E1: the long-only EXCLUSION book — FORWARD-REGISTERED, not adopted ------------------------
+
+QV_EXCL_MODEL_VERSION = "qv_excl_active:v1"
+QV_EXCL_BOOK_TYPE = "qv_excl_lo"
+QV_EXCL_BENCHMARK = QV_ACTIVE_BENCHMARK
+QV_EXCL_N_BINS = 10
+QV_EXCL_DROP_BELOW = 1          # keep decile >= 1, i.e. exclude D0 only. FROZEN at registration.
+
+
+def persist_exclusion_active_book(anchor: str | None = None, *,
+                                  model_version: str = QV_EXCL_MODEL_VERSION,
+                                  book_type: str = QV_EXCL_BOOK_TYPE, region: str = "us") -> dict:
+    """FREE. Build + persist + SEAL arm E1: exclude the bottom within-sector decile, equal-weight the
+    rest. Long-only, benchmark-relative. Never raises.
+
+    WHAT THIS IS. The QV signal's harvestable content is AVOIDANCE — D0 runs -1.02%/mo (t -4.26) and
+    carries 88% of the top-minus-bottom spread — and it sits on the side that cannot be borrowed. E1
+    is the long-only expression of that: hold almost the whole universe, minus the worst decile.
+
+    IT EARNS LESS RETURN THAN THE PRODUCTION BOOK, BY DESIGN. Measured over 259 months: +1.15%/yr
+    active vs `qv_active:v1`'s +1.78%. The case is IR (0.784 vs 0.620) bought with 51% of the
+    tracking error, 48% of the turnover and 2.7x the position count. Anyone reading this track's
+    return in isolation and concluding it is worse has measured the wrong thing.
+
+    NOT ADOPTED, AND ITS FORWARD TEST CANNOT PROVE IT. It missed its backtest bar (0.824 vs a
+    pre-declared 0.90) and the KILL stands. This track exists on an explicit instruction, under
+    `docs/forecasting/prereg-forward-exclusion-v1.md`, which is deliberately ASYMMETRIC: measured
+    power says no return-based criterion is decidable on this effect size inside a practical horizon
+    (the IR statistic tops out ~0.80 at fifteen years), so the registration verifies the MECHANISM —
+    turnover, tracking error, breadth — and carries a KILL but NO adopt gate.
+
+    The construction is FROZEN: 10 within-sector bins, exclude bin 0, equal weight, production caps.
+    """
+    from . import forward_ledger as fl
+    from . import book_construction as bc
+    from . import score_calibration as sc
+    anchor = anchor or date.today().isoformat()
+    try:
+        scores, sectors = _qv_scores_at(anchor)
+        if len(scores) < 20:
+            return {"ok": False, "error": "too_few_names", "n": len(scores), "anchor": anchor}
+        # Decile ranks come from THIS anchor's own cross-section — a rank needs no history, so the
+        # construction is PIT without any lookback at all.
+        bins = sc.assign_bins(scores, sectors, n_bins=QV_EXCL_N_BINS)
+        keep = {s: 1.0 for s, b in bins.items() if b >= QV_EXCL_DROP_BELOW}
+        if len(keep) < 20:
+            return {"ok": False, "error": "degenerate_universe", "n_keep": len(keep),
+                    "anchor": anchor}
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            weights = bc._project_lo(keep, sectors, bc.NAME_CAP, bc.SECTOR_CAP)
+            if not weights:
+                return {"ok": False, "error": "degenerate_book", "anchor": anchor}
+            diag, commit = fl._persist_book(conn, anchor, model_version, book_type, weights,
+                                            sectors, region)
+            bench = fl.persist_benchmark_book(conn, anchor, model_version, book_type, scores,
+                                              sectors, region)
+            if not (bench or {}).get("ok"):
+                # A benchmark-relative book without its benchmark publishes MARKET BETA. Surface it
+                # rather than leaving the pair half-sealed.
+                log.warning("exclusion book %s sealed WITHOUT its benchmark: %s", anchor, bench)
+    except Exception as e:
+        log.warning("persist_exclusion_active_book failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "n_scored": len(scores), "n_kept": len(keep), "n_positions": len(weights),
+            "excluded_decile_below": QV_EXCL_DROP_BELOW, "n_bins": QV_EXCL_N_BINS,
+            "status": "FORWARD-REGISTERED, mechanism-verified only — NOT adopted; "
+                      "qv_active:v1 remains the book",
+            "readout": "BENCHMARK-RELATIVE — subtract the sector-matched universe. Expect LOWER "
+                       "active return than qv_active:v1 (+1.15% vs +1.78% backtested); the case is "
+                       "IR, turnover and capacity",
+            "benchmark": QV_EXCL_BENCHMARK, "benchmark_seal": bench,
+            "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
