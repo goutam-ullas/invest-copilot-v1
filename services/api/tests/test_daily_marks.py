@@ -155,3 +155,63 @@ def test_mark_all_skips_benchmark_row_sets(eng):
             "SELECT DISTINCT book_type FROM paper_book_daily_marks")).fetchall()]
     assert not any(b.endswith(fl.BENCH_SUFFIX) for b in bts), (
         f"benchmark row set marked as its own book: {bts}")
+
+
+def test_flat_book_records_zero_rather_than_refusing(eng):
+    """A book whose every sealed weight is zero is a legitimate STATE, not a failure.
+
+    `long_vol_tail_mt` holds VIXM at weight 0.0 when the tail hedge is stood down, and its return
+    genuinely IS zero. Without an explicit branch the gross-weight denominator collapses,
+    priced_weight computes as 0.0, and the book is reported as `unsupported_instrument_class` — an
+    instrument problem it does not have. That misdiagnosis is what this guards.
+    """
+    with eng.connect() as c:
+        fl._ensure_book_table(c)
+        c.execute(text("INSERT INTO paper_book_positions"
+                       "(anchor_date,model_version,book_type,symbol,region,weight) "
+                       "VALUES('2026-01-02','t:v1','long_vol_tail_mt','VIXM','us',0.0)"))
+        c.commit()
+        r = dm.mark_book(c, "2026-01-02", "t:v1", "long_vol_tail_mt", "2026-02-02")
+    assert r["ok"] is True, f"flat book refused instead of recorded: {r}"
+    assert r.get("flat_book") is True
+    assert r["book_return"] == 0.0
+    assert "FLAT" in r["readout"]
+    with eng.connect() as c:
+        n = c.execute(text("SELECT COUNT(*) FROM paper_book_daily_marks")).scalar()
+    assert n == 1, "flat mark was not persisted"
+
+
+def test_futures_price_from_close_but_etfs_still_may_not(eng):
+    """'@SYM' futures read `close`; ETFs must NOT — the two rules coexist and must not leak.
+
+    The no-fallback-to-`close` rule exists so an ETF cannot be silently DIVIDEND-BLIND. Futures pay no
+    dividends, `close_tr` is never populated for them, and futures_pod/cot_pod both measure off
+    `close` — so reading it there is correct AND matches how the book itself is measured. The risk is
+    that a fix for futures quietly becomes a general fallback, re-opening the dividend bug: this
+    asserts the futures symbol prices while an ETF with only `close` still does not.
+    """
+    with eng.connect() as c:
+        fl._ensure_book_table(c)
+        c.execute(text("INSERT INTO paper_book_positions"
+                       "(anchor_date,model_version,book_type,symbol,region,weight) VALUES"
+                       "('2026-01-02','t:v1','futures_trend','@ES','us',1.0)"))
+        c.execute(text("CREATE TABLE IF NOT EXISTS market_price_daily "
+                       "(symbol TEXT, region TEXT, ts TEXT, close REAL, close_tr REAL)"))
+        # futures: close only, no close_tr (which is how the backfill writes them)
+        c.execute(text("INSERT INTO market_price_daily(symbol,region,ts,close,close_tr) VALUES"
+                       "('@ES','us','2026-01-02',5000.0,NULL),"
+                       "('@ES','us','2026-02-02',5500.0,NULL)"))
+        # an ETF with close only must stay UNPRICED — the dividend-blindness rule
+        c.execute(text("INSERT INTO market_price_daily(symbol,region,ts,close,close_tr) VALUES"
+                       "('SPY','us','2026-01-02',400.0,NULL),"
+                       "('SPY','us','2026-02-02',440.0,NULL)"))
+        c.commit()
+
+        r = dm.mark_book(c, "2026-01-02", "t:v1", "futures_trend", "2026-02-02")
+        assert r["ok"], f"futures book refused: {r}"
+        assert r["book_return"] == pytest.approx(0.10, abs=1e-6), r
+
+        px = dm._prices_asof(c, ["@ES", "SPY"], "2026-02-02")
+        assert "@ES" in px, "futures symbol not priced from close"
+        assert "SPY" not in px, (
+            "an ETF was priced from `close` — the dividend-blindness fallback has leaked back in")

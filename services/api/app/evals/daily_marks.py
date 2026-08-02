@@ -74,7 +74,33 @@ def _prices_asof(conn, symbols, target: str) -> dict:
             conn.rollback()
         except Exception:
             pass
-    missing = [s for s in syms if s not in out]
+    # FUTURES ('@SYM') read `close`, deliberately. The no-fallback-to-`close` rule exists to stop an
+    # ETF being silently DIVIDEND-BLIND (see price_source) -- futures pay no dividends, so `close` IS
+    # their total return, and `close_tr` is never populated for them. This also matches how the pods
+    # themselves measure: futures_pod and cot_pod both read `close` for '@SYM'. Scoped strictly to the
+    # '@' prefix so no equity or ETF can reach this path.
+    fut = [s for s in syms if s.startswith("@") and s not in out]
+    if fut:
+        try:
+            rows = conn.execute(text(
+                "SELECT symbol, substr(CAST(ts AS text),1,10), close FROM market_price_daily "
+                "WHERE symbol IN :t AND region='us' AND close IS NOT NULL AND close > 0 "
+                "  AND substr(CAST(ts AS text),1,10) >= :lo AND substr(CAST(ts AS text),1,10) <= :hi"
+            ).bindparams(bindparam("t", expanding=True)),
+                {"t": fut, "lo": lo, "hi": target}).fetchall()
+            bf: dict = {}
+            for sy, d, c in rows:
+                if bf.get(sy) is None or d > bf[sy]:
+                    bf[sy] = d
+                    out[sy] = float(c)
+        except Exception as e:  # noqa: BLE001
+            log.warning("_prices_asof futures leg failed: %s", e)
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+
+    missing = [s for s in syms if s not in out and not s.startswith("@")]
     if missing:
         try:
             rows = conn.execute(text(
@@ -109,19 +135,63 @@ def _leg_return(conn, w: dict, anchor: str, mark_date: str) -> tuple:
     """(weighted return, n_priced, priced_weight_share) for one weight vector."""
     if not w:
         return None, 0, 0.0
-    p0 = _prices_asof(conn, list(w), anchor)
-    p1 = _prices_asof(conn, list(w), mark_date)
+    px_syms = [s for s in w if not s.startswith("FX_")]
+    p0 = _prices_asof(conn, px_syms, anchor)
+    p1 = _prices_asof(conn, px_syms, mark_date)
+
+    # FX_<CCY> are PSEUDO-SYMBOLS with no price row anywhere; settlement resolves them through the
+    # DEX-based hook, which returns a RETURN rather than a pair of prices. Only ~6 exist, so a
+    # per-symbol call is fine here — reusing the settlement path keeps the mark and the seal on one
+    # definition of an FX carry return instead of two that could drift.
+    fx_ret: dict = {}
+    fx_syms = [s for s in w if s.startswith("FX_")]
+    if fx_syms:
+        h = (datetime.strptime(mark_date, "%Y-%m-%d").date()
+             - datetime.strptime(anchor, "%Y-%m-%d").date()).days
+        for s in fx_syms:
+            try:
+                v = fl._fx_fwd_return(conn, s[3:], anchor, h)
+                if v is not None:
+                    fx_ret[s] = float(v)
+            except Exception as e:  # noqa: BLE001
+                log.warning("_leg_return FX leg failed for %s: %s", s, e)
+
     tot = sum(abs(v) for v in w.values()) or 1.0
     r = 0.0
     n = 0
     pw = 0.0
     for s, wt in w.items():
+        if s in fx_ret:
+            r += wt * fx_ret[s]
+            n += 1
+            pw += abs(wt)
+            continue
         a, b = p0.get(s), p1.get(s)
         if a and b and a > 0:
             r += wt * (b / a - 1.0)
             n += 1
             pw += abs(wt)
     return r, n, pw / tot
+
+
+
+def _upsert_sql(conn) -> str:
+    """The mark upsert, in one place. A mark is revisable by design (late price corrections), so it
+    must UPDATE rather than append — and the flat-book branch and the normal branch must not drift
+    apart on that."""
+    if conn.engine.dialect.name == "sqlite":
+        return ("INSERT OR REPLACE INTO paper_book_daily_marks"
+                "(model_version,book_type,anchor_date,mark_date,region,book_return,"
+                "benchmark_return,active_return,n_positions,n_priced,priced_weight) "
+                "VALUES(:mv,:bt,:a,:d,:r,:br,:bench,:act,:np,:npr,:pw)")
+    return ("INSERT INTO paper_book_daily_marks"
+            "(model_version,book_type,anchor_date,mark_date,region,book_return,benchmark_return,"
+            "active_return,n_positions,n_priced,priced_weight) "
+            "VALUES(:mv,:bt,:a,:d,:r,:br,:bench,:act,:np,:npr,:pw) "
+            "ON CONFLICT (model_version,book_type,anchor_date,mark_date,region) DO UPDATE SET "
+            "book_return=EXCLUDED.book_return, benchmark_return=EXCLUDED.benchmark_return, "
+            "active_return=EXCLUDED.active_return, n_priced=EXCLUDED.n_priced, "
+            "priced_weight=EXCLUDED.priced_weight")
 
 
 def mark_book(conn, anchor: str, model_version: str, book_type: str, mark_date: str,
@@ -136,6 +206,23 @@ def mark_book(conn, anchor: str, model_version: str, book_type: str, mark_date: 
         w = _weights(conn, anchor, model_version, book_type, region)
         if not w:
             return {"ok": False, "error": "no_sealed_weights", "anchor": anchor}
+        # A FLAT book (every weight zero) is a legitimate state, not a failure: `long_vol_tail_mt`
+        # holds VIXM at weight 0.0 when the tail hedge is stood down, and its return really is zero.
+        # Without this branch the gross-weight denominator collapses, priced_weight computes as 0.0,
+        # and the book is reported as `unsupported_instrument_class` -- an instrument problem it does
+        # not have. Record the zero instead of refusing; a hedge sitting flat is monitoring signal.
+        gross = sum(abs(v) for v in w.values())
+        if gross <= 1e-12:
+            _flat_sql = _upsert_sql(conn)
+            conn.execute(text(_flat_sql), {"mv": model_version, "bt": book_type, "a": anchor,
+                                           "d": mark_date, "r": region, "br": 0.0, "bench": None,
+                                           "act": None, "np": len(w), "npr": 0, "pw": 1.0})
+            conn.commit()
+            return {"ok": True, "anchor": anchor, "mark_date": mark_date,
+                    "model_version": model_version, "book_type": book_type,
+                    "book_return": 0.0, "benchmark_return": None, "active_return": None,
+                    "flat_book": True, "readout": "FLAT — every sealed weight is zero",
+                    "n_positions": len(w), "n_priced": 0, "priced_weight": 1.0}
         br, n, pw = _leg_return(conn, w, anchor, mark_date)
         if br is None or pw < MIN_PRICED_WEIGHT:
             # DISTINGUISH the two causes; conflating them hides a structural gap behind what looks
@@ -146,7 +233,14 @@ def mark_book(conn, anchor: str, model_version: str, book_type: str, mark_date: 
             # weight is a genuine coverage shortfall in an otherwise supported book.
             err = ("unsupported_instrument_class" if pw <= 1e-9
                    else "insufficient_price_coverage")
+            # NAME the unpriced symbols. "insufficient coverage" alone is not actionable; the actual
+            # causes are per-symbol and operational (a stale ETF feed, a never-backfilled close_tr),
+            # and an operator needs the tickers to chase, not a ratio.
+            _have = _prices_asof(conn, [x for x in w if not x.startswith("FX_")], mark_date)
+            _miss = sorted(x for x in w if x not in _have and not x.startswith("FX_"))
             return {"ok": False, "error": err,
+                    "unpriced_symbols": _miss[:20],
+                    "n_unpriced": len(_miss),
                     "priced_weight": round(pw, 4), "min_required": MIN_PRICED_WEIGHT,
                     "note": ("this mark layer prices equities (sharadar_sep) and ETFs "
                              "(market_price_daily.close_tr) only; futures/FX legs are NOT covered"
@@ -168,20 +262,7 @@ def mark_book(conn, anchor: str, model_version: str, book_type: str, mark_date: 
                         "priced_weight": round(bpw, 4), "anchor": anchor}
         active = (br - bench_r) if bench_r is not None else None
 
-        is_sqlite = conn.engine.dialect.name == "sqlite"
-        sql = ("INSERT OR REPLACE INTO paper_book_daily_marks"
-               "(model_version,book_type,anchor_date,mark_date,region,book_return,benchmark_return,"
-               "active_return,n_positions,n_priced,priced_weight) "
-               "VALUES(:mv,:bt,:a,:d,:r,:br,:bench,:act,:np,:npr,:pw)"
-               if is_sqlite else
-               "INSERT INTO paper_book_daily_marks"
-               "(model_version,book_type,anchor_date,mark_date,region,book_return,benchmark_return,"
-               "active_return,n_positions,n_priced,priced_weight) "
-               "VALUES(:mv,:bt,:a,:d,:r,:br,:bench,:act,:np,:npr,:pw) "
-               "ON CONFLICT (model_version,book_type,anchor_date,mark_date,region) DO UPDATE SET "
-               "book_return=EXCLUDED.book_return, benchmark_return=EXCLUDED.benchmark_return, "
-               "active_return=EXCLUDED.active_return, n_priced=EXCLUDED.n_priced, "
-               "priced_weight=EXCLUDED.priced_weight")
+        sql = _upsert_sql(conn)
         conn.execute(text(sql), {"mv": model_version, "bt": book_type, "a": anchor, "d": mark_date,
                                  "r": region, "br": br, "bench": bench_r, "act": active,
                                  "np": len(w), "npr": n, "pw": pw})
