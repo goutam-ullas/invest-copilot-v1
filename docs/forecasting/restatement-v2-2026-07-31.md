@@ -489,3 +489,44 @@ measured values are **s̄ = 0.40** and **ρ = 0.0095**. The much lower ρ raises
 but the formula does not describe this book — realized equal-capital Sharpe is 0.684 against a
 predicted ~1.6, because pod vols span 5.0% to 30.9% and equal-*capital* is nowhere near equal-*risk*.
 Allocation alone already moves 0.684 → 1.661.
+
+---
+
+## Addendum 2026-08-02 — a fourth correction, to the same memo's §2
+
+`path-to-elite-sharpe-v1.md` §2 named the transfer coefficient "the largest free multiplier in the
+stack" and "the single highest-return work available," worth **1.4–1.8× on IR**. It was built and
+measured. **The claim is false on this book, and both of its cited endpoints were also wrong.**
+
+| | §2 assumed | measured |
+|---|---|---|
+| TC, tercile sort | 0.45–0.60 | **0.361** L/S · **0.324** long-only |
+| TC, MVO vs a risk model | 0.80–0.90 | **0.664** |
+| IR multiplier delivered | 1.4–1.8× | **none** |
+
+Four measurements over 256–259 months agree. On the long-only ACTIVE book — the only one with
+surviving alpha — raising TC 2.49× moved Sharpe **0.620 → 0.472**, with max drawdown going −8.3% →
+−25.3%. A pre-registered follow-up that calibrated score → E[r] walk-forward also **KILLED**: no arm
+cleared its bar.
+
+**The mechanism, which is the part worth carrying forward.** §2's diagnosis of the tercile sort was
+mechanically right — it does discard magnitude, TC really is ~0.36. The *inference* was wrong,
+because **the score is not proportional to expected return.** Measured by within-sector decile:
+
+| D0 | D1 | D2–D4 | D5 | D6 | D7 | D8 | D9 |
+|---|---|---|---|---|---|---|---|
+| **−1.02%** | −0.16% | ~0.00% | +0.20% | +0.26% | **+0.29%** | +0.23% | **+0.14%** |
+
+Non-monotone at the top, 88% of the spread in D0 alone, D2–D4 statistical zeros. Weighting
+proportionally to score funds the noise and overweights the weakest part of the long side, so
+maximising TC **misallocates by construction**. And because the positive side is nearly flat, almost
+all exploitable content is "avoid D0" — which a long-only tercile book already does by never buying
+the bottom third.
+
+**This is the same conclusion the borrow work reached from the other direction.** The QV signal's real
+content is a **short-side** effect; the short side is unborrowable; the L/S book dies at t = 0.09 once
+borrow is priced. Construction cannot recover what is not there.
+
+**Nothing published changes.** `qv_active:v1` stands; MVO is not adopted and has no production
+importer; the risk model is retained for reporting only. Detail:
+`result-construction-lever-v1.md`, `result-score-calibration-v1.md`.

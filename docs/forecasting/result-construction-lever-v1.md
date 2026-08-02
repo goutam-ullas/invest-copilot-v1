@@ -1,10 +1,28 @@
-# Result: the construction lever — TC doubled, return did not move
+# The construction lever — CANONICAL RECORD. Built, measured, **killed**.
 
-**Status:** NEGATIVE for the plan's central Phase-2 claim. Published as a correction to
-`docs/forecasting/path-to-elite-sharpe-v1.md`.
-**Date:** 2026-08-01 · **Commits:** `93ed84b1` (risk model), `8dcff3c2` (optimiser), `7384f332` (result)
-**Code:** `app/evals/risk_model.py`, `app/evals/mvo.py`,
-`scripts/{measure_transfer_coefficient,backtest_mvo_construction,measure_ic_by_decile}.py`
+**This is the consolidated record of Phase 2 (2A → 2B → 2E).** Read this first; the other documents
+below are the registration and the per-test detail.
+
+**Status:** NEGATIVE, and closed. The lever is declared dead. `qv_active:v1` stands unchanged, MVO is
+not adopted and has no production importer, the risk model is retained for **reporting only**.
+**Dates:** 2026-08-01 (2A/2B) → 2026-08-02 (2E, resolved).
+
+### Where the knowledge lives
+
+| document | role |
+|---|---|
+| **this file** | the whole arc, the mechanism, the consequences |
+| `result-score-calibration-v1.md` | 2E detail — arm table, the three gates, shape stability |
+| `prereg-score-calibration-v1.md` | 2E's registration, written before the code (the commitment device) |
+| `path-to-elite-sharpe-v1.md` §2 + STATUS | the original claim, now marked FALSIFIED |
+| `adversarial-review-quant-stack-v1.md` F11 | "no book-level factor risk model" — now RESOLVED |
+| `restatement-v2-2026-07-31.md` addendum | the correction, in the canonical before/after ledger |
+
+**Commits:** `93ed84b1` risk model · `8dcff3c2` MVO · `7384f332` decile diagnosis · `c89ee1f3`
+long-only result · `fbe3d710` 2E pre-registration · `ff1be6ac` calibrator · `9871c3da` 2E KILL.
+**Code:** `app/evals/{risk_model,mvo,score_calibration}.py`,
+`scripts/{measure_transfer_coefficient,backtest_mvo_construction,measure_ic_by_decile,backtest_score_calibration}.py`.
+**Guards:** 24 across `tests/test_{risk_model,mvo,score_calibration}.py`, every one sabotage-tested.
 
 ---
 
@@ -98,13 +116,48 @@ here they are not. This also reconciles the surviving long-only book: D7–D9 av
 
 ---
 
+## 2E — the follow-up that tested the fix. Also KILL.
+
+The obvious remedy was to map score → expected return *before* any optimiser sees it. That was
+pre-registered (`prereg-score-calibration-v1.md`, kill criterion fixed before the code existed,
+because the non-monotonicity had been found by inspecting the full in-sample profile) and run
+walk-forward over 256 months. Detail in `result-score-calibration-v1.md`; the summary:
+
+| arm | alpha → construction | Sharpe | maxDD | clears the bar? |
+|---|---|---|---|---|
+| A | raw z → tercile *(production)* | 0.606 | −8.3% | — |
+| B | raw z → MVO | 0.497 | −23.2% | MISS |
+| **C** | **calibrated → proportional** | **0.723** | **−7.4%** | **MISS** — P = 0.772 vs 0.90 |
+| D | calibrated → MVO *(PRIMARY)* | 0.531 | −22.5% | MISS — 2 of 3 gates |
+
+**KILL. No arm cleared the bar.** Arm C posted the best point estimates of the entire phase and still
+missed; the 0.90 threshold existed precisely so an attractive near-miss could not be argued into a win
+afterwards. It is a forward-validation lead, not an adoption.
+
+**Two things the 2E arms settle that 2B could not:**
+
+1. **The optimiser is the problem, not the alpha.** Every MVO arm blows the drawdown gate whatever
+   alpha it is fed (−23.2%, −22.5%, and −31.6% on the L/S book, against a −8.3% baseline). The one arm
+   *without* an optimiser improved on every dimension. Four measurements now agree.
+2. **Calibration structurally cannot help a long-only book here.** The fitted map is
+   −2.58% at bin 0 and then nearly **flat** (+0.10% to +0.45%) across bins 1–9. Essentially all
+   exploitable content is "avoid the bottom decile" — and a long-only tercile book already does that
+   by never buying the bottom third. There is almost nothing left to add.
+
 ## What this changes
 
-**The fix is upstream of the optimiser.** Map score → expected return (a calibrated, monotone-safe
-transform fitted walk-forward) *before* any construction step sees it. The optimiser is then working
-on a quantity it is entitled to assume is proportional to return. The risk model and MVO built here
-are not wasted — they are the second half of that pipeline, and the risk model stands on its own as
-the first covariance estimate in the stack (factor exposures, marginal risk, tail attribution).
+**The next lever is SIGNAL, not construction.** That is the load-bearing conclusion. The QV score's
+real content is a **short-side** effect, and the short side is unborrowable — which is the same answer
+the borrow work reached from the other direction (L/S alpha dies at t = 0.09 once borrow is priced).
+Construction sophistication cannot recover what is not there, and this phase spent its budget
+establishing that rather than assuming it.
+
+**The risk model survives on its own merits.** It is the first covariance estimate in the stack and
+supplies factor exposures (`B'w` — what the book is actually betting on), marginal risk, and tail
+attribution. It closes F11. It is retained for **reporting**, not allocation.
+
+**MVO is shelved, not deleted.** `app/evals/mvo.py` has no production importer. It remains the second
+half of any future pipeline should a signal arrive whose score *is* proportional to expected return.
 
 **Explicitly NOT a finding — do not act on it.** D5–D8 averaging above D7–D9 is an **in-sample**
 observation across all 259 months. Selecting on it is exactly the selection bias this workstream

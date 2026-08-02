@@ -1,6 +1,10 @@
 # Result: 2E — score calibration does not rescue the construction lever. **KILL.**
 
-*2026-08-02 · resolves `prereg-score-calibration-v1.md` · follows `result-construction-lever-v1.md`*
+*2026-08-02 · resolves `prereg-score-calibration-v1.md`*
+
+> **This is the 2E detail record.** The consolidated account of the whole construction-lever
+> investigation (2A → 2B → 2E), including the mechanism and the consequences, is
+> **`result-construction-lever-v1.md`** — read that first.
 
 **VERDICT: KILL, per the pre-registered criterion.** MVO stays out of production, `qv_active:v1`
 stands unchanged, and Phase 2C/2D resume as originally sequenced. The construction lever is declared

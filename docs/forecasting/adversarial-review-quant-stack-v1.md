@@ -303,7 +303,29 @@ per-pod P&L over a fixed stress panel (1998, 2000-02, 2008, 2011, 2015-08, 2018-
 numbers exist in the comments already; they need to be a gate, not a note. `copula.py` sits unused in the product
 engine and is the right tool for the tail-dependence half.
 
-### F11 — MEDIUM. There is no factor risk model at the book level.
+### F11 — MEDIUM. There is no factor risk model at the book level. **[RESOLVED 2026-08-02]**
+
+> **RESOLVED.** `app/evals/risk_model.py` is the stack's first covariance estimate: a PIT factor model
+> `Σ = B F B' + D` (market + sector dummies + 5 PCA factors on the residual), estimated on the
+> `sharadar_sep` daily panel, numpy only. The N×N matrix is never formed — `w'Σw` is evaluated as
+> `(B'w)'F(B'w) + Σdᵢwᵢ²`, O(NK) — which is what makes it tractable at ~3,400 names on ~344
+> observations and answers the "PIT covariance-inversion blow-up" that `combined_book:410` cited as
+> its reason for having no risk model. Estimable at 18/18 anchors tested. Supplies `factor_exposures`
+> (B'w — what the book is actually betting on), `marginal_risk`, and portfolio vol.
+>
+> **Caveat this memo could not have anticipated:** the risk model is retained for *reporting*, not
+> allocation. The optimiser built on top of it was measured and killed — see the STATUS block in
+> `path-to-elite-sharpe-v1.md` §2 and `result-construction-lever-v1.md`. F11's diagnosis (you cannot
+> separate alpha from unintended factor tilt) was correct and is now fixed; the *prescription* that
+> followed it into §2 of the strategy memo — optimise against that model — was tested and does not
+> pay on this book.
+>
+> One defect the build exposed, worth recording because it is invisible without a risk model: a
+> cross-sectional factor return is `f̂ = f + Mε`, so `cov(f̂)` is biased UP by exactly `M D M'` and
+> charged at full weight to any portfolio aligned with a loading, on top of the diagonal idio the same
+> portfolio already pays. ~0.1% of market variance at N = 3,000 but `d/8` for a sector holding 8
+> names — worst exactly where a concentrated book sits. Corrected, then eigenvalue-clipped to keep F
+> PSD, since a negative variance is a "risk-free" direction an optimiser levers into.
 
 Sector-neutral + dollar-neutral is not factor-neutral. Nothing in the stack estimates the *combined book's*
 exposure to market beta, size, value, momentum, quality, low-vol, or crowding — so there is no way to separate

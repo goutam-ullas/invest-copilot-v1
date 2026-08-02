@@ -24,6 +24,57 @@
 > * `merger_arb` shows mkt beta **0.438** and HML **0.585** — materially less orthogonal than its
 >   unconditional correlation implied, which is direct evidence for §4's tail-dependence argument.
 
+> ## STATUS 2026-08-02: **§2 IS FALSIFIED. The transfer-coefficient lever was built, measured, and killed.**
+>
+> §2 below calls TC "the largest free multiplier in the stack" and "the single highest-return work
+> available," worth 1.4–1.8× on IR. **That claim is now tested and false on this book.** Both of its
+> cited endpoints were also wrong, in the same direction.
+>
+> | | §2 assumed | **measured** |
+> |---|---|---|
+> | TC, tercile sort | 0.45–0.60 | **0.361** (L/S) / **0.324** (long-only) |
+> | TC, MVO vs a risk model | 0.80–0.90 | **0.664** (θ=1) |
+> | IR multiplier delivered | 1.4–1.8× | **none** |
+>
+> Four independent measurements, 256–259 months each, all agreeing:
+>
+> | test | TC lift | Sharpe |
+> |---|---|---|
+> | L/S, MVO on raw z | 2.14× | 0.170 → 0.143 (paired t = −0.20) |
+> | long-only active, MVO on raw z | 2.49× | 0.620 → 0.472 (P(better) = 0.215) |
+> | long-only active, MVO on **calibrated** alpha | — | 0.606 → 0.531 |
+> | L/S, MVO on calibrated alpha | — | 0.145 → 0.004 |
+>
+> **The optimiser is the problem, not the alpha.** Every MVO arm blows the drawdown gate whatever
+> alpha it is fed (−23.2%, −22.5%, −31.6% vs the baseline's −8.3%), while the one arm *without* an
+> optimiser improved on every dimension. §2's diagnosis of the tercile sort was mechanically correct —
+> it does discard magnitude, TC really is ~0.36 — but the inference that recovering that magnitude
+> raises IR does not hold, because **the score is not proportional to expected return.** The decile
+> profile is non-monotone at the top (D7 +0.29% > D8 +0.23% > D9 +0.14%), 88% of the whole spread sits
+> in D0, and D2–D4 are statistical zeros. Weighting proportionally to score therefore funds noise and
+> overweights the weakest part of the long side. Maximising TC *misallocates by construction*.
+>
+> A follow-up (2E) calibrated score → E[r] walk-forward and re-ran all four arms under a
+> pre-registered kill criterion. **Also KILL** — no arm cleared the bar. The fitted map is nearly flat
+> above bin 0 (+0.10% to +0.45%), so essentially all exploitable content is "avoid the bottom decile",
+> which a long-only tercile book already does by never buying it. **The signal's real content is a
+> SHORT-side effect and the short side is unborrowable**, closing the loop with the L/S book dying at
+> t = 0.09 once borrow was priced.
+>
+> **Consequences.** MVO (`app/evals/mvo.py`) is NOT adopted and has no production importer. The risk
+> model (`app/evals/risk_model.py`) stands on its own — it is the first covariance estimate in the
+> stack and supplies factor exposures, marginal risk and tail attribution. §5's roadmap row *"Mean-
+> variance optimizer with t-cost penalty — TC 0.5 → 0.85, ~1.5× IR on every equity book"* should be
+> read as **withdrawn**. **The next lever is SIGNAL, not construction.**
+>
+> Full record: `result-construction-lever-v1.md`, `result-score-calibration-v1.md`,
+> `prereg-score-calibration-v1.md`.
+>
+> One live lead, deliberately NOT acted on: calibrated alpha with **proportional** weighting (no
+> optimiser) posted the best point estimates of the phase — Sharpe 0.723 vs the production 0.606,
+> better drawdown, t 3.34, DSR 0.997 — but its paired bootstrap was 0.772 against a pre-declared 0.90.
+> A near-miss is a miss. It needs its own forward pre-registration.
+
 **Premise.** Assume F1–F12 are fixed: honest frictions, no outcome winsorization, exit-side survivorship, a real
 block bootstrap, factor attribution, one pre-registered allocator. The measurement is now trustworthy. The
 question is what has to change *architecturally* to get from the resulting number (my estimate: net portfolio
