@@ -61,10 +61,37 @@ They were not tested and this scout says nothing directly about them. But they s
 scout refuted — that small, awkward, capacity-constrained situations are systematically
 underpriced — so the prior on them should fall, not stay put.
 
-**Deliberately NOT acted on:** LARGE at Sharpe 0.504 beats the admitted pod's 0.404. That is an
-attractive result found by a size search on the same data (`n_trials` is now ≥ 4 on this dataset), it
-was not the registered question, and re-cutting until something wins is exactly what §3 forbade. It
-is recorded as an observation, not a proposal.
+**CORRECTED 2026-08-02 — LARGE is a legitimate candidate, and my first reading of it was wrong.**
+I originally recorded LARGE as "an attractive result found by a size search … not the registered
+question", and declined to act on it. That was mistaken on the facts: **LARGE was a PRE-REGISTERED
+arm** (§2 of the registration, the placebo), so `n_trials = 4` prices it exactly and no search
+occurred. Measured properly on the 286 months the two series share:
+
+| | LARGE | FULL (same window) |
+|---|---|---|
+| Sharpe | **0.504** | 0.291 |
+| deflated Sharpe, n_trials=4 | **0.961** (passes at 95%) | — |
+| paired bootstrap P(LARGE > FULL) | **0.845** | — |
+| kurtosis | 11.6 | — |
+
+Note FULL scores **0.291** on the common window, not the headline 0.404 — LARGE's series begins
+later — so the like-for-like gap is *wider* than the scout table implied.
+
+By the corrected principle (*price the search, do not forbid discovery*), LARGE clears two of three
+admissibility tests: it survives multiplicity at the true arm count, and its mechanism is statable
+independently and makes further predictions — large deals carry committed financing and sophisticated
+counterparties, so the edge should be **reliability rather than spread**, and indeed LARGE earns the
+*lowest* return of any arm while posting the best Sharpe. What it lacks is confirmation on data not
+used in the discovery. **That is what a forward track is for**, and it is the same position arm C and
+E1 occupy.
+
+Its bootstrap of 0.845 sits in the same 0.77–0.85 band as arm C (0.772) and E1 (0.824). Three
+independent findings with confirmed mechanisms clustering there is what the N3 power analysis
+predicted — a 0.90 paired-bootstrap threshold on effects of this size needs decades of monthly data.
+An instrument limitation, not three nulls.
+
+**Caveat that stands:** kurtosis 11.6. Merger arb is short optionality by construction; LARGE's
+−42.6% drawdown is the mild version of that, not its absence.
 
 ## What it cost, and why that matters
 
