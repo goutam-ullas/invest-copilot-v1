@@ -19,6 +19,7 @@ It measures whether the mechanism exists and survives costs.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
@@ -66,6 +67,21 @@ def _rate_at(curve: dict, keys: list, d: str) -> float | None:
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--start-year", type=int, default=None,
+                    help="first IPO vintage to include (inclusive)")
+    ap.add_argument("--end-year", type=int, default=None,
+                    help="last IPO vintage to include (inclusive)")
+    ap.add_argument("--as-of", default=None,
+                    help="evaluation date; names whose 1-year window is not complete by this date "
+                         "are EXCLUDED rather than measured on a partial window")
+    args = ap.parse_args()
+
+    # The 2019-2023 sample and the pre-registered 2024-2026 holdout live in the SAME table. Measuring
+    # without a vintage filter would silently blend them and destroy the separation the holdout test
+    # depends on, so the window is always stated in the output rather than assumed.
+    as_of = date.fromisoformat(args.as_of) if args.as_of else date.today()
+
     _ensure_env()
     from sqlalchemy import bindparam, text
 
@@ -80,13 +96,36 @@ def main() -> int:
         # 21 unit tickers carry more than one 424B4 (amended or re-filed prospectuses). Keeping
         # both would count the same SPAC twice and quietly overweight whichever names re-filed.
         seen, events = set(), []
+        n_vintage = n_truncated = 0
         for r in rows:
             k = str(r["symbol"] or "").upper()
             if k in seen:
                 continue
+            ipo_s = str(r["ipo_date"] or "")[:10]
+            try:
+                ipo = date.fromisoformat(ipo_s)
+            except ValueError:
+                continue
+            if args.start_year and ipo.year < args.start_year:
+                n_vintage += 1
+                continue
+            if args.end_year and ipo.year > args.end_year:
+                n_vintage += 1
+                continue
+            # TRUNCATION. A SPAC that listed less than a year ago has no complete observation
+            # window. Measuring it on a partial window would mix a 3-month read with a 12-month one
+            # and bias toward whatever the market did most recently. Excluded, never extrapolated.
+            if ipo + timedelta(days=OBS_WINDOW_DAYS) > as_of:
+                n_truncated += 1
+                continue
             seen.add(k)
             events.append(r)
-        print(f"filings={len(rows)}  distinct SPACs={len(events)}")
+        window = (f"{args.start_year or 'all'}-{args.end_year or 'all'}")
+        print(f"filings={len(rows)}  vintage_window={window}  as_of={as_of}")
+        print(f"  excluded: out_of_vintage={n_vintage}  incomplete_window={n_truncated}")
+        print(f"  distinct SPACs in scope={len(events)}")
+        if not events:
+            raise SystemExit("no SPACs in the requested window")
         res = resolve_share_tickers(c, events)
         resolved = res["resolved"]
         print(f"events={res['stats']['events']}  resolved={res['stats']['resolved']}  "
