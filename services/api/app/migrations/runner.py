@@ -1316,6 +1316,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260802_0235",
         module="app.migrations.versions.v20260802_0236_spac_trust_events",
     ),
+    Migration(
+        revision="20260802_0237",
+        down_revision="20260802_0236",
+        module="app.migrations.versions.v20260802_0237_job_run_log",
+    ),
 ]
 
 

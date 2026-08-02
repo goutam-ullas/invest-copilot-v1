@@ -76,7 +76,30 @@ def main() -> int:
 
     from app.evals import qv_pod as qp
     from app.evals import forward_ledger as fl
+    from app.evals.job_run_log import JobRun
 
+    # EVIDENCE THAT THIS RAN, separate from what it produced. The scheduled machine fired once and
+    # exited 0 having written nothing, because the marks for that date already existed — which is
+    # correct behaviour that looks identical to never having run. Without a row here, "the daily job
+    # is working" is unfalsifiable. Written on the success, no-op AND exception paths.
+    with JobRun("equity_tracks_daily") as run:
+        rc = _run(anchor, out, qp, fl)
+        run.exit_code = rc
+        marks = out.get("marks") or {}
+        run.record(
+            attempted=len(out.get("tracks") or []) + int(marks.get("attempted") or 0),
+            written=sum(1 for t in out.get("tracks") or [] if t.get("ok"))
+                    + int(marks.get("marked") or 0),
+            refused=sum(1 for t in out.get("tracks") or [] if not t.get("ok"))
+                    + int(marks.get("refused") or 0),
+            payload={"anchor": anchor, "tracks": out.get("tracks"), "marks": marks,
+                     "settle_book": out.get("settle_book")},
+        )
+    return rc
+
+
+def _run(anchor: str, out: dict, qp, fl) -> int:
+    """The work itself. Split out so JobRun wraps every exit path including an exception."""
     # ---- the three equity arbitration tracks, all on the SAME anchor ---------------------------
     # They must share a grid or the pairwise comparison has no overlapping anchors to compare.
     for label, fn in (("qv_active_lo", qp.persist_qv_active_book),
