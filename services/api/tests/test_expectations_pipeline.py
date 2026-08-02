@@ -588,3 +588,83 @@ def test_variant_does_not_double_count_the_seats(db_engine, monkeypatch):
         published = P.run_symbol("NVDA", "us", conn=conn, run_llm=False)
         variant = P.run_scales_off_variant(published, "us", conn=conn)
     assert "_seats" not in variant and "_seat_meta" not in variant
+
+
+# ── batch wiring for the scales_off twin ────────────────────────────────────
+
+def test_batch_does_not_accrue_the_variant_by_default(db_engine, monkeypatch):
+    """OFF is the default and the default must be a true no-op — not "enabled but
+    writes nothing", which reads identically in a summary."""
+    monkeypatch.setenv("XE_ENGINE_ENABLED", "1")
+    monkeypatch.delenv("XE_SCALES_OFF_VARIANT_ENABLED", raising=False)
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+
+    called = []
+    monkeypatch.setattr(P, "run_scales_off_variant",
+                        lambda *a, **k: called.append(1))
+
+    res = P.run_symbol_batch(["NVDA"], "us", run_llm=False)
+    assert res["ok"] and res["symbols_ok"] == 1
+    assert called == []
+    assert res["scales_off_enabled"] is False
+    assert res["scales_off_attempted"] == 0
+    with db_engine.connect() as conn:
+        n = conn.execute(text(
+            "SELECT COUNT(*) FROM forecast_ledger WHERE model_version=:mv"),
+            {"mv": P.SCALES_OFF_MODEL_VERSION}).scalar()
+    assert n == 0
+
+
+def test_batch_accrues_the_variant_when_enabled(db_engine, monkeypatch):
+    monkeypatch.setenv("XE_ENGINE_ENABLED", "1")
+    monkeypatch.setenv("XE_SCALES_OFF_VARIANT_ENABLED", "1")
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+
+    res = P.run_symbol_batch(["NVDA"], "us", run_llm=False)
+    assert res["ok"] and res["symbols_ok"] == 1
+    assert res["scales_off_enabled"] is True
+    # attempted AND written — a silent 0 written with attempted>0 is the
+    # write-failure signature this batch's docstring warns about
+    assert res["scales_off_attempted"] == 1
+    assert res["scales_off_written"] == 1
+    assert res["scales_off_errored"] == 0
+
+    with db_engine.connect() as conn:
+        rows = conn.execute(text(
+            "SELECT model_version, COUNT(*) FROM forecast_ledger "
+            "WHERE symbol='NVDA' AND object_type='price_quantiles' "
+            "GROUP BY model_version")).fetchall()
+    got = {r[0]: r[1] for r in rows}
+    # the published seat AND its twin, one each — the twin must not replace it
+    assert got.get(P.MODEL_VERSION) == 1, got
+    assert got.get(P.SCALES_OFF_MODEL_VERSION) == 1, got
+
+
+def test_a_failing_variant_cannot_break_the_published_row(db_engine, monkeypatch):
+    """The whole point of running it last and in its own savepoint. An experiment
+    that can fail the row a user reads is not worth running."""
+    monkeypatch.setenv("XE_ENGINE_ENABLED", "1")
+    monkeypatch.setenv("XE_ENGINE_WRITE_COMPAT", "1")
+    monkeypatch.setenv("XE_SCALES_OFF_VARIANT_ENABLED", "1")
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+
+    def _boom(*a, **k):
+        raise RuntimeError("variant exploded")
+    monkeypatch.setattr(P, "run_scales_off_variant", _boom)
+
+    res = P.run_symbol_batch(["NVDA"], "us", run_llm=False)
+    assert res["ok"] is True
+    assert res["symbols_ok"] == 1          # the published row still landed
+    assert res["errored"] == 0             # …and was not counted as an error
+    assert res["scales_off_errored"] == 1  # the failure IS reported, not swallowed
+    assert res["scales_off_written"] == 0
+    with db_engine.connect() as conn:
+        assert conn.execute(text(
+            "SELECT COUNT(*) FROM forecast_ledger WHERE symbol='NVDA' "
+            "AND model_version=:mv"), {"mv": P.MODEL_VERSION}).scalar() == 1
+        assert conn.execute(text(
+            "SELECT COUNT(*) FROM analyst_research WHERE symbol='NVDA'"
+        )).scalar() >= 1

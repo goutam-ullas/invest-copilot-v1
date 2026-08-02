@@ -145,6 +145,23 @@ def _flag_enabled() -> bool:
     return os.getenv("XE_ENGINE_ENABLED", "0").lower() in ("1", "true", "yes")
 
 
+def _scales_off_variant_enabled() -> bool:
+    """Accrue the `scales_off` twin beside every published row. Default OFF.
+
+    A seat nobody calls accrues nothing, which is the failure this whole
+    workstream started from: the arm registry carried a pre-registered comparison
+    and an 18-month kill criterion for a month while writing zero cells, because
+    the writer did not exist. Building `run_scales_off_variant` and never wiring
+    it would have reproduced that exactly one layer up — so the call site exists
+    and the DECISION to accrue is one env var, not a code change.
+
+    Off by default because turning it on doubles the deterministic MC work per
+    symbol (the LLM seats are reused, so there is no model spend) and starts
+    writing a second scoreable row per name. That is a deliberate act.
+    """
+    return os.getenv("XE_SCALES_OFF_VARIANT_ENABLED", "0").lower() in ("1", "true", "yes")
+
+
 def _write_compat_enabled() -> bool:
     """SHIP-DARK SAFETY (the CUTOVER gate): BOTH compat writes — analyst_research
     AND analyst_rankings — are gated behind this flag, default OFF even when the
@@ -1983,6 +2000,10 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
     symbols_ok = abstained = errored = degenerate = 0
     ledger_written = dist_written = compat_research = compat_rankings = 0
     scenario_triggers_written = fundamental_ledger_written = 0
+    # Attempted AND written, not just written. This docstring's own warning —
+    # "a silent 0 with symbols>0 is the Postgres write-failure signature" — only
+    # works if the denominator is reported too.
+    scales_off_attempted = scales_off_written = scales_off_errored = 0
     health: list[dict] = []
     try:
         eng = get_engine()
@@ -2025,6 +2046,30 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
                 except Exception as e:
                     errored += 1
                     log.warning("run_symbol_batch(%s) write rolled back: %s", sym, e)
+
+                # `scales_off` twin — the exit-multiple variant, accrued as its own
+                # scoreable ledger seat so realised prices can settle whether the
+                # ten per-sector constants should be 1.0. Runs AFTER the published
+                # write and in its own savepoint: an experiment must never be able
+                # to fail the row a user reads. Zero LLM spend (the published run's
+                # price-blind seats are reused).
+                if _scales_off_variant_enabled() and not res.get("abstain"):
+                    scales_off_attempted += 1
+                    try:
+                        variant = run_scales_off_variant(
+                            res, region, conn=read_conn, seed=seed, n=n)
+                        if variant is not None:
+                            with write_conn.begin_nested():
+                                if persist_variant_ledger(write_conn, variant):
+                                    scales_off_written += 1
+                    except Exception as e:
+                        scales_off_errored += 1
+                        log.warning("run_symbol_batch(%s) scales_off variant "
+                                    "skipped: %s", sym, e)
+                    try:
+                        read_conn.rollback()
+                    except Exception:
+                        pass
             write_conn.commit()
         return {
             "ok": True, "symbols": len(symbols), "symbols_ok": symbols_ok,
@@ -2037,6 +2082,10 @@ def run_symbol_batch(symbols: list[str], region: str = "us", *,
             "compat_rows_written": compat_research + compat_rankings,
             "scenario_triggers_written": scenario_triggers_written,
             "fundamental_ledger_written": fundamental_ledger_written,
+            "scales_off_enabled": _scales_off_variant_enabled(),
+            "scales_off_attempted": scales_off_attempted,
+            "scales_off_written": scales_off_written,
+            "scales_off_errored": scales_off_errored,
             "health": health,
         }
     except Exception as e:
