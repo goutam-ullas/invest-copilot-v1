@@ -228,7 +228,7 @@ function DivergenceBar({
           left: 0,
           right: 0,
           height: 6,
-          background: "var(--border, rgba(255,255,255,0.10))",
+          background: "var(--border-strong, var(--border))",
           borderRadius: 3,
         }}
       />
