@@ -258,6 +258,41 @@ def test_owner_constraints_drive_policy_snapshot_instead_of_module_constants():
     assert snapshot.caps["maximum_single_issuer_nav"] == 0.03
 
 
+def test_direct_mandate_inputs_cannot_bypass_semantic_validation():
+    invalid = replace(
+        _confirmed_inputs(),
+        primary_objective="invented_objective",
+        measurement_horizon_years=-10,
+        evaluation_rolling_years=-7,
+        cash_hurdle_spread=-0.01,
+        inflation_hurdle_spread=float("inf"),
+        target_annualized_volatility=-0.08,
+        hard_annualized_volatility_ceiling=-0.10,
+        portfolio_drawdown_review_limit=1.2,
+        pilot_drawdown_stop_and_review=-0.15,
+        single_issuer_limit_after_transition=-0.05,
+        leverage_requires_separate_approval=False,
+    )
+
+    snapshot = build_policy_snapshot(invalid)
+
+    assert snapshot.status == "blocked"
+    fields = {issue.field for issue in snapshot.validation_errors}
+    assert {
+        "primary_objective",
+        "measurement_horizon_years",
+        "evaluation_rolling_years",
+        "cash_hurdle_spread",
+        "inflation_hurdle_spread",
+        "target_annualized_volatility",
+        "hard_annualized_volatility_ceiling",
+        "portfolio_drawdown_review_limit",
+        "pilot_drawdown_stop_and_review",
+        "single_issuer_limit_after_transition",
+        "leverage_requires_separate_approval",
+    }.issubset(fields)
+
+
 def test_tier_caps_derive_from_tier_specific_bands():
     tier_1 = build_policy_snapshot(_confirmed_inputs(366_000)).caps
     tier_2 = build_policy_snapshot(_confirmed_inputs(750_000)).caps

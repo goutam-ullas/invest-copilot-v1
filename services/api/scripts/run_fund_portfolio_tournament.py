@@ -113,10 +113,6 @@ def build_report(owner_config: pathlib.Path = DEFAULT_OWNER_PROFILE_PATH) -> dic
             "exact_policy_sleeves_covered": False,
             "starting_portfolio_returns_covered": False,
             "candidate_set_preregistered_before_evaluation": False,
-            "after_tax_returns_covered": False,
-            "policy_currency_returns_covered": False,
-            "exact_cash_hurdle_covered": False,
-            "exact_inflation_hurdle_covered": False,
         },
         config=owner_profile.tournament_config(),
     )

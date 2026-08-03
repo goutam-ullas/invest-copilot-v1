@@ -111,3 +111,82 @@ def test_complete_synthetic_evidence_still_requires_a_materially_dominant_exact_
 
     assert result["selection_authorized"] is False
     assert "leader_does_not_clear_predeclared_dominance_margin" in result["evidence_gaps"]
+
+
+def test_boolean_hurdle_attestations_cannot_replace_return_series():
+    months = _months()
+    result = run_tournament(
+        _panel(),
+        inflation_returns={month: 0.0 for month in months},
+        regime_labels={month: f"regime_{index // 48}" for index, month in enumerate(months)},
+        evidence={
+            "exact_policy_sleeves_covered": True,
+            "starting_portfolio_returns_covered": True,
+            "candidate_set_preregistered_before_evaluation": True,
+            "after_tax_returns_covered": True,
+            "policy_currency_returns_covered": True,
+            "exact_cash_hurdle_covered": True,
+            "exact_inflation_hurdle_covered": True,
+        },
+    )
+
+    assert result["selection_authorized"] is False
+    assert "after_tax_policy_currency_candidate_returns_unavailable" in result["evidence_gaps"]
+    assert "exact_cash_hurdle_returns_unavailable" in result["evidence_gaps"]
+    assert "exact_policy_inflation_returns_unavailable" in result["evidence_gaps"]
+    assert "complete_market_cycle_windows_unavailable" in result["evidence_gaps"]
+    assert "versioned_hurdle_evidence_manifest_unavailable" in result["evidence_gaps"]
+
+
+def test_actual_hurdle_series_drive_selection_qualification():
+    candidates = (
+        TournamentCandidate("exact", "Exact", {"short_treasury": 1.0}, "Strong", True),
+        TournamentCandidate("peer", "Peer", {"aggregate_bonds": 1.0}, "Peer"),
+    )
+    months = _months()
+    common = {
+        "candidates": candidates,
+        "inflation_returns": {month: 0.0 for month in months},
+        "regime_labels": {month: f"regime_{index // 48}" for index, month in enumerate(months)},
+        "evidence": {
+            "exact_policy_sleeves_covered": True,
+            "starting_portfolio_returns_covered": True,
+            "candidate_set_preregistered_before_evaluation": True,
+        },
+        "cash_hurdle_returns": {month: 0.0 for month in months},
+        "policy_inflation_returns": {month: 0.0 for month in months},
+        "complete_cycle_windows": (
+            {"label": "cycle_1", "start": months[0], "end": months[119]},
+            {"label": "cycle_2", "start": months[120], "end": months[-1]},
+        ),
+        "hurdle_evidence_manifest": {
+            "version": "synthetic-v1",
+            "policy_currency": "EUR",
+            "tax_method": "synthetic_after_tax",
+            "cash_series": "synthetic_cash",
+            "inflation_series": "synthetic_inflation",
+        },
+    }
+    passing = run_tournament(
+        _panel(),
+        candidate_after_tax_policy_currency_returns={
+            "exact": {month: 0.01 for month in months},
+            "peer": {month: 0.003 for month in months},
+        },
+        **common,
+    )
+    failing = run_tournament(
+        _panel(),
+        candidate_after_tax_policy_currency_returns={
+            "exact": {month: 0.0 for month in months},
+            "peer": {month: -0.001 for month in months},
+        },
+        **common,
+    )
+
+    assert passing["candidate_clears_model_gates"] is True
+    assert passing["selection_authorized"] is False
+    assert passing["owner_approval_required"] is True
+    assert passing["rankings"][0]["mandate_hurdles"]["passed"] is True
+    assert failing["selection_authorized"] is False
+    assert "leader_fails_or_lacks_mandate_hurdles" in failing["evidence_gaps"]

@@ -230,11 +230,93 @@ def _folds(months: Sequence[str], config: TournamentConfig) -> list[list[str]]:
 
 
 def _score(metrics: Mapping[str, float | None]) -> float:
-    annualized_return = float(metrics["annualized_return"] or -1.0)
-    volatility = float(metrics["annualized_volatility"] or 1.0)
-    drawdown = abs(float(metrics["maximum_drawdown"] or -1.0))
-    expected_shortfall = abs(float(metrics["monthly_expected_shortfall_5pct"] or -1.0))
+    annualized_return = float(
+        metrics["annualized_return"] if metrics["annualized_return"] is not None else -1.0
+    )
+    volatility = float(
+        metrics["annualized_volatility"]
+        if metrics["annualized_volatility"] is not None else 1.0
+    )
+    drawdown = abs(float(
+        metrics["maximum_drawdown"] if metrics["maximum_drawdown"] is not None else -1.0
+    ))
+    expected_shortfall = abs(float(
+        metrics["monthly_expected_shortfall_5pct"]
+        if metrics["monthly_expected_shortfall_5pct"] is not None else -1.0
+    ))
     return annualized_return - 0.35 * volatility - 0.40 * drawdown - 0.50 * expected_shortfall
+
+
+def _annualized(values: Sequence[float]) -> float:
+    wealth = 1.0
+    for value in values:
+        wealth *= 1.0 + value
+    if not values or wealth <= 0:
+        return -1.0
+    return wealth ** (12.0 / len(values)) - 1.0
+
+
+def _hurdle_assessment(
+    months: Sequence[str],
+    candidate_returns: Sequence[float],
+    cash_returns: Sequence[float],
+    inflation_returns: Sequence[float],
+    complete_cycle_windows: Sequence[Mapping[str, str]],
+    config: TournamentConfig,
+) -> dict[str, Any]:
+    rolling_months = config.evaluation_rolling_years * 12
+    windows: list[tuple[str, str, str, int, int]] = []
+    for end_index in range(rolling_months, len(months) + 1):
+        start_index = end_index - rolling_months
+        windows.append((
+            "rolling",
+            months[start_index],
+            months[end_index - 1],
+            start_index,
+            end_index,
+        ))
+    month_index = {month: index for index, month in enumerate(months)}
+    for cycle in complete_cycle_windows:
+        start = cycle.get("start")
+        end = cycle.get("end")
+        if start not in month_index or end not in month_index or month_index[start] > month_index[end]:
+            continue
+        windows.append((
+            str(cycle.get("label") or "complete_cycle"),
+            str(start),
+            str(end),
+            month_index[start],
+            month_index[end] + 1,
+        ))
+    assessments = []
+    for label, start, end, left, right in windows:
+        candidate_return = _annualized(candidate_returns[left:right])
+        cash_return = _annualized(cash_returns[left:right])
+        inflation_return = _annualized(inflation_returns[left:right])
+        cash_excess = candidate_return - cash_return - config.cash_hurdle_spread
+        real_return = (1.0 + candidate_return) / (1.0 + inflation_return) - 1.0
+        inflation_excess = real_return - config.inflation_hurdle_spread
+        assessments.append({
+            "window": label,
+            "start": start,
+            "end": end,
+            "cash_hurdle_excess": round(cash_excess, 8),
+            "inflation_hurdle_excess": round(inflation_excess, 8),
+            "passed": cash_excess >= 0 and inflation_excess >= 0,
+        })
+    complete_cycle_count = sum(1 for item in assessments if item["window"] != "rolling")
+    return {
+        "passed": bool(assessments) and all(item["passed"] for item in assessments),
+        "rolling_window_count": sum(1 for item in assessments if item["window"] == "rolling"),
+        "complete_cycle_count": complete_cycle_count,
+        "minimum_cash_hurdle_excess": min(
+            (item["cash_hurdle_excess"] for item in assessments), default=None
+        ),
+        "minimum_inflation_hurdle_excess": min(
+            (item["inflation_hurdle_excess"] for item in assessments), default=None
+        ),
+        "failed_windows": [item for item in assessments if not item["passed"]],
+    }
 
 
 def run_tournament(
@@ -245,6 +327,11 @@ def run_tournament(
     regime_labels: Mapping[str, str] | None = None,
     evidence: Mapping[str, Any] | None = None,
     config: TournamentConfig | None = None,
+    candidate_after_tax_policy_currency_returns: Mapping[str, Mapping[str, float]] | None = None,
+    cash_hurdle_returns: Mapping[str, float] | None = None,
+    policy_inflation_returns: Mapping[str, float] | None = None,
+    complete_cycle_windows: Sequence[Mapping[str, str]] | None = None,
+    hurdle_evidence_manifest: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Rank candidates and state whether the evidence permits policy selection."""
     selected = tuple(candidates or default_candidates())
@@ -265,21 +352,32 @@ def run_tournament(
         gaps.append("starting_portfolio_not_comparable")
     if not base_evidence.get("candidate_set_preregistered_before_evaluation", False):
         gaps.append("candidate_set_not_prospectively_preregistered")
-    if cfg.primary_objective == "maximize_after_cost_after_tax_real_geometric_return":
-        if not base_evidence.get("after_tax_returns_covered", False):
-            gaps.append("after_tax_returns_not_covered")
-    if not base_evidence.get("policy_currency_returns_covered", False):
-        gaps.append("policy_currency_returns_not_covered")
-    if not base_evidence.get("exact_cash_hurdle_covered", False):
-        gaps.append("exact_cash_hurdle_not_covered")
-    if not base_evidence.get("exact_inflation_hurdle_covered", False):
-        gaps.append("exact_inflation_hurdle_not_covered")
+    after_tax = dict(candidate_after_tax_policy_currency_returns or {})
+    if any(
+        candidate.candidate_id not in after_tax
+        or any(month not in after_tax[candidate.candidate_id] for month in months)
+        for candidate in selected
+    ):
+        gaps.append("after_tax_policy_currency_candidate_returns_unavailable")
+    if cash_hurdle_returns is None or any(month not in cash_hurdle_returns for month in months):
+        gaps.append("exact_cash_hurdle_returns_unavailable")
+    if policy_inflation_returns is None or any(month not in policy_inflation_returns for month in months):
+        gaps.append("exact_policy_inflation_returns_unavailable")
+    cycles = tuple(complete_cycle_windows or ())
+    if cfg.evaluate_complete_market_cycles and not cycles:
+        gaps.append("complete_market_cycle_windows_unavailable")
+    manifest = dict(hurdle_evidence_manifest or {})
+    required_manifest = {"version", "policy_currency", "tax_method", "cash_series", "inflation_series"}
+    if not required_manifest.issubset(manifest) or manifest.get("policy_currency") != cfg.objective_currency:
+        gaps.append("versioned_hurdle_evidence_manifest_unavailable")
 
     if missing_assets or not months:
         return {
             "tournament_version": TOURNAMENT_VERSION,
             "status": "blocked_insufficient_evidence",
+            "candidate_clears_model_gates": False,
             "selection_authorized": False,
+            "owner_approval_required": True,
             "candidate_registry": [asdict(candidate) for candidate in selected],
             "coverage": {"common_months": 0, "missing_assets": missing_assets},
             "rankings": [],
@@ -297,7 +395,15 @@ def run_tournament(
 
     results = []
     for candidate in selected:
-        values = _simulate(candidate, returns, months, cfg)
+        nominal_values = _simulate(candidate, returns, months, cfg)
+        has_after_tax = (
+            candidate.candidate_id in after_tax
+            and all(month in after_tax[candidate.candidate_id] for month in months)
+        )
+        values = (
+            [float(after_tax[candidate.candidate_id][month]) for month in months]
+            if has_after_tax else nominal_values
+        )
         inflation = [float(inflation_returns[month]) for month in months] if inflation_returns and all(
             month in inflation_returns for month in months
         ) else None
@@ -322,8 +428,40 @@ def run_tournament(
         fold_scores = sorted(float(item["score"]) for item in fold_results)
         median_fold_score = fold_scores[len(fold_scores) // 2] if fold_scores else _score(full)
         hard_limits_pass = (
-            float(full["annualized_volatility"] or 1.0) <= cfg.volatility_ceiling
-            and abs(float(full["maximum_drawdown"] or -1.0)) <= cfg.drawdown_review_limit
+            float(
+                full["annualized_volatility"]
+                if full["annualized_volatility"] is not None else 1.0
+            ) <= cfg.volatility_ceiling
+            and abs(float(
+                full["maximum_drawdown"]
+                if full["maximum_drawdown"] is not None else -1.0
+            )) <= cfg.drawdown_review_limit
+        )
+        hurdle_inputs_complete = (
+            has_after_tax
+            and cash_hurdle_returns is not None
+            and policy_inflation_returns is not None
+            and all(month in cash_hurdle_returns for month in months)
+            and all(month in policy_inflation_returns for month in months)
+            and (not cfg.evaluate_complete_market_cycles or bool(cycles))
+        )
+        hurdle_assessment = (
+            _hurdle_assessment(
+                months,
+                values,
+                [float(cash_hurdle_returns[month]) for month in months],
+                [float(policy_inflation_returns[month]) for month in months],
+                cycles,
+                cfg,
+            )
+            if hurdle_inputs_complete else {
+                "passed": False,
+                "rolling_window_count": 0,
+                "complete_cycle_count": 0,
+                "minimum_cash_hurdle_excess": None,
+                "minimum_inflation_hurdle_excess": None,
+                "failed_windows": [],
+            }
         )
         results.append({
             "candidate_id": candidate.candidate_id,
@@ -335,9 +473,17 @@ def run_tournament(
             "named_regimes": regime_results,
             "median_fold_score": round(median_fold_score, 8),
             "hard_limits_pass": hard_limits_pass,
+            "mandate_hurdles": hurdle_assessment,
         })
 
-    results.sort(key=lambda item: (item["hard_limits_pass"], item["median_fold_score"]), reverse=True)
+    results.sort(
+        key=lambda item: (
+            item["hard_limits_pass"],
+            item["mandate_hurdles"]["passed"],
+            item["median_fold_score"],
+        ),
+        reverse=True,
+    )
     for rank, result in enumerate(results, start=1):
         result["rank"] = rank
     leader = results[0]
@@ -347,14 +493,18 @@ def run_tournament(
         gaps.append("leader_does_not_clear_predeclared_dominance_margin")
     if not leader["hard_limits_pass"]:
         gaps.append("leader_breaches_portfolio_risk_limits")
+    if not leader["mandate_hurdles"]["passed"]:
+        gaps.append("leader_fails_or_lacks_mandate_hurdles")
     if not leader["exact_policy_candidate"]:
         gaps.append("leader_is_not_an_exact_policy_candidate")
 
-    selection_authorized = not gaps
+    candidate_clears_model_gates = not gaps
     return {
         "tournament_version": TOURNAMENT_VERSION,
-        "status": "winner_selected" if selection_authorized else "provisional_ranking",
-        "selection_authorized": selection_authorized,
+        "status": "model_winner_identified" if candidate_clears_model_gates else "provisional_ranking",
+        "candidate_clears_model_gates": candidate_clears_model_gates,
+        "selection_authorized": False,
+        "owner_approval_required": True,
         "leader": leader["candidate_id"],
         "leader_margin": round(robust_margin, 8),
         "candidate_registry": [asdict(candidate) for candidate in selected],
@@ -370,7 +520,8 @@ def run_tournament(
             "weights": "predeclared_static_allocations_no_weight_optimization",
             "rebalance": f"annual_month_{cfg.annual_rebalance_month}",
             "transaction_cost_bps": cfg.transaction_cost_bps,
-            "ranking": "hard_limits_then_median_chronological_fold_penalized_score",
+            "ranking": "hard_limits_then_mandate_hurdles_then_median_chronological_fold_penalized_score",
+            "return_series_for_ranking": "candidate_after_tax_policy_currency_returns_when_complete",
             "score": "return - 0.35*volatility - 0.40*abs(drawdown) - 0.50*abs(monthly_ES5)",
             "anti_overfit": "frozen candidates; common panel; chronological folds; named regimes; dominance gate",
             "mandate_objective": {

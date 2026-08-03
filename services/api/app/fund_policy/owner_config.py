@@ -233,6 +233,8 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         issues.append("owner_reference_required")
     if not str(owner.get("beneficial_owner_type") or "").strip():
         issues.append("beneficial_owner_type_required")
+    elif owner.get("beneficial_owner_type") not in {"individual", "legal_entity", "pooled_vehicle"}:
+        issues.append("invalid_beneficial_owner_type")
     if capital.get("mode") not in {
         "starting_portfolios_only",
         "starting_portfolios_plus_future_committed_capital",
@@ -385,6 +387,12 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append("sole_execution_authority_boolean_required")
         if not isinstance(governance.get("other_owners_or_approval_authorities"), list):
             issues.append("other_authorities_list_required")
+        else:
+            authorities = governance["other_owners_or_approval_authorities"]
+            if governance.get("owner_is_sole_decision_maker") is True and authorities:
+                issues.append("sole_decision_maker_cannot_have_other_authorities")
+            if governance.get("owner_is_sole_decision_maker") is False and not authorities:
+                issues.append("nonsole_decision_maker_requires_other_authority")
         review = governance.get("independent_review")
         if not isinstance(review, Mapping):
             issues.append("independent_review_object_required")
@@ -445,6 +453,34 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append("invalid_future_owner_structure")
         if not isinstance(structure.get("pooled_outside_capital_intended"), bool):
             issues.append("pooled_outside_capital_intended_boolean_required")
+        legal_structure = structure.get("legal_structure")
+        beneficial_owner_type = owner.get("beneficial_owner_type")
+        pooled_intended = structure.get("pooled_outside_capital_intended")
+        if legal_structure == "personal_individual_brokerage_mandate":
+            if beneficial_owner_type != "individual":
+                issues.append("personal_mandate_requires_individual_owner")
+            if structure.get("additional_capital_source") != "same_owner_only":
+                issues.append("personal_mandate_requires_same_owner_capital")
+            if structure.get("future_owner_structure") != "separate_owner_mandates":
+                issues.append("personal_mandate_requires_separate_future_owner_mandates")
+            if pooled_intended is not False:
+                issues.append("personal_mandate_cannot_intend_pooled_capital")
+        elif legal_structure == "legal_entity_own_capital_mandate":
+            if beneficial_owner_type != "legal_entity":
+                issues.append("legal_entity_mandate_requires_legal_entity_owner")
+            if structure.get("additional_capital_source") != "same_legal_owner_only":
+                issues.append("legal_entity_mandate_requires_same_legal_owner_capital")
+            if pooled_intended is not False:
+                issues.append("legal_entity_own_capital_mandate_cannot_pool_outside_capital")
+        elif legal_structure == "pooled_fund":
+            if beneficial_owner_type != "pooled_vehicle":
+                issues.append("pooled_fund_requires_pooled_vehicle_owner")
+            if structure.get("additional_capital_source") != "outside_capital_subject_to_new_structure":
+                issues.append("pooled_fund_requires_outside_capital_structure")
+            if structure.get("future_owner_structure") != "pooled_vehicle":
+                issues.append("pooled_fund_requires_pooled_vehicle_structure")
+            if pooled_intended is not True:
+                issues.append("pooled_fund_requires_pooled_capital_intent")
     return tuple(issues)
 
 

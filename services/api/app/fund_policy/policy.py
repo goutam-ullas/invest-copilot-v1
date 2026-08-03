@@ -9,6 +9,7 @@ as notional, risk contribution, or annual premium.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import math
 from typing import Any, Iterable
 
 
@@ -411,8 +412,52 @@ def validate_mandate(inputs: MandateInputs) -> list[ValidationIssue]:
     for field in required_policy_fields:
         if getattr(inputs, field) is None:
             issues.append(ValidationIssue("required", field, f"Confirm mandate policy field: {field}."))
+    allowed_objectives = {
+        "maximize_after_cost_after_tax_real_geometric_return",
+        "preserve_capital_and_maximize_after_cost_real_geometric_return",
+        "maximize_after_cost_nominal_geometric_return",
+    }
+    if inputs.primary_objective is not None and inputs.primary_objective not in allowed_objectives:
+        issues.append(ValidationIssue("invalid", "primary_objective", "Objective type is not supported."))
     if inputs.objective_currency and inputs.base_currency and inputs.objective_currency != inputs.base_currency:
         issues.append(ValidationIssue("currency_mismatch", "objective_currency", "Objective currency must match base currency."))
+    for field in ("measurement_horizon_years", "evaluation_rolling_years"):
+        value = getattr(inputs, field)
+        if value is not None and (
+            not isinstance(value, int) or isinstance(value, bool) or value <= 0
+        ):
+            issues.append(ValidationIssue("invalid", field, f"{field} must be a positive integer."))
+    for field in ("cash_hurdle_spread", "inflation_hurdle_spread"):
+        value = getattr(inputs, field)
+        if value is not None and (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            issues.append(ValidationIssue("invalid", field, f"{field} must be finite and nonnegative."))
+    for field in (
+        "target_annualized_volatility",
+        "hard_annualized_volatility_ceiling",
+        "portfolio_drawdown_review_limit",
+        "pilot_drawdown_stop_and_review",
+        "single_issuer_limit_after_transition",
+    ):
+        value = getattr(inputs, field)
+        if value is not None and (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(value)
+            or not 0 < value < 1
+        ):
+            issues.append(ValidationIssue("invalid", field, f"{field} must be a finite fraction between zero and one."))
+    for field in (
+        "leverage_requires_separate_approval",
+        "derivatives_require_separate_approval",
+        "shorting_requires_separate_approval",
+    ):
+        if getattr(inputs, field) is not None and getattr(inputs, field) is not True:
+            issues.append(ValidationIssue("invalid", field, f"{field} must be true for this policy engine."))
     if (
         inputs.target_annualized_volatility is not None
         and inputs.hard_annualized_volatility_ceiling is not None
@@ -454,12 +499,14 @@ def _caps_for_tier(
 def build_policy_snapshot(inputs: MandateInputs) -> PolicySnapshot:
     """Build a serializable snapshot that never authorizes capital automatically."""
     tier = policy_for_aum(inputs.capital) if inputs.capital is not None else None
-    issues = validate_mandate(inputs) + validate_policy_definition()
     portfolio_volatility = Band(
         0.0,
         inputs.target_annualized_volatility or 0.0,
         inputs.hard_annualized_volatility_ceiling or 0.0,
         "annualized_volatility",
+    )
+    issues = validate_mandate(inputs) + validate_policy_definition(
+        portfolio_volatility=portfolio_volatility
     )
     risk_budget = {
         **RISK_BUDGET,

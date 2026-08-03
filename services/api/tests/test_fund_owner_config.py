@@ -190,3 +190,17 @@ def test_owner_profile_limits_configure_tournament():
 
     assert config.volatility_ceiling == profile.hard_annualized_volatility_ceiling
     assert config.drawdown_review_limit == profile.portfolio_drawdown_review_limit
+
+
+def test_profile_rejects_contradictory_authority_and_legal_structure():
+    payload = json.loads(DEFAULT_OWNER_PROFILE_PATH.read_text(encoding="utf-8"))
+    payload["governance"]["other_owners_or_approval_authorities"] = ["committee"]
+    payload["structure"]["legal_structure"] = "pooled_fund"
+
+    issues = validate_owner_profile(payload)
+
+    assert "sole_decision_maker_cannot_have_other_authorities" in issues
+    assert "pooled_fund_requires_pooled_vehicle_owner" in issues
+    assert "pooled_fund_requires_outside_capital_structure" in issues
+    assert "pooled_fund_requires_pooled_vehicle_structure" in issues
+    assert "pooled_fund_requires_pooled_capital_intent" in issues
