@@ -41,11 +41,17 @@ class _Engine:
         return _Connection()
 
 
-def _client(brokerage_name="Interactive Brokers"):
-    authorizations = SimpleNamespace(body=[{
+_MISSING = object()
+
+
+def _client(brokerage_name="Interactive Brokers", *, disabled=False):
+    authorization = {
         "id": "authorization-1",
         "brokerage": {"id": "ibkr-provider-id", "name": brokerage_name},
-    }])
+    }
+    if disabled is not _MISSING:
+        authorization["disabled"] = disabled
+    authorizations = SimpleNamespace(body=[authorization])
     accounts = SimpleNamespace(body=[{"id": "provider-account-1"}])
     return SimpleNamespace(connections=SimpleNamespace(
         list_brokerage_authorizations=lambda **_kwargs: authorizations,
@@ -79,6 +85,36 @@ def test_non_ibkr_provider_metadata_fails_closed(monkeypatch):
     monkeypatch.setattr(config, "settings", SimpleNamespace(SNAPTRADE_ENABLED=True))
     monkeypatch.setattr(crypto, "decrypt_token", lambda _value: "secret")
     monkeypatch.setattr(snaptrade, "_client", lambda: _client("Another Brokerage"))
+
+    result = verify_snaptrade_ibkr_identity(_Engine(), "contact@example.com")
+
+    assert result.verified is False
+    assert result.account_authorization_pairs == frozenset()
+
+
+def test_disabled_provider_authorization_fails_closed(monkeypatch):
+    import app.core.config as config
+    import app.integrations.broker_crypto as crypto
+    import app.integrations.snaptrade.client as snaptrade
+
+    monkeypatch.setattr(config, "settings", SimpleNamespace(SNAPTRADE_ENABLED=True))
+    monkeypatch.setattr(crypto, "decrypt_token", lambda _value: "secret")
+    monkeypatch.setattr(snaptrade, "_client", lambda: _client(disabled=True))
+
+    result = verify_snaptrade_ibkr_identity(_Engine(), "contact@example.com")
+
+    assert result.verified is False
+    assert result.account_authorization_pairs == frozenset()
+
+
+def test_provider_authorization_without_disabled_status_fails_closed(monkeypatch):
+    import app.core.config as config
+    import app.integrations.broker_crypto as crypto
+    import app.integrations.snaptrade.client as snaptrade
+
+    monkeypatch.setattr(config, "settings", SimpleNamespace(SNAPTRADE_ENABLED=True))
+    monkeypatch.setattr(crypto, "decrypt_token", lambda _value: "secret")
+    monkeypatch.setattr(snaptrade, "_client", lambda: _client(disabled=_MISSING))
 
     result = verify_snaptrade_ibkr_identity(_Engine(), "contact@example.com")
 

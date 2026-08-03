@@ -72,6 +72,10 @@ def verify_snaptrade_ibkr_identity(engine, email: str) -> ProviderIdentityValida
             ).strip()
             if _normalized(brokerage_name) not in {"interactivebrokers", "interactivebrokersllc"}:
                 continue
+            # Provider identity is live evidence only when SnapTrade explicitly
+            # reports that the authorization is enabled.
+            if authorization.get("disabled") is not False:
+                continue
             if not authorization_id or not brokerage_id:
                 continue
             accounts_response = client.connections.list_brokerage_authorization_accounts(
