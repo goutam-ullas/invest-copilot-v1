@@ -65,6 +65,35 @@ EXTREME_INTENSITY = 0.0227
 BENCHMARK = "SPY"
 
 
+ADMIT_MAX_CORR_TO_BOOK = 0.30
+ADMIT_MIN_SHARPE = 0.20
+
+
+def admission_ok(corr_book, sharpe, h1, h2) -> bool:
+    """The REGISTERED admission rule, as a pure function so it can actually be tested.
+
+    It lives here rather than inline in `backtest` because the inline version was wrong and the
+    wrongness was untestable: `backtest` needs the full price panel to run, so the only available
+    test asserted on SOURCE TEXT — and a sabotage that reverted the rule still left the variable
+    names in the source, so that test passed on broken code. A rule you cannot call is a rule you
+    cannot check.
+
+    BOTH OOS HALVES are required, as the registration states. On 2026-08-03 the previous inline flag
+    (full-period Sharpe only) returned admit=True for a book with H1 0.997 and H2 **-0.063** — it
+    would have admitted a pod with a negative second half off one strong first half. `stats()` had
+    already computed H1/H2; nothing looked at them.
+
+    Missing halves return False: a series too short to split has not passed the test, it has skipped
+    it, and absence must never read as passing.
+    """
+    if corr_book is None or corr_book > ADMIT_MAX_CORR_TO_BOOK:
+        return False
+    for v in (sharpe, h1, h2):
+        if v is None or v <= ADMIT_MIN_SHARPE:
+            return False
+    return True
+
+
 def _std(xs):
     if len(xs) < 2:
         return 0.0
@@ -283,8 +312,9 @@ def backtest(*, use_db: bool = True) -> dict:
     corr_book = round(_pearson([trad[m] for m in mc], [book[m] for m in mc]), 3) if len(mc) >= 12 else None
     ms = sorted(set(trad) & set(spy))
     corr_spy = round(_pearson([trad[m] for m in ms], [float(spy[m]) for m in ms]), 3) if len(ms) >= 12 else None
-    trad_sh = (stats(trad).get("sharpe") or 0)
-    admit = corr_book is not None and corr_book <= 0.30 and trad_sh > 0.20
+    _ts = stats(trad)
+    trad_sh = (_ts.get("sharpe") or 0)
+    admit = admission_ok(corr_book, trad_sh, _ts.get("H1"), _ts.get("H2"))
     return {"test": "ftd_pod", "ok": True,
             "tradable": stats(trad), "with_untradable_tail": stats(full),
             "long_leg": stats(longs), "short_leg": stats(shorts),
