@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 
-OWNER_PROFILE_SCHEMA_VERSION = "1.2"
+OWNER_PROFILE_SCHEMA_VERSION = "1.3"
 DEFAULT_OWNER_PROFILE_PATH = (
     Path(__file__).resolve().parents[2]
     / "config"
@@ -60,6 +60,23 @@ class OwnerProfile:
     minimum_owner_liquidity_reserve_amount: float
     minimum_owner_liquidity_reserve_currency: str
     emergency_reserve_location: str
+    primary_objective: str
+    objective_currency: str
+    measurement_horizon_years: int
+    cash_hurdle_reference: str
+    cash_hurdle_spread: float
+    inflation_hurdle_reference: str
+    inflation_hurdle_spread: float
+    evaluation_rolling_years: int
+    evaluate_complete_market_cycles: bool
+    target_annualized_volatility: float
+    hard_annualized_volatility_ceiling: float
+    portfolio_drawdown_review_limit: float
+    pilot_drawdown_stop_and_review: float
+    single_issuer_limit_after_transition: float
+    leverage_requires_separate_approval: bool
+    derivatives_require_separate_approval: bool
+    shorting_requires_separate_approval: bool
     owner_is_sole_decision_maker: bool
     owner_is_sole_execution_authority: bool
     other_owners_or_approval_authorities: tuple[str, ...]
@@ -68,6 +85,14 @@ class OwnerProfile:
     additional_capital_source: str
     future_owner_structure: str
     pooled_outside_capital_intended: bool
+    review_model_type: str
+    review_is_advisory_only: bool
+    owner_has_final_decision_authority: bool
+    separate_review_task_required: bool
+    frozen_evidence_required: bool
+    written_findings_and_disposition_required: bool
+    review_cannot_substitute_for: tuple[str, ...]
+    review_required_before: tuple[str, ...]
     custodians: tuple[Mapping[str, Any], ...]
     source_path: str
 
@@ -121,6 +146,8 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         capital = _required_mapping(mandate, "capital_scope")
         planning = _required_mapping(capital, "planning_range")
         tax = _required_mapping(mandate, "tax")
+        objective = _required_mapping(mandate, "objective")
+        risk = _required_mapping(mandate, "risk_limits")
     except ValueError as exc:
         issues.append(str(exc))
         return tuple(issues)
@@ -157,6 +184,60 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         issues.append("other_tax_jurisdictions_list_required")
     if not isinstance(tax.get("account_owner_is_taxpayer"), bool):
         issues.append("account_owner_is_taxpayer_boolean_required")
+    if objective.get("primary") != "maximize_after_cost_after_tax_real_geometric_return":
+        issues.append("invalid_primary_objective")
+    if str(objective.get("currency") or "").upper() != str(mandate.get("base_currency") or "").upper():
+        issues.append("objective_currency_must_match_base_currency")
+    horizon = objective.get("measurement_horizon_years")
+    if not isinstance(horizon, int) or isinstance(horizon, bool) or horizon <= 0:
+        issues.append("invalid_measurement_horizon_years")
+    for name in ("cash_hurdle", "inflation_hurdle"):
+        hurdle = objective.get(name)
+        if not isinstance(hurdle, Mapping):
+            issues.append(f"{name}_object_required")
+            continue
+        if not str(hurdle.get("reference") or "").strip():
+            issues.append(f"{name}_reference_required")
+        spread = hurdle.get("annualized_spread")
+        if not isinstance(spread, (int, float)) or isinstance(spread, bool) or spread < 0:
+            issues.append(f"invalid_{name}_annualized_spread")
+    evaluation = objective.get("evaluation")
+    if not isinstance(evaluation, Mapping):
+        issues.append("objective_evaluation_object_required")
+    else:
+        rolling = evaluation.get("rolling_years")
+        if not isinstance(rolling, int) or isinstance(rolling, bool) or rolling <= 0:
+            issues.append("invalid_evaluation_rolling_years")
+        if not isinstance(evaluation.get("complete_market_cycles"), bool):
+            issues.append("complete_market_cycles_boolean_required")
+    risk_fraction_fields = (
+        "target_annualized_volatility",
+        "hard_annualized_volatility_ceiling",
+        "portfolio_drawdown_review_limit",
+        "pilot_drawdown_stop_and_review",
+        "single_issuer_limit_after_transition",
+    )
+    for field in risk_fraction_fields:
+        value = risk.get(field)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 < value < 1:
+            issues.append(f"invalid_{field}")
+    target_vol = risk.get("target_annualized_volatility")
+    ceiling_vol = risk.get("hard_annualized_volatility_ceiling")
+    if (
+        isinstance(target_vol, (int, float))
+        and not isinstance(target_vol, bool)
+        and isinstance(ceiling_vol, (int, float))
+        and not isinstance(ceiling_vol, bool)
+        and target_vol > ceiling_vol
+    ):
+        issues.append("target_volatility_exceeds_hard_ceiling")
+    for field in (
+        "leverage_requires_separate_approval",
+        "derivatives_require_separate_approval",
+        "shorting_requires_separate_approval",
+    ):
+        if risk.get(field) is not True:
+            issues.append(f"{field}_must_be_true")
     liabilities = mandate.get("liabilities")
     if not isinstance(liabilities, Mapping):
         issues.append("liabilities_object_required")
@@ -208,6 +289,24 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append("sole_execution_authority_boolean_required")
         if not isinstance(governance.get("other_owners_or_approval_authorities"), list):
             issues.append("other_authorities_list_required")
+        review = governance.get("independent_review")
+        if not isinstance(review, Mapping):
+            issues.append("independent_review_object_required")
+        else:
+            if review.get("model") != "process_separated_codex_adversarial_review":
+                issues.append("invalid_independent_review_model")
+            for field in (
+                "advisory_only",
+                "owner_final_decision_authority",
+                "separate_task_required",
+                "frozen_evidence_required",
+                "written_findings_and_disposition_required",
+            ):
+                if review.get(field) is not True:
+                    issues.append(f"independent_review_{field}_must_be_true")
+            for field in ("cannot_substitute_for", "required_before"):
+                if not isinstance(review.get(field), list) or not review.get(field):
+                    issues.append(f"independent_review_{field}_nonempty_list_required")
     permissions = payload.get("instrument_permissions")
     if not isinstance(permissions, Mapping):
         issues.append("instrument_permissions_object_required")
@@ -257,8 +356,14 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
     tax = mandate["tax"]
     liabilities = mandate["liabilities"]
     liquidity = mandate["liquidity"]
+    objective = mandate["objective"]
+    cash_hurdle = objective["cash_hurdle"]
+    inflation_hurdle = objective["inflation_hurdle"]
+    evaluation = objective["evaluation"]
+    risk = mandate["risk_limits"]
     reserve = liquidity["minimum_owner_reserve"]
     governance = payload["governance"]
+    review = governance["independent_review"]
     structure = payload["structure"]
     primary = next(item for item in payload["starting_portfolios"] if item["primary"] is True)
     return OwnerProfile(
@@ -289,6 +394,23 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
         minimum_owner_liquidity_reserve_amount=float(reserve["amount"]),
         minimum_owner_liquidity_reserve_currency=str(reserve["currency"]).upper(),
         emergency_reserve_location=str(liquidity["emergency_reserve_location"]),
+        primary_objective=str(objective["primary"]),
+        objective_currency=str(objective["currency"]).upper(),
+        measurement_horizon_years=int(objective["measurement_horizon_years"]),
+        cash_hurdle_reference=str(cash_hurdle["reference"]),
+        cash_hurdle_spread=float(cash_hurdle["annualized_spread"]),
+        inflation_hurdle_reference=str(inflation_hurdle["reference"]),
+        inflation_hurdle_spread=float(inflation_hurdle["annualized_spread"]),
+        evaluation_rolling_years=int(evaluation["rolling_years"]),
+        evaluate_complete_market_cycles=bool(evaluation["complete_market_cycles"]),
+        target_annualized_volatility=float(risk["target_annualized_volatility"]),
+        hard_annualized_volatility_ceiling=float(risk["hard_annualized_volatility_ceiling"]),
+        portfolio_drawdown_review_limit=float(risk["portfolio_drawdown_review_limit"]),
+        pilot_drawdown_stop_and_review=float(risk["pilot_drawdown_stop_and_review"]),
+        single_issuer_limit_after_transition=float(risk["single_issuer_limit_after_transition"]),
+        leverage_requires_separate_approval=bool(risk["leverage_requires_separate_approval"]),
+        derivatives_require_separate_approval=bool(risk["derivatives_require_separate_approval"]),
+        shorting_requires_separate_approval=bool(risk["shorting_requires_separate_approval"]),
         owner_is_sole_decision_maker=bool(governance["owner_is_sole_decision_maker"]),
         owner_is_sole_execution_authority=bool(governance["owner_is_sole_execution_authority"]),
         other_owners_or_approval_authorities=tuple(
@@ -299,6 +421,16 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
         additional_capital_source=str(structure["additional_capital_source"]),
         future_owner_structure=str(structure["future_owner_structure"]),
         pooled_outside_capital_intended=bool(structure["pooled_outside_capital_intended"]),
+        review_model_type=str(review["model"]),
+        review_is_advisory_only=bool(review["advisory_only"]),
+        owner_has_final_decision_authority=bool(review["owner_final_decision_authority"]),
+        separate_review_task_required=bool(review["separate_task_required"]),
+        frozen_evidence_required=bool(review["frozen_evidence_required"]),
+        written_findings_and_disposition_required=bool(
+            review["written_findings_and_disposition_required"]
+        ),
+        review_cannot_substitute_for=tuple(str(item) for item in review["cannot_substitute_for"]),
+        review_required_before=tuple(str(item) for item in review["required_before"]),
         custodians=tuple(dict(item) for item in payload["custodians"]),
         source_path=str(source),
     )

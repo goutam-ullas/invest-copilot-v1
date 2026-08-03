@@ -30,6 +30,23 @@ def test_pilot_profile_records_confirmed_owner_answers_without_closing_open_fact
     assert profile.minimum_owner_liquidity_reserve_amount == 0
     assert profile.minimum_owner_liquidity_reserve_currency == "EUR"
     assert profile.emergency_reserve_location == "outside_mandate"
+    assert profile.primary_objective == "maximize_after_cost_after_tax_real_geometric_return"
+    assert profile.objective_currency == "EUR"
+    assert profile.measurement_horizon_years == 10
+    assert profile.cash_hurdle_reference == "policy_currency_cash_or_short_government_bills"
+    assert profile.cash_hurdle_spread == 0.025
+    assert profile.inflation_hurdle_reference == "owner_residence_or_policy_currency_inflation"
+    assert profile.inflation_hurdle_spread == 0.03
+    assert profile.evaluation_rolling_years == 7
+    assert profile.evaluate_complete_market_cycles is True
+    assert profile.target_annualized_volatility == 0.08
+    assert profile.hard_annualized_volatility_ceiling == 0.10
+    assert profile.portfolio_drawdown_review_limit == 0.20
+    assert profile.pilot_drawdown_stop_and_review == 0.15
+    assert profile.single_issuer_limit_after_transition == 0.05
+    assert profile.leverage_requires_separate_approval is True
+    assert profile.derivatives_require_separate_approval is True
+    assert profile.shorting_requires_separate_approval is True
     assert profile.owner_is_sole_decision_maker is True
     assert profile.owner_is_sole_execution_authority is True
     assert profile.other_owners_or_approval_authorities == ()
@@ -51,6 +68,14 @@ def test_pilot_profile_records_confirmed_owner_answers_without_closing_open_fact
     assert profile.additional_capital_source == "same_owner_only"
     assert profile.future_owner_structure == "separate_owner_mandates"
     assert profile.pooled_outside_capital_intended is False
+    assert profile.review_model_type == "process_separated_codex_adversarial_review"
+    assert profile.review_is_advisory_only is True
+    assert profile.owner_has_final_decision_authority is True
+    assert profile.separate_review_task_required is True
+    assert profile.frozen_evidence_required is True
+    assert profile.written_findings_and_disposition_required is True
+    assert "netherlands_tax_advice" in profile.review_cannot_substitute_for
+    assert "candidate_admission" in profile.review_required_before
 
     mandate = profile.mandate_inputs()
     assert mandate.capital is None
@@ -77,11 +102,23 @@ def test_profile_requires_one_primary_portfolio():
     assert "exactly_one_primary_starting_portfolio_required" in validate_owner_profile(payload)
 
 
+def test_profile_rejects_weaker_review_or_inverted_volatility_limits():
+    payload = json.loads(DEFAULT_OWNER_PROFILE_PATH.read_text(encoding="utf-8"))
+    payload["governance"]["independent_review"]["frozen_evidence_required"] = False
+    payload["mandate"]["risk_limits"]["target_annualized_volatility"] = 0.12
+
+    issues = validate_owner_profile(payload)
+
+    assert "independent_review_frozen_evidence_required_must_be_true" in issues
+    assert "target_volatility_exceeds_hard_ceiling" in issues
+
+
 def test_new_owner_is_onboarded_by_profile_only(tmp_path):
     payload = json.loads(DEFAULT_OWNER_PROFILE_PATH.read_text(encoding="utf-8"))
     payload["profile_id"] = "example_second_owner"
     payload["owner"]["reference"] = "contact@example.com"
     payload["mandate"]["base_currency"] = "USD"
+    payload["mandate"]["objective"]["currency"] = "USD"
     payload["mandate"]["tax"]["residence_country_code"] = "DE"
     payload["mandate"]["tax"]["residence_label"] = "Germany"
     payload["starting_portfolios"][0]["lookup"]["value"] = "contact@example.com"
