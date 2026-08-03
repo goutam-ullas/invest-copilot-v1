@@ -105,7 +105,7 @@ def _requirement(requirement_id: str, passed: bool, evidence: dict[str, Any], bl
     }
 
 
-def _price_coverage(conn, inspector) -> tuple[dict[str, Any], list[str]]:
+def _price_coverage(conn, inspector, now: datetime) -> tuple[dict[str, Any], list[str]]:
     columns = _columns(inspector, "market_price_daily")
     required = {"symbol", "region", "ts", "close_tr"}
     if not required.issubset(columns):
@@ -143,6 +143,7 @@ def _price_coverage(conn, inspector) -> tuple[dict[str, Any], list[str]]:
                 month_count = len({str(value)[:7] for value in dates})
                 span_months = _months(min(dates), max(dates)) if dates else 0
                 positive = all(float(row["close_tr"]) > 0 and math.isfinite(float(row["close_tr"])) for row in observations)
+                time_bounded = _bounded_dates(dates, now) if dates else False
                 item = {
                     "symbol": symbol,
                     "classification": quality,
@@ -154,7 +155,8 @@ def _price_coverage(conn, inspector) -> tuple[dict[str, Any], list[str]]:
                     "last_date": _iso(max(dates)) if dates else None,
                     "span_years": round(span_months / 12, 2),
                     "positive_finite": positive,
-                    "usable_for_ten_year_measurement": month_count >= MIN_MONTHS and span_months >= MIN_MONTHS and positive,
+                    "time_bounded_and_fresh": time_bounded,
+                    "usable_for_ten_year_measurement": month_count >= MIN_MONTHS and span_months >= MIN_MONTHS and positive and time_bounded,
                 }
                 series.append(item)
                 if item["usable_for_ten_year_measurement"]:
@@ -172,7 +174,7 @@ def _price_coverage(conn, inspector) -> tuple[dict[str, Any], list[str]]:
     return sleeves, blockers
 
 
-def _close_tr_integrity(conn, inspector) -> dict[str, Any]:
+def _close_tr_integrity(conn, inspector, now: datetime) -> dict[str, Any]:
     columns = _columns(inspector, "market_price_daily")
     if not {"symbol", "region", "ts", "close_tr"}.issubset(columns):
         return _requirement("close_tr_integrity", False, {"table": "market_price_daily"}, ["close_tr_not_auditable"])
@@ -204,7 +206,8 @@ def _close_tr_integrity(conn, inspector) -> dict[str, Any]:
             value = float(row["close_tr"])
             nonpositive += int(not math.isfinite(value) or value <= 0)
             by_symbol[symbol]["close_tr_rows"] += 1
-    passed = tr_rows > 0 and duplicate_keys == 0 and nonpositive == 0
+    time_bounded = _bounded_dates([row["ts"] for row in rows], now) if rows else False
+    passed = tr_rows > 0 and duplicate_keys == 0 and nonpositive == 0 and time_bounded
     blockers = []
     if tr_rows == 0:
         blockers.append("no_target_close_tr_rows")
@@ -212,6 +215,8 @@ def _close_tr_integrity(conn, inspector) -> dict[str, Any]:
         blockers.append("duplicate_symbol_date_keys_in_target_series")
     if nonpositive:
         blockers.append("nonpositive_or_nonfinite_close_tr_values")
+    if not time_bounded:
+        blockers.append("target_close_tr_rows_stale_future_or_undated")
     return _requirement("close_tr_integrity", passed, {
         "source_table": "market_price_daily.close_tr",
         "target_rows": len(rows),
@@ -219,6 +224,7 @@ def _close_tr_integrity(conn, inspector) -> dict[str, Any]:
         "close_only_rows_not_used_as_total_return": close_only_rows,
         "duplicate_keys": duplicate_keys,
         "nonpositive_or_nonfinite": nonpositive,
+        "time_bounded_and_fresh": time_bounded,
         "by_symbol": dict(sorted(by_symbol.items())),
     }, blockers)
 
@@ -326,6 +332,7 @@ def _canonical_series_coverage(conn, inspector, profile: MeasurementProfile, now
             and str(row.get("currency") or "").upper() == str(benchmark["currency"]).upper()
             and str(row.get("source_provider") or "") == str(benchmark["provider"])
             and all(str(row.get(field) or "").strip() for field in ("source_vintage", "methodology_version", "content_hash"))
+            and bool(re.fullmatch(r"[0-9a-f]{64}", str(row.get("content_hash") or "")))
             and (_as_utc_datetime(row["available_at"]) or datetime.max.replace(tzinfo=timezone.utc))
                 >= (_as_utc_datetime(row["observation_date"]) or datetime.min.replace(tzinfo=timezone.utc))
             for row in observations
@@ -419,7 +426,7 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile, 
         and math.isfinite(float(row["value"]))
         and str(row["published_at"]) >= str(row["observation_month"])
         and str(row.get("source_vintage") or "").strip()
-        and str(row.get("content_hash") or "").strip()
+        and bool(re.fullmatch(r"[0-9a-f]{64}", str(row.get("content_hash") or "")))
         for row in rows
     )
     passed = (
@@ -514,13 +521,13 @@ def audit_fund_data_foundation(
         )
     )
     with engine.connect() as conn:
-        sleeves, sleeve_blockers = _price_coverage(conn, inspector)
+        sleeves, sleeve_blockers = _price_coverage(conn, inspector, now)
         asset_coverage = _requirement("cross_asset_total_return_coverage", not sleeve_blockers, {
             "minimum_history_years": MIN_HISTORY_YEARS,
             "minimum_monthly_observations": MIN_MONTHS,
             "sleeves": sleeves,
         }, sleeve_blockers)
-        integrity = _close_tr_integrity(conn, inspector)
+        integrity = _close_tr_integrity(conn, inspector, now)
         canonical_series = (
             _canonical_series_coverage(conn, inspector, measurement_profile, now)
             if measurement_profile is not None
@@ -644,11 +651,18 @@ def audit_fund_data_foundation(
         }
         missing_cost_components = sorted(expected_components - observed_components)
         missing_cost_instruments = sorted(expected_cost_instruments - observed_cost_instruments)
+        expected_cost_pairs = {
+            (instrument, component)
+            for instrument in expected_cost_instruments
+            for component in expected_components
+        }
+        missing_cost_pairs = sorted(expected_cost_pairs - observed_cost_pairs)
         has_cost_model = (
             cost_evidence["schema_complete"]
             and int(cost_evidence["count"] or 0) > 0
             and not missing_cost_components
             and not missing_cost_instruments
+            and not missing_cost_pairs
             and cost_values_valid
         )
 
@@ -714,6 +728,11 @@ def audit_fund_data_foundation(
             cost_tax_blockers.extend(f"cost_component_evidence_missing:{item}" for item in missing_cost_components)
         if missing_cost_instruments:
             cost_tax_blockers.extend(f"cost_instrument_evidence_missing:{item}" for item in missing_cost_instruments)
+        if missing_cost_pairs:
+            cost_tax_blockers.extend(
+                f"cost_pair_evidence_missing:{instrument}:{component}"
+                for instrument, component in missing_cost_pairs
+            )
         if not has_tax_evidence:
             cost_tax_blockers.append("account_tax_configuration_or_lots_missing")
         costs_tax = _requirement(
@@ -725,6 +744,8 @@ def audit_fund_data_foundation(
                 "required_cost_components": sorted(expected_components),
                 "observed_cost_instruments": sorted(observed_cost_instruments),
                 "required_cost_instruments": sorted(expected_cost_instruments),
+                "required_cost_pair_count": len(expected_cost_pairs),
+                "observed_cost_pair_count": len(observed_cost_pairs),
                 "cost_values_and_lineage_valid": cost_values_valid,
                 "tax_artifact": tax_evidence,
                 "tax_semantics_valid": tax_semantics_valid,
@@ -770,7 +791,14 @@ def audit_fund_data_foundation(
             nav_dates = [str(row["date"]) for row in nav_rows]
             performance_dates = [str(row["date"]) for row in performance_rows]
             nav_by_date = {str(row["date"]): float(row["nav"]) for row in nav_rows}
-            flow_by_date = {str(row["date"]): float(row["amount"]) for row in flow_rows}
+            flow_dates = [str(row["date"]) for row in flow_rows]
+            flow_by_date: defaultdict[str, float] = defaultdict(float)
+            for row in flow_rows:
+                flow_by_date[str(row["date"])] += float(row["amount"])
+            has_external_flows = any(abs(value) > 1e-12 for value in flow_by_date.values())
+            benchmark_index_by_date = {
+                str(row["date"]): float(row["value"]) for row in benchmark_rows
+            }
             ordered_nav = sorted(
                 ((_as_utc_datetime(row["date"]), float(row["nav"])) for row in nav_rows),
                 key=lambda item: item[0] or datetime.min.replace(tzinfo=timezone.utc),
@@ -781,21 +809,43 @@ def audit_fund_data_foundation(
                 for prior, current in zip(ordered_nav, ordered_nav[1:])
             )
             twr_reconciles = True
+            mwr_reconciles = True
+            benchmark_reconciles = True
             prior_nav: float | None = None
+            prior_benchmark: float | None = None
+            initial_nav: float | None = None
             for row in sorted(performance_rows, key=lambda item: str(item["date"])):
+                current_nav = float(row["nav"])
+                if initial_nav is None:
+                    initial_nav = current_nav
                 if prior_nav is not None:
-                    expected = (float(row["nav"]) - flow_by_date.get(str(row["date"]), 0.0)) / prior_nav - 1
+                    expected = (current_nav - flow_by_date.get(str(row["date"]), 0.0)) / prior_nav - 1
                     if abs(float(row["twr"]) - expected) > 1e-9:
                         twr_reconciles = False
                         break
-                prior_nav = float(row["nav"])
+                if has_external_flows:
+                    mwr_reconciles = False
+                elif initial_nav and abs(float(row["mwr"]) - (current_nav / initial_nav - 1)) > 1e-9:
+                    mwr_reconciles = False
+                benchmark_value = benchmark_index_by_date.get(str(row["date"]))
+                if benchmark_value is None:
+                    benchmark_reconciles = False
+                elif prior_benchmark is not None and abs(float(row["benchmark_return"]) - (benchmark_value / prior_benchmark - 1)) > 1e-9:
+                    benchmark_reconciles = False
+                prior_nav = current_nav
+                prior_benchmark = benchmark_value
             ledger_semantics_valid = (
                 len(nav_dates) == len(set(nav_dates))
                 and len(performance_dates) == len(set(performance_dates))
+                and len(flow_dates) == len(set(flow_dates))
+                and set(nav_dates) == set(performance_dates) == set(flow_dates)
+                and len(nav_dates) >= 366
                 and _bounded_dates(nav_dates, now)
                 and _bounded_dates(performance_dates, now)
                 and daily_frequency_valid
                 and twr_reconciles
+                and mwr_reconciles
+                and benchmark_reconciles
                 and all(
                     math.isfinite(float(row["nav"])) and float(row["nav"]) > 0
                     and str(row["currency"] or "").upper() == getattr(owner_profile, "objective_currency", "")
@@ -826,7 +876,8 @@ def audit_fund_data_foundation(
                     for row in performance_rows
                 )
             )
-        ledger_passed = ledger_schema_passed and ledger_semantics_valid
+        ledger_source_reconciliation_complete = False
+        ledger_passed = ledger_schema_passed and ledger_semantics_valid and ledger_source_reconciliation_complete
         ledger = _requirement(
             "canonical_ledger_and_performance_measurement",
             ledger_passed,
@@ -836,12 +887,18 @@ def audit_fund_data_foundation(
                 "semantic_validation_passed": ledger_semantics_valid,
                 "daily_frequency_valid": daily_frequency_valid if ledger_schema_passed else False,
                 "twr_reconciles_to_nav_and_flows": twr_reconciles if ledger_schema_passed else False,
+                "mwr_reconciles_to_nav_without_external_flows": mwr_reconciles if ledger_schema_passed else False,
+                "benchmark_returns_reconcile": benchmark_reconciles if ledger_schema_passed else False,
+                "cost_and_tax_source_reconciliation_complete": ledger_source_reconciliation_complete,
                 "measurement_contract": [
                     "daily NAV", "dated external flows", "TWR", "MWR",
                     "benchmark return", "fees/costs/taxes", "versioned corrections",
                 ],
             },
-            [] if ledger_passed else ["canonical_nav_flow_and_performance_ledgers_missing_incomplete_or_unscoped"],
+            [] if ledger_passed else [
+                "canonical_nav_flow_and_performance_ledgers_missing_incomplete_or_unscoped",
+                "ledger_cost_and_tax_source_reconciliation_validator_missing",
+            ],
         )
 
     requirements = [
@@ -922,7 +979,17 @@ def main() -> int:
             "stage": {"number": 2, "name": "canonical_data_and_measurement", "status": "fail_closed"},
             "audit": {"as_of": datetime.now(timezone.utc).isoformat(), "email": (args.email or "unresolved").lower(), "read_only": True},
             "requirements": [],
-            "summary": {"passed": 0, "failed": 1, "total": 1, "blocking_reasons": [f"database_audit_failed:{type(exc).__name__}"], "downstream_gates_allowed": False},
+            "summary": {
+                "passed": 0,
+                "failed": 1,
+                "total": 1,
+                "blocking_reasons": [f"database_audit_failed:{type(exc).__name__}"],
+                "measurement_evidence_complete": False,
+                "downstream_gates_allowed": False,
+                "candidate_selection_authorized": False,
+                "capital_deployment_authorized": False,
+                "trade_execution_authorized": False,
+            },
         }
     encoded = json.dumps(report, indent=2, sort_keys=True, default=str) + "\n"
     if args.json_out:

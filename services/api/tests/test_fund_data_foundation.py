@@ -129,7 +129,7 @@ def _engine(*, complete_prices: bool = True):
                     "r": release_type,
                     "p": (date + timedelta(days=lag)).date().isoformat(),
                 })
-        daily_start = datetime(2023, 1, 1, tzinfo=timezone.utc)
+        daily_start = datetime(2015, 1, 1, tzinfo=timezone.utc)
         for day in range((datetime(2026, 8, 1, tzinfo=timezone.utc) - daily_start).days + 1):
             date = daily_start + timedelta(days=day)
             value = 100.0 + day / 100.0
@@ -138,12 +138,13 @@ def _engine(*, complete_prices: bool = True):
                 "d": date.date().isoformat(),
                 "v": value,
                 "r": 0.0 if day == 0 else value / prior - 1,
+                "m": value / 100.0 - 1,
             })
         conn.execute(text("INSERT INTO market_price_daily VALUES (:s, 'us', :d, :v, :v, 'fixture')"), price_rows)
         conn.execute(text("INSERT INTO macro_fred_series VALUES ('us','CPIAUCSL',:d,:v,'fred','{}',:d,:d,:d)"), monthly_rows)
-        conn.execute(text("INSERT INTO fund_measurement_series VALUES ('pilot_project_owner_personal_fund_measurement',:s,:d,:v,'total_return_index',:c,:p,:d,:d,'v1','hash')"), canonical_rows)
-        conn.execute(text("INSERT INTO fund_inflation_vintages VALUES ('pilot_project_owner_personal_fund_measurement','NL','prc_hicp_midx:NL:CP00',:d,:v,:r,:p,:p,'hash')"), inflation_rows)
-        conn.execute(text("INSERT INTO fund_benchmark_history VALUES ('test_owner',:d,:v,'EUR','v1','v1',:d)"), monthly_rows)
+        conn.execute(text("INSERT INTO fund_measurement_series VALUES ('pilot_project_owner_personal_fund_measurement',:s,:d,:v,'total_return_index',:c,:p,:d,:d,'v1',:hash)"), [{**row, "hash": "c" * 64} for row in canonical_rows])
+        conn.execute(text("INSERT INTO fund_inflation_vintages VALUES ('pilot_project_owner_personal_fund_measurement','NL','prc_hicp_midx:NL:CP00',:d,:v,:r,:p,:p,:hash)"), [{**row, "hash": "d" * 64} for row in inflation_rows])
+        conn.execute(text("INSERT INTO fund_benchmark_history VALUES ('test_owner',:d,:v,'EUR','v1','v1',:d)"), daily_rows)
         conn.execute(
             text("INSERT INTO fund_cost_assumptions VALUES ('test_owner',:instrument,:component,'2026-08-01',0.0,'fraction','fixture','v1',:hash)"),
             [{**row, "hash": "b" * 64} for row in cost_rows],
@@ -151,7 +152,7 @@ def _engine(*, complete_prices: bool = True):
         conn.execute(text("INSERT INTO portfolio_nav_history VALUES ('test_owner',:d,:v,'EUR','v1')"), daily_rows)
         conn.execute(text("INSERT INTO account_nav_history VALUES (:d)"), monthly_rows)
         conn.execute(text("INSERT INTO portfolio_cash_flows VALUES ('test_owner',:d,0.0,'EUR','owner_external_flow','v1')"), daily_rows)
-        conn.execute(text("INSERT INTO fund_performance_ledger VALUES ('test_owner',:d,:v,:r,0.0,0.0,0.0,0.0,'v1')"), daily_rows)
+        conn.execute(text("INSERT INTO fund_performance_ledger VALUES ('test_owner',:d,:v,:r,:m,:r,0.0,0.0,'v1')"), daily_rows)
     return engine
 
 
@@ -271,6 +272,43 @@ def test_future_evidence_duplicate_inflation_and_extreme_ledger_returns_fail_clo
     assert inflation["evidence"]["duplicate_release_keys"] == 1
     assert ledger["status"] == "fail"
     assert ledger["evidence"]["semantic_validation_passed"] is False
+
+
+def test_cost_pairs_single_day_ledger_and_placeholder_hashes_fail_closed():
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM fund_cost_assumptions WHERE instrument_id='gold' AND component='market_impact'"))
+        conn.execute(text("UPDATE fund_measurement_series SET content_hash='hash' WHERE series_id='MSCI_ACWI_NET_TOTAL_RETURN_EUR'"))
+        conn.execute(text("UPDATE fund_inflation_vintages SET content_hash='hash'"))
+        for table in ("portfolio_nav_history", "portfolio_cash_flows", "fund_performance_ledger"):
+            conn.execute(text(f"DELETE FROM {table} WHERE date <> '2026-08-01'"))
+
+    report = _audit(engine, now=datetime(2026, 8, 3, tzinfo=timezone.utc))
+    cost_tax = next(item for item in report["requirements"] if item["id"] == "cost_and_tax_inputs")
+    series = next(item for item in report["requirements"] if item["id"] == "canonical_policy_series_coverage")
+    inflation = next(item for item in report["requirements"] if item["id"] == "point_in_time_inflation")
+    ledger = next(item for item in report["requirements"] if item["id"] == "canonical_ledger_and_performance_measurement")
+
+    assert "cost_pair_evidence_missing:gold:market_impact" in cost_tax["blockers"]
+    assert series["status"] == "fail"
+    assert inflation["status"] == "fail"
+    assert ledger["status"] == "fail"
+    assert ledger["evidence"]["daily_frequency_valid"] is True
+    assert ledger["evidence"]["semantic_validation_passed"] is False
+
+
+def test_legacy_cross_asset_diagnostic_rejects_stale_rows():
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE market_price_daily SET ts='1926-01-01'"))
+
+    report = _audit(engine, now=datetime(2026, 8, 3, tzinfo=timezone.utc))
+    coverage = next(item for item in report["requirements"] if item["id"] == "cross_asset_total_return_coverage")
+    integrity = next(item for item in report["requirements"] if item["id"] == "close_tr_integrity")
+
+    assert coverage["status"] == "fail"
+    assert integrity["status"] == "fail"
+    assert "target_close_tr_rows_stale_future_or_undated" in integrity["blockers"]
 
 
 def test_missing_user_identity_fails_account_comparability_without_leaking_ids():
