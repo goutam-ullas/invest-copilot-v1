@@ -6,6 +6,7 @@ import pytest
 
 from scripts.init_fund_account_evidence import (
     DEFAULT_PRIVATE_EVIDENCE_BASE,
+    REPOSITORY_ROOT,
     initialize_bundle,
     seal_bundle,
 )
@@ -47,3 +48,23 @@ def test_sealer_rejects_path_escape_and_duplicate_content(tmp_path):
 
     with pytest.raises(ValueError, match="duplicate evidence content"):
         seal_bundle(second_manifest)
+
+
+def test_initializer_rejects_symlinked_workspace_components(tmp_path):
+    base = tmp_path / ".fund-account-truth"
+    outside = tmp_path / "outside"
+    base.mkdir()
+    outside.mkdir()
+    (base / "pilot").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(OSError):
+        initialize_bundle(base / "pilot", DEFAULT_OWNER_PROFILE_PATH)
+    assert not (outside / "manifest.json").exists()
+
+
+def test_initializer_rejects_noncanonical_in_repository_root():
+    root = REPOSITORY_ROOT / "private-exports" / ".fund-account-truth" / "pilot"
+
+    with pytest.raises(ValueError, match="canonical gitignored"):
+        initialize_bundle(root, DEFAULT_OWNER_PROFILE_PATH)
+    assert not root.exists()

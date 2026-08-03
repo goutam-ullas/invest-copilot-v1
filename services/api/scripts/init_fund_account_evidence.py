@@ -30,15 +30,19 @@ from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_
 DEFAULT_PRIVATE_EVIDENCE_BASE = (
     pathlib.Path(__file__).resolve().parents[1] / ".fund-account-truth"
 )
+REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
 
-def _write_manifest(path: pathlib.Path, payload: dict, *, exclusive: bool = False) -> None:
+def _write_manifest(
+    path: pathlib.Path, payload: dict, *, exclusive: bool = False, directory_fd: int | None = None
+) -> None:
     rendered = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
     if len(rendered) > MAX_MANIFEST_BYTES:
         raise ValueError("manifest exceeds size limit")
     flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
     flags |= os.O_EXCL if exclusive else os.O_TRUNC
-    descriptor = os.open(path, flags, 0o600)
+    target = path.name if directory_fd is not None else path
+    descriptor = os.open(target, flags, 0o600, dir_fd=directory_fd)
     try:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):
@@ -52,33 +56,60 @@ def _write_manifest(path: pathlib.Path, payload: dict, *, exclusive: bool = Fals
         os.close(descriptor)
 
 
-def initialize_bundle(root: pathlib.Path, owner_config: pathlib.Path) -> pathlib.Path:
-    profile = load_owner_profile(owner_config)
+def _open_private_directory(root: pathlib.Path) -> int:
     root = root.expanduser().absolute()
     if ".fund-account-truth" not in root.parts:
         raise ValueError("evidence root must be inside a .fund-account-truth directory")
-    root.parent.mkdir(parents=True, exist_ok=True)
-    root.parent.chmod(0o700)
-    root.mkdir(parents=True, exist_ok=True)
-    root.chmod(0o700)
-    manifest_path = root / "manifest.json"
-    if manifest_path.exists():
-        raise FileExistsError(f"manifest already exists: {manifest_path}")
-    payload = {
-        "schema_version": EVIDENCE_SCHEMA_VERSION,
-        "owner_profile_id": profile.profile_id,
-        "source_provider": "IBKR Ireland",
-        "account_inception_date": "REPLACE_WITH_YYYY-MM-DD",
-        "coverage_start": "REPLACE_WITH_ACCOUNT_INCEPTION_DATE",
-        "coverage_end": "REPLACE_WITH_STATEMENT_END_DATE",
-        "complete_since_account_inception": False,
-        "expected_account_count": "REPLACE_WITH_AUTHENTICATED_ACCOUNT_COUNT",
-        "files": [
-            {"section": section, "path": f"{section}.csv", "sha256": ""}
-            for section in sorted(REQUIRED_SECTIONS)
-        ],
-    }
-    _write_manifest(manifest_path, payload, exclusive=True)
+    if root.is_relative_to(REPOSITORY_ROOT) and not root.is_relative_to(
+        DEFAULT_PRIVATE_EVIDENCE_BASE
+    ):
+        raise ValueError("in-repository evidence roots must use the canonical gitignored directory")
+
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(root.anchor, flags)
+    try:
+        for index, part in enumerate(root.parts[1:]):
+            try:
+                child = os.open(part, flags, dir_fd=descriptor)
+            except FileNotFoundError:
+                os.mkdir(part, mode=0o700, dir_fd=descriptor)
+                child = os.open(part, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+            if part == ".fund-account-truth" or index == len(root.parts[1:]) - 1:
+                os.fchmod(descriptor, 0o700)
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def initialize_bundle(root: pathlib.Path, owner_config: pathlib.Path) -> pathlib.Path:
+    profile = load_owner_profile(owner_config)
+    root = root.expanduser().absolute()
+    directory_fd = _open_private_directory(root)
+    try:
+        manifest_path = root / "manifest.json"
+        payload = {
+            "schema_version": EVIDENCE_SCHEMA_VERSION,
+            "owner_profile_id": profile.profile_id,
+            "source_provider": "IBKR Ireland",
+            "owner_confirmed_custodian": None,
+            "account_inception_date": "REPLACE_WITH_YYYY-MM-DD",
+            "coverage_start": "REPLACE_WITH_ACCOUNT_INCEPTION_DATE",
+            "coverage_end": "REPLACE_WITH_STATEMENT_END_DATE",
+            "complete_since_account_inception": False,
+            "expected_account_count": "REPLACE_WITH_AUTHENTICATED_ACCOUNT_COUNT",
+            "owner_confirmed_account_scope": False,
+            "owner_confirmed_account_ids": [],
+            "files": [
+                {"section": section, "path": f"{section}.csv", "sha256": ""}
+                for section in sorted(REQUIRED_SECTIONS)
+            ],
+        }
+        _write_manifest(manifest_path, payload, exclusive=True, directory_fd=directory_fd)
+    finally:
+        os.close(directory_fd)
     return manifest_path
 
 

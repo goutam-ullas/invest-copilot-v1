@@ -61,7 +61,8 @@ REQUIRED_COLUMN_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("accountid",), ("currency",), ("assetclass",), ("symbol",),
         ("conid",), ("isin", "securityid"), ("tradeid",), ("tradedate",),
         ("settledatetarget",), ("quantity",), ("tradeprice",), ("multiplier",),
-        ("proceeds",), ("commission",), ("tax",), ("netcash",), ("buysell",),
+        ("proceeds",), ("ibcommission", "commission"), ("taxes", "tax"),
+        ("netcash",), ("buysell",),
         ("opencloseindicator",), ("costbasis",), ("realizedpl", "realizedpnl"),
     ),
     "cash_transactions": (
@@ -79,9 +80,10 @@ REQUIRED_COLUMN_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("cashtransfer", "amount"), ("transactionid",),
     ),
     "realized_performance": (
-        ("accountid",), ("currency",), ("symbol",), ("conid",),
-        ("reportdate",), ("costbasis",), ("proceeds",),
-        ("commission",), ("tax",), ("realizedpl", "realizedpnl"),
+        ("accountid",), ("assetclass",), ("symbol",), ("conid",),
+        ("realizedshorttermprofit",), ("realizedshorttermloss",),
+        ("realizedlongtermprofit",), ("realizedlongtermloss",),
+        ("totalrealizedpnl",), ("totalunrealizedpnl",), ("totalfifopnl",),
     ),
     "fx_rates": (
         ("datetime",), ("fromcurrency",),
@@ -129,12 +131,22 @@ NUMERIC_COLUMNS = {
     "endingcash", "endingsettledcash", "debit", "credit", "balance",
     "quantity", "multiplier", "markprice", "positionvalue", "costbasisprice",
     "costbasismoney", "fxratetobase", "accruedinterest", "tradeprice", "proceeds",
-    "commission", "tax", "netcash", "costbasis", "realizedpl", "realizedpnl",
+    "commission", "ibcommission", "tax", "taxes", "netcash", "costbasis",
+    "realizedpl", "realizedpnl", "realizedshorttermprofit",
+    "realizedshorttermloss", "realizedlongtermprofit", "realizedlongtermloss",
+    "totalrealizedpnl", "totalunrealizedpnl", "totalfifopnl",
     "amount", "value", "cashtransfer", "rate", "startingaccrualbalance",
     "interestaccrual", "accrualreversal", "endingaccrualbalance", "fee",
     "grossrate", "grossamount", "netamount", "tradeamount",
 }
 IDENTIFIER_COLUMNS = {"accountid", "conid", "tradeid", "transactionid", "symbol"}
+STRICTLY_POSITIVE_COLUMNS = {
+    "rate", "fxratetobase", "multiplier", "markprice", "costbasisprice",
+    "tradeprice", "total", "totalnav", "netassetvalue",
+}
+FUTURE_EFFECTIVE_DATE_COLUMNS = {
+    "paydate", "settledate", "settledatetarget", "targetsettlement",
+}
 ENUMS = {
     "buysell": {"buy", "sell"},
     "opencloseindicator": {"open", "close", "o", "c"},
@@ -256,7 +268,10 @@ def _validate_csv_bytes(
     observed_required_values: dict[str, int] = {}
     try:
         reader = csv.DictReader(io.StringIO(text, newline=""))
-        headers = {_normalized(value) for value in (reader.fieldnames or [])}
+        normalized_headers = [_normalized(value) for value in (reader.fieldnames or [])]
+        headers = set(normalized_headers)
+        if len(headers) != len(normalized_headers):
+            blockers.append(f"{section}_duplicate_normalized_header")
         selected, header_blockers = _required_columns(headers, section)
         blockers.extend(header_blockers)
         for row in reader:
@@ -266,7 +281,9 @@ def _validate_csv_bytes(
                 break
             normalized_row = {_normalized(key): value for key, value in row.items() if key is not None}
             for alternatives, column in selected.items():
-                if str(normalized_row.get(column) or "").strip():
+                if not str(normalized_row.get(column) or "").strip():
+                    blockers.append(f"{section}_required_value_missing:{'|'.join(alternatives)}")
+                else:
                     observed_required_values[column] = observed_required_values.get(column, 0) + 1
             account_id = str(normalized_row.get("accountid") or "").strip()
             if account_id:
@@ -284,7 +301,9 @@ def _validate_csv_bytes(
                         blockers.append(f"{section}_invalid_date:{column}")
                     else:
                         observed_dates.append(parsed)
-                        if parsed < coverage_start or parsed > coverage_end:
+                        if parsed < coverage_start or (
+                            parsed > coverage_end and column not in FUTURE_EFFECTIVE_DATE_COLUMNS
+                        ):
                             blockers.append(f"{section}_date_outside_manifest_coverage")
                 if column in CURRENCY_COLUMNS and (len(raw) != 3 or not raw.isalpha()):
                     blockers.append(f"{section}_invalid_currency:{column}")
@@ -296,8 +315,8 @@ def _validate_csv_bytes(
                     else:
                         if not math.isfinite(number):
                             blockers.append(f"{section}_invalid_number:{column}")
-                if column in IDENTIFIER_COLUMNS and not raw:
-                    blockers.append(f"{section}_identifier_missing:{column}")
+                        elif column in STRICTLY_POSITIVE_COLUMNS and number <= 0:
+                            blockers.append(f"{section}_invalid_economic_range:{column}")
                 if column in ENUMS and _normalized(raw) not in ENUMS[column]:
                     blockers.append(f"{section}_invalid_enum:{column}")
     except (csv.Error, UnicodeError, OverflowError):
@@ -360,6 +379,10 @@ def validate_evidence_manifest(
         blockers.append("evidence_owner_profile_mismatch")
     if payload.get("source_provider") != "IBKR Ireland":
         blockers.append("unexpected_evidence_provider")
+    if payload.get("owner_confirmed_custodian") != "IBKR Ireland":
+        blockers.append("owner_custodian_not_confirmed")
+    if payload.get("owner_confirmed_account_scope") is not True:
+        blockers.append("owner_account_scope_not_confirmed")
     if payload.get("complete_since_account_inception") is not True:
         blockers.append("complete_since_account_inception_not_confirmed")
     coverage_start = _parse_date(payload.get("coverage_start"))
@@ -372,6 +395,11 @@ def validate_evidence_manifest(
     declared_count = payload.get("expected_account_count")
     if declared_count != len(expected_accounts):
         blockers.append("declared_account_count_mismatch")
+    confirmed_accounts = payload.get("owner_confirmed_account_ids")
+    if not isinstance(confirmed_accounts, list) or {
+        str(account).strip() for account in confirmed_accounts if str(account).strip()
+    } != expected_accounts:
+        blockers.append("owner_confirmed_account_scope_mismatch")
 
     files = payload.get("files")
     if not isinstance(files, list):

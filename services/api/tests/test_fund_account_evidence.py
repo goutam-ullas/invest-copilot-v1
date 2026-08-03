@@ -17,6 +17,23 @@ def _headers(section: str) -> list[str]:
     return [alternatives[0] for alternatives in REQUIRED_COLUMN_GROUPS[section]]
 
 
+def test_required_headers_track_current_ibkr_flex_field_names():
+    assert set(_headers("fx_rates")) == {"datetime", "fromcurrency", "tocurrency", "rate"}
+    assert {
+        "fromdate", "todate", "interestaccrual", "accrualreversal",
+    }.issubset(_headers("interest_accruals"))
+    assert {
+        "datetime", "settledate", "tradeamount", "transactionid",
+    }.issubset(_headers("unbooked_trades"))
+    assert {
+        "stage", "tradedate", "targetsettlement", "tradeamount",
+    }.issubset(_headers("unsettled_transfers"))
+    assert {"ibcommission", "taxes"}.issubset(_headers("trades"))
+    assert {"totalrealizedpnl", "totalunrealizedpnl", "totalfifopnl"}.issubset(
+        _headers("realized_performance")
+    )
+
+
 def _value(header: str) -> str:
     if header == "accountid":
         return "private-account-1"
@@ -71,11 +88,14 @@ def _bundle(tmp_path):
         "schema_version": "1.1",
         "owner_profile_id": "pilot_project_owner_personal_fund",
         "source_provider": "IBKR Ireland",
+        "owner_confirmed_custodian": "IBKR Ireland",
         "account_inception_date": "2024-01-01",
         "coverage_start": "2024-01-01",
         "coverage_end": "2026-07-31",
         "complete_since_account_inception": True,
         "expected_account_count": 1,
+        "owner_confirmed_account_scope": True,
+        "owner_confirmed_account_ids": ["private-account-1"],
         "files": files,
     }
     manifest_path = tmp_path / "manifest.json"
@@ -267,3 +287,128 @@ def test_manifest_rejects_declared_coverage_not_proven_by_account_information(tm
     )
 
     assert "account_information_coverage_mismatch" in result.blockers
+
+
+def test_manifest_rejects_mixed_unscoped_or_partial_rows(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    item = next(entry for entry in manifest["files"] if entry["section"] == "trades")
+    path = tmp_path / item["path"]
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+        headers = list(rows[0])
+    second = dict(rows[0])
+    second["accountid"] = ""
+    second["tradeid"] = ""
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=headers)
+        writer.writeheader()
+        writer.writerows([rows[0], second])
+    item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert "trades_required_value_missing:accountid" in result.blockers
+    assert "trades_required_value_missing:tradeid" in result.blockers
+
+
+def test_manifest_rejects_invalid_economic_ranges_and_duplicate_headers(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    item = next(entry for entry in manifest["files"] if entry["section"] == "fx_rates")
+    path = tmp_path / item["path"]
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(",1,fx_rates", ",-1,fx_rates"),
+        encoding="utf-8",
+    )
+    item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    nav_item = next(entry for entry in manifest["files"] if entry["section"] == "nav_summary")
+    nav_path = tmp_path / nav_item["path"]
+    lines = nav_path.read_text(encoding="utf-8").splitlines()
+    lines[0] += ",Total"
+    lines[1] += ",1"
+    nav_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    nav_item["sha256"] = hashlib.sha256(nav_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert "fx_rates_invalid_economic_range:rate" in result.blockers
+    assert "nav_summary_duplicate_normalized_header" in result.blockers
+
+
+def test_future_pay_and_settlement_dates_are_valid_effective_dates(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    for section, field in (
+        ("open_dividend_accruals", "paydate"),
+        ("unsettled_transfers", "targetsettlement"),
+    ):
+        item = next(entry for entry in manifest["files"] if entry["section"] == section)
+        path = tmp_path / item["path"]
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+            headers = list(rows[0])
+        rows[0][field] = "2026-08-05"
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=headers)
+            writer.writeheader()
+            writer.writerows(rows)
+        item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert not any("date_outside_manifest_coverage" in item for item in result.blockers)
+
+
+def test_sanitized_current_ibkr_trade_and_performance_headers_validate(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    replacements = {
+        "trades": {
+            "ibcommission": "IB Commission",
+            "taxes": "Taxes",
+            "settledatetarget": "Settle Date Target",
+            "opencloseindicator": "Open/Close Indicator",
+        },
+        "realized_performance": {
+            "realizedshorttermprofit": "Realized Short Term Profit",
+            "realizedshorttermloss": "Realized Short Term Loss",
+            "realizedlongtermprofit": "Realized Long Term Profit",
+            "realizedlongtermloss": "Realized Long Term Loss",
+            "totalrealizedpnl": "Total Realized PNL",
+            "totalunrealizedpnl": "Total Unrealized PNL",
+            "totalfifopnl": "Total FIFO PNL",
+        },
+    }
+    for section, aliases in replacements.items():
+        item = next(entry for entry in manifest["files"] if entry["section"] == section)
+        path = tmp_path / item["path"]
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        headers = [aliases.get(header, header) for header in rows[0]]
+        rendered_row = {aliases.get(key, key): value for key, value in rows[0].items()}
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=headers)
+            writer.writeheader()
+            writer.writerow(rendered_row)
+        item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert result.complete is True

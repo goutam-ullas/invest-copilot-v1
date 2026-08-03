@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -16,6 +18,16 @@ EXCEPTION_SCHEMA_VERSION = "1.1"
 ALLOWED_SEVERITIES = {"blocking", "non_blocking"}
 ALLOWED_STATUSES = {"open", "closed"}
 REQUIRED_TEXT_FIELDS = {"id", "domain", "owner", "issue", "cause", "closure_test"}
+MANDATORY_EXCEPTIONS = {
+    "S1-E01": "source_evidence",
+    "S1-E02": "positions",
+    "S1-E03": "cash",
+    "S1-E04": "liabilities_and_settlement",
+    "S1-E05": "transactions_and_activity",
+    "S1-E06": "tax_lots_and_realized_results",
+    "S1-E07": "marks_and_fx",
+    "S1-E08": "deployable_capital",
+}
 
 
 @dataclass(frozen=True)
@@ -80,6 +92,9 @@ def validate_exception_register(
         elif exception_id in ids:
             blockers.append(f"duplicate_exception_id:{exception_id}")
         ids.add(exception_id)
+        expected_domain = MANDATORY_EXCEPTIONS.get(exception_id)
+        if expected_domain and item.get("domain") != expected_domain:
+            blockers.append(f"{exception_id}_canonical_domain_mismatch")
         for field in REQUIRED_TEXT_FIELDS:
             if not isinstance(item.get(field), str) or not item[field].strip():
                 blockers.append(f"{exception_id or prefix}_missing_{field}")
@@ -118,8 +133,48 @@ def validate_exception_register(
             digest = str(item.get("closure_evidence_sha256") or "").lower()
             if not re.fullmatch(r"[0-9a-f]{64}", digest):
                 blockers.append(f"{exception_id or prefix}_closure_evidence_required")
-            if item.get("owner_accepted") is not True:
+            evidence_path = item.get("closure_evidence_path")
+            evidence_data, evidence_error = _read_bounded_regular_file(
+                source.parent, evidence_path, MAX_MANIFEST_BYTES
+            )
+            if evidence_error or evidence_data is None:
+                blockers.append(f"{exception_id or prefix}_closure_evidence_unreadable")
+            elif hashlib.sha256(evidence_data).hexdigest() != digest:
+                blockers.append(f"{exception_id or prefix}_closure_evidence_hash_mismatch")
+            acceptance = item.get("owner_acceptance")
+            if not isinstance(acceptance, Mapping):
                 blockers.append(f"{exception_id or prefix}_owner_acceptance_required")
+            else:
+                accepted_at = str(acceptance.get("accepted_at") or "")
+                try:
+                    accepted_timestamp = datetime.fromisoformat(accepted_at.replace("Z", "+00:00"))
+                except ValueError:
+                    blockers.append(f"{exception_id or prefix}_owner_acceptance_timestamp_invalid")
+                else:
+                    if accepted_timestamp.tzinfo is None:
+                        blockers.append(f"{exception_id or prefix}_owner_acceptance_timestamp_invalid")
+                if (
+                    acceptance.get("accepted") is not True
+                    or acceptance.get("accepted_by_profile_id") != expected_profile_id
+                    or acceptance.get("closure_evidence_sha256") != digest
+                ):
+                    blockers.append(f"{exception_id or prefix}_owner_acceptance_invalid")
+                acceptance_digest = str(acceptance.get("evidence_sha256") or "").lower()
+                acceptance_data, acceptance_error = _read_bounded_regular_file(
+                    source.parent, acceptance.get("evidence_path"), MAX_MANIFEST_BYTES
+                )
+                if acceptance_error or acceptance_data is None:
+                    blockers.append(f"{exception_id or prefix}_owner_acceptance_evidence_unreadable")
+                elif (
+                    not re.fullmatch(r"[0-9a-f]{64}", acceptance_digest)
+                    or hashlib.sha256(acceptance_data).hexdigest() != acceptance_digest
+                ):
+                    blockers.append(f"{exception_id or prefix}_owner_acceptance_evidence_hash_mismatch")
+
+    missing_mandatory = set(MANDATORY_EXCEPTIONS) - ids
+    unexpected_ids = ids - set(MANDATORY_EXCEPTIONS)
+    blockers.extend(f"missing_mandatory_exception:{item}" for item in sorted(missing_mandatory))
+    blockers.extend(f"unexpected_exception_id:{item}" for item in sorted(unexpected_ids))
 
     declared = payload.get("blocking_exception_count")
     if declared != len(open_blocking_ids):

@@ -7,7 +7,7 @@ import pytest
 
 from scripts.build_fund_account_truth_stage1 import (
     DEFAULT_EXCEPTION_REGISTER_PATH,
-    _authenticated_account_ids,
+    _eligible_ibkr_account_ids,
     _portfolio_email,
     build_stage1_account_truth,
 )
@@ -32,12 +32,23 @@ def test_portfolio_identity_cannot_be_overridden():
 
 
 def test_position_accounts_must_match_authenticated_connections():
-    assert _authenticated_account_ids(_audit()) == ["sensitive-account-id"]
+    assert _eligible_ibkr_account_ids(_audit()) == ["sensitive-account-id"]
     audit = _audit()
     audit["accounts"]["position_accounts"] = ["unlinked-account"]
 
     with pytest.raises(ValueError, match="do not match"):
-        _authenticated_account_ids(audit)
+        _eligible_ibkr_account_ids(audit)
+
+
+def test_only_active_fresh_ibkr_custody_connections_define_scope():
+    audit = _audit()
+    audit["accounts"]["broker_connections"].extend([
+        {"broker": "plaid", "display_name": "Another Bank", "account_id": "foreign-provider", "status": "active", "last_sync_at": "2026-08-01T00:00:00+00:00"},
+        {"broker": "snaptrade", "display_name": "Interactive Brokers - Old", "account_id": "stale-ibkr", "status": "active", "last_sync_at": "2026-01-01T00:00:00+00:00"},
+        {"broker": "snaptrade", "display_name": "Interactive Brokers - Disconnected", "account_id": "inactive-ibkr", "status": "disconnected", "last_sync_at": "2026-08-01T00:00:00+00:00"},
+    ])
+
+    assert _eligible_ibkr_account_ids(audit) == ["sensitive-account-id"]
 
 
 def _audit() -> dict:
@@ -50,7 +61,13 @@ def _audit() -> dict:
         "accounts": {
             "count": 1,
             "position_accounts": ["sensitive-account-id"],
-            "broker_connections": [{"broker": "ibkr", "account_id": "sensitive-account-id"}],
+            "broker_connections": [{
+                "broker": "snaptrade",
+                "display_name": "Interactive Brokers - Test Account",
+                "account_id": "sensitive-account-id",
+                "status": "active",
+                "last_sync_at": "2026-08-01T00:00:00+00:00",
+            }],
         },
         "portfolio": {
             "positions_count": 2,
