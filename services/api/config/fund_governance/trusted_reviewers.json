@@ -1,0 +1,5 @@
+{
+  "schema_version": "1.0",
+  "algorithm": "Ed25519",
+  "trusted_ed25519_public_keys": {}
+}

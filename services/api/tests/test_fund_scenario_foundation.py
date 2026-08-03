@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 from datetime import date
+from dataclasses import replace
 
 from sqlalchemy import create_engine, text
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from app.fund_policy.scenario_foundation import (
     REQUIRED_ACCOUNT_MEASURES,
@@ -17,6 +23,15 @@ from app.fund_policy.scenario_foundation import (
     validate_scenario_foundation,
 )
 from scripts.audit_fund_scenario_foundation import _account_evidence_audit, _regime_audit
+
+
+def _sign_acceptance(payload):
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    payload = {**payload, "reviewer_key_id": "reviewer-1"}
+    message = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    payload["signature"] = base64.b64encode(private_key.sign(message)).decode("ascii")
+    return payload, {"reviewer-1": base64.b64encode(public_key).decode("ascii")}
 
 
 def test_registry_contains_exactly_eight_required_scenarios_and_shocks():
@@ -205,14 +220,15 @@ def test_reference_portfolios_fail_closed_for_empty_sets_and_unsupported_sleeves
 
 def test_account_results_require_stage1_identity_hashes_and_arithmetic_reconciliation():
     evidence = _complete_account_evidence()
-    acceptance = {
-        "complete": True,
+    acceptance, trusted_keys = _sign_acceptance({
+        "artifact_type": "stage1_reconciliation_independent_acceptance",
+        "decision": "accepted",
         "signed_reconciliation": True,
         "owner_profile_id": evidence["owner_profile_id"],
         "account_scope_hash": evidence["account_scope_hash"],
         "position_snapshot_hash": evidence["position_snapshot_hash"],
-        "artifact_hash": "e" * 64,
-    }
+        "stage1_artifact_hash": "e" * 64,
+    })
     result = validate_account_results(
         evidence,
         as_of_date=date(2026, 8, 3),
@@ -221,6 +237,9 @@ def test_account_results_require_stage1_identity_hashes_and_arithmetic_reconcili
         expected_sleeve_taxonomy_hash=evidence["sleeve_taxonomy_hash"],
         expected_sleeve_ids={"global_equity"},
         stage1_acceptance=acceptance,
+        expected_stage1_artifact_hash="e" * 64,
+        expected_registry_hash=evidence["scenario_registry_hash"],
+        trusted_reviewer_keys=trusted_keys,
     )
     assert result["complete"] is True
 
@@ -233,6 +252,9 @@ def test_account_results_require_stage1_identity_hashes_and_arithmetic_reconcili
         expected_sleeve_taxonomy_hash=evidence["sleeve_taxonomy_hash"],
         expected_sleeve_ids={"global_equity"},
         stage1_acceptance=acceptance,
+        expected_stage1_artifact_hash="e" * 64,
+        expected_registry_hash=evidence["scenario_registry_hash"],
+        trusted_reviewer_keys=trusted_keys,
     )
     assert broken["complete"] is False
     assert "account_loss_amount_not_reconciled:goldilocks" in broken["issues"]
@@ -252,6 +274,54 @@ def test_registry_calibration_cannot_be_accepted_by_renaming_methods():
     result = validate_registry((renamed, *SCENARIO_REGISTRY[1:]), as_of_date=date(2026, 8, 3))
     assert result["calibration_accepted"] is False
     assert result["ready_for_use"] is False
+
+
+def test_signed_empirical_calibration_can_flow_to_reference_engine():
+    empirical = tuple(
+        replace(
+            scenario,
+            shocks={
+                key: replace(shock, calibration_method="empirical_point_in_time_historical_quantiles")
+                for key, shock in scenario.shocks.items()
+            },
+        )
+        for scenario in SCENARIO_REGISTRY
+    )
+    structural = validate_registry(empirical, as_of_date=date(2026, 8, 3))
+    evidence = b'{"calibration":"fixture"}'
+    acceptance, trusted_keys = _sign_acceptance({
+        "artifact_type": "scenario_calibration_independent_acceptance",
+        "decision": "accepted",
+        "reviewer_role": "independent_codex_reviewer",
+        "reviewer_identity": "reviewer-1",
+        "calibration_author_identity": "researcher-1",
+        "registry_version": structural["registry_version"],
+        "registry_content_hash": structural["content_hash"],
+        "calibration_evidence_hash": hashlib.sha256(evidence).hexdigest(),
+        "accepted_at": "2026-08-03",
+    })
+    accepted = validate_registry(
+        empirical,
+        calibration_acceptance=acceptance,
+        calibration_evidence=evidence,
+        trusted_reviewer_keys=trusted_keys,
+        as_of_date=date(2026, 8, 3),
+    )
+    assert accepted["ready_for_use"] is True
+    reference = run_reference_portfolio_scenarios(registry=empirical, calibration_accepted=True)
+    assert reference["complete"] is True
+    assert reference["calibration_accepted"] is True
+
+    forged = dict(acceptance)
+    forged["reviewer_identity"] = "invented-reviewer"
+    rejected = validate_registry(
+        empirical,
+        calibration_acceptance=forged,
+        calibration_evidence=evidence,
+        trusted_reviewer_keys=trusted_keys,
+        as_of_date=date(2026, 8, 3),
+    )
+    assert rejected["calibration_accepted"] is False
 
 
 def test_malformed_dates_and_inconsistent_regime_states_fail_closed():

@@ -13,7 +13,7 @@ import json
 import pathlib
 import sys
 from datetime import date, datetime, timezone
-from typing import Any
+from typing import Any, Mapping
 
 from sqlalchemy import inspect, text
 
@@ -23,6 +23,7 @@ from app.fund_policy.scenario_foundation import (  # noqa: E402
     REQUIRED_ACCOUNT_MEASURES,
     registry_manifest,
     validate_scenario_foundation,
+    verify_signed_acceptance,
 )
 from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile  # noqa: E402
 from scripts.audit_starting_portfolio import _ensure_env  # noqa: E402
@@ -35,6 +36,7 @@ REGIME_COLUMNS = {
 SCENARIO_EVIDENCE_TABLE = "fund_scenario_results"
 DEFAULT_STAGE1_ARTIFACT = pathlib.Path(__file__).resolve().parents[3] / "docs/fund/account-truth-stage1-2026-08-03.json"
 DEFAULT_MEASUREMENT_CONFIG_DIR = pathlib.Path(__file__).resolve().parents[1] / "config/fund_measurement"
+DEFAULT_TRUSTED_REVIEWERS = pathlib.Path(__file__).resolve().parents[1] / "config/fund_governance/trusted_reviewers.json"
 
 
 def _json_value(value: Any) -> Any:
@@ -57,36 +59,58 @@ def _exact_date(value: Any) -> date | None:
         return None
 
 
-def _load_stage1_binding(path: pathlib.Path, owner_profile_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+def _load_stage1_binding(
+    path: pathlib.Path,
+    owner_profile_id: str,
+    acceptance: Mapping[str, Any] | None,
+    trusted_reviewer_keys: Mapping[str, str],
+) -> tuple[dict[str, Any] | None, str | None, dict[str, Any]]:
     audit = {"path": str(path), "present": path.is_file(), "accepted": False}
     if not path.is_file():
-        return None, audit
+        return None, None, audit
     raw = path.read_bytes()
     try:
         payload = json.loads(raw)
     except (UnicodeDecodeError, json.JSONDecodeError):
         audit["reason"] = "stage1_artifact_invalid_json"
-        return None, audit
+        return None, None, audit
     assessment = payload.get("stage_assessment") if isinstance(payload, dict) else None
     artifact = payload.get("artifact") if isinstance(payload, dict) else None
     scope = payload.get("account_scope") if isinstance(payload, dict) else None
-    binding = {
-        "complete": isinstance(assessment, dict) and assessment.get("complete") is True,
-        "signed_reconciliation": isinstance(assessment, dict) and assessment.get("signed_reconciliation") is True,
-        "owner_profile_id": artifact.get("owner_profile_id") if isinstance(artifact, dict) else None,
-        "account_scope_hash": scope.get("account_scope_hash") if isinstance(scope, dict) else None,
-        "position_snapshot_hash": scope.get("position_snapshot_hash") if isinstance(scope, dict) else None,
-        "artifact_hash": hashlib.sha256(raw).hexdigest(),
-    }
+    artifact_hash = hashlib.sha256(raw).hexdigest()
+    binding = dict(acceptance) if isinstance(acceptance, Mapping) else None
     audit["accepted"] = bool(
-        binding["complete"] and binding["signed_reconciliation"]
-        and binding["owner_profile_id"] == owner_profile_id
-        and binding["account_scope_hash"] and binding["position_snapshot_hash"]
+        isinstance(binding, Mapping)
+        and verify_signed_acceptance(binding, trusted_reviewer_keys)
+        and binding.get("artifact_type") == "stage1_reconciliation_independent_acceptance"
+        and binding.get("decision") == "accepted"
+        and binding.get("signed_reconciliation") is True
+        and binding.get("owner_profile_id") == owner_profile_id
+        and binding.get("stage1_artifact_hash") == artifact_hash
+        and isinstance(assessment, dict) and assessment.get("complete") is True
+        and assessment.get("signed_reconciliation") is True
+        and isinstance(artifact, dict) and artifact.get("owner_profile_id") == owner_profile_id
+        and binding.get("account_scope_hash") and binding.get("position_snapshot_hash")
     )
     if not audit["accepted"]:
         audit["reason"] = "stage1_artifact_not_accepted_or_missing_scope_binding"
-        return None, audit
-    return binding, audit
+        return None, artifact_hash, audit
+    return binding, artifact_hash, audit
+
+
+def _load_json_mapping(path: pathlib.Path | None) -> dict[str, Any] | None:
+    if path is None:
+        return None
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"JSON object required: {path}")
+    return payload
+
+
+def _load_trusted_reviewer_keys(path: pathlib.Path) -> dict[str, str]:
+    payload = _load_json_mapping(path) if path.is_file() else None
+    keys = payload.get("trusted_ed25519_public_keys") if payload else None
+    return {str(key): str(value) for key, value in keys.items()} if isinstance(keys, dict) else {}
 
 
 def _measurement_taxonomy(owner_profile_id: str) -> tuple[str | None, set[str] | None, dict[str, Any]]:
@@ -260,13 +284,21 @@ def build_report(
     as_of_date: date | None = None,
     stage1_artifact: pathlib.Path = DEFAULT_STAGE1_ARTIFACT,
     calibration_acceptance: dict[str, Any] | None = None,
+    calibration_evidence: bytes | None = None,
+    regime_lineage_acceptance: dict[str, Any] | None = None,
+    regime_source_registry: bytes | None = None,
+    stage1_acceptance: dict[str, Any] | None = None,
+    trusted_reviewer_keys: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     as_of_date = as_of_date or date.today()
     _ensure_env()
     from app.db import get_engine
 
     profile = load_owner_profile(owner_config)
-    stage1_binding, stage1_audit = _load_stage1_binding(stage1_artifact, profile.profile_id)
+    trusted_reviewer_keys = trusted_reviewer_keys or {}
+    stage1_binding, stage1_artifact_hash, stage1_audit = _load_stage1_binding(
+        stage1_artifact, profile.profile_id, stage1_acceptance, trusted_reviewer_keys
+    )
     taxonomy_hash, sleeve_ids, taxonomy_audit = _measurement_taxonomy(profile.profile_id)
     database_audit: dict[str, Any] = {"connected": False}
     regime_evidence = None
@@ -293,7 +325,12 @@ def build_report(
         expected_sleeve_taxonomy_hash=taxonomy_hash,
         expected_sleeve_ids=sleeve_ids,
         stage1_acceptance=stage1_binding,
+        stage1_artifact_hash=stage1_artifact_hash,
         calibration_acceptance=calibration_acceptance,
+        calibration_evidence=calibration_evidence,
+        regime_lineage_acceptance=regime_lineage_acceptance,
+        regime_source_registry=regime_source_registry,
+        trusted_reviewer_keys=trusted_reviewer_keys,
     )
     validation_hash = hashlib.sha256(
         json.dumps(validation, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -342,15 +379,25 @@ def main() -> int:
     parser.add_argument("--json-out", type=pathlib.Path)
     parser.add_argument("--stage1-artifact", type=pathlib.Path, default=DEFAULT_STAGE1_ARTIFACT)
     parser.add_argument("--calibration-acceptance", type=pathlib.Path)
+    parser.add_argument("--calibration-evidence", type=pathlib.Path)
+    parser.add_argument("--regime-lineage-acceptance", type=pathlib.Path)
+    parser.add_argument("--regime-source-registry", type=pathlib.Path)
+    parser.add_argument("--stage1-acceptance", type=pathlib.Path)
     args = parser.parse_args()
-    calibration_acceptance = None
-    if args.calibration_acceptance:
-        calibration_acceptance = json.loads(args.calibration_acceptance.read_text(encoding="utf-8"))
+    calibration_acceptance = _load_json_mapping(args.calibration_acceptance)
+    regime_lineage_acceptance = _load_json_mapping(args.regime_lineage_acceptance)
+    stage1_acceptance = _load_json_mapping(args.stage1_acceptance)
+    trusted_reviewer_keys = _load_trusted_reviewer_keys(DEFAULT_TRUSTED_REVIEWERS)
     report = build_report(
         args.owner_config,
         as_of_date=args.as_of,
         stage1_artifact=args.stage1_artifact,
         calibration_acceptance=calibration_acceptance,
+        calibration_evidence=args.calibration_evidence.read_bytes() if args.calibration_evidence else None,
+        regime_lineage_acceptance=regime_lineage_acceptance,
+        regime_source_registry=args.regime_source_registry.read_bytes() if args.regime_source_registry else None,
+        stage1_acceptance=stage1_acceptance,
+        trusted_reviewer_keys=trusted_reviewer_keys,
     )
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.json_out:

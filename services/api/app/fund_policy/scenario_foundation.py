@@ -10,9 +10,14 @@ import hashlib
 import json
 import math
 import re
+import base64
+import binascii
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Mapping, Sequence
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 
 FOUNDATION_VERSION = "stage3-scenario-foundation:v3"
@@ -352,6 +357,8 @@ def _sleeve_scenario_return(sleeve: str, scenario: ScenarioDefinition) -> float:
 def run_reference_portfolio_scenarios(
     portfolios: Mapping[str, Mapping[str, float]] = REFERENCE_PORTFOLIOS,
     registry: Sequence[ScenarioDefinition] = SCENARIO_REGISTRY,
+    *,
+    calibration_accepted: bool = False,
 ) -> dict[str, Any]:
     """Run deterministic linear stresses on synthetic EUR reference portfolios."""
     issues: list[str] = []
@@ -405,7 +412,7 @@ def run_reference_portfolio_scenarios(
                 "sleeve_contributions": contributions,
                 "contributions_reconcile": reconciles,
                 "policy_currency": "EUR",
-                "calibration_accepted": False,
+                "calibration_accepted": calibration_accepted,
             })
         results[portfolio_id] = {"weights": dict(weights), "scenario_results": scenario_results}
     encoded = json.dumps(results, sort_keys=True, separators=(",", ":"))
@@ -414,7 +421,7 @@ def run_reference_portfolio_scenarios(
         "issues": issues,
         "engine_version": "reference-linear-stress:v1",
         "result_hash": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
-        "calibration_accepted": False,
+        "calibration_accepted": calibration_accepted,
         "capital_deployment_authorized": False,
         "portfolios": results,
     }
@@ -433,10 +440,33 @@ def _parse_date(value: Any) -> date | None:
     return None
 
 
+def verify_signed_acceptance(
+    acceptance: Mapping[str, Any] | None,
+    trusted_reviewer_keys: Mapping[str, str] | None,
+) -> bool:
+    if not isinstance(acceptance, Mapping) or not isinstance(trusted_reviewer_keys, Mapping):
+        return False
+    key_id = str(acceptance.get("reviewer_key_id") or "")
+    encoded_key = trusted_reviewer_keys.get(key_id)
+    encoded_signature = acceptance.get("signature")
+    if not encoded_key or not encoded_signature:
+        return False
+    payload = {key: value for key, value in acceptance.items() if key != "signature"}
+    message = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    try:
+        public_key = Ed25519PublicKey.from_public_bytes(base64.b64decode(encoded_key, validate=True))
+        public_key.verify(base64.b64decode(str(encoded_signature), validate=True), message)
+    except (ValueError, TypeError, binascii.Error, InvalidSignature):
+        return False
+    return True
+
+
 def validate_registry(
     registry: Sequence[ScenarioDefinition] = SCENARIO_REGISTRY,
     *,
     calibration_acceptance: Mapping[str, Any] | None = None,
+    calibration_evidence: bytes | None = None,
+    trusted_reviewer_keys: Mapping[str, str] | None = None,
     as_of_date: date | None = None,
 ) -> dict[str, Any]:
     validation_date = as_of_date or date.today()
@@ -504,24 +534,17 @@ def validate_registry(
         acceptance_issues.append("scenario_calibration_not_independently_accepted")
     else:
         accepted_at = _parse_date(calibration_acceptance.get("accepted_at"))
-        acceptance_payload = {
-            key: value for key, value in calibration_acceptance.items()
-            if key != "acceptance_artifact_hash"
-        }
-        computed_acceptance_hash = hashlib.sha256(
-            json.dumps(acceptance_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+        evidence_hash = hashlib.sha256(calibration_evidence).hexdigest() if calibration_evidence is not None else None
         acceptance_valid = (
             calibration_acceptance.get("artifact_type") == "scenario_calibration_independent_acceptance"
             and calibration_acceptance.get("decision") == "accepted"
             and calibration_acceptance.get("reviewer_role") == "independent_codex_reviewer"
-            and bool(str(calibration_acceptance.get("reviewer_identity") or "").strip())
+            and verify_signed_acceptance(calibration_acceptance, trusted_reviewer_keys)
             and bool(str(calibration_acceptance.get("calibration_author_identity") or "").strip())
             and calibration_acceptance.get("reviewer_identity") != calibration_acceptance.get("calibration_author_identity")
             and calibration_acceptance.get("registry_version") == SCENARIO_REGISTRY_VERSION
             and calibration_acceptance.get("registry_content_hash") == content_hash
-            and bool(re.fullmatch(r"[0-9a-f]{64}", str(calibration_acceptance.get("calibration_evidence_hash") or "")))
-            and calibration_acceptance.get("acceptance_artifact_hash") == computed_acceptance_hash
+            and calibration_acceptance.get("calibration_evidence_hash") == evidence_hash
             and accepted_at is not None
             and accepted_at <= validation_date
         )
@@ -556,6 +579,9 @@ def validate_account_results(
     expected_sleeve_taxonomy_hash: str | None = None,
     expected_sleeve_ids: set[str] | None = None,
     stage1_acceptance: Mapping[str, Any] | None = None,
+    expected_stage1_artifact_hash: str | None = None,
+    expected_registry_hash: str | None = None,
+    trusted_reviewer_keys: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     issues: list[str] = []
     if not evidence:
@@ -584,8 +610,7 @@ def validate_account_results(
     for field in ("position_snapshot_hash", "model_content_hash", "scenario_registry_hash"):
         if not re.fullmatch(r"[0-9a-f]{64}", str(evidence.get(field) or "")):
             issues.append(f"account_evidence_hash_invalid:{field}")
-    registry_hash = validate_registry()["content_hash"]
-    if evidence.get("scenario_registry_hash") != registry_hash:
+    if expected_registry_hash is None or evidence.get("scenario_registry_hash") != expected_registry_hash:
         issues.append("account_evidence_registry_hash_mismatch")
     if (
         expected_sleeve_taxonomy_hash is None
@@ -594,12 +619,14 @@ def validate_account_results(
     ):
         issues.append("account_evidence_sleeve_taxonomy_unbound")
     if not isinstance(stage1_acceptance, Mapping) or not (
-        stage1_acceptance.get("complete") is True
+        verify_signed_acceptance(stage1_acceptance, trusted_reviewer_keys)
+        and stage1_acceptance.get("artifact_type") == "stage1_reconciliation_independent_acceptance"
+        and stage1_acceptance.get("decision") == "accepted"
         and stage1_acceptance.get("signed_reconciliation") is True
         and stage1_acceptance.get("owner_profile_id") == expected_owner_profile_id
         and stage1_acceptance.get("account_scope_hash") == expected_account_scope_hash
         and stage1_acceptance.get("position_snapshot_hash") == evidence.get("position_snapshot_hash")
-        and re.fullmatch(r"[0-9a-f]{64}", str(stage1_acceptance.get("artifact_hash") or ""))
+        and stage1_acceptance.get("stage1_artifact_hash") == expected_stage1_artifact_hash
     ):
         issues.append("stage1_acceptance_missing_invalid_or_unbound")
     nav = evidence.get("nav")
@@ -683,6 +710,8 @@ def validate_regime_evidence(
     as_of_date: date | None = None,
     max_age_days: int = MAX_REGIME_AGE_DAYS,
     lineage_acceptance: Mapping[str, Any] | None = None,
+    source_registry: bytes | None = None,
+    trusted_reviewer_keys: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     issues: list[str] = []
     as_of_date = as_of_date or date.today()
@@ -774,19 +803,14 @@ def validate_regime_evidence(
         lineage_acceptance.get("artifact_type") == "regime_point_in_time_lineage_acceptance"
         and lineage_acceptance.get("decision") == "accepted"
         and lineage_acceptance.get("reviewer_role") == "independent_codex_reviewer"
-        and bool(str(lineage_acceptance.get("reviewer_identity") or "").strip())
+        and verify_signed_acceptance(lineage_acceptance, trusted_reviewer_keys)
         and bool(str(lineage_acceptance.get("producer_identity") or "").strip())
         and lineage_acceptance.get("reviewer_identity") != lineage_acceptance.get("producer_identity")
         and lineage_acceptance.get("regime_evidence_hash") == evidence_hash
         and lineage_acceptance.get("source_registry_hash") == source_registry_hash
+        and source_registry is not None
+        and hashlib.sha256(source_registry).hexdigest() == source_registry_hash
         and (_parse_date(lineage_acceptance.get("accepted_at")) or date.max) <= as_of_date
-        and lineage_acceptance.get("acceptance_artifact_hash") == hashlib.sha256(
-            json.dumps(
-                {key: value for key, value in lineage_acceptance.items() if key != "acceptance_artifact_hash"},
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
-        ).hexdigest()
     )
     if not acceptance_valid:
         issues.append("regime_point_in_time_lineage_not_independently_accepted")
@@ -814,13 +838,23 @@ def validate_scenario_foundation(
     expected_sleeve_taxonomy_hash: str | None = None,
     expected_sleeve_ids: set[str] | None = None,
     stage1_acceptance: Mapping[str, Any] | None = None,
+    stage1_artifact_hash: str | None = None,
     calibration_acceptance: Mapping[str, Any] | None = None,
+    calibration_evidence: bytes | None = None,
     regime_lineage_acceptance: Mapping[str, Any] | None = None,
+    regime_source_registry: bytes | None = None,
+    trusted_reviewer_keys: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     registry_result = validate_registry(
-        registry, calibration_acceptance=calibration_acceptance, as_of_date=as_of_date
+        registry,
+        calibration_acceptance=calibration_acceptance,
+        calibration_evidence=calibration_evidence,
+        trusted_reviewer_keys=trusted_reviewer_keys,
+        as_of_date=as_of_date,
     )
-    reference_result = run_reference_portfolio_scenarios(registry=registry)
+    reference_result = run_reference_portfolio_scenarios(
+        registry=registry, calibration_accepted=registry_result["calibration_accepted"]
+    )
     account_result = validate_account_results(
         account_evidence,
         as_of_date=as_of_date,
@@ -829,11 +863,16 @@ def validate_scenario_foundation(
         expected_sleeve_taxonomy_hash=expected_sleeve_taxonomy_hash,
         expected_sleeve_ids=expected_sleeve_ids,
         stage1_acceptance=stage1_acceptance,
+        expected_stage1_artifact_hash=stage1_artifact_hash,
+        expected_registry_hash=registry_result["content_hash"],
+        trusted_reviewer_keys=trusted_reviewer_keys,
     )
     regime_result = validate_regime_evidence(
         regime_evidence,
         as_of_date=as_of_date,
         lineage_acceptance=regime_lineage_acceptance,
+        source_registry=regime_source_registry,
+        trusted_reviewer_keys=trusted_reviewer_keys,
     )
     ready = all((
         registry_result["ready_for_use"],

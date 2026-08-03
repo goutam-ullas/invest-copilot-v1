@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import base64
 from datetime import date, timedelta
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from sqlalchemy import create_engine, text
 
 from app.engines.macro_regime import (
@@ -187,21 +190,37 @@ def test_classifier_output_with_point_in_time_lineage_can_pass_stage3_contract()
     }
     structural = validate_regime_evidence(evidence, as_of_date=date(2026, 8, 3))
     assert structural["structurally_complete"] is True
+    source_registry = b'{"registry":"fixture-v1"}'
+    source_registry_hash = hashlib.sha256(source_registry).hexdigest()
+    evidence["regime_dimensions"]["source_registry_hash"] = source_registry_hash
+    for dimension in evidence["regime_dimensions"]["observations"].values():
+        for observation in dimension.values():
+            observation["source_registry_hash"] = source_registry_hash
+    structural = validate_regime_evidence(evidence, as_of_date=date(2026, 8, 3))
+    private_key = Ed25519PrivateKey.generate()
     acceptance = {
         "artifact_type": "regime_point_in_time_lineage_acceptance",
         "decision": "accepted",
         "reviewer_role": "independent_codex_reviewer",
-        "reviewer_identity": "review-session-1",
         "producer_identity": "regime-engine-1",
         "regime_evidence_hash": structural["evidence_hash"],
-        "source_registry_hash": "8" * 64,
+        "source_registry_hash": source_registry_hash,
         "accepted_at": "2026-08-03",
+        "reviewer_key_id": "reviewer-1",
     }
-    acceptance["acceptance_artifact_hash"] = hashlib.sha256(
-        json.dumps(acceptance, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    message = json.dumps(acceptance, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    acceptance["signature"] = base64.b64encode(private_key.sign(message)).decode("ascii")
+    trusted_keys = {
+        "reviewer-1": base64.b64encode(
+            private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        ).decode("ascii")
+    }
     accepted = validate_regime_evidence(
-        evidence, as_of_date=date(2026, 8, 3), lineage_acceptance=acceptance
+        evidence,
+        as_of_date=date(2026, 8, 3),
+        lineage_acceptance=acceptance,
+        source_registry=source_registry,
+        trusted_reviewer_keys=trusted_keys,
     )
     assert accepted["complete"] is True
 
