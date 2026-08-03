@@ -33,6 +33,8 @@ REGIME_COLUMNS = {
     "regime_confidence", "regime_dimensions",
 }
 SCENARIO_EVIDENCE_TABLE = "fund_scenario_results"
+DEFAULT_STAGE1_ARTIFACT = pathlib.Path(__file__).resolve().parents[3] / "docs/fund/account-truth-stage1-2026-08-03.json"
+DEFAULT_MEASUREMENT_CONFIG_DIR = pathlib.Path(__file__).resolve().parents[1] / "config/fund_measurement"
 
 
 def _json_value(value: Any) -> Any:
@@ -42,6 +44,66 @@ def _json_value(value: Any) -> Any:
         except (TypeError, ValueError):
             return value
     return value
+
+
+def _exact_date(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _load_stage1_binding(path: pathlib.Path, owner_profile_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    audit = {"path": str(path), "present": path.is_file(), "accepted": False}
+    if not path.is_file():
+        return None, audit
+    raw = path.read_bytes()
+    try:
+        payload = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        audit["reason"] = "stage1_artifact_invalid_json"
+        return None, audit
+    assessment = payload.get("stage_assessment") if isinstance(payload, dict) else None
+    artifact = payload.get("artifact") if isinstance(payload, dict) else None
+    scope = payload.get("account_scope") if isinstance(payload, dict) else None
+    binding = {
+        "complete": isinstance(assessment, dict) and assessment.get("complete") is True,
+        "signed_reconciliation": isinstance(assessment, dict) and assessment.get("signed_reconciliation") is True,
+        "owner_profile_id": artifact.get("owner_profile_id") if isinstance(artifact, dict) else None,
+        "account_scope_hash": scope.get("account_scope_hash") if isinstance(scope, dict) else None,
+        "position_snapshot_hash": scope.get("position_snapshot_hash") if isinstance(scope, dict) else None,
+        "artifact_hash": hashlib.sha256(raw).hexdigest(),
+    }
+    audit["accepted"] = bool(
+        binding["complete"] and binding["signed_reconciliation"]
+        and binding["owner_profile_id"] == owner_profile_id
+        and binding["account_scope_hash"] and binding["position_snapshot_hash"]
+    )
+    if not audit["accepted"]:
+        audit["reason"] = "stage1_artifact_not_accepted_or_missing_scope_binding"
+        return None, audit
+    return binding, audit
+
+
+def _measurement_taxonomy_hash(owner_profile_id: str) -> tuple[str | None, dict[str, Any]]:
+    path = DEFAULT_MEASUREMENT_CONFIG_DIR / f"{owner_profile_id}.json"
+    audit = {"path": str(path), "present": path.is_file()}
+    if not path.is_file():
+        return None, audit
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        ids = sorted(str(row["id"]) for row in payload["policy_benchmarks"])
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
+        audit["reason"] = "measurement_sleeve_taxonomy_invalid"
+        return None, audit
+    digest = hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode("utf-8")).hexdigest()
+    audit["sleeve_count"] = len(ids)
+    audit["taxonomy_hash"] = digest
+    return digest, audit
 
 
 def _regime_audit(
@@ -60,7 +122,10 @@ def _regime_audit(
             {"as_of_date": as_of_date.isoformat()},
         ).scalar()
         if latest_date is not None:
-            parsed = date.fromisoformat(str(latest_date)[:10])
+            parsed = _exact_date(latest_date)
+            if parsed is None:
+                audit["reason"] = "regime_latest_date_invalid"
+                return None, audit
             age_days = (as_of_date - parsed).days
             audit["latest_as_of_date"] = parsed.isoformat()
             audit["age_days"] = age_days
@@ -117,7 +182,8 @@ def _account_evidence_audit(
     columns = {column["name"] for column in inspect(conn).get_columns(SCENARIO_EVIDENCE_TABLE)}
     required = {
         "user_id", "owner_profile_id", "account_scope_hash", "asof_date", "scenario_id", "position_snapshot_id",
-        "model_version", "nav", *REQUIRED_ACCOUNT_MEASURES,
+        "position_snapshot_hash", "model_version", "model_content_hash", "scenario_registry_hash",
+        "policy_currency", "sleeve_taxonomy_hash", "nav", *REQUIRED_ACCOUNT_MEASURES,
     }
     missing = sorted(required - columns)
     audit["missing_columns"] = missing
@@ -140,8 +206,12 @@ def _account_evidence_audit(
     if not rows:
         audit["reason"] = "no_current_account_scenario_rows"
         return None, audit
-    latest_date = str(rows[0]["asof_date"])[:10]
-    latest = [row for row in rows if str(row["asof_date"])[:10] == latest_date]
+    latest_parsed = _exact_date(rows[0]["asof_date"])
+    if latest_parsed is None:
+        audit["reason"] = "current_scenario_evidence_date_invalid"
+        return None, audit
+    latest_date = latest_parsed.isoformat()
+    latest = [row for row in rows if _exact_date(row["asof_date"]) == latest_parsed]
     scope_hashes = {str(row["account_scope_hash"]) for row in latest}
     audit["mandate_scope_count"] = len(scope_hashes)
     if len(scope_hashes) != 1:
@@ -164,8 +234,13 @@ def _account_evidence_audit(
         "account_scope_hash": account_scope_hash,
         "as_of_date": latest_date,
         "nav": nav,
+        "policy_currency": latest[0]["policy_currency"],
         "position_snapshot_id": latest[0]["position_snapshot_id"],
+        "position_snapshot_hash": latest[0]["position_snapshot_hash"],
         "model_version": latest[0]["model_version"],
+        "model_content_hash": latest[0]["model_content_hash"],
+        "scenario_registry_hash": latest[0]["scenario_registry_hash"],
+        "sleeve_taxonomy_hash": latest[0]["sleeve_taxonomy_hash"],
         "scenario_results": [
             {
                 "scenario_id": row["scenario_id"],
@@ -183,12 +258,16 @@ def build_report(
     owner_config: str | pathlib.Path = DEFAULT_OWNER_PROFILE_PATH,
     *,
     as_of_date: date | None = None,
+    stage1_artifact: pathlib.Path = DEFAULT_STAGE1_ARTIFACT,
+    calibration_acceptance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     as_of_date = as_of_date or date.today()
     _ensure_env()
     from app.db import get_engine
 
     profile = load_owner_profile(owner_config)
+    stage1_binding, stage1_audit = _load_stage1_binding(stage1_artifact, profile.profile_id)
+    taxonomy_hash, taxonomy_audit = _measurement_taxonomy_hash(profile.profile_id)
     database_audit: dict[str, Any] = {"connected": False}
     regime_evidence = None
     account_evidence = None
@@ -209,6 +288,11 @@ def build_report(
         account_evidence=account_evidence,
         regime_evidence=regime_evidence,
         as_of_date=as_of_date,
+        expected_owner_profile_id=profile.profile_id,
+        expected_account_scope_hash=(stage1_binding or {}).get("account_scope_hash"),
+        expected_sleeve_taxonomy_hash=taxonomy_hash,
+        stage1_acceptance=stage1_binding,
+        calibration_acceptance=calibration_acceptance,
     )
     validation_hash = hashlib.sha256(
         json.dumps(validation, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -225,6 +309,10 @@ def build_report(
         },
         "scenario_registry": registry_manifest(),
         "database_audit": database_audit,
+        "upstream_artifacts": {
+            "stage1": stage1_audit,
+            "measurement_sleeve_taxonomy": taxonomy_audit,
+        },
         "validation": validation,
         "lineage": {
             "validation_hash": validation_hash,
@@ -251,8 +339,18 @@ def main() -> int:
     parser.add_argument("--owner-config", type=pathlib.Path, default=DEFAULT_OWNER_PROFILE_PATH)
     parser.add_argument("--as-of", type=date.fromisoformat)
     parser.add_argument("--json-out", type=pathlib.Path)
+    parser.add_argument("--stage1-artifact", type=pathlib.Path, default=DEFAULT_STAGE1_ARTIFACT)
+    parser.add_argument("--calibration-acceptance", type=pathlib.Path)
     args = parser.parse_args()
-    report = build_report(args.owner_config, as_of_date=args.as_of)
+    calibration_acceptance = None
+    if args.calibration_acceptance:
+        calibration_acceptance = json.loads(args.calibration_acceptance.read_text(encoding="utf-8"))
+    report = build_report(
+        args.owner_config,
+        as_of_date=args.as_of,
+        stage1_artifact=args.stage1_artifact,
+        calibration_acceptance=calibration_acceptance,
+    )
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)

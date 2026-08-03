@@ -15,11 +15,17 @@ from datetime import date, datetime, timedelta
 from typing import Any, Mapping, Sequence
 
 
-FOUNDATION_VERSION = "stage3-scenario-foundation:v2"
+FOUNDATION_VERSION = "stage3-scenario-foundation:v3"
 SCENARIO_REGISTRY_VERSION = "quantitative-registry:2026-08-03:v1"
 GATE_1_STATUS = "closed_pending_independent_acceptance"
 MAX_REGIME_AGE_DAYS = 14
 MAX_OBSERVATION_AGE_DAYS = 180
+MAX_ACCOUNT_EVIDENCE_AGE_DAYS = 1
+GROWTH_REGIME_STATES = {"expansion", "contraction", "mixed"}
+INFLATION_REGIME_STATES = {"high", "low", "stable"}
+REFERENCE_SLEEVES = {
+    "global_equity", "nominal_bonds", "inflation_linked_bonds", "cash", "gold", "broad_commodities",
+}
 
 REQUIRED_SHOCKS = (
     "growth",
@@ -76,6 +82,10 @@ ALLOWED_HORIZONS = {"12_month", "3_to_12_month", "1_to_6_month", "days_to_3_mont
 ALLOWED_STATES = {"rising", "falling", "mixed", "high", "low", "stable", "insufficient_data"}
 ALLOWED_DIRECTIONS = {"up", "down", "tighter", "wider", "better", "worse", "mixed", "unchanged"}
 ALLOWED_SEVERITIES = {"reference", "mild", "moderate", "severe", "extreme"}
+ALLOWED_EMPIRICAL_CALIBRATION_METHODS = {
+    "empirical_point_in_time_historical_quantiles",
+    "empirical_historical_quantiles_with_forward_anchor",
+}
 _UNIT_SCALE = {
     "percentage_point": {"mild": 0.25, "moderate": 0.75, "severe": 1.5, "extreme": 2.5},
     "basis_points": {"mild": 50.0, "moderate": 100.0, "severe": 200.0, "extreme": 400.0},
@@ -346,26 +356,54 @@ def run_reference_portfolio_scenarios(
     """Run deterministic linear stresses on synthetic EUR reference portfolios."""
     issues: list[str] = []
     results: dict[str, Any] = {}
+    expected_portfolios = set(REFERENCE_PORTFOLIOS)
+    if set(portfolios) != expected_portfolios:
+        issues.append("reference_portfolio_set_mismatch")
+    expected_scenarios = {scenario.scenario_id for scenario in SCENARIO_REGISTRY}
+    supplied_scenarios = [scenario.scenario_id for scenario in registry]
+    if len(supplied_scenarios) != len(set(supplied_scenarios)) or set(supplied_scenarios) != expected_scenarios:
+        issues.append("reference_scenario_set_mismatch")
     for portfolio_id, weights in portfolios.items():
-        if not weights or abs(sum(weights.values()) - 1.0) > 1e-12:
+        numeric_weights = all(
+            isinstance(weight, (int, float)) and not isinstance(weight, bool) and math.isfinite(weight)
+            for weight in weights.values()
+        ) if isinstance(weights, Mapping) else False
+        if not isinstance(weights, Mapping) or not weights or not numeric_weights:
+            issues.append(f"reference_portfolio_weight_nonfinite_or_invalid:{portfolio_id}")
+            continue
+        if set(weights) - REFERENCE_SLEEVES:
+            issues.append(f"reference_portfolio_unsupported_sleeve:{portfolio_id}")
+            continue
+        if abs(sum(weights.values()) - 1.0) > 1e-12:
             issues.append(f"reference_portfolio_weights_invalid:{portfolio_id}")
             continue
-        if any(not math.isfinite(weight) or weight < 0 for weight in weights.values()):
+        if any(weight < 0 for weight in weights.values()):
             issues.append(f"reference_portfolio_weight_nonfinite_or_negative:{portfolio_id}")
             continue
         scenario_results = []
         for scenario in registry:
-            contributions = {
-                sleeve: weight * _sleeve_scenario_return(sleeve, scenario)
-                for sleeve, weight in weights.items()
-            }
+            try:
+                contributions = {
+                    sleeve: weight * _sleeve_scenario_return(sleeve, scenario)
+                    for sleeve, weight in weights.items()
+                }
+            except (KeyError, TypeError, ValueError, OverflowError):
+                issues.append(f"reference_scenario_calculation_failed:{portfolio_id}:{scenario.scenario_id}")
+                continue
             portfolio_return = sum(contributions.values())
+            reconciles = (
+                math.isfinite(portfolio_return)
+                and all(math.isfinite(value) for value in contributions.values())
+                and abs(sum(contributions.values()) - portfolio_return) <= 1e-12
+            )
+            if not reconciles:
+                issues.append(f"reference_result_invalid:{portfolio_id}:{scenario.scenario_id}")
             scenario_results.append({
                 "scenario_id": scenario.scenario_id,
                 "portfolio_return": portfolio_return,
                 "portfolio_loss": max(-portfolio_return, 0.0),
                 "sleeve_contributions": contributions,
-                "contributions_reconcile": abs(sum(contributions.values()) - portfolio_return) <= 1e-12,
+                "contributions_reconcile": reconciles,
                 "policy_currency": "EUR",
                 "calibration_accepted": False,
             })
@@ -389,13 +427,19 @@ def _parse_date(value: Any) -> date | None:
         return value
     if value:
         try:
-            return date.fromisoformat(str(value)[:10])
-        except ValueError:
+            return date.fromisoformat(str(value))
+        except (TypeError, ValueError):
             return None
     return None
 
 
-def validate_registry(registry: Sequence[ScenarioDefinition] = SCENARIO_REGISTRY) -> dict[str, Any]:
+def validate_registry(
+    registry: Sequence[ScenarioDefinition] = SCENARIO_REGISTRY,
+    *,
+    calibration_acceptance: Mapping[str, Any] | None = None,
+    as_of_date: date | None = None,
+) -> dict[str, Any]:
+    validation_date = as_of_date or date.today()
     expected = {scenario.scenario_id for scenario in SCENARIO_REGISTRY}
     seen: set[str] = set()
     issues: list[str] = []
@@ -441,7 +485,8 @@ def validate_registry(registry: Sequence[ScenarioDefinition] = SCENARIO_REGISTRY
                 issues.append(f"reference_shock_direction_invalid:{scenario.scenario_id}:{shock_id}")
             if not 0 <= shock.confidence <= 1:
                 issues.append(f"invalid_shock_confidence:{scenario.scenario_id}:{shock_id}")
-            if _parse_date(shock.source_vintage) is None or not shock.calibration_method:
+            vintage = _parse_date(shock.source_vintage)
+            if vintage is None or vintage > validation_date or not shock.calibration_method:
                 issues.append(f"shock_lineage_missing:{scenario.scenario_id}:{shock_id}")
     missing_scenarios = expected - seen
     extra_scenarios = seen - expected
@@ -454,10 +499,41 @@ def validate_registry(registry: Sequence[ScenarioDefinition] = SCENARIO_REGISTRY
         json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
     structurally_complete = not issues
-    calibration_accepted = all(
-        shock.calibration_method != "provisional_heuristic_pending_empirical_calibration"
+    acceptance_issues: list[str] = []
+    if not isinstance(calibration_acceptance, Mapping):
+        acceptance_issues.append("scenario_calibration_not_independently_accepted")
+    else:
+        accepted_at = _parse_date(calibration_acceptance.get("accepted_at"))
+        acceptance_payload = {
+            key: value for key, value in calibration_acceptance.items()
+            if key != "acceptance_artifact_hash"
+        }
+        computed_acceptance_hash = hashlib.sha256(
+            json.dumps(acceptance_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        acceptance_valid = (
+            calibration_acceptance.get("artifact_type") == "scenario_calibration_independent_acceptance"
+            and calibration_acceptance.get("decision") == "accepted"
+            and calibration_acceptance.get("reviewer_role") == "independent_codex_reviewer"
+            and bool(str(calibration_acceptance.get("reviewer_identity") or "").strip())
+            and bool(str(calibration_acceptance.get("calibration_author_identity") or "").strip())
+            and calibration_acceptance.get("reviewer_identity") != calibration_acceptance.get("calibration_author_identity")
+            and calibration_acceptance.get("registry_version") == SCENARIO_REGISTRY_VERSION
+            and calibration_acceptance.get("registry_content_hash") == content_hash
+            and bool(re.fullmatch(r"[0-9a-f]{64}", str(calibration_acceptance.get("calibration_evidence_hash") or "")))
+            and calibration_acceptance.get("acceptance_artifact_hash") == computed_acceptance_hash
+            and accepted_at is not None
+            and accepted_at <= validation_date
+        )
+        if not acceptance_valid:
+            acceptance_issues.append("scenario_calibration_acceptance_invalid_or_unbound")
+    calibration_accepted = not acceptance_issues
+    if calibration_accepted and any(
+        shock.calibration_method not in ALLOWED_EMPIRICAL_CALIBRATION_METHODS
         for scenario in registry for shock in scenario.shocks.values()
-    )
+    ):
+        calibration_accepted = False
+        acceptance_issues.append("scenario_calibration_method_not_empirical")
     return {
         "complete": structurally_complete,
         "ready_for_use": structurally_complete and calibration_accepted,
@@ -467,7 +543,7 @@ def validate_registry(registry: Sequence[ScenarioDefinition] = SCENARIO_REGISTRY
         "scenario_count": len(registry),
         "scenario_ids": sorted(seen),
         "required_shocks": list(REQUIRED_SHOCKS),
-        "issues": issues + ([] if calibration_accepted else ["scenario_calibration_not_independently_accepted"]),
+        "issues": issues + acceptance_issues,
     }
 
 
@@ -475,6 +551,10 @@ def validate_account_results(
     evidence: Mapping[str, Any] | None,
     *,
     as_of_date: date | None = None,
+    expected_owner_profile_id: str | None = None,
+    expected_account_scope_hash: str | None = None,
+    expected_sleeve_taxonomy_hash: str | None = None,
+    stage1_acceptance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     issues: list[str] = []
     if not evidence:
@@ -484,12 +564,43 @@ def validate_account_results(
             "required_measures": list(REQUIRED_ACCOUNT_MEASURES),
             "covered_scenarios": [],
         }
-    for field in ("owner_profile_id", "account_scope_hash", "as_of_date", "nav", "position_snapshot_id", "model_version"):
+    for field in (
+        "owner_profile_id", "account_scope_hash", "as_of_date", "nav", "policy_currency",
+        "position_snapshot_id", "position_snapshot_hash", "model_version", "model_content_hash",
+        "scenario_registry_hash", "sleeve_taxonomy_hash",
+    ):
         if evidence.get(field) in (None, ""):
             issues.append(f"missing_account_evidence_field:{field}")
     evidence_date = _parse_date(evidence.get("as_of_date"))
-    if evidence_date is None or (as_of_date is not None and evidence_date > as_of_date):
+    if evidence_date is None or (as_of_date is not None and not 0 <= (as_of_date - evidence_date).days <= MAX_ACCOUNT_EVIDENCE_AGE_DAYS):
         issues.append("account_evidence_date_invalid_or_future")
+    if expected_owner_profile_id is None or evidence.get("owner_profile_id") != expected_owner_profile_id:
+        issues.append("account_evidence_owner_profile_mismatch")
+    if expected_account_scope_hash is None or evidence.get("account_scope_hash") != expected_account_scope_hash:
+        issues.append("account_evidence_stage1_scope_mismatch")
+    if evidence.get("policy_currency") != "EUR":
+        issues.append("account_evidence_policy_currency_invalid")
+    for field in ("position_snapshot_hash", "model_content_hash", "scenario_registry_hash"):
+        if not re.fullmatch(r"[0-9a-f]{64}", str(evidence.get(field) or "")):
+            issues.append(f"account_evidence_hash_invalid:{field}")
+    registry_hash = validate_registry()["content_hash"]
+    if evidence.get("scenario_registry_hash") != registry_hash:
+        issues.append("account_evidence_registry_hash_mismatch")
+    if (
+        expected_sleeve_taxonomy_hash is None
+        or evidence.get("sleeve_taxonomy_hash") != expected_sleeve_taxonomy_hash
+        or not re.fullmatch(r"[0-9a-f]{64}", str(evidence.get("sleeve_taxonomy_hash") or ""))
+    ):
+        issues.append("account_evidence_sleeve_taxonomy_unbound")
+    if not isinstance(stage1_acceptance, Mapping) or not (
+        stage1_acceptance.get("complete") is True
+        and stage1_acceptance.get("signed_reconciliation") is True
+        and stage1_acceptance.get("owner_profile_id") == expected_owner_profile_id
+        and stage1_acceptance.get("account_scope_hash") == expected_account_scope_hash
+        and stage1_acceptance.get("position_snapshot_hash") == evidence.get("position_snapshot_hash")
+        and re.fullmatch(r"[0-9a-f]{64}", str(stage1_acceptance.get("artifact_hash") or ""))
+    ):
+        issues.append("stage1_acceptance_missing_invalid_or_unbound")
     nav = evidence.get("nav")
     if not isinstance(nav, (int, float)) or isinstance(nav, bool) or not math.isfinite(nav) or nav <= 0:
         issues.append("account_evidence_nav_invalid")
@@ -550,6 +661,11 @@ def validate_account_results(
             )
         ):
             issues.append(f"invalid_account_measure:{scenario.scenario_id}:sleeve_loss_contributions_pct")
+        loss_pct = measures.get("portfolio_loss_pct")
+        loss_amount = measures.get("portfolio_loss_amount")
+        if all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) for value in (nav, loss_pct, loss_amount)):
+            if abs(float(loss_amount) - float(nav) * float(loss_pct)) > max(0.01, float(nav) * 1e-10):
+                issues.append(f"account_loss_amount_not_reconciled:{scenario.scenario_id}")
     return {
         "complete": not issues,
         "issues": issues,
@@ -563,6 +679,7 @@ def validate_regime_evidence(
     *,
     as_of_date: date | None = None,
     max_age_days: int = MAX_REGIME_AGE_DAYS,
+    lineage_acceptance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     issues: list[str] = []
     as_of_date = as_of_date or date.today()
@@ -585,13 +702,17 @@ def validate_regime_evidence(
     generated_date = _parse_date(evidence.get("generated_at"))
     if generated_date is None or evidence_date is None or not evidence_date <= generated_date <= as_of_date:
         issues.append("regime_generation_date_invalid")
-    if evidence.get("growth_state") not in ALLOWED_STATES or evidence.get("inflation_state") not in ALLOWED_STATES:
+    if evidence.get("growth_state") not in GROWTH_REGIME_STATES or evidence.get("inflation_state") not in INFLATION_REGIME_STATES:
         issues.append("invalid_regime_state")
     confidence = evidence.get("regime_confidence")
     if not isinstance(confidence, (int, float)) or isinstance(confidence, bool) or not math.isfinite(confidence) or not 0 <= confidence <= 1:
         issues.append("invalid_regime_confidence")
     dimensions = evidence.get("regime_dimensions")
+    source_registry_hash = ""
     if isinstance(dimensions, Mapping):
+        source_registry_hash = str(dimensions.get("source_registry_hash") or "")
+        if not re.fullmatch(r"[0-9a-f]{64}", source_registry_hash):
+            issues.append("regime_source_registry_unbound")
         vintage_date = _parse_date(dimensions.get("evidence_asof_date"))
         if vintage_date is None:
             issues.append("missing_regime_evidence_vintage")
@@ -599,6 +720,8 @@ def validate_regime_evidence(
             issues.append("regime_evidence_vintage_mismatch")
         if dimensions.get("unresolved_dimensions"):
             issues.append("regime_dimensions_unresolved")
+        if dimensions.get("growth_state") != evidence.get("growth_state") or dimensions.get("inflation_state") != evidence.get("inflation_state"):
+            issues.append("regime_dimension_state_mismatch")
         observations = dimensions.get("observations")
         if not isinstance(observations, Mapping):
             issues.append("regime_observations_incomplete")
@@ -615,24 +738,51 @@ def validate_regime_evidence(
                     value = observation.get("value")
                     observation_date = _parse_date(observation.get("observation_date"))
                     available_at = _parse_date(observation.get("available_at"))
+                    retrieved_at = _parse_date(observation.get("retrieved_at"))
+                    source_payload_hash = str(observation.get("source_payload_hash") or "")
                     if (
                         not isinstance(value, (int, float))
                         or isinstance(value, bool)
                         or not math.isfinite(value)
                         or observation_date is None
                         or available_at is None
+                        or retrieved_at is None
                         or evidence_date is None
                         or observation_date > available_at
                         or available_at > evidence_date
+                        or retrieved_at > evidence_date
+                        or available_at > retrieved_at
                         or (evidence_date - available_at).days > MAX_OBSERVATION_AGE_DAYS
                         or not str(observation.get("source") or "").strip()
                         or not str(observation.get("series_id") or "").strip()
+                        or not str(observation.get("release_id") or "").strip()
+                        or not str(observation.get("revision_id") or "").strip()
+                        or not re.fullmatch(r"[0-9a-f]{64}", source_payload_hash)
+                        or observation.get("source_registry_hash") != source_registry_hash
                     ):
                         issues.append(f"regime_observation_invalid:{dimension_id}:{indicator_id}")
     elif dimensions not in (None, {}):
         issues.append("regime_dimensions_invalid")
+    structurally_complete = not issues
+    evidence_hash = hashlib.sha256(
+        json.dumps(evidence, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
+    acceptance_valid = isinstance(lineage_acceptance, Mapping) and (
+        lineage_acceptance.get("artifact_type") == "regime_point_in_time_lineage_acceptance"
+        and lineage_acceptance.get("decision") == "accepted"
+        and lineage_acceptance.get("reviewer_role") == "independent_codex_reviewer"
+        and bool(str(lineage_acceptance.get("reviewer_identity") or "").strip())
+        and lineage_acceptance.get("regime_evidence_hash") == evidence_hash
+        and lineage_acceptance.get("source_registry_hash") == source_registry_hash
+        and (_parse_date(lineage_acceptance.get("accepted_at")) or date.max) <= as_of_date
+    )
+    if not acceptance_valid:
+        issues.append("regime_point_in_time_lineage_not_independently_accepted")
     return {
-        "complete": not issues,
+        "complete": structurally_complete and acceptance_valid,
+        "structurally_complete": structurally_complete,
+        "point_in_time_lineage_accepted": acceptance_valid,
+        "evidence_hash": evidence_hash,
         "fresh": fresh,
         "age_days": age_days,
         "max_age_days": max_age_days,
@@ -647,11 +797,30 @@ def validate_scenario_foundation(
     account_evidence: Mapping[str, Any] | None = None,
     regime_evidence: Mapping[str, Any] | None = None,
     as_of_date: date | None = None,
+    expected_owner_profile_id: str | None = None,
+    expected_account_scope_hash: str | None = None,
+    expected_sleeve_taxonomy_hash: str | None = None,
+    stage1_acceptance: Mapping[str, Any] | None = None,
+    calibration_acceptance: Mapping[str, Any] | None = None,
+    regime_lineage_acceptance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    registry_result = validate_registry(registry)
+    registry_result = validate_registry(
+        registry, calibration_acceptance=calibration_acceptance, as_of_date=as_of_date
+    )
     reference_result = run_reference_portfolio_scenarios(registry=registry)
-    account_result = validate_account_results(account_evidence, as_of_date=as_of_date)
-    regime_result = validate_regime_evidence(regime_evidence, as_of_date=as_of_date)
+    account_result = validate_account_results(
+        account_evidence,
+        as_of_date=as_of_date,
+        expected_owner_profile_id=expected_owner_profile_id,
+        expected_account_scope_hash=expected_account_scope_hash,
+        expected_sleeve_taxonomy_hash=expected_sleeve_taxonomy_hash,
+        stage1_acceptance=stage1_acceptance,
+    )
+    regime_result = validate_regime_evidence(
+        regime_evidence,
+        as_of_date=as_of_date,
+        lineage_acceptance=regime_lineage_acceptance,
+    )
     ready = all((
         registry_result["ready_for_use"],
         reference_result["complete"],

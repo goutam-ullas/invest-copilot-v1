@@ -12,6 +12,7 @@ from app.engines.macro_regime import (
     get_latest_regime,
     refresh_macro_regime,
 )
+from app.fund_policy.scenario_foundation import validate_regime_evidence
 from app.migrations.runner import run_migrations
 
 pytestmark = pytest.mark.unit
@@ -38,6 +39,14 @@ def _panel(
             "freshness_score": 1.0 if not is_stale else 0.0,
             "direction": directions.get(key, "insufficient_data"),
             "acceleration_direction": accelerations.get(key, "insufficient_data"),
+            "available_at": "2026-08-02",
+            "retrieved_at": "2026-08-02",
+            "source": "fixture_point_in_time_store",
+            "series_id": key.upper(),
+            "release_id": f"release-{key}",
+            "revision_id": f"revision-{key}",
+            "source_payload_hash": "7" * 64,
+            "source_registry_hash": "8" * 64,
         }
     return {**values, "_indicator_meta": metadata, "_evidence_asof_date": "2026-08-02"}
 
@@ -156,6 +165,39 @@ def test_classify_regime_keeps_cycle_label_and_adds_dimensions():
     assert result["regime_dimensions"]["growth_state"] == "expansion"
     assert result["inflation_level"] == "high"
     assert result["inflation_direction"] == "rising"
+
+
+def test_classifier_output_with_point_in_time_lineage_can_pass_stage3_contract():
+    values = {
+        "recproba": 10.0, "t10y2y": 0.5, "lei_yoy": 1.0, "bamlh0a0hym2": 3.0,
+        "gdpnow": 2.0, "payems_mom": 150.0, "retail_yoy": 3.0,
+        "cpi_yoy": 3.4, "core_cpi_yoy": 3.2, "pce_yoy": 3.1, "t5yifr": 2.9,
+    }
+    directions = {key: "rising" for key in (*GROWTH, *INFLATION)}
+    classified = classify_regime(_panel(values, directions))
+    evidence = {
+        "as_of_date": "2026-08-02",
+        "generated_at": "2026-08-03",
+        "growth_state": classified["growth_state"],
+        "inflation_state": classified["inflation_state"],
+        "regime_confidence": classified["regime_confidence"],
+        "regime_dimensions": classified["regime_dimensions"],
+    }
+    structural = validate_regime_evidence(evidence, as_of_date=date(2026, 8, 3))
+    assert structural["structurally_complete"] is True
+    acceptance = {
+        "artifact_type": "regime_point_in_time_lineage_acceptance",
+        "decision": "accepted",
+        "reviewer_role": "independent_codex_reviewer",
+        "reviewer_identity": "review-session-1",
+        "regime_evidence_hash": structural["evidence_hash"],
+        "source_registry_hash": "8" * 64,
+        "accepted_at": "2026-08-03",
+    }
+    accepted = validate_regime_evidence(
+        evidence, as_of_date=date(2026, 8, 3), lineage_acceptance=acceptance
+    )
+    assert accepted["complete"] is True
 
 
 def test_sparse_cycle_panel_returns_insufficient_data_not_expansion():

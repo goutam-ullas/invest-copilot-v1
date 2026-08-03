@@ -91,6 +91,15 @@ def classify_growth_inflation(panel: dict[str, Any]) -> dict[str, Any]:
             "signal": signal,
             "usable": usable,
             "asof_date": meta.get("asof_date"),
+            "observation_date": meta.get("observation_date") or meta.get("asof_date"),
+            "available_at": meta.get("available_at"),
+            "retrieved_at": meta.get("retrieved_at"),
+            "source": meta.get("source"),
+            "series_id": meta.get("series_id"),
+            "release_id": meta.get("release_id"),
+            "revision_id": meta.get("revision_id"),
+            "source_payload_hash": meta.get("source_payload_hash"),
+            "source_registry_hash": meta.get("source_registry_hash"),
             "age_days": meta.get("age_days"),
             "max_age_days": meta.get("max_age_days"),
             "fresh": bool(meta.get("fresh")),
@@ -190,6 +199,11 @@ def classify_growth_inflation(panel: dict[str, Any]) -> dict[str, Any]:
         row["asof_date"] for row in (*growth_observations.values(), *inflation_observations.values())
         if row.get("asof_date")
     ]
+    source_registry_hashes = {
+        row["source_registry_hash"]
+        for row in (*growth_observations.values(), *inflation_observations.values())
+        if row.get("source_registry_hash")
+    }
 
     return {
         "growth_state": growth_state,
@@ -211,6 +225,7 @@ def classify_growth_inflation(panel: dict[str, Any]) -> dict[str, Any]:
             "inflation": {key: round(value, 4) for key, value in inflation.items() if key not in {"score", "resolved"}},
         },
         "evidence_asof_date": max(evidence_dates) if evidence_dates else panel.get("_evidence_asof_date"),
+        "source_registry_hash": next(iter(source_registry_hashes)) if len(source_registry_hashes) == 1 else None,
         "observations": {"growth": growth_observations, "inflation": inflation_observations},
         "unresolved_dimensions": unresolved,
     }

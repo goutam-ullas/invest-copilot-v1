@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, text
 from app.fund_policy.scenario_foundation import (
     REQUIRED_ACCOUNT_MEASURES,
     REQUIRED_SHOCKS,
+    REFERENCE_PORTFOLIOS,
     SCENARIO_REGISTRY,
     ScenarioDefinition,
     run_reference_portfolio_scenarios,
@@ -52,15 +53,22 @@ def test_registry_fails_closed_when_a_shock_is_missing():
 
 
 def _complete_account_evidence():
-    measures = {measure: 1.0 for measure in REQUIRED_ACCOUNT_MEASURES}
-    measures["sleeve_loss_contributions_pct"] = {"global_equity_core": 1.0}
+    measures = {measure: 0.01 for measure in REQUIRED_ACCOUNT_MEASURES}
+    measures["portfolio_loss_amount"] = 1000.0
+    measures["days_to_liquidate_95_pct"] = 1.0
+    measures["sleeve_loss_contributions_pct"] = {"global_equity_core": 0.01}
     return {
         "owner_profile_id": "pilot_project_owner_personal_fund",
         "account_scope_hash": "a" * 64,
         "as_of_date": "2026-08-03",
         "nav": 100000.0,
+        "policy_currency": "EUR",
         "position_snapshot_id": "snapshot-1",
+        "position_snapshot_hash": "b" * 64,
         "model_version": "scenario-model-1",
+        "model_content_hash": "c" * 64,
+        "scenario_registry_hash": validate_registry()["content_hash"],
+        "sleeve_taxonomy_hash": "f" * 64,
         "scenario_results": [
             {"scenario_id": scenario.scenario_id, "measures": dict(measures)}
             for scenario in SCENARIO_REGISTRY
@@ -76,6 +84,11 @@ def _complete_regime_evidence(as_of="2026-08-03"):
             "available_at": "2026-07-31",
             "source": "fixture",
             "series_id": series_id,
+            "retrieved_at": "2026-07-31",
+            "release_id": f"release-{series_id}",
+            "revision_id": f"revision-{series_id}",
+            "source_payload_hash": "d" * 64,
+            "source_registry_hash": "9" * 64,
         }
 
     return {
@@ -86,6 +99,9 @@ def _complete_regime_evidence(as_of="2026-08-03"):
         "regime_confidence": 0.6,
         "regime_dimensions": {
             "evidence_asof_date": as_of,
+            "growth_state": "mixed",
+            "inflation_state": "high",
+            "source_registry_hash": "9" * 64,
             "unresolved_dimensions": [],
             "observations": {
                 "growth": {
@@ -175,6 +191,74 @@ def test_reference_portfolio_results_are_deterministic_and_contributions_reconci
         for portfolio in first["portfolios"].values()
         for row in portfolio["scenario_results"]
     )
+
+
+def test_reference_portfolios_fail_closed_for_empty_sets_and_unsupported_sleeves():
+    assert run_reference_portfolio_scenarios(portfolios={})["complete"] is False
+    assert run_reference_portfolio_scenarios(registry=())["complete"] is False
+    invalid = dict(REFERENCE_PORTFOLIOS)
+    invalid["equity_heavy"] = {"unsupported": 1.0}
+    result = run_reference_portfolio_scenarios(portfolios=invalid)
+    assert result["complete"] is False
+    assert "reference_portfolio_unsupported_sleeve:equity_heavy" in result["issues"]
+
+
+def test_account_results_require_stage1_identity_hashes_and_arithmetic_reconciliation():
+    evidence = _complete_account_evidence()
+    acceptance = {
+        "complete": True,
+        "signed_reconciliation": True,
+        "owner_profile_id": evidence["owner_profile_id"],
+        "account_scope_hash": evidence["account_scope_hash"],
+        "position_snapshot_hash": evidence["position_snapshot_hash"],
+        "artifact_hash": "e" * 64,
+    }
+    result = validate_account_results(
+        evidence,
+        as_of_date=date(2026, 8, 3),
+        expected_owner_profile_id=evidence["owner_profile_id"],
+        expected_account_scope_hash=evidence["account_scope_hash"],
+        expected_sleeve_taxonomy_hash=evidence["sleeve_taxonomy_hash"],
+        stage1_acceptance=acceptance,
+    )
+    assert result["complete"] is True
+
+    evidence["scenario_results"][0]["measures"]["portfolio_loss_amount"] = 0.0
+    broken = validate_account_results(
+        evidence,
+        as_of_date=date(2026, 8, 3),
+        expected_owner_profile_id=evidence["owner_profile_id"],
+        expected_account_scope_hash=evidence["account_scope_hash"],
+        expected_sleeve_taxonomy_hash=evidence["sleeve_taxonomy_hash"],
+        stage1_acceptance=acceptance,
+    )
+    assert broken["complete"] is False
+    assert "account_loss_amount_not_reconciled:goldilocks" in broken["issues"]
+
+
+def test_registry_calibration_cannot_be_accepted_by_renaming_methods():
+    original = SCENARIO_REGISTRY[0]
+    renamed = ScenarioDefinition(
+        scenario_id=original.scenario_id,
+        label=original.label,
+        family=original.family,
+        horizon=original.horizon,
+        growth_state=original.growth_state,
+        inflation_state=original.inflation_state,
+        shocks={key: type(value)(**{**value.__dict__, "calibration_method": "self_attested"}) for key, value in original.shocks.items()},
+    )
+    result = validate_registry((renamed, *SCENARIO_REGISTRY[1:]), as_of_date=date(2026, 8, 3))
+    assert result["calibration_accepted"] is False
+    assert result["ready_for_use"] is False
+
+
+def test_malformed_dates_and_inconsistent_regime_states_fail_closed():
+    regime = _complete_regime_evidence()
+    regime["as_of_date"] = "2026-08-03junk"
+    regime["regime_dimensions"]["growth_state"] = "expansion"
+    result = validate_regime_evidence(regime, as_of_date=date(2026, 8, 3))
+    assert result["complete"] is False
+    assert "regime_dimension_state_mismatch" in result["issues"]
 
 
 def test_empty_future_or_malformed_regime_observations_fail_closed():
