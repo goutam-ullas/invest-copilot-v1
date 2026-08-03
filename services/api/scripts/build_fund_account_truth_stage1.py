@@ -16,6 +16,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from scripts.audit_starting_portfolio import _ensure_env, audit_starting_portfolio
 from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, OwnerProfile, load_owner_profile
+from app.fund_policy.account_evidence import EvidenceValidation, validate_evidence_manifest
 
 
 STAGE = "stage_1_account_truth"
@@ -30,7 +31,8 @@ def _coverage(status: str, evidence: dict[str, Any], blockers: list[str]) -> dic
 
 
 def build_stage1_account_truth(
-    audit: dict[str, Any], *, owner_profile: OwnerProfile | None = None
+    audit: dict[str, Any], *, owner_profile: OwnerProfile | None = None,
+    evidence_validation: EvidenceValidation | None = None,
 ) -> dict[str, Any]:
     """Summarize reconciliation coverage without carrying raw account records."""
     portfolio = audit.get("portfolio", {})
@@ -151,6 +153,13 @@ def build_stage1_account_truth(
         for domain in ("positions", "cash", "liabilities", "transactions", "tax_lots", "marks")
         for blocker in coverage[domain]["blockers"]
     } | {"tax_reserve_not_confirmed"}
+    evidence_blockers = (
+        set(evidence_validation.blockers)
+        if evidence_validation is not None
+        else {"stage1_evidence_manifest_not_supplied"}
+    )
+    if evidence_validation is None or not evidence_validation.complete:
+        deployable_blocker_set.update(evidence_blockers)
     if owner_profile is None or not owner_profile.liquidity_needs_confirmed:
         deployable_blocker_set.add("near_term_liquidity_requirements_not_confirmed")
     deployable_blockers = sorted(deployable_blocker_set)
@@ -167,7 +176,7 @@ def build_stage1_account_truth(
 
     all_blockers = sorted({
         blocker for domain in coverage.values() for blocker in domain["blockers"]
-    })
+    } | evidence_blockers)
     observed_domains = sum(
         domain["status"] == "observed_not_reconciled" for domain in coverage.values()
     )
@@ -202,6 +211,18 @@ def build_stage1_account_truth(
             } if owner_profile else None,
             "emergency_reserve_location": owner_profile.emergency_reserve_location if owner_profile else None,
         },
+        "broker_evidence": (
+            evidence_validation.to_dict()
+            if evidence_validation is not None else {
+                "status": "not_supplied",
+                "complete": False,
+                "blockers": ["stage1_evidence_manifest_not_supplied"],
+                "summary": {
+                    "raw_records_included": False,
+                    "account_ids_included": False,
+                },
+            }
+        ),
         "blockers": all_blockers,
         "controls": {
             "broker_sync_performed": False,
@@ -210,6 +231,11 @@ def build_stage1_account_truth(
             "credentials_included": False,
             "raw_account_records_included": False,
             "capital_deployment_authorized": False,
+        },
+        "reconciliation_artifacts": {
+            "evidence_runbook": "docs/fund/stage1-ibkr-evidence-runbook.md",
+            "exception_register": "docs/fund/stage1-exception-register-2026-08-03.json",
+            "private_evidence_directory_committed": False,
         },
         "next_required_evidence": [
             "broker_or_custodian_statements_covering all accounts and statement dates",
@@ -227,6 +253,11 @@ def main() -> int:
     parser.add_argument("--owner-config", type=pathlib.Path, default=DEFAULT_OWNER_PROFILE_PATH)
     parser.add_argument("--email", help="Explicit portfolio lookup override")
     parser.add_argument("--region", default="us")
+    parser.add_argument(
+        "--evidence-manifest",
+        type=pathlib.Path,
+        help="Private Stage 1 manifest; raw files must remain beside it outside git",
+    )
     parser.add_argument("--json-out")
     args = parser.parse_args()
     _ensure_env()
@@ -236,7 +267,15 @@ def main() -> int:
         profile = load_owner_profile(args.owner_config)
         email = args.email or profile.primary_portfolio_email
         audit = audit_starting_portfolio(get_engine(), email, region=args.region)
-        report = build_stage1_account_truth(audit, owner_profile=profile)
+        evidence_validation = (
+            validate_evidence_manifest(args.evidence_manifest, expected_profile_id=profile.profile_id)
+            if args.evidence_manifest else None
+        )
+        report = build_stage1_account_truth(
+            audit,
+            owner_profile=profile,
+            evidence_validation=evidence_validation,
+        )
     except Exception as exc:
         print(f"Stage 1 account-truth build failed: {exc}", file=sys.stderr)
         return 1

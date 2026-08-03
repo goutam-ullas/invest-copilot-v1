@@ -18,6 +18,7 @@ htmlcov/
 .venv*/
 venv/
 services/api/reports/
+services/api/.fund-account-truth/
 
 # Node / Next
 node_modules/

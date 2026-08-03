@@ -6,6 +6,7 @@ import json
 import pytest
 
 from scripts.build_fund_account_truth_stage1 import build_stage1_account_truth
+from app.fund_policy.account_evidence import EvidenceValidation
 from app.fund_policy.owner_config import load_owner_profile
 
 pytestmark = pytest.mark.unit
@@ -100,3 +101,26 @@ def test_confirmed_owner_liquidity_is_distinct_from_unreconciled_tax_reserve():
         "currency": "EUR",
     }
     assert report["owner_mandate_facts"]["emergency_reserve_location"] == "outside_mandate"
+
+
+def test_private_evidence_validation_is_propagated_without_raw_records():
+    validation = EvidenceValidation(
+        status="blocked",
+        complete=False,
+        blockers=("missing_evidence_section:cash_report",),
+        summary={
+            "account_fingerprints": ["pseudonym-only"],
+            "raw_records_included": False,
+            "account_ids_included": False,
+        },
+    )
+
+    report = build_stage1_account_truth(
+        _audit(), owner_profile=load_owner_profile(), evidence_validation=validation
+    )
+    rendered = json.dumps(report)
+
+    assert "missing_evidence_section:cash_report" in report["blockers"]
+    assert "missing_evidence_section:cash_report" in report["coverage"]["deployable_capital"]["blockers"]
+    assert report["broker_evidence"]["summary"]["raw_records_included"] is False
+    assert "sensitive-account-id" not in rendered
