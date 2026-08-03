@@ -162,7 +162,7 @@ def test_each_required_mandate_fact_independently_blocks():
 
 def test_invalid_capital_and_currency_fail_closed():
     snapshot = build_policy_snapshot(MandateInputs(1_000_001, "USDD", "US", True, True))
-    assert {"outside_policy_aum", "invalid_currency"}.issubset(_codes(snapshot))
+    assert {"outside_configured_aum_tiers", "invalid_currency"}.issubset(_codes(snapshot))
     assert snapshot.status == "blocked"
 
 

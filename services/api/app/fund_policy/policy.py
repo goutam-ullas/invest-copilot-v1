@@ -241,7 +241,7 @@ AUTHORIZATION_POLICY: dict[str, Any] = {
 
 
 def policy_for_aum(aum: float) -> AumTier | None:
-    """Return the v3 tier for positive AUM up to and including USD 1 million."""
+    """Return a configured v3 tier; larger AUM requires a separately defined tier."""
     if aum <= 0 or aum > 1_000_000:
         return None
     return AUM_TIERS[0] if aum < 500_000 else AUM_TIERS[1]
@@ -292,7 +292,7 @@ def validate_policy_definition(
     """Validate v3 consistency, accounting separation, and execution authority."""
     issues: list[ValidationIssue] = []
     if len(aum_tiers) != 2:
-        issues.append(ValidationIssue("invalid_tier_count", "aum_tiers", "The up-to-USD-1M mandate must have exactly two tiers."))
+        issues.append(ValidationIssue("invalid_tier_count", "aum_tiers", "The current initial architecture must have exactly two configured tiers."))
     for tier in aum_tiers:
         issues.extend(_validate_tier(tier))
 
@@ -352,8 +352,14 @@ def validate_mandate(inputs: MandateInputs) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
     if inputs.capital is None:
         issues.append(ValidationIssue("required", "capital", "Confirm deployable capital."))
-    elif inputs.capital <= 0 or inputs.capital > 1_000_000:
-        issues.append(ValidationIssue("outside_policy_aum", "capital", "Capital must be greater than zero and no more than USD 1 million."))
+    elif inputs.capital <= 0:
+        issues.append(ValidationIssue("invalid_capital", "capital", "Deployable capital must be greater than zero."))
+    elif inputs.capital > 1_000_000:
+        issues.append(ValidationIssue(
+            "outside_configured_aum_tiers",
+            "capital",
+            "Capital exceeds the currently implemented tiers; define and approve an additional tier before model allocation.",
+        ))
     if not inputs.base_currency or not inputs.base_currency.strip():
         issues.append(ValidationIssue("required", "base_currency", "Confirm the policy base currency."))
     elif len(inputs.base_currency.strip()) != 3:

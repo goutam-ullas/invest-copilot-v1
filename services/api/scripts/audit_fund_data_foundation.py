@@ -4,7 +4,7 @@ The command inspects existing database evidence only. It never downloads data,
 creates tables, updates rows, or treats split-adjusted ``close`` as total return.
 
     python scripts/audit_fund_data_foundation.py \
-      --email contact@example.com \
+      --owner-config config/fund_owners/example.json \
       --json-out ../../docs/fund/data-foundation-stage2-2026-08-03.json
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ from sqlalchemy import bindparam, inspect, text
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from scripts.audit_starting_portfolio import _ensure_env  # noqa: E402
+from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile  # noqa: E402
 
 
 MIN_HISTORY_YEARS = 10.0
@@ -344,18 +345,22 @@ def audit_fund_data_foundation(engine, email: str, *, now: datetime | None = Non
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Read-only Stage 2 canonical data audit")
-    parser.add_argument("--email", required=True)
+    parser.add_argument("--owner-config", type=pathlib.Path, default=DEFAULT_OWNER_PROFILE_PATH)
+    parser.add_argument("--email", help="Explicit portfolio lookup override")
     parser.add_argument("--json-out", type=pathlib.Path)
     args = parser.parse_args()
     _ensure_env()
     from app.db import get_engine
 
     try:
-        report = audit_fund_data_foundation(get_engine(), args.email)
+        profile = load_owner_profile(args.owner_config)
+        email = args.email or profile.primary_portfolio_email
+        report = audit_fund_data_foundation(get_engine(), email)
+        report["audit"]["owner_profile_id"] = profile.profile_id
     except Exception as exc:
         report = {
             "stage": {"number": 2, "name": "canonical_data_and_measurement", "status": "fail_closed"},
-            "audit": {"as_of": datetime.now(timezone.utc).isoformat(), "email": args.email.lower(), "read_only": True},
+            "audit": {"as_of": datetime.now(timezone.utc).isoformat(), "email": (args.email or "unresolved").lower(), "read_only": True},
             "requirements": [],
             "summary": {"passed": 0, "failed": 1, "total": 1, "blocking_reasons": [f"database_audit_failed:{type(exc).__name__}"], "downstream_gates_allowed": False},
         }

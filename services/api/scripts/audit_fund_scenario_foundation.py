@@ -23,10 +23,10 @@ from app.fund_policy.scenario_foundation import (  # noqa: E402
     registry_manifest,
     validate_scenario_foundation,
 )
+from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile  # noqa: E402
 from scripts.audit_starting_portfolio import _ensure_env  # noqa: E402
 
 
-USER_EMAIL = "contact@example.com"
 REGIME_COLUMNS = {
     "asof_date", "regime", "generated_at", "growth_state", "inflation_state",
     "regime_confidence", "regime_dimensions",
@@ -80,12 +80,12 @@ def _regime_audit(conn, tables: set[str]) -> tuple[dict[str, Any] | None, dict[s
     return evidence, audit
 
 
-def _resolve_user_id(conn, tables: set[str]) -> str | None:
+def _resolve_user_id(conn, tables: set[str], owner_email: str) -> str | None:
     if "app_users" not in tables:
         return None
     rows = conn.execute(
         text("SELECT id FROM app_users WHERE LOWER(email)=LOWER(:email)"),
-        {"email": USER_EMAIL},
+        {"email": owner_email},
     ).fetchall()
     return str(rows[0][0]) if len(rows) == 1 else None
 
@@ -151,10 +151,11 @@ def _account_evidence_audit(
     return evidence, audit
 
 
-def build_report() -> dict[str, Any]:
+def build_report(owner_config: str | pathlib.Path = DEFAULT_OWNER_PROFILE_PATH) -> dict[str, Any]:
     _ensure_env()
     from app.db import get_engine
 
+    profile = load_owner_profile(owner_config)
     database_audit: dict[str, Any] = {"connected": False}
     regime_evidence = None
     account_evidence = None
@@ -164,7 +165,7 @@ def build_report() -> dict[str, Any]:
             database_audit["dialect"] = conn.engine.dialect.name
             tables = set(inspect(conn).get_table_names())
             regime_evidence, database_audit["regime"] = _regime_audit(conn, tables)
-            user_id = _resolve_user_id(conn, tables)
+            user_id = _resolve_user_id(conn, tables, profile.primary_portfolio_email)
             account_evidence, database_audit["current_account_scenarios"] = _account_evidence_audit(
                 conn, tables, user_id
             )
@@ -180,7 +181,12 @@ def build_report() -> dict[str, Any]:
         "report_type": "fund_scenario_foundation_stage3_audit",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "as_of_date": date.today().isoformat(),
-        "scope": {"owner_email": USER_EMAIL, "account_scope": "resolved_from_database", "read_only": True},
+        "scope": {
+            "owner_profile_id": profile.profile_id,
+            "owner_email": profile.primary_portfolio_email,
+            "account_scope": "resolved_from_database",
+            "read_only": True,
+        },
         "scenario_registry": registry_manifest(),
         "database_audit": database_audit,
         "validation": validation,
@@ -195,9 +201,10 @@ def build_report() -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--owner-config", type=pathlib.Path, default=DEFAULT_OWNER_PROFILE_PATH)
     parser.add_argument("--json-out", type=pathlib.Path)
     args = parser.parse_args()
-    report = build_report()
+    report = build_report(args.owner_config)
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)

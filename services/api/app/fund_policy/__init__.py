@@ -24,6 +24,12 @@ from .tournament import (
     default_candidates,
     run_tournament,
 )
+from .owner_config import (
+    DEFAULT_OWNER_PROFILE_PATH,
+    OwnerProfile,
+    load_owner_profile,
+    validate_owner_profile,
+)
 
 __all__ = [
     "MandateInputs",
@@ -40,4 +46,8 @@ __all__ = [
     "TournamentConfig",
     "default_candidates",
     "run_tournament",
+    "DEFAULT_OWNER_PROFILE_PATH",
+    "OwnerProfile",
+    "load_owner_profile",
+    "validate_owner_profile",
 ]

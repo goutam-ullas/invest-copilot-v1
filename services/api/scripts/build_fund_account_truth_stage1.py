@@ -15,10 +15,10 @@ from typing import Any
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from scripts.audit_starting_portfolio import _ensure_env, audit_starting_portfolio
+from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile
 
 
 STAGE = "stage_1_account_truth"
-DEFAULT_EMAIL = "contact@example.com"
 
 
 def _coverage(status: str, evidence: dict[str, Any], blockers: list[str]) -> dict[str, Any]:
@@ -29,7 +29,9 @@ def _coverage(status: str, evidence: dict[str, Any], blockers: list[str]) -> dic
     }
 
 
-def build_stage1_account_truth(audit: dict[str, Any]) -> dict[str, Any]:
+def build_stage1_account_truth(
+    audit: dict[str, Any], *, owner_profile_id: str | None = None
+) -> dict[str, Any]:
     """Summarize reconciliation coverage without carrying raw account records."""
     portfolio = audit.get("portfolio", {})
     evidence = audit.get("evidence", {})
@@ -169,6 +171,7 @@ def build_stage1_account_truth(audit: dict[str, Any]) -> dict[str, Any]:
     return {
         "artifact": {
             "stage": STAGE,
+            "owner_profile_id": owner_profile_id,
             "generated_at": audit.get("audit", {}).get("as_of") or datetime.now(timezone.utc).isoformat(),
             "account_owner": audit.get("audit", {}).get("email"),
             "source": "scripts.audit_starting_portfolio.audit_starting_portfolio",
@@ -206,7 +209,8 @@ def build_stage1_account_truth(audit: dict[str, Any]) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build the read-only Stage 1 fund account-truth package")
-    parser.add_argument("--email", default=DEFAULT_EMAIL)
+    parser.add_argument("--owner-config", type=pathlib.Path, default=DEFAULT_OWNER_PROFILE_PATH)
+    parser.add_argument("--email", help="Explicit portfolio lookup override")
     parser.add_argument("--region", default="us")
     parser.add_argument("--json-out")
     args = parser.parse_args()
@@ -214,8 +218,10 @@ def main() -> int:
     from app.db import get_engine
 
     try:
-        audit = audit_starting_portfolio(get_engine(), args.email, region=args.region)
-        report = build_stage1_account_truth(audit)
+        profile = load_owner_profile(args.owner_config)
+        email = args.email or profile.primary_portfolio_email
+        audit = audit_starting_portfolio(get_engine(), email, region=args.region)
+        report = build_stage1_account_truth(audit, owner_profile_id=profile.profile_id)
     except Exception as exc:
         print(f"Stage 1 account-truth build failed: {exc}", file=sys.stderr)
         return 1

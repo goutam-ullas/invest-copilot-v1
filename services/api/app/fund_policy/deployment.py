@@ -117,7 +117,7 @@ def _validated_current_weights(weights: Mapping[str, float] | None) -> dict[str,
 def _strategic_targets(capital: float) -> tuple[Any, dict[str, float], dict[str, Any]]:
     tier = policy_for_aum(capital)
     if tier is None:
-        raise ValueError("capital must be greater than zero and no more than USD 1 million")
+        raise ValueError("capital is outside the currently configured and approved AUM tiers")
     targets = {sleeve.sleeve_id: sleeve.band.target for sleeve in tier.nav_allocation}
     sleeves = {sleeve.sleeve_id: sleeve for sleeve in tier.nav_allocation}
     return tier, targets, sleeves
