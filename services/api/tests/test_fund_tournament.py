@@ -10,6 +10,7 @@ from app.fund_policy import (
     default_candidates,
     run_tournament,
 )
+from app.fund_policy.tournament import _valid_return_values
 
 
 def _months(count: int = 240) -> list[str]:
@@ -258,12 +259,18 @@ def test_sparse_monthly_calendar_fails_closed():
     assert "common_monthly_calendar_not_contiguous" in result["evidence_gaps"]
 
 
-def test_invalid_legacy_inflation_series_cannot_clear_model_gates():
+@pytest.mark.parametrize("invalid_value", [float("nan"), float("inf"), True, "bad", -1.0])
+def test_invalid_legacy_inflation_series_cannot_clear_model_gates(invalid_value):
     months = _months()
     inflation = {month: 0.0 for month in months}
-    inflation[months[0]] = float("nan")
+    inflation[months[0]] = invalid_value
 
     result = run_tournament(_panel(), inflation_returns=inflation)
 
     assert result["candidate_clears_model_gates"] is False
     assert "invalid_point_in_time_inflation_returns" in result["evidence_gaps"]
+
+
+@pytest.mark.parametrize("invalid_value", [True, "bad", None, float("nan"), float("inf"), -1.0])
+def test_shared_return_validator_fails_closed_for_arbitrary_series_inputs(invalid_value):
+    assert _valid_return_values([0.01, invalid_value]) is False

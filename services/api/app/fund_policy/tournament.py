@@ -284,7 +284,13 @@ def _months_are_contiguous(months: Sequence[str]) -> bool:
 
 
 def _valid_return_values(values: Sequence[float]) -> bool:
-    return all(math.isfinite(float(value)) and float(value) > -1.0 for value in values)
+    return all(
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > -1.0
+        for value in values
+    )
 
 
 def _validate_cycles(
