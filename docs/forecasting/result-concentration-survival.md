@@ -90,3 +90,24 @@ is *not* a re-cut is the borrow-exclusion control in §4 — it tests a stated m
 searching for a surviving specification, and it should be pre-registered separately.
 
 Reproduce: `python scripts/measure_concentration_survival.py`
+
+---
+
+## 7. What this closes downstream
+
+The pre-registration made items B(curve) / E / G conditional on this gate. It returned **no support**,
+so they are **deferred, not completed**:
+
+| plan item | status | why |
+|---|---|---|
+| **B** — derive min position | **done** — the constant is derived from whole-share shorting | |
+| **B** — extend `qv_capacity.AUMS` below $50M | **DEFERRED** | `AUMS` is unchanged at `(5e7 … 2.5e10)`. Extending it naively yields a **flat, uninformative curve**: the cost model is purely proportional, so square-root impact → 0 at small size. Making it informative requires modelling **granularity** into the cost function — real work, and work in service of a thesis this result does not support |
+| **C** — Sharpe-vs-N | **answered by §2** | the arms *are* the curve (50 / 33 / 19 names vs full tercile); all differences sit inside the MDE |
+| **E** — veto/fragility overlay | **DEFERRED** | explicitly conditional on the avoid-side edge concentrating. It did not |
+| **F** — pod retirement rule | **NOT BUILT** | the audit (`result-pod-admission-audit.md`) is a report; no rule exists, and retiring on the DSR bar was retracted as multiplicity-laundering |
+| **G** — policy layer | **DEFERRED** | a chooser over a set with no forward-validated members |
+
+**This is the gate working as designed.** The pre-registration said the honest outcome might be "no
+evidence-backed equity strategy below ~$1M — a finding, not a failure." That is approximately where
+it landed, and the correct response is to stop building downstream of it rather than proceed on an
+unsupported premise.
