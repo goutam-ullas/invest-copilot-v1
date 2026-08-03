@@ -554,6 +554,7 @@ def validate_account_results(
     expected_owner_profile_id: str | None = None,
     expected_account_scope_hash: str | None = None,
     expected_sleeve_taxonomy_hash: str | None = None,
+    expected_sleeve_ids: set[str] | None = None,
     stage1_acceptance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     issues: list[str] = []
@@ -649,6 +650,8 @@ def validate_account_results(
         if (
             not isinstance(contributions, Mapping)
             or not contributions
+            or expected_sleeve_ids is None
+            or not set(contributions).issubset(expected_sleeve_ids)
             or any(
                 not isinstance(value, (int, float))
                 or isinstance(value, bool)
@@ -772,9 +775,18 @@ def validate_regime_evidence(
         and lineage_acceptance.get("decision") == "accepted"
         and lineage_acceptance.get("reviewer_role") == "independent_codex_reviewer"
         and bool(str(lineage_acceptance.get("reviewer_identity") or "").strip())
+        and bool(str(lineage_acceptance.get("producer_identity") or "").strip())
+        and lineage_acceptance.get("reviewer_identity") != lineage_acceptance.get("producer_identity")
         and lineage_acceptance.get("regime_evidence_hash") == evidence_hash
         and lineage_acceptance.get("source_registry_hash") == source_registry_hash
         and (_parse_date(lineage_acceptance.get("accepted_at")) or date.max) <= as_of_date
+        and lineage_acceptance.get("acceptance_artifact_hash") == hashlib.sha256(
+            json.dumps(
+                {key: value for key, value in lineage_acceptance.items() if key != "acceptance_artifact_hash"},
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
     )
     if not acceptance_valid:
         issues.append("regime_point_in_time_lineage_not_independently_accepted")
@@ -800,6 +812,7 @@ def validate_scenario_foundation(
     expected_owner_profile_id: str | None = None,
     expected_account_scope_hash: str | None = None,
     expected_sleeve_taxonomy_hash: str | None = None,
+    expected_sleeve_ids: set[str] | None = None,
     stage1_acceptance: Mapping[str, Any] | None = None,
     calibration_acceptance: Mapping[str, Any] | None = None,
     regime_lineage_acceptance: Mapping[str, Any] | None = None,
@@ -814,6 +827,7 @@ def validate_scenario_foundation(
         expected_owner_profile_id=expected_owner_profile_id,
         expected_account_scope_hash=expected_account_scope_hash,
         expected_sleeve_taxonomy_hash=expected_sleeve_taxonomy_hash,
+        expected_sleeve_ids=expected_sleeve_ids,
         stage1_acceptance=stage1_acceptance,
     )
     regime_result = validate_regime_evidence(

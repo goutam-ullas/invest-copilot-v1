@@ -89,21 +89,21 @@ def _load_stage1_binding(path: pathlib.Path, owner_profile_id: str) -> tuple[dic
     return binding, audit
 
 
-def _measurement_taxonomy_hash(owner_profile_id: str) -> tuple[str | None, dict[str, Any]]:
+def _measurement_taxonomy(owner_profile_id: str) -> tuple[str | None, set[str] | None, dict[str, Any]]:
     path = DEFAULT_MEASUREMENT_CONFIG_DIR / f"{owner_profile_id}.json"
     audit = {"path": str(path), "present": path.is_file()}
     if not path.is_file():
-        return None, audit
+        return None, None, audit
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
         ids = sorted(str(row["id"]) for row in payload["policy_benchmarks"])
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
         audit["reason"] = "measurement_sleeve_taxonomy_invalid"
-        return None, audit
+        return None, None, audit
     digest = hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode("utf-8")).hexdigest()
     audit["sleeve_count"] = len(ids)
     audit["taxonomy_hash"] = digest
-    return digest, audit
+    return digest, set(ids), audit
 
 
 def _regime_audit(
@@ -267,7 +267,7 @@ def build_report(
 
     profile = load_owner_profile(owner_config)
     stage1_binding, stage1_audit = _load_stage1_binding(stage1_artifact, profile.profile_id)
-    taxonomy_hash, taxonomy_audit = _measurement_taxonomy_hash(profile.profile_id)
+    taxonomy_hash, sleeve_ids, taxonomy_audit = _measurement_taxonomy(profile.profile_id)
     database_audit: dict[str, Any] = {"connected": False}
     regime_evidence = None
     account_evidence = None
@@ -291,6 +291,7 @@ def build_report(
         expected_owner_profile_id=profile.profile_id,
         expected_account_scope_hash=(stage1_binding or {}).get("account_scope_hash"),
         expected_sleeve_taxonomy_hash=taxonomy_hash,
+        expected_sleeve_ids=sleeve_ids,
         stage1_acceptance=stage1_binding,
         calibration_acceptance=calibration_acceptance,
     )

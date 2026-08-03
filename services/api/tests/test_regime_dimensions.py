@@ -1,6 +1,8 @@
 """Growth/inflation regimes use fresh directional evidence and persist its vintage."""
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date, timedelta
 
 import pytest
@@ -190,10 +192,14 @@ def test_classifier_output_with_point_in_time_lineage_can_pass_stage3_contract()
         "decision": "accepted",
         "reviewer_role": "independent_codex_reviewer",
         "reviewer_identity": "review-session-1",
+        "producer_identity": "regime-engine-1",
         "regime_evidence_hash": structural["evidence_hash"],
         "source_registry_hash": "8" * 64,
         "accepted_at": "2026-08-03",
     }
+    acceptance["acceptance_artifact_hash"] = hashlib.sha256(
+        json.dumps(acceptance, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     accepted = validate_regime_evidence(
         evidence, as_of_date=date(2026, 8, 3), lineage_acceptance=acceptance
     )

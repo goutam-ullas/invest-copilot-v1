@@ -56,7 +56,7 @@ def _complete_account_evidence():
     measures = {measure: 0.01 for measure in REQUIRED_ACCOUNT_MEASURES}
     measures["portfolio_loss_amount"] = 1000.0
     measures["days_to_liquidate_95_pct"] = 1.0
-    measures["sleeve_loss_contributions_pct"] = {"global_equity_core": 0.01}
+    measures["sleeve_loss_contributions_pct"] = {"global_equity": 0.01}
     return {
         "owner_profile_id": "pilot_project_owner_personal_fund",
         "account_scope_hash": "a" * 64,
@@ -219,6 +219,7 @@ def test_account_results_require_stage1_identity_hashes_and_arithmetic_reconcili
         expected_owner_profile_id=evidence["owner_profile_id"],
         expected_account_scope_hash=evidence["account_scope_hash"],
         expected_sleeve_taxonomy_hash=evidence["sleeve_taxonomy_hash"],
+        expected_sleeve_ids={"global_equity"},
         stage1_acceptance=acceptance,
     )
     assert result["complete"] is True
@@ -230,6 +231,7 @@ def test_account_results_require_stage1_identity_hashes_and_arithmetic_reconcili
         expected_owner_profile_id=evidence["owner_profile_id"],
         expected_account_scope_hash=evidence["account_scope_hash"],
         expected_sleeve_taxonomy_hash=evidence["sleeve_taxonomy_hash"],
+        expected_sleeve_ids={"global_equity"},
         stage1_acceptance=acceptance,
     )
     assert broken["complete"] is False
