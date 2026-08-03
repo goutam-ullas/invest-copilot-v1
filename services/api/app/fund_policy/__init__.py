@@ -18,6 +18,12 @@ from .deployment import (
     build_deployment_plan,
     evaluate_allocation_regret,
 )
+from .tournament import (
+    TournamentCandidate,
+    TournamentConfig,
+    default_candidates,
+    run_tournament,
+)
 
 __all__ = [
     "MandateInputs",
@@ -30,4 +36,8 @@ __all__ = [
     "DeploymentPlan",
     "build_deployment_plan",
     "evaluate_allocation_regret",
+    "TournamentCandidate",
+    "TournamentConfig",
+    "default_candidates",
+    "run_tournament",
 ]
