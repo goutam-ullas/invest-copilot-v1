@@ -90,3 +90,32 @@ measuring one thing, and that thing is set above what this data can produce.
 decision that should follow §4.2, not precede it.
 
 Reproduce: `python scripts/audit_pod_admission.py`
+
+---
+
+## 6. Addendum — plan item D ("tail-aware allocation") is CLOSED, not built
+
+The plan proposed replacing average-ρ with tail-ρ in the allocator. Checking before building killed
+the item, and the check is the point: **it was wrong in three ways.**
+
+| plan claim | reality |
+|---|---|
+| tail-ρ needs building | **exists** — `tail_risk.tail_conditional_corr`, and it gates admission via `not_fair_weather` |
+| the allocator uses average-ρ | it uses **inverse-vol** (`inv = 1.0/vols[p]`) — correlation-blind, not average-ρ |
+| `drawdown_stop_weights` sits on a non-sealed parallel track | **already sealed** as `multistrat_det_ec_ds` |
+
+And the lever itself is measured done. From `breadth-gap-closure-plan`:
+
+> "the **ALLOCATOR IS DONE** (book at ~90–95% of its ρ=0 ceiling √Σs² ≈ 1.86; **no reweighting adds
+> Sharpe** — covariance-Markowitz / regime / meta-ensembling all **DEAD ENDS**, worse-or-overfit)"
+
+Five allocator tracks are already sealed and being arbitrated by the forward ledger: equal-capital,
+mean-variance, floored mean-variance, drawdown-stopped, and vol-targeted. A tail-ρ allocator would be
+a **sixth** variant on a lever with an explicit dead-end verdict — the re-cutting this programme
+forbids everywhere else.
+
+**What survives from item D is this audit** (§1–5): the disconnected gate. That is a real defect and
+it is not an allocator change.
+
+The generalisable lesson: *the plan's own "explicitly NOT: MVO (killed)" clause should have extended
+to the whole allocator family.* Writing a plan is not the same as checking it.
