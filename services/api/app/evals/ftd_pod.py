@@ -44,7 +44,24 @@ LOOKBACK_MONTHS = 3            # trailing window for the FTD-intensity average
 MIN_ADV_USD = 1_000_000.0     # liquidity floor (tradability)
 TERCILE = 1.0 / 3.0
 COST_BPS = 10.0
-EXTREME_INTENSITY = 0.20      # FTD/ADV above this = untradable/meme tail (guard variant drops these)
+# FTD/share-ADV above this = untradable / hard-to-borrow tail (the guard variant drops these).
+#
+# DERIVED, NOT CHOSEN (scripts/derive_ftd_extreme_threshold.py, pre-registered before the gate ran).
+# The old 0.20 was calibrated against the buggy shares/DOLLARS scale, where it excluded 0.0000% of
+# names — the guard was INERT, so `exclude_extreme=True` was a no-op and the "tradable" book equalled
+# the untradable one. Even on the corrected scale 0.20 excluded only 2.24%.
+#
+# Setting this from what maximises Sharpe would make it the fit rather than the threshold, so it is
+# derived from an EXTERNAL regulatory line with no return series involved: SEC Reg SHO defines a
+# THRESHOLD SECURITY as one with FTDs >= 0.5% of shares outstanding (and >= 10,000 shares). Mapping
+# that flag onto this pod's own FTD/share-ADV scale by Youden's J over 2009-2026:
+#
+#     cut 0.0227   TPR 0.854   FPR 0.130   J 0.723   excludes 15.0% of names
+#
+# i.e. it catches 85% of Reg-SHO-flagged months while dropping 15% of the universe. That is a real
+# guard: it removes precisely the persistently-failing, hard-to-borrow names where a short-side
+# "edge" would be unharvestable.
+EXTREME_INTENSITY = 0.0227
 BENCHMARK = "SPY"
 
 
