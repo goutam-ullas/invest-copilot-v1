@@ -12,6 +12,12 @@ from .policy import (
     policy_for_aum,
     validate_policy_definition,
 )
+from .deployment import (
+    DeploymentInputs,
+    DeploymentPlan,
+    build_deployment_plan,
+    evaluate_allocation_regret,
+)
 
 __all__ = [
     "MandateInputs",
@@ -20,4 +26,8 @@ __all__ = [
     "build_policy_snapshot",
     "policy_for_aum",
     "validate_policy_definition",
+    "DeploymentInputs",
+    "DeploymentPlan",
+    "build_deployment_plan",
+    "evaluate_allocation_regret",
 ]

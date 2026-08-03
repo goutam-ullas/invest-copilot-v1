@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Iterable
 
 
-POLICY_VERSION = "master-plan-v2.0-2026-08-03"
+POLICY_VERSION = "master-plan-v3.0-2026-08-03"
 POLICY_PURPOSE = "planning_policy_not_trading_advice"
 _TOLERANCE = 1e-9
 
@@ -32,7 +32,7 @@ class NavSleeve:
     role: str
     band: Band
     liquid_collateral_eligible: bool = False
-    authorization_status: str = "not_authorized"
+    authorization_status: str = "model_eligible"
 
 
 @dataclass(frozen=True)
@@ -100,6 +100,7 @@ def _sleeve(
     target: float,
     maximum: float,
     collateral_eligible: bool = False,
+    authorization_status: str = "model_eligible",
 ) -> NavSleeve:
     return NavSleeve(
         sleeve_id=sleeve_id,
@@ -107,33 +108,34 @@ def _sleeve(
         role=role,
         band=Band(minimum, target, maximum, "funded_nav"),
         liquid_collateral_eligible=collateral_eligible,
+        authorization_status=authorization_status,
     )
 
 
 TIER_1_NAV: tuple[NavSleeve, ...] = (
-    _sleeve("liquidity_collateral_reserve", "Liquidity and collateral reserve", "liquidity", 0.25, 0.30, 0.40, True),
-    _sleeve("global_equity_core", "Diversified global equity core", "growth", 0.35, 0.45, 0.50),
-    _sleeve("active_long_only", "Active long-only", "alpha", 0.00, 0.00, 0.03),
-    _sleeve("nominal_treasuries", "Intermediate nominal Treasuries", "diversification", 0.05, 0.08, 0.12, True),
-    _sleeve("tips", "TIPS", "diversification", 0.05, 0.07, 0.10, True),
-    _sleeve("gold", "Gold", "hedge", 0.02, 0.03, 0.05),
-    _sleeve("broad_commodities", "Broad commodities", "hedge", 0.00, 0.02, 0.03),
-    _sleeve("funded_trend_vehicle", "Funded trend vehicle", "diversification", 0.00, 0.00, 0.03),
-    _sleeve("hedge_premium_reserve", "Hedge-premium reserve", "hedge", 0.00, 0.00, 0.01, True),
-    _sleeve("research_transition_reserve", "Research and transition reserve", "research", 0.03, 0.05, 0.10, True),
+    _sleeve("liquidity_collateral_reserve", "Treasury-bill liquidity reserve", "liquidity", 0.10, 0.15, 0.25, True),
+    _sleeve("global_equity_core", "Diversified global equity core", "growth", 0.45, 0.55, 0.60),
+    _sleeve("active_long_only", "Active long-only", "alpha", 0.00, 0.00, 0.05, authorization_status="evidence_required"),
+    _sleeve("nominal_treasuries", "Intermediate nominal Treasuries", "diversification", 0.05, 0.10, 0.15, True),
+    _sleeve("tips", "TIPS", "diversification", 0.05, 0.10, 0.15, True),
+    _sleeve("gold", "Gold", "hedge", 0.05, 0.075, 0.10),
+    _sleeve("broad_commodities", "Broad commodities", "hedge", 0.00, 0.025, 0.05),
+    _sleeve("funded_trend_vehicle", "Funded trend vehicle", "diversification", 0.00, 0.00, 0.05, authorization_status="evidence_required"),
+    _sleeve("hedge_premium_reserve", "Hedge-premium reserve", "hedge", 0.00, 0.00, 0.01, True, "evidence_required"),
+    _sleeve("research_transition_reserve", "Research and transition reserve", "research", 0.00, 0.00, 0.05, True),
 )
 
 TIER_2_NAV: tuple[NavSleeve, ...] = (
-    _sleeve("liquidity_collateral_reserve", "Liquidity and collateral reserve", "liquidity", 0.20, 0.25, 0.35, True),
-    _sleeve("global_equity_core", "Diversified global equity core", "growth", 0.35, 0.40, 0.45),
-    _sleeve("active_long_only", "Active long-only", "alpha", 0.00, 0.05, 0.08),
-    _sleeve("nominal_treasuries", "Intermediate nominal Treasuries", "diversification", 0.05, 0.07, 0.12, True),
-    _sleeve("tips", "TIPS", "diversification", 0.05, 0.07, 0.10, True),
-    _sleeve("gold", "Gold", "hedge", 0.02, 0.04, 0.05),
-    _sleeve("broad_commodities", "Broad commodities", "hedge", 0.00, 0.02, 0.03),
-    _sleeve("funded_trend_vehicle", "Funded trend vehicle", "diversification", 0.00, 0.05, 0.08),
-    _sleeve("hedge_premium_reserve", "Hedge-premium reserve", "hedge", 0.00, 0.01, 0.02, True),
-    _sleeve("research_transition_reserve", "Research and transition reserve", "research", 0.03, 0.04, 0.08, True),
+    _sleeve("liquidity_collateral_reserve", "Treasury-bill liquidity reserve", "liquidity", 0.08, 0.125, 0.20, True),
+    _sleeve("global_equity_core", "Diversified global equity core", "growth", 0.40, 0.50, 0.55),
+    _sleeve("active_long_only", "Active long-only", "alpha", 0.00, 0.05, 0.08, authorization_status="evidence_required"),
+    _sleeve("nominal_treasuries", "Intermediate nominal Treasuries", "diversification", 0.05, 0.10, 0.15, True),
+    _sleeve("tips", "TIPS", "diversification", 0.05, 0.10, 0.15, True),
+    _sleeve("gold", "Gold", "hedge", 0.05, 0.075, 0.10),
+    _sleeve("broad_commodities", "Broad commodities", "hedge", 0.00, 0.025, 0.05),
+    _sleeve("funded_trend_vehicle", "Funded trend vehicle", "diversification", 0.00, 0.025, 0.05, authorization_status="evidence_required"),
+    _sleeve("hedge_premium_reserve", "Hedge-premium reserve", "hedge", 0.00, 0.00, 0.01, True, "evidence_required"),
+    _sleeve("research_transition_reserve", "Research and transition reserve", "research", 0.00, 0.00, 0.05, True),
 )
 
 AUM_TIERS: tuple[AumTier, ...] = (
@@ -187,18 +189,17 @@ RISK_BUDGET: dict[str, Any] = {
 }
 
 POLICY_BENCHMARK: dict[str, Any] = {
-    "benchmark_id": "master_plan_v2_provisional_composite",
+    "benchmark_id": "master_plan_v3_tier_1_strategic_composite",
     "status": "provisional_pending_policy_approval",
+    "scope": "tier_1_strategic_target_before_regime_tilts",
     "linking_policy": "link_history_when_approved_weights_change_without_rewriting_prior_policy",
     "components": [
-        {"benchmark": "MSCI ACWI Net Total Return", "weight": 0.45},
-        {"benchmark": "FTSE 3-Month U.S. Treasury Bill Index", "weight": 0.28},
-        {"benchmark": "SG Trend Index", "weight": 0.10},
-        {"benchmark": "Bloomberg U.S. Treasury 7-10 Year Index", "weight": 0.05},
-        {"benchmark": "Bloomberg U.S. TIPS 1-10 Year Index", "weight": 0.05},
-        {"benchmark": "LBMA Gold Price PM in USD", "weight": 0.03},
-        {"benchmark": "Bloomberg Commodity Total Return Index", "weight": 0.02},
-        {"benchmark": "FTSE 3-Month U.S. Treasury Bill Index", "weight": 0.02},
+        {"benchmark": "MSCI ACWI Net Total Return", "weight": 0.55},
+        {"benchmark": "FTSE 3-Month U.S. Treasury Bill Index", "weight": 0.15},
+        {"benchmark": "Bloomberg U.S. Treasury 7-10 Year Index", "weight": 0.10},
+        {"benchmark": "Bloomberg U.S. TIPS 1-10 Year Index", "weight": 0.10},
+        {"benchmark": "LBMA Gold Price PM in USD", "weight": 0.075},
+        {"benchmark": "Bloomberg Commodity Total Return Index", "weight": 0.025},
     ],
     "portfolio_cost_attribution": {
         "actual_hedge_premium_spend": {
@@ -225,11 +226,12 @@ CASH_PLUS_HURDLE: dict[str, Any] = {
 AUTHORIZATION_POLICY: dict[str, Any] = {
     "automatic_authorization": False,
     "capital_deployment_authorized": False,
+    "model_allocation_available": True,
+    "trade_execution_authorized": False,
     "tier_movement_authorizes_sleeves": False,
     "unresolved_sleeve_destination": "liquidity_or_diversified_core_subject_to_approved_ips",
-    "required_before_deployment": [
-        "gate_0_account_truth_open",
-        "gate_1_regime_and_scenarios_open",
+    "required_before_account_implementation": [
+        "account_truth_sufficient_for_safe_sequencing",
         "approved_investment_policy_statement",
         "approved_policy_benchmark_and_risk_limits",
         "tax_aware_transition",
@@ -239,7 +241,7 @@ AUTHORIZATION_POLICY: dict[str, Any] = {
 
 
 def policy_for_aum(aum: float) -> AumTier | None:
-    """Return the v2 tier for positive AUM up to and including USD 1 million."""
+    """Return the v3 tier for positive AUM up to and including USD 1 million."""
     if aum <= 0 or aum > 1_000_000:
         return None
     return AUM_TIERS[0] if aum < 500_000 else AUM_TIERS[1]
@@ -265,8 +267,8 @@ def _validate_tier(tier: AumTier) -> list[ValidationIssue]:
         issues.extend(_validate_band(f"{prefix}.{sleeve.sleeve_id}", sleeve.band))
         if sleeve.band.unit != "funded_nav":
             issues.append(ValidationIssue("invalid_nav_unit", sleeve.sleeve_id, "Funded NAV sleeves must use the funded_nav unit."))
-        if sleeve.authorization_status != "not_authorized":
-            issues.append(ValidationIssue("automatic_sleeve_authorization", sleeve.sleeve_id, "Tier definitions cannot authorize sleeves."))
+        if sleeve.authorization_status not in {"model_eligible", "evidence_required"}:
+            issues.append(ValidationIssue("invalid_sleeve_status", sleeve.sleeve_id, "Sleeves must be model eligible or require evidence."))
     if abs(_sum_targets(tier.nav_allocation) - 1.0) > _TOLERANCE:
         issues.append(ValidationIssue("nav_targets_do_not_sum_to_one", prefix, "Tier funded-NAV targets must sum to 100%."))
     if sum(s.band.minimum for s in tier.nav_allocation) > 1.0 + _TOLERANCE:
@@ -274,7 +276,7 @@ def _validate_tier(tier: AumTier) -> list[ValidationIssue]:
     if sum(s.band.maximum for s in tier.nav_allocation) < 1.0 - _TOLERANCE:
         issues.append(ValidationIssue("nav_maximums_below_nav", prefix, "Funded-NAV maximums must permit a 100% allocation."))
     if tier.direct_futures_permitted:
-        issues.append(ValidationIssue("direct_futures_not_authorized", prefix, "Master-plan v2 does not authorize direct futures within the current mandate."))
+        issues.append(ValidationIssue("direct_futures_not_authorized", prefix, "Master-plan v3 does not authorize direct futures within the current mandate."))
     return issues
 
 
@@ -287,7 +289,7 @@ def validate_policy_definition(
     benchmark: dict[str, Any] = POLICY_BENCHMARK,
     authorization: dict[str, Any] = AUTHORIZATION_POLICY,
 ) -> list[ValidationIssue]:
-    """Validate v2 consistency, accounting separation, and fail-closed authority."""
+    """Validate v3 consistency, accounting separation, and execution authority."""
     issues: list[ValidationIssue] = []
     if len(aum_tiers) != 2:
         issues.append(ValidationIssue("invalid_tier_count", "aum_tiers", "The up-to-USD-1M mandate must have exactly two tiers."))
@@ -310,7 +312,7 @@ def validate_policy_definition(
         first_ids = tuple(s.sleeve_id for s in first.nav_allocation)
         second_ids = tuple(s.sleeve_id for s in second.nav_allocation)
         if first_ids != second_ids or len(first_ids) != 10:
-            issues.append(ValidationIssue("inconsistent_tier_sleeves", "aum_tiers", "Both tiers must contain the same ten master-plan v2 sleeves."))
+            issues.append(ValidationIssue("inconsistent_tier_sleeves", "aum_tiers", "Both tiers must contain the same ten master-plan v3 sleeves."))
 
     for name, band in (
         ("futures_collateral", futures_collateral),
@@ -334,7 +336,7 @@ def validate_policy_definition(
     if abs(benchmark_weight - 1.0) > _TOLERANCE:
         issues.append(ValidationIssue("benchmark_does_not_sum_to_one", "policy_benchmark", "Benchmark component weights must sum to 100%."))
     if benchmark.get("status") != "provisional_pending_policy_approval":
-        issues.append(ValidationIssue("benchmark_not_provisional", "policy_benchmark", "The master-plan v2 benchmark remains provisional."))
+        issues.append(ValidationIssue("benchmark_not_provisional", "policy_benchmark", "The master-plan v3 benchmark remains provisional."))
     benchmark_names = [component.get("benchmark", "") for component in benchmark.get("components", [])]
     if any("hedge-premium spend" in name.lower() for name in benchmark_names):
         issues.append(ValidationIssue("endogenous_benchmark_component", "policy_benchmark", "Actual hedge-premium spend cannot alter benchmark returns."))
@@ -389,7 +391,7 @@ def build_policy_snapshot(inputs: MandateInputs) -> PolicySnapshot:
     return PolicySnapshot(
         policy_version=POLICY_VERSION,
         purpose=POLICY_PURPOSE,
-        status="blocked" if issues else "pending_policy_approval",
+        status="blocked" if issues else "model_portfolio_ready",
         inputs=inputs,
         aum_tier=tier,
         nav_allocation=tier.nav_allocation if tier is not None else (),

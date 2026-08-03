@@ -39,29 +39,29 @@ EXPECTED_SLEEVES = (
 )
 
 EXPECTED_TIER_1 = {
-    "liquidity_collateral_reserve": (0.25, 0.30, 0.40),
-    "global_equity_core": (0.35, 0.45, 0.50),
-    "active_long_only": (0.00, 0.00, 0.03),
-    "nominal_treasuries": (0.05, 0.08, 0.12),
-    "tips": (0.05, 0.07, 0.10),
-    "gold": (0.02, 0.03, 0.05),
-    "broad_commodities": (0.00, 0.02, 0.03),
-    "funded_trend_vehicle": (0.00, 0.00, 0.03),
+    "liquidity_collateral_reserve": (0.10, 0.15, 0.25),
+    "global_equity_core": (0.45, 0.55, 0.60),
+    "active_long_only": (0.00, 0.00, 0.05),
+    "nominal_treasuries": (0.05, 0.10, 0.15),
+    "tips": (0.05, 0.10, 0.15),
+    "gold": (0.05, 0.075, 0.10),
+    "broad_commodities": (0.00, 0.025, 0.05),
+    "funded_trend_vehicle": (0.00, 0.00, 0.05),
     "hedge_premium_reserve": (0.00, 0.00, 0.01),
-    "research_transition_reserve": (0.03, 0.05, 0.10),
+    "research_transition_reserve": (0.00, 0.00, 0.05),
 }
 
 EXPECTED_TIER_2 = {
-    "liquidity_collateral_reserve": (0.20, 0.25, 0.35),
-    "global_equity_core": (0.35, 0.40, 0.45),
+    "liquidity_collateral_reserve": (0.08, 0.125, 0.20),
+    "global_equity_core": (0.40, 0.50, 0.55),
     "active_long_only": (0.00, 0.05, 0.08),
-    "nominal_treasuries": (0.05, 0.07, 0.12),
-    "tips": (0.05, 0.07, 0.10),
-    "gold": (0.02, 0.04, 0.05),
-    "broad_commodities": (0.00, 0.02, 0.03),
-    "funded_trend_vehicle": (0.00, 0.05, 0.08),
-    "hedge_premium_reserve": (0.00, 0.01, 0.02),
-    "research_transition_reserve": (0.03, 0.04, 0.08),
+    "nominal_treasuries": (0.05, 0.10, 0.15),
+    "tips": (0.05, 0.10, 0.15),
+    "gold": (0.05, 0.075, 0.10),
+    "broad_commodities": (0.00, 0.025, 0.05),
+    "funded_trend_vehicle": (0.00, 0.025, 0.05),
+    "hedge_premium_reserve": (0.00, 0.00, 0.01),
+    "research_transition_reserve": (0.00, 0.00, 0.05),
 }
 
 
@@ -97,12 +97,12 @@ def test_both_tiers_contain_all_and_only_v2_sleeves():
     assert tuple(s.sleeve_id for s in TIER_2_NAV) == EXPECTED_SLEEVES
 
 
-def test_tier_1_bands_and_targets_match_master_plan_v2():
+def test_tier_1_bands_and_targets_match_master_plan_v3():
     assert _bands(TIER_1_NAV) == EXPECTED_TIER_1
     assert sum(s.band.target for s in TIER_1_NAV) == 1.0
 
 
-def test_tier_2_bands_and_targets_match_master_plan_v2():
+def test_tier_2_bands_and_targets_match_master_plan_v3():
     assert _bands(TIER_2_NAV) == EXPECTED_TIER_2
     assert sum(s.band.target for s in TIER_2_NAV) == 1.0
 
@@ -114,18 +114,23 @@ def test_foundation_tier_has_no_active_trend_or_hedge_target():
     assert bands["hedge_premium_reserve"][1] == 0.0
 
 
-def test_all_sleeves_are_explicitly_not_authorized():
+def test_sleeves_separate_model_eligibility_from_evidence_admission():
     for tier in AUM_TIERS:
-        assert all(sleeve.authorization_status == "not_authorized" for sleeve in tier.nav_allocation)
+        statuses = {sleeve.sleeve_id: sleeve.authorization_status for sleeve in tier.nav_allocation}
+        assert statuses["global_equity_core"] == "model_eligible"
+        assert statuses["active_long_only"] == "evidence_required"
+        assert statuses["funded_trend_vehicle"] == "evidence_required"
         assert tier.direct_futures_permitted is False
 
 
-def test_confirmed_inputs_never_automatically_authorize_deployment():
+def test_confirmed_inputs_produce_model_but_never_authorize_execution():
     snapshot = build_policy_snapshot(_confirmed_inputs())
     assert snapshot.validation_errors == ()
-    assert snapshot.status == "pending_policy_approval"
+    assert snapshot.status == "model_portfolio_ready"
     assert snapshot.authorization["automatic_authorization"] is False
     assert snapshot.authorization["capital_deployment_authorized"] is False
+    assert snapshot.authorization["model_allocation_available"] is True
+    assert snapshot.authorization["trade_execution_authorized"] is False
 
 
 def test_missing_mandate_facts_fail_closed():
@@ -161,17 +166,15 @@ def test_invalid_capital_and_currency_fail_closed():
     assert snapshot.status == "blocked"
 
 
-def test_provisional_benchmark_exactly_matches_master_plan_v2():
+def test_provisional_benchmark_exactly_matches_master_plan_v3_tier_1():
     assert POLICY_BENCHMARK["status"] == "provisional_pending_policy_approval"
     assert [(c["benchmark"], c["weight"]) for c in POLICY_BENCHMARK["components"]] == [
-        ("MSCI ACWI Net Total Return", 0.45),
-        ("FTSE 3-Month U.S. Treasury Bill Index", 0.28),
-        ("SG Trend Index", 0.10),
-        ("Bloomberg U.S. Treasury 7-10 Year Index", 0.05),
-        ("Bloomberg U.S. TIPS 1-10 Year Index", 0.05),
-        ("LBMA Gold Price PM in USD", 0.03),
-        ("Bloomberg Commodity Total Return Index", 0.02),
-        ("FTSE 3-Month U.S. Treasury Bill Index", 0.02),
+        ("MSCI ACWI Net Total Return", 0.55),
+        ("FTSE 3-Month U.S. Treasury Bill Index", 0.15),
+        ("Bloomberg U.S. Treasury 7-10 Year Index", 0.10),
+        ("Bloomberg U.S. TIPS 1-10 Year Index", 0.10),
+        ("LBMA Gold Price PM in USD", 0.075),
+        ("Bloomberg Commodity Total Return Index", 0.025),
     ]
     assert sum(c["weight"] for c in POLICY_BENCHMARK["components"]) == 1.0
 
@@ -185,7 +188,7 @@ def test_hedge_premium_spend_is_cost_attribution_not_benchmark_input():
             for component in POLICY_BENCHMARK["components"]
             if component["benchmark"] == "FTSE 3-Month U.S. Treasury Bill Index"
         ),
-        0.30,
+        0.15,
     )
     treatment = POLICY_BENCHMARK["portfolio_cost_attribution"]["actual_hedge_premium_spend"]
     assert treatment == {
@@ -195,7 +198,7 @@ def test_hedge_premium_spend_is_cost_attribution_not_benchmark_input():
     }
 
 
-def test_cash_plus_hurdle_matches_master_plan_v2():
+def test_cash_plus_hurdle_matches_master_plan_v3():
     assert CASH_PLUS_HURDLE["cash_proxy"] == "3-month U.S. Treasury bills"
     assert CASH_PLUS_HURDLE["annualized_spread"] == 0.025
     assert CASH_PLUS_HURDLE["measurement_window_years"] == 7
@@ -221,7 +224,7 @@ def test_current_policy_does_not_authorize_direct_derivative_exposure():
     assert ANNUAL_OPTION_PREMIUM.maximum == 0.005
 
 
-def test_risk_objectives_match_v2_limits_and_remain_unapproved():
+def test_risk_objectives_match_v3_limits_and_remain_unapproved():
     snapshot = build_policy_snapshot(_confirmed_inputs())
     assert snapshot.portfolio_volatility.target == 0.08
     assert snapshot.portfolio_volatility.maximum == 0.10
@@ -234,14 +237,14 @@ def test_risk_objectives_match_v2_limits_and_remain_unapproved():
 def test_tier_caps_derive_from_tier_specific_bands():
     tier_1 = build_policy_snapshot(_confirmed_inputs(366_000)).caps
     tier_2 = build_policy_snapshot(_confirmed_inputs(750_000)).caps
-    assert tier_1["minimum_liquidity_nav"] == 0.25
-    assert tier_2["minimum_liquidity_nav"] == 0.20
-    assert tier_1["maximum_active_nav"] == 0.03
+    assert tier_1["minimum_liquidity_nav"] == 0.10
+    assert tier_2["minimum_liquidity_nav"] == 0.08
+    assert tier_1["maximum_active_nav"] == 0.05
     assert tier_2["maximum_active_nav"] == 0.08
-    assert tier_1["maximum_funded_trend_nav"] == 0.03
-    assert tier_2["maximum_funded_trend_nav"] == 0.08
-    assert tier_1["maximum_research_transition_nav"] == 0.10
-    assert tier_2["maximum_research_transition_nav"] == 0.08
+    assert tier_1["maximum_funded_trend_nav"] == 0.05
+    assert tier_2["maximum_funded_trend_nav"] == 0.05
+    assert tier_1["maximum_research_transition_nav"] == 0.05
+    assert tier_2["maximum_research_transition_nav"] == 0.05
 
 
 def test_policy_definition_detects_tier_count_and_boundary_drift():
@@ -308,8 +311,8 @@ def test_policy_definition_detects_accounting_drift():
 def test_snapshot_is_machine_readable_and_contains_no_orders():
     payload = build_policy_snapshot(_confirmed_inputs()).to_dict()
     decoded = json.loads(json.dumps(payload, sort_keys=True))
-    assert decoded["status"] == "pending_policy_approval"
-    assert decoded["policy_version"] == "master-plan-v2.0-2026-08-03"
+    assert decoded["status"] == "model_portfolio_ready"
+    assert decoded["policy_version"] == "master-plan-v3.0-2026-08-03"
     assert decoded["nav_allocation"][0]["band"]["unit"] == "funded_nav"
     encoded = json.dumps(decoded).lower()
     assert "ticker" not in encoded
