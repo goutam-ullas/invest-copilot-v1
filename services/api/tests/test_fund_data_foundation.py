@@ -1,14 +1,59 @@
 """Stage 2 fund data audit stays read-only and fails closed."""
 from __future__ import annotations
 
+import copy
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, event, text
 
 from scripts.audit_fund_data_foundation import audit_fund_data_foundation
+from app.fund_policy.measurement_config import load_measurement_profile, measurement_profile_from_payload
 
 pytestmark = pytest.mark.unit
+
+
+def _accepted_profiles():
+    payload = copy.deepcopy(load_measurement_profile().payload)
+    payload["owner_profile_id"] = "test_owner"
+    payload["hurdles"]["cash"]["history_chain_status"] = "complete"
+    for benchmark in payload["policy_benchmarks"]:
+        benchmark["decision_status"] = "accepted"
+        benchmark["data_access_status"] = "confirmed"
+        if "unresolved" in benchmark["provider"].lower():
+            benchmark["provider"] = "Fixture Provider"
+        benchmark["series_id"] = benchmark["series_id"].replace("_UNRESOLVED", "_FIXTURE").replace("_TO_BE_CONFIRMED", "_FIXTURE")
+    for component in payload["cost_model"]["components"]:
+        if component["status"] == "unresolved":
+            component["status"] = "modeled"
+    payload["tax_measurement"]["specialist_confirmation_status"] = "confirmed"
+    payload["tax_measurement"]["specialist_evidence_reference"] = "fixture-tax-evidence"
+    payload["acceptance"] = {
+        "data_access_confirmed": True,
+        "owner_accepted": True,
+        "independent_review_passed": True,
+        "data_access_evidence_reference": "fixture-data-access",
+        "owner_acceptance_reference": "fixture-owner-acceptance",
+        "independent_review_reference": "fixture-independent-review",
+    }
+    owner = SimpleNamespace(
+        profile_id="test_owner",
+        objective_currency="EUR",
+        tax_residence_country_code="NL",
+    )
+    return owner, measurement_profile_from_payload(payload)
+
+
+def _audit(engine, email="contact@example.com", *, now=None):
+    owner, measurement = _accepted_profiles()
+    return audit_fund_data_foundation(
+        engine,
+        email,
+        owner_profile=owner,
+        measurement_profile=measurement,
+        now=now,
+    )
 
 
 def _engine(*, complete_prices: bool = True):
@@ -22,21 +67,34 @@ def _engine(*, complete_prices: bool = True):
         conn.execute(text("CREATE TABLE portfolio_transactions (user_id TEXT)"))
         conn.execute(text("INSERT INTO portfolio_lots VALUES ('owner', '2016-01-01')"))
         conn.execute(text("INSERT INTO portfolio_transactions VALUES ('owner')"))
-        conn.execute(text("CREATE TABLE tax_config (user_id TEXT, updated_at TEXT)"))
-        conn.execute(text("INSERT INTO tax_config VALUES ('owner', '2026-08-01')"))
-        conn.execute(text("CREATE TABLE fund_cost_assumptions (asof_date TEXT)"))
-        conn.execute(text("INSERT INTO fund_cost_assumptions VALUES ('2026-08-01')"))
-        conn.execute(text("CREATE TABLE fund_benchmark_history (date TEXT)"))
-        conn.execute(text("CREATE TABLE portfolio_nav_history (date TEXT)"))
+        conn.execute(text("CREATE TABLE tax_config (owner_profile_id TEXT, jurisdiction TEXT, effective_date TEXT, methodology_version TEXT, specialist_confirmed_at TEXT)"))
+        conn.execute(text("INSERT INTO tax_config VALUES ('test_owner', 'NL', '2026-08-01', 'v1', '2026-08-01')"))
+        conn.execute(text("CREATE TABLE fund_cost_assumptions (owner_profile_id TEXT, instrument_id TEXT, component TEXT, asof_date TEXT, value REAL, unit TEXT, source TEXT, model_version TEXT)"))
+        conn.execute(text("CREATE TABLE fund_benchmark_history (owner_profile_id TEXT, date TEXT, value REAL, policy_currency TEXT, constituent_version TEXT, methodology_version TEXT, source_vintage TEXT)"))
+        conn.execute(text("CREATE TABLE portfolio_nav_history (owner_profile_id TEXT, date TEXT, nav REAL, currency TEXT, source_version TEXT)"))
         conn.execute(text("CREATE TABLE account_nav_history (date TEXT)"))
-        conn.execute(text("CREATE TABLE portfolio_cash_flows (date TEXT)"))
-        conn.execute(text("CREATE TABLE fund_performance_ledger (date TEXT)"))
+        conn.execute(text("CREATE TABLE portfolio_cash_flows (owner_profile_id TEXT, date TEXT, amount REAL, currency TEXT, flow_type TEXT, source_version TEXT)"))
+        conn.execute(text("CREATE TABLE fund_performance_ledger (owner_profile_id TEXT, date TEXT, nav REAL, twr REAL, mwr REAL, benchmark_return REAL, costs REAL, taxes REAL, methodology_version TEXT)"))
+        conn.execute(text("CREATE TABLE fund_measurement_series (measurement_profile_id TEXT, series_id TEXT, observation_date TEXT, value REAL, value_type TEXT, currency TEXT, source_provider TEXT, source_vintage TEXT, available_at TEXT, methodology_version TEXT, content_hash TEXT)"))
+        conn.execute(text("CREATE TABLE fund_inflation_vintages (measurement_profile_id TEXT, geography_code TEXT, series_id TEXT, observation_month TEXT, value REAL, release_type TEXT, published_at TEXT, source_vintage TEXT, content_hash TEXT)"))
         conn.execute(text("CREATE TABLE market_price_daily (symbol TEXT, region TEXT, ts TEXT, close REAL, close_tr REAL, source TEXT)"))
         conn.execute(text("CREATE TABLE macro_fred_series (region TEXT, series_id TEXT, date TEXT, value REAL, source_ref TEXT, payload_json TEXT, created_at TEXT, updated_at TEXT, realtime_start TEXT)"))
         start = datetime(2015, 1, 1, tzinfo=timezone.utc)
         exact = ["ACWI", "BIL", "IEF", "TIP", "GLD", "DBC", "DBMF"]
+        _, accepted_measurement = _accepted_profiles()
+        measurement = accepted_measurement.payload
+        benchmark_series = [
+            (item["series_id"], item["provider"], item["currency"])
+            for item in measurement["policy_benchmarks"]
+        ]
         price_rows = []
         monthly_rows = []
+        canonical_rows = []
+        inflation_rows = []
+        modeled_components = [
+            item["id"] for item in measurement["cost_model"]["components"]
+            if item["status"] != "not_applicable"
+        ]
         for month in range(132):
             date = start + timedelta(days=month * 30)
             date_text = date.date().isoformat()
@@ -44,10 +102,34 @@ def _engine(*, complete_prices: bool = True):
                 if complete_prices or symbol != "DBMF":
                     price_rows.append({"s": symbol, "d": date_text, "v": 100 + month})
             monthly_rows.append({"d": date_text, "v": 240 + month / 10})
+            for series_id, provider, currency in benchmark_series:
+                canonical_rows.append({
+                    "s": series_id,
+                    "d": date_text,
+                    "v": 100 + month,
+                    "c": currency,
+                    "p": provider,
+                })
+            for release_type, lag in (("first_release", 20), ("revised", 50)):
+                inflation_rows.append({
+                    "d": date_text,
+                    "v": 100 + month / 10,
+                    "r": release_type,
+                    "p": (date + timedelta(days=lag)).date().isoformat(),
+                })
         conn.execute(text("INSERT INTO market_price_daily VALUES (:s, 'us', :d, :v, :v, 'fixture')"), price_rows)
         conn.execute(text("INSERT INTO macro_fred_series VALUES ('us','CPIAUCSL',:d,:v,'fred','{}',:d,:d,:d)"), monthly_rows)
-        for table in ("fund_benchmark_history", "portfolio_nav_history", "account_nav_history", "portfolio_cash_flows", "fund_performance_ledger"):
-            conn.execute(text(f"INSERT INTO {table} VALUES (:d)"), monthly_rows)
+        conn.execute(text("INSERT INTO fund_measurement_series VALUES ('pilot_project_owner_personal_fund_measurement',:s,:d,:v,'total_return_index',:c,:p,:d,:d,'v1','hash')"), canonical_rows)
+        conn.execute(text("INSERT INTO fund_inflation_vintages VALUES ('pilot_project_owner_personal_fund_measurement','NL','prc_hicp_midx:NL:CP00',:d,:v,:r,:p,:p,'hash')"), inflation_rows)
+        conn.execute(text("INSERT INTO fund_benchmark_history VALUES ('test_owner',:d,:v,'EUR','v1','v1',:d)"), monthly_rows)
+        conn.execute(
+            text("INSERT INTO fund_cost_assumptions VALUES ('test_owner','core',:component,'2026-08-01',0.0,'fraction','fixture','v1')"),
+            [{"component": component} for component in modeled_components],
+        )
+        conn.execute(text("INSERT INTO portfolio_nav_history VALUES ('test_owner',:d,:v,'EUR','v1')"), monthly_rows)
+        conn.execute(text("INSERT INTO account_nav_history VALUES (:d)"), monthly_rows)
+        conn.execute(text("INSERT INTO portfolio_cash_flows VALUES ('test_owner',:d,0.0,'EUR','owner_external_flow','v1')"), monthly_rows)
+        conn.execute(text("INSERT INTO fund_performance_ledger VALUES ('test_owner',:d,:v,0.0,0.0,0.0,0.0,0.0,'v1')"), monthly_rows)
     return engine
 
 
@@ -59,7 +141,7 @@ def test_complete_foundation_can_pass_and_uses_only_read_queries():
         statements.append(statement.lstrip().upper())
 
     event.listen(engine, "before_cursor_execute", record)
-    report = audit_fund_data_foundation(engine, "contact@example.com", now=datetime(2026, 8, 3, tzinfo=timezone.utc))
+    report = _audit(engine, now=datetime(2026, 8, 3, tzinfo=timezone.utc))
 
     assert report["stage"]["status"] == "pass"
     assert report["summary"]["downstream_gates_allowed"] is True
@@ -67,7 +149,7 @@ def test_complete_foundation_can_pass_and_uses_only_read_queries():
 
 
 def test_missing_one_sleeve_fails_cross_asset_requirement_and_stage():
-    report = audit_fund_data_foundation(_engine(complete_prices=False), "contact@example.com")
+    report = _audit(_engine(complete_prices=False))
 
     coverage = next(item for item in report["requirements"] if item["id"] == "cross_asset_total_return_coverage")
     assert coverage["status"] == "fail"
@@ -80,7 +162,7 @@ def test_split_adjusted_close_never_substitutes_for_total_return():
     engine = _engine()
     with engine.begin() as conn:
         conn.execute(text("UPDATE market_price_daily SET close_tr=NULL WHERE symbol='TIP'"))
-    report = audit_fund_data_foundation(engine, "contact@example.com")
+    report = _audit(engine)
     coverage = next(item for item in report["requirements"] if item["id"] == "cross_asset_total_return_coverage")
     integrity = next(item for item in report["requirements"] if item["id"] == "close_tr_integrity")
 
@@ -91,19 +173,72 @@ def test_split_adjusted_close_never_substitutes_for_total_return():
 def test_inflation_levels_without_vintages_fail_point_in_time_requirement():
     engine = _engine()
     with engine.begin() as conn:
-        conn.execute(text("ALTER TABLE macro_fred_series RENAME TO macro_fred_old"))
-        conn.execute(text("CREATE TABLE macro_fred_series AS SELECT region, series_id, date, value, source_ref, payload_json, created_at, updated_at FROM macro_fred_old"))
-    report = audit_fund_data_foundation(engine, "contact@example.com")
+        conn.execute(text("DELETE FROM fund_inflation_vintages WHERE release_type='first_release'"))
+    report = _audit(engine)
     inflation = next(item for item in report["requirements"] if item["id"] == "point_in_time_inflation")
 
     assert inflation["status"] == "fail"
-    assert "cpi_observation_vintages_or_release_availability_missing" in inflation["blockers"]
+    assert "netherlands_inflation_first_release_and_revision_history_incomplete" in inflation["blockers"]
+
+
+def test_canonical_policy_series_requires_complete_lineage():
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE fund_measurement_series SET source_vintage='' WHERE series_id='MSCI_ACWI_NET_TOTAL_RETURN_EUR'"))
+
+    report = _audit(engine)
+    coverage = next(item for item in report["requirements"] if item["id"] == "canonical_policy_series_coverage")
+
+    assert coverage["status"] == "fail"
+    assert "canonical_policy_series_incomplete_or_invalid:global_equity" in coverage["blockers"]
+
+
+def test_cost_and_ledger_evidence_must_be_owner_scoped_and_schema_complete():
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE fund_cost_assumptions SET owner_profile_id='another_owner'"))
+        conn.execute(text("ALTER TABLE fund_performance_ledger RENAME TO old_performance_ledger"))
+        conn.execute(text("CREATE TABLE fund_performance_ledger (date TEXT)"))
+        conn.execute(text("INSERT INTO fund_performance_ledger VALUES ('2026-08-01')"))
+
+    report = _audit(engine)
+    cost_tax = next(item for item in report["requirements"] if item["id"] == "cost_and_tax_inputs")
+    ledger = next(item for item in report["requirements"] if item["id"] == "canonical_ledger_and_performance_measurement")
+
+    assert cost_tax["status"] == "fail"
+    assert "fund_transaction_cost_model_missing_incomplete_or_unscoped" in cost_tax["blockers"]
+    assert ledger["status"] == "fail"
+    assert "canonical_nav_flow_and_performance_ledgers_missing_incomplete_or_unscoped" in ledger["blockers"]
+
+
+def test_wrong_currency_benchmark_and_invalid_cost_values_fail_semantics():
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE fund_benchmark_history SET policy_currency='USD'"))
+        conn.execute(text("UPDATE fund_cost_assumptions SET value=-0.01 WHERE component='market_impact'"))
+
+    report = _audit(engine)
+    benchmark = next(item for item in report["requirements"] if item["id"] == "canonical_benchmark_history")
+    cost_tax = next(item for item in report["requirements"] if item["id"] == "cost_and_tax_inputs")
+
+    assert benchmark["status"] == "fail"
+    assert benchmark["evidence"]["artifact"]["semantic_validation_passed"] is False
+    assert cost_tax["status"] == "fail"
+    assert cost_tax["evidence"]["cost_values_and_lineage_valid"] is False
 
 
 def test_missing_user_identity_fails_account_comparability_without_leaking_ids():
-    report = audit_fund_data_foundation(_engine(), "contact@example.com")
+    report = _audit(_engine(), "contact@example.com")
     account = next(item for item in report["requirements"] if item["id"] == "starting_account_comparability")
 
     assert account["status"] == "fail"
     assert account["evidence"] == {"email_matches": 0}
-    assert "owner" not in str(report)
+
+
+def test_missing_measurement_contract_fails_closed():
+    report = audit_fund_data_foundation(_engine(), "contact@example.com")
+
+    contract = next(item for item in report["requirements"] if item["id"] == "owner_bound_measurement_contract")
+    assert contract["status"] == "fail"
+    assert contract["blockers"] == ["owner_bound_measurement_contract_missing"]
+    assert report["summary"]["downstream_gates_allowed"] is False

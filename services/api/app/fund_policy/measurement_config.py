@@ -1,0 +1,273 @@
+"""Configurable, fail-closed Stage 2 measurement contracts."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Mapping
+
+
+MEASUREMENT_PROFILE_SCHEMA_VERSION = "1.0"
+DEFAULT_MEASUREMENT_PROFILE_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "config"
+    / "fund_measurement"
+    / "pilot_project_owner_personal_fund.json"
+)
+REQUIRED_SLEEVES = {
+    "global_equity",
+    "cash",
+    "nominal_government_bonds",
+    "inflation_linked_bonds",
+    "gold",
+    "broad_commodities",
+    "managed_futures",
+}
+REQUIRED_COST_COMPONENTS = {
+    "fund_expense_ratio",
+    "bid_ask_spread",
+    "commissions_and_fees",
+    "market_impact",
+    "fx_conversion",
+    "withholding_tax",
+    "financing_and_collateral",
+    "borrow_cost",
+    "option_premium",
+}
+REQUIRED_LEDGER_FORMULAS = {
+    "nav",
+    "external_flow",
+    "time_weighted_return",
+    "money_weighted_return",
+    "benchmark_return",
+    "real_return",
+    "correction_policy",
+}
+_DECISION_STATUSES = {"accepted", "proposed", "unresolved"}
+_COMPONENT_STATUSES = {"modeled", "not_applicable", "unresolved"}
+
+
+@dataclass(frozen=True)
+class MeasurementProfile:
+    profile_id: str
+    owner_profile_id: str
+    policy_currency: str
+    tax_residence_country_code: str
+    payload: Mapping[str, Any]
+    source_path: str
+
+
+def _mapping(value: Any, field: str, issues: list[str]) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        issues.append(f"{field}_object_required")
+        return {}
+    return value
+
+
+def _unique_named_items(value: Any, field: str, required: set[str], issues: list[str]) -> None:
+    if not isinstance(value, list):
+        issues.append(f"{field}_list_required")
+        return
+    names = [item.get("id") for item in value if isinstance(item, Mapping)]
+    if len(names) != len(value):
+        issues.append(f"{field}_objects_required")
+        return
+    if len(names) != len(set(names)):
+        issues.append(f"{field}_duplicate_ids")
+    if set(names) != required:
+        issues.append(f"{field}_must_match_required_set")
+
+
+def validate_measurement_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    """Validate structure; unresolved investment decisions are allowed but cannot pass Stage 2."""
+    issues: list[str] = []
+    if payload.get("schema_version") != MEASUREMENT_PROFILE_SCHEMA_VERSION:
+        issues.append("unsupported_schema_version")
+    for field in ("profile_id", "owner_profile_id"):
+        if not str(payload.get(field) or "").strip():
+            issues.append(f"{field}_required")
+    for field in ("policy_currency", "tax_residence_country_code"):
+        length = 3 if field == "policy_currency" else 2
+        if len(str(payload.get(field) or "").strip()) != length:
+            issues.append(f"invalid_{field}")
+
+    returns = _mapping(payload.get("return_policy"), "return_policy", issues)
+    if returns:
+        for field in ("total_return_required", "price_only_prohibited", "distribution_reinvestment_required"):
+            if returns.get(field) is not True:
+                issues.append(f"return_policy_{field}_must_be_true")
+        if returns.get("valuation_frequency") != "daily":
+            issues.append("daily_valuation_required")
+        if returns.get("evaluation_frequency") != "monthly":
+            issues.append("monthly_evaluation_required")
+        fx = _mapping(returns.get("currency_translation"), "currency_translation", issues)
+        if fx:
+            if fx.get("quote_convention") != "policy_currency_per_asset_currency":
+                issues.append("invalid_fx_quote_convention")
+            if fx.get("same_valuation_timestamp_required") is not True:
+                issues.append("same_valuation_timestamp_required")
+            if not str(fx.get("unhedged_return_formula") or "").strip():
+                issues.append("unhedged_return_formula_required")
+
+    hurdles = _mapping(payload.get("hurdles"), "hurdles", issues)
+    for hurdle_id in ("cash", "inflation"):
+        hurdle = _mapping(hurdles.get(hurdle_id), f"hurdles_{hurdle_id}", issues)
+        if hurdle:
+            for field in ("provider", "series_id", "source_url"):
+                if not str(hurdle.get(field) or "").strip():
+                    issues.append(f"{hurdle_id}_{field}_required")
+            if hurdle.get("decision_status") not in _DECISION_STATUSES:
+                issues.append(f"invalid_{hurdle_id}_decision_status")
+    inflation = hurdles.get("inflation") if isinstance(hurdles.get("inflation"), Mapping) else {}
+    if inflation:
+        if inflation.get("first_release_required") is not True:
+            issues.append("inflation_first_release_required")
+        if inflation.get("revised_series_parallel_required") is not True:
+            issues.append("inflation_revised_series_parallel_required")
+
+    benchmarks = payload.get("policy_benchmarks")
+    _unique_named_items(benchmarks, "policy_benchmarks", REQUIRED_SLEEVES, issues)
+    if isinstance(benchmarks, list):
+        for item in benchmarks:
+            if not isinstance(item, Mapping):
+                continue
+            sleeve = str(item.get("id") or "unknown")
+            if item.get("decision_status") not in _DECISION_STATUSES:
+                issues.append(f"invalid_benchmark_decision_status:{sleeve}")
+            if item.get("total_return") is not True:
+                issues.append(f"benchmark_total_return_required:{sleeve}")
+            if item.get("hedge_policy") not in {"unhedged", "fully_hedged_to_policy_currency", "not_applicable"}:
+                issues.append(f"invalid_benchmark_hedge_policy:{sleeve}")
+            for field in ("provider", "series_id", "return_variant", "currency", "source_url"):
+                if not str(item.get(field) or "").strip():
+                    issues.append(f"benchmark_{field}_required:{sleeve}")
+
+    costs = _mapping(payload.get("cost_model"), "cost_model", issues)
+    components = costs.get("components") if costs else None
+    _unique_named_items(components, "cost_components", REQUIRED_COST_COMPONENTS, issues)
+    if isinstance(components, list):
+        for item in components:
+            if not isinstance(item, Mapping):
+                continue
+            if item.get("status") not in _COMPONENT_STATUSES:
+                issues.append(f"invalid_cost_component_status:{item.get('id')}")
+            if not str(item.get("methodology") or "").strip():
+                issues.append(f"cost_component_methodology_required:{item.get('id')}")
+
+    tax = _mapping(payload.get("tax_measurement"), "tax_measurement", issues)
+    if tax:
+        if tax.get("specialist_confirmation_status") not in {"confirmed", "pending"}:
+            issues.append("invalid_tax_specialist_confirmation_status")
+        if tax.get("account_specific_evidence_required") is not True:
+            issues.append("account_specific_tax_evidence_required")
+        if tax.get("model_may_infer_tax_law") is not False:
+            issues.append("model_tax_law_inference_prohibited")
+
+    ledger = _mapping(payload.get("ledger_contract"), "ledger_contract", issues)
+    formulas = ledger.get("formulas") if ledger else None
+    if not isinstance(formulas, Mapping) or set(formulas) != REQUIRED_LEDGER_FORMULAS:
+        issues.append("ledger_formulas_must_match_required_set")
+    elif any(not str(value or "").strip() for value in formulas.values()):
+        issues.append("ledger_formula_values_required")
+    if ledger and ledger.get("versioned_corrections_required") is not True:
+        issues.append("versioned_ledger_corrections_required")
+
+    acceptance = _mapping(payload.get("acceptance"), "acceptance", issues)
+    for field in ("data_access_confirmed", "owner_accepted", "independent_review_passed"):
+        if acceptance and not isinstance(acceptance.get(field), bool):
+            issues.append(f"acceptance_{field}_boolean_required")
+    return tuple(sorted(set(issues)))
+
+
+def measurement_profile_from_payload(
+    payload: Mapping[str, Any], *, source_path: str = "<memory>"
+) -> MeasurementProfile:
+    issues = validate_measurement_profile(payload)
+    if issues:
+        raise ValueError("invalid measurement profile: " + "; ".join(issues))
+    return MeasurementProfile(
+        profile_id=str(payload["profile_id"]),
+        owner_profile_id=str(payload["owner_profile_id"]),
+        policy_currency=str(payload["policy_currency"]).upper(),
+        tax_residence_country_code=str(payload["tax_residence_country_code"]).upper(),
+        payload=dict(payload),
+        source_path=source_path,
+    )
+
+
+def load_measurement_profile(
+    path: str | Path = DEFAULT_MEASUREMENT_PROFILE_PATH,
+) -> MeasurementProfile:
+    source = Path(path).expanduser().resolve()
+    payload = json.loads(source.read_text(encoding="utf-8"))
+    return measurement_profile_from_payload(payload, source_path=str(source))
+
+
+def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) -> dict[str, Any]:
+    """Assess decision completeness and owner binding without authorizing later gates."""
+    payload = profile.payload
+    blockers: list[str] = []
+    if profile.owner_profile_id != owner_profile.profile_id:
+        blockers.append("measurement_contract_owner_profile_mismatch")
+    if profile.policy_currency != owner_profile.objective_currency:
+        blockers.append("measurement_contract_policy_currency_mismatch")
+    if profile.tax_residence_country_code != owner_profile.tax_residence_country_code:
+        blockers.append("measurement_contract_tax_residence_mismatch")
+
+    hurdles = payload["hurdles"]
+    for hurdle_id in ("cash", "inflation"):
+        if hurdles[hurdle_id]["decision_status"] != "accepted":
+            blockers.append(f"{hurdle_id}_hurdle_not_accepted")
+    if hurdles["cash"].get("history_chain_status") != "complete":
+        blockers.append("cash_hurdle_history_chain_incomplete")
+
+    benchmarks = payload["policy_benchmarks"]
+    for benchmark in benchmarks:
+        if benchmark["decision_status"] != "accepted":
+            blockers.append(f"policy_benchmark_not_accepted:{benchmark['id']}")
+        if benchmark.get("data_access_status") != "confirmed":
+            blockers.append(f"policy_benchmark_data_access_unconfirmed:{benchmark['id']}")
+        placeholder_text = " ".join(
+            str(benchmark.get(field) or "").lower()
+            for field in ("provider", "series_id", "return_variant")
+        )
+        if "unresolved" in placeholder_text or "to_be_confirmed" in placeholder_text:
+            blockers.append(f"policy_benchmark_placeholder_prohibited:{benchmark['id']}")
+
+    for component in payload["cost_model"]["components"]:
+        if component["status"] == "unresolved":
+            blockers.append(f"cost_component_unresolved:{component['id']}")
+    if payload["tax_measurement"]["specialist_confirmation_status"] != "confirmed":
+        blockers.append("tax_measurement_specialist_confirmation_pending")
+    elif not str(payload["tax_measurement"].get("specialist_evidence_reference") or "").strip():
+        blockers.append("tax_measurement_specialist_evidence_required")
+    acceptance = payload["acceptance"]
+    for field in ("data_access_confirmed", "owner_accepted", "independent_review_passed"):
+        if acceptance[field] is not True:
+            blockers.append(f"measurement_contract_{field}_required")
+    for field in ("data_access_evidence_reference", "owner_acceptance_reference", "independent_review_reference"):
+        if not str(acceptance.get(field) or "").strip():
+            blockers.append(f"measurement_contract_{field}_required")
+
+    return {
+        "id": "owner_bound_measurement_contract",
+        "status": "pass" if not blockers else "fail",
+        "evidence": {
+            "schema_version": payload["schema_version"],
+            "profile_id": profile.profile_id,
+            "owner_profile_id": profile.owner_profile_id,
+            "policy_currency": profile.policy_currency,
+            "tax_residence_country_code": profile.tax_residence_country_code,
+            "benchmark_count": len(benchmarks),
+            "accepted_benchmark_count": sum(item["decision_status"] == "accepted" for item in benchmarks),
+            "confirmed_benchmark_data_count": sum(item.get("data_access_status") == "confirmed" for item in benchmarks),
+            "unresolved_cost_components": sorted(
+                item["id"] for item in payload["cost_model"]["components"] if item["status"] == "unresolved"
+            ),
+            "account_specific_tax_evidence_required": True,
+            "model_may_infer_tax_law": False,
+            "capital_deployment_authorized": False,
+        },
+        "blockers": sorted(set(blockers)),
+    }
