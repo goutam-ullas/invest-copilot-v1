@@ -49,16 +49,16 @@
     "investment_grade_spreads": {"kind": "macro_change", "series_id": "BAA10Y", "scale": 100.0, "unit": "basis_points"},
     "high_yield_spreads": {"kind": "unavailable", "unit": "basis_points"},
     "credit_spreads": {"kind": "macro_change", "series_id": "BAA10Y", "scale": 100.0, "unit": "basis_points"},
-    "global_equity": {"kind": "market_return", "symbol": "SPY", "unit": "decimal_return", "proxy": true},
-    "technology_equity": {"kind": "market_return", "symbol": "XLK", "unit": "decimal_return", "proxy": true},
-    "regional_equity": {"kind": "market_return", "symbol": "EFA", "unit": "decimal_return", "proxy": true},
-    "equity_value_factor": {"kind": "market_relative_return", "symbol": "RSP", "secondary_symbol": "SPY", "unit": "decimal_return", "proxy": true},
+    "global_equity": {"kind": "market_return", "symbol": "SPY", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
+    "technology_equity": {"kind": "market_return", "symbol": "XLK", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
+    "regional_equity": {"kind": "market_return", "symbol": "EFA", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
+    "equity_value_factor": {"kind": "market_relative_return", "symbol": "RSP", "secondary_symbol": "SPY", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
     "equity_volatility": {"kind": "macro_change", "series_id": "VIXCLS", "scale": 1.0, "unit": "volatility_points"},
-    "reits": {"kind": "market_return", "symbol": "VNQ", "unit": "decimal_return", "proxy": true},
-    "energy_commodities": {"kind": "market_return", "symbol": "USO", "unit": "decimal_return", "proxy": true},
-    "broad_commodities": {"kind": "market_return", "symbol": "DBC", "unit": "decimal_return", "proxy": true},
-    "gold": {"kind": "market_return", "symbol": "GLD", "unit": "decimal_return", "proxy": true},
-    "eur_fx": {"kind": "macro_return", "series_id": "DEXUSEU", "unit": "decimal_return"},
+    "reits": {"kind": "market_return", "symbol": "VNQ", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
+    "energy_commodities": {"kind": "market_return", "symbol": "USO", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
+    "broad_commodities": {"kind": "market_return", "symbol": "DBC", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
+    "gold": {"kind": "market_return", "symbol": "GLD", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
+    "eur_fx": {"kind": "macro_return", "series_id": "DEXUSEU", "unit": "decimal_return", "proxy": true},
     "market_liquidity": {"kind": "unavailable", "unit": "decimal_change"}
   },
   "reference_sleeve_proxies": {
@@ -68,6 +68,14 @@
     "cash": "SHY",
     "gold": "GLD",
     "broad_commodities": "DBC"
+  },
+  "currency_translation": {
+    "market_proxy_currency": "USD",
+    "policy_currency": "EUR",
+    "series_id": "DEXUSEU",
+    "series_convention": "USD_per_EUR",
+    "formula": "(1 + usd_total_return) / (1 + usd_per_eur_return) - 1",
+    "rebalance_frequency": "monthly"
   },
   "generic_cost_priors": {
     "status": "research_priors_not_owner_or_broker_accepted",

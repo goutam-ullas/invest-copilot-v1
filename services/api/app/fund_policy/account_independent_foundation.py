@@ -123,6 +123,20 @@ def _changes(levels: Sequence[tuple[str, float]], *, scale: float = 1.0, returns
     return out
 
 
+def _dated_returns(levels: Sequence[tuple[str, float]]) -> dict[str, float]:
+    return dict(zip((month for month, _ in levels[1:]), _changes(levels, returns=True)))
+
+
+def _translate_usd_returns_to_eur(
+    returns: Mapping[str, float], eurusd_returns: Mapping[str, float]
+) -> dict[str, float]:
+    return {
+        month: (1.0 + value) / (1.0 + eurusd_returns[month]) - 1.0
+        for month, value in returns.items()
+        if month in eurusd_returns and eurusd_returns[month] > -1.0
+    }
+
+
 def _yoy_changes(levels: Sequence[tuple[str, float]]) -> list[float]:
     by_month = dict(levels)
     yoy: list[tuple[str, float]] = []
@@ -179,6 +193,9 @@ def _load_series(
     for row in macro_rows:
         macro_grouped[str(row["series_id"])].append(row)
 
+    eurusd_rows = macro_grouped.get(str(config["currency_translation"]["series_id"]), [])
+    eurusd_returns = _dated_returns(_monthly_levels(eurusd_rows, "observed_at", "value"))
+
     samples: dict[str, list[float]] = {}
     lineage: dict[str, Any] = {}
     for factor, spec in factors.items():
@@ -187,11 +204,16 @@ def _load_series(
         source_rows: list[dict[str, Any]] = []
         if kind in {"market_return", "market_relative_return"}:
             primary = _monthly_levels(market_grouped.get(str(spec.get("symbol")), []), "observed_at", "value")
-            primary_returns = dict(zip((month for month, _ in primary[1:]), _changes(primary, returns=True)))
+            primary_returns = _dated_returns(primary)
+            if spec.get("market_currency") == "USD":
+                primary_returns = _translate_usd_returns_to_eur(primary_returns, eurusd_returns)
+                source_rows.extend(eurusd_rows)
             source_rows.extend(market_grouped.get(str(spec.get("symbol")), []))
             if kind == "market_relative_return":
                 secondary = _monthly_levels(market_grouped.get(str(spec.get("secondary_symbol")), []), "observed_at", "value")
-                secondary_returns = dict(zip((month for month, _ in secondary[1:]), _changes(secondary, returns=True)))
+                secondary_returns = _dated_returns(secondary)
+                if spec.get("market_currency") == "USD":
+                    secondary_returns = _translate_usd_returns_to_eur(secondary_returns, eurusd_returns)
                 values = [primary_returns[month] - secondary_returns[month] for month in sorted(set(primary_returns) & set(secondary_returns))]
                 source_rows.extend(market_grouped.get(str(spec.get("secondary_symbol")), []))
             else:
@@ -223,6 +245,8 @@ def _load_series(
             "last_observation": observed_dates[-1] if observed_dates else None,
             "source_content_hash": _sha(source_rows) if source_rows else None,
             "point_in_time_vintages": False,
+            "policy_currency": config["policy_currency"],
+            "currency_translation": config["currency_translation"] if spec.get("market_currency") == "USD" else None,
         }
     reference_monthly: dict[str, dict[str, float]] = {}
     for sleeve, symbol in config["reference_sleeve_proxies"].items():
@@ -230,8 +254,8 @@ def _load_series(
             reference_monthly[sleeve] = {}
             continue
         levels = _monthly_levels(market_grouped.get(str(symbol), []), "observed_at", "value")
-        changes = _changes(levels, returns=True)
-        reference_monthly[sleeve] = dict(zip((month for month, _ in levels[1:]), changes))
+        usd_returns = _dated_returns(levels)
+        reference_monthly[sleeve] = _translate_usd_returns_to_eur(usd_returns, eurusd_returns)
     return samples, lineage, reference_monthly
 
 
@@ -276,6 +300,20 @@ def _scenario_candidates(
                 "severity": shock.severity,
                 "unit": shock.unit,
                 "point": point,
+                "lower": (
+                    None if magnitude is None else
+                    -_quantile(absolute, min(q + 0.025, 0.99)) if sign < 0 else
+                    -magnitude if shock.direction == "mixed" else
+                    0.0 if shock.direction == "unchanged" else
+                    _quantile(absolute, max(q - 0.05, 0.0))
+                ),
+                "upper": (
+                    None if magnitude is None else
+                    -_quantile(absolute, max(q - 0.05, 0.0)) if sign < 0 else
+                    magnitude if shock.direction == "mixed" else
+                    0.0 if shock.direction == "unchanged" else
+                    _quantile(absolute, min(q + 0.025, 0.99))
+                ),
                 "source_content_hash": factor_data["source_content_hash"],
                 "method": "empirical_latest_revised_proxy_quantiles_v1",
             }

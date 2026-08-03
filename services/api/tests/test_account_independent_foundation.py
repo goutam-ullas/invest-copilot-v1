@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 
 from app.fund_policy.account_independent_foundation import (
+    _translate_usd_returns_to_eur,
     build_account_independent_foundation,
     estimate_generic_implementation_cost,
     load_research_config,
@@ -75,3 +76,43 @@ def test_generic_cost_engine_is_transparent():
     assert result["market_impact"] == 2.0
     assert result["fx_conversion"] == 1.0
     assert result["total"] == 10.0
+
+
+def test_usd_proxy_returns_are_translated_to_eur_by_calendar_month():
+    translated = _translate_usd_returns_to_eur(
+        {"2026-01": 0.10, "2026-02": -0.05},
+        {"2026-01": 0.05},
+    )
+    assert set(translated) == {"2026-01"}
+    assert translated["2026-01"] == (1.10 / 1.05) - 1.0
+
+
+def test_scenario_candidates_have_ordered_ranges_but_never_claim_acceptance():
+    engine = _database()
+    with engine.connect() as conn:
+        report = build_account_independent_foundation(
+            conn, load_research_config(), as_of_date=date(2026, 8, 4)
+        )
+    for scenario in report["stage3a"]["scenario_candidates"]:
+        assert scenario["complete"] is False
+        assert scenario["calibration_accepted"] is False
+        for shock in scenario["shocks"].values():
+            if shock["point"] is not None:
+                assert shock["lower"] <= shock["point"] <= shock["upper"]
+
+
+def test_account_independent_builder_executes_read_only_sql():
+    engine = _database()
+    statements: list[str] = []
+
+    def record_statement(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.strip().upper())
+
+    event.listen(engine, "before_cursor_execute", record_statement)
+    with engine.connect() as conn:
+        build_account_independent_foundation(
+            conn, load_research_config(), as_of_date=date(2026, 8, 4)
+        )
+
+    assert statements
+    assert all(statement.startswith(("SELECT", "PRAGMA")) for statement in statements)
