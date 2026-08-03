@@ -1,5 +1,10 @@
 {
   "schema_version": "1.0",
   "algorithm": "Ed25519",
-  "trusted_ed25519_public_keys": {}
+  "trusted_ed25519_public_keys": {},
+  "entry_contract": {
+    "public_key": "base64_encoded_raw_ed25519_public_key",
+    "identity": "stable_reviewer_identity",
+    "roles": ["independent_codex_reviewer"]
+  }
 }

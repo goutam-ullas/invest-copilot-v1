@@ -107,10 +107,10 @@ def _load_json_mapping(path: pathlib.Path | None) -> dict[str, Any] | None:
     return payload
 
 
-def _load_trusted_reviewer_keys(path: pathlib.Path) -> dict[str, str]:
+def _load_trusted_reviewer_keys(path: pathlib.Path) -> dict[str, Any]:
     payload = _load_json_mapping(path) if path.is_file() else None
     keys = payload.get("trusted_ed25519_public_keys") if payload else None
-    return {str(key): str(value) for key, value in keys.items()} if isinstance(keys, dict) else {}
+    return {str(key): value for key, value in keys.items()} if isinstance(keys, dict) else {}
 
 
 def _measurement_taxonomy(owner_profile_id: str) -> tuple[str | None, set[str] | None, dict[str, Any]]:

@@ -202,6 +202,7 @@ def test_classifier_output_with_point_in_time_lineage_can_pass_stage3_contract()
         "artifact_type": "regime_point_in_time_lineage_acceptance",
         "decision": "accepted",
         "reviewer_role": "independent_codex_reviewer",
+        "reviewer_identity": "reviewer-1",
         "producer_identity": "regime-engine-1",
         "regime_evidence_hash": structural["evidence_hash"],
         "source_registry_hash": source_registry_hash,
@@ -210,11 +211,13 @@ def test_classifier_output_with_point_in_time_lineage_can_pass_stage3_contract()
     }
     message = json.dumps(acceptance, sort_keys=True, separators=(",", ":")).encode("utf-8")
     acceptance["signature"] = base64.b64encode(private_key.sign(message)).decode("ascii")
-    trusted_keys = {
-        "reviewer-1": base64.b64encode(
+    trusted_keys = {"reviewer-1": {
+        "public_key": base64.b64encode(
             private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-        ).decode("ascii")
-    }
+        ).decode("ascii"),
+        "identity": "reviewer-1",
+        "roles": ["independent_codex_reviewer"],
+    }}
     accepted = validate_regime_evidence(
         evidence,
         as_of_date=date(2026, 8, 3),

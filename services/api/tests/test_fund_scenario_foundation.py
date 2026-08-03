@@ -31,7 +31,13 @@ def _sign_acceptance(payload):
     payload = {**payload, "reviewer_key_id": "reviewer-1"}
     message = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     payload["signature"] = base64.b64encode(private_key.sign(message)).decode("ascii")
-    return payload, {"reviewer-1": base64.b64encode(public_key).decode("ascii")}
+    return payload, {
+        "reviewer-1": {
+            "public_key": base64.b64encode(public_key).decode("ascii"),
+            "identity": payload["reviewer_identity"],
+            "roles": [payload["reviewer_role"]],
+        }
+    }
 
 
 def test_registry_contains_exactly_eight_required_scenarios_and_shocks():
@@ -223,6 +229,8 @@ def test_account_results_require_stage1_identity_hashes_and_arithmetic_reconcili
     acceptance, trusted_keys = _sign_acceptance({
         "artifact_type": "stage1_reconciliation_independent_acceptance",
         "decision": "accepted",
+        "reviewer_role": "independent_codex_reviewer",
+        "reviewer_identity": "stage1-reviewer-1",
         "signed_reconciliation": True,
         "owner_profile_id": evidence["owner_profile_id"],
         "account_scope_hash": evidence["account_scope_hash"],

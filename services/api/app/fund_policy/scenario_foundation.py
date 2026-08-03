@@ -442,14 +442,27 @@ def _parse_date(value: Any) -> date | None:
 
 def verify_signed_acceptance(
     acceptance: Mapping[str, Any] | None,
-    trusted_reviewer_keys: Mapping[str, str] | None,
+    trusted_reviewer_keys: Mapping[str, Any] | None,
 ) -> bool:
     if not isinstance(acceptance, Mapping) or not isinstance(trusted_reviewer_keys, Mapping):
         return False
     key_id = str(acceptance.get("reviewer_key_id") or "")
-    encoded_key = trusted_reviewer_keys.get(key_id)
+    trusted_entry = trusted_reviewer_keys.get(key_id)
+    if not isinstance(trusted_entry, Mapping):
+        return False
+    encoded_key = trusted_entry.get("public_key")
+    trusted_identity = str(trusted_entry.get("identity") or "")
+    trusted_roles = trusted_entry.get("roles")
     encoded_signature = acceptance.get("signature")
-    if not encoded_key or not encoded_signature:
+    if (
+        not encoded_key
+        or not encoded_signature
+        or not trusted_identity
+        or acceptance.get("reviewer_identity") != trusted_identity
+        or not isinstance(trusted_roles, Sequence)
+        or isinstance(trusted_roles, (str, bytes))
+        or acceptance.get("reviewer_role") not in trusted_roles
+    ):
         return False
     payload = {key: value for key, value in acceptance.items() if key != "signature"}
     message = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
