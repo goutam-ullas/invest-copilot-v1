@@ -32,7 +32,9 @@ def test_portfolio_identity_cannot_be_overridden():
 
 
 def test_position_accounts_must_match_authenticated_connections():
-    assert _active_snaptrade_scope(_audit()) == (["sensitive-account-id"], ["auth-current"])
+    assert _active_snaptrade_scope(_audit()) == (
+        ["sensitive-account-id"], [("provider-account-current", "auth-current")]
+    )
     audit = _audit()
     audit["accounts"]["position_accounts"] = ["unlinked-account"]
 
@@ -48,7 +50,9 @@ def test_only_active_fresh_ibkr_custody_connections_define_scope():
         {"broker": "snaptrade", "display_name": "Interactive Brokers - Disconnected", "account_id": "inactive-ibkr", "status": "disconnected", "last_sync_at": "2026-08-01T00:00:00+00:00"},
     ])
 
-    assert _active_snaptrade_scope(audit) == (["sensitive-account-id"], ["auth-current"])
+    assert _active_snaptrade_scope(audit) == (
+        ["sensitive-account-id"], [("provider-account-current", "auth-current")]
+    )
 
 
 def _audit() -> dict:
@@ -67,6 +71,7 @@ def _audit() -> dict:
                 "account_id": "sensitive-account-id",
                 "status": "active",
                 "last_sync_at": "2026-08-01T00:00:00+00:00",
+                "snaptrade_account_id": "provider-account-current",
                 "snaptrade_authorization_id": "auth-current",
             }],
         },

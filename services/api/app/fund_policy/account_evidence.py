@@ -20,6 +20,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from app.fund_policy.provider_identity import ProviderIdentityValidation
+
 
 EVIDENCE_SCHEMA_VERSION = "1.1"
 MAX_MANIFEST_BYTES = 1_000_000
@@ -29,7 +31,8 @@ MAX_CSV_FIELD_BYTES = 1_000_000
 
 REQUIRED_COLUMN_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
     "account_information": (
-        ("accountid",), ("basecurrency",), ("fromdate",), ("todate",),
+        ("accountid",), ("currency", "basecurrency"), ("dateopened",),
+        ("ibentity",), ("primaryemail",),
     ),
     "nav_summary": (
         ("accountid",), ("reportdate",), ("cash",), ("stock",), ("bonds",),
@@ -158,7 +161,7 @@ SNAPSHOT_SECTIONS = {
 DATE_COLUMNS = {
     "reportdate", "tradedate", "settledatetarget", "fromdate", "todate",
     "opendatetime", "datetime", "date", "settledate", "targetsettlement",
-    "exdate", "paydate",
+    "exdate", "paydate", "dateopened",
 }
 CURRENCY_COLUMNS = {"currency", "basecurrency", "fromcurrency", "tocurrency"}
 NUMERIC_COLUMNS = {
@@ -304,8 +307,10 @@ def _validate_account_scope_evidence(
     *,
     expected_profile_id: str,
     expected_account_ids: set[str],
-    expected_authorization_ids: set[str],
+    expected_connection_pairs: set[tuple[str, str]],
+    provider_identity: ProviderIdentityValidation,
     coverage_end: date | None,
+    audit_as_of: datetime | None,
 ) -> list[str]:
     blockers: list[str] = []
     scope = payload.get("account_scope_evidence")
@@ -343,26 +348,43 @@ def _validate_account_scope_evidence(
 
     provider = documents.get("provider")
     owner = documents.get("owner")
+    if not provider_identity.verified:
+        blockers.append("authenticated_snaptrade_ibkr_identity_required")
+        blockers.extend(provider_identity.blockers)
+    elif provider_identity.account_authorization_pairs != expected_connection_pairs:
+        blockers.append("authenticated_snaptrade_connection_pairs_mismatch")
+    if (
+        provider_identity.retrieved_at is None
+        or audit_as_of is None
+        or provider_identity.retrieved_at > audit_as_of
+    ):
+        blockers.append("authenticated_snaptrade_identity_time_invalid")
     if provider is not None:
         if provider.get("schema_version") != "1.0" or provider.get("source_provider") != "SnapTrade":
             blockers.append("account_scope_provider_evidence_identity_invalid")
-        if (
-            provider.get("canonical_brokerage_id") != CANONICAL_BROKERAGE_ID
-            or provider.get("legal_custodian") != LEGAL_CUSTODIAN_NAME
-        ):
+        brokerage_ids = {
+            str(item).strip() for item in provider.get("canonical_brokerage_ids", [])
+            if str(item).strip()
+        } if isinstance(provider.get("canonical_brokerage_ids"), list) else set()
+        if brokerage_ids != set(provider_identity.canonical_brokerage_ids):
             blockers.append("account_scope_provider_brokerage_mismatch")
-        provider_accounts = {
-            str(item).strip() for item in provider.get("account_ids", []) if str(item).strip()
-        } if isinstance(provider.get("account_ids"), list) else set()
-        provider_authorizations = {
-            str(item).strip() for item in provider.get("authorization_ids", []) if str(item).strip()
-        } if isinstance(provider.get("authorization_ids"), list) else set()
-        if provider_accounts != expected_account_ids:
-            blockers.append("account_scope_provider_accounts_mismatch")
-        if provider_authorizations != expected_authorization_ids:
-            blockers.append("account_scope_provider_authorizations_mismatch")
+        raw_pairs = provider.get("account_authorization_pairs")
+        provider_pairs = {
+            (
+                str(item.get("provider_account_id") or "").strip(),
+                str(item.get("authorization_id") or "").strip(),
+            )
+            for item in raw_pairs
+            if isinstance(item, Mapping)
+        } if isinstance(raw_pairs, list) else set()
+        if provider_pairs != expected_connection_pairs:
+            blockers.append("account_scope_provider_connection_pairs_mismatch")
         retrieved_at = _parse_timestamp(provider.get("retrieved_at"))
-        if retrieved_at is None or (coverage_end and retrieved_at.date() < coverage_end):
+        if (
+            retrieved_at is None
+            or (coverage_end and retrieved_at.date() < coverage_end)
+            or (audit_as_of and retrieved_at > audit_as_of)
+        ):
             blockers.append("account_scope_provider_evidence_stale_or_undated")
     else:
         retrieved_at = None
@@ -388,7 +410,11 @@ def _validate_account_scope_evidence(
         if owner.get("provider_evidence_sha256") != document_hashes.get("provider"):
             blockers.append("account_scope_owner_provider_hash_mismatch")
         accepted_at = _parse_timestamp(owner.get("accepted_at"))
-        if accepted_at is None or (retrieved_at and accepted_at < retrieved_at):
+        if (
+            accepted_at is None
+            or (retrieved_at and accepted_at < retrieved_at)
+            or (audit_as_of and accepted_at > audit_as_of)
+        ):
             blockers.append("account_scope_owner_acceptance_invalid")
     return blockers
 
@@ -399,6 +425,7 @@ def _validate_csv_bytes(
     expected_account_ids: set[str],
     coverage_start: date,
     coverage_end: date,
+    expected_owner_email: str = "",
 ) -> tuple[dict[str, Any], set[str], list[str]]:
     blockers: list[str] = []
     try:
@@ -453,6 +480,14 @@ def _validate_csv_bytes(
                 )
                 if not cash_value and not security_values:
                     blockers.append("transfers_cash_or_security_values_required")
+            if section == "account_information":
+                if (
+                    str(normalized_row.get("primaryemail") or "").strip().lower()
+                    != expected_owner_email.strip().lower()
+                ):
+                    blockers.append("account_information_owner_email_mismatch")
+                if _normalized(normalized_row.get("ibentity")) not in {"ibie", "ibireland"}:
+                    blockers.append("account_information_ibkr_ireland_entity_mismatch")
             account_id = str(normalized_row.get("accountid") or "").strip()
             if account_id:
                 account_ids.add(account_id)
@@ -498,7 +533,7 @@ def _validate_csv_bytes(
     if section_has_account_scope and account_ids != expected_account_ids:
         blockers.append(f"{section}_account_scope_mismatch")
     if section == "account_information" and observed_dates:
-        if min(observed_dates) != coverage_start or max(observed_dates) != coverage_end:
+        if min(observed_dates) != coverage_start:
             blockers.append("account_information_coverage_mismatch")
     if section in SNAPSHOT_SECTIONS and coverage_end not in observed_dates:
         blockers.append(f"{section}_statement_end_date_missing")
@@ -515,8 +550,11 @@ def validate_evidence_manifest(
     manifest_path: str | Path,
     *,
     expected_profile_id: str,
+    expected_owner_email: str,
     expected_account_ids: Sequence[str],
-    expected_authorization_ids: Sequence[str] = (),
+    expected_connection_pairs: Sequence[tuple[str, str]],
+    provider_identity: ProviderIdentityValidation,
+    audit_as_of: str | datetime,
 ) -> EvidenceValidation:
     """Validate private intake against authenticated account mappings."""
     source = Path(manifest_path).expanduser().absolute()
@@ -537,9 +575,14 @@ def validate_evidence_manifest(
     expected_accounts = {
         str(account).strip() for account in expected_account_ids if str(account).strip()
     }
-    expected_authorizations = {
-        str(item).strip() for item in expected_authorization_ids if str(item).strip()
+    expected_pairs = {
+        (str(account).strip(), str(authorization).strip())
+        for account, authorization in expected_connection_pairs
+        if str(account).strip() and str(authorization).strip()
     }
+    parsed_audit_as_of = (
+        audit_as_of if isinstance(audit_as_of, datetime) else _parse_timestamp(audit_as_of)
+    )
     if not expected_accounts:
         blockers.append("authenticated_expected_account_scope_missing")
     if payload.get("schema_version") != EVIDENCE_SCHEMA_VERSION:
@@ -565,8 +608,10 @@ def validate_evidence_manifest(
         payload,
         expected_profile_id=expected_profile_id,
         expected_account_ids=expected_accounts,
-        expected_authorization_ids=expected_authorizations,
+        expected_connection_pairs=expected_pairs,
+        provider_identity=provider_identity,
         coverage_end=coverage_end,
+        audit_as_of=parsed_audit_as_of,
     ))
 
     files = payload.get("files")
@@ -621,7 +666,12 @@ def validate_evidence_manifest(
             continue
         if coverage_start and coverage_end and expected_accounts:
             summary, _accounts, csv_blockers = _validate_csv_bytes(
-                data, section, expected_accounts, coverage_start, coverage_end
+                data,
+                section,
+                expected_accounts,
+                coverage_start,
+                coverage_end,
+                expected_owner_email,
             )
             blockers.extend(csv_blockers)
             summaries[section] = {**summary, "sha256": actual_hash}

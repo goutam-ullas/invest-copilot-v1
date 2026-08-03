@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -12,10 +12,28 @@ from app.fund_policy.account_evidence import (
     REQUIRED_COLUMN_GROUPS,
     REQUIRED_SECTIONS,
     _validate_csv_bytes,
-    validate_evidence_manifest,
+    validate_evidence_manifest as _validate_evidence_manifest,
 )
+from app.fund_policy.provider_identity import ProviderIdentityValidation
 
 IBKR_FIXTURES = Path(__file__).parent / "fixtures" / "ibkr"
+TEST_PROVIDER_IDENTITY = ProviderIdentityValidation(
+    verified=True,
+    retrieved_at=datetime(2026, 7, 31, 17, 0, tzinfo=timezone.utc),
+    account_authorization_pairs=frozenset({("provider-account-1", "authorization-1")}),
+    canonical_brokerage_ids=frozenset({"ibkr-provider-id"}),
+    blockers=(),
+)
+
+
+def validate_evidence_manifest(manifest_path, **kwargs):
+    kwargs.setdefault("expected_owner_email", "contact@example.com")
+    kwargs.setdefault(
+        "expected_connection_pairs", [("provider-account-1", "authorization-1")]
+    )
+    kwargs.setdefault("provider_identity", TEST_PROVIDER_IDENTITY)
+    kwargs.setdefault("audit_as_of", "2026-08-03T12:00:00+00:00")
+    return _validate_evidence_manifest(manifest_path, **kwargs)
 
 
 def _headers(section: str) -> list[str]:
@@ -42,6 +60,12 @@ def test_required_headers_track_current_ibkr_flex_field_names():
 def _value(header: str) -> str:
     if header == "accountid":
         return "private-account-1"
+    if header == "primaryemail":
+        return "contact@example.com"
+    if header == "ibentity":
+        return "IBIE"
+    if header == "dateopened":
+        return "2024-01-01"
     if header in {
         "reportdate", "tradedate", "settledatetarget", "todate", "datetime",
         "settledate", "targetsettlement", "exdate", "paydate",
@@ -92,11 +116,12 @@ def _bundle(tmp_path):
     provider = {
         "schema_version": "1.0",
         "source_provider": "SnapTrade",
-        "canonical_brokerage_id": "interactive_brokers",
-        "legal_custodian": "Interactive Brokers Ireland Limited",
+        "canonical_brokerage_ids": ["ibkr-provider-id"],
         "retrieved_at": "2026-07-31T18:00:00+00:00",
-        "account_ids": ["private-account-1"],
-        "authorization_ids": [],
+        "account_authorization_pairs": [{
+            "provider_account_id": "provider-account-1",
+            "authorization_id": "authorization-1",
+        }],
     }
     provider_path = tmp_path / "snaptrade_scope.json"
     provider_path.write_text(json.dumps(provider), encoding="utf-8")
@@ -448,6 +473,7 @@ def test_sanitized_current_ibkr_trade_and_performance_headers_validate(tmp_path)
 
 def test_checked_in_ibkr_conditional_row_fixtures_validate():
     fixtures = {
+        "account_information": "account_information_ibie.csv",
         "statement_of_funds": "statement_of_funds_credit.csv",
         "trades": "opening_trade.csv",
         "open_positions_lots": "acats_open_position.csv",
@@ -460,6 +486,7 @@ def test_checked_in_ibkr_conditional_row_fixtures_validate():
             {"private-account-1"},
             date(2024, 1, 1),
             date(2026, 7, 31),
+            "contact@example.com",
         )
         assert accounts == {"private-account-1"}
         assert blockers == [], (section, blockers)
@@ -492,8 +519,11 @@ def test_scope_requires_provider_identity_authorization_and_owner_hash_binding(t
     scope = manifest["account_scope_evidence"]
     provider_path = tmp_path / scope["provider_path"]
     provider = json.loads(provider_path.read_text(encoding="utf-8"))
-    provider["canonical_brokerage_id"] = "mislabeled_broker"
-    provider["authorization_ids"] = ["wrong-authorization"]
+    provider["canonical_brokerage_ids"] = ["mislabeled-broker"]
+    provider["account_authorization_pairs"] = [{
+        "provider_account_id": "provider-account-1",
+        "authorization_id": "wrong-authorization",
+    }]
     provider_path.write_text(json.dumps(provider), encoding="utf-8")
     scope["provider_sha256"] = hashlib.sha256(provider_path.read_bytes()).hexdigest()
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -502,9 +532,45 @@ def test_scope_requires_provider_identity_authorization_and_owner_hash_binding(t
         manifest_path,
         expected_profile_id="pilot_project_owner_personal_fund",
         expected_account_ids=["private-account-1"],
-        expected_authorization_ids=["active-authorization"],
+        expected_connection_pairs=[("provider-account-1", "active-authorization")],
     )
 
     assert "account_scope_provider_brokerage_mismatch" in result.blockers
-    assert "account_scope_provider_authorizations_mismatch" in result.blockers
+    assert "account_scope_provider_connection_pairs_mismatch" in result.blockers
     assert "account_scope_owner_provider_hash_mismatch" in result.blockers
+
+
+def test_scope_rejects_provider_and_owner_timestamps_after_audit(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    scope = manifest["account_scope_evidence"]
+    provider_path = tmp_path / scope["provider_path"]
+    provider = json.loads(provider_path.read_text(encoding="utf-8"))
+    provider["retrieved_at"] = "2027-01-01T10:00:00+00:00"
+    provider_path.write_text(json.dumps(provider), encoding="utf-8")
+    provider_digest = hashlib.sha256(provider_path.read_bytes()).hexdigest()
+    scope["provider_sha256"] = provider_digest
+    owner_path = tmp_path / scope["owner_confirmation_path"]
+    owner = json.loads(owner_path.read_text(encoding="utf-8"))
+    owner["accepted_at"] = "2027-01-01T11:00:00+00:00"
+    owner["provider_evidence_sha256"] = provider_digest
+    owner_path.write_text(json.dumps(owner), encoding="utf-8")
+    scope["owner_confirmation_sha256"] = hashlib.sha256(owner_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    future_identity = ProviderIdentityValidation(
+        verified=True,
+        retrieved_at=datetime(2027, 1, 1, 9, 0, tzinfo=timezone.utc),
+        account_authorization_pairs=TEST_PROVIDER_IDENTITY.account_authorization_pairs,
+        canonical_brokerage_ids=TEST_PROVIDER_IDENTITY.canonical_brokerage_ids,
+        blockers=(),
+    )
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+        provider_identity=future_identity,
+    )
+
+    assert "authenticated_snaptrade_identity_time_invalid" in result.blockers
+    assert "account_scope_provider_evidence_stale_or_undated" in result.blockers
+    assert "account_scope_owner_acceptance_invalid" in result.blockers

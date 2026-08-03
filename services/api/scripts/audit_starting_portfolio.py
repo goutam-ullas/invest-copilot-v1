@@ -469,7 +469,8 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
             fields = [
                 column for column in (
                     "connection_id", "broker", "display_name", "account_id",
-                    "status", "last_sync_at", "created_at", "snaptrade_authorization_id",
+                    "status", "last_sync_at", "created_at", "snaptrade_account_id",
+                    "snaptrade_authorization_id",
                 ) if column in broker_columns
             ]
             broker_connections = _query_rows(

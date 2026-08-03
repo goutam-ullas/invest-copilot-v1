@@ -114,11 +114,9 @@ def initialize_bundle(root: pathlib.Path, owner_config: pathlib.Path) -> pathlib
         provider_scope = {
             "schema_version": "1.0",
             "source_provider": "SnapTrade",
-            "canonical_brokerage_id": "interactive_brokers",
-            "legal_custodian": "Interactive Brokers Ireland Limited",
             "retrieved_at": "REPLACE_WITH_TIMEZONE_AWARE_TIMESTAMP",
-            "account_ids": [],
-            "authorization_ids": [],
+            "canonical_brokerage_ids": [],
+            "account_authorization_pairs": [],
         }
         _write_manifest(
             root / "snaptrade_account_scope.json",

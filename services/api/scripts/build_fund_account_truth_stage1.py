@@ -21,6 +21,7 @@ from app.fund_policy.account_exceptions import (
     ExceptionRegisterValidation,
     validate_exception_register,
 )
+from app.fund_policy.provider_identity import verify_snaptrade_ibkr_identity
 
 
 STAGE = "stage_1_account_truth"
@@ -46,7 +47,7 @@ def _portfolio_email(profile: OwnerProfile, override: str | None) -> str:
     return override.strip().lower() if override else profile.primary_portfolio_email
 
 
-def _active_snaptrade_scope(audit: dict[str, Any]) -> tuple[list[str], list[str]]:
+def _active_snaptrade_scope(audit: dict[str, Any]) -> tuple[list[str], list[tuple[str, str]]]:
     accounts = audit.get("accounts", {})
     position_accounts = {
         str(account).strip()
@@ -62,12 +63,13 @@ def _active_snaptrade_scope(audit: dict[str, Any]) -> tuple[list[str], list[str]
         raise ValueError("audit timestamp must be timezone-aware")
     freshness_floor = as_of - timedelta(days=45)
     connected_accounts: set[str] = set()
-    authorization_ids: set[str] = set()
+    provider_pairs: set[tuple[str, str]] = set()
     for item in accounts.get("broker_connections", []):
         provider = str(item.get("broker") or "").strip().lower()
         status = str(item.get("status") or "").strip().lower()
         account_id = str(item.get("account_id") or "").strip()
         authorization_id = str(item.get("snaptrade_authorization_id") or "").strip()
+        provider_account_id = str(item.get("snaptrade_account_id") or "").strip()
         last_sync_raw = str(item.get("last_sync_at") or "")
         try:
             last_sync = datetime.fromisoformat(last_sync_raw.replace("Z", "+00:00"))
@@ -80,15 +82,16 @@ def _active_snaptrade_scope(audit: dict[str, Any]) -> tuple[list[str], list[str]
             and status == "active"
             and account_id
             and authorization_id
+            and provider_account_id
             and freshness_floor <= last_sync <= as_of
         ):
             connected_accounts.add(account_id)
-            authorization_ids.add(authorization_id)
+            provider_pairs.add((provider_account_id, authorization_id))
     if connected_accounts and not position_accounts.issubset(connected_accounts):
         raise ValueError("stored position accounts do not match active SnapTrade connections")
     if not connected_accounts:
         raise ValueError("active and recently synced SnapTrade account scope is unavailable")
-    return sorted(connected_accounts), sorted(authorization_ids)
+    return sorted(connected_accounts), sorted(provider_pairs)
 
 
 def build_stage1_account_truth(
@@ -355,14 +358,19 @@ def main() -> int:
     try:
         profile = load_owner_profile(args.owner_config)
         email = _portfolio_email(profile, args.email)
-        audit = audit_starting_portfolio(get_engine(), email, region=args.region)
-        expected_account_ids, expected_authorization_ids = _active_snaptrade_scope(audit)
+        engine = get_engine()
+        provider_identity = verify_snaptrade_ibkr_identity(engine, email)
+        audit = audit_starting_portfolio(engine, email, region=args.region)
+        expected_account_ids, expected_connection_pairs = _active_snaptrade_scope(audit)
         evidence_validation = (
             validate_evidence_manifest(
                 args.evidence_manifest,
                 expected_profile_id=profile.profile_id,
+                expected_owner_email=profile.primary_portfolio_email,
                 expected_account_ids=expected_account_ids,
-                expected_authorization_ids=expected_authorization_ids,
+                expected_connection_pairs=expected_connection_pairs,
+                provider_identity=provider_identity,
+                audit_as_of=audit.get("audit", {}).get("as_of"),
             )
             if args.evidence_manifest else None
         )
