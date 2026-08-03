@@ -85,6 +85,11 @@ ROLE_TESTS = {
               "at least 2 covered windows — otherwise hedging is unverified",
               "tail-conditional corr to book <= unconditional",
               "NO standalone-Sharpe bar — insurance is expected to bleed in calm markets"],
+    "diversifier": ["leave-one-out corr to book < 0.30",
+                    "tail-conditional corr does not exceed unconditional by > 0.20",
+                    "complete crisis-stress coverage",
+                    "positive leave-one-out portfolio risk reduction",
+                    "NO standalone-Sharpe bar — the job is portfolio risk reduction"],
 }
 
 # ---------------------------------------------------------------------------

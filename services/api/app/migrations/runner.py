@@ -1321,6 +1321,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260802_0236",
         module="app.migrations.versions.v20260802_0237_job_run_log",
     ),
+    Migration(
+        revision="20260803_0238",
+        down_revision="20260802_0237",
+        module="app.migrations.versions.v20260803_0238_regime_dimensions",
+    ),
 ]
 
 

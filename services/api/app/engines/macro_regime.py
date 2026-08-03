@@ -33,6 +33,102 @@ log = logging.getLogger(__name__)
 # ── Regime ruleset ────────────────────────────────────────────────────
 
 
+def classify_growth_inflation(panel: dict[str, float]) -> dict[str, Any]:
+    """Classify the portfolio-relevant growth/inflation quadrant.
+
+    The existing cycle label answers "where are we in the business cycle?".
+    This second axis answers "is nominal pressure rising or falling?". It is
+    intentionally transparent: each observation contributes one positive,
+    negative, or neutral vote, and missing data lowers confidence rather than
+    becoming a fabricated zero.
+    """
+    growth_observations: dict[str, dict[str, Any]] = {}
+    inflation_observations: dict[str, dict[str, Any]] = {}
+
+    def _growth(key: str, value: float | None, *, positive: float, negative: float) -> None:
+        if value is None:
+            return
+        v = float(value)
+        signal = "positive" if v > positive else "negative" if v < negative else "neutral"
+        growth_observations[key] = {"value": v, "signal": signal}
+
+    def _inflation(key: str, value: float | None, *, high: float, low: float) -> None:
+        if value is None:
+            return
+        v = float(value)
+        signal = "high" if v > high else "low" if v < low else "neutral"
+        inflation_observations[key] = {"value": v, "signal": signal}
+
+    # All thresholds are deliberately broad state boundaries, not forecasts.
+    _growth("gdpnow", panel.get("gdpnow"), positive=0.5, negative=-0.5)
+    _growth("lei_yoy", panel.get("lei_yoy"), positive=0.5, negative=-0.5)
+    _growth("payems_mom", panel.get("payems_mom"), positive=50.0, negative=-50.0)
+    _growth("retail_yoy", panel.get("retail_yoy"), positive=1.0, negative=-1.0)
+
+    _inflation("cpi_yoy", panel.get("cpi_yoy"), high=3.0, low=2.0)
+    _inflation("core_cpi_yoy", panel.get("core_cpi_yoy"), high=3.0, low=2.0)
+    _inflation("pce_yoy", panel.get("pce_yoy"), high=3.0, low=2.0)
+    _inflation("t5yifr", panel.get("t5yifr"), high=2.75, low=2.0)
+
+    growth_votes = [
+        1 if row["signal"] == "positive" else -1 if row["signal"] == "negative" else 0
+        for row in growth_observations.values()
+    ]
+    inflation_votes = [
+        1 if row["signal"] == "high" else -1 if row["signal"] == "low" else 0
+        for row in inflation_observations.values()
+    ]
+
+    growth_score = (sum(growth_votes) / len(growth_votes)) if growth_votes else None
+    inflation_score = (sum(inflation_votes) / len(inflation_votes)) if inflation_votes else None
+
+    if growth_score is None:
+        growth_state = "insufficient_data"
+    elif growth_score >= 0.25:
+        growth_state = "expansion"
+    elif growth_score <= -0.25:
+        growth_state = "contraction"
+    else:
+        growth_state = "mixed"
+
+    if inflation_score is None:
+        inflation_state = "insufficient_data"
+    elif inflation_score >= 0.25:
+        inflation_state = "high"
+    elif inflation_score <= -0.25:
+        inflation_state = "low"
+    else:
+        inflation_state = "stable"
+
+    quadrant = {
+        ("expansion", "low"): "goldilocks",
+        ("expansion", "stable"): "goldilocks",
+        ("expansion", "high"): "reflation",
+        ("contraction", "high"): "stagflation",
+        ("contraction", "stable"): "recession_disinflation",
+        ("contraction", "low"): "recession_disinflation",
+    }.get((growth_state, inflation_state), "mixed")
+
+    observed = len(growth_observations) + len(inflation_observations)
+    confidence = min(1.0, observed / 8.0) if observed else 0.0
+    unresolved = []
+    if len(growth_observations) < 2:
+        unresolved.append("growth")
+    if len(inflation_observations) < 2:
+        unresolved.append("inflation")
+
+    return {
+        "growth_state": growth_state,
+        "inflation_state": inflation_state,
+        "growth_inflation_regime": quadrant,
+        "growth_score": round(growth_score, 4) if growth_score is not None else None,
+        "inflation_score": round(inflation_score, 4) if inflation_score is not None else None,
+        "confidence": round(confidence, 4),
+        "observations": {"growth": growth_observations, "inflation": inflation_observations},
+        "unresolved_dimensions": unresolved,
+    }
+
+
 def classify_regime(panel: dict[str, float]) -> dict:
     """Apply the deterministic regime ruleset to a panel snapshot.
 
@@ -95,12 +191,18 @@ def classify_regime(panel: dict[str, float]) -> dict:
     # Higher = healthier expansion. Each "active signal" subtracts ~12.
     expansion_score = max(0, min(100, 100 - 12 * len(signals)))
 
+    dimensions = classify_growth_inflation(panel)
     return {
         "regime": regime,
         "recession_prob": float(recession_prob) if recession_prob is not None else None,
         "expansion_score": expansion_score,
         "rate_trend": rate_trend,
         "active_signals": signals,
+        "growth_state": dimensions["growth_state"],
+        "inflation_state": dimensions["inflation_state"],
+        "growth_inflation_regime": dimensions["growth_inflation_regime"],
+        "regime_confidence": dimensions["confidence"],
+        "regime_dimensions": dimensions,
     }
 
 
@@ -241,12 +343,18 @@ def refresh_macro_regime(conn=None) -> dict:
             "es": result.get("expansion_score"),
             "rt": result.get("rate_trend"),
             "sig": json.dumps(result.get("active_signals") or []),
+            "gs": result.get("growth_state"),
+            "is": result.get("inflation_state"),
+            "rc": result.get("regime_confidence"),
+            "dims": json.dumps(result.get("regime_dimensions") or {}),
         }
         if is_pg:
             conn.execute(text("""
                 INSERT INTO macro_regime
-                  (asof_date, regime, recession_prob, expansion_score, rate_trend, active_signals)
-                VALUES (:asof, :regime, :rp, :es, :rt, CAST(:sig AS jsonb))
+                  (asof_date, regime, recession_prob, expansion_score, rate_trend, active_signals,
+                   growth_state, inflation_state, regime_confidence, regime_dimensions)
+                VALUES (:asof, :regime, :rp, :es, :rt, CAST(:sig AS jsonb),
+                        :gs, :is, :rc, CAST(:dims AS jsonb))
                 ON CONFLICT (asof_date)
                 DO UPDATE SET
                   regime = EXCLUDED.regime,
@@ -254,20 +362,29 @@ def refresh_macro_regime(conn=None) -> dict:
                   expansion_score = EXCLUDED.expansion_score,
                   rate_trend = EXCLUDED.rate_trend,
                   active_signals = EXCLUDED.active_signals,
+                  growth_state = EXCLUDED.growth_state,
+                  inflation_state = EXCLUDED.inflation_state,
+                  regime_confidence = EXCLUDED.regime_confidence,
+                  regime_dimensions = EXCLUDED.regime_dimensions,
                   generated_at = now()
             """), params)
         else:
             conn.execute(text("""
                 INSERT INTO macro_regime
-                  (asof_date, regime, recession_prob, expansion_score, rate_trend, active_signals)
-                VALUES (:asof, :regime, :rp, :es, :rt, :sig)
+                  (asof_date, regime, recession_prob, expansion_score, rate_trend, active_signals,
+                   growth_state, inflation_state, regime_confidence, regime_dimensions)
+                VALUES (:asof, :regime, :rp, :es, :rt, :sig, :gs, :is, :rc, :dims)
                 ON CONFLICT(asof_date)
                 DO UPDATE SET
                   regime = excluded.regime,
                   recession_prob = excluded.recession_prob,
                   expansion_score = excluded.expansion_score,
                   rate_trend = excluded.rate_trend,
-                  active_signals = excluded.active_signals
+                  active_signals = excluded.active_signals,
+                  growth_state = excluded.growth_state,
+                  inflation_state = excluded.inflation_state,
+                  regime_confidence = excluded.regime_confidence,
+                  regime_dimensions = excluded.regime_dimensions
             """), params)
         try:
             conn.commit()
@@ -301,12 +418,25 @@ def get_latest_regime(conn=None) -> dict | None:
         except Exception:
             return None
     try:
-        row = conn.execute(text("""
-            SELECT asof_date, regime, recession_prob, expansion_score, rate_trend, active_signals
-            FROM macro_regime
-            ORDER BY asof_date DESC
-            LIMIT 1
-        """)).fetchone()
+        try:
+            row = conn.execute(text("""
+                SELECT asof_date, regime, recession_prob, expansion_score, rate_trend, active_signals,
+                       growth_state, inflation_state, regime_confidence, regime_dimensions
+                FROM macro_regime
+                ORDER BY asof_date DESC
+                LIMIT 1
+            """)).fetchone()
+            extended = True
+        except Exception:
+            # Older local databases may not have run the additive migration.
+            # Preserve the old read shape until the next migration run.
+            row = conn.execute(text("""
+                SELECT asof_date, regime, recession_prob, expansion_score, rate_trend, active_signals
+                FROM macro_regime
+                ORDER BY asof_date DESC
+                LIMIT 1
+            """)).fetchone()
+            extended = False
         if not row:
             return None
         signals = row[5]
@@ -315,6 +445,12 @@ def get_latest_regime(conn=None) -> dict | None:
                 signals = json.loads(signals)
             except Exception:
                 signals = []
+        dimensions = row[9] if extended else None
+        if isinstance(dimensions, str):
+            try:
+                dimensions = json.loads(dimensions)
+            except Exception:
+                dimensions = None
         return {
             "asof_date": row[0],
             "regime": row[1],
@@ -322,6 +458,12 @@ def get_latest_regime(conn=None) -> dict | None:
             "expansion_score": float(row[3]) if row[3] is not None else None,
             "rate_trend": row[4],
             "active_signals": signals or [],
+            "growth_state": row[6] if extended else None,
+            "inflation_state": row[7] if extended else None,
+            "growth_inflation_regime": (dimensions or {}).get("growth_inflation_regime")
+            if isinstance(dimensions, dict) else None,
+            "regime_confidence": float(row[8]) if extended and row[8] is not None else None,
+            "regime_dimensions": dimensions or {},
         }
     except Exception as e:
         log.debug("get_latest_regime failed: %s", e)

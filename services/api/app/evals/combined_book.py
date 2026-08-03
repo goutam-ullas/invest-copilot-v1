@@ -158,6 +158,7 @@ HEDGE_MIN_WINDOWS = 2
 
 def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
                          tail_corr=None, uncond_corr=None, stress=None,
+                         leave_one_out_risk_reduction=None,
                          corr_max: float = 0.30) -> dict:
     """Role-routed admission — the executing implementation of `book_registry.ROLE_TESTS`.
 
@@ -165,6 +166,9 @@ def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
     the book under `corr_max`, not be fair-weather (tail-conditional corr must not exceed the
     unconditional by more than FAIR_WEATHER_DELTA), and survive every named crisis better than
     ALPHA_MAX_CRISIS_LOSS.
+
+    role='diversifier' — judged on portfolio contribution, not standalone Sharpe. It must have a
+    complete tail/stress record and a positive measured leave-one-out portfolio risk reduction.
 
     role='hedge' — judged on crisis P&L ALONE. Positive in a majority of the crises it lived through,
     across at least HEDGE_MIN_WINDOWS, with tail-conditional corr no worse than unconditional. NO
@@ -178,7 +182,7 @@ def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
         checks.append({"check": name, "passed": passed, "detail": detail})
         return passed
 
-    if role not in ("alpha", "hedge"):
+    if role not in ("alpha", "diversifier", "hedge"):
         return {"admit": False, "role": role, "reason": f"unknown role {role!r}", "checks": []}
 
     # Shared: fair-weather diversification disqualifies either role.
@@ -202,6 +206,17 @@ def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
                {"worst": round(worst, 4), "limit": ALPHA_MAX_CRISIS_LOSS})
         else:
             _c("no_crisis_worse_than_limit", None, "no covered crisis windows supplied")
+    elif role == "diversifier":
+        _c("corr_to_book", (corr_to_book is not None) and corr_to_book <= corr_max,
+           {"corr": corr_to_book, "max": corr_max})
+        if cov:
+            _c("crisis_stress_coverage", len(cov) >= HEDGE_MIN_WINDOWS,
+               {"covered": len(cov), "minimum": HEDGE_MIN_WINDOWS})
+        else:
+            _c("crisis_stress_coverage", None, "no covered crisis windows supplied")
+        _c("leave_one_out_risk_reduction",
+           None if leave_one_out_risk_reduction is None else leave_one_out_risk_reduction > 0,
+           {"value": leave_one_out_risk_reduction, "minimum": "> 0"})
     else:
         if len(cov) >= HEDGE_MIN_WINDOWS:
             pos = [k for k, v in cov if v > 0]
@@ -221,6 +236,8 @@ def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
         reason = f"INCOMPLETE — could not evaluate {', '.join(unresolved)}; absence of evidence does not admit"
     else:
         reason = ("crisis-verified hedge" if role == "hedge"
+                  else "portfolio diversifier survives tail, stress and risk-reduction tests"
+                  if role == "diversifier"
                   else "alpha survives multiplicity, correlation, tail and stress")
     return {"admit": admit, "role": role, "reason": reason, "checks": checks}
 
@@ -308,6 +325,19 @@ def drop_de_admitted(specs, *, who: str = "combined_book"):
     return keep
 
 
+def admit_registered_pod_specs(specs, *, who: str = "combined_book"):
+    """Apply the frozen, role-aware admission policy to a post-de-admission roster.
+
+    Candidates that fail or have unresolved evidence remain available through
+    their own forward tracks, but cannot silently enter a combined-book seal.
+    The call is deliberately kept at the roster boundary: the monthly runner
+    can still accrue every pod while the live book receives only admitted legs.
+    """
+    from .pod_admission_policy import filter_registered_pod_specs
+
+    return filter_registered_pod_specs(specs, gate=pod_admission_routed, who=who)
+
+
 # Sealed anchors that predate the enforcement above and DO contain a de-admitted sleeve. Write-once,
 # so they are disclosed rather than rewritten. Any read of these must say so.
 #
@@ -368,10 +398,7 @@ def is_clean_seal(book_type: str, anchor: str) -> bool:
 
 
 def default_multistrat_specs():
-    """The ADMITTED pods merged into the multistrat book: the market-neutral equity book + the deterministic
-    diversifier pods that cleared pod_admission — sector rotation + cross-asset trend + curve-carry duration
-    (admitted 2026-07-25: standalone Sharpe 0.29, corr 0.25 to the rotation+trend hedge sleeve, -0.19 to SPY).
-    Equity-SELECTION pods (rating_drift/forensic/assumption) are NOT here — EXTENSION 3 proved them redundant."""
+    """Build the default roster after de-admission and role-aware admission."""
     from . import forward_ledger as fl
     from . import rotation_pod as rp
     from . import futures_pod as fp
@@ -381,7 +408,7 @@ def default_multistrat_specs():
     from . import cot_pod as ctp
     # NOTE: options-flow was admitted 2026-07-27 then DE-ADMITTED same day — its edge was a LOOKAHEAD artifact
     # (month-aggregated put/call overlapped the forward-return window; PIT IC 0.013 t=0.61 ~zero). See options_pod.
-    return drop_de_admitted([(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
+    return admit_registered_pod_specs(drop_de_admitted([(fl.LEDGER_MODEL_VERSION, "neutral_ls"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
             # E7/10x-plan 2A: futures TSMOM (Sharpe 0.332) REPLACES the ETF trend_tsmom (~0.02) — same trend family,
             # real contracts, 16x the sleeve Sharpe, same corr_to_SPY -0.02. Swapped at a FRESH anchor (write-once).
@@ -394,17 +421,15 @@ def default_multistrat_specs():
             # not redundant; positive dotcom/GFC/COVID). See deterministic_multistrat_specs.
             (crp.COUNTRY_MODEL_VERSION, "country_rotation"),
             (ctp.COT_MODEL_VERSION, "cot_positioning")],  # breadth Tier-1 #1
-        who="default_multistrat_specs")
+        who="default_multistrat_specs"), who="default_multistrat_specs")
 
 
 def deterministic_multistrat_specs():
-    """FULLY-DETERMINISTIC multistrat pod set: the deterministic QV factor book as the equity leg (in place of
-    the LLM `neutral_ls`) + the four deterministic diversifier pods. Every leg exposes a deep monthly
-    net_return_series, so (a) it seals FREE every cadence run (no gated LLM arm needed) and (b) mean-variance
-    weighting can estimate EVERY pod's edge PIT — impossible with the LLM fund, which has no net series. Sealed as
-    parallel EC + MV tracks so the forward ledger arbitrates equal-capital vs edge-weighting live. See
-    [[powered-monthly-book-validation]]: walk-forward OOS showed edge-weighting (mean-var) held ~QV's Sharpe with
-    ~20% less vol / shallower maxDD, while equal-capital was the WORST scheme."""
+    """Build the deterministic roster after de-admission and role-aware admission.
+
+    Candidates continue accruing through their own forward tracks; only
+    admitted legs are eligible for a combined-book seal.
+    """
     from . import qv_pod as qp
     from . import rotation_pod as rp
     from . import futures_pod as fp
@@ -416,7 +441,7 @@ def deterministic_multistrat_specs():
     from . import fx_carry_pod as fxp
     from . import merger_pod as mgp
     # NOTE: options-flow (1B) was DE-ADMITTED 2026-07-27 — lookahead artifact, PIT edge ~zero (see options_pod).
-    return drop_de_admitted([(qp.QV_MODEL_VERSION, "qv_factor"),
+    return admit_registered_pod_specs(drop_de_admitted([(qp.QV_MODEL_VERSION, "qv_factor"),
             (rp.ROTATION_MODEL_VERSION, "macro_rotation"),
             (fp.FUTURES_MODEL_VERSION, "futures_trend"),
             (cp.CARRY_MODEL_VERSION, "carry_curve"),
@@ -443,7 +468,7 @@ def deterministic_multistrat_specs():
             # CRISIS-FRAGILE (GFC -1.09, maxDD -57%) — a decorrelated return stream, NOT drawdown insurance; the
             # drawdown-stop / risk-parity tracks contain its tail.
             (mgp.MERGER_MODEL_VERSION, "merger_arb")],
-        who="deterministic_multistrat_specs")
+        who="deterministic_multistrat_specs"), who="deterministic_multistrat_specs")
 
 
 # ---------------------------------------------------------------------------
