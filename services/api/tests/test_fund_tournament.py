@@ -90,6 +90,15 @@ def test_invalid_candidate_weights_are_rejected():
         run_tournament(_panel(), candidates=(bad, good))
 
 
+@pytest.mark.parametrize("weight", [float("nan"), float("inf"), True])
+def test_nonfinite_or_boolean_candidate_weights_are_rejected(weight):
+    bad = TournamentCandidate("bad", "Bad", {"global_equity": weight}, "Invalid", True)
+    good = TournamentCandidate("good", "Good", {"global_equity": 1.0}, "Valid")
+
+    with pytest.raises(ValueError, match="invalid weights"):
+        run_tournament(_panel(), candidates=(bad, good))
+
+
 def test_complete_synthetic_evidence_still_requires_a_materially_dominant_exact_winner():
     candidates = (
         TournamentCandidate("exact", "Exact", {"short_treasury": 1.0}, "Stable", True),
@@ -247,3 +256,14 @@ def test_sparse_monthly_calendar_fails_closed():
 
     assert result["candidate_clears_model_gates"] is False
     assert "common_monthly_calendar_not_contiguous" in result["evidence_gaps"]
+
+
+def test_invalid_legacy_inflation_series_cannot_clear_model_gates():
+    months = _months()
+    inflation = {month: 0.0 for month in months}
+    inflation[months[0]] = float("nan")
+
+    result = run_tournament(_panel(), inflation_returns=inflation)
+
+    assert result["candidate_clears_model_gates"] is False
+    assert "invalid_point_in_time_inflation_returns" in result["evidence_gaps"]

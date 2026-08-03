@@ -318,6 +318,31 @@ def test_direct_mandate_rejects_invalid_identity_and_confirmation_types():
     assert {"base_currency", "tax_jurisdiction", "liabilities", "liquidity_needs"}.issubset(fields)
 
 
+def test_direct_mandate_malformed_containers_block_without_raising():
+    snapshot = build_policy_snapshot(replace(
+        _confirmed_inputs(),
+        primary_objective=["not", "hashable"],
+        objective_currency=["EUR"],
+        cash_hurdle_reference={"bad": "value"},
+        target_annualized_volatility=[0.08],
+        hard_annualized_volatility_ceiling={"value": 0.10},
+        pilot_drawdown_stop_and_review=[0.15],
+        portfolio_drawdown_review_limit={"value": 0.20},
+    ))
+
+    assert snapshot.status == "blocked"
+    fields = {issue.field for issue in snapshot.validation_errors}
+    assert {
+        "primary_objective",
+        "objective_currency",
+        "cash_hurdle_reference",
+        "target_annualized_volatility",
+        "hard_annualized_volatility_ceiling",
+        "pilot_drawdown_stop_and_review",
+        "portfolio_drawdown_review_limit",
+    }.issubset(fields)
+
+
 def test_tier_caps_derive_from_tier_specific_bands():
     tier_1 = build_policy_snapshot(_confirmed_inputs(366_000)).caps
     tier_2 = build_policy_snapshot(_confirmed_inputs(750_000)).caps

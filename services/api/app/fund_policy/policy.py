@@ -435,7 +435,10 @@ def validate_mandate(inputs: MandateInputs) -> list[ValidationIssue]:
         "preserve_capital_and_maximize_after_cost_real_geometric_return",
         "maximize_after_cost_nominal_geometric_return",
     }
-    if inputs.primary_objective is not None and inputs.primary_objective not in allowed_objectives:
+    if inputs.primary_objective is not None and (
+        not isinstance(inputs.primary_objective, str)
+        or inputs.primary_objective not in allowed_objectives
+    ):
         issues.append(ValidationIssue("invalid", "primary_objective", "Objective type is not supported."))
     if inputs.objective_currency is not None and (
         not isinstance(inputs.objective_currency, str)
@@ -496,14 +499,22 @@ def validate_mandate(inputs: MandateInputs) -> list[ValidationIssue]:
         if getattr(inputs, field) is not None and getattr(inputs, field) is not True:
             issues.append(ValidationIssue("invalid", field, f"{field} must be true for this policy engine."))
     if (
-        inputs.target_annualized_volatility is not None
-        and inputs.hard_annualized_volatility_ceiling is not None
+        isinstance(inputs.target_annualized_volatility, (int, float))
+        and not isinstance(inputs.target_annualized_volatility, bool)
+        and math.isfinite(inputs.target_annualized_volatility)
+        and isinstance(inputs.hard_annualized_volatility_ceiling, (int, float))
+        and not isinstance(inputs.hard_annualized_volatility_ceiling, bool)
+        and math.isfinite(inputs.hard_annualized_volatility_ceiling)
         and inputs.target_annualized_volatility > inputs.hard_annualized_volatility_ceiling
     ):
         issues.append(ValidationIssue("invalid_limit_order", "portfolio_volatility", "Target volatility cannot exceed its hard ceiling."))
     if (
-        inputs.pilot_drawdown_stop_and_review is not None
-        and inputs.portfolio_drawdown_review_limit is not None
+        isinstance(inputs.pilot_drawdown_stop_and_review, (int, float))
+        and not isinstance(inputs.pilot_drawdown_stop_and_review, bool)
+        and math.isfinite(inputs.pilot_drawdown_stop_and_review)
+        and isinstance(inputs.portfolio_drawdown_review_limit, (int, float))
+        and not isinstance(inputs.portfolio_drawdown_review_limit, bool)
+        and math.isfinite(inputs.portfolio_drawdown_review_limit)
         and inputs.pilot_drawdown_stop_and_review > inputs.portfolio_drawdown_review_limit
     ):
         issues.append(ValidationIssue("invalid_limit_order", "pilot_drawdown", "Pilot review level cannot exceed the portfolio review limit."))
@@ -536,10 +547,24 @@ def _caps_for_tier(
 def build_policy_snapshot(inputs: MandateInputs) -> PolicySnapshot:
     """Build a serializable snapshot that never authorizes capital automatically."""
     tier = policy_for_aum(inputs.capital) if inputs.capital is not None else None
+    target_volatility = (
+        float(inputs.target_annualized_volatility)
+        if isinstance(inputs.target_annualized_volatility, (int, float))
+        and not isinstance(inputs.target_annualized_volatility, bool)
+        and math.isfinite(inputs.target_annualized_volatility)
+        else 0.0
+    )
+    volatility_ceiling = (
+        float(inputs.hard_annualized_volatility_ceiling)
+        if isinstance(inputs.hard_annualized_volatility_ceiling, (int, float))
+        and not isinstance(inputs.hard_annualized_volatility_ceiling, bool)
+        and math.isfinite(inputs.hard_annualized_volatility_ceiling)
+        else 0.0
+    )
     portfolio_volatility = Band(
         0.0,
-        inputs.target_annualized_volatility or 0.0,
-        inputs.hard_annualized_volatility_ceiling or 0.0,
+        target_volatility,
+        volatility_ceiling,
         "annualized_volatility",
     )
     issues = validate_mandate(inputs) + validate_policy_definition(

@@ -123,8 +123,19 @@ def _validate_candidates(candidates: Sequence[TournamentCandidate]) -> None:
     if len(ids) != len(set(ids)):
         raise ValueError("candidate ids must be unique")
     for candidate in candidates:
-        weights = [float(value) for value in candidate.weights.values()]
-        if not weights or any(value < 0 for value in weights):
+        raw_weights = list(candidate.weights.values())
+        if (
+            not raw_weights
+            or any(
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not math.isfinite(value)
+                for value in raw_weights
+            )
+        ):
+            raise ValueError(f"candidate {candidate.candidate_id} has invalid weights")
+        weights = [float(value) for value in raw_weights]
+        if any(value < 0 for value in weights):
             raise ValueError(f"candidate {candidate.candidate_id} has invalid weights")
         if abs(sum(weights) - 1.0) > _TOLERANCE:
             raise ValueError(f"candidate {candidate.candidate_id} weights must sum to 100%")
@@ -403,8 +414,15 @@ def run_tournament(
         for asset in sorted({asset for candidate in selected for asset in candidate.weights})
     ):
         gaps.append("invalid_asset_return_values")
+    inflation_valid = (
+        inflation_returns is not None
+        and all(month in inflation_returns for month in months)
+        and _valid_return_values([inflation_returns[month] for month in months])
+    )
     if inflation_returns is None or any(month not in inflation_returns for month in months):
         gaps.append("complete_point_in_time_inflation_returns_unavailable")
+    elif not inflation_valid:
+        gaps.append("invalid_point_in_time_inflation_returns")
     if not base_evidence.get("exact_policy_sleeves_covered", False):
         gaps.append("exact_policy_sleeves_not_covered")
     if not base_evidence.get("starting_portfolio_returns_covered", False):
@@ -480,9 +498,10 @@ def run_tournament(
             [float(after_tax[candidate.candidate_id][month]) for month in months]
             if has_after_tax else nominal_values
         )
-        inflation = [float(inflation_returns[month]) for month in months] if inflation_returns and all(
-            month in inflation_returns for month in months
-        ) else None
+        inflation = (
+            [float(inflation_returns[month]) for month in months]
+            if inflation_valid else None
+        )
         full = _metrics(values, inflation)
         fold_results = []
         cursor = 0
