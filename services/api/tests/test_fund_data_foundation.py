@@ -311,6 +311,34 @@ def test_legacy_cross_asset_diagnostic_rejects_stale_rows():
     assert "target_close_tr_rows_stale_future_or_undated" in integrity["blockers"]
 
 
+def test_incomplete_cost_schema_unexpected_pairs_and_first_returns_fail_structurally():
+    incomplete = _engine()
+    with incomplete.begin() as conn:
+        conn.execute(text("ALTER TABLE fund_cost_assumptions RENAME TO old_costs"))
+        conn.execute(text("CREATE TABLE fund_cost_assumptions (asof_date TEXT)"))
+    incomplete_report = _audit(incomplete)
+    incomplete_cost = next(item for item in incomplete_report["requirements"] if item["id"] == "cost_and_tax_inputs")
+    assert incomplete_cost["status"] == "fail"
+
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO fund_cost_assumptions VALUES ('test_owner','unknown_sleeve','unknown_component','2026-08-01',0.0,'fraction','fixture','v1',:hash)"),
+            {"hash": "e" * 64},
+        )
+        first_date = conn.execute(text("SELECT MIN(date) FROM fund_performance_ledger")).scalar_one()
+        conn.execute(
+            text("UPDATE fund_performance_ledger SET twr=10.0, mwr=10.0, benchmark_return=10.0 WHERE date=:date"),
+            {"date": first_date},
+        )
+
+    report = _audit(engine)
+    cost_tax = next(item for item in report["requirements"] if item["id"] == "cost_and_tax_inputs")
+    ledger = next(item for item in report["requirements"] if item["id"] == "canonical_ledger_and_performance_measurement")
+    assert "unexpected_cost_pair:unknown_sleeve:unknown_component" in cost_tax["blockers"]
+    assert ledger["evidence"]["semantic_validation_passed"] is False
+
+
 def test_missing_user_identity_fails_account_comparability_without_leaking_ids():
     report = _audit(_engine(), "contact@example.com")
     account = next(item for item in report["requirements"] if item["id"] == "starting_account_comparability")

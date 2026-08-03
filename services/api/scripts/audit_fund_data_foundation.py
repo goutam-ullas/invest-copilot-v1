@@ -621,6 +621,7 @@ def audit_fund_data_foundation(
         )
         observed_components: set[str] = set()
         observed_cost_instruments: set[str] = set()
+        observed_cost_pairs: set[tuple[str, str]] = set()
         cost_values_valid = False
         if cost_evidence["schema_complete"]:
             cost_rows = _rows(
@@ -657,12 +658,14 @@ def audit_fund_data_foundation(
             for component in expected_components
         }
         missing_cost_pairs = sorted(expected_cost_pairs - observed_cost_pairs)
+        unexpected_cost_pairs = sorted(observed_cost_pairs - expected_cost_pairs)
         has_cost_model = (
             cost_evidence["schema_complete"]
             and int(cost_evidence["count"] or 0) > 0
             and not missing_cost_components
             and not missing_cost_instruments
             and not missing_cost_pairs
+            and not unexpected_cost_pairs
             and cost_values_valid
         )
 
@@ -732,6 +735,11 @@ def audit_fund_data_foundation(
             cost_tax_blockers.extend(
                 f"cost_pair_evidence_missing:{instrument}:{component}"
                 for instrument, component in missing_cost_pairs
+            )
+        if unexpected_cost_pairs:
+            cost_tax_blockers.extend(
+                f"unexpected_cost_pair:{instrument}:{component}"
+                for instrument, component in unexpected_cost_pairs
             )
         if not has_tax_evidence:
             cost_tax_blockers.append("account_tax_configuration_or_lots_missing")
@@ -823,6 +831,12 @@ def audit_fund_data_foundation(
                     if abs(float(row["twr"]) - expected) > 1e-9:
                         twr_reconciles = False
                         break
+                elif abs(float(row["twr"])) > 1e-12:
+                    twr_reconciles = False
+                if prior_benchmark is None and abs(float(row["benchmark_return"])) > 1e-12:
+                    benchmark_reconciles = False
+                if initial_nav == current_nav and abs(float(row["mwr"])) > 1e-12:
+                    mwr_reconciles = False
                 if has_external_flows:
                     mwr_reconciles = False
                 elif initial_nav and abs(float(row["mwr"]) - (current_nav / initial_nav - 1)) > 1e-9:
