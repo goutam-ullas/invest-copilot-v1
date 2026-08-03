@@ -58,7 +58,7 @@ Two explanations fit, and honesty requires holding both:
 −0.213 → **+0.246**, a Δ of +0.459 against a 0.20 tolerance — it diversifies in calm and converges in
 crisis) and for `merger_arb` (**GFC −43.2%** against a −25% limit).
 
-**(b) The bar is unachievable, not discriminating.** `restatement-v2` already states that **no pod in
+**(b) ~~The bar is unachievable, not discriminating.~~ — RETRACTED, see §7.** `restatement-v2` already states that **no pod in
 the programme clears a multiplicity-corrected Sharpe bar at 95%** — best is `merger_arb` at 0.870. So
 `ALPHA_MIN_DSR = 0.95` rejects the entire universe by construction. **Six of the seven failures are
 `deflated_sharpe` alone.**
@@ -75,9 +75,8 @@ measuring one thing, and that thing is set above what this data can produce.
 
 1. **Wire the gate.** A gate invoked only by tests governs nothing. It should run against the live
    roster on a cadence and its verdict recorded, whatever the verdict is.
-2. **Re-derive `ALPHA_MIN_DSR` from achievable power** before using it to retire anything — exactly
-   as `EXTREME_INTENSITY` was re-derived from Reg SHO rather than hand-held at 0.20. A bar that
-   rejects the entire universe is not yet evidence about any member of it.
+2. ~~**Re-derive `ALPHA_MIN_DSR` from achievable power**~~ — **RETRACTED (§7).** The bar is
+   achievable; the pods are too weak to reach it. Lowering it would launder multiplicity.
 3. **Then** retire on the checks that discriminate: `fx_carry` on fair-weather, `merger_arb` on the
    crisis limit. Those two do not depend on the DSR bar at all.
 4. **Resolve the four `unresolved` pods** — tail-ρ and stress were never supplied for
@@ -119,3 +118,51 @@ it is not an allocator change.
 
 The generalisable lesson: *the plan's own "explicitly NOT: MVO (killed)" clause should have extended
 to the whole allocator family.* Writing a plan is not the same as checking it.
+
+---
+
+## 7. Correction — §3(b) and §4.2 were WRONG. The bar is achievable.
+
+§3(b) argued `ALPHA_MIN_DSR = 0.95` might be "unachievable, not discriminating", and §4.2 recommended
+re-deriving it from achievable power, by analogy with `EXTREME_INTENSITY`. **Both are withdrawn.**
+
+The analogy fails. `EXTREME_INTENSITY` was a hand-picked constant proxying a physical quantity (borrow
+difficulty), so deriving it from Reg SHO was a genuine improvement. **DSR at 0.95 is a significance
+threshold** — the probability the observed Sharpe reflects skill rather than the best of `n_trials`.
+Lowering it to admit pods is not re-derivation, it is **multiplicity-laundering** — precisely what
+invariant #12 forbids: *"the number of things you tried is a parameter of your result."*
+
+**Measured** (Gaussian returns, `n_trials=22`, no skew/kurtosis penalty, i.e. an OPTIMISTIC bound):
+
+| standalone Sharpe | DSR @ n=250mo | DSR @ n=300mo | DSR @ n=1000mo |
+|---|---|---|---|
+| 0.30 | 0.40 | 0.32 | 0.72 |
+| 0.40 | 0.50 | 0.29 | 0.95 |
+| 0.60 | 0.68 | 0.82 | 1.00 |
+| **0.80** | **0.92** | **0.96** | 1.00 |
+| 1.00 | 0.99 | 0.99 | 1.00 |
+
+**A pod needs standalone Sharpe ≈ 0.8–1.0 to clear DSR 0.95 on the ~21–25 years of monthly data this
+programme has.** Our admitted pods measure **0.10–0.42**. At S = 0.4 you would need ~83 years.
+
+So the correct reading is **§3(a), not §3(b)**: the roster is genuinely not statistically
+distinguishable from the best draw of 22 trials. The gate is doing its job.
+
+### But there is a real category error, and it is not in the bar
+
+`pod_admission_routed` already routes `hedge` away from a Sharpe test, because *"insurance is expected
+to bleed in calm markets, and scoring it on Sharpe is a category error."* That reasoning has not been
+extended one step further.
+
+The powered validation is explicit that the diversifier pods are **not** Sharpe boosters:
+
+> "The pods are **drawdown/regime INSURANCE, not Sharpe boosters**… floored 9-pod ~1.54 only MATCHES
+> qv-alone (~1.56) on Sharpe — pods = ~40% vol/maxDD reduction (RISK insurance)."
+
+So the `alpha` role applies a **standalone-Sharpe significance bar to instruments whose measured job
+is correlation contribution.** That is the same category error the `hedge` role already fixes, one
+rung down. The implication is a **third role** — `diversifier`, judged on leave-one-out correlation
+contribution, tail-ρ behaviour and vol/maxDD reduction — **not a lower Sharpe bar.**
+
+Under the current two roles the honest position stands: **7 of 8 pods are not admissible on the
+evidence**, and the fix is either better pods or a role that tests what they are actually for.
