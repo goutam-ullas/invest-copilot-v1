@@ -41,6 +41,39 @@ PRICE_WINDOW_DAYS = int(os.getenv("MARK_PRICE_WINDOW_DAYS", "10"))
 MIN_PRICED_WEIGHT = float(os.getenv("MARK_MIN_PRICED_WEIGHT", "0.80"))
 
 
+def _last_price_date(conn, symbols) -> str | None:
+    """Newest price date available for these symbols, across BOTH panels the mark layer reads.
+
+    Used to detect a book whose anchor sits beyond the data — see the zero-by-construction guard in
+    `mark_book`. Returns None when nothing is known, which is deliberately NOT treated as a failure:
+    the existing coverage checks below already handle "no prices at all" with a better message.
+    """
+    from sqlalchemy import bindparam, text
+    syms = [s for s in symbols if s]
+    if not syms:
+        return None
+    best = None
+    for sql in (
+        "SELECT max(CAST(date AS text)) FROM sharadar_sep "
+        "WHERE ticker IN :t AND closeadj IS NOT NULL",
+        "SELECT max(substr(CAST(ts AS text),1,10)) FROM market_price_daily "
+        "WHERE symbol IN :t AND region='us' AND (close_tr IS NOT NULL OR close IS NOT NULL)",
+    ):
+        try:
+            v = conn.execute(text(sql).bindparams(bindparam("t", expanding=True)),
+                             {"t": syms}).scalar()
+        except Exception:  # noqa: BLE001
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            continue
+        if v:
+            v = str(v)[:10]
+            best = v if best is None or v > best else best
+    return best
+
+
 def _prices_asof(conn, symbols, target: str) -> dict:
     """{symbol: close} — the last split+dividend-adjusted close ON OR BEFORE `target`.
 
@@ -223,6 +256,23 @@ def mark_book(conn, anchor: str, model_version: str, book_type: str, mark_date: 
                     "book_return": 0.0, "benchmark_return": None, "active_return": None,
                     "flat_book": True, "readout": "FLAT — every sealed weight is zero",
                     "n_positions": len(w), "n_priced": 0, "priced_weight": 1.0}
+        # ZERO-BY-CONSTRUCTION GUARD. `mark_date > anchor` above is necessary but NOT sufficient.
+        # If the price panel does not extend past the anchor, price-at-anchor and price-at-mark
+        # resolve to the SAME row and the return is arithmetically zero whatever the market did.
+        #
+        # This was live: qv_active_lo / qv_calib_lo / qv_excl_lo were sealed at 2026-07-31 and
+        # 2026-08-02 while `sharadar_sep` ended 2026-07-30, and every mark recorded
+        # raw=+0.0000 ACTIVE=+0.0000 across 3,006 names with n_priced=3006 and refused=0. The
+        # instrument reported full success while measuring nothing.
+        #
+        # A 0.0000 meaning "no data" is indistinguishable from a 0.0000 meaning "no move", so the
+        # only honest outcome is a REFUSAL with a named reason.
+        last_px = _last_price_date(conn, [s for s in w if not s.startswith("FX_")])
+        if last_px is not None and last_px <= anchor:
+            return {"ok": False, "error": "anchor_after_last_price",
+                    "anchor": anchor, "mark_date": mark_date, "last_price_date": last_px,
+                    "note": ("the price panel does not reach past this book's anchor, so any "
+                             "computed return would be zero by construction, not by market")}
         br, n, pw = _leg_return(conn, w, anchor, mark_date)
         if br is None or pw < MIN_PRICED_WEIGHT:
             # DISTINGUISH the two causes; conflating them hides a structural gap behind what looks
