@@ -1,0 +1,149 @@
+"""Fail-closed validation for the Stage 1 reconciliation exception register."""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Mapping
+
+from app.fund_policy.account_evidence import MAX_MANIFEST_BYTES, _read_bounded_regular_file
+
+
+EXCEPTION_SCHEMA_VERSION = "1.1"
+ALLOWED_SEVERITIES = {"blocking", "non_blocking"}
+ALLOWED_STATUSES = {"open", "closed"}
+REQUIRED_TEXT_FIELDS = {"id", "domain", "owner", "issue", "cause", "closure_test"}
+
+
+@dataclass(frozen=True)
+class ExceptionRegisterValidation:
+    status: str
+    complete: bool
+    blockers: tuple[str, ...]
+    summary: Mapping[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "complete": self.complete,
+            "blockers": list(self.blockers),
+            "summary": dict(self.summary),
+        }
+
+
+def validate_exception_register(
+    register_path: str | Path, *, expected_profile_id: str
+) -> ExceptionRegisterValidation:
+    source = Path(register_path).expanduser().absolute()
+    data, read_error = _read_bounded_regular_file(source.parent, source.name, MAX_MANIFEST_BYTES)
+    if read_error or data is None:
+        return ExceptionRegisterValidation(
+            "invalid", False, (f"exception_register_{read_error}",), {}
+        )
+    try:
+        payload = json.loads(data.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return ExceptionRegisterValidation(
+            "invalid", False, ("exception_register_invalid_json",), {}
+        )
+    if not isinstance(payload, Mapping):
+        return ExceptionRegisterValidation(
+            "invalid", False, ("exception_register_object_required",), {}
+        )
+
+    blockers: list[str] = []
+    if payload.get("schema_version") != EXCEPTION_SCHEMA_VERSION:
+        blockers.append("unsupported_exception_register_schema_version")
+    if payload.get("artifact") != "stage_1_account_truth_exception_register":
+        blockers.append("unexpected_exception_register_artifact")
+    if payload.get("owner_profile_id") != expected_profile_id:
+        blockers.append("exception_register_owner_profile_mismatch")
+    exceptions = payload.get("exceptions")
+    if not isinstance(exceptions, list):
+        exceptions = []
+        blockers.append("exception_register_list_required")
+
+    ids: set[str] = set()
+    open_blocking_ids: list[str] = []
+    closed_count = 0
+    for index, item in enumerate(exceptions):
+        prefix = f"exception_{index + 1}"
+        if not isinstance(item, Mapping):
+            blockers.append(f"{prefix}_object_required")
+            continue
+        exception_id = str(item.get("id") or "").strip()
+        if not re.fullmatch(r"S1-E\d{2,}", exception_id):
+            blockers.append(f"{prefix}_invalid_id")
+        elif exception_id in ids:
+            blockers.append(f"duplicate_exception_id:{exception_id}")
+        ids.add(exception_id)
+        for field in REQUIRED_TEXT_FIELDS:
+            if not isinstance(item.get(field), str) or not item[field].strip():
+                blockers.append(f"{exception_id or prefix}_missing_{field}")
+        severity = item.get("severity")
+        status = item.get("status")
+        if severity not in ALLOWED_SEVERITIES:
+            blockers.append(f"{exception_id or prefix}_invalid_severity")
+        if status not in ALLOWED_STATUSES:
+            blockers.append(f"{exception_id or prefix}_invalid_status")
+        if "quantified_exposure" not in item:
+            blockers.append(f"{exception_id or prefix}_quantified_exposure_required")
+        elif item.get("quantified_exposure") is not None and not isinstance(
+            item.get("quantified_exposure"), Mapping
+        ):
+            blockers.append(f"{exception_id or prefix}_invalid_quantified_exposure")
+        if status == "open" and severity == "blocking" and exception_id:
+            open_blocking_ids.append(exception_id)
+        if status == "closed":
+            closed_count += 1
+            exposure = item.get("quantified_exposure")
+            if not isinstance(exposure, Mapping) or not exposure:
+                blockers.append(f"{exception_id or prefix}_quantified_exposure_required_for_closure")
+            else:
+                value = exposure.get("value")
+                unit = exposure.get("unit")
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                    or not math.isfinite(float(value))
+                    or not isinstance(unit, str)
+                    or not unit.strip()
+                ):
+                    blockers.append(f"{exception_id or prefix}_invalid_closure_exposure")
+            if not isinstance(item.get("disposition"), str) or not item["disposition"].strip():
+                blockers.append(f"{exception_id or prefix}_closure_disposition_required")
+            digest = str(item.get("closure_evidence_sha256") or "").lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                blockers.append(f"{exception_id or prefix}_closure_evidence_required")
+            if item.get("owner_accepted") is not True:
+                blockers.append(f"{exception_id or prefix}_owner_acceptance_required")
+
+    declared = payload.get("blocking_exception_count")
+    if declared != len(open_blocking_ids):
+        blockers.append("blocking_exception_count_mismatch")
+    declared_status = payload.get("status")
+    expected_status = "open" if open_blocking_ids else "closed"
+    if declared_status != expected_status:
+        blockers.append("exception_register_status_mismatch")
+
+    blockers = sorted(set(blockers))
+    structurally_valid = not blockers
+    return ExceptionRegisterValidation(
+        status="open" if structurally_valid and open_blocking_ids else (
+            "closed" if structurally_valid else "invalid"
+        ),
+        complete=structurally_valid and not open_blocking_ids,
+        blockers=tuple(blockers),
+        summary={
+            "schema_version": payload.get("schema_version"),
+            "owner_profile_id": payload.get("owner_profile_id"),
+            "exception_count": len(exceptions),
+            "open_blocking_count": len(open_blocking_ids),
+            "open_blocking_ids": sorted(open_blocking_ids),
+            "closed_count": closed_count,
+            "raw_account_records_included": False,
+        },
+    )

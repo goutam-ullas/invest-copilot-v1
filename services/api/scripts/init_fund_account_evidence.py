@@ -9,57 +9,121 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import pathlib
+import stat
 import sys
 from datetime import datetime, timezone
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from app.fund_policy.account_evidence import REQUIRED_SECTIONS
+from app.fund_policy.account_evidence import (
+    EVIDENCE_SCHEMA_VERSION,
+    MAX_EVIDENCE_FILE_BYTES,
+    MAX_MANIFEST_BYTES,
+    REQUIRED_SECTIONS,
+    _read_bounded_regular_file,
+    _safe_relative_parts,
+)
 from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile
 
+DEFAULT_PRIVATE_EVIDENCE_BASE = (
+    pathlib.Path(__file__).resolve().parents[1] / ".fund-account-truth"
+)
 
-def _sha256(path: pathlib.Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+
+def _write_manifest(path: pathlib.Path, payload: dict, *, exclusive: bool = False) -> None:
+    rendered = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+    if len(rendered) > MAX_MANIFEST_BYTES:
+        raise ValueError("manifest exceeds size limit")
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    flags |= os.O_EXCL if exclusive else os.O_TRUNC
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("manifest must be a regular file")
+        written = 0
+        while written < len(rendered):
+            written += os.write(descriptor, rendered[written:])
+        os.fsync(descriptor)
+        os.fchmod(descriptor, 0o600)
+    finally:
+        os.close(descriptor)
 
 
 def initialize_bundle(root: pathlib.Path, owner_config: pathlib.Path) -> pathlib.Path:
     profile = load_owner_profile(owner_config)
+    root = root.expanduser().absolute()
+    if ".fund-account-truth" not in root.parts:
+        raise ValueError("evidence root must be inside a .fund-account-truth directory")
+    root.parent.mkdir(parents=True, exist_ok=True)
+    root.parent.chmod(0o700)
     root.mkdir(parents=True, exist_ok=True)
+    root.chmod(0o700)
     manifest_path = root / "manifest.json"
     if manifest_path.exists():
         raise FileExistsError(f"manifest already exists: {manifest_path}")
     payload = {
-        "schema_version": "1.0",
+        "schema_version": EVIDENCE_SCHEMA_VERSION,
         "owner_profile_id": profile.profile_id,
         "source_provider": "IBKR Ireland",
         "account_inception_date": "REPLACE_WITH_YYYY-MM-DD",
         "coverage_start": "REPLACE_WITH_ACCOUNT_INCEPTION_DATE",
         "coverage_end": "REPLACE_WITH_STATEMENT_END_DATE",
         "complete_since_account_inception": False,
-        "expected_account_count": 1,
+        "expected_account_count": "REPLACE_WITH_AUTHENTICATED_ACCOUNT_COUNT",
         "files": [
             {"section": section, "path": f"{section}.csv", "sha256": ""}
             for section in sorted(REQUIRED_SECTIONS)
         ],
     }
-    manifest_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _write_manifest(manifest_path, payload, exclusive=True)
     return manifest_path
 
 
 def seal_bundle(manifest_path: pathlib.Path) -> None:
-    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for item in payload.get("files", []):
-        path = manifest_path.parent / str(item.get("path") or "")
-        if not path.is_file() or path.is_symlink():
-            raise FileNotFoundError(f"missing regular evidence file for {item.get('section')}: {path}")
-        item["sha256"] = _sha256(path)
+    manifest_path = manifest_path.expanduser().absolute()
+    data, error = _read_bounded_regular_file(
+        manifest_path.parent, manifest_path.name, MAX_MANIFEST_BYTES
+    )
+    if error or data is None:
+        raise ValueError(f"unsafe manifest: {error}")
+    try:
+        payload = json.loads(data.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("manifest must be valid UTF-8 JSON") from exc
+    files = payload.get("files")
+    if not isinstance(files, list):
+        raise ValueError("manifest files must be a list")
+    seen_sections: set[str] = set()
+    seen_paths: set[tuple[str, ...]] = set()
+    seen_hashes: set[str] = set()
+    for item in files:
+        if not isinstance(item, dict) or item.get("section") not in REQUIRED_SECTIONS:
+            raise ValueError("manifest contains an invalid evidence section")
+        section = str(item["section"])
+        if section in seen_sections:
+            raise ValueError(f"duplicate evidence section: {section}")
+        seen_sections.add(section)
+        parts = _safe_relative_parts(item.get("path"))
+        if parts is None or parts in seen_paths:
+            raise ValueError(f"unsafe or duplicate evidence path for {section}")
+        seen_paths.add(parts)
+        data, error = _read_bounded_regular_file(
+            manifest_path.parent.resolve(), item.get("path"), MAX_EVIDENCE_FILE_BYTES
+        )
+        if error or data is None:
+            raise ValueError(f"unsafe evidence file for {section}: {error}")
+        digest = hashlib.sha256(data).hexdigest()
+        if digest in seen_hashes:
+            raise ValueError(f"duplicate evidence content for {section}")
+        seen_hashes.add(digest)
+        item["sha256"] = digest
+    if seen_sections != REQUIRED_SECTIONS:
+        raise ValueError("manifest does not contain the complete required section set")
     payload["sealed_at"] = datetime.now(timezone.utc).isoformat()
-    manifest_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _write_manifest(manifest_path, payload)
 
 
 def main() -> int:
@@ -68,18 +132,20 @@ def main() -> int:
     parser.add_argument(
         "--root",
         type=pathlib.Path,
-        default=pathlib.Path(".fund-account-truth/pilot_project_owner_personal_fund"),
+        help="Private owner evidence directory; defaults to .fund-account-truth/<profile_id>",
     )
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--init", action="store_true")
     action.add_argument("--seal", action="store_true")
     args = parser.parse_args()
     try:
+        profile = load_owner_profile(args.owner_config)
+        root = args.root or (DEFAULT_PRIVATE_EVIDENCE_BASE / profile.profile_id)
         if args.init:
-            path = initialize_bundle(args.root, args.owner_config)
+            path = initialize_bundle(root, args.owner_config)
             print(path.resolve())
         else:
-            path = args.root / "manifest.json"
+            path = root / "manifest.json"
             seal_bundle(path)
             print(path.resolve())
     except Exception as exc:

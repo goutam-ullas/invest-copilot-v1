@@ -1,93 +1,210 @@
-"""Fail-closed intake validation for private Stage 1 broker evidence.
+"""Bounded, fail-closed intake validation for private Stage 1 broker evidence.
 
-Raw statements remain outside git. This module verifies a versioned manifest,
-file containment, hashes, CSV headers, account scope, and declared coverage. It
-returns redacted lineage only and never returns statement rows or account IDs.
+Intake validation proves file identity, schema, account scope, and declared
+coverage. It does not prove that statement equations reconcile; that remains a
+separate Stage 1 result requiring quantified exceptions and owner acceptance.
 """
 
 from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
+import math
+import os
 import re
+import stat
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 
-EVIDENCE_SCHEMA_VERSION = "1.0"
-REQUIRED_SECTIONS = {
-    "account_information",
-    "nav_summary",
-    "cash_report",
-    "open_positions_lots",
-    "trades",
-    "cash_transactions",
-    "corporate_actions",
-    "transfers",
-    "realized_performance",
-    "fx_rates",
-}
+EVIDENCE_SCHEMA_VERSION = "1.1"
+MAX_MANIFEST_BYTES = 1_000_000
+MAX_EVIDENCE_FILE_BYTES = 50_000_000
+MAX_CSV_ROWS = 1_000_000
+MAX_CSV_FIELD_BYTES = 1_000_000
+
 REQUIRED_COLUMN_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
-    "account_information": (("accountid",), ("basecurrency",), ("fromdate",), ("todate",)),
-    "nav_summary": (("accountid",), ("reportdate",), ("total", "totalnav", "netassetvalue")),
-    "cash_report": (("accountid",), ("currency",), ("endingcash", "endingsettledcash")),
+    "account_information": (
+        ("accountid",), ("basecurrency",), ("fromdate",), ("todate",),
+    ),
+    "nav_summary": (
+        ("accountid",), ("reportdate",), ("cash",), ("stock",), ("bonds",),
+        ("options",), ("interestaccruals",), ("dividendaccruals",),
+        ("total", "totalnav", "netassetvalue"),
+    ),
+    "cash_report": (
+        ("accountid",), ("fromdate",), ("todate",), ("reportdate",),
+        ("currency",), ("startingcash",),
+        ("commissions",), ("deposits",), ("withdrawals",), ("dividends",),
+        ("withholdingtax",), ("brokerinterestpaidandreceived",),
+        ("bondinterestpaidandreceived",), ("otherfees",),
+        ("endingcash",), ("endingsettledcash",),
+    ),
+    "statement_of_funds": (
+        ("accountid",), ("reportdate",), ("currency",),
+        ("activitydescription", "description"), ("debit",), ("credit",),
+        ("balance",), ("transactionid",),
+    ),
     "open_positions_lots": (
-        ("accountid",), ("reportdate",), ("currency",), ("symbol",), ("quantity",),
-        ("markprice",), ("positionvalue",), ("costbasismoney",), ("levelofdetail",),
+        ("accountid",), ("reportdate",), ("currency",), ("assetclass",),
+        ("symbol",), ("conid",), ("isin", "securityid"), ("quantity",),
+        ("multiplier",), ("markprice",), ("positionvalue",),
+        ("costbasisprice",), ("costbasismoney",), ("fxratetobase",),
+        ("side",), ("levelofdetail",), ("opendatetime",),
+        ("originatingtransactionid",), ("accruedinterest",),
     ),
     "trades": (
-        ("accountid",), ("currency",), ("symbol",), ("tradeid",), ("tradedate",),
-        ("quantity",), ("tradeprice",), ("proceeds",), ("netcash",), ("buysell",),
+        ("accountid",), ("currency",), ("assetclass",), ("symbol",),
+        ("conid",), ("isin", "securityid"), ("tradeid",), ("tradedate",),
+        ("settledatetarget",), ("quantity",), ("tradeprice",), ("multiplier",),
+        ("proceeds",), ("commission",), ("tax",), ("netcash",), ("buysell",),
+        ("opencloseindicator",), ("costbasis",), ("realizedpl", "realizedpnl"),
     ),
-    "cash_transactions": (("accountid",), ("currency",), ("reportdate",), ("type",), ("amount",)),
+    "cash_transactions": (
+        ("accountid",), ("currency",), ("reportdate",), ("type",),
+        ("description",), ("amount",), ("transactionid",),
+    ),
     "corporate_actions": (
         ("accountid",), ("currency",), ("reportdate",), ("description",),
-        ("quantity",), ("proceeds",), ("realizedpl", "realizedpnl"),
+        ("quantity",), ("proceeds",), ("value",),
+        ("realizedpl", "realizedpnl"), ("transactionid",),
     ),
     "transfers": (
         ("accountid",), ("currency",), ("reportdate",), ("type",),
-        ("quantity", "cashtransfer", "amount"),
+        ("direction",), ("symbol",), ("conid",), ("quantity",),
+        ("cashtransfer", "amount"), ("transactionid",),
     ),
     "realized_performance": (
-        ("accountid",), ("currency",), ("symbol",), ("reportdate",),
-        ("realizedpl", "realizedpnl"),
+        ("accountid",), ("currency",), ("symbol",), ("conid",),
+        ("reportdate",), ("costbasis",), ("proceeds",),
+        ("commission",), ("tax",), ("realizedpl", "realizedpnl"),
     ),
-    "fx_rates": (("reportdate",), ("fromcurrency",), ("tocurrency",), ("rate",)),
+    "fx_rates": (
+        ("datetime",), ("fromcurrency",),
+        ("tocurrency",), ("rate",),
+    ),
+    "interest_accruals": (
+        ("accountid",), ("currency",), ("fromdate",), ("todate",),
+        ("startingaccrualbalance",), ("interestaccrual",),
+        ("accrualreversal",), ("endingaccrualbalance",),
+    ),
+    "open_dividend_accruals": (
+        ("accountid",), ("currency",), ("assetclass",), ("symbol",),
+        ("conid",), ("exdate",), ("paydate",), ("quantity",), ("tax",),
+        ("fee",), ("grossrate",), ("grossamount",), ("netamount",),
+    ),
+    "unbooked_trades": (
+        ("accountid",), ("currency",), ("assetclass",), ("symbol",),
+        ("conid",), ("datetime",), ("settledate",), ("quantity",),
+        ("tradeprice",), ("tradeamount",), ("commission",), ("tax",),
+        ("transactionid",),
+    ),
+    "unsettled_transfers": (
+        ("accountid",), ("currency",), ("assetclass",), ("symbol",),
+        ("conid",), ("stage",), ("tradedate",), ("targetsettlement",),
+        ("direction",), ("quantity",), ("tradeprice",), ("tradeamount",),
+        ("transactionid",),
+    ),
 }
-_DATE_COLUMNS = ("reportdate", "tradedate", "date", "todate")
+REQUIRED_SECTIONS = set(REQUIRED_COLUMN_GROUPS)
+SNAPSHOT_SECTIONS = {
+    "nav_summary", "cash_report", "open_positions_lots", "fx_rates",
+    "interest_accruals",
+}
+DATE_COLUMNS = {
+    "reportdate", "tradedate", "settledatetarget", "fromdate", "todate",
+    "opendatetime", "datetime", "date", "settledate", "targetsettlement",
+    "exdate", "paydate",
+}
+CURRENCY_COLUMNS = {"currency", "basecurrency", "fromcurrency", "tocurrency"}
+NUMERIC_COLUMNS = {
+    "cash", "stock", "bonds", "options", "interestaccruals", "dividendaccruals",
+    "total", "totalnav", "netassetvalue", "startingcash", "commissions",
+    "deposits", "withdrawals", "dividends", "withholdingtax",
+    "brokerinterestpaidandreceived", "bondinterestpaidandreceived", "otherfees",
+    "endingcash", "endingsettledcash", "debit", "credit", "balance",
+    "quantity", "multiplier", "markprice", "positionvalue", "costbasisprice",
+    "costbasismoney", "fxratetobase", "accruedinterest", "tradeprice", "proceeds",
+    "commission", "tax", "netcash", "costbasis", "realizedpl", "realizedpnl",
+    "amount", "value", "cashtransfer", "rate", "startingaccrualbalance",
+    "interestaccrual", "accrualreversal", "endingaccrualbalance", "fee",
+    "grossrate", "grossamount", "netamount", "tradeamount",
+}
+IDENTIFIER_COLUMNS = {"accountid", "conid", "tradeid", "transactionid", "symbol"}
+ENUMS = {
+    "buysell": {"buy", "sell"},
+    "opencloseindicator": {"open", "close", "o", "c"},
+    "side": {"long", "short"},
+    "levelofdetail": {"lot", "lots"},
+    "direction": {"in", "out", "incoming", "outgoing", "from", "to"},
+}
 
 
-def _normalized(value: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(value).strip().lower())
+def _normalized(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(value or "").strip().lower())
 
 
 def _parse_date(value: Any) -> date | None:
     raw = str(value or "").strip()
-    if not raw:
+    if len(raw) >= 10 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw[:10]):
+        raw = raw[:10]
+    try:
+        if re.fullmatch(r"\d{8}", raw):
+            return date(int(raw[:4]), int(raw[4:6]), int(raw[6:8]))
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+            return date.fromisoformat(raw)
+    except ValueError:
         return None
-    for candidate in (raw[:10], raw[:8]):
-        try:
-            if len(candidate) == 8 and candidate.isdigit():
-                return date(int(candidate[:4]), int(candidate[4:6]), int(candidate[6:8]))
-            return date.fromisoformat(candidate)
-        except ValueError:
-            continue
     return None
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def _safe_relative_parts(relative: Any) -> tuple[str, ...] | None:
+    if not isinstance(relative, str) or not relative.strip():
+        return None
+    path = Path(relative)
+    if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+        return None
+    return path.parts
 
 
-def _account_fingerprint(profile_id: str, account_id: str) -> str:
-    return hashlib.sha256(f"{profile_id}|{account_id}".encode("utf-8")).hexdigest()[:16]
+def _read_bounded_regular_file(root: Path, relative: Any, limit: int) -> tuple[bytes | None, str | None]:
+    parts = _safe_relative_parts(relative)
+    if parts is None:
+        return None, "unsafe_relative_path"
+    no_follow = getattr(os, "O_NOFOLLOW", 0)
+    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | no_follow
+    file_flags = os.O_RDONLY | no_follow
+    descriptors: list[int] = []
+    try:
+        descriptors.append(os.open(root, directory_flags))
+        for part in parts[:-1]:
+            descriptors.append(os.open(part, directory_flags, dir_fd=descriptors[-1]))
+        descriptor = os.open(parts[-1], file_flags, dir_fd=descriptors[-1])
+        descriptors.append(descriptor)
+    except OSError:
+        for opened in reversed(descriptors):
+            os.close(opened)
+        return None, "file_missing_or_unsafe"
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            return None, "regular_file_required"
+        if info.st_size > limit:
+            return None, "file_size_limit_exceeded"
+        with os.fdopen(descriptor, "rb", closefd=False) as handle:
+            data = handle.read(limit + 1)
+        if len(data) > limit:
+            return None, "file_size_limit_exceeded"
+        return data, None
+    except OSError:
+        return None, "file_read_failed"
+    finally:
+        for opened in reversed(descriptors):
+            os.close(opened)
 
 
 @dataclass(frozen=True)
@@ -100,65 +217,143 @@ class EvidenceValidation:
     def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status,
-            "complete": self.complete,
+            "intake_complete": self.complete,
+            "account_reconciled": False,
             "blockers": list(self.blockers),
             "summary": dict(self.summary),
         }
 
 
-def _validate_csv(
-    path: Path, section: str, profile_id: str
-) -> tuple[dict[str, Any], list[str]]:
+def _required_columns(headers: set[str], section: str) -> tuple[dict[tuple[str, ...], str], list[str]]:
+    selected: dict[tuple[str, ...], str] = {}
     blockers: list[str] = []
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        headers = {_normalized(value) for value in (reader.fieldnames or [])}
-        for alternatives in REQUIRED_COLUMN_GROUPS[section]:
-            if not any(column in headers for column in alternatives):
-                blockers.append(f"{section}_missing_column:" + "|".join(alternatives))
-        rows = list(reader)
+    for alternatives in REQUIRED_COLUMN_GROUPS[section]:
+        match = next((column for column in alternatives if column in headers), None)
+        if match is None:
+            blockers.append(f"{section}_missing_column:" + "|".join(alternatives))
+        else:
+            selected[alternatives] = match
+    return selected, blockers
 
+
+def _validate_csv_bytes(
+    data: bytes,
+    section: str,
+    expected_account_ids: set[str],
+    coverage_start: date,
+    coverage_end: date,
+) -> tuple[dict[str, Any], set[str], list[str]]:
+    blockers: list[str] = []
+    try:
+        text = data.decode("utf-8-sig", errors="strict")
+    except UnicodeDecodeError:
+        return {}, set(), [f"{section}_invalid_utf8"]
+    previous_limit = csv.field_size_limit()
+    csv.field_size_limit(MAX_CSV_FIELD_BYTES)
+    row_count = 0
     account_ids: set[str] = set()
     observed_dates: list[date] = []
-    for row in rows:
-        normalized_row = {_normalized(key): value for key, value in row.items() if key is not None}
-        account_id = str(normalized_row.get("accountid") or "").strip()
-        if account_id:
-            account_ids.add(account_id)
-        for column in _DATE_COLUMNS:
-            parsed = _parse_date(normalized_row.get(column))
-            if parsed is not None:
-                observed_dates.append(parsed)
+    observed_required_values: dict[str, int] = {}
+    try:
+        reader = csv.DictReader(io.StringIO(text, newline=""))
+        headers = {_normalized(value) for value in (reader.fieldnames or [])}
+        selected, header_blockers = _required_columns(headers, section)
+        blockers.extend(header_blockers)
+        for row in reader:
+            row_count += 1
+            if row_count > MAX_CSV_ROWS:
+                blockers.append(f"{section}_row_limit_exceeded")
                 break
-    if section != "fx_rates" and rows and not account_ids:
-        blockers.append(f"{section}_account_scope_missing")
+            normalized_row = {_normalized(key): value for key, value in row.items() if key is not None}
+            for alternatives, column in selected.items():
+                if str(normalized_row.get(column) or "").strip():
+                    observed_required_values[column] = observed_required_values.get(column, 0) + 1
+            account_id = str(normalized_row.get("accountid") or "").strip()
+            if account_id:
+                account_ids.add(account_id)
+            for column, value in normalized_row.items():
+                raw = str(value or "").strip()
+                if not raw:
+                    continue
+                if len(raw.encode("utf-8")) > MAX_CSV_FIELD_BYTES:
+                    blockers.append(f"{section}_field_size_limit_exceeded")
+                    continue
+                if column in DATE_COLUMNS:
+                    parsed = _parse_date(raw)
+                    if parsed is None:
+                        blockers.append(f"{section}_invalid_date:{column}")
+                    else:
+                        observed_dates.append(parsed)
+                        if parsed < coverage_start or parsed > coverage_end:
+                            blockers.append(f"{section}_date_outside_manifest_coverage")
+                if column in CURRENCY_COLUMNS and (len(raw) != 3 or not raw.isalpha()):
+                    blockers.append(f"{section}_invalid_currency:{column}")
+                if column in NUMERIC_COLUMNS:
+                    try:
+                        number = float(raw)
+                    except ValueError:
+                        blockers.append(f"{section}_invalid_number:{column}")
+                    else:
+                        if not math.isfinite(number):
+                            blockers.append(f"{section}_invalid_number:{column}")
+                if column in IDENTIFIER_COLUMNS and not raw:
+                    blockers.append(f"{section}_identifier_missing:{column}")
+                if column in ENUMS and _normalized(raw) not in ENUMS[column]:
+                    blockers.append(f"{section}_invalid_enum:{column}")
+    except (csv.Error, UnicodeError, OverflowError):
+        blockers.append(f"{section}_csv_parse_failed")
+    finally:
+        csv.field_size_limit(previous_limit)
+
+    if row_count == 0:
+        blockers.append(f"{section}_broker_rows_required_for_scope_or_no_activity_evidence")
+    for alternatives, column in selected.items() if "selected" in locals() else ():
+        if observed_required_values.get(column, 0) == 0:
+            blockers.append(f"{section}_required_values_absent:{'|'.join(alternatives)}")
+    section_has_account_scope = any("accountid" in alternatives for alternatives in REQUIRED_COLUMN_GROUPS[section])
+    if section_has_account_scope and account_ids != expected_account_ids:
+        blockers.append(f"{section}_account_scope_mismatch")
+    if section == "account_information" and observed_dates:
+        if min(observed_dates) != coverage_start or max(observed_dates) != coverage_end:
+            blockers.append("account_information_coverage_mismatch")
+    if section in SNAPSHOT_SECTIONS and coverage_end not in observed_dates:
+        blockers.append(f"{section}_statement_end_date_missing")
     return {
-        "row_count": len(rows),
-        "header_count": len(headers),
-        "account_fingerprints": sorted(
-            _account_fingerprint(profile_id, account_id) for account_id in account_ids
-        ),
+        "row_count": row_count,
+        "header_count": len(headers) if "headers" in locals() else 0,
+        "account_scope_count": len(account_ids),
         "first_observed_date": min(observed_dates).isoformat() if observed_dates else None,
         "last_observed_date": max(observed_dates).isoformat() if observed_dates else None,
-    }, blockers
+    }, account_ids, blockers
 
 
 def validate_evidence_manifest(
-    manifest_path: str | Path, *, expected_profile_id: str
+    manifest_path: str | Path,
+    *,
+    expected_profile_id: str,
+    expected_account_ids: Sequence[str],
 ) -> EvidenceValidation:
-    """Validate private evidence without exposing raw records or account IDs."""
-    source = Path(manifest_path).expanduser().resolve()
-    blockers: list[str] = []
-    if not source.is_file():
-        return EvidenceValidation(
-            "blocked", False, ("evidence_manifest_not_found",), {"manifest_path": str(source)}
-        )
+    """Validate private intake against authenticated account mappings."""
+    source = Path(manifest_path).expanduser().absolute()
+    root = source.parent
+    manifest_data, manifest_error = _read_bounded_regular_file(
+        root, source.name, MAX_MANIFEST_BYTES
+    )
+    if manifest_error or manifest_data is None:
+        return EvidenceValidation("blocked", False, (f"evidence_manifest_{manifest_error}",), {})
     try:
-        payload = json.loads(source.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        payload = json.loads(manifest_data.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
         return EvidenceValidation("blocked", False, ("evidence_manifest_invalid_json",), {})
     if not isinstance(payload, Mapping):
         return EvidenceValidation("blocked", False, ("evidence_manifest_object_required",), {})
+
+    blockers: list[str] = []
+    expected_accounts = {
+        str(account).strip() for account in expected_account_ids if str(account).strip()
+    }
+    if not expected_accounts:
+        blockers.append("authenticated_expected_account_scope_missing")
     if payload.get("schema_version") != EVIDENCE_SCHEMA_VERSION:
         blockers.append("unsupported_evidence_schema_version")
     if payload.get("owner_profile_id") != expected_profile_id:
@@ -174,70 +369,70 @@ def validate_evidence_manifest(
         blockers.append("invalid_manifest_coverage_dates")
     if not inception or (coverage_start and inception != coverage_start):
         blockers.append("coverage_must_start_at_account_inception")
+    declared_count = payload.get("expected_account_count")
+    if declared_count != len(expected_accounts):
+        blockers.append("declared_account_count_mismatch")
 
     files = payload.get("files")
     if not isinstance(files, list):
         files = []
         blockers.append("evidence_files_list_required")
-    sections = [item.get("section") for item in files if isinstance(item, Mapping)]
-    missing_sections = REQUIRED_SECTIONS - set(sections)
-    extra_sections = set(sections) - REQUIRED_SECTIONS
-    duplicate_sections = {section for section in sections if sections.count(section) > 1}
-    blockers.extend(f"missing_evidence_section:{section}" for section in sorted(missing_sections))
-    blockers.extend(f"unexpected_evidence_section:{section}" for section in sorted(extra_sections))
-    blockers.extend(f"duplicate_evidence_section:{section}" for section in sorted(duplicate_sections))
-
-    root = source.parent.resolve()
-    section_summaries: dict[str, Any] = {}
-    all_fingerprints: set[str] = set()
+    section_entries: list[Mapping[str, Any]] = []
     for item in files:
         if not isinstance(item, Mapping):
             blockers.append("evidence_file_entry_object_required")
             continue
-        section = item.get("section")
-        if section not in REQUIRED_SECTIONS or section in section_summaries:
+        if not isinstance(item.get("section"), str):
+            blockers.append("evidence_section_string_required")
             continue
-        relative = item.get("path")
+        section_entries.append(item)
+    sections = [str(item["section"]) for item in section_entries]
+    missing = REQUIRED_SECTIONS - set(sections)
+    extra = set(sections) - REQUIRED_SECTIONS
+    duplicate = {section for section in sections if sections.count(section) > 1}
+    blockers.extend(f"missing_evidence_section:{section}" for section in sorted(missing))
+    blockers.extend(f"unexpected_evidence_section:{section}" for section in sorted(extra))
+    blockers.extend(f"duplicate_evidence_section:{section}" for section in sorted(duplicate))
+
+    seen_paths: set[tuple[str, ...]] = set()
+    seen_hashes: set[str] = set()
+    summaries: dict[str, Any] = {}
+    for item in section_entries:
+        section = str(item["section"])
+        if section not in REQUIRED_SECTIONS or section in summaries:
+            continue
+        parts = _safe_relative_parts(item.get("path"))
+        if parts is None:
+            blockers.append(f"{section}_unsafe_relative_path")
+            continue
+        if parts in seen_paths:
+            blockers.append(f"{section}_duplicate_evidence_path")
+            continue
+        seen_paths.add(parts)
+        data, read_error = _read_bounded_regular_file(root, item.get("path"), MAX_EVIDENCE_FILE_BYTES)
+        if read_error or data is None:
+            blockers.append(f"{section}_{read_error}")
+            continue
+        actual_hash = hashlib.sha256(data).hexdigest()
         expected_hash = str(item.get("sha256") or "").lower()
-        if not isinstance(relative, str) or not relative.strip():
-            blockers.append(f"{section}_path_required")
-            continue
-        unresolved_candidate = root / relative
-        if unresolved_candidate.is_symlink():
-            blockers.append(f"{section}_file_missing_or_symlinked")
-            continue
-        candidate = unresolved_candidate.resolve()
-        try:
-            candidate.relative_to(root)
-        except ValueError:
-            blockers.append(f"{section}_path_outside_manifest_directory")
-            continue
-        if not candidate.is_file():
-            blockers.append(f"{section}_file_missing_or_symlinked")
-            continue
-        actual_hash = _sha256(candidate)
         if not re.fullmatch(r"[0-9a-f]{64}", expected_hash) or actual_hash != expected_hash:
             blockers.append(f"{section}_sha256_mismatch")
-        if candidate.suffix.lower() != ".csv":
+        if actual_hash in seen_hashes:
+            blockers.append(f"{section}_duplicate_evidence_content")
+        seen_hashes.add(actual_hash)
+        if parts[-1].lower().endswith(".csv") is False:
             blockers.append(f"{section}_csv_required")
             continue
-        summary, csv_blockers = _validate_csv(candidate, section, expected_profile_id)
-        blockers.extend(csv_blockers)
-        all_fingerprints.update(summary["account_fingerprints"])
-        section_summaries[section] = {
-            **summary,
-            "sha256": actual_hash,
-            "relative_path": relative,
-        }
+        if coverage_start and coverage_end and expected_accounts:
+            summary, _accounts, csv_blockers = _validate_csv_bytes(
+                data, section, expected_accounts, coverage_start, coverage_end
+            )
+            blockers.extend(csv_blockers)
+            summaries[section] = {**summary, "sha256": actual_hash}
 
-    expected_account_count = payload.get("expected_account_count")
-    if not isinstance(expected_account_count, int) or isinstance(expected_account_count, bool) or expected_account_count <= 0:
-        blockers.append("invalid_expected_account_count")
-    elif len(all_fingerprints) != expected_account_count:
-        blockers.append("account_scope_count_mismatch")
     blockers = sorted(set(blockers))
     return EvidenceValidation(
-        status="validated" if not blockers else "blocked",
+        status="intake_validated" if not blockers else "blocked",
         complete=not blockers,
         blockers=tuple(blockers),
         summary={
@@ -247,11 +442,12 @@ def validate_evidence_manifest(
             "coverage_start": coverage_start.isoformat() if coverage_start else None,
             "coverage_end": coverage_end.isoformat() if coverage_end else None,
             "complete_since_account_inception": payload.get("complete_since_account_inception") is True,
-            "section_count": len(section_summaries),
+            "section_count": len(summaries),
             "required_section_count": len(REQUIRED_SECTIONS),
-            "account_fingerprints": sorted(all_fingerprints),
-            "sections": section_summaries,
+            "authenticated_account_scope_count": len(expected_accounts),
+            "sections": summaries,
             "raw_records_included": False,
             "account_ids_included": False,
+            "filenames_included": False,
         },
     )

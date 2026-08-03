@@ -17,19 +17,47 @@ def _headers(section: str) -> list[str]:
     return [alternatives[0] for alternatives in REQUIRED_COLUMN_GROUPS[section]]
 
 
+def _value(header: str) -> str:
+    if header == "accountid":
+        return "private-account-1"
+    if header in {
+        "reportdate", "tradedate", "settledatetarget", "todate", "datetime",
+        "settledate", "targetsettlement", "exdate", "paydate",
+    }:
+        return "2026-07-31"
+    if header == "fromdate":
+        return "2024-01-01"
+    if header == "opendatetime":
+        return "2025-01-01"
+    if "currency" in header:
+        return "EUR" if header != "fromcurrency" else "USD"
+    if header in {"buysell"}:
+        return "BUY"
+    if header == "opencloseindicator":
+        return "OPEN"
+    if header == "side":
+        return "LONG"
+    if header == "levelofdetail":
+        return "LOT"
+    if header == "direction":
+        return "IN"
+    if header in {"symbol"}:
+        return "TEST"
+    if header in {"conid", "tradeid", "transactionid"}:
+        return "123"
+    if header in {"assetclass", "type", "description", "activitydescription", "isin"}:
+        return "TEST"
+    return "1"
+
+
 def _bundle(tmp_path):
     files = []
     for section in sorted(REQUIRED_SECTIONS):
         path = tmp_path / f"{section}.csv"
         headers = _headers(section)
-        row = {header: "value" for header in headers}
-        if "accountid" in row:
-            row["accountid"] = "private-account-1"
-        for field in ("reportdate", "tradedate", "date", "todate"):
-            if field in row:
-                row[field] = "2026-07-31"
-        if "fromdate" in row:
-            row["fromdate"] = "2024-01-01"
+        row = {header: _value(header) for header in headers}
+        headers.append("evidencesection")
+        row["evidencesection"] = section
         with path.open("w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=headers)
             writer.writeheader()
@@ -40,7 +68,7 @@ def _bundle(tmp_path):
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         })
     manifest = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "owner_profile_id": "pilot_project_owner_personal_fund",
         "source_provider": "IBKR Ireland",
         "account_inception_date": "2024-01-01",
@@ -59,17 +87,20 @@ def test_complete_evidence_bundle_returns_redacted_lineage(tmp_path):
     manifest_path, _ = _bundle(tmp_path)
 
     result = validate_evidence_manifest(
-        manifest_path, expected_profile_id="pilot_project_owner_personal_fund"
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
     )
     rendered = json.dumps(result.to_dict())
 
     assert result.complete is True
-    assert result.status == "validated"
+    assert result.status == "intake_validated"
     assert result.blockers == ()
     assert result.summary["section_count"] == len(REQUIRED_SECTIONS)
     assert result.summary["raw_records_included"] is False
     assert result.summary["account_ids_included"] is False
     assert "private-account-1" not in rendered
+    assert "account_fingerprints" not in rendered
 
 
 def test_manifest_rejects_owner_hash_and_section_failures(tmp_path):
@@ -78,7 +109,11 @@ def test_manifest_rejects_owner_hash_and_section_failures(tmp_path):
     manifest["files"][0]["sha256"] = "0" * 64
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    result = validate_evidence_manifest(manifest_path, expected_profile_id="another_owner")
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="another_owner",
+        expected_account_ids=["private-account-1"],
+    )
 
     assert result.complete is False
     assert "evidence_owner_profile_mismatch" in result.blockers
@@ -101,11 +136,13 @@ def test_manifest_rejects_path_escape_and_symlink(tmp_path):
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
     result = validate_evidence_manifest(
-        manifest_path, expected_profile_id="pilot_project_owner_personal_fund"
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
     )
 
-    assert any(item.endswith("_path_outside_manifest_directory") for item in result.blockers)
-    assert any(item.endswith("_file_missing_or_symlinked") for item in result.blockers)
+    assert any(item.endswith("_unsafe_relative_path") for item in result.blockers)
+    assert any(item.endswith("_file_missing_or_unsafe") for item in result.blockers)
 
 
 def test_manifest_rejects_missing_required_csv_columns(tmp_path):
@@ -117,8 +154,116 @@ def test_manifest_rejects_missing_required_csv_columns(tmp_path):
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
     result = validate_evidence_manifest(
-        manifest_path, expected_profile_id="pilot_project_owner_personal_fund"
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
     )
 
     assert result.complete is False
     assert any(item.startswith("open_positions_lots_missing_column:") for item in result.blockers)
+
+
+def test_manifest_rejects_wrong_account_scope_and_header_only_sections(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    wrong_item = next(entry for entry in manifest["files"] if entry["section"] == "trades")
+    wrong_path = tmp_path / wrong_item["path"]
+    wrong_path.write_text(
+        wrong_path.read_text(encoding="utf-8").replace("private-account-1", "other-account"),
+        encoding="utf-8",
+    )
+    wrong_item["sha256"] = hashlib.sha256(wrong_path.read_bytes()).hexdigest()
+    empty_item = next(entry for entry in manifest["files"] if entry["section"] == "cash_transactions")
+    empty_path = tmp_path / empty_item["path"]
+    empty_path.write_text(empty_path.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
+    empty_item["sha256"] = hashlib.sha256(empty_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert "trades_account_scope_mismatch" in result.blockers
+    assert "cash_transactions_broker_rows_required_for_scope_or_no_activity_evidence" in result.blockers
+    assert "cash_transactions_account_scope_mismatch" in result.blockers
+
+
+def test_manifest_rejects_duplicate_path_and_duplicate_content(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    first, second, third = manifest["files"][:3]
+    second["path"] = first["path"]
+    second["sha256"] = first["sha256"]
+    third_path = tmp_path / third["path"]
+    first_path = tmp_path / first["path"]
+    third_path.write_bytes(first_path.read_bytes())
+    third["sha256"] = first["sha256"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert any(item.endswith("_duplicate_evidence_path") for item in result.blockers)
+    assert any(item.endswith("_duplicate_evidence_content") for item in result.blockers)
+
+
+def test_manifest_rejects_bad_dates_numbers_and_utf8(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    nav_item = next(entry for entry in manifest["files"] if entry["section"] == "nav_summary")
+    nav_path = tmp_path / nav_item["path"]
+    content = nav_path.read_text(encoding="utf-8").replace("2026-07-31", "2026-08-01", 1)
+    content = content.replace(",1,", ",not-a-number,", 1)
+    nav_path.write_text(content, encoding="utf-8")
+    nav_item["sha256"] = hashlib.sha256(nav_path.read_bytes()).hexdigest()
+    trades_item = next(entry for entry in manifest["files"] if entry["section"] == "trades")
+    trades_path = tmp_path / trades_item["path"]
+    trades_path.write_bytes(b"\xff\xfe")
+    trades_item["sha256"] = hashlib.sha256(trades_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert "nav_summary_date_outside_manifest_coverage" in result.blockers
+    assert any(item.startswith("nav_summary_invalid_number:") for item in result.blockers)
+    assert "trades_invalid_utf8" in result.blockers
+
+
+def test_manifest_rejects_oversized_files(tmp_path, monkeypatch):
+    manifest_path, _ = _bundle(tmp_path)
+    import app.fund_policy.account_evidence as evidence_module
+    monkeypatch.setattr(evidence_module, "MAX_EVIDENCE_FILE_BYTES", 32)
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert any(item.endswith("_file_size_limit_exceeded") for item in result.blockers)
+
+
+def test_manifest_rejects_declared_coverage_not_proven_by_account_information(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    item = next(entry for entry in manifest["files"] if entry["section"] == "account_information")
+    path = tmp_path / item["path"]
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("2024-01-01", "2025-01-01"),
+        encoding="utf-8",
+    )
+    item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert "account_information_coverage_mismatch" in result.blockers

@@ -5,11 +5,39 @@ import json
 
 import pytest
 
-from scripts.build_fund_account_truth_stage1 import build_stage1_account_truth
+from scripts.build_fund_account_truth_stage1 import (
+    DEFAULT_EXCEPTION_REGISTER_PATH,
+    _authenticated_account_ids,
+    _portfolio_email,
+    build_stage1_account_truth,
+)
 from app.fund_policy.account_evidence import EvidenceValidation
+from app.fund_policy.account_exceptions import ExceptionRegisterValidation
 from app.fund_policy.owner_config import load_owner_profile
 
 pytestmark = pytest.mark.unit
+
+
+def test_default_exception_register_is_resolvable():
+    assert DEFAULT_EXCEPTION_REGISTER_PATH.is_file()
+
+
+def test_portfolio_identity_cannot_be_overridden():
+    profile = load_owner_profile()
+
+    assert _portfolio_email(profile, None) == "contact@example.com"
+    assert _portfolio_email(profile, "contact@example.com") == "contact@example.com"
+    with pytest.raises(ValueError, match="must match"):
+        _portfolio_email(profile, "contact@example.com")
+
+
+def test_position_accounts_must_match_authenticated_connections():
+    assert _authenticated_account_ids(_audit()) == ["sensitive-account-id"]
+    audit = _audit()
+    audit["accounts"]["position_accounts"] = ["unlinked-account"]
+
+    with pytest.raises(ValueError, match="do not match"):
+        _authenticated_account_ids(audit)
 
 
 def _audit() -> dict:
@@ -124,3 +152,26 @@ def test_private_evidence_validation_is_propagated_without_raw_records():
     assert "missing_evidence_section:cash_report" in report["coverage"]["deployable_capital"]["blockers"]
     assert report["broker_evidence"]["summary"]["raw_records_included"] is False
     assert "sensitive-account-id" not in rendered
+
+
+def test_open_exception_register_is_wired_into_stage_gate():
+    validation = ExceptionRegisterValidation(
+        status="open",
+        complete=False,
+        blockers=(),
+        summary={
+            "open_blocking_ids": ["S1-E03"],
+            "raw_account_records_included": False,
+        },
+    )
+
+    report = build_stage1_account_truth(
+        _audit(),
+        owner_profile=load_owner_profile(),
+        exception_validation=validation,
+    )
+
+    assert "open_stage1_exception:S1-E03" in report["blockers"]
+    assert "open_stage1_exception:S1-E03" in report["coverage"]["deployable_capital"]["blockers"]
+    assert report["exception_register"]["status"] == "open"
+    assert report["controls"]["capital_deployment_authorized"] is False

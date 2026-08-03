@@ -17,9 +17,19 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from scripts.audit_starting_portfolio import _ensure_env, audit_starting_portfolio
 from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, OwnerProfile, load_owner_profile
 from app.fund_policy.account_evidence import EvidenceValidation, validate_evidence_manifest
+from app.fund_policy.account_exceptions import (
+    ExceptionRegisterValidation,
+    validate_exception_register,
+)
 
 
 STAGE = "stage_1_account_truth"
+DEFAULT_EXCEPTION_REGISTER_PATH = (
+    pathlib.Path(__file__).resolve().parents[3]
+    / "docs"
+    / "fund"
+    / "stage1-exception-register-2026-08-03.json"
+)
 
 
 def _coverage(status: str, evidence: dict[str, Any], blockers: list[str]) -> dict[str, Any]:
@@ -30,9 +40,36 @@ def _coverage(status: str, evidence: dict[str, Any], blockers: list[str]) -> dic
     }
 
 
+def _portfolio_email(profile: OwnerProfile, override: str | None) -> str:
+    if override and override.strip().lower() != profile.primary_portfolio_email:
+        raise ValueError("email override must match the owner profile's primary portfolio")
+    return override.strip().lower() if override else profile.primary_portfolio_email
+
+
+def _authenticated_account_ids(audit: dict[str, Any]) -> list[str]:
+    accounts = audit.get("accounts", {})
+    position_accounts = {
+        str(account).strip()
+        for account in accounts.get("position_accounts", [])
+        if str(account).strip()
+    }
+    connected_accounts = {
+        str(item.get("account_id") or "").strip()
+        for item in accounts.get("broker_connections", [])
+        if str(item.get("account_id") or "").strip()
+    }
+    if connected_accounts and not position_accounts.issubset(connected_accounts):
+        raise ValueError("stored position accounts do not match authenticated broker connections")
+    expected = connected_accounts or position_accounts
+    if not expected:
+        raise ValueError("authenticated broker account scope is unavailable")
+    return sorted(expected)
+
+
 def build_stage1_account_truth(
     audit: dict[str, Any], *, owner_profile: OwnerProfile | None = None,
     evidence_validation: EvidenceValidation | None = None,
+    exception_validation: ExceptionRegisterValidation | None = None,
 ) -> dict[str, Any]:
     """Summarize reconciliation coverage without carrying raw account records."""
     portfolio = audit.get("portfolio", {})
@@ -160,6 +197,17 @@ def build_stage1_account_truth(
     )
     if evidence_validation is None or not evidence_validation.complete:
         deployable_blocker_set.update(evidence_blockers)
+    exception_blockers = (
+        set(exception_validation.blockers)
+        if exception_validation is not None
+        else {"stage1_exception_register_not_supplied"}
+    )
+    if exception_validation is not None:
+        exception_blockers.update(
+            f"open_stage1_exception:{exception_id}"
+            for exception_id in exception_validation.summary.get("open_blocking_ids", [])
+        )
+    deployable_blocker_set.update(exception_blockers)
     if owner_profile is None or not owner_profile.liquidity_needs_confirmed:
         deployable_blocker_set.add("near_term_liquidity_requirements_not_confirmed")
     deployable_blockers = sorted(deployable_blocker_set)
@@ -176,7 +224,7 @@ def build_stage1_account_truth(
 
     all_blockers = sorted({
         blocker for domain in coverage.values() for blocker in domain["blockers"]
-    } | evidence_blockers)
+    } | evidence_blockers | exception_blockers)
     observed_domains = sum(
         domain["status"] == "observed_not_reconciled" for domain in coverage.values()
     )
@@ -215,12 +263,22 @@ def build_stage1_account_truth(
             evidence_validation.to_dict()
             if evidence_validation is not None else {
                 "status": "not_supplied",
-                "complete": False,
+                "intake_complete": False,
+                "account_reconciled": False,
                 "blockers": ["stage1_evidence_manifest_not_supplied"],
                 "summary": {
                     "raw_records_included": False,
                     "account_ids_included": False,
                 },
+            }
+        ),
+        "exception_register": (
+            exception_validation.to_dict()
+            if exception_validation is not None else {
+                "status": "not_supplied",
+                "complete": False,
+                "blockers": ["stage1_exception_register_not_supplied"],
+                "summary": {"raw_account_records_included": False},
             }
         ),
         "blockers": all_blockers,
@@ -258,6 +316,12 @@ def main() -> int:
         type=pathlib.Path,
         help="Private Stage 1 manifest; raw files must remain beside it outside git",
     )
+    parser.add_argument(
+        "--exception-register",
+        type=pathlib.Path,
+        default=DEFAULT_EXCEPTION_REGISTER_PATH,
+        help="Committed Stage 1 reconciliation exception register",
+    )
     parser.add_argument("--json-out")
     args = parser.parse_args()
     _ensure_env()
@@ -265,16 +329,26 @@ def main() -> int:
 
     try:
         profile = load_owner_profile(args.owner_config)
-        email = args.email or profile.primary_portfolio_email
+        email = _portfolio_email(profile, args.email)
         audit = audit_starting_portfolio(get_engine(), email, region=args.region)
+        expected_account_ids = _authenticated_account_ids(audit)
         evidence_validation = (
-            validate_evidence_manifest(args.evidence_manifest, expected_profile_id=profile.profile_id)
+            validate_evidence_manifest(
+                args.evidence_manifest,
+                expected_profile_id=profile.profile_id,
+                expected_account_ids=expected_account_ids,
+            )
             if args.evidence_manifest else None
+        )
+        exception_validation = validate_exception_register(
+            args.exception_register,
+            expected_profile_id=profile.profile_id,
         )
         report = build_stage1_account_truth(
             audit,
             owner_profile=profile,
             evidence_validation=evidence_validation,
+            exception_validation=exception_validation,
         )
     except Exception as exc:
         print(f"Stage 1 account-truth build failed: {exc}", file=sys.stderr)
