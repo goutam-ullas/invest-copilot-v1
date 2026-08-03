@@ -7,6 +7,7 @@ from dataclasses import replace
 from app.fund_policy import (
     MandateInputs,
     build_policy_snapshot,
+    load_owner_profile,
     policy_for_aum,
     validate_policy_definition,
 )
@@ -66,7 +67,7 @@ EXPECTED_TIER_2 = {
 
 
 def _confirmed_inputs(capital: float = 366_000.0) -> MandateInputs:
-    return MandateInputs(capital, "USD", "US", True, True)
+    return replace(load_owner_profile().mandate_inputs(), capital=capital)
 
 
 def _bands(sleeves) -> dict[str, tuple[float, float, float]]:
@@ -136,13 +137,13 @@ def test_confirmed_inputs_produce_model_but_never_authorize_execution():
 def test_missing_mandate_facts_fail_closed():
     snapshot = build_policy_snapshot(MandateInputs())
     assert snapshot.status == "blocked"
-    assert {issue.field for issue in snapshot.validation_errors} == {
+    assert {
         "capital",
         "base_currency",
         "tax_jurisdiction",
         "liabilities",
         "liquidity_needs",
-    }
+    }.issubset({issue.field for issue in snapshot.validation_errors})
     assert snapshot.nav_allocation == ()
 
 
@@ -199,11 +200,11 @@ def test_hedge_premium_spend_is_cost_attribution_not_benchmark_input():
 
 
 def test_cash_plus_hurdle_matches_master_plan_v3():
-    assert CASH_PLUS_HURDLE["cash_proxy"] == "3-month U.S. Treasury bills"
+    assert CASH_PLUS_HURDLE["cash_proxy"] == "policy_currency_cash_or_short_government_bills"
     assert CASH_PLUS_HURDLE["annualized_spread"] == 0.025
     assert CASH_PLUS_HURDLE["measurement_window_years"] == 7
     assert CASH_PLUS_HURDLE["measurement_period"] == "rolling_seven_years_and_complete_market_cycles"
-    assert CASH_PLUS_HURDLE["basis"] == "net_of_ordinary_implementation_costs_before_personal_taxes"
+    assert CASH_PLUS_HURDLE["basis"] == "after_cost_after_tax_policy_currency_geometric_return"
 
 
 def test_exposure_accounting_keeps_five_quantities_separate():
@@ -224,14 +225,37 @@ def test_current_policy_does_not_authorize_direct_derivative_exposure():
     assert ANNUAL_OPTION_PREMIUM.maximum == 0.005
 
 
-def test_risk_objectives_match_v3_limits_and_remain_unapproved():
+def test_risk_objectives_match_owner_limits_and_remain_unapproved():
     snapshot = build_policy_snapshot(_confirmed_inputs())
     assert snapshot.portfolio_volatility.target == 0.08
     assert snapshot.portfolio_volatility.maximum == 0.10
     assert snapshot.risk_budget["portfolio_drawdown_limit"] == 0.20
     assert snapshot.risk_budget["first_real_capital_pilot_stop_and_review"] == 0.15
     assert snapshot.risk_budget["sleeve_risk_budgets"] == {}
-    assert snapshot.risk_budget["status"] == "pending_scenario_validation_and_independent_approval"
+    assert snapshot.risk_budget["status"] == "pending_scenario_validation_and_owner_approval_after_codex_challenge"
+
+
+def test_owner_constraints_drive_policy_snapshot_instead_of_module_constants():
+    inputs = replace(
+        _confirmed_inputs(),
+        cash_hurdle_spread=0.0175,
+        inflation_hurdle_spread=0.0225,
+        target_annualized_volatility=0.06,
+        hard_annualized_volatility_ceiling=0.07,
+        portfolio_drawdown_review_limit=0.12,
+        pilot_drawdown_stop_and_review=0.09,
+        single_issuer_limit_after_transition=0.03,
+    )
+
+    snapshot = build_policy_snapshot(inputs)
+
+    assert snapshot.validation_errors == ()
+    assert snapshot.cash_plus_hurdle["annualized_spread"] == 0.0175
+    assert snapshot.cash_plus_hurdle["inflation_annualized_spread"] == 0.0225
+    assert snapshot.portfolio_volatility == Band(0.0, 0.06, 0.07, "annualized_volatility")
+    assert snapshot.risk_budget["portfolio_drawdown_limit"] == 0.12
+    assert snapshot.risk_budget["first_real_capital_pilot_stop_and_review"] == 0.09
+    assert snapshot.caps["maximum_single_issuer_nav"] == 0.03
 
 
 def test_tier_caps_derive_from_tier_specific_bands():

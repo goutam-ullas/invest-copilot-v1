@@ -19,7 +19,7 @@ from sqlalchemy import text
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from app.fund_policy import run_tournament  # noqa: E402
+from app.fund_policy import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile, run_tournament  # noqa: E402
 from scripts.audit_starting_portfolio import _ensure_env  # noqa: E402
 
 
@@ -94,10 +94,11 @@ def _regime_labels(months: set[str]) -> dict[str, str]:
     return labels
 
 
-def build_report() -> dict[str, Any]:
+def build_report(owner_config: pathlib.Path = DEFAULT_OWNER_PROFILE_PATH) -> dict[str, Any]:
     _ensure_env()
     from app.db import get_engine
 
+    owner_profile = load_owner_profile(owner_config)
     symbols = sorted({symbol for components in PROXY_SYMBOLS.values() for symbol in components})
     with get_engine().connect() as conn:
         raw = {symbol: _monthly_returns(conn, symbol) for symbol in symbols}
@@ -112,7 +113,12 @@ def build_report() -> dict[str, Any]:
             "exact_policy_sleeves_covered": False,
             "starting_portfolio_returns_covered": False,
             "candidate_set_preregistered_before_evaluation": False,
+            "after_tax_returns_covered": False,
+            "policy_currency_returns_covered": False,
+            "exact_cash_hurdle_covered": False,
+            "exact_inflation_hurdle_covered": False,
         },
+        config=owner_profile.tournament_config(),
     )
     report["data_manifest"] = {
         "asset_proxies": PROXY_SYMBOLS,
@@ -134,6 +140,8 @@ def build_report() -> dict[str, Any]:
         "inflation_source": "macro_fred_series:CPIAUCSL",
         "inflation_coverage_complete": False,
         "starting_account_included": False,
+        "owner_profile": owner_profile.profile_id,
+        "objective_currency": owner_profile.objective_currency,
     }
     return report
 
@@ -141,8 +149,9 @@ def build_report() -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--json-out", type=pathlib.Path)
+    parser.add_argument("--owner-config", type=pathlib.Path, default=DEFAULT_OWNER_PROFILE_PATH)
     args = parser.parse_args()
-    report = build_report()
+    report = build_report(args.owner_config)
     encoded = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)

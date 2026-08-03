@@ -36,6 +36,14 @@ class TournamentConfig:
     volatility_ceiling: float = 0.10
     drawdown_review_limit: float = 0.20
     dominance_margin: float = 0.005
+    primary_objective: str = "maximize_after_cost_after_tax_real_geometric_return"
+    objective_currency: str = "EUR"
+    cash_hurdle_reference: str = "policy_currency_cash_or_short_government_bills"
+    cash_hurdle_spread: float = 0.025
+    inflation_hurdle_reference: str = "owner_residence_or_policy_currency_inflation"
+    inflation_hurdle_spread: float = 0.03
+    evaluation_rolling_years: int = 7
+    evaluate_complete_market_cycles: bool = True
 
 
 def default_candidates() -> tuple[TournamentCandidate, ...]:
@@ -257,6 +265,15 @@ def run_tournament(
         gaps.append("starting_portfolio_not_comparable")
     if not base_evidence.get("candidate_set_preregistered_before_evaluation", False):
         gaps.append("candidate_set_not_prospectively_preregistered")
+    if cfg.primary_objective == "maximize_after_cost_after_tax_real_geometric_return":
+        if not base_evidence.get("after_tax_returns_covered", False):
+            gaps.append("after_tax_returns_not_covered")
+    if not base_evidence.get("policy_currency_returns_covered", False):
+        gaps.append("policy_currency_returns_not_covered")
+    if not base_evidence.get("exact_cash_hurdle_covered", False):
+        gaps.append("exact_cash_hurdle_not_covered")
+    if not base_evidence.get("exact_inflation_hurdle_covered", False):
+        gaps.append("exact_inflation_hurdle_not_covered")
 
     if missing_assets or not months:
         return {
@@ -356,6 +373,16 @@ def run_tournament(
             "ranking": "hard_limits_then_median_chronological_fold_penalized_score",
             "score": "return - 0.35*volatility - 0.40*abs(drawdown) - 0.50*abs(monthly_ES5)",
             "anti_overfit": "frozen candidates; common panel; chronological folds; named regimes; dominance gate",
+            "mandate_objective": {
+                "primary": cfg.primary_objective,
+                "currency": cfg.objective_currency,
+                "cash_hurdle": cfg.cash_hurdle_reference,
+                "cash_hurdle_spread": cfg.cash_hurdle_spread,
+                "inflation_hurdle": cfg.inflation_hurdle_reference,
+                "inflation_hurdle_spread": cfg.inflation_hurdle_spread,
+                "rolling_years": cfg.evaluation_rolling_years,
+                "complete_market_cycles": cfg.evaluate_complete_market_cycles,
+            },
         },
         "rankings": results,
         "evidence_gaps": sorted(set(gaps)),

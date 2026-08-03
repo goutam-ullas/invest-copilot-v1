@@ -74,7 +74,7 @@ def test_pilot_profile_records_confirmed_owner_answers_without_closing_open_fact
     assert profile.separate_review_task_required is True
     assert profile.frozen_evidence_required is True
     assert profile.written_findings_and_disposition_required is True
-    assert "netherlands_tax_advice" in profile.review_cannot_substitute_for
+    assert "qualified_tax_advice" in profile.review_cannot_substitute_for
     assert "candidate_admission" in profile.review_required_before
 
     mandate = profile.mandate_inputs()
@@ -113,14 +113,59 @@ def test_profile_rejects_weaker_review_or_inverted_volatility_limits():
     assert "target_volatility_exceeds_hard_ceiling" in issues
 
 
+def test_profile_rejects_missing_or_unknown_review_boundaries():
+    payload = json.loads(DEFAULT_OWNER_PROFILE_PATH.read_text(encoding="utf-8"))
+    payload["governance"]["independent_review"]["cannot_substitute_for"] = [
+        "broker_or_custodian_reconciliation",
+        "unknown_assurance",
+    ]
+    payload["governance"]["independent_review"]["required_before"] = [
+        "policy_approval",
+        "policy_approval",
+        "pilot_authorization",
+    ]
+
+    issues = validate_owner_profile(payload)
+
+    assert "independent_review_cannot_substitute_for_must_match_required_set" in issues
+    assert "independent_review_required_before_duplicates_prohibited" in issues
+    assert "independent_review_required_before_must_match_required_set" in issues
+
+
+def test_profile_rejects_nonfinite_boolean_and_malformed_nested_values():
+    payload = json.loads(DEFAULT_OWNER_PROFILE_PATH.read_text(encoding="utf-8"))
+    payload["mandate"]["capital_scope"]["planning_range"]["upper_reference"] = float("inf")
+    payload["mandate"]["liquidity"]["minimum_owner_reserve"]["amount"] = True
+    payload["mandate"]["risk_limits"]["pilot_drawdown_stop_and_review"] = 0.25
+    payload["starting_portfolios"].append("not-an-object")
+    payload["custodians"].append("not-an-object")
+
+    issues = validate_owner_profile(payload)
+
+    assert "invalid_planning_range_upper_reference" in issues
+    assert "invalid_minimum_owner_reserve_amount" in issues
+    assert "pilot_drawdown_exceeds_portfolio_review_limit" in issues
+    assert "starting_portfolio_objects_required" in issues
+    assert "custodian_objects_required" in issues
+
+
 def test_new_owner_is_onboarded_by_profile_only(tmp_path):
     payload = json.loads(DEFAULT_OWNER_PROFILE_PATH.read_text(encoding="utf-8"))
     payload["profile_id"] = "example_second_owner"
     payload["owner"]["reference"] = "contact@example.com"
     payload["mandate"]["base_currency"] = "USD"
     payload["mandate"]["objective"]["currency"] = "USD"
+    payload["mandate"]["objective"]["primary"] = "preserve_capital_and_maximize_after_cost_real_geometric_return"
+    payload["mandate"]["risk_limits"]["target_annualized_volatility"] = 0.05
+    payload["mandate"]["risk_limits"]["hard_annualized_volatility_ceiling"] = 0.07
+    payload["mandate"]["risk_limits"]["portfolio_drawdown_review_limit"] = 0.12
+    payload["mandate"]["risk_limits"]["pilot_drawdown_stop_and_review"] = 0.08
+    payload["mandate"]["risk_limits"]["single_issuer_limit_after_transition"] = 0.03
     payload["mandate"]["tax"]["residence_country_code"] = "DE"
     payload["mandate"]["tax"]["residence_label"] = "Germany"
+    payload["custodians"][0]["provider"] = "Example German Broker"
+    payload["custodians"][0]["country_code"] = "DE"
+    payload["governance"]["independent_review"]["model"] = "named_human_adversarial_review"
     payload["starting_portfolios"][0]["lookup"]["value"] = "contact@example.com"
     path = tmp_path / "second-owner.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
@@ -131,3 +176,17 @@ def test_new_owner_is_onboarded_by_profile_only(tmp_path):
     assert profile.primary_portfolio_email == "contact@example.com"
     assert profile.base_currency == "USD"
     assert profile.tax_residence_country_code == "DE"
+    assert profile.primary_objective == "preserve_capital_and_maximize_after_cost_real_geometric_return"
+    assert profile.hard_annualized_volatility_ceiling == 0.07
+    assert profile.single_issuer_limit_after_transition == 0.03
+    assert profile.custodians[0]["provider"] == "Example German Broker"
+    assert profile.review_model_type == "named_human_adversarial_review"
+
+
+def test_owner_profile_limits_configure_tournament():
+    profile = load_owner_profile()
+
+    config = profile.tournament_config()
+
+    assert config.volatility_ceiling == profile.hard_annualized_volatility_ceiling
+    assert config.drawdown_review_limit == profile.portfolio_drawdown_review_limit

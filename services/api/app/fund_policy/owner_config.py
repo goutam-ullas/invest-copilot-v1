@@ -8,6 +8,7 @@ source-code changes to the foundation audits.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -35,6 +36,48 @@ INSTRUMENT_CATEGORIES = (
     "futures_and_other_derivatives",
 )
 PERMISSION_STATUSES = {"allowed_subject_to_policy_and_gates", "research_only", "prohibited"}
+OBJECTIVE_TYPES = {
+    "maximize_after_cost_after_tax_real_geometric_return",
+    "preserve_capital_and_maximize_after_cost_real_geometric_return",
+    "maximize_after_cost_nominal_geometric_return",
+}
+REVIEW_MODELS = {
+    "process_separated_codex_adversarial_review",
+    "named_human_adversarial_review",
+    "hybrid_human_codex_adversarial_review",
+}
+REQUIRED_REVIEW_BOUNDARIES = {
+    "broker_or_custodian_reconciliation",
+    "qualified_tax_advice",
+    "legal_or_regulatory_advice",
+    "actual_operational_assurance",
+}
+REQUIRED_REVIEW_POINTS = {
+    "policy_approval",
+    "candidate_admission",
+    "pilot_authorization",
+    "annual_mandate_review",
+}
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _validate_exact_string_set(
+    issues: list[str], value: Any, field: str, required: set[str]
+) -> None:
+    if not isinstance(value, list) or not value:
+        issues.append(f"{field}_nonempty_list_required")
+        return
+    if any(not isinstance(item, str) or not item.strip() for item in value):
+        issues.append(f"{field}_strings_required")
+        return
+    if len(value) != len(set(value)):
+        issues.append(f"{field}_duplicates_prohibited")
+    actual = set(value)
+    if actual != required:
+        issues.append(f"{field}_must_match_required_set")
 
 
 @dataclass(frozen=True)
@@ -106,6 +149,40 @@ class OwnerProfile:
             tax_jurisdiction=self.tax_residence_country_code,
             liabilities_confirmed=self.liabilities_confirmed,
             liquidity_needs_confirmed=self.liquidity_needs_confirmed,
+            primary_objective=self.primary_objective,
+            objective_currency=self.objective_currency,
+            measurement_horizon_years=self.measurement_horizon_years,
+            cash_hurdle_reference=self.cash_hurdle_reference,
+            cash_hurdle_spread=self.cash_hurdle_spread,
+            inflation_hurdle_reference=self.inflation_hurdle_reference,
+            inflation_hurdle_spread=self.inflation_hurdle_spread,
+            evaluation_rolling_years=self.evaluation_rolling_years,
+            evaluate_complete_market_cycles=self.evaluate_complete_market_cycles,
+            target_annualized_volatility=self.target_annualized_volatility,
+            hard_annualized_volatility_ceiling=self.hard_annualized_volatility_ceiling,
+            portfolio_drawdown_review_limit=self.portfolio_drawdown_review_limit,
+            pilot_drawdown_stop_and_review=self.pilot_drawdown_stop_and_review,
+            single_issuer_limit_after_transition=self.single_issuer_limit_after_transition,
+            leverage_requires_separate_approval=self.leverage_requires_separate_approval,
+            derivatives_require_separate_approval=self.derivatives_require_separate_approval,
+            shorting_requires_separate_approval=self.shorting_requires_separate_approval,
+        )
+
+    def tournament_config(self):
+        """Build tournament limits from this owner's validated mandate."""
+        from .tournament import TournamentConfig
+
+        return TournamentConfig(
+            volatility_ceiling=self.hard_annualized_volatility_ceiling,
+            drawdown_review_limit=self.portfolio_drawdown_review_limit,
+            primary_objective=self.primary_objective,
+            objective_currency=self.objective_currency,
+            cash_hurdle_reference=self.cash_hurdle_reference,
+            cash_hurdle_spread=self.cash_hurdle_spread,
+            inflation_hurdle_reference=self.inflation_hurdle_reference,
+            inflation_hurdle_spread=self.inflation_hurdle_spread,
+            evaluation_rolling_years=self.evaluation_rolling_years,
+            evaluate_complete_market_cycles=self.evaluate_complete_market_cycles,
         )
 
 
@@ -163,10 +240,10 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
     }:
         issues.append("invalid_capital_scope_mode")
     exact = capital.get("exact_deployable_capital")
-    if exact is not None and (not isinstance(exact, (int, float)) or exact <= 0):
+    if exact is not None and (not _is_finite_number(exact) or exact <= 0):
         issues.append("invalid_exact_deployable_capital")
     upper = planning.get("upper_reference")
-    if upper is not None and (not isinstance(upper, (int, float)) or upper <= 0):
+    if upper is not None and (not _is_finite_number(upper) or upper <= 0):
         issues.append("invalid_planning_range_upper_reference")
     if not isinstance(planning.get("binding"), bool):
         issues.append("planning_range_binding_boolean_required")
@@ -184,8 +261,10 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         issues.append("other_tax_jurisdictions_list_required")
     if not isinstance(tax.get("account_owner_is_taxpayer"), bool):
         issues.append("account_owner_is_taxpayer_boolean_required")
-    if objective.get("primary") != "maximize_after_cost_after_tax_real_geometric_return":
+    if objective.get("primary") not in OBJECTIVE_TYPES:
         issues.append("invalid_primary_objective")
+    if len(str(objective.get("currency") or "").strip()) != 3:
+        issues.append("invalid_objective_currency")
     if str(objective.get("currency") or "").upper() != str(mandate.get("base_currency") or "").upper():
         issues.append("objective_currency_must_match_base_currency")
     horizon = objective.get("measurement_horizon_years")
@@ -199,7 +278,7 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         if not str(hurdle.get("reference") or "").strip():
             issues.append(f"{name}_reference_required")
         spread = hurdle.get("annualized_spread")
-        if not isinstance(spread, (int, float)) or isinstance(spread, bool) or spread < 0:
+        if not _is_finite_number(spread) or spread < 0:
             issues.append(f"invalid_{name}_annualized_spread")
     evaluation = objective.get("evaluation")
     if not isinstance(evaluation, Mapping):
@@ -219,18 +298,24 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
     )
     for field in risk_fraction_fields:
         value = risk.get(field)
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 < value < 1:
+        if not _is_finite_number(value) or not 0 < value < 1:
             issues.append(f"invalid_{field}")
     target_vol = risk.get("target_annualized_volatility")
     ceiling_vol = risk.get("hard_annualized_volatility_ceiling")
     if (
-        isinstance(target_vol, (int, float))
-        and not isinstance(target_vol, bool)
-        and isinstance(ceiling_vol, (int, float))
-        and not isinstance(ceiling_vol, bool)
+        _is_finite_number(target_vol)
+        and _is_finite_number(ceiling_vol)
         and target_vol > ceiling_vol
     ):
         issues.append("target_volatility_exceeds_hard_ceiling")
+    pilot_drawdown = risk.get("pilot_drawdown_stop_and_review")
+    portfolio_drawdown = risk.get("portfolio_drawdown_review_limit")
+    if (
+        _is_finite_number(pilot_drawdown)
+        and _is_finite_number(portfolio_drawdown)
+        and pilot_drawdown > portfolio_drawdown
+    ):
+        issues.append("pilot_drawdown_exceeds_portfolio_review_limit")
     for field in (
         "leverage_requires_separate_approval",
         "derivatives_require_separate_approval",
@@ -246,6 +331,8 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append("liabilities_confirmed_boolean_required")
         if not isinstance(liabilities.get("relevant_obligations"), list):
             issues.append("relevant_obligations_list_required")
+        elif any(not isinstance(item, Mapping) for item in liabilities["relevant_obligations"]):
+            issues.append("relevant_obligation_objects_required")
     liquidity = mandate.get("liquidity")
     if not isinstance(liquidity, Mapping):
         issues.append("liquidity_object_required")
@@ -254,12 +341,17 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append("liquidity_needs_confirmed_boolean_required")
         if not isinstance(liquidity.get("planned_withdrawals_next_24_months"), list):
             issues.append("planned_withdrawals_list_required")
+        elif any(
+            not isinstance(item, Mapping)
+            for item in liquidity["planned_withdrawals_next_24_months"]
+        ):
+            issues.append("planned_withdrawal_objects_required")
         reserve = liquidity.get("minimum_owner_reserve")
         if not isinstance(reserve, Mapping):
             issues.append("minimum_owner_reserve_object_required")
         else:
             amount = reserve.get("amount")
-            if not isinstance(amount, (int, float)) or amount < 0:
+            if not _is_finite_number(amount) or amount < 0:
                 issues.append("invalid_minimum_owner_reserve_amount")
             if len(str(reserve.get("currency") or "")) != 3:
                 issues.append("invalid_minimum_owner_reserve_currency")
@@ -270,6 +362,8 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
     if not isinstance(portfolios, list) or not portfolios:
         issues.append("starting_portfolio_required")
     else:
+        if any(not isinstance(item, Mapping) for item in portfolios):
+            issues.append("starting_portfolio_objects_required")
         primary = [item for item in portfolios if isinstance(item, Mapping) and item.get("primary") is True]
         if len(primary) != 1:
             issues.append("exactly_one_primary_starting_portfolio_required")
@@ -279,6 +373,8 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
                 issues.append("primary_starting_portfolio_email_lookup_required")
     if not isinstance(payload.get("custodians"), list):
         issues.append("custodians_list_required")
+    elif any(not isinstance(item, Mapping) for item in payload["custodians"]):
+        issues.append("custodian_objects_required")
     governance = payload.get("governance")
     if not isinstance(governance, Mapping):
         issues.append("governance_object_required")
@@ -293,7 +389,7 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         if not isinstance(review, Mapping):
             issues.append("independent_review_object_required")
         else:
-            if review.get("model") != "process_separated_codex_adversarial_review":
+            if review.get("model") not in REVIEW_MODELS:
                 issues.append("invalid_independent_review_model")
             for field in (
                 "advisory_only",
@@ -304,9 +400,18 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
             ):
                 if review.get(field) is not True:
                     issues.append(f"independent_review_{field}_must_be_true")
-            for field in ("cannot_substitute_for", "required_before"):
-                if not isinstance(review.get(field), list) or not review.get(field):
-                    issues.append(f"independent_review_{field}_nonempty_list_required")
+            _validate_exact_string_set(
+                issues,
+                review.get("cannot_substitute_for"),
+                "independent_review_cannot_substitute_for",
+                REQUIRED_REVIEW_BOUNDARIES,
+            )
+            _validate_exact_string_set(
+                issues,
+                review.get("required_before"),
+                "independent_review_required_before",
+                REQUIRED_REVIEW_POINTS,
+            )
     permissions = payload.get("instrument_permissions")
     if not isinstance(permissions, Mapping):
         issues.append("instrument_permissions_object_required")

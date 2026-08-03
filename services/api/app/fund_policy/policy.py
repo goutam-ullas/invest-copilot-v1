@@ -57,6 +57,23 @@ class MandateInputs:
     tax_jurisdiction: str | None = None
     liabilities_confirmed: bool = False
     liquidity_needs_confirmed: bool = False
+    primary_objective: str | None = None
+    objective_currency: str | None = None
+    measurement_horizon_years: int | None = None
+    cash_hurdle_reference: str | None = None
+    cash_hurdle_spread: float | None = None
+    inflation_hurdle_reference: str | None = None
+    inflation_hurdle_spread: float | None = None
+    evaluation_rolling_years: int | None = None
+    evaluate_complete_market_cycles: bool | None = None
+    target_annualized_volatility: float | None = None
+    hard_annualized_volatility_ceiling: float | None = None
+    portfolio_drawdown_review_limit: float | None = None
+    pilot_drawdown_stop_and_review: float | None = None
+    single_issuer_limit_after_transition: float | None = None
+    leverage_requires_separate_approval: bool | None = None
+    derivatives_require_separate_approval: bool | None = None
+    shorting_requires_separate_approval: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -173,7 +190,7 @@ ANNUAL_OPTION_PREMIUM = Band(0.00, 0.00, 0.005, "annual_premium_over_nav")
 ABSOLUTE_OPTION_PREMIUM_CEILING = 0.02
 
 RISK_BUDGET: dict[str, Any] = {
-    "status": "pending_scenario_validation_and_independent_approval",
+    "status": "pending_scenario_validation_and_owner_approval_after_codex_challenge",
     "accounting_unit": "share_of_total_portfolio_risk",
     "required_measures": [
         "forecast_volatility_contribution",
@@ -215,11 +232,13 @@ POLICY_BENCHMARK: dict[str, Any] = {
 }
 
 CASH_PLUS_HURDLE: dict[str, Any] = {
-    "cash_proxy": "3-month U.S. Treasury bills",
+    "cash_proxy": "policy_currency_cash_or_short_government_bills",
     "annualized_spread": 0.025,
     "measurement_window_years": 7,
     "measurement_period": "rolling_seven_years_and_complete_market_cycles",
-    "basis": "net_of_ordinary_implementation_costs_before_personal_taxes",
+    "basis": "after_cost_after_tax_policy_currency_geometric_return",
+    "inflation_proxy": "owner_residence_or_policy_currency_inflation",
+    "inflation_annualized_spread": 0.03,
     "comparison": "annualized_geometric_return",
 }
 
@@ -235,7 +254,7 @@ AUTHORIZATION_POLICY: dict[str, Any] = {
         "approved_investment_policy_statement",
         "approved_policy_benchmark_and_risk_limits",
         "tax_aware_transition",
-        "independent_approval_for_active_or_hedge_sleeves",
+        "owner_approval_after_codex_challenge_for_active_or_hedge_sleeves",
     ],
 }
 
@@ -370,22 +389,64 @@ def validate_mandate(inputs: MandateInputs) -> list[ValidationIssue]:
         issues.append(ValidationIssue("unconfirmed", "liabilities", "Confirm liabilities and off-portfolio obligations."))
     if not inputs.liquidity_needs_confirmed:
         issues.append(ValidationIssue("unconfirmed", "liquidity_needs", "Confirm 24-month operating and emergency liquidity needs."))
+    required_policy_fields = (
+        "primary_objective",
+        "objective_currency",
+        "measurement_horizon_years",
+        "cash_hurdle_reference",
+        "cash_hurdle_spread",
+        "inflation_hurdle_reference",
+        "inflation_hurdle_spread",
+        "evaluation_rolling_years",
+        "evaluate_complete_market_cycles",
+        "target_annualized_volatility",
+        "hard_annualized_volatility_ceiling",
+        "portfolio_drawdown_review_limit",
+        "pilot_drawdown_stop_and_review",
+        "single_issuer_limit_after_transition",
+        "leverage_requires_separate_approval",
+        "derivatives_require_separate_approval",
+        "shorting_requires_separate_approval",
+    )
+    for field in required_policy_fields:
+        if getattr(inputs, field) is None:
+            issues.append(ValidationIssue("required", field, f"Confirm mandate policy field: {field}."))
+    if inputs.objective_currency and inputs.base_currency and inputs.objective_currency != inputs.base_currency:
+        issues.append(ValidationIssue("currency_mismatch", "objective_currency", "Objective currency must match base currency."))
+    if (
+        inputs.target_annualized_volatility is not None
+        and inputs.hard_annualized_volatility_ceiling is not None
+        and inputs.target_annualized_volatility > inputs.hard_annualized_volatility_ceiling
+    ):
+        issues.append(ValidationIssue("invalid_limit_order", "portfolio_volatility", "Target volatility cannot exceed its hard ceiling."))
+    if (
+        inputs.pilot_drawdown_stop_and_review is not None
+        and inputs.portfolio_drawdown_review_limit is not None
+        and inputs.pilot_drawdown_stop_and_review > inputs.portfolio_drawdown_review_limit
+    ):
+        issues.append(ValidationIssue("invalid_limit_order", "pilot_drawdown", "Pilot review level cannot exceed the portfolio review limit."))
     return issues
 
 
-def _caps_for_tier(tier: AumTier | None) -> dict[str, float] | None:
+def _caps_for_tier(
+    tier: AumTier | None, maximum_single_issuer_nav: float | None = None
+) -> dict[str, float] | None:
     if tier is None:
         return None
     sleeves = {s.sleeve_id: s for s in tier.nav_allocation}
     return {
         "minimum_liquidity_nav": sleeves["liquidity_collateral_reserve"].band.minimum,
-        "maximum_single_issuer_nav": tier.maximum_single_issuer_nav,
+        "maximum_single_issuer_nav": (
+            maximum_single_issuer_nav
+            if maximum_single_issuer_nav is not None
+            else tier.maximum_single_issuer_nav
+        ),
         "maximum_equity_nav": tier.maximum_equity_nav,
         "maximum_active_nav": sleeves["active_long_only"].band.maximum,
         "maximum_funded_trend_nav": sleeves["funded_trend_vehicle"].band.maximum,
         "maximum_hedge_reserve_nav": sleeves["hedge_premium_reserve"].band.maximum,
         "maximum_annual_option_premium_nav": ANNUAL_OPTION_PREMIUM.maximum,
-        "absolute_option_premium_ceiling_requiring_independent_approval": ABSOLUTE_OPTION_PREMIUM_CEILING,
+        "absolute_option_premium_ceiling_requiring_owner_approval_after_codex_challenge": ABSOLUTE_OPTION_PREMIUM_CEILING,
         "maximum_research_transition_nav": sleeves["research_transition_reserve"].band.maximum,
     }
 
@@ -394,6 +455,31 @@ def build_policy_snapshot(inputs: MandateInputs) -> PolicySnapshot:
     """Build a serializable snapshot that never authorizes capital automatically."""
     tier = policy_for_aum(inputs.capital) if inputs.capital is not None else None
     issues = validate_mandate(inputs) + validate_policy_definition()
+    portfolio_volatility = Band(
+        0.0,
+        inputs.target_annualized_volatility or 0.0,
+        inputs.hard_annualized_volatility_ceiling or 0.0,
+        "annualized_volatility",
+    )
+    risk_budget = {
+        **RISK_BUDGET,
+        "portfolio_volatility_target": inputs.target_annualized_volatility,
+        "portfolio_volatility_ceiling": inputs.hard_annualized_volatility_ceiling,
+        "portfolio_drawdown_limit": inputs.portfolio_drawdown_review_limit,
+        "first_real_capital_pilot_stop_and_review": inputs.pilot_drawdown_stop_and_review,
+    }
+    cash_plus_hurdle = {
+        **CASH_PLUS_HURDLE,
+        "objective": inputs.primary_objective,
+        "currency": inputs.objective_currency,
+        "cash_proxy": inputs.cash_hurdle_reference,
+        "annualized_spread": inputs.cash_hurdle_spread,
+        "inflation_proxy": inputs.inflation_hurdle_reference,
+        "inflation_annualized_spread": inputs.inflation_hurdle_spread,
+        "measurement_horizon_years": inputs.measurement_horizon_years,
+        "measurement_window_years": inputs.evaluation_rolling_years,
+        "complete_market_cycles": inputs.evaluate_complete_market_cycles,
+    }
     return PolicySnapshot(
         policy_version=POLICY_VERSION,
         purpose=POLICY_PURPOSE,
@@ -403,12 +489,12 @@ def build_policy_snapshot(inputs: MandateInputs) -> PolicySnapshot:
         nav_allocation=tier.nav_allocation if tier is not None else (),
         futures_collateral=FUTURES_COLLATERAL,
         overlay_gross_notional=OVERLAY_GROSS_NOTIONAL,
-        portfolio_volatility=PORTFOLIO_VOLATILITY,
+        portfolio_volatility=portfolio_volatility,
         annual_option_premium=ANNUAL_OPTION_PREMIUM,
-        risk_budget=RISK_BUDGET,
+        risk_budget=risk_budget,
         policy_benchmark=POLICY_BENCHMARK,
-        cash_plus_hurdle=CASH_PLUS_HURDLE,
-        caps=_caps_for_tier(tier),
+        cash_plus_hurdle=cash_plus_hurdle,
+        caps=_caps_for_tier(tier, inputs.single_issuer_limit_after_transition),
         authorization=AUTHORIZATION_POLICY,
         validation_errors=tuple(issues),
     )
