@@ -1,0 +1,94 @@
+{
+  "schema_version": "1.0",
+  "research_profile_id": "account_independent_v1",
+  "policy_currency": "EUR",
+  "source_registry": [
+    {
+      "id": "ecb_data_portal",
+      "provider": "European Central Bank",
+      "url": "https://data-api.ecb.europa.eu/service/",
+      "supports_history": true,
+      "supports_release_history": true,
+      "status": "registered_not_ingested"
+    },
+    {
+      "id": "eurostat_statistics_api",
+      "provider": "Eurostat",
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/",
+      "supports_history": true,
+      "supports_release_history": false,
+      "status": "registered_not_ingested"
+    },
+    {
+      "id": "fred_alfred",
+      "provider": "Federal Reserve Bank of St. Louis",
+      "url": "https://api.stlouisfed.org/fred/",
+      "supports_history": true,
+      "supports_release_history": true,
+      "status": "latest_revised_history_ingested_vintages_not_ingested"
+    },
+    {
+      "id": "market_price_daily",
+      "provider": "existing multi-provider market store",
+      "url": "internal:market_price_daily.close_tr",
+      "supports_history": true,
+      "supports_release_history": false,
+      "status": "ingested_proxy_research_only"
+    }
+  ],
+  "factor_series": {
+    "growth": {"kind": "macro_yoy_change", "series_id": "INDPRO", "unit": "percentage_point"},
+    "inflation": {"kind": "macro_yoy_change", "series_id": "CPIAUCSL", "unit": "percentage_point"},
+    "policy_rate": {"kind": "macro_change", "series_id": "FEDFUNDS", "scale": 100.0, "unit": "basis_points"},
+    "cash_rate": {"kind": "macro_change", "series_id": "FEDFUNDS", "scale": 100.0, "unit": "basis_points"},
+    "ten_year_yield": {"kind": "macro_change", "series_id": "DGS10", "scale": 100.0, "unit": "basis_points"},
+    "curve_2s10s": {"kind": "macro_change", "series_id": "T10Y2Y", "scale": 100.0, "unit": "basis_points"},
+    "real_yield": {"kind": "macro_difference_change", "series_id": "DGS10", "secondary_series_id": "T10YIE", "scale": 100.0, "unit": "basis_points"},
+    "breakeven_inflation": {"kind": "macro_change", "series_id": "T10YIE", "scale": 100.0, "unit": "basis_points"},
+    "sovereign_spreads": {"kind": "unavailable", "unit": "basis_points"},
+    "investment_grade_spreads": {"kind": "macro_change", "series_id": "BAA10Y", "scale": 100.0, "unit": "basis_points"},
+    "high_yield_spreads": {"kind": "unavailable", "unit": "basis_points"},
+    "credit_spreads": {"kind": "macro_change", "series_id": "BAA10Y", "scale": 100.0, "unit": "basis_points"},
+    "global_equity": {"kind": "market_return", "symbol": "SPY", "unit": "decimal_return", "proxy": true},
+    "technology_equity": {"kind": "market_return", "symbol": "XLK", "unit": "decimal_return", "proxy": true},
+    "regional_equity": {"kind": "market_return", "symbol": "EFA", "unit": "decimal_return", "proxy": true},
+    "equity_value_factor": {"kind": "market_relative_return", "symbol": "RSP", "secondary_symbol": "SPY", "unit": "decimal_return", "proxy": true},
+    "equity_volatility": {"kind": "macro_change", "series_id": "VIXCLS", "scale": 1.0, "unit": "volatility_points"},
+    "reits": {"kind": "market_return", "symbol": "VNQ", "unit": "decimal_return", "proxy": true},
+    "energy_commodities": {"kind": "market_return", "symbol": "USO", "unit": "decimal_return", "proxy": true},
+    "broad_commodities": {"kind": "market_return", "symbol": "DBC", "unit": "decimal_return", "proxy": true},
+    "gold": {"kind": "market_return", "symbol": "GLD", "unit": "decimal_return", "proxy": true},
+    "eur_fx": {"kind": "macro_return", "series_id": "DEXUSEU", "unit": "decimal_return"},
+    "market_liquidity": {"kind": "unavailable", "unit": "decimal_change"}
+  },
+  "reference_sleeve_proxies": {
+    "global_equity": "SPY",
+    "nominal_bonds": "IEF",
+    "inflation_linked_bonds": null,
+    "cash": "SHY",
+    "gold": "GLD",
+    "broad_commodities": "DBC"
+  },
+  "generic_cost_priors": {
+    "status": "research_priors_not_owner_or_broker_accepted",
+    "components": ["fund_expense_ratio", "bid_ask_spread", "commissions_and_fees", "market_impact", "fx_conversion", "financing_and_collateral"],
+    "formula_version": "generic_implementation_cost:v1",
+    "formulas": {
+      "commission": "max(minimum_commission, notional * commission_rate)",
+      "spread": "notional * spread_bps / 10000",
+      "market_impact": "notional * impact_coefficient_bps / 10000 * sqrt(participation_rate)",
+      "fx_conversion": "notional * fx_bps / 10000",
+      "financing": "notional * financing_bps_annual / 10000 * holding_days / 365"
+    },
+    "broker_schedule_reference": {
+      "provider": "Interactive Brokers Ireland",
+      "url": "https://www.interactivebrokers.ie/en/pricing/commissions-stocks-europe.php?re=europe",
+      "observed_european_equity_tiered_rate": 0.0005,
+      "observed_eur_minimum_per_order": 1.25,
+      "observed_eur_maximum_per_order": 29.0,
+      "researched_at": "2026-08-04",
+      "scope_warning": "illustrative European stock schedule only; venue, product, routing, third-party fees, and account pricing must be verified"
+    },
+    "withholding_tax": "account_and_instrument_specific_unmodeled"
+  }
+}
