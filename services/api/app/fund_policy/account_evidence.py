@@ -16,7 +16,7 @@ import os
 import re
 import stat
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -113,6 +113,44 @@ REQUIRED_COLUMN_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
     ),
 }
 REQUIRED_SECTIONS = set(REQUIRED_COLUMN_GROUPS)
+ROW_REQUIRED_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "account_information": REQUIRED_COLUMN_GROUPS["account_information"],
+    "nav_summary": REQUIRED_COLUMN_GROUPS["nav_summary"],
+    "cash_report": REQUIRED_COLUMN_GROUPS["cash_report"],
+    "statement_of_funds": (
+        ("accountid",), ("reportdate",), ("currency",),
+        ("activitydescription", "description"), ("balance",),
+    ),
+    "open_positions_lots": (
+        ("accountid",), ("reportdate",), ("currency",), ("assetclass",),
+        ("symbol",), ("conid",), ("quantity",), ("multiplier",),
+        ("markprice",), ("positionvalue",), ("costbasisprice",),
+        ("costbasismoney",), ("fxratetobase",), ("side",),
+        ("levelofdetail",), ("opendatetime",),
+    ),
+    "trades": (
+        ("accountid",), ("currency",), ("assetclass",), ("symbol",),
+        ("conid",), ("tradeid",), ("tradedate",), ("settledatetarget",),
+        ("quantity",), ("tradeprice",), ("multiplier",), ("proceeds",),
+        ("ibcommission", "commission"), ("taxes", "tax"), ("netcash",),
+        ("buysell",), ("opencloseindicator",),
+    ),
+    "cash_transactions": REQUIRED_COLUMN_GROUPS["cash_transactions"],
+    "corporate_actions": (
+        ("accountid",), ("currency",), ("reportdate",), ("description",),
+        ("transactionid",),
+    ),
+    "transfers": (
+        ("accountid",), ("currency",), ("reportdate",), ("type",),
+        ("direction",), ("transactionid",),
+    ),
+    "realized_performance": REQUIRED_COLUMN_GROUPS["realized_performance"],
+    "fx_rates": REQUIRED_COLUMN_GROUPS["fx_rates"],
+    "interest_accruals": REQUIRED_COLUMN_GROUPS["interest_accruals"],
+    "open_dividend_accruals": REQUIRED_COLUMN_GROUPS["open_dividend_accruals"],
+    "unbooked_trades": REQUIRED_COLUMN_GROUPS["unbooked_trades"],
+    "unsettled_transfers": REQUIRED_COLUMN_GROUPS["unsettled_transfers"],
+}
 SNAPSHOT_SECTIONS = {
     "nav_summary", "cash_report", "open_positions_lots", "fx_rates",
     "interest_accruals",
@@ -147,6 +185,8 @@ STRICTLY_POSITIVE_COLUMNS = {
 FUTURE_EFFECTIVE_DATE_COLUMNS = {
     "paydate", "settledate", "settledatetarget", "targetsettlement",
 }
+CANONICAL_BROKERAGE_ID = "interactive_brokers"
+LEGAL_CUSTODIAN_NAME = "Interactive Brokers Ireland Limited"
 ENUMS = {
     "buysell": {"buy", "sell"},
     "opencloseindicator": {"open", "close", "o", "c"},
@@ -162,13 +202,14 @@ def _normalized(value: Any) -> str:
 
 def _parse_date(value: Any) -> date | None:
     raw = str(value or "").strip()
-    if len(raw) >= 10 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw[:10]):
-        raw = raw[:10]
     try:
-        if re.fullmatch(r"\d{8}", raw):
+        if re.fullmatch(r"\d{8}(?:[ T;]\d{6})?", raw):
             return date(int(raw[:4]), int(raw[4:6]), int(raw[6:8]))
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
-            return date.fromisoformat(raw)
+        if re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}(?:[ T;]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?",
+            raw,
+        ):
+            return date.fromisoformat(raw[:10])
     except ValueError:
         return None
     return None
@@ -181,6 +222,15 @@ def _safe_relative_parts(relative: Any) -> tuple[str, ...] | None:
     if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
         return None
     return path.parts
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    raw = str(value or "").strip()
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
 
 
 def _read_bounded_regular_file(root: Path, relative: Any, limit: int) -> tuple[bytes | None, str | None]:
@@ -248,6 +298,101 @@ def _required_columns(headers: set[str], section: str) -> tuple[dict[tuple[str, 
     return selected, blockers
 
 
+def _validate_account_scope_evidence(
+    root: Path,
+    payload: Mapping[str, Any],
+    *,
+    expected_profile_id: str,
+    expected_account_ids: set[str],
+    expected_authorization_ids: set[str],
+    coverage_end: date | None,
+) -> list[str]:
+    blockers: list[str] = []
+    scope = payload.get("account_scope_evidence")
+    if not isinstance(scope, Mapping):
+        return ["account_scope_evidence_required"]
+    provider_path = scope.get("provider_path")
+    owner_path = scope.get("owner_confirmation_path")
+    if _safe_relative_parts(provider_path) == _safe_relative_parts(owner_path):
+        blockers.append("account_scope_evidence_files_must_be_distinct")
+
+    documents: dict[str, Mapping[str, Any]] = {}
+    document_hashes: dict[str, str] = {}
+    for label, path_key, hash_key in (
+        ("provider", "provider_path", "provider_sha256"),
+        ("owner", "owner_confirmation_path", "owner_confirmation_sha256"),
+    ):
+        data, error = _read_bounded_regular_file(root, scope.get(path_key), MAX_MANIFEST_BYTES)
+        if error or data is None:
+            blockers.append(f"account_scope_{label}_evidence_unreadable")
+            continue
+        digest = hashlib.sha256(data).hexdigest()
+        expected_digest = str(scope.get(hash_key) or "").lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_digest) or digest != expected_digest:
+            blockers.append(f"account_scope_{label}_evidence_hash_mismatch")
+        try:
+            document = json.loads(data.decode("utf-8", errors="strict"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            blockers.append(f"account_scope_{label}_evidence_invalid_json")
+            continue
+        if not isinstance(document, Mapping):
+            blockers.append(f"account_scope_{label}_evidence_object_required")
+            continue
+        documents[label] = document
+        document_hashes[label] = digest
+
+    provider = documents.get("provider")
+    owner = documents.get("owner")
+    if provider is not None:
+        if provider.get("schema_version") != "1.0" or provider.get("source_provider") != "SnapTrade":
+            blockers.append("account_scope_provider_evidence_identity_invalid")
+        if (
+            provider.get("canonical_brokerage_id") != CANONICAL_BROKERAGE_ID
+            or provider.get("legal_custodian") != LEGAL_CUSTODIAN_NAME
+        ):
+            blockers.append("account_scope_provider_brokerage_mismatch")
+        provider_accounts = {
+            str(item).strip() for item in provider.get("account_ids", []) if str(item).strip()
+        } if isinstance(provider.get("account_ids"), list) else set()
+        provider_authorizations = {
+            str(item).strip() for item in provider.get("authorization_ids", []) if str(item).strip()
+        } if isinstance(provider.get("authorization_ids"), list) else set()
+        if provider_accounts != expected_account_ids:
+            blockers.append("account_scope_provider_accounts_mismatch")
+        if provider_authorizations != expected_authorization_ids:
+            blockers.append("account_scope_provider_authorizations_mismatch")
+        retrieved_at = _parse_timestamp(provider.get("retrieved_at"))
+        if retrieved_at is None or (coverage_end and retrieved_at.date() < coverage_end):
+            blockers.append("account_scope_provider_evidence_stale_or_undated")
+    else:
+        retrieved_at = None
+
+    if owner is not None:
+        if owner.get("schema_version") != "1.0":
+            blockers.append("account_scope_owner_evidence_schema_invalid")
+        if (
+            owner.get("owner_profile_id") != expected_profile_id
+            or owner.get("accepted_by_profile_id") != expected_profile_id
+        ):
+            blockers.append("account_scope_owner_identity_mismatch")
+        if (
+            owner.get("canonical_brokerage_id") != CANONICAL_BROKERAGE_ID
+            or owner.get("legal_custodian") != LEGAL_CUSTODIAN_NAME
+        ):
+            blockers.append("account_scope_owner_custodian_mismatch")
+        owner_accounts = {
+            str(item).strip() for item in owner.get("account_ids", []) if str(item).strip()
+        } if isinstance(owner.get("account_ids"), list) else set()
+        if owner_accounts != expected_account_ids:
+            blockers.append("account_scope_owner_accounts_mismatch")
+        if owner.get("provider_evidence_sha256") != document_hashes.get("provider"):
+            blockers.append("account_scope_owner_provider_hash_mismatch")
+        accepted_at = _parse_timestamp(owner.get("accepted_at"))
+        if accepted_at is None or (retrieved_at and accepted_at < retrieved_at):
+            blockers.append("account_scope_owner_acceptance_invalid")
+    return blockers
+
+
 def _validate_csv_bytes(
     data: bytes,
     section: str,
@@ -265,7 +410,6 @@ def _validate_csv_bytes(
     row_count = 0
     account_ids: set[str] = set()
     observed_dates: list[date] = []
-    observed_required_values: dict[str, int] = {}
     try:
         reader = csv.DictReader(io.StringIO(text, newline=""))
         normalized_headers = [_normalized(value) for value in (reader.fieldnames or [])]
@@ -280,11 +424,35 @@ def _validate_csv_bytes(
                 blockers.append(f"{section}_row_limit_exceeded")
                 break
             normalized_row = {_normalized(key): value for key, value in row.items() if key is not None}
-            for alternatives, column in selected.items():
+            for alternatives in ROW_REQUIRED_GROUPS[section]:
+                column = next((name for name in alternatives if name in headers), alternatives[0])
                 if not str(normalized_row.get(column) or "").strip():
                     blockers.append(f"{section}_required_value_missing:{'|'.join(alternatives)}")
-                else:
-                    observed_required_values[column] = observed_required_values.get(column, 0) + 1
+            if section == "statement_of_funds" and not any(
+                str(normalized_row.get(column) or "").strip() for column in ("debit", "credit")
+            ):
+                blockers.append("statement_of_funds_debit_or_credit_required")
+            if section == "trades" and _normalized(normalized_row.get("opencloseindicator")) in {"close", "c"}:
+                if not str(normalized_row.get("costbasis") or "").strip():
+                    blockers.append("trades_close_costbasis_required")
+                realized_column = "realizedpl" if "realizedpl" in headers else "realizedpnl"
+                if not str(normalized_row.get(realized_column) or "").strip():
+                    blockers.append("trades_close_realized_pnl_required")
+            if section == "corporate_actions" and not any(
+                str(normalized_row.get(column) or "").strip()
+                for column in ("quantity", "proceeds", "value", "realizedpl", "realizedpnl")
+            ):
+                blockers.append("corporate_actions_economic_value_required")
+            if section == "transfers":
+                cash_value = str(
+                    normalized_row.get("cashtransfer") or normalized_row.get("amount") or ""
+                ).strip()
+                security_values = all(
+                    str(normalized_row.get(column) or "").strip()
+                    for column in ("symbol", "conid", "quantity")
+                )
+                if not cash_value and not security_values:
+                    blockers.append("transfers_cash_or_security_values_required")
             account_id = str(normalized_row.get("accountid") or "").strip()
             if account_id:
                 account_ids.add(account_id)
@@ -326,9 +494,6 @@ def _validate_csv_bytes(
 
     if row_count == 0:
         blockers.append(f"{section}_broker_rows_required_for_scope_or_no_activity_evidence")
-    for alternatives, column in selected.items() if "selected" in locals() else ():
-        if observed_required_values.get(column, 0) == 0:
-            blockers.append(f"{section}_required_values_absent:{'|'.join(alternatives)}")
     section_has_account_scope = any("accountid" in alternatives for alternatives in REQUIRED_COLUMN_GROUPS[section])
     if section_has_account_scope and account_ids != expected_account_ids:
         blockers.append(f"{section}_account_scope_mismatch")
@@ -351,6 +516,7 @@ def validate_evidence_manifest(
     *,
     expected_profile_id: str,
     expected_account_ids: Sequence[str],
+    expected_authorization_ids: Sequence[str] = (),
 ) -> EvidenceValidation:
     """Validate private intake against authenticated account mappings."""
     source = Path(manifest_path).expanduser().absolute()
@@ -371,6 +537,9 @@ def validate_evidence_manifest(
     expected_accounts = {
         str(account).strip() for account in expected_account_ids if str(account).strip()
     }
+    expected_authorizations = {
+        str(item).strip() for item in expected_authorization_ids if str(item).strip()
+    }
     if not expected_accounts:
         blockers.append("authenticated_expected_account_scope_missing")
     if payload.get("schema_version") != EVIDENCE_SCHEMA_VERSION:
@@ -379,10 +548,6 @@ def validate_evidence_manifest(
         blockers.append("evidence_owner_profile_mismatch")
     if payload.get("source_provider") != "IBKR Ireland":
         blockers.append("unexpected_evidence_provider")
-    if payload.get("owner_confirmed_custodian") != "IBKR Ireland":
-        blockers.append("owner_custodian_not_confirmed")
-    if payload.get("owner_confirmed_account_scope") is not True:
-        blockers.append("owner_account_scope_not_confirmed")
     if payload.get("complete_since_account_inception") is not True:
         blockers.append("complete_since_account_inception_not_confirmed")
     coverage_start = _parse_date(payload.get("coverage_start"))
@@ -395,11 +560,14 @@ def validate_evidence_manifest(
     declared_count = payload.get("expected_account_count")
     if declared_count != len(expected_accounts):
         blockers.append("declared_account_count_mismatch")
-    confirmed_accounts = payload.get("owner_confirmed_account_ids")
-    if not isinstance(confirmed_accounts, list) or {
-        str(account).strip() for account in confirmed_accounts if str(account).strip()
-    } != expected_accounts:
-        blockers.append("owner_confirmed_account_scope_mismatch")
+    blockers.extend(_validate_account_scope_evidence(
+        root,
+        payload,
+        expected_profile_id=expected_profile_id,
+        expected_account_ids=expected_accounts,
+        expected_authorization_ids=expected_authorizations,
+        coverage_end=coverage_end,
+    ))
 
     files = payload.get("files")
     if not isinstance(files, list):

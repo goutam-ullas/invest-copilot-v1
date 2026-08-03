@@ -94,20 +94,54 @@ def initialize_bundle(root: pathlib.Path, owner_config: pathlib.Path) -> pathlib
             "schema_version": EVIDENCE_SCHEMA_VERSION,
             "owner_profile_id": profile.profile_id,
             "source_provider": "IBKR Ireland",
-            "owner_confirmed_custodian": None,
             "account_inception_date": "REPLACE_WITH_YYYY-MM-DD",
             "coverage_start": "REPLACE_WITH_ACCOUNT_INCEPTION_DATE",
             "coverage_end": "REPLACE_WITH_STATEMENT_END_DATE",
             "complete_since_account_inception": False,
             "expected_account_count": "REPLACE_WITH_AUTHENTICATED_ACCOUNT_COUNT",
-            "owner_confirmed_account_scope": False,
-            "owner_confirmed_account_ids": [],
+            "account_scope_evidence": {
+                "provider_path": "snaptrade_account_scope.json",
+                "provider_sha256": "",
+                "owner_confirmation_path": "owner_account_scope_confirmation.json",
+                "owner_confirmation_sha256": "",
+            },
             "files": [
                 {"section": section, "path": f"{section}.csv", "sha256": ""}
                 for section in sorted(REQUIRED_SECTIONS)
             ],
         }
         _write_manifest(manifest_path, payload, exclusive=True, directory_fd=directory_fd)
+        provider_scope = {
+            "schema_version": "1.0",
+            "source_provider": "SnapTrade",
+            "canonical_brokerage_id": "interactive_brokers",
+            "legal_custodian": "Interactive Brokers Ireland Limited",
+            "retrieved_at": "REPLACE_WITH_TIMEZONE_AWARE_TIMESTAMP",
+            "account_ids": [],
+            "authorization_ids": [],
+        }
+        _write_manifest(
+            root / "snaptrade_account_scope.json",
+            provider_scope,
+            exclusive=True,
+            directory_fd=directory_fd,
+        )
+        owner_scope = {
+            "schema_version": "1.0",
+            "owner_profile_id": profile.profile_id,
+            "accepted_by_profile_id": profile.profile_id,
+            "accepted_at": "REPLACE_WITH_TIMEZONE_AWARE_TIMESTAMP",
+            "canonical_brokerage_id": "interactive_brokers",
+            "legal_custodian": "Interactive Brokers Ireland Limited",
+            "account_ids": [],
+            "provider_evidence_sha256": "REPLACE_WITH_PROVIDER_FILE_SHA256",
+        }
+        _write_manifest(
+            root / "owner_account_scope_confirmation.json",
+            owner_scope,
+            exclusive=True,
+            directory_fd=directory_fd,
+        )
     finally:
         os.close(directory_fd)
     return manifest_path
@@ -130,6 +164,27 @@ def seal_bundle(manifest_path: pathlib.Path) -> None:
     seen_sections: set[str] = set()
     seen_paths: set[tuple[str, ...]] = set()
     seen_hashes: set[str] = set()
+    scope = payload.get("account_scope_evidence")
+    if not isinstance(scope, dict):
+        raise ValueError("manifest account_scope_evidence must be an object")
+    for label, path_key, hash_key in (
+        ("provider", "provider_path", "provider_sha256"),
+        ("owner", "owner_confirmation_path", "owner_confirmation_sha256"),
+    ):
+        parts = _safe_relative_parts(scope.get(path_key))
+        if parts is None or parts in seen_paths:
+            raise ValueError(f"unsafe or duplicate {label} account-scope evidence path")
+        seen_paths.add(parts)
+        data, error = _read_bounded_regular_file(
+            manifest_path.parent, scope.get(path_key), MAX_MANIFEST_BYTES
+        )
+        if error or data is None:
+            raise ValueError(f"unsafe {label} account-scope evidence file: {error}")
+        digest = hashlib.sha256(data).hexdigest()
+        if digest in seen_hashes:
+            raise ValueError("provider and owner account-scope evidence must be distinct")
+        seen_hashes.add(digest)
+        scope[hash_key] = digest
     for item in files:
         if not isinstance(item, dict) or item.get("section") not in REQUIRED_SECTIONS:
             raise ValueError("manifest contains an invalid evidence section")

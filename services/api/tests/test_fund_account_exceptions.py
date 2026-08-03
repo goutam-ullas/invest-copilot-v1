@@ -100,11 +100,49 @@ def test_closed_exception_binds_real_evidence_and_acceptance(tmp_path):
     evidence = tmp_path / "closure.json"
     evidence.write_text('{"reconciled": true}\n', encoding="utf-8")
     digest = hashlib.sha256(evidence.read_bytes()).hexdigest()
+    acceptance_evidence = tmp_path / "owner-acceptance.json"
+    acceptance_evidence.write_text(json.dumps({
+        "schema_version": "1.0",
+        "artifact": "stage_1_exception_owner_acceptance",
+        "exception_id": "S1-E01",
+        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "decision": "accepted",
+        "accepted_at": "2026-08-03T12:00:00+00:00",
+    }), encoding="utf-8")
+    acceptance_digest = hashlib.sha256(acceptance_evidence.read_bytes()).hexdigest()
     exceptions = _all_open()
     exceptions[0].update({
         "status": "closed",
         "quantified_exposure": {"value": 0, "unit": "EUR"},
         "disposition": "Broker evidence received and validated.",
+        "closure_evidence_path": evidence.name,
+        "closure_evidence_sha256": digest,
+        "owner_acceptance": {
+            "accepted": True,
+            "accepted_at": "2026-08-03T12:00:00+00:00",
+            "accepted_by_profile_id": "pilot_project_owner_personal_fund",
+            "closure_evidence_sha256": digest,
+            "evidence_path": acceptance_evidence.name,
+            "evidence_sha256": acceptance_digest,
+        },
+    })
+    path, _ = _register(tmp_path, exceptions)
+
+    result = validate_exception_register(path, expected_profile_id="pilot_project_owner_personal_fund")
+
+    assert result.blockers == ()
+    assert result.summary["closed_count"] == 1
+
+
+def test_owner_acceptance_evidence_must_be_distinct_from_closure(tmp_path):
+    evidence = tmp_path / "closure.json"
+    evidence.write_text('{"reconciled": true}\n', encoding="utf-8")
+    digest = hashlib.sha256(evidence.read_bytes()).hexdigest()
+    exceptions = _all_open()
+    exceptions[0].update({
+        "status": "closed",
+        "quantified_exposure": {"value": 0, "unit": "EUR"},
+        "disposition": "Closed.",
         "closure_evidence_path": evidence.name,
         "closure_evidence_sha256": digest,
         "owner_acceptance": {
@@ -120,5 +158,4 @@ def test_closed_exception_binds_real_evidence_and_acceptance(tmp_path):
 
     result = validate_exception_register(path, expected_profile_id="pilot_project_owner_personal_fund")
 
-    assert result.blockers == ()
-    assert result.summary["closed_count"] == 1
+    assert "S1-E01_owner_acceptance_evidence_not_distinct" in result.blockers

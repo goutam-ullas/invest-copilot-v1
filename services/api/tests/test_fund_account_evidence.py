@@ -3,14 +3,19 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+from datetime import date
+from pathlib import Path
 
 import pytest
 
 from app.fund_policy.account_evidence import (
     REQUIRED_COLUMN_GROUPS,
     REQUIRED_SECTIONS,
+    _validate_csv_bytes,
     validate_evidence_manifest,
 )
+
+IBKR_FIXTURES = Path(__file__).parent / "fixtures" / "ibkr"
 
 
 def _headers(section: str) -> list[str]:
@@ -84,18 +89,45 @@ def _bundle(tmp_path):
             "path": path.name,
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         })
+    provider = {
+        "schema_version": "1.0",
+        "source_provider": "SnapTrade",
+        "canonical_brokerage_id": "interactive_brokers",
+        "legal_custodian": "Interactive Brokers Ireland Limited",
+        "retrieved_at": "2026-07-31T18:00:00+00:00",
+        "account_ids": ["private-account-1"],
+        "authorization_ids": [],
+    }
+    provider_path = tmp_path / "snaptrade_scope.json"
+    provider_path.write_text(json.dumps(provider), encoding="utf-8")
+    provider_digest = hashlib.sha256(provider_path.read_bytes()).hexdigest()
+    owner_confirmation = {
+        "schema_version": "1.0",
+        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "accepted_by_profile_id": "pilot_project_owner_personal_fund",
+        "accepted_at": "2026-07-31T19:00:00+00:00",
+        "canonical_brokerage_id": "interactive_brokers",
+        "legal_custodian": "Interactive Brokers Ireland Limited",
+        "account_ids": ["private-account-1"],
+        "provider_evidence_sha256": provider_digest,
+    }
+    owner_path = tmp_path / "owner_scope_confirmation.json"
+    owner_path.write_text(json.dumps(owner_confirmation), encoding="utf-8")
     manifest = {
         "schema_version": "1.1",
         "owner_profile_id": "pilot_project_owner_personal_fund",
         "source_provider": "IBKR Ireland",
-        "owner_confirmed_custodian": "IBKR Ireland",
         "account_inception_date": "2024-01-01",
         "coverage_start": "2024-01-01",
         "coverage_end": "2026-07-31",
         "complete_since_account_inception": True,
         "expected_account_count": 1,
-        "owner_confirmed_account_scope": True,
-        "owner_confirmed_account_ids": ["private-account-1"],
+        "account_scope_evidence": {
+            "provider_path": provider_path.name,
+            "provider_sha256": provider_digest,
+            "owner_confirmation_path": owner_path.name,
+            "owner_confirmation_sha256": hashlib.sha256(owner_path.read_bytes()).hexdigest(),
+        },
         "files": files,
     }
     manifest_path = tmp_path / "manifest.json"
@@ -412,3 +444,67 @@ def test_sanitized_current_ibkr_trade_and_performance_headers_validate(tmp_path)
     )
 
     assert result.complete is True
+
+
+def test_checked_in_ibkr_conditional_row_fixtures_validate():
+    fixtures = {
+        "statement_of_funds": "statement_of_funds_credit.csv",
+        "trades": "opening_trade.csv",
+        "open_positions_lots": "acats_open_position.csv",
+        "transfers": "cash_transfer.csv",
+    }
+    for section, filename in fixtures.items():
+        _summary, accounts, blockers = _validate_csv_bytes(
+            (IBKR_FIXTURES / filename).read_bytes(),
+            section,
+            {"private-account-1"},
+            date(2024, 1, 1),
+            date(2026, 7, 31),
+        )
+        assert accounts == {"private-account-1"}
+        assert blockers == [], (section, blockers)
+
+
+def test_malformed_iso_prefix_is_not_accepted_as_a_date(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    item = next(entry for entry in manifest["files"] if entry["section"] == "nav_summary")
+    path = tmp_path / item["path"]
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(
+            "2026-07-31", "2026-07-31-not-a-valid-IBKR-time", 1
+        ),
+        encoding="utf-8",
+    )
+    item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert "nav_summary_invalid_date:reportdate" in result.blockers
+
+
+def test_scope_requires_provider_identity_authorization_and_owner_hash_binding(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    scope = manifest["account_scope_evidence"]
+    provider_path = tmp_path / scope["provider_path"]
+    provider = json.loads(provider_path.read_text(encoding="utf-8"))
+    provider["canonical_brokerage_id"] = "mislabeled_broker"
+    provider["authorization_ids"] = ["wrong-authorization"]
+    provider_path.write_text(json.dumps(provider), encoding="utf-8")
+    scope["provider_sha256"] = hashlib.sha256(provider_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+        expected_authorization_ids=["active-authorization"],
+    )
+
+    assert "account_scope_provider_brokerage_mismatch" in result.blockers
+    assert "account_scope_provider_authorizations_mismatch" in result.blockers
+    assert "account_scope_owner_provider_hash_mismatch" in result.blockers

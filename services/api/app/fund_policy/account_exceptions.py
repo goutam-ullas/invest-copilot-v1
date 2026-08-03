@@ -160,6 +160,11 @@ def validate_exception_register(
                 ):
                     blockers.append(f"{exception_id or prefix}_owner_acceptance_invalid")
                 acceptance_digest = str(acceptance.get("evidence_sha256") or "").lower()
+                if (
+                    acceptance.get("evidence_path") == evidence_path
+                    or acceptance_digest == digest
+                ):
+                    blockers.append(f"{exception_id or prefix}_owner_acceptance_evidence_not_distinct")
                 acceptance_data, acceptance_error = _read_bounded_regular_file(
                     source.parent, acceptance.get("evidence_path"), MAX_MANIFEST_BYTES
                 )
@@ -170,6 +175,24 @@ def validate_exception_register(
                     or hashlib.sha256(acceptance_data).hexdigest() != acceptance_digest
                 ):
                     blockers.append(f"{exception_id or prefix}_owner_acceptance_evidence_hash_mismatch")
+                else:
+                    try:
+                        acceptance_document = json.loads(
+                            acceptance_data.decode("utf-8", errors="strict")
+                        )
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        blockers.append(f"{exception_id or prefix}_owner_acceptance_evidence_invalid")
+                    else:
+                        if not isinstance(acceptance_document, Mapping) or (
+                            acceptance_document.get("schema_version") != "1.0"
+                            or acceptance_document.get("artifact")
+                            != "stage_1_exception_owner_acceptance"
+                            or acceptance_document.get("exception_id") != exception_id
+                            or acceptance_document.get("owner_profile_id") != expected_profile_id
+                            or acceptance_document.get("decision") != "accepted"
+                            or acceptance_document.get("accepted_at") != accepted_at
+                        ):
+                            blockers.append(f"{exception_id or prefix}_owner_acceptance_evidence_invalid")
 
     missing_mandatory = set(MANDATORY_EXCEPTIONS) - ids
     unexpected_ids = ids - set(MANDATORY_EXCEPTIONS)

@@ -13,6 +13,14 @@ from scripts.init_fund_account_evidence import (
 from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH
 
 
+def _write_scope_files(manifest_path):
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    scope = payload["account_scope_evidence"]
+    (manifest_path.parent / scope["provider_path"]).write_text("provider", encoding="utf-8")
+    (manifest_path.parent / scope["owner_confirmation_path"]).write_text("owner", encoding="utf-8")
+    return payload
+
+
 def test_initializer_requires_private_workspace_and_sets_permissions(tmp_path):
     assert DEFAULT_PRIVATE_EVIDENCE_BASE.name == ".fund-account-truth"
     with pytest.raises(ValueError, match=".fund-account-truth"):
@@ -29,17 +37,17 @@ def test_initializer_requires_private_workspace_and_sets_permissions(tmp_path):
 def test_sealer_rejects_path_escape_and_duplicate_content(tmp_path):
     root = tmp_path / ".fund-account-truth" / "pilot"
     manifest_path = initialize_bundle(root, DEFAULT_OWNER_PROFILE_PATH)
-    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    payload = _write_scope_files(manifest_path)
     payload["files"][0]["path"] = "../outside.csv"
     manifest_path.write_text(json.dumps(payload), encoding="utf-8")
 
     with pytest.raises(ValueError, match="unsafe or duplicate evidence path"):
         seal_bundle(manifest_path)
 
-    payload = json.loads(initialize_bundle(
+    second_manifest = initialize_bundle(
         tmp_path / ".fund-account-truth" / "second", DEFAULT_OWNER_PROFILE_PATH
-    ).read_text(encoding="utf-8"))
-    second_manifest = tmp_path / ".fund-account-truth" / "second" / "manifest.json"
+    )
+    payload = _write_scope_files(second_manifest)
     for item in payload["files"]:
         (second_manifest.parent / item["path"]).write_text(item["section"], encoding="utf-8")
     duplicate_source = second_manifest.parent / payload["files"][0]["path"]
