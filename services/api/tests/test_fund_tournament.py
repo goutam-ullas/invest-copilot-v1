@@ -274,3 +274,20 @@ def test_invalid_legacy_inflation_series_cannot_clear_model_gates(invalid_value)
 @pytest.mark.parametrize("invalid_value", [True, "bad", None, float("nan"), float("inf"), -1.0])
 def test_shared_return_validator_fails_closed_for_arbitrary_series_inputs(invalid_value):
     assert _valid_return_values([0.01, invalid_value]) is False
+
+
+@pytest.mark.parametrize(
+    "invalid_value",
+    [True, "bad", None, float("nan"), float("inf"), -1.0, -1.1],
+)
+def test_invalid_asset_observations_block_before_simulation(invalid_value):
+    panel = _panel()
+    first_month = _months()[0]
+    panel["global_equity"][first_month] = invalid_value
+
+    result = run_tournament(panel)
+
+    assert result["status"] == "blocked_insufficient_evidence"
+    assert result["candidate_clears_model_gates"] is False
+    assert result["rankings"] == []
+    assert "invalid_asset_return_values" in result["evidence_gaps"]

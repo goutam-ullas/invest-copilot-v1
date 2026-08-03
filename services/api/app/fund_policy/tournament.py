@@ -415,10 +415,11 @@ def run_tournament(
         gaps.append(f"common_history_below_{cfg.minimum_months}_months")
     if months and not _months_are_contiguous(months):
         gaps.append("common_monthly_calendar_not_contiguous")
-    if months and any(
+    invalid_asset_returns = bool(months) and any(
         not _valid_return_values([returns[asset][month] for month in months])
         for asset in sorted({asset for candidate in selected for asset in candidate.weights})
-    ):
+    )
+    if invalid_asset_returns:
         gaps.append("invalid_asset_return_values")
     inflation_valid = (
         inflation_returns is not None
@@ -468,7 +469,7 @@ def run_tournament(
     ):
         gaps.append("versioned_hurdle_evidence_manifest_unavailable")
 
-    if missing_assets or not months:
+    if missing_assets or not months or invalid_asset_returns:
         return {
             "tournament_version": TOURNAMENT_VERSION,
             "status": "blocked_insufficient_evidence",
