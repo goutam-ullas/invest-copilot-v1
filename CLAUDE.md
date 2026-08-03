@@ -125,7 +125,10 @@ PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 PYTHONPATH=. pytest tests/test_X.py -v          # manual pytest invocation
 
 # Migrations (from services/api/)
-PYTHONPATH=. python scripts/migrate.py
+# NOTE: scripts/migrate.py drives the LEGACY app/migrations/sql file system ONLY. It silently
+# no-ops on a Python migration registered in runner.py's MIGRATIONS list — no output, no error,
+# nothing applied. Use the runner directly for those (this is what prod's release_command runs):
+PYTHONPATH=. python -c "from app.db import get_engine; from app.migrations.runner import run_migrations; print(run_migrations(engine=get_engine()))"
 
 # Frontend (from apps/web/)
 npm run dev
