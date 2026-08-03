@@ -494,19 +494,49 @@ def test_f7_role_routing_is_IMPLEMENTED_not_merely_declared():
     assert hasattr(cb, "pod_admission_routed"), "role routing is declared but not implemented"
 
 
-def test_f7_hedge_with_terrible_sharpe_but_real_crisis_payoff_is_ADMITTED():
-    """long_vol_tail_mt's real numbers: dead last on Sharpe, and it paid +84% in COVID.
+def test_f7_complete_hedge_can_admit_without_a_sharpe_bar():
+    """A hedge can clear without Sharpe, but crisis returns alone are insufficient.
 
     F6 ranked it bottom (Sharpe −0.039, deflated probability 0.120). F10 showed +84.0% COVID, +23.9%
     Volmageddon, +24.2% EU-2011, mean +22.1% across the crises it lived through. Insurance is
-    supposed to bleed in calm markets. If a Sharpe bar is ever reintroduced for hedges, this fails.
+    supposed to bleed in calm markets. The full gate must still establish convexity, executable
+    liquidity, bounded bleed and cost, implementation feasibility, and forward monitoring.
     """
     from app.evals import combined_book as cb
     v = cb.pod_admission_routed(
         role="hedge", corr_to_book=-0.176, tail_corr=-0.271, uncond_corr=-0.176,
         stress=_stress(eu_debt_2011=0.242, china_deval_2015=-0.153, volmageddon_2018=0.239,
-                       covid_2020=0.840, inflation_2022=-0.061))
-    assert v["admit"] is True, f"a crisis-verified hedge was rejected: {v['reason']}"
+                       covid_2020=0.840, inflation_2022=-0.061),
+        evidence_version=cb.POD_ADMISSION_EVIDENCE_SCHEMA_VERSION,
+        provenance={
+            "source_artifact": "test fixture",
+            "measurement_run_id": "complete-hedge-v1",
+            "measured_at": "2026-08-03",
+            "methodology_version": cb.POD_ADMISSION_POLICY_VERSION,
+        },
+        convexity={"measured": True, "payoff_slope": 1.2},
+        liquidity={
+            "capacity_usd": 1_000_000,
+            "target_allocation_usd": 10_000,
+            "stress_exit_days": 2,
+            "max_exit_days": 5,
+        },
+        annual_bleed=0.004,
+        premium_budget=0.005,
+        implementation={"feasible": True},
+        implementation_cost={
+            "measured": True,
+            "estimated_annual_cost_bps": 20,
+            "budget_bps": 30,
+        },
+        forward_monitoring={
+            "pre_registered": True,
+            "active": True,
+            "bleed_and_payoff_tracked": True,
+        },
+    )
+    assert v["admit"] is True, f"a fully evidenced hedge was rejected: {v['reason']}"
+    assert not any(check["check"] == "standalone_sharpe" for check in v["checks"])
 
 
 def test_f7_alpha_pod_that_breaks_in_a_crisis_is_REJECTED():

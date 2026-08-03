@@ -76,19 +76,46 @@ EQUITY_FLOOR_RATIONALE = "floor == concentration cap (MV_MAX_WEIGHT); the one es
 # probability 0.132 — and +84% in COVID, +22.1% mean across crises) while passing alpha pods that
 # break in crises (merger_arb GFC -43.2%, credit_carry -18.1%, fx_carry -17.1%, all clearing
 # corr < 0.30). A pod must now declare its ROLE and be judged on the test that matches it.
+POD_ADMISSION_POLICY_VERSION = "pod-admission:v2"
+POD_ADMISSION_POLICY_COMMITTED = "2026-08-03"
+POD_ADMISSION_EVIDENCE_SCHEMA_VERSION = "pod-admission-evidence:v2"
+POD_ADMISSION_BARS = {
+    "alpha_min_deflated_probability": 0.95,
+    "alpha_max_crisis_loss": -0.25,
+    "fair_weather_corr_delta": 0.20,
+    "minimum_stress_windows": 2,
+    "diversifier_min_relative_risk_reduction": 0.05,
+}
+
 ROLE_TESTS = {
-    "alpha": ["deflated_sharpe > 0.95 at the family n_trials",
+    "alpha": ["versioned evidence with source, run id, date and methodology",
+              "positive net-of-cost return and Sharpe under a validated turnover/financing cost model",
+              "frozen walk-forward selection and completed positive net holdout",
+              "implementation feasible; borrow evidence mandatory when the sleeve shorts",
+              "deflated_sharpe > 0.95 at the family n_trials",
               "leave-one-out corr to book < 0.30",
               "tail-conditional corr does not exceed unconditional by > 0.20 (not fair-weather)",
               "stress panel: no single named crisis worse than -25%"],
-    "hedge": ["stress panel: positive in a majority of covered crisis windows",
+    "hedge": ["versioned evidence with source, run id, date and methodology",
+              "stress panel: positive in a majority of covered crisis windows",
               "at least 2 covered windows — otherwise hedging is unverified",
               "tail-conditional corr to book <= unconditional",
+              "measured positive convexity",
+              "sufficient capacity and feasible stress exits",
+              "annual bleed <= predeclared premium budget",
+              "measured implementation cost within budget",
+              "implementation feasible independently of its estimated cost",
+              "active pre-registered forward monitor tracks both bleed and crisis payoff",
               "NO standalone-Sharpe bar — insurance is expected to bleed in calm markets"],
-    "diversifier": ["leave-one-out corr to book < 0.30",
+    "diversifier": ["versioned evidence with source, run id, date and methodology",
+                    "leave-one-out corr to book < 0.30",
                     "tail-conditional corr does not exceed unconditional by > 0.20",
-                    "complete crisis-stress coverage",
-                    "positive leave-one-out portfolio risk reduction",
+                    "at least 2 covered crisis-stress windows",
+                    "leave-one-out portfolio risk reduction >= 5% on the predeclared metric",
+                    "turnover is measured and within its predeclared limit",
+                    "validated turnover-aware costs leave positive net contribution",
+                    "sufficient capacity and feasible stress exits",
+                    "implementation feasible",
                     "NO standalone-Sharpe bar — the job is portfolio risk reduction"],
 }
 
@@ -159,7 +186,12 @@ PRE_REGISTRATION: dict[str, Any] = {
                 "Adding an allocator raises family_size and requires a NEW registration id.",
     },
     "pod_admission": {
+        "policy_version": POD_ADMISSION_POLICY_VERSION,
+        "evidence_schema_version": POD_ADMISSION_EVIDENCE_SCHEMA_VERSION,
+        "committed": POD_ADMISSION_POLICY_COMMITTED,
+        "supersedes": "role-routed-admission:v1",
         "routed_by": "declared role",
+        "bars": POD_ADMISSION_BARS,
         "roles": ROLE_TESTS,
         "n_trials_for_deflation": 22,
         "n_trials_note": "22 pod modules; a LOWER BOUND — the memos document a repair loop "

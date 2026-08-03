@@ -338,9 +338,124 @@ def refresh_macro_panel() -> dict:
         return {"ok": False, "error": str(e)}
 
 
-def get_latest_panel(conn=None) -> dict[str, float]:
-    """Single read of the LATEST value per indicator. Returns
-    {indicator: value}. Empty dict on error or empty table."""
+REGIME_SIGNAL_SPECS: dict[str, dict[str, float | int]] = {
+    "gdpnow": {"lookback_days": 28, "max_age_days": 21, "min_change": 0.20},
+    "lei_yoy": {"lookback_days": 90, "max_age_days": 75, "min_change": 0.15},
+    "payems_mom": {"lookback_days": 90, "max_age_days": 50, "min_change": 25.0},
+    "retail_yoy": {"lookback_days": 90, "max_age_days": 50, "min_change": 0.20},
+    "cpi_yoy": {"lookback_days": 90, "max_age_days": 50, "min_change": 0.10},
+    "core_cpi_yoy": {"lookback_days": 90, "max_age_days": 50, "min_change": 0.10},
+    "pce_yoy": {"lookback_days": 90, "max_age_days": 50, "min_change": 0.10},
+    "t5yifr": {"lookback_days": 30, "max_age_days": 10, "min_change": 0.10},
+}
+
+
+def _parse_panel_date(value: date | str | None) -> date:
+    if isinstance(value, date):
+        return value
+    if value:
+        return datetime.fromisoformat(str(value)[:10]).date()
+    return date.today()
+
+
+def _regime_indicator_metadata(conn, reference_date: date | str | None = None) -> dict[str, dict[str, Any]]:
+    """Return evidence vintage, freshness, and direction for regime inputs."""
+    names = list(REGIME_SIGNAL_SPECS)
+    placeholders = ", ".join(f":ind_{i}" for i in range(len(names)))
+    params = {f"ind_{i}": name for i, name in enumerate(names)}
+    rows = conn.execute(text(f"""
+        SELECT indicator, asof_date, value
+        FROM macro_panel
+        WHERE indicator IN ({placeholders})
+        ORDER BY indicator, asof_date DESC
+    """), params).fetchall()
+
+    histories: dict[str, list[tuple[date, float]]] = {name: [] for name in names}
+    for indicator, asof, value in rows:
+        if value is None:
+            continue
+        try:
+            histories[indicator].append((_parse_panel_date(asof), float(value)))
+        except (TypeError, ValueError):
+            continue
+
+    ref_date = _parse_panel_date(reference_date)
+    metadata: dict[str, dict[str, Any]] = {}
+    for indicator, history in histories.items():
+        if not history:
+            continue
+        spec = REGIME_SIGNAL_SPECS[indicator]
+        latest_date, latest_value = history[0]
+        age_days = max(0, (ref_date - latest_date).days)
+        max_age_days = int(spec["max_age_days"])
+        cutoff = latest_date - timedelta(days=int(spec["lookback_days"]))
+        prior = next(((d, v) for d, v in history[1:] if d <= cutoff), None)
+
+        change = latest_value - prior[1] if prior else None
+        min_change = float(spec["min_change"])
+        if change is None:
+            direction = "insufficient_data"
+        elif change > min_change:
+            direction = "rising"
+        elif change < -min_change:
+            direction = "falling"
+        else:
+            direction = "stable"
+
+        prior2 = None
+        acceleration = None
+        acceleration_direction = "insufficient_data"
+        if prior:
+            lookback_days = int(spec["lookback_days"])
+            prior2_cutoff = prior[0] - timedelta(days=lookback_days)
+            prior2 = next(((d, v) for d, v in history[2:] if d <= prior2_cutoff), None)
+            if prior2:
+                recent_spacing = (latest_date - prior[0]).days
+                earlier_spacing = (prior[0] - prior2[0]).days
+                min_spacing = 0.6 * lookback_days
+                max_spacing = 1.6 * lookback_days
+                appropriately_spaced = (
+                    min_spacing <= recent_spacing <= max_spacing
+                    and min_spacing <= earlier_spacing <= max_spacing
+                )
+                if appropriately_spaced:
+                    recent_change = latest_value - prior[1]
+                    earlier_change = prior[1] - prior2[1]
+                    acceleration = recent_change - earlier_change
+                    if acceleration > min_change:
+                        acceleration_direction = "accelerating"
+                    elif acceleration < -min_change:
+                        acceleration_direction = "decelerating"
+                    else:
+                        acceleration_direction = "stable"
+
+        metadata[indicator] = {
+            "asof_date": latest_date.isoformat(),
+            "age_days": age_days,
+            "max_age_days": max_age_days,
+            "fresh": age_days <= max_age_days,
+            "freshness_score": round(max(0.0, 1.0 - age_days / max_age_days), 4),
+            "prior_asof_date": prior[0].isoformat() if prior else None,
+            "prior_value": prior[1] if prior else None,
+            "change": change,
+            "direction": direction,
+            "prior2_asof_date": prior2[0].isoformat() if prior2 else None,
+            "prior2_value": prior2[1] if prior2 else None,
+            "acceleration": acceleration,
+            "acceleration_direction": acceleration_direction,
+        }
+    return metadata
+
+
+def get_latest_panel(
+    conn=None, *, include_metadata: bool = False, reference_date: date | str | None = None
+) -> dict[str, Any]:
+    """Read the latest value per indicator.
+
+    The default remains the legacy ``{indicator: value}`` shape. Regime callers
+    can request reserved metadata keys containing evidence dates, freshness,
+    and trend without changing the database schema.
+    """
     owns_conn = conn is None
     if owns_conn:
         try:
@@ -352,19 +467,24 @@ def get_latest_panel(conn=None) -> dict[str, float]:
         is_pg = conn.engine.dialect.name != "sqlite"
         if is_pg:
             rows = conn.execute(text("""
-                SELECT DISTINCT ON (indicator) indicator, value
+                SELECT DISTINCT ON (indicator) indicator, value, asof_date
                 FROM macro_panel
                 ORDER BY indicator, asof_date DESC
             """)).fetchall()
         else:
             rows = conn.execute(text("""
-                SELECT indicator, value
+                SELECT indicator, value, asof_date
                 FROM macro_panel mp1
                 WHERE asof_date = (
                   SELECT MAX(asof_date) FROM macro_panel mp2 WHERE mp2.indicator = mp1.indicator
                 )
             """)).fetchall()
-        out = {r[0]: float(r[1]) for r in rows if r[1] is not None}
+        out: dict[str, Any] = {r[0]: float(r[1]) for r in rows if r[1] is not None}
+        if include_metadata:
+            metadata = _regime_indicator_metadata(conn, reference_date=reference_date)
+            out["_indicator_meta"] = metadata
+            evidence_dates = [str(row[2])[:10] for row in rows if row[2] is not None]
+            out["_evidence_asof_date"] = max(evidence_dates) if evidence_dates else None
         return out
     except Exception as e:
         log.debug("get_latest_panel failed: %s", e)

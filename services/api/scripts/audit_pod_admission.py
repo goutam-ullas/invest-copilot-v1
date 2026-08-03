@@ -1,4 +1,4 @@
-"""Run the LIVE pod roster through the role-aware admission gate.
+"""Run the combined paper roster through the role-aware admission gate.
 
 The gate is fail-closed: ``admit = not failed and not unresolved``, with
 "absence of evidence does not admit". The production roster now calls the
@@ -20,11 +20,12 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 # The corrected restatement's evidence lives in the same module that governs
-# the live roster. This prevents the audit and production from silently
+# the combined paper roster. This prevents the audit and production from silently
 # diverging after a measurement update.
 from app.evals.pod_admission_policy import (  # noqa: E402
     POD_ADMISSION_EVIDENCE,
     POD_ADMISSION_EVIDENCE_AS_OF,
+    POD_ADMISSION_EVIDENCE_VERSION,
 )
 
 MEASURED = POD_ADMISSION_EVIDENCE
@@ -55,12 +56,14 @@ def main() -> int:
         "gate_bars": {"ALPHA_MIN_DSR": cb.ALPHA_MIN_DSR,
                       "ALPHA_MAX_CRISIS_LOSS": cb.ALPHA_MAX_CRISIS_LOSS,
                       "FAIR_WEATHER_DELTA": cb.FAIR_WEATHER_DELTA,
-                      "HEDGE_MIN_WINDOWS": cb.HEDGE_MIN_WINDOWS},
+                      "HEDGE_MIN_WINDOWS": cb.HEDGE_MIN_WINDOWS,
+                      "DIVERSIFIER_MIN_RISK_REDUCTION": cb.DIVERSIFIER_MIN_RISK_REDUCTION},
         "gate_invoked_outside_tests": wired,
         "pods": {}, "summary": {},
     }
     out["gate_callers"] = callers
     out["evidence_as_of"] = POD_ADMISSION_EVIDENCE_AS_OF
+    out["evidence_version"] = POD_ADMISSION_EVIDENCE_VERSION
     if not wired:
         out["finding"] = ("pod_admission_routed is NOT called from app/ or scripts/ — the gate is "
                           "disconnected from the roster it governs")
@@ -71,6 +74,8 @@ def main() -> int:
         bad = [c["check"] for c in r["checks"] if c["passed"] is False]
         unk = [c["check"] for c in r["checks"] if c["passed"] is None]
         out["pods"][name] = {"role": kw["role"], "admit": r["admit"],
+                             "evidence_version": kw.get("evidence_version"),
+                             "provenance": kw.get("provenance"),
                              "failed": bad, "unresolved": unk, "reason": r["reason"]}
         (passes if r["admit"] else (incomplete if unk and not bad else fails)).append(name)
 

@@ -91,6 +91,13 @@ def _parse_datetime(value: Any) -> datetime | None:
     return result.astimezone(timezone.utc)
 
 
+def _mark_age_days(value: Any, now: datetime) -> float | None:
+    mark_dt = _parse_datetime(value)
+    if mark_dt is None:
+        return None
+    return round(max((now - mark_dt).total_seconds(), 0.0) / 86400, 2)
+
+
 def concentration_metrics(rows: list[dict[str, Any]], value_key: str = "marked_value") -> dict[str, Any]:
     """Return concentration metrics over absolute marked exposure."""
     exposures = []
@@ -118,6 +125,125 @@ def concentration_metrics(rows: list[dict[str, Any]], value_key: str = "marked_v
     }
 
 
+def build_valuation_summary(
+    positions: list[dict[str, Any]],
+    price_marks: dict[str, dict[str, Any]],
+    *,
+    now: datetime,
+    stale_after_days: int = 5,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Keep broker and daily-market valuations independent and fail canonical valuation closed."""
+    enriched: list[dict[str, Any]] = []
+    broker_values: list[float] = []
+    daily_values: list[float] = []
+    broker_dates: list[datetime] = []
+    daily_dates: list[datetime] = []
+    stale_symbols: list[str] = []
+    missing_symbols: list[str] = []
+    by_symbol: list[dict[str, Any]] = []
+
+    for raw in positions:
+        symbol = str(raw.get("symbol") or "").upper().strip()
+        qty = _float(raw.get("qty")) or 0.0
+        broker_price = _float(raw.get("mkt_price"))
+        stored_value = _float(raw.get("mkt_value"))
+        broker_value = stored_value if stored_value is not None else qty * broker_price if broker_price is not None else None
+        broker_as_of = _parse_datetime(raw.get("updated_at"))
+        mark = price_marks.get(symbol)
+        daily_price = _float(mark.get("close")) if mark else None
+        daily_value = qty * daily_price if daily_price is not None else None
+        daily_as_of = _parse_datetime(mark.get("ts")) if mark else None
+        age_days = _mark_age_days(daily_as_of, now)
+        stale = age_days is not None and age_days > stale_after_days
+
+        if broker_value is not None:
+            broker_values.append(broker_value)
+        if broker_as_of is not None:
+            broker_dates.append(broker_as_of)
+        if daily_value is None:
+            missing_symbols.append(symbol)
+        else:
+            daily_values.append(daily_value)
+        if daily_as_of is not None:
+            daily_dates.append(daily_as_of)
+        if stale:
+            stale_symbols.append(symbol)
+
+        enriched.append({
+            "account_id": str(raw.get("account_id") or ""),
+            "symbol": symbol,
+            "qty": qty,
+            "avg_cost": _float(raw.get("avg_cost")),
+            "currency": raw.get("currency") or "USD",
+            "source": raw.get("source"),
+            "purchase_date": _iso(raw.get("purchase_date")),
+            "broker_snapshot": {
+                "price": broker_price,
+                "value": broker_value,
+                "as_of": _iso(broker_as_of),
+            },
+            "daily_market": {
+                "price": daily_price,
+                "value": daily_value,
+                "as_of": _iso(daily_as_of),
+                "source": mark.get("source") if mark else None,
+                "age_days": age_days,
+                "stale": stale if daily_as_of is not None else None,
+            },
+        })
+        by_symbol.append({
+            "symbol": symbol,
+            "covered": daily_value is not None,
+            "as_of": _iso(daily_as_of),
+            "age_days": age_days,
+            "stale": stale if daily_as_of is not None else None,
+        })
+
+    total_positions = len(enriched)
+    covered_positions = len(daily_values)
+    complete = total_positions > 0 and covered_positions == total_positions
+    canonical_status = "current" if complete and not stale_symbols else "stale" if complete else "incomplete"
+    canonical_net = round(sum(daily_values), 2) if complete else None
+    canonical_gross = round(sum(abs(value) for value in daily_values), 2) if complete else None
+
+    return enriched, {
+        "broker_snapshot": {
+            "gross_value": round(sum(abs(value) for value in broker_values), 2),
+            "net_value": round(sum(broker_values), 2),
+            "positions_covered": len(broker_values),
+            "positions_total": total_positions,
+            "coverage_ratio": round(len(broker_values) / total_positions, 6) if total_positions else None,
+            "oldest_as_of": _iso(min(broker_dates)) if broker_dates else None,
+            "latest_as_of": _iso(max(broker_dates)) if broker_dates else None,
+        },
+        "latest_daily_market": {
+            "gross_value_of_covered_positions": round(sum(abs(value) for value in daily_values), 2),
+            "net_value_of_covered_positions": round(sum(daily_values), 2),
+            "positions_covered": covered_positions,
+            "positions_total": total_positions,
+            "coverage_ratio": round(covered_positions / total_positions, 6) if total_positions else None,
+            "symbols_missing": sorted(set(missing_symbols)),
+            "symbols_stale": sorted(set(stale_symbols)),
+            "oldest_mark": _iso(min(daily_dates)) if daily_dates else None,
+            "latest_mark": _iso(max(daily_dates)) if daily_dates else None,
+            "by_symbol": sorted(by_symbol, key=lambda item: item["symbol"]),
+        },
+        "canonical": {
+            "source": "market_price_daily",
+            "status": canonical_status,
+            "gross_value": canonical_gross,
+            "net_value": canonical_net,
+            "reason": (
+                "complete_and_fresh_daily_market_coverage"
+                if canonical_status == "current"
+                else "complete_but_stale_daily_market_coverage"
+                if canonical_status == "stale"
+                else "daily_market_coverage_incomplete"
+            ),
+        },
+    }
+
+
 def build_evidence_gaps(
     *,
     positions: list[dict[str, Any]],
@@ -142,6 +268,8 @@ def build_evidence_gaps(
         gaps.append("realized_gain_history_missing_or_empty")
     if not transaction_tables:
         gaps.append("transaction_ledger_table_not_found")
+    elif transaction_rows_count is None:
+        gaps.append("transaction_ledger_not_safely_scoped")
     elif transaction_rows_count == 0:
         gaps.append("transaction_ledger_empty")
     if any(_float(row.get("avg_cost")) is None for row in positions):
@@ -149,7 +277,7 @@ def build_evidence_gaps(
     if any(row.get("purchase_date") is None for row in positions):
         gaps.append("purchase_date_missing_for_one_or_more_positions")
 
-    unpriced = [row.get("symbol") for row in positions if row.get("symbol") not in price_marks and not row.get("stored_mark")]
+    unpriced = [row.get("symbol") for row in positions if row.get("symbol") not in price_marks]
     if unpriced:
         gaps.append("market_price_missing_for_one_or_more_positions")
     stale = []
@@ -187,6 +315,17 @@ def _query_rows(conn, sql: str, params: dict[str, Any] | None = None, expanding:
     if expanding:
         statement = statement.bindparams(bindparam(expanding, expanding=True))
     return [dict(row) for row in conn.execute(statement, params or {}).mappings().all()]
+
+
+def _ledger_scope(
+    columns: set[str], user_id: str, accounts: list[str]
+) -> tuple[str, dict[str, Any], str | None] | None:
+    """Return an ownership predicate, or None when a ledger cannot be safely scoped."""
+    if "user_id" in columns:
+        return "user_id = :uid", {"uid": user_id}, None
+    if "account_id" in columns and accounts:
+        return "account_id IN :accounts", {"accounts": accounts}, "accounts"
+    return None
 
 
 def _latest_price_marks(conn, symbols: list[str], region: str) -> dict[str, dict[str, Any]]:
@@ -258,7 +397,7 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
     """Build the account truth report without issuing any write query."""
     from sqlalchemy import inspect
 
-    now = now or datetime.now(timezone.utc)
+    now = _parse_datetime(now) or datetime.now(timezone.utc)
     region = str(region or "us").strip().lower() or "us"
     inspector = inspect(engine)
     table_names = {
@@ -286,21 +425,22 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
         )
         if not users:
             raise RuntimeError(f"No app user found for {email!r}")
+        if len(users) != 1:
+            raise RuntimeError(f"Multiple app users found for {email!r}; email identity is ambiguous")
         user = users[0]
         user_id = str(user["id"])
 
         position_columns = _columns(inspector, "portfolio_positions")
         selected = [column for column in POSITION_COLUMNS if column in position_columns]
-        if not {"account_id", "symbol", "qty"}.issubset(selected):
-            raise RuntimeError("portfolio_positions is missing account_id, symbol, or qty")
+        if not {"account_id", "symbol", "user_id", "qty"}.issubset(selected):
+            raise RuntimeError("portfolio_positions is missing account_id, symbol, user_id, or qty")
         select_list = ", ".join(f"pp.{column}" for column in selected)
-        user_clause = "(pp.user_id = :uid OR pp.user_id IS NULL)" if "user_id" in position_columns else "1=1"
         position_rows = _query_rows(
             conn,
             f"""
             SELECT {select_list}
             FROM portfolio_positions pp
-            WHERE {user_clause} AND COALESCE(pp.qty, 0) <> 0
+            WHERE pp.user_id = :uid AND COALESCE(pp.qty, 0) <> 0
             ORDER BY COALESCE(pp.mkt_value, 0) DESC, pp.symbol ASC
             """,
             {"uid": user_id},
@@ -308,40 +448,19 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
 
         symbols = sorted({str(row.get("symbol") or "").upper().strip() for row in position_rows if row.get("symbol")})
         price_marks = _latest_price_marks(conn, symbols, region) if table_names["market_price_daily"] else {}
-        positions: list[dict[str, Any]] = []
-        for raw in position_rows:
-            symbol = str(raw.get("symbol") or "").upper().strip()
-            qty = _float(raw.get("qty")) or 0.0
-            stored_price = _float(raw.get("mkt_price"))
-            stored_value = _float(raw.get("mkt_value"))
-            mark = price_marks.get(symbol)
-            price = stored_price if stored_price not in (None, 0.0) else _float(mark.get("close")) if mark else None
-            marked_value = stored_value if stored_value not in (None, 0.0) else qty * price if price is not None else None
-            positions.append({
-                "account_id": str(raw.get("account_id") or ""),
-                "symbol": symbol,
-                "qty": qty,
-                "avg_cost": _float(raw.get("avg_cost")),
-                "mkt_price": price,
-                "marked_value": marked_value,
-                "currency": raw.get("currency") or "USD",
-                "updated_at": _iso(raw.get("updated_at")),
-                "source": raw.get("source"),
-                "purchase_date": _iso(raw.get("purchase_date")),
-                "stored_mark": stored_value not in (None, 0.0) or stored_price not in (None, 0.0),
-                "price_source": "position_snapshot" if stored_value not in (None, 0.0) or stored_price not in (None, 0.0) else "market_price_daily" if mark else None,
-                "price_as_of": _iso(raw.get("updated_at")) if stored_value not in (None, 0.0) or stored_price not in (None, 0.0) else _iso(mark.get("ts")) if mark else None,
-            })
+        positions, valuations = build_valuation_summary(position_rows, price_marks, now=now)
 
         values: defaultdict[str, float] = defaultdict(float)
         for row in positions:
-            values[row["symbol"]] += abs(_float(row.get("marked_value")) or 0.0)
+            broker_value = _float(row["broker_snapshot"].get("value"))
+            values[row["symbol"]] += abs(broker_value or 0.0)
         sectors = _sector_snapshot(conn, symbols, values, inspector) if table_names["screen_results"] else {
             "available": False,
             "covered_names": 0,
             "missing_names": len(symbols),
             "missing_value": round(sum(values.values()), 2),
         }
+        sectors["valuation_basis"] = "broker_snapshot"
 
         accounts = sorted({row["account_id"] for row in positions if row.get("account_id")})
         broker_connections: list[dict[str, Any]] = []
@@ -350,7 +469,7 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
             fields = [
                 column for column in (
                     "connection_id", "broker", "display_name", "account_id",
-                    "status", "last_sync_at", "last_error", "created_at",
+                    "status", "last_sync_at", "created_at",
                 ) if column in broker_columns
             ]
             broker_connections = _query_rows(
@@ -365,39 +484,49 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
                         row[key] = _iso(row[key])
 
         lots_count = 0
-        lots_summary: dict[str, Any] = {"available": table_names["portfolio_lots"], "count": 0}
+        lots_summary: dict[str, Any] = {"available": table_names["portfolio_lots"], "scoped": False, "count": None}
         if table_names["portfolio_lots"]:
             lots_columns = _columns(inspector, "portfolio_lots")
-            filters = "user_id = :uid" if "user_id" in lots_columns else "1=1"
-            lot_rows = _query_rows(
-                conn,
-                f"SELECT COUNT(*) AS count, MIN(trade_date) AS first_trade_date, MAX(trade_date) AS last_trade_date FROM portfolio_lots WHERE {filters}",
-                {"uid": user_id},
-            )
-            lots = lot_rows[0] if lot_rows else {}
-            lots_count = int(lots.get("count") or 0)
-            lots_summary = {
-                "available": True,
-                "count": lots_count,
-                "first_trade_date": _iso(lots.get("first_trade_date")),
-                "last_trade_date": _iso(lots.get("last_trade_date")),
-            }
+            lot_scope = _ledger_scope(lots_columns, user_id, accounts)
+            if lot_scope:
+                filters, params, expanding = lot_scope
+                lot_rows = _query_rows(
+                    conn,
+                    f"SELECT COUNT(*) AS count, MIN(trade_date) AS first_trade_date, MAX(trade_date) AS last_trade_date FROM portfolio_lots WHERE {filters}",
+                    params,
+                    expanding=expanding,
+                )
+                lots = lot_rows[0] if lot_rows else {}
+                lots_count = int(lots.get("count") or 0)
+                lots_summary = {
+                    "available": True,
+                    "scoped": True,
+                    "count": lots_count,
+                    "first_trade_date": _iso(lots.get("first_trade_date")),
+                    "last_trade_date": _iso(lots.get("last_trade_date")),
+                }
 
         realized_count = 0
-        realized_summary: dict[str, Any] = {"available": table_names["realized_gains"], "count": 0}
+        realized_summary: dict[str, Any] = {"available": table_names["realized_gains"], "scoped": False, "count": None}
         if table_names["realized_gains"]:
-            gain_rows = _query_rows(
-                conn,
-                "SELECT COUNT(*) AS count, COALESCE(SUM(gain_loss), 0) AS gain_loss FROM realized_gains WHERE user_id = :uid",
-                {"uid": user_id},
-            )
-            gains = gain_rows[0] if gain_rows else {}
-            realized_count = int(gains.get("count") or 0)
-            realized_summary = {
-                "available": True,
-                "count": realized_count,
-                "gain_loss": round(_float(gains.get("gain_loss")) or 0.0, 2),
-            }
+            gain_columns = _columns(inspector, "realized_gains")
+            gain_scope = _ledger_scope(gain_columns, user_id, accounts)
+            if gain_scope:
+                filters, params, expanding = gain_scope
+                gain_rows = _query_rows(
+                    conn,
+                    f"SELECT COUNT(*) AS count, COALESCE(SUM(gain_loss), 0) AS gain_loss FROM realized_gains WHERE {filters}",
+                    params,
+                    expanding=expanding,
+                )
+                gains = gain_rows[0] if gain_rows else {}
+                realized_count = int(gains.get("count") or 0)
+                realized_summary = {
+                    "available": True,
+                    "scoped": True,
+                    "count": realized_count,
+                    "gain_loss": round(_float(gains.get("gain_loss")) or 0.0, 2),
+                }
 
         transaction_tables = [
             name for name in ("portfolio_transactions", "transactions", "broker_transactions")
@@ -406,18 +535,11 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
         transaction_counts: dict[str, int] = {}
         for table in transaction_tables:
             transaction_columns = _columns(inspector, table)
-            if "user_id" in transaction_columns:
-                transaction_filter = "user_id = :uid"
-                transaction_params: dict[str, Any] = {"uid": user_id}
-                transaction_expanding = None
-            elif "account_id" in transaction_columns and accounts:
-                transaction_filter = "account_id IN :accounts"
-                transaction_params = {"accounts": accounts}
-                transaction_expanding = "accounts"
-            else:
-                transaction_filter = "1=1"
-                transaction_params = {}
-                transaction_expanding = None
+            transaction_scope = _ledger_scope(transaction_columns, user_id, accounts)
+            if transaction_scope is None:
+                transaction_counts[table] = -1
+                continue
+            transaction_filter, transaction_params, transaction_expanding = transaction_scope
             try:
                 count_rows = _query_rows(
                     conn,
@@ -429,18 +551,38 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
             except Exception:
                 transaction_counts[table] = -1
 
-    concentration = concentration_metrics(positions)
-    gross = concentration["gross_marked_value"]
+    broker_exposures = [
+        {"symbol": row["symbol"], "value": row["broker_snapshot"].get("value")}
+        for row in positions
+    ]
+    daily_exposures = [
+        {"symbol": row["symbol"], "value": row["daily_market"].get("value")}
+        for row in positions
+    ]
+    broker_concentration = concentration_metrics(broker_exposures, "value")
+    daily_concentration = concentration_metrics(daily_exposures, "value")
+    canonical_gross = valuations["canonical"]["gross_value"]
     for row in positions:
-        value = abs(_float(row.get("marked_value")) or 0.0)
-        row["weight"] = round(value / gross, 6) if gross else None
-    positions_sorted = sorted(positions, key=lambda row: abs(_float(row.get("marked_value")) or 0.0), reverse=True)
-    position_dates = [date for date in (_parse_datetime(row.get("updated_at")) for row in positions) if date]
-    mark_dates = [date for date in (_parse_datetime(mark.get("ts")) for mark in price_marks.values()) if date]
+        daily_value = _float(row["daily_market"].get("value"))
+        row["canonical_weight"] = (
+            round(abs(daily_value) / canonical_gross, 6)
+            if daily_value is not None and canonical_gross
+            else None
+        )
+    positions_sorted = sorted(
+        positions,
+        key=lambda row: abs(
+            _float(row["daily_market"].get("value"))
+            if _float(row["daily_market"].get("value")) is not None
+            else _float(row["broker_snapshot"].get("value")) or 0.0
+        ),
+        reverse=True,
+    )
+    position_dates = [
+        date for date in (_parse_datetime(row["broker_snapshot"].get("as_of")) for row in positions) if date
+    ]
     latest_position = max(position_dates, default=None)
-    latest_mark = max(mark_dates, default=None)
     cost_basis = sum(abs(row["qty"] * row["avg_cost"]) for row in positions if row.get("avg_cost") is not None)
-    now = _parse_datetime(now) or datetime.now(timezone.utc)
     gaps = build_evidence_gaps(
         positions=positions,
         price_marks=price_marks,
@@ -473,12 +615,14 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
         },
         "portfolio": {
             "positions_count": len(positions),
-            "gross_marked_value": gross,
-            "net_marked_value": round(sum(_float(row.get("marked_value")) or 0.0 for row in positions), 2),
             "cost_basis_estimate": round(cost_basis, 2),
-            "latest_position_snapshot": _iso(latest_position),
-            "latest_market_mark": _iso(latest_mark),
-            "concentration": concentration,
+            "valuations": valuations,
+            "concentration": {
+                "broker_snapshot": broker_concentration,
+                "latest_daily_market": daily_concentration,
+                "canonical_source": valuations["canonical"]["source"],
+                "canonical_status": valuations["canonical"]["status"],
+            },
             "top_positions": positions_sorted[:10],
             "sector": sectors,
         },
@@ -488,10 +632,7 @@ def audit_starting_portfolio(engine, email: str, *, region: str = "us", now: dat
             "realized_gains": realized_summary,
             "transaction_tables": transaction_tables,
             "transaction_counts": transaction_counts,
-            "market_price_marks": {
-                "symbols_with_marks": len(price_marks),
-                "symbols_without_marks": sorted(set(symbols) - set(price_marks)),
-            },
+            "market_price_marks": valuations["latest_daily_market"],
             "gaps": gaps,
         },
         "decision_use": {

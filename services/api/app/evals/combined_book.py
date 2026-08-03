@@ -23,6 +23,12 @@ import json
 import logging
 import math
 
+from .book_registry import (
+    POD_ADMISSION_BARS,
+    POD_ADMISSION_EVIDENCE_SCHEMA_VERSION,
+    POD_ADMISSION_POLICY_VERSION,
+)
+
 log = logging.getLogger(__name__)
 
 DEFAULT_PODS = ("neutral_ls", "balanced_lo")  # the honest low-correlation combo: MN diversifier + long core
@@ -65,10 +71,10 @@ def analyze(fund_return_series: dict, pods=None, *, vol_target: float = VOL_TARG
     inv = {p: (1.0 / vols[p] if vols[p] > 0 else 0.0) for p in pods}
     tot = sum(inv.values()) or 1.0
     weight_schemes = {
-        # THE LIVE SEALED book uses EQUAL-CAPITAL (1/N) — Goodhart-clean, no fitted/backtest-derived weights.
+        # The sealed PAPER book uses EQUAL-CAPITAL (1/N) — no fitted/backtest-derived weights.
         "equal_capital": {p: 1.0 / n for p in pods},
         # inverse-vol (risk-parity) is an ILLUSTRATIVE analysis only — it uses in-sample vols, so it is NOT
-        # sealed or forward-tracked (that would bake a backtest-fitted weighting into the live book).
+        # sealed or forward-tracked (that would bake fitted weighting into the paper book).
         "inverse_vol": {p: inv[p] / tot for p in pods},
     }
     corr = {}
@@ -102,7 +108,7 @@ def analyze(fund_return_series: dict, pods=None, *, vol_target: float = VOL_TARG
         "decorrelation_note": ("combined vol < weighted-avg pod vol => diversification is adding value"
                                if (sealed_ratio is not None and sealed_ratio < 1.0)
                                else "pods too correlated on this universe/horizon — need orthogonal strategy TYPES"),
-        "note": "The LIVE SEALED combined book uses EQUAL-CAPITAL (1/N — Goodhart-clean, no fitted weights). "
+        "note": "The SEALED PAPER combined book uses EQUAL-CAPITAL (1/N; no fitted weights). "
                 "'inverse_vol' is an illustrative risk-parity analysis only, NOT what is sealed/forward-tracked. "
                 "Leverage-to-vol is Sharpe-invariant (scales return to the target vol, adds no alpha).",
     }
@@ -150,30 +156,38 @@ def pod_admission(*, corr_to_book: float | None, standalone_sharpe: float | None
 # verdict is "incomplete" and admit is False. The previous rule's failure mode was the opposite —
 # it admitted on two numbers because those were the two numbers it happened to have.
 
-ALPHA_MAX_CRISIS_LOSS = -0.25      # book_registry.ROLE_TESTS["alpha"]
-ALPHA_MIN_DSR = 0.95
-FAIR_WEATHER_DELTA = 0.20          # tail-conditional corr may not exceed unconditional by more
-HEDGE_MIN_WINDOWS = 2
+ALPHA_MAX_CRISIS_LOSS = POD_ADMISSION_BARS["alpha_max_crisis_loss"]
+ALPHA_MIN_DSR = POD_ADMISSION_BARS["alpha_min_deflated_probability"]
+FAIR_WEATHER_DELTA = POD_ADMISSION_BARS["fair_weather_corr_delta"]
+HEDGE_MIN_WINDOWS = POD_ADMISSION_BARS["minimum_stress_windows"]
+DIVERSIFIER_MIN_RISK_REDUCTION = POD_ADMISSION_BARS["diversifier_min_relative_risk_reduction"]
+REQUIRED_PROVENANCE_FIELDS = (
+    "source_artifact", "measurement_run_id", "measured_at", "methodology_version",
+)
 
 
 def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
                          tail_corr=None, uncond_corr=None, stress=None,
                          leave_one_out_risk_reduction=None,
+                         evidence_version=None, provenance=None,
+                         net_performance=None, cost_model=None,
+                         walk_forward=None, implementation=None,
+                         turnover=None, liquidity=None, risk_reduction_metric=None,
+                         convexity=None, annual_bleed=None, premium_budget=None,
+                         implementation_cost=None, forward_monitoring=None,
                          corr_max: float = 0.30) -> dict:
     """Role-routed admission — the executing implementation of `book_registry.ROLE_TESTS`.
 
-    role='alpha' — must clear deflated Sharpe at the family's n_trials, keep leave-one-out corr to
-    the book under `corr_max`, not be fair-weather (tail-conditional corr must not exceed the
-    unconditional by more than FAIR_WEATHER_DELTA), and survive every named crisis better than
-    ALPHA_MAX_CRISIS_LOSS.
+    role='alpha' — must clear deflated evidence and crisis limits on net-of-cost results, have a
+    frozen walk-forward/holdout result, and be implementable (including borrow where applicable).
 
     role='diversifier' — judged on portfolio contribution, not standalone Sharpe. It must have a
-    complete tail/stress record and a positive measured leave-one-out portfolio risk reduction.
+    complete tail/stress record, material predeclared leave-one-out risk reduction, and measured
+    turnover, cost, liquidity and implementation feasibility.
 
-    role='hedge' — judged on crisis P&L ALONE. Positive in a majority of the crises it lived through,
-    across at least HEDGE_MIN_WINDOWS, with tail-conditional corr no worse than unconditional. NO
-    standalone-Sharpe bar: insurance is expected to bleed in calm markets, and scoring it on Sharpe is
-    a category error.
+    role='hedge' — must pay in crises and demonstrate convexity, liquidity, bounded annual bleed and
+    implementation cost, plus an active pre-registered forward monitor. There is no standalone-
+    Sharpe bar: insurance is expected to bleed in calm markets.
 
     `stress` is the {window: {covered, cum_return}} map from `tail_risk.stress_pnl`. Never raises."""
     checks: list[dict] = []
@@ -182,24 +196,95 @@ def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
         checks.append({"check": name, "passed": passed, "detail": detail})
         return passed
 
+    def _mapping_flag(value, key):
+        if not isinstance(value, dict) or key not in value:
+            return None
+        return value[key] is True
+
+    def _number(value, key):
+        if not isinstance(value, dict):
+            return None
+        found = value.get(key)
+        return found if isinstance(found, (int, float)) and not isinstance(found, bool) else None
+
+    def _within(value, observed_key, limit_key):
+        observed = _number(value, observed_key)
+        limit = _number(value, limit_key)
+        if observed is None or limit is None:
+            return None
+        return observed >= 0 and limit >= 0 and observed <= limit
+
+    def _liquidity_complete(value):
+        capacity = _number(value, "capacity_usd")
+        allocation = _number(value, "target_allocation_usd")
+        exit_days = _number(value, "stress_exit_days")
+        max_exit_days = _number(value, "max_exit_days")
+        if None in (capacity, allocation, exit_days, max_exit_days):
+            return None
+        return capacity >= allocation > 0 and 0 <= exit_days <= max_exit_days
+
     if role not in ("alpha", "diversifier", "hedge"):
         return {"admit": False, "role": role, "reason": f"unknown role {role!r}", "checks": []}
 
-    # Shared: fair-weather diversification disqualifies either role.
+    _c("evidence_version", None if evidence_version is None
+       else evidence_version == POD_ADMISSION_EVIDENCE_SCHEMA_VERSION,
+       {"value": evidence_version, "required": POD_ADMISSION_EVIDENCE_SCHEMA_VERSION})
+    missing_provenance = [field for field in REQUIRED_PROVENANCE_FIELDS
+                          if not isinstance(provenance, dict) or not provenance.get(field)]
+    methodology_version = provenance.get("methodology_version") \
+        if isinstance(provenance, dict) else None
+    _c("evidence_provenance", None if provenance is None
+       else not missing_provenance and methodology_version == POD_ADMISSION_POLICY_VERSION,
+       {"missing": missing_provenance, "methodology_version": methodology_version,
+        "required_methodology_version": POD_ADMISSION_POLICY_VERSION})
+
+    # A hedge must improve in the tail; alpha/diversifiers get the registered
+    # fair-weather tolerance before their correlation benefit is rejected.
     if tail_corr is not None and uncond_corr is not None:
-        _c("not_fair_weather", tail_corr <= uncond_corr + FAIR_WEATHER_DELTA,
-           {"uncond": round(uncond_corr, 3), "in_tail": round(tail_corr, 3)})
+        tail_limit = uncond_corr if role == "hedge" else uncond_corr + FAIR_WEATHER_DELTA
+        _c("not_fair_weather", tail_corr <= tail_limit,
+           {"uncond": round(uncond_corr, 3), "in_tail": round(tail_corr, 3),
+            "maximum": round(tail_limit, 3)})
     else:
         _c("not_fair_weather", None, "tail-conditional correlation not supplied")
 
-    cov = [(k, v.get("cum_return")) for k, v in (stress or {}).items()
-           if v.get("covered") and v.get("cum_return") is not None]
+    stress_items = stress.items() if isinstance(stress, dict) else ()
+    cov = [(k, v.get("cum_return")) for k, v in stress_items
+           if isinstance(v, dict) and v.get("covered")
+           and isinstance(v.get("cum_return"), (int, float))]
 
     if role == "alpha":
-        _c("corr_to_book", (corr_to_book is None) or corr_to_book <= corr_max,
+        _c("corr_to_book", None if corr_to_book is None else corr_to_book <= corr_max,
            {"corr": corr_to_book, "max": corr_max})
         _c("deflated_sharpe", (deflated_prob is not None) and deflated_prob > ALPHA_MIN_DSR,
            {"prob": deflated_prob, "bar": ALPHA_MIN_DSR})
+        net_return = _number(net_performance, "annual_return")
+        net_sharpe = _number(net_performance, "sharpe")
+        _c("positive_net_performance",
+           None if net_return is None or net_sharpe is None
+           else bool(net_performance.get("net_of_costs")) and net_return > 0 and net_sharpe > 0,
+           {"annual_return": net_return, "sharpe": net_sharpe,
+            "net_of_costs": (net_performance or {}).get("net_of_costs")
+            if isinstance(net_performance, dict) else None})
+        cost_flags = all(_mapping_flag(cost_model, key) is True for key in
+                         ("validated", "includes_turnover", "includes_financing"))
+        cost_within_budget = _within(cost_model, "estimated_annual_cost_bps", "budget_bps")
+        _c("cost_evidence", None if cost_model is None or cost_within_budget is None
+           else cost_flags and cost_within_budget,
+           cost_model)
+        walk_forward_complete = all(_mapping_flag(walk_forward, key) is True for key in
+                                    ("selection_frozen", "holdout_complete", "holdout_net_positive"))
+        _c("walk_forward_holdout", None if walk_forward is None else walk_forward_complete,
+           walk_forward)
+        feasible = _mapping_flag(implementation, "feasible")
+        borrow_required = (implementation or {}).get("borrow_required") \
+            if isinstance(implementation, dict) else None
+        borrow_ok = borrow_required is False or (
+            borrow_required is True and _mapping_flag(implementation, "borrow_evidence") is True
+        )
+        _c("implementation_and_borrow",
+           None if feasible is None or borrow_required is None else feasible and borrow_ok,
+           implementation)
         if cov:
             worst = min(v for _, v in cov)
             _c("no_crisis_worse_than_limit", worst > ALPHA_MAX_CRISIS_LOSS,
@@ -215,8 +300,24 @@ def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
         else:
             _c("crisis_stress_coverage", None, "no covered crisis windows supplied")
         _c("leave_one_out_risk_reduction",
-           None if leave_one_out_risk_reduction is None else leave_one_out_risk_reduction > 0,
-           {"value": leave_one_out_risk_reduction, "minimum": "> 0"})
+           None if leave_one_out_risk_reduction is None
+           else leave_one_out_risk_reduction >= DIVERSIFIER_MIN_RISK_REDUCTION,
+           {"value": leave_one_out_risk_reduction,
+            "minimum": DIVERSIFIER_MIN_RISK_REDUCTION,
+            "unit": "relative reduction in predeclared portfolio risk metric"})
+        _c("predeclared_risk_metric",
+           None if risk_reduction_metric is None
+           else isinstance(risk_reduction_metric, str) and bool(risk_reduction_metric.strip()),
+           {"metric": risk_reduction_metric})
+        _c("turnover_evidence", _within(turnover, "annual_turnover", "annual_turnover_limit"),
+           turnover)
+        diversifier_flags = all(_mapping_flag(cost_model, key) is True for key in
+                                ("validated", "includes_turnover", "net_contribution_positive"))
+        diversifier_cost = _within(cost_model, "estimated_annual_cost_bps", "budget_bps")
+        _c("cost_evidence", None if cost_model is None or diversifier_cost is None
+           else diversifier_flags and diversifier_cost, cost_model)
+        _c("liquidity_evidence", _liquidity_complete(liquidity), liquidity)
+        _c("implementation_feasible", _mapping_flag(implementation, "feasible"), implementation)
     else:
         if len(cov) >= HEDGE_MIN_WINDOWS:
             pos = [k for k, v in cov if v > 0]
@@ -226,6 +327,28 @@ def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
         else:
             _c("pays_in_a_majority_of_crises", None,
                f"only {len(cov)} covered windows — hedging is UNVERIFIED, not merely unproven")
+        convexity_measured = _mapping_flag(convexity, "measured")
+        payoff_slope = _number(convexity, "payoff_slope")
+        _c("positive_convexity",
+           None if convexity_measured is None or payoff_slope is None
+           else convexity_measured and payoff_slope > 0, convexity)
+        _c("liquidity_evidence", _liquidity_complete(liquidity), liquidity)
+        _c("annual_bleed_within_premium_budget",
+           None if annual_bleed is None or premium_budget is None
+           else 0 <= annual_bleed <= premium_budget and premium_budget >= 0,
+           {"annual_bleed": annual_bleed, "premium_budget": premium_budget,
+            "unit": "fraction of NAV per year"})
+        implementation_cost_ok = _within(
+            implementation_cost, "estimated_annual_cost_bps", "budget_bps")
+        _c("implementation_cost_within_budget",
+           None if implementation_cost is None or implementation_cost_ok is None
+           else _mapping_flag(implementation_cost, "measured") is True and implementation_cost_ok,
+           implementation_cost)
+        _c("implementation_feasible", _mapping_flag(implementation, "feasible"), implementation)
+        monitor_complete = all(_mapping_flag(forward_monitoring, key) is True for key in
+                               ("pre_registered", "active", "bleed_and_payoff_tracked"))
+        _c("forward_monitoring", None if forward_monitoring is None else monitor_complete,
+           forward_monitoring)
 
     unresolved = [c["check"] for c in checks if c["passed"] is None]
     failed = [c["check"] for c in checks if c["passed"] is False]
@@ -235,18 +358,18 @@ def pod_admission_routed(*, role: str, corr_to_book=None, deflated_prob=None,
     elif unresolved:
         reason = f"INCOMPLETE — could not evaluate {', '.join(unresolved)}; absence of evidence does not admit"
     else:
-        reason = ("crisis-verified hedge" if role == "hedge"
-                  else "portfolio diversifier survives tail, stress and risk-reduction tests"
+        reason = ("operationally verified crisis hedge" if role == "hedge"
+                  else "portfolio diversifier survives contribution, tail and implementation tests"
                   if role == "diversifier"
-                  else "alpha survives multiplicity, correlation, tail and stress")
+                  else "alpha survives net, deflated, holdout, crisis and implementation tests")
     return {"admit": admit, "role": role, "reason": reason, "checks": checks}
 
 
 def persist_combined_book(anchor: str | None = None, *, model_version=None, pods=DEFAULT_PODS,
                           region: str = "us", label: str = "combined") -> dict:
-    """FREE. Build the LIVE combined book = equal-CAPITAL sum of the pod books' name weights (read from
+    """FREE. Build the sealed PAPER book = equal-CAPITAL sum of pod name weights (read from
     paper_book_positions; persist the pods first). Equal capital (no fitted/backtest weights) keeps it
-    Goodhart-clean for the live track. Persisted under book_type=`label`; settle_book/book_public_record handle
+    fixed for the forward paper track. Persisted under book_type=`label`; settle_book/book_public_record handle
     it generically. Merging a dollar-neutral pod with a long-only pod yields a 'core + market-neutral overlay'
     book (net between 0 and 1). Never raises."""
     from . import forward_ledger as fl
@@ -326,12 +449,12 @@ def drop_de_admitted(specs, *, who: str = "combined_book"):
 
 
 def admit_registered_pod_specs(specs, *, who: str = "combined_book"):
-    """Apply the frozen, role-aware admission policy to a post-de-admission roster.
+    """Apply the frozen admission policy to a combined paper-research roster.
 
     Candidates that fail or have unresolved evidence remain available through
-    their own forward tracks, but cannot silently enter a combined-book seal.
+    their own forward tracks, but cannot silently enter a combined paper-book seal.
     The call is deliberately kept at the roster boundary: the monthly runner
-    can still accrue every pod while the live book receives only admitted legs.
+    can still accrue every pod. This roster does not authorize real capital.
     """
     from .pod_admission_policy import filter_registered_pod_specs
 
@@ -398,7 +521,7 @@ def is_clean_seal(book_type: str, anchor: str) -> bool:
 
 
 def default_multistrat_specs():
-    """Build the default roster after de-admission and role-aware admission."""
+    """Build the default combined paper roster after role-aware admission."""
     from . import forward_ledger as fl
     from . import rotation_pod as rp
     from . import futures_pod as fp
@@ -414,8 +537,8 @@ def default_multistrat_specs():
             # real contracts, 16x the sleeve Sharpe, same corr_to_SPY -0.02. Swapped at a FRESH anchor (write-once).
             (fp.FUTURES_MODEL_VERSION, "futures_trend"),
             (cp.CARRY_MODEL_VERSION, "carry_curve"),
-            # E7-3b: the MID-TERM (VIXM) long-vol CRISIS-HEDGE sleeve — admitted via the combined-overlay test
-            # (helps the combined book: maxDD -11.4%->-8.2%, Sharpe 0.86->0.99; front-month VIXY hurt it).
+            # Long-vol previously cleared the narrower overlay test. Under role-routed v2 it remains
+            # paper-only until convexity, liquidity, bleed, cost and monitoring evidence is complete.
             (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt"),
             # 1G: country/regional-equity rotation — crisis-hedge diversifier (corr +0.065 to the US-sector pod →
             # not redundant; positive dotcom/GFC/COVID). See deterministic_multistrat_specs.
@@ -425,10 +548,11 @@ def default_multistrat_specs():
 
 
 def deterministic_multistrat_specs():
-    """Build the deterministic roster after de-admission and role-aware admission.
+    """Build the deterministic combined paper roster after role-aware admission.
 
     Candidates continue accruing through their own forward tracks; only
-    admitted legs are eligible for a combined-book seal.
+    admitted legs are eligible for a combined paper-book seal. This does not
+    authorize real capital.
     """
     from . import qv_pod as qp
     from . import rotation_pod as rp
@@ -446,25 +570,25 @@ def deterministic_multistrat_specs():
             (fp.FUTURES_MODEL_VERSION, "futures_trend"),
             (cp.CARRY_MODEL_VERSION, "carry_curve"),
             (th.TAIL_MT_MODEL_VERSION, "long_vol_tail_mt"),
-            # 1G: country/regional-equity rotation — ADMITTED 2026-07-27 as a crisis-hedge diversifier (net Sharpe
+            # Historical status: admitted 2026-07-27 under the superseded gate (net Sharpe
             # 0.19, corr +0.09 to SPY, -0.07 to the book, and only +0.065 to the US-SECTOR rotation pod → NOT
             # redundant; positive in dotcom/GFC/COVID). Deep 1997+ international ETF panel.
             (crp.COUNTRY_MODEL_VERSION, "country_rotation"),
-            # Breadth Tier-1 #1: COT positioning (fade crowded-spec extremes on 14 futures) — ADMITTED 2026-07-28
+            # Historical status: COT positioning was admitted 2026-07-28 under the superseded gate
             # (net Sharpe 0.29, H1 0.28/H2 0.35 robust OOS, corr -0.166 to the book, -0.14 to the trend pod).
             (ctp.COT_MODEL_VERSION, "cot_positioning"),
             # Breadth Tier-1 #2 (SALVAGED): IG credit carry (LQD-vs-IEF duration-hedged, Baa spread level-z) —
-            # ADMITTED 2026-07-28. The Sprint-1 HYG reject was a signal/instrument mismatch; matching the Baa (IG)
+            # Historically admitted 2026-07-28 under the superseded gate. Matching the Baa (IG)
             # signal to LQD (IG) + a deep 1990+ z-window flips it: net 0.24, H1 0.11/H2 0.52 (both +), corr_book
             # 0.195 (<0.30), corr_carry_curve -0.13 (a distinct credit axis, not the duration pod). Low-weight.
             (cdp.CREDIT_MODEL_VERSION, "credit_carry"),
-            # Breadth: G10 FX carry (LS top/bottom-3 by rate differential) — ADMITTED 2026-07-28. A NEW asset class
+            # Historical status: G10 FX carry was admitted 2026-07-28 under the superseded gate. A new asset class
             # (currencies): net Sharpe 0.389, H1 0.53/H2 0.25 both +, corr_book -0.161 (<0.30, admits on the Sharpe
             # arm). Risk-ON / crisis-fragile (GFC -0.18) → NOT a hedge; DD-guard/low-weight contains the tail.
-            # Analysis via net_return_series; live seal settles through forward_ledger._fx_fwd_return (DEX+rate hook).
+            # Analysis via net_return_series; paper seal settles through forward_ledger._fx_fwd_return.
             (fxp.FX_MODEL_VERSION, "fx_carry"),
-            # 2C: merger-arb (deal-completion premium, EDGAR cash deals 2001+) — ADMITTED (net Sharpe 0.42, corr
-            # -0.13 to the hedge sleeve). Was built + admitted but ORPHANED on an unmerged branch; rescued 2026-07-28.
+            # Historical status: merger-arb was admitted under the superseded gate (net Sharpe 0.42, corr
+            # -0.13 to the hedge sleeve). It remains available on its individual paper track.
             # CRISIS-FRAGILE (GFC -1.09, maxDD -57%) — a decorrelated return stream, NOT drawdown insurance; the
             # drawdown-stop / risk-parity tracks contain its tail.
             (mgp.MERGER_MODEL_VERSION, "merger_arb")],
@@ -1053,7 +1177,7 @@ def _summary(o) -> str:
         L.append(f"  [{key}] pods={d['pods']} pod_vol={d['pod_vol']}")
         L.append(f"      corr={d['pod_corr_matrix']}")
         for name, s in d["schemes"].items():
-            tag = "  [SEALED LIVE]" if name == d["sealed_scheme"] else "  [illustrative]"
+            tag = "  [SEALED PAPER]" if name == d["sealed_scheme"] else "  [illustrative]"
             L.append(f"      {name:14s}{tag} Sharpe={s['sharpe']} vol={s['ann_vol']} maxDD={s['max_drawdown']} "
                      f"decorr={s['decorrelation_ratio']} lev@{d['vol_target']}=x{s['vol_target_leverage']}")
         L.append(f"      -> {d['decorrelation_note']}")

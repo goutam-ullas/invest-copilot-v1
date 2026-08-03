@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date
 from typing import Any
 
 from sqlalchemy import text
@@ -33,56 +32,130 @@ log = logging.getLogger(__name__)
 # ── Regime ruleset ────────────────────────────────────────────────────
 
 
-def classify_growth_inflation(panel: dict[str, float]) -> dict[str, Any]:
+def classify_growth_inflation(panel: dict[str, Any]) -> dict[str, Any]:
     """Classify the portfolio-relevant growth/inflation quadrant.
 
     The existing cycle label answers "where are we in the business cycle?".
-    This second axis answers "is nominal pressure rising or falling?". It is
-    intentionally transparent: each observation contributes one positive,
-    negative, or neutral vote, and missing data lowers confidence rather than
-    becoming a fabricated zero.
+    This second axis answers "is nominal pressure rising or falling?".
+    Direction is the primary signal and the current level is confirmation.
+    Missing, stale, or directionless observations cannot vote. Confidence is
+    the product of coverage, freshness, and agreement rather than a count of
+    populated values.
     """
     growth_observations: dict[str, dict[str, Any]] = {}
     inflation_observations: dict[str, dict[str, Any]] = {}
 
-    def _growth(key: str, value: float | None, *, positive: float, negative: float) -> None:
-        if value is None:
-            return
-        v = float(value)
-        signal = "positive" if v > positive else "negative" if v < negative else "neutral"
-        growth_observations[key] = {"value": v, "signal": signal}
+    metadata = panel.get("_indicator_meta") or {}
 
-    def _inflation(key: str, value: float | None, *, high: float, low: float) -> None:
+    def _observe(
+        target: dict[str, dict[str, Any]], key: str, value: float | None,
+        *, positive: float, negative: float,
+    ) -> None:
         if value is None:
             return
         v = float(value)
-        signal = "high" if v > high else "low" if v < low else "neutral"
-        inflation_observations[key] = {"value": v, "signal": signal}
+        meta = dict(metadata.get(key) or {})
+        level_score = 1 if v > positive else -1 if v < negative else 0
+        direction = meta.get("direction")
+        direction_score = 1 if direction == "rising" else -1 if direction == "falling" else 0
+        acceleration_direction = meta.get("acceleration_direction") or "insufficient_data"
+        acceleration_score = (
+            1 if acceleration_direction == "accelerating"
+            else -1 if acceleration_direction == "decelerating"
+            else 0 if acceleration_direction == "stable"
+            else None
+        )
+        usable = bool(meta.get("fresh")) and direction in {"rising", "falling", "stable"}
+        composite = 0.65 * direction_score + 0.35 * level_score if usable else None
+        if composite and acceleration_score is not None:
+            adjusted = composite + 0.05 * acceleration_score
+            # Acceleration confirms or tempers the primary result. It cannot
+            # reverse the sign established by current level and direction.
+            composite = max(0.01, adjusted) if composite > 0 else min(-0.01, adjusted)
+            composite = max(-1.0, min(1.0, composite))
+        signal = (
+            "positive" if composite is not None and composite >= 0.15
+            else "negative" if composite is not None and composite <= -0.15
+            else "neutral" if composite is not None
+            else "unresolved"
+        )
+        target[key] = {
+            "value": v,
+            "level_score": level_score,
+            "direction": direction or "insufficient_data",
+            "direction_score": direction_score if usable else None,
+            "acceleration": meta.get("acceleration"),
+            "acceleration_direction": acceleration_direction,
+            "acceleration_score": acceleration_score,
+            "composite_score": round(composite, 4) if composite is not None else None,
+            "signal": signal,
+            "usable": usable,
+            "asof_date": meta.get("asof_date"),
+            "age_days": meta.get("age_days"),
+            "max_age_days": meta.get("max_age_days"),
+            "fresh": bool(meta.get("fresh")),
+            "freshness_score": float(meta.get("freshness_score") or 0.0),
+        }
 
     # All thresholds are deliberately broad state boundaries, not forecasts.
-    _growth("gdpnow", panel.get("gdpnow"), positive=0.5, negative=-0.5)
-    _growth("lei_yoy", panel.get("lei_yoy"), positive=0.5, negative=-0.5)
-    _growth("payems_mom", panel.get("payems_mom"), positive=50.0, negative=-50.0)
-    _growth("retail_yoy", panel.get("retail_yoy"), positive=1.0, negative=-1.0)
+    _observe(growth_observations, "gdpnow", panel.get("gdpnow"), positive=0.5, negative=-0.5)
+    _observe(growth_observations, "lei_yoy", panel.get("lei_yoy"), positive=0.5, negative=-0.5)
+    _observe(growth_observations, "payems_mom", panel.get("payems_mom"), positive=50.0, negative=-50.0)
+    _observe(growth_observations, "retail_yoy", panel.get("retail_yoy"), positive=1.0, negative=-1.0)
 
-    _inflation("cpi_yoy", panel.get("cpi_yoy"), high=3.0, low=2.0)
-    _inflation("core_cpi_yoy", panel.get("core_cpi_yoy"), high=3.0, low=2.0)
-    _inflation("pce_yoy", panel.get("pce_yoy"), high=3.0, low=2.0)
-    _inflation("t5yifr", panel.get("t5yifr"), high=2.75, low=2.0)
+    _observe(inflation_observations, "cpi_yoy", panel.get("cpi_yoy"), positive=3.0, negative=2.0)
+    _observe(inflation_observations, "core_cpi_yoy", panel.get("core_cpi_yoy"), positive=3.0, negative=2.0)
+    _observe(inflation_observations, "pce_yoy", panel.get("pce_yoy"), positive=3.0, negative=2.0)
+    _observe(inflation_observations, "t5yifr", panel.get("t5yifr"), positive=2.75, negative=2.0)
 
-    growth_votes = [
-        1 if row["signal"] == "positive" else -1 if row["signal"] == "negative" else 0
-        for row in growth_observations.values()
-    ]
-    inflation_votes = [
-        1 if row["signal"] == "high" else -1 if row["signal"] == "low" else 0
-        for row in inflation_observations.values()
-    ]
+    def _dimension(rows: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        usable = [row for row in rows.values() if row["usable"]]
+        coverage = len(usable) / 4.0
+        freshness = sum(row["freshness_score"] for row in usable) / len(usable) if usable else 0.0
+        signs = [row["signal"] for row in usable]
+        agreement = max((signs.count(label) for label in {"positive", "negative", "neutral"}), default=0)
+        agreement = agreement / len(signs) if signs else 0.0
+        score = sum(row["composite_score"] for row in usable) / len(usable) if usable else None
+        resolved = len(usable) >= 2 and coverage >= 0.5
+        confidence = coverage * freshness * agreement if resolved else 0.0
+        return {
+            "score": score,
+            "resolved": resolved,
+            "coverage": coverage,
+            "freshness": freshness,
+            "agreement": agreement,
+            "confidence": confidence,
+        }
 
-    growth_score = (sum(growth_votes) / len(growth_votes)) if growth_votes else None
-    inflation_score = (sum(inflation_votes) / len(inflation_votes)) if inflation_votes else None
+    growth = _dimension(growth_observations)
+    inflation = _dimension(inflation_observations)
+    growth_score = growth["score"]
+    inflation_score = inflation["score"]
 
-    if growth_score is None:
+    def _level(rows: dict[str, dict[str, Any]], labels: tuple[str, str, str]) -> str:
+        fresh = [row for row in rows.values() if row["fresh"]]
+        if len(fresh) < 2 or len(fresh) / 4.0 < 0.5:
+            return "insufficient_data"
+        score = sum(row["level_score"] for row in fresh) / len(fresh)
+        return labels[0] if score >= 0.25 else labels[1] if score <= -0.25 else labels[2]
+
+    def _direction(rows: dict[str, dict[str, Any]]) -> str:
+        usable = [row for row in rows.values() if row["usable"]]
+        if len(usable) < 2 or len(usable) / 4.0 < 0.5:
+            return "insufficient_data"
+        score = sum(row["direction_score"] for row in usable) / len(usable)
+        if score >= 0.25:
+            return "rising"
+        if score <= -0.25:
+            return "falling"
+        return "stable" if all(row["direction"] == "stable" for row in usable) else "mixed"
+
+    growth_level = _level(growth_observations, ("strong", "weak", "mixed"))
+    inflation_level = _level(inflation_observations, ("high", "low", "near_target"))
+    growth_direction = _direction(growth_observations)
+    inflation_direction = _direction(inflation_observations)
+
+    if not growth["resolved"]:
         growth_state = "insufficient_data"
     elif growth_score >= 0.25:
         growth_state = "expansion"
@@ -91,7 +164,7 @@ def classify_growth_inflation(panel: dict[str, float]) -> dict[str, Any]:
     else:
         growth_state = "mixed"
 
-    if inflation_score is None:
+    if not inflation["resolved"]:
         inflation_state = "insufficient_data"
     elif inflation_score >= 0.25:
         inflation_state = "high"
@@ -102,34 +175,48 @@ def classify_growth_inflation(panel: dict[str, float]) -> dict[str, Any]:
 
     quadrant = {
         ("expansion", "low"): "goldilocks",
-        ("expansion", "stable"): "goldilocks",
         ("expansion", "high"): "reflation",
         ("contraction", "high"): "stagflation",
-        ("contraction", "stable"): "recession_disinflation",
         ("contraction", "low"): "recession_disinflation",
     }.get((growth_state, inflation_state), "mixed")
 
-    observed = len(growth_observations) + len(inflation_observations)
-    confidence = min(1.0, observed / 8.0) if observed else 0.0
+    confidence = (growth["confidence"] + inflation["confidence"]) / 2.0
     unresolved = []
-    if len(growth_observations) < 2:
+    if not growth["resolved"]:
         unresolved.append("growth")
-    if len(inflation_observations) < 2:
+    if not inflation["resolved"]:
         unresolved.append("inflation")
+    evidence_dates = [
+        row["asof_date"] for row in (*growth_observations.values(), *inflation_observations.values())
+        if row.get("asof_date")
+    ]
 
     return {
         "growth_state": growth_state,
         "inflation_state": inflation_state,
+        "growth_level": growth_level,
+        "growth_direction": growth_direction,
+        "inflation_level": inflation_level,
+        "inflation_direction": inflation_direction,
+        "state_semantics": {
+            "growth_state": "direction-led composite of growth direction and level",
+            "inflation_state": "direction-led inflation pressure; not the inflation level",
+        },
         "growth_inflation_regime": quadrant,
         "growth_score": round(growth_score, 4) if growth_score is not None else None,
         "inflation_score": round(inflation_score, 4) if inflation_score is not None else None,
         "confidence": round(confidence, 4),
+        "confidence_components": {
+            "growth": {key: round(value, 4) for key, value in growth.items() if key not in {"score", "resolved"}},
+            "inflation": {key: round(value, 4) for key, value in inflation.items() if key not in {"score", "resolved"}},
+        },
+        "evidence_asof_date": max(evidence_dates) if evidence_dates else panel.get("_evidence_asof_date"),
         "observations": {"growth": growth_observations, "inflation": inflation_observations},
         "unresolved_dimensions": unresolved,
     }
 
 
-def classify_regime(panel: dict[str, float]) -> dict:
+def classify_regime(panel: dict[str, Any]) -> dict:
     """Apply the deterministic regime ruleset to a panel snapshot.
 
     `panel` is the dict returned by `macro_panel.get_latest_panel`.
@@ -200,6 +287,10 @@ def classify_regime(panel: dict[str, float]) -> dict:
         "active_signals": signals,
         "growth_state": dimensions["growth_state"],
         "inflation_state": dimensions["inflation_state"],
+        "growth_level": dimensions["growth_level"],
+        "growth_direction": dimensions["growth_direction"],
+        "inflation_level": dimensions["inflation_level"],
+        "inflation_direction": dimensions["inflation_direction"],
         "growth_inflation_regime": dimensions["growth_inflation_regime"],
         "regime_confidence": dimensions["confidence"],
         "regime_dimensions": dimensions,
@@ -303,7 +394,7 @@ def classify_regional_regime(region: str, panel: dict[str, float] | None = None)
 
 def refresh_macro_regime(conn=None) -> dict:
     """Read the latest panel, classify, persist one row in macro_regime.
-    Idempotent on (asof_date) — re-running today's classification
+    Idempotent on the latest evidence date — re-running a classification
     updates the row in place. Returns the classification dict."""
     owns_conn = conn is None
     if owns_conn:
@@ -316,7 +407,7 @@ def refresh_macro_regime(conn=None) -> dict:
     try:
         from .macro_panel import get_latest_panel, get_trend
 
-        panel = get_latest_panel(conn)
+        panel = get_latest_panel(conn, include_metadata=True)
         if not panel:
             log.warning("macro_regime: panel empty, skipping")
             return {}
@@ -335,7 +426,11 @@ def refresh_macro_regime(conn=None) -> dict:
             return {}
 
         is_pg = conn.engine.dialect.name != "sqlite"
-        asof = date.today().isoformat()
+        asof = result.get("regime_dimensions", {}).get("evidence_asof_date")
+        if not asof:
+            log.warning("macro_regime: no evidence vintage, skipping persistence")
+            return {}
+        result["asof_date"] = asof
         params = {
             "asof": asof,
             "regime": result["regime"],
@@ -460,6 +555,14 @@ def get_latest_regime(conn=None) -> dict | None:
             "active_signals": signals or [],
             "growth_state": row[6] if extended else None,
             "inflation_state": row[7] if extended else None,
+            "growth_level": (dimensions or {}).get("growth_level")
+            if isinstance(dimensions, dict) else None,
+            "growth_direction": (dimensions or {}).get("growth_direction")
+            if isinstance(dimensions, dict) else None,
+            "inflation_level": (dimensions or {}).get("inflation_level")
+            if isinstance(dimensions, dict) else None,
+            "inflation_direction": (dimensions or {}).get("inflation_direction")
+            if isinstance(dimensions, dict) else None,
             "growth_inflation_regime": (dimensions or {}).get("growth_inflation_regime")
             if isinstance(dimensions, dict) else None,
             "regime_confidence": float(row[8]) if extended and row[8] is not None else None,

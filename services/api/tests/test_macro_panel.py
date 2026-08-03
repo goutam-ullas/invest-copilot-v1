@@ -76,6 +76,87 @@ def test_get_latest_panel_empty(db_engine, monkeypatch):
         assert panel == {}
 
 
+def test_get_latest_panel_can_include_vintage_freshness_and_trend(db_engine):
+    from app.engines import macro_panel as mp
+
+    with db_engine.begin() as conn:
+        mp._upsert_panel_row(conn, "2026-04-01", "cpi_yoy", 3.5, "fred", "inflation")
+        mp._upsert_panel_row(conn, "2026-07-01", "cpi_yoy", 3.0, "fred", "inflation")
+
+    with db_engine.connect() as conn:
+        panel = mp.get_latest_panel(
+            conn, include_metadata=True, reference_date="2026-08-03"
+        )
+
+    meta = panel["_indicator_meta"]["cpi_yoy"]
+    assert panel["cpi_yoy"] == pytest.approx(3.0)
+    assert meta["asof_date"] == "2026-07-01"
+    assert meta["prior_asof_date"] == "2026-04-01"
+    assert meta["direction"] == "falling"
+    assert meta["acceleration_direction"] == "insufficient_data"
+    assert meta["fresh"] is True
+    assert meta["age_days"] == 33
+
+
+def test_regime_metadata_derives_accelerating_and_decelerating_signals(db_engine):
+    from app.engines import macro_panel as mp
+
+    with db_engine.begin() as conn:
+        for asof, cpi, core in (
+            ("2026-01-01", 3.0, 2.0),
+            ("2026-04-01", 3.2, 3.0),
+            ("2026-07-01", 3.8, 3.2),
+        ):
+            mp._upsert_panel_row(conn, asof, "cpi_yoy", cpi, "fred", "inflation")
+            mp._upsert_panel_row(conn, asof, "core_cpi_yoy", core, "fred", "inflation")
+
+    with db_engine.connect() as conn:
+        panel = mp.get_latest_panel(
+            conn, include_metadata=True, reference_date="2026-08-03"
+        )
+
+    cpi = panel["_indicator_meta"]["cpi_yoy"]
+    core = panel["_indicator_meta"]["core_cpi_yoy"]
+    assert cpi["acceleration"] == pytest.approx(0.4)
+    assert cpi["acceleration_direction"] == "accelerating"
+    assert core["acceleration"] == pytest.approx(-0.8)
+    assert core["acceleration_direction"] == "decelerating"
+
+
+def test_regime_metadata_acceleration_requires_three_spaced_observations(db_engine):
+    from app.engines import macro_panel as mp
+
+    with db_engine.begin() as conn:
+        mp._upsert_panel_row(conn, "2026-05-01", "pce_yoy", 2.8, "fred", "inflation")
+        mp._upsert_panel_row(conn, "2026-07-01", "pce_yoy", 3.0, "fred", "inflation")
+
+    with db_engine.connect() as conn:
+        panel = mp.get_latest_panel(
+            conn, include_metadata=True, reference_date="2026-08-03"
+        )
+
+    meta = panel["_indicator_meta"]["pce_yoy"]
+    assert meta["acceleration"] is None
+    assert meta["acceleration_direction"] == "insufficient_data"
+
+
+def test_regime_metadata_marks_old_indicator_stale(db_engine):
+    from app.engines import macro_panel as mp
+
+    with db_engine.begin() as conn:
+        mp._upsert_panel_row(conn, "2025-01-01", "t5yifr", 2.5, "fred", "inflation")
+        mp._upsert_panel_row(conn, "2025-02-01", "t5yifr", 2.7, "fred", "inflation")
+
+    with db_engine.connect() as conn:
+        panel = mp.get_latest_panel(
+            conn, include_metadata=True, reference_date="2026-08-03"
+        )
+
+    meta = panel["_indicator_meta"]["t5yifr"]
+    assert meta["fresh"] is False
+    assert meta["freshness_score"] == 0.0
+
+
 def test_get_trend_insufficient_history(db_engine):
     """get_trend returns None when fewer than 2 points."""
     from app.engines import macro_panel as mp

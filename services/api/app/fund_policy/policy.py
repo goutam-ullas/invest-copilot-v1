@@ -1,0 +1,406 @@
+"""Executable policy-portfolio specification for master-plan v2.
+
+This module encodes planning policy, validation gates, and exposure-accounting
+rules. It does not select securities, authorize capital, or provide trading
+advice. Percentages are decimal fractions of NAV unless explicitly identified
+as notional, risk contribution, or annual premium.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any, Iterable
+
+
+POLICY_VERSION = "master-plan-v2.0-2026-08-03"
+POLICY_PURPOSE = "planning_policy_not_trading_advice"
+_TOLERANCE = 1e-9
+
+
+@dataclass(frozen=True)
+class Band:
+    minimum: float
+    target: float
+    maximum: float
+    unit: str
+
+
+@dataclass(frozen=True)
+class NavSleeve:
+    sleeve_id: str
+    label: str
+    role: str
+    band: Band
+    liquid_collateral_eligible: bool = False
+    authorization_status: str = "not_authorized"
+
+
+@dataclass(frozen=True)
+class AumTier:
+    tier_id: str
+    minimum_aum: float
+    maximum_aum: float
+    minimum_inclusive: bool
+    maximum_inclusive: bool
+    nav_allocation: tuple[NavSleeve, ...]
+    direct_futures_permitted: bool
+    maximum_single_issuer_nav: float
+    maximum_equity_nav: float
+
+
+@dataclass(frozen=True)
+class MandateInputs:
+    """Facts that must be confirmed before policy approval can be considered."""
+
+    capital: float | None = None
+    base_currency: str | None = None
+    tax_jurisdiction: str | None = None
+    liabilities_confirmed: bool = False
+    liquidity_needs_confirmed: bool = False
+
+
+@dataclass(frozen=True)
+class ValidationIssue:
+    code: str
+    field: str
+    message: str
+
+    def to_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class PolicySnapshot:
+    policy_version: str
+    purpose: str
+    status: str
+    inputs: MandateInputs
+    aum_tier: AumTier | None
+    nav_allocation: tuple[NavSleeve, ...]
+    futures_collateral: Band
+    overlay_gross_notional: Band
+    portfolio_volatility: Band
+    annual_option_premium: Band
+    risk_budget: dict[str, Any]
+    policy_benchmark: dict[str, Any]
+    cash_plus_hurdle: dict[str, Any]
+    caps: dict[str, float] | None
+    authorization: dict[str, Any]
+    validation_errors: tuple[ValidationIssue, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _sleeve(
+    sleeve_id: str,
+    label: str,
+    role: str,
+    minimum: float,
+    target: float,
+    maximum: float,
+    collateral_eligible: bool = False,
+) -> NavSleeve:
+    return NavSleeve(
+        sleeve_id=sleeve_id,
+        label=label,
+        role=role,
+        band=Band(minimum, target, maximum, "funded_nav"),
+        liquid_collateral_eligible=collateral_eligible,
+    )
+
+
+TIER_1_NAV: tuple[NavSleeve, ...] = (
+    _sleeve("liquidity_collateral_reserve", "Liquidity and collateral reserve", "liquidity", 0.25, 0.30, 0.40, True),
+    _sleeve("global_equity_core", "Diversified global equity core", "growth", 0.35, 0.45, 0.50),
+    _sleeve("active_long_only", "Active long-only", "alpha", 0.00, 0.00, 0.03),
+    _sleeve("nominal_treasuries", "Intermediate nominal Treasuries", "diversification", 0.05, 0.08, 0.12, True),
+    _sleeve("tips", "TIPS", "diversification", 0.05, 0.07, 0.10, True),
+    _sleeve("gold", "Gold", "hedge", 0.02, 0.03, 0.05),
+    _sleeve("broad_commodities", "Broad commodities", "hedge", 0.00, 0.02, 0.03),
+    _sleeve("funded_trend_vehicle", "Funded trend vehicle", "diversification", 0.00, 0.00, 0.03),
+    _sleeve("hedge_premium_reserve", "Hedge-premium reserve", "hedge", 0.00, 0.00, 0.01, True),
+    _sleeve("research_transition_reserve", "Research and transition reserve", "research", 0.03, 0.05, 0.10, True),
+)
+
+TIER_2_NAV: tuple[NavSleeve, ...] = (
+    _sleeve("liquidity_collateral_reserve", "Liquidity and collateral reserve", "liquidity", 0.20, 0.25, 0.35, True),
+    _sleeve("global_equity_core", "Diversified global equity core", "growth", 0.35, 0.40, 0.45),
+    _sleeve("active_long_only", "Active long-only", "alpha", 0.00, 0.05, 0.08),
+    _sleeve("nominal_treasuries", "Intermediate nominal Treasuries", "diversification", 0.05, 0.07, 0.12, True),
+    _sleeve("tips", "TIPS", "diversification", 0.05, 0.07, 0.10, True),
+    _sleeve("gold", "Gold", "hedge", 0.02, 0.04, 0.05),
+    _sleeve("broad_commodities", "Broad commodities", "hedge", 0.00, 0.02, 0.03),
+    _sleeve("funded_trend_vehicle", "Funded trend vehicle", "diversification", 0.00, 0.05, 0.08),
+    _sleeve("hedge_premium_reserve", "Hedge-premium reserve", "hedge", 0.00, 0.01, 0.02, True),
+    _sleeve("research_transition_reserve", "Research and transition reserve", "research", 0.03, 0.04, 0.08, True),
+)
+
+AUM_TIERS: tuple[AumTier, ...] = (
+    AumTier(
+        tier_id="tier_1_below_500k",
+        minimum_aum=0.0,
+        maximum_aum=500_000.0,
+        minimum_inclusive=False,
+        maximum_inclusive=False,
+        nav_allocation=TIER_1_NAV,
+        direct_futures_permitted=False,
+        maximum_single_issuer_nav=0.05,
+        maximum_equity_nav=0.55,
+    ),
+    AumTier(
+        tier_id="tier_2_500k_to_1m",
+        minimum_aum=500_000.0,
+        maximum_aum=1_000_000.0,
+        minimum_inclusive=True,
+        maximum_inclusive=True,
+        nav_allocation=TIER_2_NAV,
+        direct_futures_permitted=False,
+        maximum_single_issuer_nav=0.05,
+        maximum_equity_nav=0.55,
+    ),
+)
+
+# Direct futures are not authorized for this mandate. These quantities remain
+# explicit so a future, separately approved derivatives policy cannot be
+# confused with funded NAV.
+FUTURES_COLLATERAL = Band(0.00, 0.00, 0.00, "nav_reserved_subset")
+OVERLAY_GROSS_NOTIONAL = Band(0.00, 0.00, 0.00, "gross_notional_over_nav")
+PORTFOLIO_VOLATILITY = Band(0.00, 0.08, 0.10, "annualized_volatility")
+ANNUAL_OPTION_PREMIUM = Band(0.00, 0.00, 0.005, "annual_premium_over_nav")
+ABSOLUTE_OPTION_PREMIUM_CEILING = 0.02
+
+RISK_BUDGET: dict[str, Any] = {
+    "status": "pending_scenario_validation_and_independent_approval",
+    "accounting_unit": "share_of_total_portfolio_risk",
+    "required_measures": [
+        "forecast_volatility_contribution",
+        "realized_volatility_contribution",
+        "expected_shortfall_contribution",
+        "scenario_loss_contribution",
+    ],
+    "portfolio_volatility_target": 0.08,
+    "portfolio_volatility_ceiling": 0.10,
+    "portfolio_drawdown_limit": 0.20,
+    "first_real_capital_pilot_stop_and_review": 0.15,
+    "sleeve_risk_budgets": {},
+}
+
+POLICY_BENCHMARK: dict[str, Any] = {
+    "benchmark_id": "master_plan_v2_provisional_composite",
+    "status": "provisional_pending_policy_approval",
+    "linking_policy": "link_history_when_approved_weights_change_without_rewriting_prior_policy",
+    "components": [
+        {"benchmark": "MSCI ACWI Net Total Return", "weight": 0.45},
+        {"benchmark": "FTSE 3-Month U.S. Treasury Bill Index", "weight": 0.28},
+        {"benchmark": "SG Trend Index", "weight": 0.10},
+        {"benchmark": "Bloomberg U.S. Treasury 7-10 Year Index", "weight": 0.05},
+        {"benchmark": "Bloomberg U.S. TIPS 1-10 Year Index", "weight": 0.05},
+        {"benchmark": "LBMA Gold Price PM in USD", "weight": 0.03},
+        {"benchmark": "Bloomberg Commodity Total Return Index", "weight": 0.02},
+        {"benchmark": "FTSE 3-Month U.S. Treasury Bill Index", "weight": 0.02},
+    ],
+    "portfolio_cost_attribution": {
+        "actual_hedge_premium_spend": {
+            "benchmark_treatment": "excluded_from_benchmark_return",
+            "portfolio_treatment": "reported_separately_as_cost_and_attribution_item",
+            "unit": "annual_premium_over_nav",
+        },
+    },
+    "secondary_comparators": [
+        "60/40 MSCI ACWI/U.S. Treasury portfolio",
+        "starting account",
+    ],
+}
+
+CASH_PLUS_HURDLE: dict[str, Any] = {
+    "cash_proxy": "3-month U.S. Treasury bills",
+    "annualized_spread": 0.025,
+    "measurement_window_years": 7,
+    "measurement_period": "rolling_seven_years_and_complete_market_cycles",
+    "basis": "net_of_ordinary_implementation_costs_before_personal_taxes",
+    "comparison": "annualized_geometric_return",
+}
+
+AUTHORIZATION_POLICY: dict[str, Any] = {
+    "automatic_authorization": False,
+    "capital_deployment_authorized": False,
+    "tier_movement_authorizes_sleeves": False,
+    "unresolved_sleeve_destination": "liquidity_or_diversified_core_subject_to_approved_ips",
+    "required_before_deployment": [
+        "gate_0_account_truth_open",
+        "gate_1_regime_and_scenarios_open",
+        "approved_investment_policy_statement",
+        "approved_policy_benchmark_and_risk_limits",
+        "tax_aware_transition",
+        "independent_approval_for_active_or_hedge_sleeves",
+    ],
+}
+
+
+def policy_for_aum(aum: float) -> AumTier | None:
+    """Return the v2 tier for positive AUM up to and including USD 1 million."""
+    if aum <= 0 or aum > 1_000_000:
+        return None
+    return AUM_TIERS[0] if aum < 500_000 else AUM_TIERS[1]
+
+
+def _validate_band(name: str, band: Band) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    if band.minimum < 0 or band.maximum < 0:
+        issues.append(ValidationIssue("negative_band", name, "Band values cannot be negative."))
+    if not band.minimum <= band.target <= band.maximum:
+        issues.append(ValidationIssue("invalid_band_order", name, "Band must satisfy minimum <= target <= maximum."))
+    return issues
+
+
+def _sum_targets(items: Iterable[NavSleeve]) -> float:
+    return sum(item.band.target for item in items)
+
+
+def _validate_tier(tier: AumTier) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    prefix = f"aum_tiers.{tier.tier_id}"
+    for sleeve in tier.nav_allocation:
+        issues.extend(_validate_band(f"{prefix}.{sleeve.sleeve_id}", sleeve.band))
+        if sleeve.band.unit != "funded_nav":
+            issues.append(ValidationIssue("invalid_nav_unit", sleeve.sleeve_id, "Funded NAV sleeves must use the funded_nav unit."))
+        if sleeve.authorization_status != "not_authorized":
+            issues.append(ValidationIssue("automatic_sleeve_authorization", sleeve.sleeve_id, "Tier definitions cannot authorize sleeves."))
+    if abs(_sum_targets(tier.nav_allocation) - 1.0) > _TOLERANCE:
+        issues.append(ValidationIssue("nav_targets_do_not_sum_to_one", prefix, "Tier funded-NAV targets must sum to 100%."))
+    if sum(s.band.minimum for s in tier.nav_allocation) > 1.0 + _TOLERANCE:
+        issues.append(ValidationIssue("nav_minimums_exceed_nav", prefix, "Funded-NAV minimums cannot exceed 100%."))
+    if sum(s.band.maximum for s in tier.nav_allocation) < 1.0 - _TOLERANCE:
+        issues.append(ValidationIssue("nav_maximums_below_nav", prefix, "Funded-NAV maximums must permit a 100% allocation."))
+    if tier.direct_futures_permitted:
+        issues.append(ValidationIssue("direct_futures_not_authorized", prefix, "Master-plan v2 does not authorize direct futures within the current mandate."))
+    return issues
+
+
+def validate_policy_definition(
+    aum_tiers: tuple[AumTier, ...] = AUM_TIERS,
+    futures_collateral: Band = FUTURES_COLLATERAL,
+    overlay_gross_notional: Band = OVERLAY_GROSS_NOTIONAL,
+    portfolio_volatility: Band = PORTFOLIO_VOLATILITY,
+    annual_option_premium: Band = ANNUAL_OPTION_PREMIUM,
+    benchmark: dict[str, Any] = POLICY_BENCHMARK,
+    authorization: dict[str, Any] = AUTHORIZATION_POLICY,
+) -> list[ValidationIssue]:
+    """Validate v2 consistency, accounting separation, and fail-closed authority."""
+    issues: list[ValidationIssue] = []
+    if len(aum_tiers) != 2:
+        issues.append(ValidationIssue("invalid_tier_count", "aum_tiers", "The up-to-USD-1M mandate must have exactly two tiers."))
+    for tier in aum_tiers:
+        issues.extend(_validate_tier(tier))
+
+    if len(aum_tiers) == 2:
+        first, second = aum_tiers
+        if not (
+            first.minimum_aum == 0.0
+            and first.maximum_aum == 500_000.0
+            and not first.minimum_inclusive
+            and not first.maximum_inclusive
+            and second.minimum_aum == 500_000.0
+            and second.maximum_aum == 1_000_000.0
+            and second.minimum_inclusive
+            and second.maximum_inclusive
+        ):
+            issues.append(ValidationIssue("invalid_tier_boundaries", "aum_tiers", "Tiers must be <500K and 500K-1M inclusive."))
+        first_ids = tuple(s.sleeve_id for s in first.nav_allocation)
+        second_ids = tuple(s.sleeve_id for s in second.nav_allocation)
+        if first_ids != second_ids or len(first_ids) != 10:
+            issues.append(ValidationIssue("inconsistent_tier_sleeves", "aum_tiers", "Both tiers must contain the same ten master-plan v2 sleeves."))
+
+    for name, band in (
+        ("futures_collateral", futures_collateral),
+        ("overlay_gross_notional", overlay_gross_notional),
+        ("portfolio_volatility", portfolio_volatility),
+        ("annual_option_premium", annual_option_premium),
+    ):
+        issues.extend(_validate_band(name, band))
+    if futures_collateral.unit != "nav_reserved_subset":
+        issues.append(ValidationIssue("collateral_must_be_subset", "futures_collateral", "Collateral must be a reserved subset of funded NAV."))
+    if overlay_gross_notional.unit != "gross_notional_over_nav":
+        issues.append(ValidationIssue("invalid_notional_unit", "overlay_gross_notional", "Derivative notional must remain outside funded-NAV weights."))
+    if annual_option_premium.unit != "annual_premium_over_nav":
+        issues.append(ValidationIssue("invalid_premium_unit", "annual_option_premium", "Option premium must be annual spend over NAV."))
+    if futures_collateral.maximum != 0 or overlay_gross_notional.maximum != 0:
+        issues.append(ValidationIssue("derivatives_require_separate_policy", "derivatives", "Current policy cannot authorize direct-futures collateral or derivative notional."))
+    if annual_option_premium.maximum > 0.005 + _TOLERANCE:
+        issues.append(ValidationIssue("initial_premium_ceiling_exceeded", "annual_option_premium", "Initial annual option-premium ceiling is 0.50% of NAV."))
+
+    benchmark_weight = sum(float(component["weight"]) for component in benchmark.get("components", []))
+    if abs(benchmark_weight - 1.0) > _TOLERANCE:
+        issues.append(ValidationIssue("benchmark_does_not_sum_to_one", "policy_benchmark", "Benchmark component weights must sum to 100%."))
+    if benchmark.get("status") != "provisional_pending_policy_approval":
+        issues.append(ValidationIssue("benchmark_not_provisional", "policy_benchmark", "The master-plan v2 benchmark remains provisional."))
+    benchmark_names = [component.get("benchmark", "") for component in benchmark.get("components", [])]
+    if any("hedge-premium spend" in name.lower() for name in benchmark_names):
+        issues.append(ValidationIssue("endogenous_benchmark_component", "policy_benchmark", "Actual hedge-premium spend cannot alter benchmark returns."))
+    hedge_attribution = benchmark.get("portfolio_cost_attribution", {}).get("actual_hedge_premium_spend", {})
+    if hedge_attribution.get("benchmark_treatment") != "excluded_from_benchmark_return":
+        issues.append(ValidationIssue("missing_hedge_cost_separation", "policy_benchmark", "Hedge-premium spend must be excluded from the benchmark and reported separately."))
+    if authorization.get("automatic_authorization") is not False or authorization.get("capital_deployment_authorized") is not False:
+        issues.append(ValidationIssue("automatic_authorization", "authorization", "Policy construction cannot authorize capital deployment."))
+    return issues
+
+
+def validate_mandate(inputs: MandateInputs) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    if inputs.capital is None:
+        issues.append(ValidationIssue("required", "capital", "Confirm deployable capital."))
+    elif inputs.capital <= 0 or inputs.capital > 1_000_000:
+        issues.append(ValidationIssue("outside_policy_aum", "capital", "Capital must be greater than zero and no more than USD 1 million."))
+    if not inputs.base_currency or not inputs.base_currency.strip():
+        issues.append(ValidationIssue("required", "base_currency", "Confirm the policy base currency."))
+    elif len(inputs.base_currency.strip()) != 3:
+        issues.append(ValidationIssue("invalid_currency", "base_currency", "Base currency must be a three-letter code."))
+    if not inputs.tax_jurisdiction or not inputs.tax_jurisdiction.strip():
+        issues.append(ValidationIssue("required", "tax_jurisdiction", "Confirm the applicable tax jurisdiction."))
+    if not inputs.liabilities_confirmed:
+        issues.append(ValidationIssue("unconfirmed", "liabilities", "Confirm liabilities and off-portfolio obligations."))
+    if not inputs.liquidity_needs_confirmed:
+        issues.append(ValidationIssue("unconfirmed", "liquidity_needs", "Confirm 24-month operating and emergency liquidity needs."))
+    return issues
+
+
+def _caps_for_tier(tier: AumTier | None) -> dict[str, float] | None:
+    if tier is None:
+        return None
+    sleeves = {s.sleeve_id: s for s in tier.nav_allocation}
+    return {
+        "minimum_liquidity_nav": sleeves["liquidity_collateral_reserve"].band.minimum,
+        "maximum_single_issuer_nav": tier.maximum_single_issuer_nav,
+        "maximum_equity_nav": tier.maximum_equity_nav,
+        "maximum_active_nav": sleeves["active_long_only"].band.maximum,
+        "maximum_funded_trend_nav": sleeves["funded_trend_vehicle"].band.maximum,
+        "maximum_hedge_reserve_nav": sleeves["hedge_premium_reserve"].band.maximum,
+        "maximum_annual_option_premium_nav": ANNUAL_OPTION_PREMIUM.maximum,
+        "absolute_option_premium_ceiling_requiring_independent_approval": ABSOLUTE_OPTION_PREMIUM_CEILING,
+        "maximum_research_transition_nav": sleeves["research_transition_reserve"].band.maximum,
+    }
+
+
+def build_policy_snapshot(inputs: MandateInputs) -> PolicySnapshot:
+    """Build a serializable snapshot that never authorizes capital automatically."""
+    tier = policy_for_aum(inputs.capital) if inputs.capital is not None else None
+    issues = validate_mandate(inputs) + validate_policy_definition()
+    return PolicySnapshot(
+        policy_version=POLICY_VERSION,
+        purpose=POLICY_PURPOSE,
+        status="blocked" if issues else "pending_policy_approval",
+        inputs=inputs,
+        aum_tier=tier,
+        nav_allocation=tier.nav_allocation if tier is not None else (),
+        futures_collateral=FUTURES_COLLATERAL,
+        overlay_gross_notional=OVERLAY_GROSS_NOTIONAL,
+        portfolio_volatility=PORTFOLIO_VOLATILITY,
+        annual_option_premium=ANNUAL_OPTION_PREMIUM,
+        risk_budget=RISK_BUDGET,
+        policy_benchmark=POLICY_BENCHMARK,
+        cash_plus_hurdle=CASH_PLUS_HURDLE,
+        caps=_caps_for_tier(tier),
+        authorization=AUTHORIZATION_POLICY,
+        validation_errors=tuple(issues),
+    )

@@ -1,102 +1,207 @@
-"""Growth/inflation regime dimensions are transparent and persisted."""
+"""Growth/inflation regimes use fresh directional evidence and persist its vintage."""
 from __future__ import annotations
+
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.engines.macro_regime import classify_growth_inflation, classify_regime, refresh_macro_regime
+from app.engines.macro_regime import (
+    classify_growth_inflation,
+    classify_regime,
+    get_latest_regime,
+    refresh_macro_regime,
+)
 from app.migrations.runner import run_migrations
 
 pytestmark = pytest.mark.unit
 
 
-def test_expansion_with_low_inflation_is_goldilocks():
-    result = classify_growth_inflation({
-        "gdpnow": 2.0,
-        "lei_yoy": 1.0,
-        "payems_mom": 150.0,
-        "retail_yoy": 3.0,
-        "cpi_yoy": 1.8,
-        "core_cpi_yoy": 1.9,
-        "pce_yoy": 1.7,
-        "t5yifr": 1.9,
-    })
+GROWTH = ("gdpnow", "lei_yoy", "payems_mom", "retail_yoy")
+INFLATION = ("cpi_yoy", "core_cpi_yoy", "pce_yoy", "t5yifr")
+
+
+def _panel(
+    values: dict[str, float], directions: dict[str, str], *,
+    stale: set[str] | None = None, accelerations: dict[str, str] | None = None,
+):
+    stale = stale or set()
+    accelerations = accelerations or {}
+    metadata = {}
+    for key in values:
+        is_stale = key in stale
+        metadata[key] = {
+            "asof_date": "2026-08-02" if not is_stale else "2025-12-01",
+            "age_days": 1 if not is_stale else 245,
+            "max_age_days": 50,
+            "fresh": not is_stale,
+            "freshness_score": 1.0 if not is_stale else 0.0,
+            "direction": directions.get(key, "insufficient_data"),
+            "acceleration_direction": accelerations.get(key, "insufficient_data"),
+        }
+    return {**values, "_indicator_meta": metadata, "_evidence_asof_date": "2026-08-02"}
+
+
+def test_rising_growth_and_falling_inflation_is_goldilocks():
+    values = {
+        "gdpnow": 2.0, "lei_yoy": 1.0, "payems_mom": 150.0, "retail_yoy": 3.0,
+        "cpi_yoy": 2.8, "core_cpi_yoy": 2.7, "pce_yoy": 2.6, "t5yifr": 2.4,
+    }
+    directions = {**{key: "rising" for key in GROWTH}, **{key: "falling" for key in INFLATION}}
+
+    result = classify_growth_inflation(_panel(values, directions))
 
     assert result["growth_state"] == "expansion"
     assert result["inflation_state"] == "low"
     assert result["growth_inflation_regime"] == "goldilocks"
     assert result["confidence"] == 1.0
-    assert result["unresolved_dimensions"] == []
+    assert result["evidence_asof_date"] == "2026-08-02"
 
 
-def test_contraction_with_high_inflation_is_stagflation():
-    result = classify_growth_inflation({
-        "gdpnow": -1.0,
-        "lei_yoy": -2.0,
-        "payems_mom": -100.0,
-        "retail_yoy": -2.0,
-        "cpi_yoy": 4.0,
-        "core_cpi_yoy": 3.5,
-        "pce_yoy": 3.8,
-        "t5yifr": 3.2,
-    })
+def test_direction_outweighs_level_for_quadrant():
+    values = {
+        "gdpnow": 2.0, "lei_yoy": 1.0, "payems_mom": 150.0, "retail_yoy": 3.0,
+        "cpi_yoy": 4.0, "core_cpi_yoy": 3.8, "pce_yoy": 3.6, "t5yifr": 3.0,
+    }
+    directions = {**{key: "falling" for key in GROWTH}, **{key: "falling" for key in INFLATION}}
+
+    result = classify_growth_inflation(_panel(values, directions))
 
     assert result["growth_state"] == "contraction"
-    assert result["inflation_state"] == "high"
-    assert result["growth_inflation_regime"] == "stagflation"
+    assert result["inflation_state"] == "low"
+    assert result["growth_level"] == "strong"
+    assert result["growth_direction"] == "falling"
+    assert result["inflation_level"] == "high"
+    assert result["inflation_direction"] == "falling"
+    assert "not the inflation level" in result["state_semantics"]["inflation_state"]
+    assert result["growth_inflation_regime"] == "recession_disinflation"
+    assert result["observations"]["inflation"]["cpi_yoy"]["level_score"] == 1
+    assert result["observations"]["inflation"]["cpi_yoy"]["direction"] == "falling"
 
 
-def test_missing_dimensions_reduce_confidence_and_do_not_invent_state():
-    result = classify_growth_inflation({"gdpnow": 1.0})
+def test_high_but_falling_inflation_is_not_reported_as_a_low_level():
+    values = {
+        "gdpnow": 2.0, "lei_yoy": 1.0, "payems_mom": 150.0, "retail_yoy": 3.0,
+        "cpi_yoy": 4.0, "core_cpi_yoy": 3.8, "pce_yoy": 3.6, "t5yifr": 3.0,
+    }
+    directions = {**{key: "rising" for key in GROWTH}, **{key: "falling" for key in INFLATION}}
+
+    accelerations = {key: "accelerating" for key in INFLATION}
+    result = classify_growth_inflation(_panel(values, directions, accelerations=accelerations))
+
+    assert result["inflation_level"] == "high"
+    assert result["inflation_direction"] == "falling"
+    cpi = result["observations"]["inflation"]["cpi_yoy"]
+    assert cpi["acceleration_direction"] == "accelerating"
+    assert cpi["composite_score"] < 0
+    # Preserved for compatibility: this is the composite pressure field.
+    assert result["inflation_state"] == "low"
+
+
+def test_stale_dimension_fails_closed():
+    values = {
+        "gdpnow": 2.0, "lei_yoy": 1.0, "payems_mom": 150.0, "retail_yoy": 3.0,
+        "cpi_yoy": 4.0, "core_cpi_yoy": 3.8, "pce_yoy": 3.6, "t5yifr": 3.0,
+    }
+    directions = {key: "rising" for key in values}
+
+    result = classify_growth_inflation(_panel(values, directions, stale=set(INFLATION)))
 
     assert result["growth_state"] == "expansion"
     assert result["inflation_state"] == "insufficient_data"
     assert result["growth_inflation_regime"] == "mixed"
     assert "inflation" in result["unresolved_dimensions"]
-    assert result["confidence"] < 1.0
+    assert result["confidence_components"]["inflation"]["coverage"] == 0.0
+
+
+def test_contradictory_signals_reduce_agreement_and_resolve_mixed():
+    values = {
+        "gdpnow": 2.0, "lei_yoy": 1.0, "payems_mom": -100.0, "retail_yoy": -2.0,
+        "cpi_yoy": 4.0, "core_cpi_yoy": 3.8, "pce_yoy": 1.5, "t5yifr": 1.7,
+    }
+    directions = {
+        "gdpnow": "rising", "lei_yoy": "rising", "payems_mom": "falling", "retail_yoy": "falling",
+        "cpi_yoy": "rising", "core_cpi_yoy": "rising", "pce_yoy": "falling", "t5yifr": "falling",
+    }
+
+    result = classify_growth_inflation(_panel(values, directions))
+
+    assert result["growth_state"] == "mixed"
+    assert result["inflation_state"] == "stable"
+    assert result["growth_inflation_regime"] == "mixed"
+    assert result["confidence_components"]["growth"]["agreement"] == 0.5
+    assert result["confidence"] == 0.5
+
+
+def test_plain_legacy_panel_is_compatible_but_cannot_invent_direction():
+    result = classify_growth_inflation({"gdpnow": 1.0})
+
+    assert result["growth_state"] == "insufficient_data"
+    assert result["inflation_state"] == "insufficient_data"
+    assert result["confidence"] == 0.0
 
 
 def test_classify_regime_keeps_cycle_label_and_adds_dimensions():
-    result = classify_regime({
-        "recproba": 10.0,
-        "t10y2y": 0.5,
-        "lei_yoy": 1.0,
-        "hy_oas": 3.0,
-        "gdpnow": 2.0,
-        "cpi_yoy": 3.4,
-        "core_cpi_yoy": 3.2,
-        "pce_yoy": 3.1,
-    })
+    values = {
+        "recproba": 10.0, "t10y2y": 0.5, "lei_yoy": 1.0, "bamlh0a0hym2": 3.0,
+        "gdpnow": 2.0, "payems_mom": 150.0, "retail_yoy": 3.0,
+        "cpi_yoy": 3.4, "core_cpi_yoy": 3.2, "pce_yoy": 3.1, "t5yifr": 2.9,
+    }
+    directions = {key: "rising" for key in (*GROWTH, *INFLATION)}
+
+    result = classify_regime(_panel(values, directions))
 
     assert result["regime"] == "expansion"
     assert result["growth_inflation_regime"] == "reflation"
     assert result["regime_dimensions"]["growth_state"] == "expansion"
+    assert result["inflation_level"] == "high"
+    assert result["inflation_direction"] == "rising"
 
 
-def test_refresh_persists_regime_dimensions(tmp_path, monkeypatch):
+def test_refresh_persists_evidence_vintage_and_regime_dimensions(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'regime.db'}")
     run_migrations(engine=engine)
 
-    from app.engines import macro_regime as mr
     from app.engines import macro_panel as mp
 
     monkeypatch.setattr("app.db.get_engine", lambda: engine)
+    latest = date.today() - timedelta(days=1)
     with engine.begin() as conn:
-        for key, value in {
-            "recproba": 10.0, "t10y2y": 0.5, "lei_yoy": 1.0,
-            "hy_oas": 3.0, "gdpnow": 2.0, "cpi_yoy": 3.4,
-            "core_cpi_yoy": 3.2, "pce_yoy": 3.1,
-        }.items():
-            mp._upsert_panel_row(conn, "2026-08-03", key, value, "test", "test")
+        values = {
+            "recproba": 10.0, "t10y2y": 0.5, "bamlh0a0hym2": 3.0,
+            "gdpnow": 2.0, "lei_yoy": 1.0, "payems_mom": 150.0, "retail_yoy": 3.0,
+            "cpi_yoy": 3.4, "core_cpi_yoy": 3.2, "pce_yoy": 3.1, "t5yifr": 2.9,
+        }
+        priors = {
+            "gdpnow": 1.0, "lei_yoy": 0.0, "payems_mom": 100.0, "retail_yoy": 2.0,
+            "cpi_yoy": 2.8, "core_cpi_yoy": 2.7, "pce_yoy": 2.6, "t5yifr": 2.5,
+        }
+        for key, value in values.items():
+            if key in priors:
+                lookback = 35 if key == "gdpnow" else 100
+                if key == "t5yifr":
+                    lookback = 35
+                mp._upsert_panel_row(
+                    conn, (latest - timedelta(days=lookback)).isoformat(), key,
+                    priors[key], "test", "test",
+                )
+            mp._upsert_panel_row(conn, latest.isoformat(), key, value, "test", "test")
 
     result = refresh_macro_regime()
 
     assert result["growth_inflation_regime"] == "reflation"
+    assert result["asof_date"] == latest.isoformat()
     with engine.connect() as conn:
         row = conn.execute(text(
-            "SELECT growth_state, inflation_state, regime_confidence, regime_dimensions "
-            "FROM macro_regime")).one()
-    assert row[0] == "expansion"
-    assert row[1] == "high"
-    assert float(row[2]) > 0
-    assert "reflation" in row[3]
+            "SELECT asof_date, growth_state, inflation_state, regime_confidence, regime_dimensions "
+            "FROM macro_regime"
+        )).one()
+    assert row[0] == latest.isoformat()
+    assert row[1] == "expansion"
+    assert row[2] == "high"
+    assert float(row[3]) > 0
+    assert latest.isoformat() in row[4]
+    with engine.connect() as conn:
+        persisted = get_latest_regime(conn)
+    assert persisted["inflation_level"] == "high"
+    assert persisted["inflation_direction"] == "rising"
