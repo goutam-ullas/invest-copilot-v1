@@ -50,6 +50,17 @@ def test_contract_rejects_price_only_or_incomplete_component_sets():
     assert "cost_components_must_match_required_set" in issues
 
 
+def test_contract_requires_policy_currency_and_complete_hedge_formula():
+    payload = copy.deepcopy(load_measurement_profile().payload)
+    payload["policy_benchmarks"][0]["currency"] = "USD"
+    payload["return_policy"]["currency_translation"]["fully_hedged_return_formula"] = "trust me"
+
+    issues = validate_measurement_profile(payload)
+
+    assert "benchmark_currency_must_match_policy_currency:global_equity" in issues
+    assert "invalid_fully_hedged_return_formula" in issues
+
+
 def test_owner_currency_and_tax_binding_fail_closed():
     profile = load_measurement_profile()
     owner = SimpleNamespace(
@@ -81,7 +92,7 @@ def test_accepted_status_cannot_promote_placeholder_series_or_missing_evidence()
     blockers = assess_measurement_profile(measurement_profile_from_payload(payload), _owner())["blockers"]
 
     assert "policy_benchmark_placeholder_prohibited:inflation_linked_bonds" in blockers
-    assert "tax_measurement_specialist_evidence_required" in blockers
+    assert "tax_measurement_authenticated_specialist_evidence_validation_required" in blockers
     assert "measurement_contract_owner_acceptance_reference_required" in blockers
 
 

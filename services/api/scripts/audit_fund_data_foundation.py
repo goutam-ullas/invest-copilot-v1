@@ -13,9 +13,10 @@ import argparse
 import json
 import math
 import pathlib
+import re
 import sys
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import bindparam, inspect, text
@@ -34,6 +35,7 @@ from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_
 
 MIN_HISTORY_YEARS = 10.0
 MIN_MONTHS = 120
+MAX_FOUNDATION_STALENESS_DAYS = 400
 TARGET_SERIES: dict[str, dict[str, list[str]]] = {
     "global_equity": {"exact": ["ACWI", "VT"], "proxy": ["SPY", "EFA", "EEM"]},
     "three_month_t_bills": {"exact": ["BIL", "SGOV"], "proxy": ["SHV", "SHY"]},
@@ -49,6 +51,26 @@ def _iso(value: Any) -> str | None:
     if value is None:
         return None
     return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
+def _as_utc_datetime(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _bounded_dates(values: list[Any], now: datetime, *, fresh: bool = True) -> bool:
+    parsed = [_as_utc_datetime(value) for value in values]
+    if not parsed or any(value is None for value in parsed):
+        return False
+    concrete = [value for value in parsed if value is not None]
+    if any(value > now for value in concrete):
+        return False
+    return not fresh or max(concrete) >= now - timedelta(days=MAX_FOUNDATION_STALENESS_DAYS)
 
 
 def _columns(inspector, table: str) -> set[str]:
@@ -249,7 +271,7 @@ def _contract_table_evidence(
     return evidence
 
 
-def _canonical_series_coverage(conn, inspector, profile: MeasurementProfile) -> dict[str, Any]:
+def _canonical_series_coverage(conn, inspector, profile: MeasurementProfile, now: datetime) -> dict[str, Any]:
     table = "fund_measurement_series"
     required = {
         "measurement_profile_id",
@@ -304,14 +326,19 @@ def _canonical_series_coverage(conn, inspector, profile: MeasurementProfile) -> 
             and str(row.get("currency") or "").upper() == str(benchmark["currency"]).upper()
             and str(row.get("source_provider") or "") == str(benchmark["provider"])
             and all(str(row.get(field) or "").strip() for field in ("source_vintage", "methodology_version", "content_hash"))
-            and str(row["available_at"]) >= str(row["observation_date"])
+            and (_as_utc_datetime(row["available_at"]) or datetime.max.replace(tzinfo=timezone.utc))
+                >= (_as_utc_datetime(row["observation_date"]) or datetime.min.replace(tzinfo=timezone.utc))
             for row in observations
+        )
+        time_bounded = _bounded_dates([row["observation_date"] for row in observations], now) and _bounded_dates(
+            [row["available_at"] for row in observations], now
         )
         series_ok = (
             len(months) >= MIN_MONTHS
             and len(keys) == len(set(keys))
             and valid_values
             and valid_lineage
+            and time_bounded
         )
         if not series_ok:
             blockers.append(f"canonical_policy_series_incomplete_or_invalid:{benchmark['id']}")
@@ -322,6 +349,7 @@ def _canonical_series_coverage(conn, inspector, profile: MeasurementProfile) -> 
             "duplicate_observation_vintages": len(keys) - len(set(keys)),
             "positive_finite": valid_values,
             "lineage_complete": valid_lineage,
+            "time_bounded_and_fresh": time_bounded,
         }
     return _requirement(
         "canonical_policy_series_coverage",
@@ -331,7 +359,7 @@ def _canonical_series_coverage(conn, inspector, profile: MeasurementProfile) -> 
     )
 
 
-def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile) -> dict[str, Any]:
+def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile, now: datetime) -> dict[str, Any]:
     table = "fund_inflation_vintages"
     required = {
         "measurement_profile_id",
@@ -374,6 +402,18 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile) 
         str(row["observation_month"])[:7]
         for row in rows if row.get("release_type") == "revised"
     }
+    release_keys = [(str(row["observation_month"])[:7], str(row["release_type"])) for row in rows]
+    publications_by_month: defaultdict[str, dict[str, datetime]] = defaultdict(dict)
+    for row in rows:
+        published = _as_utc_datetime(row["published_at"])
+        if published is not None:
+            publications_by_month[str(row["observation_month"])[:7]][str(row["release_type"])] = published
+    release_order_valid = all(
+        set(releases) == {"first_release", "revised"}
+        and releases["revised"] >= releases["first_release"]
+        for releases in publications_by_month.values()
+    )
+    time_bounded = _bounded_dates([row["published_at"] for row in rows], now)
     valid = all(
         row.get("release_type") in {"first_release", "revised"}
         and math.isfinite(float(row["value"]))
@@ -382,7 +422,14 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile) 
         and str(row.get("content_hash") or "").strip()
         for row in rows
     )
-    passed = len(first_months) >= MIN_MONTHS and len(revised_months) >= MIN_MONTHS and valid
+    passed = (
+        len(first_months) >= MIN_MONTHS
+        and first_months == revised_months
+        and len(release_keys) == len(set(release_keys))
+        and release_order_valid
+        and time_bounded
+        and valid
+    )
     blockers = [] if passed else ["netherlands_inflation_first_release_and_revision_history_incomplete"]
     return _requirement(
         "point_in_time_inflation",
@@ -394,12 +441,23 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile) 
             "first_release_months": len(first_months),
             "revised_months": len(revised_months),
             "lineage_complete": valid,
+            "duplicate_release_keys": len(release_keys) - len(set(release_keys)),
+            "release_order_valid": release_order_valid,
+            "time_bounded_and_fresh": time_bounded,
         },
         blockers,
     )
 
 
-def _account_comparability(conn, inspector, email: str) -> dict[str, Any]:
+def _account_comparability(conn, inspector, email: str, owner_profile: Any | None) -> dict[str, Any]:
+    expected_email = str(getattr(owner_profile, "primary_portfolio_email", "") or "").strip().lower()
+    if not expected_email or email.strip().lower() != expected_email:
+        return _requirement(
+            "starting_account_comparability",
+            False,
+            {"owner_profile_lookup_matches": False},
+            ["starting_account_lookup_not_bound_to_owner_profile"],
+        )
     if not inspector.has_table("app_users"):
         return _requirement("starting_account_comparability", False, {}, ["app_users_missing"])
     users = _rows(conn, "SELECT id FROM app_users WHERE LOWER(email)=LOWER(:email)", {"email": email})
@@ -415,7 +473,17 @@ def _account_comparability(conn, inspector, email: str) -> dict[str, Any]:
         else:
             counts[table] = None
     evidence["scoped_row_counts"] = counts
-    history = _table_evidence(conn, inspector, ["portfolio_nav_history", "account_nav_history", "portfolio_cash_flows"], ["date", "asof_date", "ts"])
+    owner_profile_id = str(getattr(owner_profile, "profile_id", "") or "")
+    history = []
+    for table in ("portfolio_nav_history", "portfolio_cash_flows"):
+        columns = _columns(inspector, table)
+        if {"owner_profile_id", "date"}.issubset(columns):
+            row = _rows(
+                conn,
+                f"SELECT COUNT(*) AS count, MIN(date) AS first_date, MAX(date) AS last_date FROM {table} WHERE owner_profile_id=:owner_profile_id",
+                {"owner_profile_id": owner_profile_id},
+            )[0]
+            history.append({"table": table, **{key: _iso(value) for key, value in row.items()}})
     evidence["nav_and_flow_artifacts"] = history
     passed = bool(history) and all(int(item.get("count") or 0) > 0 for item in history)
     blockers = [] if passed else ["starting_account_lacks_canonical_nav_and_external_flow_history"]
@@ -454,7 +522,7 @@ def audit_fund_data_foundation(
         }, sleeve_blockers)
         integrity = _close_tr_integrity(conn, inspector)
         canonical_series = (
-            _canonical_series_coverage(conn, inspector, measurement_profile)
+            _canonical_series_coverage(conn, inspector, measurement_profile, now)
             if measurement_profile is not None
             else _requirement(
                 "canonical_policy_series_coverage",
@@ -464,7 +532,7 @@ def audit_fund_data_foundation(
             )
         )
         inflation = (
-            _canonical_inflation_coverage(conn, inspector, measurement_profile)
+            _canonical_inflation_coverage(conn, inspector, measurement_profile, now)
             if measurement_profile is not None
             else _requirement(
                 "point_in_time_inflation",
@@ -507,6 +575,7 @@ def audit_fund_data_foundation(
             benchmark_semantics_valid = (
                 len(dates) == len(set(dates))
                 and len(benchmark_months) >= MIN_MONTHS
+                and _bounded_dates(dates, now)
                 and all(
                     math.isfinite(float(row["value"]))
                     and float(row["value"]) > 0
@@ -528,7 +597,7 @@ def audit_fund_data_foundation(
             [] if benchmark_passed else ["canonical_fund_benchmark_history_missing_short_or_unversioned"],
         )
 
-        account = _account_comparability(conn, inspector, email)
+        account = _account_comparability(conn, inspector, email, owner_profile)
 
         owner_profile_id = getattr(owner_profile, "profile_id", "")
         cost_evidence = _contract_table_evidence(
@@ -537,38 +606,49 @@ def audit_fund_data_foundation(
             "fund_cost_assumptions",
             {
                 "owner_profile_id", "instrument_id", "component", "asof_date",
-                "value", "unit", "source", "model_version",
+                "value", "unit", "source", "model_version", "evidence_hash",
             },
             date_column="asof_date",
             where_sql="WHERE owner_profile_id=:owner_profile_id",
             params={"owner_profile_id": owner_profile_id},
         )
         observed_components: set[str] = set()
+        observed_cost_instruments: set[str] = set()
         cost_values_valid = False
         if cost_evidence["schema_complete"]:
             cost_rows = _rows(
                 conn,
-                """SELECT component, value, unit, source, model_version
+                """SELECT component, asof_date, instrument_id, value, unit, source, model_version, evidence_hash
                    FROM fund_cost_assumptions WHERE owner_profile_id=:owner_profile_id""",
                 {"owner_profile_id": owner_profile_id},
             )
             observed_components = {str(row["component"]) for row in cost_rows}
+            observed_cost_instruments = {str(row["instrument_id"]) for row in cost_rows}
+            observed_cost_pairs = {(str(row["instrument_id"]), str(row["component"])) for row in cost_rows}
             cost_values_valid = bool(cost_rows) and all(
                 math.isfinite(float(row["value"]))
                 and float(row["value"]) >= 0
-                and all(str(row.get(field) or "").strip() for field in ("unit", "source", "model_version"))
+                and row["unit"] in {"fraction", "basis_points", "eur_per_trade"}
+                and all(str(row.get(field) or "").strip() for field in ("source", "model_version"))
+                and bool(re.fullmatch(r"[0-9a-f]{64}", str(row.get("evidence_hash") or "")))
                 for row in cost_rows
-            )
+            ) and len(observed_cost_pairs) == len(cost_rows) and _bounded_dates([row["asof_date"] for row in cost_rows], now)
         expected_components = {
             str(item["id"])
             for item in (measurement_profile.payload["cost_model"]["components"] if measurement_profile else [])
             if item["status"] != "not_applicable"
         }
+        expected_cost_instruments = {
+            str(item["id"])
+            for item in (measurement_profile.payload["policy_benchmarks"] if measurement_profile else [])
+        }
         missing_cost_components = sorted(expected_components - observed_components)
+        missing_cost_instruments = sorted(expected_cost_instruments - observed_cost_instruments)
         has_cost_model = (
             cost_evidence["schema_complete"]
             and int(cost_evidence["count"] or 0) > 0
             and not missing_cost_components
+            and not missing_cost_instruments
             and cost_values_valid
         )
 
@@ -578,7 +658,8 @@ def audit_fund_data_foundation(
             "tax_config",
             {
                 "owner_profile_id", "jurisdiction", "effective_date",
-                "methodology_version", "specialist_confirmed_at",
+                "methodology_version", "specialist_confirmed_at", "specialist_identity",
+                "evidence_hash", "account_scope_hash",
             },
             date_column="effective_date",
             where_sql="WHERE owner_profile_id=:owner_profile_id AND jurisdiction=:jurisdiction",
@@ -591,7 +672,8 @@ def audit_fund_data_foundation(
         if tax_evidence["schema_complete"]:
             tax_rows = _rows(
                 conn,
-                """SELECT methodology_version, specialist_confirmed_at
+                """SELECT effective_date, methodology_version, specialist_confirmed_at,
+                          specialist_identity, evidence_hash, account_scope_hash
                    FROM tax_config
                    WHERE owner_profile_id=:owner_profile_id AND jurisdiction=:jurisdiction""",
                 {
@@ -602,7 +684,14 @@ def audit_fund_data_foundation(
             tax_semantics_valid = bool(tax_rows) and all(
                 str(row.get("methodology_version") or "").strip()
                 and str(row.get("specialist_confirmed_at") or "").strip()
+                and str(row.get("specialist_identity") or "").strip()
+                and bool(re.fullmatch(r"[0-9a-f]{64}", str(row.get("evidence_hash") or "")))
+                and bool(re.fullmatch(r"[0-9a-f]{64}", str(row.get("account_scope_hash") or "")))
+                and (_as_utc_datetime(row["specialist_confirmed_at"]) or datetime.min.replace(tzinfo=timezone.utc))
+                    >= (_as_utc_datetime(row["effective_date"]) or datetime.max.replace(tzinfo=timezone.utc))
                 for row in tax_rows
+            ) and _bounded_dates([row["effective_date"] for row in tax_rows], now) and _bounded_dates(
+                [row["specialist_confirmed_at"] for row in tax_rows], now
             )
         users = _rows(conn, "SELECT id FROM app_users WHERE LOWER(email)=LOWER(:email)", {"email": email}) if inspector.has_table("app_users") else []
         lot_count = 0
@@ -623,6 +712,8 @@ def audit_fund_data_foundation(
             cost_tax_blockers.append("fund_transaction_cost_model_missing_incomplete_or_unscoped")
         if missing_cost_components:
             cost_tax_blockers.extend(f"cost_component_evidence_missing:{item}" for item in missing_cost_components)
+        if missing_cost_instruments:
+            cost_tax_blockers.extend(f"cost_instrument_evidence_missing:{item}" for item in missing_cost_instruments)
         if not has_tax_evidence:
             cost_tax_blockers.append("account_tax_configuration_or_lots_missing")
         costs_tax = _requirement(
@@ -632,6 +723,8 @@ def audit_fund_data_foundation(
                 "cost_artifact": cost_evidence,
                 "observed_cost_components": sorted(observed_components),
                 "required_cost_components": sorted(expected_components),
+                "observed_cost_instruments": sorted(observed_cost_instruments),
+                "required_cost_instruments": sorted(expected_cost_instruments),
                 "cost_values_and_lineage_valid": cost_values_valid,
                 "tax_artifact": tax_evidence,
                 "tax_semantics_valid": tax_semantics_valid,
@@ -676,9 +769,33 @@ def audit_fund_data_foundation(
             performance_rows = _rows(conn, "SELECT date, nav, twr, mwr, benchmark_return, costs, taxes, methodology_version FROM fund_performance_ledger WHERE owner_profile_id=:owner_profile_id", {"owner_profile_id": owner_profile_id})
             nav_dates = [str(row["date"]) for row in nav_rows]
             performance_dates = [str(row["date"]) for row in performance_rows]
+            nav_by_date = {str(row["date"]): float(row["nav"]) for row in nav_rows}
+            flow_by_date = {str(row["date"]): float(row["amount"]) for row in flow_rows}
+            ordered_nav = sorted(
+                ((_as_utc_datetime(row["date"]), float(row["nav"])) for row in nav_rows),
+                key=lambda item: item[0] or datetime.min.replace(tzinfo=timezone.utc),
+            )
+            daily_frequency_valid = all(
+                current[0] is not None and prior[0] is not None
+                and (current[0] - prior[0]).days <= 4
+                for prior, current in zip(ordered_nav, ordered_nav[1:])
+            )
+            twr_reconciles = True
+            prior_nav: float | None = None
+            for row in sorted(performance_rows, key=lambda item: str(item["date"])):
+                if prior_nav is not None:
+                    expected = (float(row["nav"]) - flow_by_date.get(str(row["date"]), 0.0)) / prior_nav - 1
+                    if abs(float(row["twr"]) - expected) > 1e-9:
+                        twr_reconciles = False
+                        break
+                prior_nav = float(row["nav"])
             ledger_semantics_valid = (
                 len(nav_dates) == len(set(nav_dates))
                 and len(performance_dates) == len(set(performance_dates))
+                and _bounded_dates(nav_dates, now)
+                and _bounded_dates(performance_dates, now)
+                and daily_frequency_valid
+                and twr_reconciles
                 and all(
                     math.isfinite(float(row["nav"])) and float(row["nav"]) > 0
                     and str(row["currency"] or "").upper() == getattr(owner_profile, "objective_currency", "")
@@ -699,6 +816,10 @@ def audit_fund_data_foundation(
                 )
                 and all(
                     float(row["nav"]) > 0
+                    and nav_by_date.get(str(row["date"])) == float(row["nav"])
+                    and -1 <= float(row["twr"]) <= 10
+                    and -1 <= float(row["mwr"]) <= 10
+                    and -1 <= float(row["benchmark_return"]) <= 10
                     and float(row["costs"]) >= 0
                     and float(row["taxes"]) >= 0
                     and str(row["methodology_version"] or "").strip()
@@ -713,6 +834,8 @@ def audit_fund_data_foundation(
                 "artifacts": ledger_tables,
                 "required_artifacts": sorted(ledger_contracts),
                 "semantic_validation_passed": ledger_semantics_valid,
+                "daily_frequency_valid": daily_frequency_valid if ledger_schema_passed else False,
+                "twr_reconciles_to_nav_and_flows": twr_reconciles if ledger_schema_passed else False,
                 "measurement_contract": [
                     "daily NAV", "dated external flows", "TWR", "MWR",
                     "benchmark return", "fees/costs/taxes", "versioned corrections",
@@ -733,9 +856,13 @@ def audit_fund_data_foundation(
         ledger,
     ]
     blockers = sorted({blocker for item in requirements for blocker in item["blockers"]})
-    passed = all(item["status"] == "pass" for item in requirements)
+    evidence_complete = all(item["status"] == "pass" for item in requirements)
     return {
-        "stage": {"number": 2, "name": "canonical_data_and_measurement", "status": "pass" if passed else "fail_closed"},
+        "stage": {
+            "number": 2,
+            "name": "canonical_data_and_measurement",
+            "status": "evidence_complete_pending_foundation_convergence" if evidence_complete else "fail_closed",
+        },
         "audit": {
             "as_of": now.astimezone(timezone.utc).isoformat(),
             "email": email.strip().lower(),
@@ -750,8 +877,16 @@ def audit_fund_data_foundation(
             "failed": sum(item["status"] == "fail" for item in requirements),
             "total": len(requirements),
             "blocking_reasons": blockers,
-            "downstream_gates_allowed": passed,
-            "decision": "Stage 2 complete" if passed else "Stage 3 foundation work may continue, but do not accept Stage 3 or release candidate selection",
+            "measurement_evidence_complete": evidence_complete,
+            "downstream_gates_allowed": False,
+            "candidate_selection_authorized": False,
+            "capital_deployment_authorized": False,
+            "trade_execution_authorized": False,
+            "decision": (
+                "Stage 2 evidence complete; foundation convergence and preceding gates remain required"
+                if evidence_complete
+                else "Stage 3 foundation work may continue, but do not accept Stage 3 or release candidate selection"
+            ),
         },
     }
 
@@ -795,7 +930,7 @@ def main() -> int:
         args.json_out.write_text(encoded, encoding="utf-8")
     else:
         print(encoded, end="")
-    return 0 if report["stage"]["status"] == "pass" else 2
+    return 0 if report["stage"]["status"] == "evidence_complete_pending_foundation_convergence" else 2
 
 
 if __name__ == "__main__":

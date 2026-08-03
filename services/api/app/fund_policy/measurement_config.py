@@ -107,8 +107,15 @@ def validate_measurement_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
                 issues.append("invalid_fx_quote_convention")
             if fx.get("same_valuation_timestamp_required") is not True:
                 issues.append("same_valuation_timestamp_required")
-            if not str(fx.get("unhedged_return_formula") or "").strip():
-                issues.append("unhedged_return_formula_required")
+            if fx.get("unhedged_return_formula") != "(1 + local_total_return) * (1 + fx_return) - 1":
+                issues.append("invalid_unhedged_return_formula")
+            for field in ("fx_series_lineage_required", "hedge_cost_required"):
+                if fx.get(field) is not True:
+                    issues.append(f"currency_translation_{field}_must_be_true")
+            if fx.get("fully_hedged_return_formula") != "unhedged_return + hedge_return - hedge_cost":
+                issues.append("invalid_fully_hedged_return_formula")
+            if fx.get("hedge_rebalance_frequency") not in {"monthly", "quarterly"}:
+                issues.append("invalid_hedge_rebalance_frequency")
 
     hurdles = _mapping(payload.get("hurdles"), "hurdles", issues)
     for hurdle_id in ("cash", "inflation"):
@@ -139,6 +146,8 @@ def validate_measurement_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
                 issues.append(f"benchmark_total_return_required:{sleeve}")
             if item.get("hedge_policy") not in {"unhedged", "fully_hedged_to_policy_currency", "not_applicable"}:
                 issues.append(f"invalid_benchmark_hedge_policy:{sleeve}")
+            if str(item.get("currency") or "").upper() != str(payload.get("policy_currency") or "").upper():
+                issues.append(f"benchmark_currency_must_match_policy_currency:{sleeve}")
             for field in ("provider", "series_id", "return_variant", "currency", "source_url"):
                 if not str(item.get(field) or "").strip():
                     issues.append(f"benchmark_{field}_required:{sleeve}")
@@ -240,8 +249,7 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
             blockers.append(f"cost_component_unresolved:{component['id']}")
     if payload["tax_measurement"]["specialist_confirmation_status"] != "confirmed":
         blockers.append("tax_measurement_specialist_confirmation_pending")
-    elif not str(payload["tax_measurement"].get("specialist_evidence_reference") or "").strip():
-        blockers.append("tax_measurement_specialist_evidence_required")
+    blockers.append("tax_measurement_authenticated_specialist_evidence_validation_required")
     acceptance = payload["acceptance"]
     for field in ("data_access_confirmed", "owner_accepted", "independent_review_passed"):
         if acceptance[field] is not True:
@@ -249,6 +257,11 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
     for field in ("data_access_evidence_reference", "owner_acceptance_reference", "independent_review_reference"):
         if not str(acceptance.get(field) or "").strip():
             blockers.append(f"measurement_contract_{field}_required")
+    blockers.extend((
+        "measurement_contract_authenticated_data_access_evidence_validation_required",
+        "measurement_contract_distinct_owner_acceptance_validation_required",
+        "measurement_contract_process_separated_review_validation_required",
+    ))
 
     return {
         "id": "owner_bound_measurement_contract",
