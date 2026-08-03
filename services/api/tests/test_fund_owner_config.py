@@ -30,6 +30,27 @@ def test_pilot_profile_records_confirmed_owner_answers_without_closing_open_fact
     assert profile.minimum_owner_liquidity_reserve_amount == 0
     assert profile.minimum_owner_liquidity_reserve_currency == "EUR"
     assert profile.emergency_reserve_location == "outside_mandate"
+    assert profile.owner_is_sole_decision_maker is True
+    assert profile.owner_is_sole_execution_authority is True
+    assert profile.other_owners_or_approval_authorities == ()
+    assert set(profile.instrument_permissions) == {
+        "individual_public_stocks",
+        "etfs_and_mutual_funds",
+        "government_and_corporate_bonds",
+        "gold_and_commodities",
+        "reits",
+        "cryptoassets",
+        "private_and_illiquid_investments",
+        "short_selling",
+        "margin_and_leverage",
+        "options",
+        "futures_and_other_derivatives",
+    }
+    assert set(profile.instrument_permissions.values()) == {"allowed_subject_to_policy_and_gates"}
+    assert profile.legal_structure == "personal_individual_brokerage_mandate"
+    assert profile.additional_capital_source == "same_owner_only"
+    assert profile.future_owner_structure == "separate_owner_mandates"
+    assert profile.pooled_outside_capital_intended is False
 
     mandate = profile.mandate_inputs()
     assert mandate.capital is None

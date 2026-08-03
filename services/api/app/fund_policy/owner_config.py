@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 
-OWNER_PROFILE_SCHEMA_VERSION = "1.1"
+OWNER_PROFILE_SCHEMA_VERSION = "1.2"
 DEFAULT_OWNER_PROFILE_PATH = (
     Path(__file__).resolve().parents[2]
     / "config"
@@ -21,6 +21,20 @@ DEFAULT_OWNER_PROFILE_PATH = (
     / "pilot_project_owner_personal_fund.json"
 )
 _PROHIBITED_KEY_PARTS = ("password", "secret", "token", "api_key", "private_key")
+INSTRUMENT_CATEGORIES = (
+    "individual_public_stocks",
+    "etfs_and_mutual_funds",
+    "government_and_corporate_bonds",
+    "gold_and_commodities",
+    "reits",
+    "cryptoassets",
+    "private_and_illiquid_investments",
+    "short_selling",
+    "margin_and_leverage",
+    "options",
+    "futures_and_other_derivatives",
+)
+PERMISSION_STATUSES = {"allowed_subject_to_policy_and_gates", "research_only", "prohibited"}
 
 
 @dataclass(frozen=True)
@@ -46,6 +60,14 @@ class OwnerProfile:
     minimum_owner_liquidity_reserve_amount: float
     minimum_owner_liquidity_reserve_currency: str
     emergency_reserve_location: str
+    owner_is_sole_decision_maker: bool
+    owner_is_sole_execution_authority: bool
+    other_owners_or_approval_authorities: tuple[str, ...]
+    instrument_permissions: Mapping[str, str]
+    legal_structure: str
+    additional_capital_source: str
+    future_owner_structure: str
+    pooled_outside_capital_intended: bool
     custodians: tuple[Mapping[str, Any], ...]
     source_path: str
 
@@ -176,6 +198,49 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
                 issues.append("primary_starting_portfolio_email_lookup_required")
     if not isinstance(payload.get("custodians"), list):
         issues.append("custodians_list_required")
+    governance = payload.get("governance")
+    if not isinstance(governance, Mapping):
+        issues.append("governance_object_required")
+    else:
+        if not isinstance(governance.get("owner_is_sole_decision_maker"), bool):
+            issues.append("sole_decision_maker_boolean_required")
+        if not isinstance(governance.get("owner_is_sole_execution_authority"), bool):
+            issues.append("sole_execution_authority_boolean_required")
+        if not isinstance(governance.get("other_owners_or_approval_authorities"), list):
+            issues.append("other_authorities_list_required")
+    permissions = payload.get("instrument_permissions")
+    if not isinstance(permissions, Mapping):
+        issues.append("instrument_permissions_object_required")
+    else:
+        missing = set(INSTRUMENT_CATEGORIES) - set(permissions)
+        extra = set(permissions) - set(INSTRUMENT_CATEGORIES)
+        if missing:
+            issues.append("missing_instrument_permissions:" + ",".join(sorted(missing)))
+        if extra:
+            issues.append("unexpected_instrument_permissions:" + ",".join(sorted(extra)))
+        for category, status in permissions.items():
+            if status not in PERMISSION_STATUSES:
+                issues.append(f"invalid_instrument_permission:{category}")
+    structure = payload.get("structure")
+    if not isinstance(structure, Mapping):
+        issues.append("structure_object_required")
+    else:
+        if structure.get("legal_structure") not in {
+            "personal_individual_brokerage_mandate",
+            "legal_entity_own_capital_mandate",
+            "pooled_fund",
+        }:
+            issues.append("invalid_legal_structure")
+        if structure.get("additional_capital_source") not in {
+            "same_owner_only",
+            "same_legal_owner_only",
+            "outside_capital_subject_to_new_structure",
+        }:
+            issues.append("invalid_additional_capital_source")
+        if structure.get("future_owner_structure") not in {"separate_owner_mandates", "pooled_vehicle"}:
+            issues.append("invalid_future_owner_structure")
+        if not isinstance(structure.get("pooled_outside_capital_intended"), bool):
+            issues.append("pooled_outside_capital_intended_boolean_required")
     return tuple(issues)
 
 
@@ -193,6 +258,8 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
     liabilities = mandate["liabilities"]
     liquidity = mandate["liquidity"]
     reserve = liquidity["minimum_owner_reserve"]
+    governance = payload["governance"]
+    structure = payload["structure"]
     primary = next(item for item in payload["starting_portfolios"] if item["primary"] is True)
     return OwnerProfile(
         profile_id=str(payload["profile_id"]),
@@ -222,6 +289,16 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
         minimum_owner_liquidity_reserve_amount=float(reserve["amount"]),
         minimum_owner_liquidity_reserve_currency=str(reserve["currency"]).upper(),
         emergency_reserve_location=str(liquidity["emergency_reserve_location"]),
+        owner_is_sole_decision_maker=bool(governance["owner_is_sole_decision_maker"]),
+        owner_is_sole_execution_authority=bool(governance["owner_is_sole_execution_authority"]),
+        other_owners_or_approval_authorities=tuple(
+            str(item) for item in governance["other_owners_or_approval_authorities"]
+        ),
+        instrument_permissions=dict(payload["instrument_permissions"]),
+        legal_structure=str(structure["legal_structure"]),
+        additional_capital_source=str(structure["additional_capital_source"]),
+        future_owner_structure=str(structure["future_owner_structure"]),
+        pooled_outside_capital_intended=bool(structure["pooled_outside_capital_intended"]),
         custodians=tuple(dict(item) for item in payload["custodians"]),
         source_path=str(source),
     )
