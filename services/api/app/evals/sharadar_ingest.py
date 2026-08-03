@@ -34,7 +34,7 @@ import os
 import time
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Iterator
 
 from sqlalchemy import text
@@ -282,6 +282,72 @@ def ingest_sep(*, start: int = 1998, end: int | None = None) -> dict[str, Any]:
         _progress("sep", f"year={yr} rows={total}")
     raw.close()
     return {"ok": True, "table": "sharadar_sep", "rows": total, "years": f"{start}..{end}"}
+
+
+def refresh_sep_recent(*, days_back: int = 10) -> dict[str, Any]:
+    """Pull only the RECENT tail of SEP so the equity panel can be kept current daily.
+
+    WHY NOT `ingest_sep`. That function chunks by calendar YEAR, so a daily call would re-download
+    ~5M rows of the current year every run — unusable on a throttled worker, and pointless when the
+    panel is only a few days behind.
+
+    WHY THIS EXISTS AT ALL. `book_price_refresh` deliberately excludes equities, because the mark
+    layer prices them from `sharadar_sep` rather than `market_price_daily`. That was correct as far
+    as it went and left a hole: NOTHING refreshed the equity panel. It sat 4 days stale while the
+    three equity arbitration tracks — the flagship books — were anchored beyond its last date, so
+    every one of their marks was zero by construction.
+
+    Deliberately does NOT write `sharadar_ingest_log`: that log is the YEAR-chunk resume marker for
+    full-history backfills, and stamping a year as done from a 10-day pull would make a later real
+    backfill skip it. Separate jobs, separate bookkeeping.
+
+    Never raises.
+    """
+    out: dict[str, Any] = {"ok": False, "rows": 0}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            ensure_tables(conn)
+            last = conn.execute(text("SELECT max(date) FROM sharadar_sep")).scalar()
+        start = (date.fromisoformat(str(last)[:10]) - timedelta(days=int(days_back))
+                 if last else date.today() - timedelta(days=int(days_back)))
+        today = date.today()
+        out["from"], out["to"], out["previous_last"] = start.isoformat(), today.isoformat(), str(last)[:10] if last else None
+        if start > today:
+            out.update(ok=True, skipped="panel_ahead_of_today")
+            return out
+
+        raw = eng.raw_connection()
+        stage_cols = "ticker,date,open,high,low,close,closeadj,closeunadj,volume,dividends,lastupdated"
+        stage_ddl = ("ticker TEXT,date DATE,open REAL,high REAL,low REAL,close REAL,closeadj REAL,"
+                     "closeunadj REAL,volume BIGINT,dividends REAL,lastupdated DATE")
+        buf, rows, total = io.StringIO(), 0, 0
+        for r in iter_rows("SEP", **{"date.gte": start.isoformat(), "date.lte": today.isoformat()}):
+            vals = [r.get("ticker"), _d(r.get("date")), _f(r.get("open")), _f(r.get("high")),
+                    _f(r.get("low")), _f(r.get("close")), _f(r.get("closeadj")),
+                    _f(r.get("closeunadj")),
+                    int(r["volume"]) if r.get("volume") not in (None, "") else None,
+                    _f(r.get("dividends")), _d(r.get("lastupdated"))]
+            if not vals[0] or not vals[1]:
+                continue
+            buf.write(",".join(_csv_val(v) for v in vals) + "\n")
+            rows += 1
+            if rows % 100000 == 0:
+                total += _copy_upsert(raw, stage_ddl, "sharadar_sep", stage_cols, "ticker,date", buf)
+                buf = io.StringIO()
+        if rows % 100000:
+            total += _copy_upsert(raw, stage_ddl, "sharadar_sep", stage_cols, "ticker,date", buf)
+        raw.close()
+
+        with eng.connect() as conn:
+            now_last = conn.execute(text("SELECT max(date) FROM sharadar_sep")).scalar()
+        out.update(ok=True, rows=total, new_last=str(now_last)[:10] if now_last else None)
+        _progress("sep_recent", f"{start}..{today} rows={total}")
+        return out
+    except Exception as e:  # noqa: BLE001
+        log.warning("refresh_sep_recent failed: %s", e)
+        out["error"] = str(e)[:200]
+        return out
 
 
 def _progress(tag: str, msg: str) -> None:

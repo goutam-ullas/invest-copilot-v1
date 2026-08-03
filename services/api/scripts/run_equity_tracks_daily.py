@@ -93,6 +93,7 @@ def main() -> int:
             refused=sum(1 for t in out.get("tracks") or [] if not t.get("ok"))
                     + int(marks.get("refused") or 0),
             payload={"anchor": anchor, "tracks": out.get("tracks"), "marks": marks,
+                     "equity_refresh": out.get("equity_refresh"),
                      "price_refresh": out.get("price_refresh"),
                      "settle_book": out.get("settle_book")},
         )
@@ -122,6 +123,17 @@ def _run(anchor: str, out: dict, qp, fl) -> int:
     # so nothing kept these current. Five books drifted unmarkable while the ledger looked healthy.
     # This is the only process that runs daily, so the dependency belongs here or nowhere.
     # Bounded: one dead vendor feed must never cost the whole marking run.
+    # EQUITY panel first. `book_price_refresh` deliberately excludes equities because the mark layer
+    # prices them from `sharadar_sep`, not `market_price_daily` — correct, and it left a hole:
+    # nothing refreshed the equity panel at all. It sat 4 days stale while the three equity
+    # arbitration tracks (the flagship books) were anchored BEYOND its last date, so every one of
+    # their marks was zero by construction. Needs NASDAQ_DATA_LINK_API_KEY, which is set on Fly.
+    try:
+        from app.evals.sharadar_ingest import refresh_sep_recent
+        out["equity_refresh"] = refresh_sep_recent(days_back=10)
+    except Exception as e:  # noqa: BLE001
+        out["equity_refresh"] = {"ok": False, "error": str(e)[:200]}
+
     try:
         from app.evals.book_price_refresh import refresh_book_prices
         out["price_refresh"] = refresh_book_prices(limit=40)
