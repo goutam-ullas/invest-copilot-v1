@@ -15,7 +15,7 @@ from typing import Any
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from scripts.audit_starting_portfolio import _ensure_env, audit_starting_portfolio
-from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile
+from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, OwnerProfile, load_owner_profile
 
 
 STAGE = "stage_1_account_truth"
@@ -30,7 +30,7 @@ def _coverage(status: str, evidence: dict[str, Any], blockers: list[str]) -> dic
 
 
 def build_stage1_account_truth(
-    audit: dict[str, Any], *, owner_profile_id: str | None = None
+    audit: dict[str, Any], *, owner_profile: OwnerProfile | None = None
 ) -> dict[str, Any]:
     """Summarize reconciliation coverage without carrying raw account records."""
     portfolio = audit.get("portfolio", {})
@@ -146,11 +146,14 @@ def build_stage1_account_truth(
         ),
     }
 
-    deployable_blockers = sorted({
+    deployable_blocker_set = {
         blocker
         for domain in ("positions", "cash", "liabilities", "transactions", "tax_lots", "marks")
         for blocker in coverage[domain]["blockers"]
-    } | {"tax_reserve_and_near_term_liquidity_requirements_not_confirmed"})
+    } | {"tax_reserve_not_confirmed"}
+    if owner_profile is None or not owner_profile.liquidity_needs_confirmed:
+        deployable_blocker_set.add("near_term_liquidity_requirements_not_confirmed")
+    deployable_blockers = sorted(deployable_blocker_set)
     coverage["deployable_capital"] = _coverage(
         "not_determined",
         {
@@ -171,7 +174,7 @@ def build_stage1_account_truth(
     return {
         "artifact": {
             "stage": STAGE,
-            "owner_profile_id": owner_profile_id,
+            "owner_profile_id": owner_profile.profile_id if owner_profile else None,
             "generated_at": audit.get("audit", {}).get("as_of") or datetime.now(timezone.utc).isoformat(),
             "account_owner": audit.get("audit", {}).get("email"),
             "source": "scripts.audit_starting_portfolio.audit_starting_portfolio",
@@ -187,6 +190,18 @@ def build_stage1_account_truth(
             "exit_criterion_met": False,
         },
         "coverage": coverage,
+        "owner_mandate_facts": {
+            "capital_scope_mode": owner_profile.capital_scope_mode if owner_profile else None,
+            "liabilities_confirmed": owner_profile.liabilities_confirmed if owner_profile else False,
+            "relevant_liability_count": len(owner_profile.relevant_liabilities) if owner_profile else None,
+            "liquidity_needs_confirmed": owner_profile.liquidity_needs_confirmed if owner_profile else False,
+            "planned_withdrawal_count": len(owner_profile.planned_withdrawals) if owner_profile else None,
+            "minimum_owner_liquidity_reserve": {
+                "amount": owner_profile.minimum_owner_liquidity_reserve_amount,
+                "currency": owner_profile.minimum_owner_liquidity_reserve_currency,
+            } if owner_profile else None,
+            "emergency_reserve_location": owner_profile.emergency_reserve_location if owner_profile else None,
+        },
         "blockers": all_blockers,
         "controls": {
             "broker_sync_performed": False,
@@ -221,7 +236,7 @@ def main() -> int:
         profile = load_owner_profile(args.owner_config)
         email = args.email or profile.primary_portfolio_email
         audit = audit_starting_portfolio(get_engine(), email, region=args.region)
-        report = build_stage1_account_truth(audit, owner_profile_id=profile.profile_id)
+        report = build_stage1_account_truth(audit, owner_profile=profile)
     except Exception as exc:
         print(f"Stage 1 account-truth build failed: {exc}", file=sys.stderr)
         return 1

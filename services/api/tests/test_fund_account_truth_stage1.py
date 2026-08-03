@@ -6,6 +6,7 @@ import json
 import pytest
 
 from scripts.build_fund_account_truth_stage1 import build_stage1_account_truth
+from app.fund_policy.owner_config import load_owner_profile
 
 pytestmark = pytest.mark.unit
 
@@ -85,3 +86,17 @@ def test_unscoped_or_empty_ledgers_are_explicit_blockers():
     assert "transaction_ledger_not_safely_scoped" in report["coverage"]["transactions"]["blockers"]
     assert "tax_lots_not_safely_scoped" in report["coverage"]["tax_lots"]["blockers"]
     assert "realized_gain_history_missing_or_empty" in report["coverage"]["tax_lots"]["blockers"]
+
+
+def test_confirmed_owner_liquidity_is_distinct_from_unreconciled_tax_reserve():
+    report = build_stage1_account_truth(_audit(), owner_profile=load_owner_profile())
+    blockers = report["coverage"]["deployable_capital"]["blockers"]
+
+    assert "near_term_liquidity_requirements_not_confirmed" not in blockers
+    assert "tax_reserve_not_confirmed" in blockers
+    assert report["owner_mandate_facts"]["planned_withdrawal_count"] == 0
+    assert report["owner_mandate_facts"]["minimum_owner_liquidity_reserve"] == {
+        "amount": 0.0,
+        "currency": "EUR",
+    }
+    assert report["owner_mandate_facts"]["emergency_reserve_location"] == "outside_mandate"

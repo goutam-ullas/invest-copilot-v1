@@ -15,7 +15,7 @@ def test_pilot_profile_records_confirmed_owner_answers_without_closing_open_fact
     profile = load_owner_profile()
 
     assert profile.profile_id == "pilot_project_owner_personal_fund"
-    assert profile.capital_scope_mode == "starting_portfolios_plus_future_committed_capital"
+    assert profile.capital_scope_mode == "starting_portfolios_only"
     assert profile.exact_deployable_capital is None
     assert profile.planning_range_upper_reference == 1_000_000
     assert profile.planning_range_binding is False
@@ -23,13 +23,20 @@ def test_pilot_profile_records_confirmed_owner_answers_without_closing_open_fact
     assert profile.tax_residence_country_code == "NL"
     assert profile.other_tax_jurisdictions == ()
     assert profile.custodians[0]["provider"] == "IBKR Ireland"
+    assert profile.liabilities_confirmed is True
+    assert profile.relevant_liabilities == ()
+    assert profile.liquidity_needs_confirmed is True
+    assert profile.planned_withdrawals == ()
+    assert profile.minimum_owner_liquidity_reserve_amount == 0
+    assert profile.minimum_owner_liquidity_reserve_currency == "EUR"
+    assert profile.emergency_reserve_location == "outside_mandate"
 
     mandate = profile.mandate_inputs()
     assert mandate.capital is None
     assert mandate.base_currency == "EUR"
     assert mandate.tax_jurisdiction == "NL"
-    assert mandate.liabilities_confirmed is False
-    assert mandate.liquidity_needs_confirmed is False
+    assert mandate.liabilities_confirmed is True
+    assert mandate.liquidity_needs_confirmed is True
 
 
 def test_profile_rejects_credential_fields(tmp_path):

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 
-OWNER_PROFILE_SCHEMA_VERSION = "1.0"
+OWNER_PROFILE_SCHEMA_VERSION = "1.1"
 DEFAULT_OWNER_PROFILE_PATH = (
     Path(__file__).resolve().parents[2]
     / "config"
@@ -40,7 +40,12 @@ class OwnerProfile:
     other_tax_jurisdictions: tuple[str, ...]
     account_owner_is_taxpayer: bool
     liabilities_confirmed: bool
+    relevant_liabilities: tuple[Mapping[str, Any], ...]
     liquidity_needs_confirmed: bool
+    planned_withdrawals: tuple[Mapping[str, Any], ...]
+    minimum_owner_liquidity_reserve_amount: float
+    minimum_owner_liquidity_reserve_currency: str
+    emergency_reserve_location: str
     custodians: tuple[Mapping[str, Any], ...]
     source_path: str
 
@@ -130,10 +135,33 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         issues.append("other_tax_jurisdictions_list_required")
     if not isinstance(tax.get("account_owner_is_taxpayer"), bool):
         issues.append("account_owner_is_taxpayer_boolean_required")
-    if not isinstance(mandate.get("liabilities_confirmed"), bool):
-        issues.append("liabilities_confirmed_boolean_required")
-    if not isinstance(mandate.get("liquidity_needs_confirmed"), bool):
-        issues.append("liquidity_needs_confirmed_boolean_required")
+    liabilities = mandate.get("liabilities")
+    if not isinstance(liabilities, Mapping):
+        issues.append("liabilities_object_required")
+    else:
+        if not isinstance(liabilities.get("confirmed"), bool):
+            issues.append("liabilities_confirmed_boolean_required")
+        if not isinstance(liabilities.get("relevant_obligations"), list):
+            issues.append("relevant_obligations_list_required")
+    liquidity = mandate.get("liquidity")
+    if not isinstance(liquidity, Mapping):
+        issues.append("liquidity_object_required")
+    else:
+        if not isinstance(liquidity.get("confirmed"), bool):
+            issues.append("liquidity_needs_confirmed_boolean_required")
+        if not isinstance(liquidity.get("planned_withdrawals_next_24_months"), list):
+            issues.append("planned_withdrawals_list_required")
+        reserve = liquidity.get("minimum_owner_reserve")
+        if not isinstance(reserve, Mapping):
+            issues.append("minimum_owner_reserve_object_required")
+        else:
+            amount = reserve.get("amount")
+            if not isinstance(amount, (int, float)) or amount < 0:
+                issues.append("invalid_minimum_owner_reserve_amount")
+            if len(str(reserve.get("currency") or "")) != 3:
+                issues.append("invalid_minimum_owner_reserve_currency")
+        if liquidity.get("emergency_reserve_location") not in {"inside_mandate", "outside_mandate", "mixed"}:
+            issues.append("invalid_emergency_reserve_location")
 
     portfolios = payload.get("starting_portfolios")
     if not isinstance(portfolios, list) or not portfolios:
@@ -162,6 +190,9 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
     capital = mandate["capital_scope"]
     planning = capital["planning_range"]
     tax = mandate["tax"]
+    liabilities = mandate["liabilities"]
+    liquidity = mandate["liquidity"]
+    reserve = liquidity["minimum_owner_reserve"]
     primary = next(item for item in payload["starting_portfolios"] if item["primary"] is True)
     return OwnerProfile(
         profile_id=str(payload["profile_id"]),
@@ -184,8 +215,13 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
         tax_residence_label=str(tax["residence_label"]),
         other_tax_jurisdictions=tuple(str(item) for item in tax["other_jurisdictions"]),
         account_owner_is_taxpayer=bool(tax["account_owner_is_taxpayer"]),
-        liabilities_confirmed=bool(mandate["liabilities_confirmed"]),
-        liquidity_needs_confirmed=bool(mandate["liquidity_needs_confirmed"]),
+        liabilities_confirmed=bool(liabilities["confirmed"]),
+        relevant_liabilities=tuple(dict(item) for item in liabilities["relevant_obligations"]),
+        liquidity_needs_confirmed=bool(liquidity["confirmed"]),
+        planned_withdrawals=tuple(dict(item) for item in liquidity["planned_withdrawals_next_24_months"]),
+        minimum_owner_liquidity_reserve_amount=float(reserve["amount"]),
+        minimum_owner_liquidity_reserve_currency=str(reserve["currency"]).upper(),
+        emergency_reserve_location=str(liquidity["emergency_reserve_location"]),
         custodians=tuple(dict(item) for item in payload["custodians"]),
         source_path=str(source),
     )
