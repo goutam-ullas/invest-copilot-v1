@@ -228,8 +228,8 @@ def classify_regime(panel: dict[str, Any]) -> dict:
         rate_trend: 'rising' | 'falling' | 'stable',
         active_signals: list[str],
       }
-    Graceful when the panel is sparse — defaults to 'expansion' if no
-    signals trip.
+    Sparse panels return ``insufficient_data``; absence of negative signals is
+    not evidence of expansion.
     """
     signals: list[str] = []
 
@@ -256,9 +256,16 @@ def classify_regime(panel: dict[str, Any]) -> dict:
     if unrate is not None and float(unrate) > 5:
         signals.append("unemployment_elevated")
 
+    resolved_cycle_inputs = sum(
+        value is not None
+        for value in (recession_prob, t10y2y, lei_yoy, hy_oas, vix, unrate, ism_mfg)
+    )
+
     # Regime decision tree (most-severe wins).
     regime: str
-    if (recession_prob is not None and float(recession_prob) > 40) or (
+    if resolved_cycle_inputs < 3:
+        regime = "insufficient_data"
+    elif (recession_prob is not None and float(recession_prob) > 40) or (
         lei_yoy is not None and float(lei_yoy) < -2 and hy_oas is not None and float(hy_oas) > 5
     ):
         regime = "recession"
@@ -276,7 +283,10 @@ def classify_regime(panel: dict[str, Any]) -> dict:
 
     # Expansion score — composite 0..100.
     # Higher = healthier expansion. Each "active signal" subtracts ~12.
-    expansion_score = max(0, min(100, 100 - 12 * len(signals)))
+    expansion_score = (
+        max(0, min(100, 100 - 12 * len(signals)))
+        if regime != "insufficient_data" else None
+    )
 
     dimensions = classify_growth_inflation(panel)
     return {

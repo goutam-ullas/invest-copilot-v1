@@ -158,6 +158,13 @@ def test_classify_regime_keeps_cycle_label_and_adds_dimensions():
     assert result["inflation_direction"] == "rising"
 
 
+def test_sparse_cycle_panel_returns_insufficient_data_not_expansion():
+    result = classify_regime({"vixcls": 18.0})
+
+    assert result["regime"] == "insufficient_data"
+    assert result["expansion_score"] is None
+
+
 def test_refresh_persists_evidence_vintage_and_regime_dimensions(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'regime.db'}")
     run_migrations(engine=engine)

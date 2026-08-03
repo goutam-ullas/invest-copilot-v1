@@ -8,6 +8,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import sys
@@ -43,7 +44,10 @@ def _json_value(value: Any) -> Any:
     return value
 
 
-def _regime_audit(conn, tables: set[str]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+def _regime_audit(
+    conn, tables: set[str], as_of_date: date | None = None
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    as_of_date = as_of_date or date.today()
     if "macro_regime" not in tables:
         return None, {"table_present": False, "schema_complete": False, "missing_columns": sorted(REGIME_COLUMNS)}
     inspector = inspect(conn)
@@ -51,10 +55,13 @@ def _regime_audit(conn, tables: set[str]) -> tuple[dict[str, Any] | None, dict[s
     missing = sorted(REGIME_COLUMNS - columns)
     audit = {"table_present": True, "schema_complete": not missing, "missing_columns": missing}
     if "asof_date" in columns:
-        latest_date = conn.execute(text("SELECT MAX(asof_date) FROM macro_regime")).scalar()
+        latest_date = conn.execute(
+            text("SELECT MAX(asof_date) FROM macro_regime WHERE asof_date<=:as_of_date"),
+            {"as_of_date": as_of_date.isoformat()},
+        ).scalar()
         if latest_date is not None:
             parsed = date.fromisoformat(str(latest_date)[:10])
-            age_days = (date.today() - parsed).days
+            age_days = (as_of_date - parsed).days
             audit["latest_as_of_date"] = parsed.isoformat()
             audit["age_days"] = age_days
             audit["fresh_within_14_days"] = 0 <= age_days <= 14
@@ -62,8 +69,9 @@ def _regime_audit(conn, tables: set[str]) -> tuple[dict[str, Any] | None, dict[s
         return None, audit
     row = conn.execute(text(
         "SELECT asof_date, regime, generated_at, growth_state, inflation_state, "
-        "regime_confidence, regime_dimensions FROM macro_regime ORDER BY asof_date DESC LIMIT 1"
-    )).mappings().first()
+        "regime_confidence, regime_dimensions FROM macro_regime "
+        "WHERE asof_date<=:as_of_date ORDER BY asof_date DESC LIMIT 1"
+    ), {"as_of_date": as_of_date.isoformat()}).mappings().first()
     audit["row_present"] = row is not None
     if not row:
         return None, audit
@@ -91,8 +99,13 @@ def _resolve_user_id(conn, tables: set[str], owner_email: str) -> str | None:
 
 
 def _account_evidence_audit(
-    conn, tables: set[str], user_id: str | None = None
+    conn,
+    tables: set[str],
+    user_id: str | None = None,
+    as_of_date: date | None = None,
+    owner_profile_id: str | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    as_of_date = as_of_date or date.today()
     audit: dict[str, Any] = {
         "expected_table": SCENARIO_EVIDENCE_TABLE,
         "table_present": SCENARIO_EVIDENCE_TABLE in tables,
@@ -103,7 +116,7 @@ def _account_evidence_audit(
         return None, audit
     columns = {column["name"] for column in inspect(conn).get_columns(SCENARIO_EVIDENCE_TABLE)}
     required = {
-        "user_id", "account_id", "asof_date", "scenario_id", "position_snapshot_id",
+        "user_id", "owner_profile_id", "account_scope_hash", "asof_date", "scenario_id", "position_snapshot_id",
         "model_version", "nav", *REQUIRED_ACCOUNT_MEASURES,
     }
     missing = sorted(required - columns)
@@ -116,24 +129,39 @@ def _account_evidence_audit(
         return None, audit
     rows = conn.execute(text(
         f"SELECT * FROM {SCENARIO_EVIDENCE_TABLE} "
-        "WHERE CAST(user_id AS TEXT)=:user_id "
+        "WHERE CAST(user_id AS TEXT)=:user_id AND owner_profile_id=:owner_profile_id "
+        "AND asof_date<=:as_of_date "
         "ORDER BY asof_date DESC, scenario_id"
-    ), {"user_id": user_id}).mappings().all()
+    ), {
+        "user_id": user_id,
+        "owner_profile_id": owner_profile_id or "",
+        "as_of_date": as_of_date.isoformat(),
+    }).mappings().all()
     if not rows:
         audit["reason"] = "no_current_account_scenario_rows"
         return None, audit
     latest_date = str(rows[0]["asof_date"])[:10]
     latest = [row for row in rows if str(row["asof_date"])[:10] == latest_date]
-    account_ids = {str(row["account_id"]) for row in latest}
-    audit["account_count"] = len(account_ids)
-    if len(account_ids) != 1:
-        audit["reason"] = "current_scenario_evidence_requires_one_canonical_account_scope"
+    scope_hashes = {str(row["account_scope_hash"]) for row in latest}
+    audit["mandate_scope_count"] = len(scope_hashes)
+    if len(scope_hashes) != 1:
+        audit["reason"] = "current_scenario_evidence_requires_one_canonical_mandate_scope_hash"
         return None, audit
-    account_id = next(iter(account_ids))
-    nav = latest[0].get("nav") if "nav" in columns else None
+    account_scope_hash = next(iter(scope_hashes))
+    navs = {row.get("nav") for row in latest}
+    snapshots = {str(row["position_snapshot_id"]) for row in latest}
+    model_versions = {str(row["model_version"]) for row in latest}
+    scenario_ids = [str(row["scenario_id"]) for row in latest]
+    if len(navs) != 1 or len(snapshots) != 1 or len(model_versions) != 1:
+        audit["reason"] = "current_scenario_evidence_metadata_inconsistent"
+        return None, audit
+    if len(scenario_ids) != len(set(scenario_ids)):
+        audit["reason"] = "current_scenario_evidence_duplicate_scenarios"
+        return None, audit
+    nav = next(iter(navs))
     evidence = {
-        "user_id": user_id,
-        "account_id": account_id,
+        "owner_profile_id": owner_profile_id,
+        "account_scope_hash": account_scope_hash,
         "as_of_date": latest_date,
         "nav": nav,
         "position_snapshot_id": latest[0]["position_snapshot_id"],
@@ -151,7 +179,12 @@ def _account_evidence_audit(
     return evidence, audit
 
 
-def build_report(owner_config: str | pathlib.Path = DEFAULT_OWNER_PROFILE_PATH) -> dict[str, Any]:
+def build_report(
+    owner_config: str | pathlib.Path = DEFAULT_OWNER_PROFILE_PATH,
+    *,
+    as_of_date: date | None = None,
+) -> dict[str, Any]:
+    as_of_date = as_of_date or date.today()
     _ensure_env()
     from app.db import get_engine
 
@@ -164,10 +197,10 @@ def build_report(owner_config: str | pathlib.Path = DEFAULT_OWNER_PROFILE_PATH) 
             database_audit["connected"] = True
             database_audit["dialect"] = conn.engine.dialect.name
             tables = set(inspect(conn).get_table_names())
-            regime_evidence, database_audit["regime"] = _regime_audit(conn, tables)
+            regime_evidence, database_audit["regime"] = _regime_audit(conn, tables, as_of_date)
             user_id = _resolve_user_id(conn, tables, profile.primary_portfolio_email)
             account_evidence, database_audit["current_account_scenarios"] = _account_evidence_audit(
-                conn, tables, user_id
+                conn, tables, user_id, as_of_date, profile.profile_id
             )
     except Exception as exc:
         database_audit["error"] = f"{type(exc).__name__}: {exc}"
@@ -175,12 +208,15 @@ def build_report(owner_config: str | pathlib.Path = DEFAULT_OWNER_PROFILE_PATH) 
     validation = validate_scenario_foundation(
         account_evidence=account_evidence,
         regime_evidence=regime_evidence,
-        as_of_date=date.today(),
+        as_of_date=as_of_date,
     )
+    validation_hash = hashlib.sha256(
+        json.dumps(validation, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     return {
         "report_type": "fund_scenario_foundation_stage3_audit",
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "as_of_date": date.today().isoformat(),
+        "as_of_date": as_of_date.isoformat(),
         "scope": {
             "owner_profile_id": profile.profile_id,
             "owner_email": profile.primary_portfolio_email,
@@ -190,9 +226,20 @@ def build_report(owner_config: str | pathlib.Path = DEFAULT_OWNER_PROFILE_PATH) 
         "scenario_registry": registry_manifest(),
         "database_audit": database_audit,
         "validation": validation,
+        "lineage": {
+            "validation_hash": validation_hash,
+            "foundation_version": validation["foundation_version"],
+            "registry_version": validation["registry"]["registry_version"],
+            "registry_content_hash": validation["registry"]["content_hash"],
+            "reference_result_hash": validation["reference_portfolios"]["result_hash"],
+            "as_of_date": as_of_date.isoformat(),
+        },
         "conclusion": {
             "gate_1_status": validation["gate_1"]["status"],
             "gate_1_opened": False,
+            "candidate_selection_authorized": False,
+            "capital_deployment_authorized": False,
+            "trade_execution_authorized": False,
             "scenario_losses_fabricated": False,
             "next_required_action": "produce current-account results and independently accept fresh regime and scenario evidence",
         },
@@ -202,9 +249,10 @@ def build_report(owner_config: str | pathlib.Path = DEFAULT_OWNER_PROFILE_PATH) 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--owner-config", type=pathlib.Path, default=DEFAULT_OWNER_PROFILE_PATH)
+    parser.add_argument("--as-of", type=date.fromisoformat)
     parser.add_argument("--json-out", type=pathlib.Path)
     args = parser.parse_args()
-    report = build_report(args.owner_config)
+    report = build_report(args.owner_config, as_of_date=args.as_of)
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
