@@ -4,6 +4,8 @@ import json
 import math
 from dataclasses import replace
 
+import pytest
+
 from app.fund_policy import (
     MandateInputs,
     build_policy_snapshot,
@@ -291,6 +293,29 @@ def test_direct_mandate_inputs_cannot_bypass_semantic_validation():
         "single_issuer_limit_after_transition",
         "leverage_requires_separate_approval",
     }.issubset(fields)
+
+
+@pytest.mark.parametrize("capital", [float("nan"), float("inf"), True])
+def test_direct_mandate_rejects_nonfinite_or_boolean_capital(capital):
+    snapshot = build_policy_snapshot(replace(_confirmed_inputs(), capital=capital))
+
+    assert snapshot.status == "blocked"
+    assert snapshot.aum_tier is None
+    assert "invalid_capital" in _codes(snapshot)
+
+
+def test_direct_mandate_rejects_invalid_identity_and_confirmation_types():
+    snapshot = build_policy_snapshot(replace(
+        _confirmed_inputs(),
+        base_currency=123,
+        tax_jurisdiction="NLD",
+        liabilities_confirmed=1,
+        liquidity_needs_confirmed="yes",
+    ))
+
+    assert snapshot.status == "blocked"
+    fields = {issue.field for issue in snapshot.validation_errors}
+    assert {"base_currency", "tax_jurisdiction", "liabilities", "liquidity_needs"}.issubset(fields)
 
 
 def test_tier_caps_derive_from_tier_specific_bands():

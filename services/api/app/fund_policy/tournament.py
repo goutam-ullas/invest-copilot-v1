@@ -256,6 +256,54 @@ def _annualized(values: Sequence[float]) -> float:
     return wealth ** (12.0 / len(values)) - 1.0
 
 
+def _months_are_contiguous(months: Sequence[str]) -> bool:
+    if not months:
+        return False
+    try:
+        parsed = [(int(month[:4]), int(month[5:7])) for month in months]
+    except (TypeError, ValueError):
+        return False
+    if any(len(month) != 7 or month[4] != "-" or not 1 <= value[1] <= 12 for month, value in zip(months, parsed)):
+        return False
+    for previous, current in zip(parsed, parsed[1:]):
+        expected = (previous[0] + 1, 1) if previous[1] == 12 else (previous[0], previous[1] + 1)
+        if current != expected:
+            return False
+    return True
+
+
+def _valid_return_values(values: Sequence[float]) -> bool:
+    return all(math.isfinite(float(value)) and float(value) > -1.0 for value in values)
+
+
+def _validate_cycles(
+    cycles: Sequence[Mapping[str, str]], months: Sequence[str]
+) -> bool:
+    if not cycles:
+        return False
+    month_index = {month: index for index, month in enumerate(months)}
+    labels: set[str] = set()
+    boundaries: set[tuple[str, str]] = set()
+    for cycle in cycles:
+        if not isinstance(cycle, Mapping):
+            return False
+        label = cycle.get("label")
+        start = cycle.get("start")
+        end = cycle.get("end")
+        source = cycle.get("source")
+        if any(not isinstance(value, str) or not value.strip() for value in (label, start, end, source)):
+            return False
+        if label in labels or (start, end) in boundaries:
+            return False
+        if start not in month_index or end not in month_index:
+            return False
+        if month_index[end] - month_index[start] + 1 < 12:
+            return False
+        labels.add(label)
+        boundaries.add((start, end))
+    return True
+
+
 def _hurdle_assessment(
     months: Sequence[str],
     candidate_returns: Sequence[float],
@@ -279,8 +327,6 @@ def _hurdle_assessment(
     for cycle in complete_cycle_windows:
         start = cycle.get("start")
         end = cycle.get("end")
-        if start not in month_index or end not in month_index or month_index[start] > month_index[end]:
-            continue
         windows.append((
             str(cycle.get("label") or "complete_cycle"),
             str(start),
@@ -305,9 +351,15 @@ def _hurdle_assessment(
             "passed": cash_excess >= 0 and inflation_excess >= 0,
         })
     complete_cycle_count = sum(1 for item in assessments if item["window"] != "rolling")
+    rolling_window_count = sum(1 for item in assessments if item["window"] == "rolling")
     return {
-        "passed": bool(assessments) and all(item["passed"] for item in assessments),
-        "rolling_window_count": sum(1 for item in assessments if item["window"] == "rolling"),
+        "passed": (
+            bool(assessments)
+            and all(item["passed"] for item in assessments)
+            and rolling_window_count > 0
+            and (not config.evaluate_complete_market_cycles or complete_cycle_count == len(complete_cycle_windows))
+        ),
+        "rolling_window_count": rolling_window_count,
         "complete_cycle_count": complete_cycle_count,
         "minimum_cash_hurdle_excess": min(
             (item["cash_hurdle_excess"] for item in assessments), default=None
@@ -344,6 +396,13 @@ def run_tournament(
         gaps.append("missing_required_asset_returns:" + ",".join(missing_assets))
     if len(months) < cfg.minimum_months:
         gaps.append(f"common_history_below_{cfg.minimum_months}_months")
+    if months and not _months_are_contiguous(months):
+        gaps.append("common_monthly_calendar_not_contiguous")
+    if months and any(
+        not _valid_return_values([returns[asset][month] for month in months])
+        for asset in sorted({asset for candidate in selected for asset in candidate.weights})
+    ):
+        gaps.append("invalid_asset_return_values")
     if inflation_returns is None or any(month not in inflation_returns for month in months):
         gaps.append("complete_point_in_time_inflation_returns_unavailable")
     if not base_evidence.get("exact_policy_sleeves_covered", False):
@@ -359,16 +418,30 @@ def run_tournament(
         for candidate in selected
     ):
         gaps.append("after_tax_policy_currency_candidate_returns_unavailable")
+    elif any(
+        not _valid_return_values([after_tax[candidate.candidate_id][month] for month in months])
+        for candidate in selected
+    ):
+        gaps.append("invalid_after_tax_policy_currency_returns")
     if cash_hurdle_returns is None or any(month not in cash_hurdle_returns for month in months):
         gaps.append("exact_cash_hurdle_returns_unavailable")
+    elif not _valid_return_values([cash_hurdle_returns[month] for month in months]):
+        gaps.append("invalid_cash_hurdle_returns")
     if policy_inflation_returns is None or any(month not in policy_inflation_returns for month in months):
         gaps.append("exact_policy_inflation_returns_unavailable")
+    elif not _valid_return_values([policy_inflation_returns[month] for month in months]):
+        gaps.append("invalid_policy_inflation_returns")
     cycles = tuple(complete_cycle_windows or ())
-    if cfg.evaluate_complete_market_cycles and not cycles:
-        gaps.append("complete_market_cycle_windows_unavailable")
+    cycles_valid = _validate_cycles(cycles, months)
+    if cfg.evaluate_complete_market_cycles and not cycles_valid:
+        gaps.append("valid_complete_market_cycle_windows_unavailable")
     manifest = dict(hurdle_evidence_manifest or {})
     required_manifest = {"version", "policy_currency", "tax_method", "cash_series", "inflation_series"}
-    if not required_manifest.issubset(manifest) or manifest.get("policy_currency") != cfg.objective_currency:
+    if (
+        not required_manifest.issubset(manifest)
+        or any(not isinstance(manifest.get(key), str) or not manifest[key].strip() for key in required_manifest)
+        or manifest.get("policy_currency") != cfg.objective_currency
+    ):
         gaps.append("versioned_hurdle_evidence_manifest_unavailable")
 
     if missing_assets or not months:
@@ -399,6 +472,9 @@ def run_tournament(
         has_after_tax = (
             candidate.candidate_id in after_tax
             and all(month in after_tax[candidate.candidate_id] for month in months)
+            and _valid_return_values(
+                [after_tax[candidate.candidate_id][month] for month in months]
+            )
         )
         values = (
             [float(after_tax[candidate.candidate_id][month]) for month in months]
@@ -443,7 +519,10 @@ def run_tournament(
             and policy_inflation_returns is not None
             and all(month in cash_hurdle_returns for month in months)
             and all(month in policy_inflation_returns for month in months)
-            and (not cfg.evaluate_complete_market_cycles or bool(cycles))
+            and _valid_return_values(values)
+            and _valid_return_values([cash_hurdle_returns[month] for month in months])
+            and _valid_return_values([policy_inflation_returns[month] for month in months])
+            and (not cfg.evaluate_complete_market_cycles or cycles_valid)
         )
         hurdle_assessment = (
             _hurdle_assessment(

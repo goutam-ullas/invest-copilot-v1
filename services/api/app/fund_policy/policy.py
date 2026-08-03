@@ -262,7 +262,13 @@ AUTHORIZATION_POLICY: dict[str, Any] = {
 
 def policy_for_aum(aum: float) -> AumTier | None:
     """Return a configured v3 tier; larger AUM requires a separately defined tier."""
-    if aum <= 0 or aum > 1_000_000:
+    if (
+        not isinstance(aum, (int, float))
+        or isinstance(aum, bool)
+        or not math.isfinite(aum)
+        or aum <= 0
+        or aum > 1_000_000
+    ):
         return None
     return AUM_TIERS[0] if aum < 500_000 else AUM_TIERS[1]
 
@@ -372,6 +378,12 @@ def validate_mandate(inputs: MandateInputs) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
     if inputs.capital is None:
         issues.append(ValidationIssue("required", "capital", "Confirm deployable capital."))
+    elif (
+        not isinstance(inputs.capital, (int, float))
+        or isinstance(inputs.capital, bool)
+        or not math.isfinite(inputs.capital)
+    ):
+        issues.append(ValidationIssue("invalid_capital", "capital", "Deployable capital must be a finite number."))
     elif inputs.capital <= 0:
         issues.append(ValidationIssue("invalid_capital", "capital", "Deployable capital must be greater than zero."))
     elif inputs.capital > 1_000_000:
@@ -380,15 +392,21 @@ def validate_mandate(inputs: MandateInputs) -> list[ValidationIssue]:
             "capital",
             "Capital exceeds the currently implemented tiers; define and approve an additional tier before model allocation.",
         ))
-    if not inputs.base_currency or not inputs.base_currency.strip():
+    if not isinstance(inputs.base_currency, str) or not inputs.base_currency.strip():
         issues.append(ValidationIssue("required", "base_currency", "Confirm the policy base currency."))
-    elif len(inputs.base_currency.strip()) != 3:
+    elif len(inputs.base_currency.strip()) != 3 or not inputs.base_currency.strip().isalpha():
         issues.append(ValidationIssue("invalid_currency", "base_currency", "Base currency must be a three-letter code."))
-    if not inputs.tax_jurisdiction or not inputs.tax_jurisdiction.strip():
+    if not isinstance(inputs.tax_jurisdiction, str) or not inputs.tax_jurisdiction.strip():
         issues.append(ValidationIssue("required", "tax_jurisdiction", "Confirm the applicable tax jurisdiction."))
-    if not inputs.liabilities_confirmed:
+    elif len(inputs.tax_jurisdiction.strip()) != 2 or not inputs.tax_jurisdiction.strip().isalpha():
+        issues.append(ValidationIssue("invalid", "tax_jurisdiction", "Tax jurisdiction must be a two-letter country code."))
+    if not isinstance(inputs.liabilities_confirmed, bool):
+        issues.append(ValidationIssue("invalid", "liabilities", "Liability confirmation must be boolean."))
+    elif inputs.liabilities_confirmed is not True:
         issues.append(ValidationIssue("unconfirmed", "liabilities", "Confirm liabilities and off-portfolio obligations."))
-    if not inputs.liquidity_needs_confirmed:
+    if not isinstance(inputs.liquidity_needs_confirmed, bool):
+        issues.append(ValidationIssue("invalid", "liquidity_needs", "Liquidity confirmation must be boolean."))
+    elif inputs.liquidity_needs_confirmed is not True:
         issues.append(ValidationIssue("unconfirmed", "liquidity_needs", "Confirm 24-month operating and emergency liquidity needs."))
     required_policy_fields = (
         "primary_objective",
@@ -419,8 +437,27 @@ def validate_mandate(inputs: MandateInputs) -> list[ValidationIssue]:
     }
     if inputs.primary_objective is not None and inputs.primary_objective not in allowed_objectives:
         issues.append(ValidationIssue("invalid", "primary_objective", "Objective type is not supported."))
+    if inputs.objective_currency is not None and (
+        not isinstance(inputs.objective_currency, str)
+        or len(inputs.objective_currency.strip()) != 3
+        or not inputs.objective_currency.strip().isalpha()
+    ):
+        issues.append(ValidationIssue("invalid", "objective_currency", "Objective currency must be a three-letter code."))
     if inputs.objective_currency and inputs.base_currency and inputs.objective_currency != inputs.base_currency:
         issues.append(ValidationIssue("currency_mismatch", "objective_currency", "Objective currency must match base currency."))
+    for field in ("cash_hurdle_reference", "inflation_hurdle_reference"):
+        value = getattr(inputs, field)
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            issues.append(ValidationIssue("invalid", field, f"{field} must be a nonempty string."))
+    if (
+        inputs.evaluate_complete_market_cycles is not None
+        and not isinstance(inputs.evaluate_complete_market_cycles, bool)
+    ):
+        issues.append(ValidationIssue(
+            "invalid",
+            "evaluate_complete_market_cycles",
+            "Complete-market-cycle evaluation flag must be boolean.",
+        ))
     for field in ("measurement_horizon_years", "evaluation_rolling_years"):
         value = getattr(inputs, field)
         if value is not None and (

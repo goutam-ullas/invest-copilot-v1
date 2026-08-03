@@ -134,7 +134,7 @@ def test_boolean_hurdle_attestations_cannot_replace_return_series():
     assert "after_tax_policy_currency_candidate_returns_unavailable" in result["evidence_gaps"]
     assert "exact_cash_hurdle_returns_unavailable" in result["evidence_gaps"]
     assert "exact_policy_inflation_returns_unavailable" in result["evidence_gaps"]
-    assert "complete_market_cycle_windows_unavailable" in result["evidence_gaps"]
+    assert "valid_complete_market_cycle_windows_unavailable" in result["evidence_gaps"]
     assert "versioned_hurdle_evidence_manifest_unavailable" in result["evidence_gaps"]
 
 
@@ -156,8 +156,8 @@ def test_actual_hurdle_series_drive_selection_qualification():
         "cash_hurdle_returns": {month: 0.0 for month in months},
         "policy_inflation_returns": {month: 0.0 for month in months},
         "complete_cycle_windows": (
-            {"label": "cycle_1", "start": months[0], "end": months[119]},
-            {"label": "cycle_2", "start": months[120], "end": months[-1]},
+            {"label": "cycle_1", "start": months[0], "end": months[119], "source": "synthetic"},
+            {"label": "cycle_2", "start": months[120], "end": months[-1], "source": "synthetic"},
         ),
         "hurdle_evidence_manifest": {
             "version": "synthetic-v1",
@@ -190,3 +190,60 @@ def test_actual_hurdle_series_drive_selection_qualification():
     assert passing["rankings"][0]["mandate_hurdles"]["passed"] is True
     assert failing["selection_authorized"] is False
     assert "leader_fails_or_lacks_mandate_hurdles" in failing["evidence_gaps"]
+
+
+def test_invalid_cycles_empty_lineage_and_invalid_returns_fail_closed():
+    candidates = (
+        TournamentCandidate("exact", "Exact", {"short_treasury": 1.0}, "Strong", True),
+        TournamentCandidate("peer", "Peer", {"aggregate_bonds": 1.0}, "Peer"),
+    )
+    months = _months()
+    after_tax = {
+        "exact": {month: 0.01 for month in months},
+        "peer": {month: 0.003 for month in months},
+    }
+    after_tax["exact"][months[0]] = float("nan")
+    cash = {month: 0.0 for month in months}
+    cash[months[1]] = -1.0
+    result = run_tournament(
+        _panel(),
+        candidates=candidates,
+        inflation_returns={month: 0.0 for month in months},
+        regime_labels={month: f"regime_{index // 48}" for index, month in enumerate(months)},
+        evidence={
+            "exact_policy_sleeves_covered": True,
+            "starting_portfolio_returns_covered": True,
+            "candidate_set_preregistered_before_evaluation": True,
+        },
+        candidate_after_tax_policy_currency_returns=after_tax,
+        cash_hurdle_returns=cash,
+        policy_inflation_returns={month: 0.0 for month in months},
+        complete_cycle_windows=(
+            {"label": "bad", "start": "1900-01", "end": "1901-01", "source": ""},
+        ),
+        hurdle_evidence_manifest={
+            "version": "",
+            "policy_currency": "EUR",
+            "tax_method": "",
+            "cash_series": "",
+            "inflation_series": "",
+        },
+    )
+
+    assert result["candidate_clears_model_gates"] is False
+    assert "invalid_after_tax_policy_currency_returns" in result["evidence_gaps"]
+    assert "invalid_cash_hurdle_returns" in result["evidence_gaps"]
+    assert "valid_complete_market_cycle_windows_unavailable" in result["evidence_gaps"]
+    assert "versioned_hurdle_evidence_manifest_unavailable" in result["evidence_gaps"]
+
+
+def test_sparse_monthly_calendar_fails_closed():
+    panel = _panel()
+    missing_month = _months()[100]
+    for series in panel.values():
+        del series[missing_month]
+
+    result = run_tournament(panel)
+
+    assert result["candidate_clears_model_gates"] is False
+    assert "common_monthly_calendar_not_contiguous" in result["evidence_gaps"]
