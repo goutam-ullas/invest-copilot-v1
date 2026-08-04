@@ -99,10 +99,13 @@ def publication_summary(
             "candidate_admission_decisions_not_accepted",
             "live_execution_cost_evidence_incomplete",
             "dutch_tax_specialist_confirmation_pending",
-            "managed_futures_series_unresolved",
             "independent_review_of_publication_package_required",
             "explicit_live_database_apply_authorization_required",
         ],
+        "deferred_or_excluded_scope": {
+            "managed_futures": "owner_accepted_paper_only_zero_deployable_weight",
+            "final_policy_benchmark": "selected_with_strategic_policy_not_required_for_research_series_publication",
+        },
         "controls": {
             "public_artifact_contains_observations": False,
             "database_mutation_performed": False,

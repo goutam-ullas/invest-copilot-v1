@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from app.fund_policy.canonical_publication import build_publication_rows
+from app.fund_policy.canonical_publication import build_publication_rows, publication_summary
 
 
 def _fixture(tmp_path):
@@ -100,3 +100,17 @@ def test_publication_package_rejects_duplicate_dates(tmp_path):
             candidate, lineage, measurement_profile_id="m", series_id="s", source_provider="p",
             instrument_id="i", sleeve="sleeve", policy_currency="EUR",
         )
+
+
+def test_publication_summary_excludes_paper_only_managed_futures_from_blockers():
+    summary = publication_summary(
+        owner_profile_id="owner",
+        measurement_profile_id="measurement",
+        series=[],
+        row_count=0,
+    )
+
+    assert "managed_futures_series_unresolved" not in summary["remaining_blockers"]
+    assert summary["deferred_or_excluded_scope"]["managed_futures"] == (
+        "owner_accepted_paper_only_zero_deployable_weight"
+    )

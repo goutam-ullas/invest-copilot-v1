@@ -123,11 +123,17 @@ def main() -> int:
         "last_date": package["nav_rows"][-1]["date"],
         "lineage_sha256": hashlib.sha256(lineage_path.read_bytes()).hexdigest(),
         "remaining_blockers": [
-            "pre_2021_12_31_nav_reconstruction_required_for_since_inception_track_record",
-            "policy_benchmark_not_selected",
             "dutch_tax_specialist_confirmation_pending",
             "explicit_canonical_database_apply_authorization_required",
         ],
+        "deferred_decisions": {
+            "pre_2021_12_31_nav_reconstruction": (
+                "optional_owner_personal_history_decision_not_required_for_strategy_research"
+            ),
+            "final_policy_benchmark": (
+                "selected_with_strategic_policy_after_candidate_tournament"
+            ),
+        },
         "source_binding_owner_acceptance": {
             "reference": acceptance_reference,
             "sha256": package["source_lineage"]["source_binding_owner_acceptance_sha256"],
