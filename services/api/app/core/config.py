@@ -481,6 +481,15 @@ class Settings:
     IBKR_MARKET_DATA_READ_ONLY_ENABLED: bool = os.getenv(
         "IBKR_MARKET_DATA_READ_ONLY_ENABLED", "false"
     ).lower() in {"1", "true", "yes"}
+    IBKR_CONTRACT_DISCOVERY_ENABLED: bool = os.getenv(
+        "IBKR_CONTRACT_DISCOVERY_ENABLED", "false"
+    ).lower() in {"1", "true", "yes"}
+    IBKR_CONTRACT_DISCOVERY_CLIENT_ID: int = int(os.getenv(
+        "IBKR_CONTRACT_DISCOVERY_CLIENT_ID", "71"
+    ))
+    IBKR_TWS_READ_ONLY_ATTESTATION: str = os.getenv(
+        "IBKR_TWS_READ_ONLY_ATTESTATION", ""
+    )
 
     # Multi-account limits
     STARTER_MAX_ACCOUNTS: int = int(os.getenv("STARTER_MAX_ACCOUNTS", "1"))
