@@ -86,3 +86,31 @@ def test_normalizer_rejects_source_path_escape(tmp_path: Path):
         assert "unsafe source filename" in str(exc)
     else:
         raise AssertionError("expected unsafe source filename")
+
+
+def test_normalizer_handles_ibkr_summary_and_sentinel_rows(tmp_path: Path):
+    source = tmp_path / "source"
+    output = tmp_path / "output"
+    source.mkdir()
+    xml = b"""<FlexQueryResponse><FlexStatements><FlexStatement>
+      <AccountInformation accountId="A1" currency="EUR" dateOpened="20210108"/>
+      <CashReportCurrency accountId="A1" fromDate="20260101" toDate="20260803" currency="BASE_SUMMARY" startingCash="1" commissions="0" deposits="0" withdrawals="0" dividends="0" withholdingTax="0" brokerInterest="0" bondInterest="0" otherFees="0" endingCash="1" endingSettledCash="1"/>
+      <ConversionRate reportDate="20260803" fromCurrency="USD" toCurrency="EUR" rate="-1"/>
+      <ConversionRate reportDate="20260803" fromCurrency="GBP" toCurrency="EUR" rate="1.2"/>
+      <FIFOPerformanceSummaryUnderlying accountId="A1" totalRealizedPnl="1" totalUnrealizedPnl="2" totalFifoPnl="3"/>
+    </FlexStatement></FlexStatements></FlexQueryResponse>"""
+    path = source / "part.xml"
+    path.write_bytes(xml)
+    (source / "download-manifest.json").write_text(json.dumps({
+        "partitions": [{"filename": path.name, "sha256": hashlib.sha256(xml).hexdigest()}],
+    }), encoding="utf-8")
+
+    result = normalize_flex_archive(source, output)
+
+    assert "BASE_SUMMARY" not in (output / "cash_report.csv").read_text()
+    assert "EUR" in (output / "cash_report.csv").read_text()
+    assert "-1" not in (output / "fx_rates.csv").read_text()
+    assert result["filtered_noncanonical_row_counts"] == {
+        "fx_rates": 1,
+        "realized_performance": 1,
+    }

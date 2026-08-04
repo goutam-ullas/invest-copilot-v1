@@ -15,6 +15,7 @@ from app.fund_policy.account_evidence import (
     validate_evidence_manifest as _validate_evidence_manifest,
 )
 from app.fund_policy.provider_identity import ProviderIdentityValidation
+from app.integrations.ibkr.activity_csv import REQUIRED_ARCHIVE_SECTIONS
 
 IBKR_FIXTURES = Path(__file__).parent / "fixtures" / "ibkr"
 TEST_PROVIDER_IDENTITY = ProviderIdentityValidation(
@@ -23,6 +24,7 @@ TEST_PROVIDER_IDENTITY = ProviderIdentityValidation(
     account_authorization_pairs=frozenset({("provider-account-1", "authorization-1")}),
     canonical_brokerage_ids=frozenset({"ibkr-provider-id"}),
     blockers=(),
+    native_account_numbers=frozenset({"private-account-1"}),
 )
 
 
@@ -116,6 +118,7 @@ def _bundle(tmp_path):
         "schema_version": "1.0",
         "source_provider": "SnapTrade",
         "canonical_brokerage_ids": ["ibkr-provider-id"],
+        "native_account_numbers": ["private-account-1"],
         "retrieved_at": "2026-07-31T18:00:00+00:00",
         "account_authorization_pairs": [{
             "provider_account_id": "provider-account-1",
@@ -298,6 +301,85 @@ def test_manifest_accepts_hashed_broker_native_no_activity_evidence(tmp_path):
 
     assert result.complete is True
     assert not any(blocker.startswith("transfers_") for blocker in result.blockers)
+
+
+def test_manifest_accepts_owner_confirmed_archive_identifier_lineage(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    current, historical = "U1234567", "U7654321"
+    for item in manifest["files"]:
+        path = tmp_path / item["path"]
+        path.write_text(
+            path.read_text(encoding="utf-8")
+            .replace("private-account-1", current)
+            .replace("2024-01-01", "2023-01-08"),
+            encoding="utf-8",
+        )
+        item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    provider_path = tmp_path / manifest["account_scope_evidence"]["provider_path"]
+    provider = json.loads(provider_path.read_text(encoding="utf-8"))
+    provider["native_account_numbers"] = [current]
+    provider_path.write_text(json.dumps(provider), encoding="utf-8")
+    provider_digest = hashlib.sha256(provider_path.read_bytes()).hexdigest()
+    manifest["account_scope_evidence"]["provider_sha256"] = provider_digest
+    owner_path = tmp_path / manifest["account_scope_evidence"]["owner_confirmation_path"]
+    owner = json.loads(owner_path.read_text(encoding="utf-8"))
+    owner["account_ids"] = [current]
+    owner["account_identifier_lineage"] = [{
+        "current_account_id": current,
+        "historical_account_ids": [historical],
+        "relationship": "broker_technical_identifier_change",
+        "owner_confirmed": True,
+    }]
+    owner["provider_evidence_sha256"] = provider_digest
+    owner_path.write_text(json.dumps(owner), encoding="utf-8")
+    manifest["account_scope_evidence"]["owner_confirmation_sha256"] = hashlib.sha256(
+        owner_path.read_bytes()
+    ).hexdigest()
+    archive_path = tmp_path / "annual.csv"
+    with archive_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        for section in sorted(REQUIRED_ARCHIVE_SECTIONS):
+            if section in {"Account Information", "Statement"}:
+                writer.writerow([section, "Header", "Field Name", "Field Value"])
+                if section == "Account Information":
+                    writer.writerow([section, "Data", "Accounts Included", f"{current}, {historical}"])
+                else:
+                    writer.writerow([section, "Data", "Period", "January 1, 2023 - December 31, 2023"])
+            else:
+                writer.writerow([section, "Header", "Account"])
+                writer.writerow([section, "Data", current])
+    manifest.update({
+        "account_inception_date": "2023-01-08",
+        "coverage_start": "2023-01-08",
+        "online_coverage_start": "2024-01-01",
+        "broker_native_archive_evidence": {
+            "format": "ibkr_activity_statement_csv",
+            "path": archive_path.name,
+            "sha256": hashlib.sha256(archive_path.read_bytes()).hexdigest(),
+            "required_start": "2023-01-08",
+            "required_end": "2023-12-31",
+        },
+    })
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=[current],
+        provider_identity=ProviderIdentityValidation(
+            verified=True,
+            retrieved_at=TEST_PROVIDER_IDENTITY.retrieved_at,
+            account_authorization_pairs=TEST_PROVIDER_IDENTITY.account_authorization_pairs,
+            canonical_brokerage_ids=TEST_PROVIDER_IDENTITY.canonical_brokerage_ids,
+            blockers=(),
+            native_account_numbers=frozenset({current}),
+        ),
+    )
+
+    assert result.complete is True
+    assert result.summary["archive_bridge"]["account_scope_count"] == 2
+    assert current not in json.dumps(result.to_dict())
+    assert historical not in json.dumps(result.to_dict())
 
 
 def test_manifest_rejects_no_activity_claim_when_broker_xml_contains_row(tmp_path):
@@ -540,6 +622,31 @@ def test_sanitized_current_ibkr_trade_and_performance_headers_validate(tmp_path)
     assert result.complete is True
 
 
+def test_cash_trade_does_not_require_open_close_indicator(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    item = next(entry for entry in manifest["files"] if entry["section"] == "trades")
+    path = tmp_path / item["path"]
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+        headers = list(rows[0])
+    rows[0]["assetclass"] = "CASH"
+    rows[0]["opencloseindicator"] = ""
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=headers)
+        writer.writeheader()
+        writer.writerows(rows)
+    item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert result.complete is True
+
+
 def test_checked_in_ibkr_conditional_row_fixtures_validate():
     fixtures = {
         "account_information": "account_information_ibie.csv",
@@ -631,6 +738,7 @@ def test_scope_rejects_provider_and_owner_timestamps_after_audit(tmp_path):
         account_authorization_pairs=TEST_PROVIDER_IDENTITY.account_authorization_pairs,
         canonical_brokerage_ids=TEST_PROVIDER_IDENTITY.canonical_brokerage_ids,
         blockers=(),
+        native_account_numbers=TEST_PROVIDER_IDENTITY.native_account_numbers,
     )
 
     result = validate_evidence_manifest(

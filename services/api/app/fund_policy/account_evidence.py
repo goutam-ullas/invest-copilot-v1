@@ -16,12 +16,13 @@ import os
 import re
 import stat
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 from app.fund_policy.provider_identity import ProviderIdentityValidation
+from app.integrations.ibkr.activity_csv import validate_activity_archive_csv
 
 
 EVIDENCE_SCHEMA_VERSION = "1.1"
@@ -316,11 +317,11 @@ def _validate_account_scope_evidence(
     provider_identity: ProviderIdentityValidation,
     coverage_end: date | None,
     audit_as_of: datetime | None,
-) -> list[str]:
+) -> tuple[list[str], set[str]]:
     blockers: list[str] = []
     scope = payload.get("account_scope_evidence")
     if not isinstance(scope, Mapping):
-        return ["account_scope_evidence_required"]
+        return ["account_scope_evidence_required"], set()
     provider_path = scope.get("provider_path")
     owner_path = scope.get("owner_confirmation_path")
     if _safe_relative_parts(provider_path) == _safe_relative_parts(owner_path):
@@ -358,6 +359,8 @@ def _validate_account_scope_evidence(
         blockers.extend(provider_identity.blockers)
     elif provider_identity.account_authorization_pairs != expected_connection_pairs:
         blockers.append("authenticated_snaptrade_connection_pairs_mismatch")
+    if provider_identity.native_account_numbers != frozenset(expected_account_ids):
+        blockers.append("authenticated_snaptrade_native_account_numbers_mismatch")
     if (
         provider_identity.retrieved_at is None
         or audit_as_of is None
@@ -384,6 +387,12 @@ def _validate_account_scope_evidence(
         } if isinstance(raw_pairs, list) else set()
         if provider_pairs != expected_connection_pairs:
             blockers.append("account_scope_provider_connection_pairs_mismatch")
+        native_accounts = {
+            str(item).strip() for item in provider.get("native_account_numbers", [])
+            if str(item).strip()
+        } if isinstance(provider.get("native_account_numbers"), list) else set()
+        if native_accounts != expected_account_ids:
+            blockers.append("account_scope_provider_native_accounts_mismatch")
         retrieved_at = _parse_timestamp(provider.get("retrieved_at"))
         if (
             retrieved_at is None
@@ -394,6 +403,7 @@ def _validate_account_scope_evidence(
     else:
         retrieved_at = None
 
+    historical_aliases: set[str] = set()
     if owner is not None:
         if owner.get("schema_version") != "1.0":
             blockers.append("account_scope_owner_evidence_schema_invalid")
@@ -412,6 +422,32 @@ def _validate_account_scope_evidence(
         } if isinstance(owner.get("account_ids"), list) else set()
         if owner_accounts != expected_account_ids:
             blockers.append("account_scope_owner_accounts_mismatch")
+        lineage = owner.get("account_identifier_lineage", [])
+        if not isinstance(lineage, list):
+            blockers.append("account_scope_owner_identifier_lineage_list_required")
+        else:
+            for entry in lineage:
+                if not isinstance(entry, Mapping):
+                    blockers.append("account_scope_owner_identifier_lineage_object_required")
+                    continue
+                current = str(entry.get("current_account_id") or "").strip()
+                raw_historical = entry.get("historical_account_ids")
+                aliases = {
+                    str(value).strip() for value in raw_historical
+                    if str(value).strip()
+                } if isinstance(raw_historical, list) else set()
+                if (
+                    current not in expected_account_ids
+                    or not aliases
+                    or aliases & expected_account_ids
+                    or entry.get("relationship") != "broker_technical_identifier_change"
+                    or entry.get("owner_confirmed") is not True
+                ):
+                    blockers.append("account_scope_owner_identifier_lineage_invalid")
+                    continue
+                if historical_aliases & aliases:
+                    blockers.append("account_scope_owner_identifier_lineage_duplicate")
+                historical_aliases.update(aliases)
         if owner.get("provider_evidence_sha256") != document_hashes.get("provider"):
             blockers.append("account_scope_owner_provider_hash_mismatch")
         accepted_at = _parse_timestamp(owner.get("accepted_at"))
@@ -421,7 +457,7 @@ def _validate_account_scope_evidence(
             or (audit_as_of and accepted_at > audit_as_of)
         ):
             blockers.append("account_scope_owner_acceptance_invalid")
-    return blockers
+    return blockers, historical_aliases
 
 
 def _validate_csv_bytes(
@@ -457,13 +493,15 @@ def _validate_csv_bytes(
                 break
             normalized_row = {_normalized(key): value for key, value in row.items() if key is not None}
             for alternatives in ROW_REQUIRED_GROUPS[section]:
+                if (
+                    section == "trades"
+                    and alternatives == ("opencloseindicator",)
+                    and _normalized(normalized_row.get("assetclass")) == "cash"
+                ):
+                    continue
                 column = next((name for name in alternatives if name in headers), alternatives[0])
                 if not str(normalized_row.get(column) or "").strip():
                     blockers.append(f"{section}_required_value_missing:{'|'.join(alternatives)}")
-            if section == "statement_of_funds" and not any(
-                str(normalized_row.get(column) or "").strip() for column in ("debit", "credit")
-            ):
-                blockers.append("statement_of_funds_debit_or_credit_required")
             if section == "trades" and _normalized(normalized_row.get("opencloseindicator")) in {"close", "c"}:
                 if not str(normalized_row.get("costbasis") or "").strip():
                     blockers.append("trades_close_costbasis_required")
@@ -549,6 +587,7 @@ def _validate_native_no_activity_evidence(
     expected_account_ids: set[str],
     coverage_start: date | None,
     coverage_end: date | None,
+    online_coverage_start: date | None = None,
 ) -> tuple[set[str], list[str]]:
     """Verify broker XML proves a section was explicitly empty for all coverage."""
     entries = payload.get("broker_native_no_activity_evidence", [])
@@ -570,6 +609,12 @@ def _validate_native_no_activity_evidence(
             continue
         seen_sections.add(section)
         expected_container, expected_row = NO_ACTIVITY_XML_SECTIONS[section]
+        evidence_start = _parse_date(entry.get("coverage_start")) or coverage_start
+        evidence_end = _parse_date(entry.get("coverage_end")) or coverage_end
+        required_start = online_coverage_start or coverage_start
+        if evidence_start != required_start or evidence_end != coverage_end:
+            blockers.append(f"{section}_broker_native_no_activity_declared_coverage_invalid")
+            continue
         if (
             entry.get("container_tag") != expected_container
             or entry.get("row_tag") != expected_row
@@ -649,8 +694,8 @@ def _validate_native_no_activity_evidence(
             for previous, current in zip(ordered, ordered[1:])
         )
         if (
-            not coverage_start or not coverage_end or not ordered
-            or ordered[0][0] != coverage_start or ordered[-1][1] != coverage_end
+            not evidence_start or not evidence_end or not ordered
+            or ordered[0][0] != evidence_start or ordered[-1][1] != evidence_end
             or not continuous
         ):
             blockers.append(f"{section}_broker_native_no_activity_coverage_incomplete")
@@ -661,6 +706,57 @@ def _validate_native_no_activity_evidence(
         if entry_valid:
             valid.add(section)
     return valid, blockers
+
+
+def _validate_archive_bridge_evidence(
+    root: Path,
+    payload: Mapping[str, Any],
+    expected_account_ids: set[str],
+    historical_account_aliases: set[str],
+    coverage_start: date | None,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    online_start = _parse_date(payload.get("online_coverage_start"))
+    if online_start is None or coverage_start is None or online_start <= coverage_start:
+        return None, []
+    entry = payload.get("broker_native_archive_evidence")
+    if not isinstance(entry, Mapping):
+        return None, ["broker_native_archive_evidence_required"]
+    if entry.get("format") != "ibkr_activity_statement_csv":
+        return None, ["broker_native_archive_format_invalid"]
+    required_start = _parse_date(entry.get("required_start"))
+    required_end = _parse_date(entry.get("required_end"))
+    blockers: list[str] = []
+    if not required_start or not required_end or required_start != coverage_start:
+        blockers.append("broker_native_archive_required_window_invalid")
+    elif required_end >= online_start:
+        blockers.append("broker_native_archive_required_window_overlaps_online")
+    else:
+        uncovered = [
+            required_end + timedelta(days=offset)
+            for offset in range(1, (online_start - required_end).days)
+        ]
+        if any(day.weekday() < 5 for day in uncovered):
+            blockers.append("broker_native_archive_business_day_gap")
+    data, error = _read_bounded_regular_file(
+        root, entry.get("path"), MAX_EVIDENCE_FILE_BYTES
+    )
+    if error or data is None:
+        blockers.append(f"broker_native_archive_{error}")
+        return None, blockers
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != str(entry.get("sha256") or "").lower():
+        blockers.append("broker_native_archive_hash_mismatch")
+    if not required_start or not required_end:
+        return None, blockers
+    validation = validate_activity_archive_csv(
+        data,
+        expected_account_ids=expected_account_ids,
+        historical_account_aliases=historical_account_aliases,
+        required_start=required_start,
+        required_end=required_end,
+    )
+    blockers.extend(validation.blockers)
+    return {**validation.redacted_summary(), "sha256": digest}, blockers
 
 
 def validate_evidence_manifest(
@@ -720,7 +816,7 @@ def validate_evidence_manifest(
     declared_count = payload.get("expected_account_count")
     if declared_count != len(expected_accounts):
         blockers.append("declared_account_count_mismatch")
-    blockers.extend(_validate_account_scope_evidence(
+    scope_blockers, historical_account_aliases = _validate_account_scope_evidence(
         root,
         payload,
         expected_profile_id=expected_profile_id,
@@ -729,9 +825,23 @@ def validate_evidence_manifest(
         provider_identity=provider_identity,
         coverage_end=coverage_end,
         audit_as_of=parsed_audit_as_of,
-    ))
+    )
+    blockers.extend(scope_blockers)
+    archive_summary, archive_blockers = _validate_archive_bridge_evidence(
+        root,
+        payload,
+        expected_accounts,
+        historical_account_aliases,
+        coverage_start,
+    )
+    blockers.extend(archive_blockers)
     no_activity_sections, no_activity_blockers = _validate_native_no_activity_evidence(
-        root, payload, expected_accounts, coverage_start, coverage_end
+        root,
+        payload,
+        expected_accounts,
+        coverage_start,
+        coverage_end,
+        _parse_date(payload.get("online_coverage_start")),
     )
     blockers.extend(no_activity_blockers)
 
@@ -821,6 +931,7 @@ def validate_evidence_manifest(
             "required_section_count": len(REQUIRED_SECTIONS),
             "authenticated_account_scope_count": len(expected_accounts),
             "sections": summaries,
+            "archive_bridge": archive_summary,
             "raw_records_included": False,
             "account_ids_included": False,
             "filenames_included": False,

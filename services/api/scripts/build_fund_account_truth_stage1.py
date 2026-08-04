@@ -21,7 +21,10 @@ from app.fund_policy.account_exceptions import (
     ExceptionRegisterValidation,
     validate_exception_register,
 )
-from app.fund_policy.provider_identity import verify_snaptrade_ibkr_identity
+from app.fund_policy.provider_identity import (
+    load_snaptrade_identity_evidence,
+    verify_snaptrade_ibkr_identity,
+)
 
 
 STAGE = "stage_1_account_truth"
@@ -345,6 +348,11 @@ def main() -> int:
         help="Private Stage 1 manifest; raw files must remain beside it outside git",
     )
     parser.add_argument(
+        "--provider-scope-evidence",
+        type=pathlib.Path,
+        help="Frozen authenticated SnapTrade scope exported from the credentialed runtime",
+    )
+    parser.add_argument(
         "--exception-register",
         type=pathlib.Path,
         default=DEFAULT_EXCEPTION_REGISTER_PATH,
@@ -359,9 +367,14 @@ def main() -> int:
         profile = load_owner_profile(args.owner_config)
         email = _portfolio_email(profile, args.email)
         engine = get_engine()
-        provider_identity = verify_snaptrade_ibkr_identity(engine, email)
+        provider_identity = (
+            load_snaptrade_identity_evidence(args.provider_scope_evidence)
+            if args.provider_scope_evidence
+            else verify_snaptrade_ibkr_identity(engine, email)
+        )
         audit = audit_starting_portfolio(engine, email, region=args.region)
-        expected_account_ids, expected_connection_pairs = _active_snaptrade_scope(audit)
+        _database_account_ids, expected_connection_pairs = _active_snaptrade_scope(audit)
+        expected_account_ids = sorted(provider_identity.native_account_numbers)
         evidence_validation = (
             validate_evidence_manifest(
                 args.evidence_manifest,

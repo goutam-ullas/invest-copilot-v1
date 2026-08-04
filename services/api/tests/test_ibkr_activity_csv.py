@@ -54,3 +54,19 @@ def test_activity_archive_rejects_wrong_scope_and_empty_required_section():
 
     assert "archive_statement_account_scope_mismatch" in result.blockers
     assert "archive_section_empty:Trades" not in result.blockers
+
+
+def test_activity_archive_accepts_owner_confirmed_historical_identifier():
+    data = _archive_csv().replace(
+        b"U1234567", b'"U1234567, U7654321"', 1
+    )
+    result = validate_activity_archive_csv(
+        data,
+        expected_account_ids={"U1234567"},
+        historical_account_aliases={"U7654321"},
+        required_start=date(2021, 1, 8),
+        required_end=date(2021, 12, 31),
+    )
+
+    assert result.valid is True
+    assert len(result.account_ids) == 2

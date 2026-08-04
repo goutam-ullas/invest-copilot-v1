@@ -72,6 +72,7 @@ def validate_activity_archive_csv(
     data: bytes,
     *,
     expected_account_ids: set[str],
+    historical_account_aliases: set[str] | None = None,
     required_start: date,
     required_end: date,
 ) -> ActivityArchiveValidation:
@@ -123,7 +124,8 @@ def validate_activity_archive_csv(
         period_start, period_end = period
         if period_start > required_start or period_end < required_end:
             blockers.append("archive_statement_period_does_not_cover_required_window")
-    if accounts != expected_account_ids:
+    allowed_accounts = expected_account_ids | (historical_account_aliases or set())
+    if accounts != allowed_accounts or not expected_account_ids.issubset(accounts):
         blockers.append("archive_statement_account_scope_mismatch")
     return ActivityArchiveValidation(
         valid=not blockers,

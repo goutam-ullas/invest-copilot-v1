@@ -133,6 +133,13 @@ def _render_csv(headers: list[str], rows: Iterable[Mapping[str, str]]) -> bytes:
     return buffer.getvalue().encode("utf-8")
 
 
+def _is_unavailable_fx_rate(row: Mapping[str, str]) -> bool:
+    try:
+        return float(row.get("rate") or "") <= 0
+    except ValueError:
+        return False
+
+
 def normalize_flex_archive(source_dir: pathlib.Path, output_dir: pathlib.Path) -> dict:
     manifest = json.loads((source_dir / "download-manifest.json").read_text(encoding="utf-8"))
     rows: dict[str, list[dict[str, str]]] = defaultdict(list)
@@ -173,9 +180,38 @@ def normalize_flex_archive(source_dir: pathlib.Path, output_dir: pathlib.Path) -
     files = []
     missing_fields: dict[str, list[str]] = {}
     empty_sections: list[str] = []
+    filtered_row_counts: dict[str, int] = {}
+    base_currencies = {
+        row.get("currency", "") for row in rows["account_information"]
+        if row.get("currency")
+    }
+    base_currency = next(iter(base_currencies)) if len(base_currencies) == 1 else None
     for section in sorted(REQUIRED_COLUMN_GROUPS):
         headers = _canonical_headers(section)
-        unique_rows = list(dict.fromkeys(tuple(row[name] for name in headers) for row in rows[section]))
+        section_rows = rows[section]
+        if base_currency and section in {"cash_report", "interest_accruals"}:
+            section_rows = [
+                {**row, "currency": base_currency}
+                if row.get("currency") == "BASE_SUMMARY" else row
+                for row in section_rows
+            ]
+        if section == "fx_rates":
+            before = len(section_rows)
+            section_rows = [
+                row for row in section_rows
+                if not _is_unavailable_fx_rate(row)
+            ]
+            filtered_row_counts[section] = before - len(section_rows)
+        if section == "realized_performance":
+            before = len(section_rows)
+            section_rows = [
+                row for row in section_rows
+                if row.get("assetclass") and row.get("symbol") and row.get("conid")
+            ]
+            filtered_row_counts[section] = before - len(section_rows)
+        unique_rows = list(
+            dict.fromkeys(tuple(row[name] for name in headers) for row in section_rows)
+        )
         rendered_rows = [dict(zip(headers, values)) for values in unique_rows]
         data = _render_csv(headers, rendered_rows)
         target = output_dir / f"{section}.csv"
@@ -237,12 +273,17 @@ def normalize_flex_archive(source_dir: pathlib.Path, output_dir: pathlib.Path) -
                     tag for tag, mapped in TAG_TO_SECTION.items()
                     if mapped == section
                 ),
+                "coverage_start": manifest.get("requested_start"),
+                "coverage_end": manifest.get("requested_end"),
                 "sources": no_activity_sources,
             }
             for section in empty_sections
             if section in EMPTY_CONTAINER_TO_SECTION.values()
         ],
         "missing_required_fields": missing_fields,
+        "filtered_noncanonical_row_counts": {
+            section: count for section, count in sorted(filtered_row_counts.items()) if count
+        },
         "normalization_complete": not blockers,
         "stage1_acceptance_complete": False,
         "blockers": blockers,

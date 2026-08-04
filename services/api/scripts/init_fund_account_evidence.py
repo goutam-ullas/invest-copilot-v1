@@ -117,6 +117,7 @@ def initialize_bundle(root: pathlib.Path, owner_config: pathlib.Path) -> pathlib
             "retrieved_at": "REPLACE_WITH_TIMEZONE_AWARE_TIMESTAMP",
             "canonical_brokerage_ids": [],
             "account_authorization_pairs": [],
+            "native_account_numbers": [],
         }
         _write_manifest(
             root / "snaptrade_account_scope.json",
