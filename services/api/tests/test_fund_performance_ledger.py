@@ -110,6 +110,23 @@ def test_private_ledger_reconciles_nav_flows_and_daily_twr(tmp_path):
         "stage1_signed_completion_sha256": hashlib.sha256(completion.read_bytes()).hexdigest(),
         "signed_account_truth_sha256": hashlib.sha256(signed.read_bytes()).hexdigest(),
     }))
+    source_binding_acceptance = tmp_path / "source-binding-acceptance.json"
+    source_binding_acceptance.write_text(json.dumps({
+        "artifact": "stage2_performance_source_binding_owner_acceptance",
+        "owner_profile_id": "owner",
+        "decision": "accepted_for_stage2_research_measurement",
+        "accepted_source_binding": {
+            "reference": "source-binding.json",
+            "sha256": hashlib.sha256(source_binding.read_bytes()).hexdigest(),
+        },
+        "controls": {
+            "research_measurement_authorized": True,
+            "canonical_database_publication_authorized": False,
+            "capital_deployment_authorized": False,
+            "orders_authorized": False,
+            "trades_authorized": False,
+        },
+    }))
 
     result = build_performance_ledgers(
         normalized_root=normalized, normalized_lineage_path=normalized / "lineage.json",
@@ -118,6 +135,7 @@ def test_private_ledger_reconciles_nav_flows_and_daily_twr(tmp_path):
         signed_account_truth_path=signed,
         signed_stage1_completion_path=completion,
         source_binding_path=source_binding,
+        source_binding_acceptance_path=source_binding_acceptance,
         owner_profile_id="owner",
     )
 
@@ -127,6 +145,111 @@ def test_private_ledger_reconciles_nav_flows_and_daily_twr(tmp_path):
     assert result["flow_rows"][1]["mwr_investor_cash_flow"] == -10
     assert result["measurement_scope"]["since_inception_complete"] is False
     assert result["performance_rows"][-1]["mwr"] > 0
+    assert result["source_lineage"]["source_binding_owner_acceptance_sha256"] == hashlib.sha256(
+        source_binding_acceptance.read_bytes()
+    ).hexdigest()
+
+    valid_acceptance = json.loads(source_binding_acceptance.read_text())
+    invalid_acceptance = json.loads(json.dumps(valid_acceptance))
+    invalid_acceptance["accepted_source_binding"]["sha256"] = "0" * 64
+    source_binding_acceptance.write_text(json.dumps(invalid_acceptance))
+    with pytest.raises(ValueError, match="source lineage is invalid or unbound"):
+        build_performance_ledgers(
+            normalized_root=normalized,
+            normalized_lineage_path=normalized / "lineage.json",
+            activity_ledger_path=activity,
+            activity_lineage_path=activity_lineage,
+            benchmark_path=benchmark,
+            benchmark_lineage_path=benchmark_lineage,
+            signed_account_truth_path=signed,
+            signed_stage1_completion_path=completion,
+            source_binding_path=source_binding,
+            source_binding_acceptance_path=source_binding_acceptance,
+            owner_profile_id="owner",
+        )
+
+    for control in (
+        "canonical_database_publication_authorized",
+        "capital_deployment_authorized",
+        "orders_authorized",
+        "trades_authorized",
+    ):
+        unsafe_acceptance = json.loads(json.dumps(valid_acceptance))
+        unsafe_acceptance["controls"][control] = True
+        source_binding_acceptance.write_text(json.dumps(unsafe_acceptance))
+        with pytest.raises(ValueError, match="source lineage is invalid or unbound"):
+            build_performance_ledgers(
+                normalized_root=normalized,
+                normalized_lineage_path=normalized / "lineage.json",
+                activity_ledger_path=activity,
+                activity_lineage_path=activity_lineage,
+                benchmark_path=benchmark,
+                benchmark_lineage_path=benchmark_lineage,
+                signed_account_truth_path=signed,
+                signed_stage1_completion_path=completion,
+                source_binding_path=source_binding,
+                source_binding_acceptance_path=source_binding_acceptance,
+                owner_profile_id="owner",
+            )
+
+    disabled_research = json.loads(json.dumps(valid_acceptance))
+    disabled_research["controls"]["research_measurement_authorized"] = False
+    source_binding_acceptance.write_text(json.dumps(disabled_research))
+    with pytest.raises(ValueError, match="source lineage is invalid or unbound"):
+        build_performance_ledgers(
+            normalized_root=normalized,
+            normalized_lineage_path=normalized / "lineage.json",
+            activity_ledger_path=activity,
+            activity_lineage_path=activity_lineage,
+            benchmark_path=benchmark,
+            benchmark_lineage_path=benchmark_lineage,
+            signed_account_truth_path=signed,
+            signed_stage1_completion_path=completion,
+            source_binding_path=source_binding,
+            source_binding_acceptance_path=source_binding_acceptance,
+            owner_profile_id="owner",
+        )
+
+    wrong_reference = json.loads(json.dumps(valid_acceptance))
+    wrong_reference["accepted_source_binding"]["reference"] = "wrong-binding.json"
+    source_binding_acceptance.write_text(json.dumps(wrong_reference))
+    with pytest.raises(ValueError, match="source lineage is invalid or unbound"):
+        build_performance_ledgers(
+            normalized_root=normalized,
+            normalized_lineage_path=normalized / "lineage.json",
+            activity_ledger_path=activity,
+            activity_lineage_path=activity_lineage,
+            benchmark_path=benchmark,
+            benchmark_lineage_path=benchmark_lineage,
+            signed_account_truth_path=signed,
+            signed_stage1_completion_path=completion,
+            source_binding_path=source_binding,
+            source_binding_acceptance_path=source_binding_acceptance,
+            owner_profile_id="owner",
+        )
+
+    for field, value in (
+        ("artifact", "wrong_artifact"),
+        ("owner_profile_id", "wrong_owner"),
+        ("decision", "not_accepted"),
+    ):
+        malformed_acceptance = json.loads(json.dumps(valid_acceptance))
+        malformed_acceptance[field] = value
+        source_binding_acceptance.write_text(json.dumps(malformed_acceptance))
+        with pytest.raises(ValueError, match="source lineage is invalid or unbound"):
+            build_performance_ledgers(
+                normalized_root=normalized,
+                normalized_lineage_path=normalized / "lineage.json",
+                activity_ledger_path=activity,
+                activity_lineage_path=activity_lineage,
+                benchmark_path=benchmark,
+                benchmark_lineage_path=benchmark_lineage,
+                signed_account_truth_path=signed,
+                signed_stage1_completion_path=completion,
+                source_binding_path=source_binding,
+                source_binding_acceptance_path=source_binding_acceptance,
+                owner_profile_id="owner",
+            )
 
 
 def test_xirr_rejects_one_sided_cash_flows():

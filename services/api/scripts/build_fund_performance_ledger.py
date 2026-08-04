@@ -31,13 +31,41 @@ def _write_csv(path: pathlib.Path, rows: list[dict]) -> str:
 
 
 def main() -> int:
+    repo_root = pathlib.Path(__file__).resolve().parents[3]
     parser = argparse.ArgumentParser()
     parser.add_argument("--owner-config", type=pathlib.Path, required=True)
     parser.add_argument("--private-root", type=pathlib.Path, required=True)
     parser.add_argument("--json-out", type=pathlib.Path, required=True)
+    parser.add_argument(
+        "--signed-account-truth",
+        type=pathlib.Path,
+        default=repo_root / "docs/fund/account-truth-stage1-2026-08-03.json",
+    )
+    parser.add_argument(
+        "--signed-stage1-completion",
+        type=pathlib.Path,
+        default=repo_root / "docs/fund/stage1-signed-completion-2026-08-04.json",
+    )
+    parser.add_argument(
+        "--source-binding",
+        type=pathlib.Path,
+        default=repo_root / "docs/fund/stage2-performance-source-binding-2026-08-04.json",
+    )
+    parser.add_argument(
+        "--source-binding-acceptance",
+        type=pathlib.Path,
+        default=repo_root
+        / "docs/fund/stage2-performance-source-binding-owner-acceptance-2026-08-05.json",
+    )
     args = parser.parse_args()
     owner = load_owner_profile(args.owner_config)
     root = args.private_root
+    try:
+        acceptance_reference = args.source_binding_acceptance.resolve().relative_to(
+            repo_root.resolve()
+        ).as_posix()
+    except ValueError:
+        acceptance_reference = args.source_binding_acceptance.as_posix()
     package = build_performance_ledgers(
         normalized_root=root / "normalized-online",
         normalized_lineage_path=root / "normalized-online/normalization-lineage.json",
@@ -45,9 +73,10 @@ def main() -> int:
         activity_lineage_path=root / "canonical-ledger/ledger-lineage.json",
         benchmark_path=root / "issuer-measurement/global-equity-spdr-acwi-imi-acc-policy-eur.csv",
         benchmark_lineage_path=root / "issuer-measurement/global-equity-spdr-acwi-imi-acc-policy-lineage.json",
-        signed_account_truth_path=pathlib.Path(__file__).resolve().parents[3] / "docs/fund/account-truth-stage1-2026-08-03.json",
-        signed_stage1_completion_path=pathlib.Path(__file__).resolve().parents[3] / "docs/fund/stage1-signed-completion-2026-08-04.json",
-        source_binding_path=pathlib.Path(__file__).resolve().parents[3] / "docs/fund/stage2-performance-source-binding-2026-08-04.json",
+        signed_account_truth_path=args.signed_account_truth,
+        signed_stage1_completion_path=args.signed_stage1_completion,
+        source_binding_path=args.source_binding,
+        source_binding_acceptance_path=args.source_binding_acceptance,
         owner_profile_id=owner.profile_id,
     )
     output_root = root / "performance-ledger"
@@ -94,12 +123,16 @@ def main() -> int:
         "last_date": package["nav_rows"][-1]["date"],
         "lineage_sha256": hashlib.sha256(lineage_path.read_bytes()).hexdigest(),
         "remaining_blockers": [
-            "owner_acceptance_of_stage2_performance_source_binding_required",
             "pre_2021_12_31_nav_reconstruction_required_for_since_inception_track_record",
             "policy_benchmark_not_selected",
             "dutch_tax_specialist_confirmation_pending",
             "explicit_canonical_database_apply_authorization_required",
         ],
+        "source_binding_owner_acceptance": {
+            "reference": acceptance_reference,
+            "sha256": package["source_lineage"]["source_binding_owner_acceptance_sha256"],
+            "decision": "accepted_for_stage2_research_measurement",
+        },
         "controls": lineage["controls"],
     }
     args.json_out.parent.mkdir(parents=True, exist_ok=True)

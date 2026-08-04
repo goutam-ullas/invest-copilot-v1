@@ -173,6 +173,7 @@ def build_performance_ledgers(
     signed_account_truth_path: Path,
     signed_stage1_completion_path: Path,
     source_binding_path: Path,
+    source_binding_acceptance_path: Path,
     owner_profile_id: str,
 ) -> dict[str, Any]:
     normalized_lineage = json.loads(normalized_lineage_path.read_text(encoding="utf-8"))
@@ -181,6 +182,9 @@ def build_performance_ledgers(
     signed_account_truth = json.loads(signed_account_truth_path.read_text(encoding="utf-8"))
     signed_completion = json.loads(signed_stage1_completion_path.read_text(encoding="utf-8"))
     source_binding = json.loads(source_binding_path.read_text(encoding="utf-8"))
+    source_binding_acceptance = json.loads(
+        source_binding_acceptance_path.read_text(encoding="utf-8")
+    )
     signed_assessment = signed_account_truth.get("stage_assessment") or {}
     signed_artifact = signed_account_truth.get("artifact") or {}
     signed_nav = (
@@ -196,6 +200,7 @@ def build_performance_ledgers(
         .get("canonical_ledger_sha256")
     )
     bound_truth = signed_completion.get("bound_artifacts", {}).get("signed_account_truth", {})
+    accepted_binding = source_binding_acceptance.get("accepted_source_binding", {})
     normalized_sources = [
         {
             "requested_start": str(item.get("requested_start")),
@@ -225,6 +230,25 @@ def build_performance_ledgers(
         or source_binding.get("raw_sources") != normalized_sources
         or source_binding.get("stage1_signed_completion_sha256") != _sha(signed_stage1_completion_path)
         or source_binding.get("signed_account_truth_sha256") != _sha(signed_account_truth_path)
+        or source_binding_acceptance.get("artifact")
+        != "stage2_performance_source_binding_owner_acceptance"
+        or source_binding_acceptance.get("owner_profile_id") != owner_profile_id
+        or source_binding_acceptance.get("decision")
+        != "accepted_for_stage2_research_measurement"
+        or Path(str(accepted_binding.get("reference") or "")).name
+        != source_binding_path.name
+        or accepted_binding.get("sha256") != _sha(source_binding_path)
+        or source_binding_acceptance.get("controls", {}).get(
+            "research_measurement_authorized"
+        ) is not True
+        or source_binding_acceptance.get("controls", {}).get(
+            "canonical_database_publication_authorized"
+        ) is not False
+        or source_binding_acceptance.get("controls", {}).get(
+            "capital_deployment_authorized"
+        ) is not False
+        or source_binding_acceptance.get("controls", {}).get("orders_authorized") is not False
+        or source_binding_acceptance.get("controls", {}).get("trades_authorized") is not False
     ):
         raise ValueError("performance-ledger source lineage is invalid or unbound")
 
@@ -386,6 +410,9 @@ def build_performance_ledgers(
             "signed_account_truth_sha256": _sha(signed_account_truth_path),
             "signed_stage1_completion_sha256": _sha(signed_stage1_completion_path),
             "source_binding_sha256": _sha(source_binding_path),
+            "source_binding_owner_acceptance_sha256": _sha(
+                source_binding_acceptance_path
+            ),
             "nav_source_sha256": _sha(nav_path),
             "activity_source_sha256": _sha(activity_ledger_path),
             "benchmark_source_sha256": _sha(benchmark_path),
