@@ -312,3 +312,57 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
 
     assert accepted["coverage"]["positions"]["status"] == "reconciled_owner_disposition_accepted"
     assert "stale_database_position_records_require_owner_disposition" not in accepted["blockers"]
+
+    with_supplemental_checks = build_stage1_account_truth(
+        _audit(),
+        owner_profile=load_owner_profile(),
+        evidence_validation=evidence,
+        reconciliation=reconciliation,
+        exception_validation=ExceptionRegisterValidation(
+            status="open", complete=False, blockers=(), summary={"closed_ids": []}
+        ),
+        activity_position_roll={
+            "schema_version": "1.0",
+            "artifact": "stage_1_ibkr_activity_position_roll",
+            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "coverage_end": "2026-08-03",
+            "status": "reconciled_from_archive_closing_snapshot",
+            "identity_mismatch_count": 0,
+            "partition_roll_count": 5,
+            "position_roll_start": "2021-12-31",
+            "controls": {
+                "read_only": True, "database_mutation_performed": False,
+                "orders_created": False, "symbols_included": False,
+            },
+        },
+        external_mark_check={
+            "schema_version": "1.0",
+            "artifact": "stage_1_external_mark_reasonableness_check",
+            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "statement_date": "2026-08-03",
+            "status": "reconciled",
+            "security_count": 2,
+            "matched_security_count": 2,
+            "matched_exposure_ratio": 1.0,
+            "source": "fixture",
+            "maximum_abs_difference_fraction": 0.01,
+            "controls": {"read_only": True, "orders_created": False, "symbols_included": False},
+        },
+        realized_results={
+            "schema_version": "1.0",
+            "artifact": "stage_1_ibkr_realized_results_reconciliation",
+            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "coverage_end": "2026-08-03",
+            "status": "reconciled",
+            "archive_2021": {"within_tolerance": True, "difference_eur": -0.5, "tolerance_eur": 1.0},
+            "online_2022_current": {"security_realized_max_abs_difference_eur": 0.0},
+            "fx_reference": {"series_id": "fixture"},
+            "controls": {"read_only": True, "orders_created": False, "symbols_included": False},
+        },
+    )
+
+    assert with_supplemental_checks["coverage"]["transactions"]["status"] == "canonical_ledger_position_roll_reconciled_from_archive_close"
+    assert with_supplemental_checks["coverage"]["marks"]["status"] == "broker_and_external_marks_reconciled"
+    assert with_supplemental_checks["coverage"]["tax_lots"]["status"] == "open_lots_and_realized_results_reconciled"
+    assert "external_mark_reasonableness_check_pending" not in with_supplemental_checks["blockers"]
+    assert "realized_results_reconciliation_pending" not in with_supplemental_checks["blockers"]

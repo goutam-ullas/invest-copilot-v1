@@ -136,6 +136,9 @@ def build_stage1_account_truth(
     evidence_validation: EvidenceValidation | None = None,
     exception_validation: ExceptionRegisterValidation | None = None,
     reconciliation: Mapping[str, Any] | None = None,
+    activity_position_roll: Mapping[str, Any] | None = None,
+    external_mark_check: Mapping[str, Any] | None = None,
+    realized_results: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Summarize reconciliation coverage without carrying raw account records."""
     portfolio = audit.get("portfolio", {})
@@ -270,6 +273,55 @@ def build_stage1_account_truth(
     reconciliation_blockers: set[str] = set()
     if reconciliation is not None and not reconciliation_valid:
         reconciliation_blockers.add("stage1_reconciliation_artifact_invalid_or_unbound")
+    activity_roll_valid = bool(
+        reconciliation_valid
+        and isinstance(activity_position_roll, Mapping)
+        and activity_position_roll.get("schema_version") == "1.0"
+        and activity_position_roll.get("artifact") == "stage_1_ibkr_activity_position_roll"
+        and activity_position_roll.get("owner_profile_id") == owner_profile.profile_id
+        and activity_position_roll.get("coverage_end") == reconciliation.get("statement_end_date")
+        and activity_position_roll.get("status") == "reconciled_from_archive_closing_snapshot"
+        and activity_position_roll.get("identity_mismatch_count") == 0
+        and activity_position_roll.get("controls", {}).get("read_only") is True
+        and activity_position_roll.get("controls", {}).get("database_mutation_performed") is False
+        and activity_position_roll.get("controls", {}).get("orders_created") is False
+        and activity_position_roll.get("controls", {}).get("symbols_included") is False
+    )
+    external_mark_check_valid = bool(
+        reconciliation_valid
+        and isinstance(external_mark_check, Mapping)
+        and external_mark_check.get("schema_version") == "1.0"
+        and external_mark_check.get("artifact") == "stage_1_external_mark_reasonableness_check"
+        and external_mark_check.get("owner_profile_id") == owner_profile.profile_id
+        and external_mark_check.get("statement_date") == reconciliation.get("statement_end_date")
+        and external_mark_check.get("status") == "reconciled"
+        and external_mark_check.get("security_count")
+        == external_mark_check.get("matched_security_count")
+        and external_mark_check.get("matched_exposure_ratio") == 1.0
+        and external_mark_check.get("controls", {}).get("read_only") is True
+        and external_mark_check.get("controls", {}).get("orders_created") is False
+        and external_mark_check.get("controls", {}).get("symbols_included") is False
+    )
+    realized_results_valid = bool(
+        reconciliation_valid
+        and isinstance(realized_results, Mapping)
+        and realized_results.get("schema_version") == "1.0"
+        and realized_results.get("artifact") == "stage_1_ibkr_realized_results_reconciliation"
+        and realized_results.get("owner_profile_id") == owner_profile.profile_id
+        and realized_results.get("coverage_end") == reconciliation.get("statement_end_date")
+        and realized_results.get("status") == "reconciled"
+        and realized_results.get("archive_2021", {}).get("within_tolerance") is True
+        and realized_results.get("online_2022_current", {}).get("security_realized_max_abs_difference_eur") == 0.0
+        and realized_results.get("controls", {}).get("read_only") is True
+        and realized_results.get("controls", {}).get("orders_created") is False
+        and realized_results.get("controls", {}).get("symbols_included") is False
+    )
+    if activity_position_roll is not None and not activity_roll_valid:
+        reconciliation_blockers.add("stage1_activity_position_roll_invalid_or_unbound")
+    if external_mark_check is not None and not external_mark_check_valid:
+        reconciliation_blockers.add("stage1_external_mark_check_invalid_or_unbound")
+    if realized_results is not None and not realized_results_valid:
+        reconciliation_blockers.add("stage1_realized_results_artifact_invalid_or_unbound")
     if reconciliation_valid:
         closed_exception_ids = set(
             exception_validation.summary.get("closed_ids", [])
@@ -336,7 +388,9 @@ def build_stage1_account_truth(
             )
             coverage["transactions"] = _coverage(
                 (
-                    "canonical_ledger_materialized"
+                    "canonical_ledger_position_roll_reconciled_from_archive_close"
+                    if ledger_materialized and activity_roll_valid
+                    else "canonical_ledger_materialized"
                     if ledger_materialized
                     else "broker_history_reconciled_internal_ledger_pending"
                 ),
@@ -347,6 +401,9 @@ def build_stage1_account_truth(
                     "ledger_row_count": activity_reconciliation.get("ledger_row_count"),
                     "unique_event_id_count": activity_reconciliation.get("unique_event_id_count"),
                     "ledger_category_counts": activity_reconciliation.get("category_counts"),
+                    "position_roll_partition_count": activity_position_roll.get("partition_roll_count") if activity_roll_valid else None,
+                    "position_roll_identity_mismatch_count": activity_position_roll.get("identity_mismatch_count") if activity_roll_valid else None,
+                    "position_roll_start": activity_position_roll.get("position_roll_start") if activity_roll_valid else None,
                 },
                 [] if ledger_materialized else ["canonical_transaction_ledger_not_materialized"],
             )
@@ -365,29 +422,42 @@ def build_stage1_account_truth(
             "open_lots_and_online_security_realized_reconciled_archive_realized_pending",
         }:
             coverage["tax_lots"] = _coverage(
-                lot_reconciliation["status"],
+                (
+                    "open_lots_and_realized_results_reconciled"
+                    if realized_results_valid else lot_reconciliation["status"]
+                ),
                 {
                     "current_open_lot_count": lot_reconciliation.get("current_open_lot_count"),
                     "current_lots_with_cost_basis_count": lot_reconciliation.get("current_lots_with_cost_basis_count"),
                     "current_lots_with_open_date_count": lot_reconciliation.get("current_lots_with_open_date_count"),
                     "realized_summary_row_count": lot_reconciliation.get("realized_summary_row_count"),
                     "online_security_realized_max_abs_difference_eur": lot_reconciliation.get("online_security_realized_max_abs_difference_eur"),
-                    "archive_realized_base_currency_reproduction_pending": lot_reconciliation.get("archive_realized_base_currency_reproduction_pending"),
+                    "archive_realized_base_currency_reproduction_pending": not realized_results_valid,
+                    "archive_realized_difference_eur": realized_results.get("archive_2021", {}).get("difference_eur") if realized_results_valid else None,
+                    "archive_realized_tolerance_eur": realized_results.get("archive_2021", {}).get("tolerance_eur") if realized_results_valid else None,
+                    "realized_fx_reference": realized_results.get("fx_reference", {}).get("series_id") if realized_results_valid else None,
                 },
-                ["realized_results_reconciliation_pending"],
+                [] if realized_results_valid else ["realized_results_reconciliation_pending"],
             )
         mark_reconciliation = reconciliation["marks_and_fx"]
         if mark_reconciliation.get("status") == "broker_statement_reconciled_external_marks_pending":
             coverage["marks"] = _coverage(
-                mark_reconciliation["status"],
+                (
+                    "broker_and_external_marks_reconciled"
+                    if external_mark_check_valid else mark_reconciliation["status"]
+                ),
                 {
                     "canonical_source": "ibkr_statement_close",
                     "canonical_status": "current_statement",
                     "nav_component_difference_eur": mark_reconciliation.get("nav_component_difference_eur"),
                     "position_value_to_nav_max_abs_difference_eur": mark_reconciliation.get("position_value_to_nav_max_abs_difference_eur"),
                     "required_fx_rate_missing_count": mark_reconciliation.get("required_fx_rate_missing_count"),
+                    "external_source": external_mark_check.get("source") if external_mark_check_valid else None,
+                    "external_matched_security_count": external_mark_check.get("matched_security_count") if external_mark_check_valid else None,
+                    "external_matched_exposure_ratio": external_mark_check.get("matched_exposure_ratio") if external_mark_check_valid else None,
+                    "external_maximum_abs_difference_fraction": external_mark_check.get("maximum_abs_difference_fraction") if external_mark_check_valid else None,
                 },
-                ["external_mark_reasonableness_check_pending"],
+                [] if external_mark_check_valid else ["external_mark_reasonableness_check_pending"],
             )
 
     deployable_blocker_set = {
@@ -520,6 +590,9 @@ def build_stage1_account_truth(
             "account_ids_included": False,
             "symbols_included": False,
         },
+        "activity_position_roll": dict(activity_position_roll) if activity_roll_valid else None,
+        "external_mark_check": dict(external_mark_check) if external_mark_check_valid else None,
+        "realized_results_reconciliation": dict(realized_results) if realized_results_valid else None,
         "blockers": all_blockers,
         "controls": {
             "broker_sync_performed": False,
@@ -565,6 +638,9 @@ def main() -> int:
         type=pathlib.Path,
         help="Redacted Stage 1 IBKR reconciliation artifact",
     )
+    parser.add_argument("--activity-position-roll", type=pathlib.Path)
+    parser.add_argument("--external-mark-check", type=pathlib.Path)
+    parser.add_argument("--realized-results", type=pathlib.Path)
     parser.add_argument(
         "--exception-register",
         type=pathlib.Path,
@@ -604,6 +680,18 @@ def main() -> int:
             json.loads(args.reconciliation_artifact.read_text(encoding="utf-8"))
             if args.reconciliation_artifact else None
         )
+        activity_position_roll = (
+            json.loads(args.activity_position_roll.read_text(encoding="utf-8"))
+            if args.activity_position_roll else None
+        )
+        external_mark_check = (
+            json.loads(args.external_mark_check.read_text(encoding="utf-8"))
+            if args.external_mark_check else None
+        )
+        realized_results = (
+            json.loads(args.realized_results.read_text(encoding="utf-8"))
+            if args.realized_results else None
+        )
         exception_validation = validate_exception_register(
             args.exception_register,
             expected_profile_id=profile.profile_id,
@@ -614,6 +702,9 @@ def main() -> int:
             evidence_validation=evidence_validation,
             exception_validation=exception_validation,
             reconciliation=reconciliation,
+            activity_position_roll=activity_position_roll,
+            external_mark_check=external_mark_check,
+            realized_results=realized_results,
         )
     except Exception as exc:
         print(f"Stage 1 account-truth build failed: {exc}", file=sys.stderr)
