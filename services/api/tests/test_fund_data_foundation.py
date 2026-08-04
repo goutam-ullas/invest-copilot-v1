@@ -8,7 +8,10 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import create_engine, event, text
 
-from scripts.audit_fund_data_foundation import audit_fund_data_foundation
+from scripts.audit_fund_data_foundation import (
+    _signed_account_truth_valid,
+    audit_fund_data_foundation,
+)
 from app.fund_policy.measurement_config import load_measurement_profile, measurement_profile_from_payload
 
 pytestmark = pytest.mark.unit
@@ -362,3 +365,72 @@ def test_missing_measurement_contract_fails_closed():
     assert contract["status"] == "fail"
     assert contract["blockers"] == ["owner_bound_measurement_contract_missing"]
     assert report["summary"]["downstream_gates_allowed"] is False
+
+
+def test_signed_account_truth_supplies_lot_and_transaction_evidence_without_db_mutation():
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM portfolio_lots"))
+        conn.execute(text("DELETE FROM portfolio_transactions"))
+    account_truth = {
+        "artifact": {"owner_profile_id": "test_owner"},
+        "stage_assessment": {
+            "status": "passed_owner_signed",
+            "complete": True,
+            "signed_reconciliation": True,
+        },
+        "account_reconciliation": {"statement_end_date": "2026-08-03"},
+        "coverage": {
+            "tax_lots": {"status": "open_lots_and_realized_results_reconciled"},
+            "transactions": {
+                "status": "canonical_ledger_position_roll_reconciled_from_archive_close"
+            },
+        },
+        "blockers": [],
+        "controls": {"capital_deployment_authorized": False, "orders_created": False},
+    }
+    owner, measurement = _accepted_profiles()
+
+    report = audit_fund_data_foundation(
+        engine,
+        "contact@example.com",
+        owner_profile=owner,
+        measurement_profile=measurement,
+        account_truth=account_truth,
+        account_truth_sha256="a" * 64,
+    )
+    account = next(
+        item for item in report["requirements"]
+        if item["id"] == "starting_account_comparability"
+    )
+
+    assert account["status"] == "pass"
+    assert account["evidence"]["signed_account_truth"]["valid"] is True
+    assert "starting_account_transaction_history_missing_or_empty" not in account["blockers"]
+
+
+@pytest.mark.parametrize("mutation", ["owner_mismatch", "deployment_authorized"])
+def test_signed_account_truth_rejects_unsafe_or_wrong_owner_input(mutation):
+    account_truth = {
+        "artifact": {"owner_profile_id": "test_owner"},
+        "stage_assessment": {
+            "status": "passed_owner_signed",
+            "complete": True,
+            "signed_reconciliation": True,
+        },
+        "coverage": {
+            "tax_lots": {"status": "open_lots_and_realized_results_reconciled"},
+            "transactions": {
+                "status": "canonical_ledger_position_roll_reconciled_from_archive_close"
+            },
+        },
+        "blockers": [],
+        "controls": {"capital_deployment_authorized": False, "orders_created": False},
+    }
+    owner, _measurement = _accepted_profiles()
+    if mutation == "owner_mismatch":
+        account_truth["artifact"]["owner_profile_id"] = "another_owner"
+    else:
+        account_truth["controls"]["capital_deployment_authorized"] = True
+
+    assert _signed_account_truth_valid(account_truth, "a" * 64, owner) is False

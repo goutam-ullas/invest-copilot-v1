@@ -1,7 +1,8 @@
 """Read-only Stage 2 audit for the fund's canonical data and measurement layer.
 
-The command inspects existing database evidence only. It never downloads data,
-creates tables, updates rows, or treats split-adjusted ``close`` as total return.
+The command inspects existing database evidence and an optional signed, redacted
+Stage 1 artifact. It never downloads data, creates tables, updates rows, or
+treats split-adjusted ``close`` as total return.
 
     python scripts/audit_fund_data_foundation.py \
       --owner-config config/fund_owners/example.json \
@@ -10,6 +11,7 @@ creates tables, updates rows, or treats split-adjusted ``close`` as total return
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import pathlib
@@ -17,7 +19,7 @@ import re
 import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Mapping
 
 from sqlalchemy import bindparam, inspect, text
 
@@ -456,7 +458,38 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile, 
     )
 
 
-def _account_comparability(conn, inspector, email: str, owner_profile: Any | None) -> dict[str, Any]:
+def _signed_account_truth_valid(
+    account_truth: Mapping[str, Any] | None,
+    account_truth_sha256: str | None,
+    owner_profile: Any | None,
+) -> bool:
+    return bool(
+        isinstance(account_truth, Mapping)
+        and re.fullmatch(r"[0-9a-f]{64}", str(account_truth_sha256 or ""))
+        and account_truth.get("artifact", {}).get("owner_profile_id")
+        == getattr(owner_profile, "profile_id", None)
+        and account_truth.get("stage_assessment", {}).get("status") == "passed_owner_signed"
+        and account_truth.get("stage_assessment", {}).get("complete") is True
+        and account_truth.get("stage_assessment", {}).get("signed_reconciliation") is True
+        and account_truth.get("blockers") == []
+        and account_truth.get("coverage", {}).get("tax_lots", {}).get("status")
+        == "open_lots_and_realized_results_reconciled"
+        and account_truth.get("coverage", {}).get("transactions", {}).get("status")
+        == "canonical_ledger_position_roll_reconciled_from_archive_close"
+        and account_truth.get("controls", {}).get("capital_deployment_authorized") is False
+        and account_truth.get("controls", {}).get("orders_created") is False
+    )
+
+
+def _account_comparability(
+    conn,
+    inspector,
+    email: str,
+    owner_profile: Any | None,
+    *,
+    account_truth: Mapping[str, Any] | None = None,
+    account_truth_sha256: str | None = None,
+) -> dict[str, Any]:
     expected_email = str(getattr(owner_profile, "primary_portfolio_email", "") or "").strip().lower()
     if not expected_email or email.strip().lower() != expected_email:
         return _requirement(
@@ -492,9 +525,25 @@ def _account_comparability(conn, inspector, email: str, owner_profile: Any | Non
             )[0]
             history.append({"table": table, **{key: _iso(value) for key, value in row.items()}})
     evidence["nav_and_flow_artifacts"] = history
+    signed_account_truth_valid = _signed_account_truth_valid(
+        account_truth, account_truth_sha256, owner_profile
+    )
+    evidence["signed_account_truth"] = {
+        "supplied": account_truth is not None,
+        "valid": signed_account_truth_valid,
+        "sha256": account_truth_sha256 if signed_account_truth_valid else None,
+        "statement_date": (
+            account_truth.get("account_reconciliation", {}).get("statement_end_date")
+            if signed_account_truth_valid else None
+        ),
+    }
     passed = bool(history) and all(int(item.get("count") or 0) > 0 for item in history)
     blockers = [] if passed else ["starting_account_lacks_canonical_nav_and_external_flow_history"]
-    if not counts.get("portfolio_lots") and not counts.get("portfolio_transactions"):
+    if (
+        not counts.get("portfolio_lots")
+        and not counts.get("portfolio_transactions")
+        and not signed_account_truth_valid
+    ):
         blockers.append("starting_account_transaction_history_missing_or_empty")
     return _requirement("starting_account_comparability", passed and len(blockers) == 0, evidence, blockers)
 
@@ -505,6 +554,8 @@ def audit_fund_data_foundation(
     *,
     owner_profile: Any | None = None,
     measurement_profile: MeasurementProfile | None = None,
+    account_truth: Mapping[str, Any] | None = None,
+    account_truth_sha256: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Return a fail-closed Stage 2 report using SELECT/inspection operations only."""
@@ -604,7 +655,14 @@ def audit_fund_data_foundation(
             [] if benchmark_passed else ["canonical_fund_benchmark_history_missing_short_or_unversioned"],
         )
 
-        account = _account_comparability(conn, inspector, email, owner_profile)
+        account = _account_comparability(
+            conn,
+            inspector,
+            email,
+            owner_profile,
+            account_truth=account_truth,
+            account_truth_sha256=account_truth_sha256,
+        )
 
         owner_profile_id = getattr(owner_profile, "profile_id", "")
         cost_evidence = _contract_table_evidence(
@@ -718,11 +776,14 @@ def audit_fund_data_foundation(
                 "SELECT COUNT(*) AS count FROM portfolio_lots WHERE CAST(user_id AS TEXT)=:uid",
                 {"uid": str(users[0]["id"])},
             )[0]["count"])
+        signed_account_lot_evidence = _signed_account_truth_valid(
+            account_truth, account_truth_sha256, owner_profile
+        )
         has_tax_evidence = (
             tax_evidence["schema_complete"]
             and int(tax_evidence["count"] or 0) > 0
             and tax_semantics_valid
-            and lot_count > 0
+            and (lot_count > 0 or signed_account_lot_evidence)
         )
         cost_tax_blockers = []
         if not has_cost_model:
@@ -758,6 +819,7 @@ def audit_fund_data_foundation(
                 "tax_artifact": tax_evidence,
                 "tax_semantics_valid": tax_semantics_valid,
                 "scoped_lot_count": lot_count,
+                "signed_account_lot_evidence_valid": signed_account_lot_evidence,
                 "expense_ratios_alone_are_not_a_transaction_cost_model": True,
             },
             cost_tax_blockers,
@@ -971,6 +1033,11 @@ def main() -> int:
         default=DEFAULT_MEASUREMENT_PROFILE_PATH,
     )
     parser.add_argument("--email", help="Explicit portfolio lookup override")
+    parser.add_argument(
+        "--account-truth",
+        type=pathlib.Path,
+        help="Signed, redacted Stage 1 account-truth artifact",
+    )
     parser.add_argument("--json-out", type=pathlib.Path)
     args = parser.parse_args()
     _ensure_env()
@@ -980,11 +1047,21 @@ def main() -> int:
         profile = load_owner_profile(args.owner_config)
         measurement_profile = load_measurement_profile(args.measurement_config)
         email = args.email or profile.primary_portfolio_email
+        account_truth_bytes = args.account_truth.read_bytes() if args.account_truth else None
+        account_truth = (
+            json.loads(account_truth_bytes.decode("utf-8"))
+            if account_truth_bytes is not None else None
+        )
         report = audit_fund_data_foundation(
             get_engine(),
             email,
             owner_profile=profile,
             measurement_profile=measurement_profile,
+            account_truth=account_truth,
+            account_truth_sha256=(
+                hashlib.sha256(account_truth_bytes).hexdigest()
+                if account_truth_bytes is not None else None
+            ),
         )
         report["audit"]["owner_profile_id"] = profile.profile_id
         report["audit"]["measurement_profile_id"] = measurement_profile.profile_id
