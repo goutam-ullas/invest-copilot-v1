@@ -135,6 +135,7 @@ def normalize_flex_archive(source_dir: pathlib.Path, output_dir: pathlib.Path) -
     source_fields: dict[str, set[str]] = defaultdict(set)
     container_counts: dict[str, int] = defaultdict(int)
     sources: list[dict[str, object]] = []
+    no_activity_sources: list[dict[str, str]] = []
 
     for item in manifest.get("partitions", []):
         parts = _safe_relative_parts(item.get("filename"))
@@ -150,6 +151,10 @@ def normalize_flex_archive(source_dir: pathlib.Path, output_dir: pathlib.Path) -
             "requested_end": item.get("requested_end"),
             "sha256": digest,
             "bytes": len(data),
+        })
+        no_activity_sources.append({
+            "path": f"{source_dir.name}/{path.name}",
+            "sha256": digest,
         })
         for _event, element in ET.iterparse(path, events=("end",)):
             tag = _local_name(element.tag)
@@ -192,8 +197,13 @@ def normalize_flex_archive(source_dir: pathlib.Path, output_dir: pathlib.Path) -
     blockers = []
     if archive_gap:
         blockers.append("archive_statement_required_for_account_inception_gap")
-    if empty_sections:
-        blockers.append("broker_native_no_activity_evidence_adapter_required")
+    unproven_empty_sections = [
+        section for section in empty_sections
+        if section not in EMPTY_CONTAINER_TO_SECTION.values()
+        or container_counts[section] != len(sources)
+    ]
+    if unproven_empty_sections:
+        blockers.append("broker_native_no_activity_evidence_incomplete")
     if missing_fields:
         blockers.append("required_ibkr_fields_missing_from_online_export")
     result = {
@@ -210,7 +220,24 @@ def normalize_flex_archive(source_dir: pathlib.Path, output_dir: pathlib.Path) -
         "archive_gap": archive_gap,
         "files": files,
         "empty_sections": empty_sections,
+        "unproven_empty_sections": unproven_empty_sections,
         "broker_section_container_counts": dict(sorted(container_counts.items())),
+        "broker_native_no_activity_evidence": [
+            {
+                "section": section,
+                "container_tag": next(
+                    tag for tag, mapped in EMPTY_CONTAINER_TO_SECTION.items()
+                    if mapped == section
+                ),
+                "row_tag": next(
+                    tag for tag, mapped in TAG_TO_SECTION.items()
+                    if mapped == section
+                ),
+                "sources": no_activity_sources,
+            }
+            for section in empty_sections
+            if section in EMPTY_CONTAINER_TO_SECTION.values()
+        ],
         "missing_required_fields": missing_fields,
         "normalization_complete": not blockers,
         "stage1_acceptance_complete": False,

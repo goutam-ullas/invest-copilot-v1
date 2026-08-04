@@ -265,6 +265,76 @@ def test_manifest_rejects_wrong_account_scope_and_header_only_sections(tmp_path)
     assert "cash_transactions_account_scope_mismatch" in result.blockers
 
 
+def test_manifest_accepts_hashed_broker_native_no_activity_evidence(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    section = "transfers"
+    item = next(entry for entry in manifest["files"] if entry["section"] == section)
+    csv_path = tmp_path / item["path"]
+    csv_path.write_text(",".join(_headers(section)) + "\n", encoding="utf-8")
+    item["sha256"] = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    xml = b"""<FlexQueryResponse><FlexStatements>
+      <FlexStatement accountId="private-account-1" fromDate="20240101" toDate="20260731">
+        <Transfers />
+      </FlexStatement>
+    </FlexStatements></FlexQueryResponse>"""
+    xml_path = tmp_path / "activity.xml"
+    xml_path.write_bytes(xml)
+    manifest["broker_native_no_activity_evidence"] = [{
+        "section": section,
+        "container_tag": "Transfers",
+        "row_tag": "Transfer",
+        "sources": [{
+            "path": xml_path.name,
+            "sha256": hashlib.sha256(xml).hexdigest(),
+        }],
+    }]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert result.complete is True
+    assert not any(blocker.startswith("transfers_") for blocker in result.blockers)
+
+
+def test_manifest_rejects_no_activity_claim_when_broker_xml_contains_row(tmp_path):
+    manifest_path, manifest = _bundle(tmp_path)
+    section = "transfers"
+    item = next(entry for entry in manifest["files"] if entry["section"] == section)
+    csv_path = tmp_path / item["path"]
+    csv_path.write_text(",".join(_headers(section)) + "\n", encoding="utf-8")
+    item["sha256"] = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    xml = b"""<FlexQueryResponse><FlexStatements>
+      <FlexStatement accountId="private-account-1" fromDate="20240101" toDate="20260731">
+        <Transfers><Transfer accountId="private-account-1" /></Transfers>
+      </FlexStatement>
+    </FlexStatements></FlexQueryResponse>"""
+    xml_path = tmp_path / "activity.xml"
+    xml_path.write_bytes(xml)
+    manifest["broker_native_no_activity_evidence"] = [{
+        "section": section,
+        "container_tag": "Transfers",
+        "row_tag": "Transfer",
+        "sources": [{
+            "path": xml_path.name,
+            "sha256": hashlib.sha256(xml).hexdigest(),
+        }],
+    }]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_evidence_manifest(
+        manifest_path,
+        expected_profile_id="pilot_project_owner_personal_fund",
+        expected_account_ids=["private-account-1"],
+    )
+
+    assert "transfers_broker_native_no_activity_not_proven" in result.blockers
+    assert "transfers_broker_rows_required_for_scope_or_no_activity_evidence" in result.blockers
+
+
 def test_manifest_rejects_duplicate_path_and_duplicate_content(tmp_path):
     manifest_path, manifest = _bundle(tmp_path)
     first, second, third = manifest["files"][:3]

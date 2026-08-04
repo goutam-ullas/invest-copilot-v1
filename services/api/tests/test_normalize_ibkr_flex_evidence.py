@@ -44,6 +44,13 @@ def test_normalizer_maps_ibkr_fields_and_preserves_explicit_gaps(tmp_path: Path)
         "unbooked_trades": 1,
         "unsettled_transfers": 1,
     }
+    transfer_evidence = next(
+        item for item in result["broker_native_no_activity_evidence"]
+        if item["section"] == "transfers"
+    )
+    assert transfer_evidence["container_tag"] == "Transfers"
+    assert transfer_evidence["row_tag"] == "Transfer"
+    assert transfer_evidence["sources"][0]["path"] == "source/part.xml"
     assert "accruedinterest" not in result["missing_required_fields"].get("open_positions_lots", [])
     assert (output / "normalization-lineage.json").stat().st_mode & 0o777 == 0o600
 

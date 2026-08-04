@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+from xml.etree import ElementTree as ET
 
 from app.fund_policy.provider_identity import ProviderIdentityValidation
 
@@ -195,6 +196,11 @@ ENUMS = {
     "side": {"long", "short"},
     "levelofdetail": {"lot", "lots"},
     "direction": {"in", "out", "incoming", "outgoing", "from", "to"},
+}
+NO_ACTIVITY_XML_SECTIONS = {
+    "transfers": ("Transfers", "Transfer"),
+    "unbooked_trades": ("UnbookedTrades", "UnbookedTrade"),
+    "unsettled_transfers": ("UnsettledTransfers", "UnsettledTransfer"),
 }
 
 
@@ -537,6 +543,126 @@ def _validate_csv_bytes(
     }, account_ids, blockers
 
 
+def _validate_native_no_activity_evidence(
+    root: Path,
+    payload: Mapping[str, Any],
+    expected_account_ids: set[str],
+    coverage_start: date | None,
+    coverage_end: date | None,
+) -> tuple[set[str], list[str]]:
+    """Verify broker XML proves a section was explicitly empty for all coverage."""
+    entries = payload.get("broker_native_no_activity_evidence", [])
+    if not isinstance(entries, list):
+        return set(), ["broker_native_no_activity_evidence_list_required"]
+    valid: set[str] = set()
+    blockers: list[str] = []
+    seen_sections: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            blockers.append("broker_native_no_activity_entry_object_required")
+            continue
+        section = str(entry.get("section") or "")
+        if section not in NO_ACTIVITY_XML_SECTIONS:
+            blockers.append(f"broker_native_no_activity_section_invalid:{section}")
+            continue
+        if section in seen_sections:
+            blockers.append(f"broker_native_no_activity_section_duplicate:{section}")
+            continue
+        seen_sections.add(section)
+        expected_container, expected_row = NO_ACTIVITY_XML_SECTIONS[section]
+        if (
+            entry.get("container_tag") != expected_container
+            or entry.get("row_tag") != expected_row
+        ):
+            blockers.append(f"{section}_broker_native_no_activity_tags_invalid")
+            continue
+        sources = entry.get("sources")
+        if not isinstance(sources, list) or not sources:
+            blockers.append(f"{section}_broker_native_no_activity_sources_required")
+            continue
+        windows: list[tuple[date, date]] = []
+        accounts: set[str] = set()
+        entry_valid = True
+        seen_paths: set[tuple[str, ...]] = set()
+        for source in sources:
+            if not isinstance(source, Mapping):
+                blockers.append(f"{section}_broker_native_no_activity_source_object_required")
+                entry_valid = False
+                continue
+            parts = _safe_relative_parts(source.get("path"))
+            if parts is None or parts in seen_paths:
+                blockers.append(f"{section}_broker_native_no_activity_source_path_invalid")
+                entry_valid = False
+                continue
+            seen_paths.add(parts)
+            data, error = _read_bounded_regular_file(
+                root, source.get("path"), MAX_EVIDENCE_FILE_BYTES
+            )
+            if error or data is None:
+                blockers.append(f"{section}_broker_native_no_activity_source_{error}")
+                entry_valid = False
+                continue
+            digest = hashlib.sha256(data).hexdigest()
+            if digest != str(source.get("sha256") or "").lower():
+                blockers.append(f"{section}_broker_native_no_activity_source_hash_mismatch")
+                entry_valid = False
+                continue
+            try:
+                xml_root = ET.fromstring(data)
+            except ET.ParseError:
+                blockers.append(f"{section}_broker_native_no_activity_source_invalid_xml")
+                entry_valid = False
+                continue
+            statements = [
+                element for element in xml_root.iter()
+                if element.tag.rsplit("}", 1)[-1] == "FlexStatement"
+            ]
+            if not statements:
+                blockers.append(f"{section}_broker_native_no_activity_statement_required")
+                entry_valid = False
+                continue
+            for statement in statements:
+                account_id = str(statement.attrib.get("accountId") or "").strip()
+                if account_id:
+                    accounts.add(account_id)
+                start = _parse_date(statement.attrib.get("fromDate"))
+                end = _parse_date(statement.attrib.get("toDate"))
+                if not start or not end or start > end:
+                    blockers.append(f"{section}_broker_native_no_activity_statement_dates_invalid")
+                    entry_valid = False
+                else:
+                    windows.append((start, end))
+                containers = [
+                    element for element in statement.iter()
+                    if element.tag.rsplit("}", 1)[-1] == expected_container
+                ]
+                if len(containers) != 1 or any(
+                    child.tag.rsplit("}", 1)[-1] == expected_row
+                    for container in containers for child in container.iter()
+                    if child is not container
+                ):
+                    blockers.append(f"{section}_broker_native_no_activity_not_proven")
+                    entry_valid = False
+        ordered = sorted(set(windows))
+        continuous = bool(ordered) and all(
+            (current[0] - previous[1]).days == 1
+            for previous, current in zip(ordered, ordered[1:])
+        )
+        if (
+            not coverage_start or not coverage_end or not ordered
+            or ordered[0][0] != coverage_start or ordered[-1][1] != coverage_end
+            or not continuous
+        ):
+            blockers.append(f"{section}_broker_native_no_activity_coverage_incomplete")
+            entry_valid = False
+        if accounts != expected_account_ids:
+            blockers.append(f"{section}_broker_native_no_activity_account_scope_mismatch")
+            entry_valid = False
+        if entry_valid:
+            valid.add(section)
+    return valid, blockers
+
+
 def validate_evidence_manifest(
     manifest_path: str | Path,
     *,
@@ -604,6 +730,10 @@ def validate_evidence_manifest(
         coverage_end=coverage_end,
         audit_as_of=parsed_audit_as_of,
     ))
+    no_activity_sections, no_activity_blockers = _validate_native_no_activity_evidence(
+        root, payload, expected_accounts, coverage_start, coverage_end
+    )
+    blockers.extend(no_activity_blockers)
 
     files = payload.get("files")
     if not isinstance(files, list):
@@ -664,6 +794,14 @@ def validate_evidence_manifest(
                 coverage_end,
                 expected_owner_email,
             )
+            if section in no_activity_sections:
+                csv_blockers = [
+                    blocker for blocker in csv_blockers
+                    if blocker not in {
+                        f"{section}_broker_rows_required_for_scope_or_no_activity_evidence",
+                        f"{section}_account_scope_mismatch",
+                    }
+                ]
             blockers.extend(csv_blockers)
             summaries[section] = {**summary, "sha256": actual_hash}
 
