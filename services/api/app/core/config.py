@@ -474,6 +474,8 @@ class Settings:
     IBKR_HOST: str = os.getenv("IBKR_HOST", "127.0.0.1")
     IBKR_PORT: int = int(os.getenv("IBKR_PORT", "7497"))
     IBKR_CLIENT_ID: int = int(os.getenv("IBKR_CLIENT_ID", "7"))
+    IBKR_FLEX_TOKEN: str = os.getenv("IBKR_FLEX_TOKEN", "")
+    IBKR_FLEX_QUERY_ID: str = os.getenv("IBKR_FLEX_QUERY_ID", "")
     DEFAULT_ACCOUNT_ID: str = os.getenv("DEFAULT_ACCOUNT_ID", "primary")
     IBKR_ENABLED: bool = os.getenv("IBKR_ENABLED", "false").lower() in {"1", "true", "yes"}
 
