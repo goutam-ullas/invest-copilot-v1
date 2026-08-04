@@ -6,6 +6,7 @@ import requests
 from app.integrations.ibkr.flex import (
     FlexClient, FlexServiceError, FlexWindow, partition_flex_windows,
 )
+from scripts.fetch_ibkr_flex_history import _owner_output_dir
 
 
 class _Response:
@@ -38,6 +39,11 @@ def test_partition_flex_windows_never_exceeds_365_inclusive_days():
         FlexWindow(date(2024, 12, 31), date(2024, 12, 31)),
     ]
     assert all((window.end - window.start).days + 1 <= 365 for window in windows)
+
+
+def test_flex_private_output_rejects_owner_path_escape():
+    with pytest.raises(ValueError, match="outside private evidence workspace"):
+        _owner_output_dir("../../outside")
 
 
 def test_flex_client_generates_and_retrieves_without_leaking_token():

@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from app.fund_policy.owner_config import load_owner_config  # noqa: E402
+from app.fund_policy.owner_config import load_owner_profile  # noqa: E402
 from app.integrations.ibkr.flex import FlexClient, partition_flex_windows  # noqa: E402
 from scripts.audit_starting_portfolio import _ensure_env  # noqa: E402
 
@@ -70,7 +70,7 @@ def main() -> int:
     _ensure_env()
     from app.core.config import settings
 
-    owner = load_owner_config(args.owner_config)
+    owner = load_owner_profile(args.owner_config)
     client = FlexClient(
         token=settings.IBKR_FLEX_TOKEN,
         query_id=settings.IBKR_FLEX_QUERY_ID,
