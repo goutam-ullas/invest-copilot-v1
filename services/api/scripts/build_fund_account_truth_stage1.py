@@ -199,6 +199,7 @@ def build_stage1_account_truth(
     audit: dict[str, Any], *, owner_profile: OwnerProfile | None = None,
     evidence_validation: EvidenceValidation | None = None,
     exception_validation: ExceptionRegisterValidation | None = None,
+    exception_register_sha256: str | None = None,
     reconciliation: Mapping[str, Any] | None = None,
     activity_position_roll: Mapping[str, Any] | None = None,
     external_mark_check: Mapping[str, Any] | None = None,
@@ -395,6 +396,12 @@ def build_stage1_account_truth(
         reconciliation_blockers.add("stage1_realized_results_artifact_invalid_or_unbound")
     if deployable_capital is not None and not deployable_capital_valid:
         reconciliation_blockers.add("stage1_deployable_capital_artifact_invalid_or_unbound")
+    if (
+        exception_validation is not None
+        and exception_validation.complete
+        and not _sha256_digest(exception_register_sha256)
+    ):
+        reconciliation_blockers.add("closed_exception_register_hash_missing_or_invalid")
     if reconciliation_valid:
         closed_exception_ids = set(
             exception_validation.summary.get("closed_ids", [])
@@ -610,6 +617,15 @@ def build_stage1_account_truth(
     all_blockers = sorted({
         blocker for domain in coverage.values() for blocker in domain["blockers"]
     } | evidence_blockers | exception_blockers | reconciliation_blockers)
+    stage_complete = bool(
+        deployable_capital_valid
+        and exception_validation is not None
+        and exception_validation.complete
+        and _sha256_digest(exception_register_sha256)
+        and not all_blockers
+    )
+    if stage_complete:
+        coverage["deployable_capital"]["status"] = "reconciled_owner_signed"
     observed_domains = sum(
         domain["status"] not in {"incomplete", "not_observed", "not_classified", "not_determined"}
         for domain in coverage.values()
@@ -628,13 +644,13 @@ def build_stage1_account_truth(
             "source_mode": "read_only",
         },
         "stage_assessment": {
-            "status": "blocked_pending_reconciliation",
-            "complete": False,
-            "signed_reconciliation": False,
+            "status": "passed_owner_signed" if stage_complete else "blocked_pending_reconciliation",
+            "complete": stage_complete,
+            "signed_reconciliation": stage_complete,
             "observed_domain_count": observed_domains,
             "domain_count": len(coverage),
             "exit_criterion": "signed_reconciliation_with_quantified_exceptions_and_sufficient_lot_coverage",
-            "exit_criterion_met": False,
+            "exit_criterion_met": stage_complete,
         },
         "coverage": coverage,
         "owner_mandate_facts": {
@@ -695,9 +711,12 @@ def build_stage1_account_truth(
         "reconciliation_artifacts": {
             "evidence_runbook": "docs/fund/stage1-ibkr-evidence-runbook.md",
             "exception_register": "docs/fund/stage1-exception-register-2026-08-03.json",
+            "exception_register_sha256": (
+                exception_register_sha256 if _sha256_digest(exception_register_sha256) else None
+            ),
             "private_evidence_directory_committed": False,
         },
-        "next_required_evidence": [
+        "next_required_evidence": [] if stage_complete else [
             "broker_or_custodian_statements_covering all accounts and statement dates",
             "cash, sweep, margin, pending settlement, liabilities, and reserve balances",
             "complete transaction, transfer, income, fee, and corporate-action history",
@@ -791,11 +810,15 @@ def main() -> int:
             args.exception_register,
             expected_profile_id=profile.profile_id,
         )
+        exception_register_sha256 = hashlib.sha256(
+            args.exception_register.read_bytes()
+        ).hexdigest()
         report = build_stage1_account_truth(
             audit,
             owner_profile=profile,
             evidence_validation=evidence_validation,
             exception_validation=exception_validation,
+            exception_register_sha256=exception_register_sha256,
             reconciliation=reconciliation,
             activity_position_roll=activity_position_roll,
             external_mark_check=external_mark_check,

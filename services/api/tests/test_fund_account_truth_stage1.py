@@ -214,6 +214,24 @@ def test_open_exception_register_is_wired_into_stage_gate():
     assert report["controls"]["capital_deployment_authorized"] is False
 
 
+def test_closed_register_requires_hash_before_stage_can_pass():
+    validation = ExceptionRegisterValidation(
+        status="closed",
+        complete=True,
+        blockers=(),
+        summary={"closed_ids": [f"S1-E{index:02d}" for index in range(1, 9)]},
+    )
+
+    report = build_stage1_account_truth(
+        _audit(),
+        owner_profile=load_owner_profile(),
+        exception_validation=validation,
+    )
+
+    assert "closed_exception_register_hash_missing_or_invalid" in report["blockers"]
+    assert report["stage_assessment"]["complete"] is False
+
+
 def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_work():
     evidence = EvidenceValidation(
         status="intake_validated",
