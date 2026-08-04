@@ -10,6 +10,8 @@ from scripts.build_fund_account_truth_stage1 import (
     DEFAULT_EXCEPTION_REGISTER_PATH,
     _active_snaptrade_scope,
     _portfolio_email,
+    _deployable_arithmetic_valid,
+    _deployable_capital_artifact_valid,
     _tax_reserve_evidence_valid,
     build_stage1_account_truth,
 )
@@ -366,7 +368,18 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
             "statement_date": "2026-08-03",
             "currency": "EUR",
             "status": "calculated_pending_independent_review_and_owner_signature",
-            "calculation": {"less_tax_reserve_eur": 3036.01, "deployable_capital_eur": 100000},
+            "calculation": {
+                "reconciled_net_broker_nav_eur": 103036.01,
+                "less_tax_reserve_eur": 3036.01,
+                "less_owner_liquidity_reserve_eur": 0.0,
+                "less_additional_liabilities_eur": 0.0,
+                "deployable_capital_eur": 100000,
+            },
+            "dependencies": {
+                "input_account_truth_sha256": "a" * 64,
+                "tax_reserve_sha256": "7212e6f5a71980da2f767699e0d5d096ca50de46b57f0ffab85e22042a9eb542",
+                "latest_ibkr_partition_sha256": "b" * 64,
+            },
             "gates": {"S1_E08": "open", "capital_deployment_authorized": False},
             "controls": {"read_only": True, "orders_created": False, "symbols_included": False},
         },
@@ -379,3 +392,59 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
     assert "realized_results_reconciliation_pending" not in with_supplemental_checks["blockers"]
     assert with_supplemental_checks["coverage"]["deployable_capital"]["status"] == "calculated_pending_independent_review_and_owner_signature"
     assert with_supplemental_checks["coverage"]["deployable_capital"]["evidence"]["amount"] == 100000
+
+
+def test_deployable_arithmetic_rejects_superficially_valid_wrong_amount():
+    assert _deployable_arithmetic_valid({
+        "calculation": {
+            "reconciled_net_broker_nav_eur": 100000,
+            "less_tax_reserve_eur": 3000,
+            "less_owner_liquidity_reserve_eur": 0,
+            "less_additional_liabilities_eur": 0,
+            "deployable_capital_eur": 100000,
+        }
+    }) is False
+
+
+def _valid_deployable_fixture():
+    profile = load_owner_profile()
+    return {
+        "schema_version": "1.0",
+        "artifact": "stage_1_deployable_capital_calculation",
+        "owner_profile_id": profile.profile_id,
+        "statement_date": "2026-08-03",
+        "currency": "EUR",
+        "status": "calculated_pending_independent_review_and_owner_signature",
+        "calculation": {
+            "reconciled_net_broker_nav_eur": 103036.01,
+            "less_tax_reserve_eur": 3036.01,
+            "less_owner_liquidity_reserve_eur": 0.0,
+            "less_additional_liabilities_eur": 0.0,
+            "deployable_capital_eur": 100000.0,
+        },
+        "dependencies": {
+            "input_account_truth_sha256": "a" * 64,
+            "tax_reserve_sha256": profile.tax_reserve_evidence_sha256,
+            "latest_ibkr_partition_sha256": "b" * 64,
+        },
+        "gates": {"S1_E08": "open", "capital_deployment_authorized": False},
+        "controls": {"read_only": True, "orders_created": False, "symbols_included": False},
+    }
+
+
+@pytest.mark.parametrize("mutation", ["wrong_arithmetic", "wrong_tax_hash", "missing_source_hash"])
+def test_deployable_artifact_validation_fails_closed_on_material_binding_errors(mutation):
+    payload = _valid_deployable_fixture()
+    if mutation == "wrong_arithmetic":
+        payload["calculation"]["deployable_capital_eur"] += 1
+    elif mutation == "wrong_tax_hash":
+        payload["dependencies"]["tax_reserve_sha256"] = "0" * 64
+    else:
+        del payload["dependencies"]["latest_ibkr_partition_sha256"]
+
+    assert _deployable_capital_artifact_valid(
+        payload,
+        reconciliation_valid=True,
+        reconciliation={"statement_end_date": "2026-08-03"},
+        owner_profile=load_owner_profile(),
+    ) is False

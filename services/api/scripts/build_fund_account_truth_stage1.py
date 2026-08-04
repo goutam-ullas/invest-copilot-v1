@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import pathlib
 import sys
 from datetime import datetime, timedelta, timezone
@@ -67,6 +68,69 @@ def _tax_reserve_evidence_valid(owner_profile: OwnerProfile | None) -> bool:
         and abs(artifact_reserve - owner_profile.tax_reserve_amount) <= 0.005
         and payload.get("controls", {}).get("capital_deployment_authorized") is False
         and payload.get("controls", {}).get("orders_created") is False
+    )
+
+
+def _sha256_digest(value: Any) -> bool:
+    text = str(value or "").lower()
+    return len(text) == 64 and all(character in "0123456789abcdef" for character in text)
+
+
+def _deployable_arithmetic_valid(payload: Mapping[str, Any]) -> bool:
+    calculation = payload.get("calculation", {})
+    try:
+        net_nav = float(calculation["reconciled_net_broker_nav_eur"])
+        tax = float(calculation["less_tax_reserve_eur"])
+        liquidity = float(calculation["less_owner_liquidity_reserve_eur"])
+        liabilities = float(calculation["less_additional_liabilities_eur"])
+        deployable = float(calculation["deployable_capital_eur"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    values = (net_nav, tax, liquidity, liabilities, deployable)
+    return bool(
+        all(math.isfinite(value) and value >= 0 for value in values)
+        and abs(net_nav - tax - liquidity - liabilities - deployable) <= 0.005
+    )
+
+
+def _deployable_capital_artifact_valid(
+    payload: Mapping[str, Any] | None,
+    *,
+    reconciliation_valid: bool,
+    reconciliation: Mapping[str, Any] | None,
+    owner_profile: OwnerProfile | None,
+) -> bool:
+    return bool(
+        reconciliation_valid
+        and isinstance(payload, Mapping)
+        and isinstance(reconciliation, Mapping)
+        and owner_profile is not None
+        and payload.get("schema_version") == "1.0"
+        and payload.get("artifact") == "stage_1_deployable_capital_calculation"
+        and payload.get("owner_profile_id") == owner_profile.profile_id
+        and payload.get("statement_date") == reconciliation.get("statement_end_date")
+        and payload.get("currency") == owner_profile.base_currency
+        and payload.get("status")
+        == "calculated_pending_independent_review_and_owner_signature"
+        and payload.get("calculation", {}).get("less_tax_reserve_eur")
+        == owner_profile.tax_reserve_amount
+        and payload.get("calculation", {}).get("less_owner_liquidity_reserve_eur")
+        == owner_profile.minimum_owner_liquidity_reserve_amount
+        and payload.get("calculation", {}).get("less_additional_liabilities_eur") == 0.0
+        and _deployable_arithmetic_valid(payload)
+        and payload.get("dependencies", {}).get("tax_reserve_sha256")
+        == owner_profile.tax_reserve_evidence_sha256
+        and _sha256_digest(
+            payload.get("dependencies", {}).get("input_account_truth_sha256")
+        )
+        and _sha256_digest(
+            payload.get("dependencies", {}).get("latest_ibkr_partition_sha256")
+        )
+        and payload.get("gates", {}).get("S1_E08") == "open"
+        and payload.get("gates", {}).get("capital_deployment_authorized") is False
+        and payload.get("controls", {}).get("read_only") is True
+        and payload.get("controls", {}).get("orders_created") is False
+        and payload.get("controls", {}).get("symbols_included") is False
     )
 
 
@@ -317,23 +381,11 @@ def build_stage1_account_truth(
         and realized_results.get("controls", {}).get("orders_created") is False
         and realized_results.get("controls", {}).get("symbols_included") is False
     )
-    deployable_capital_valid = bool(
-        reconciliation_valid
-        and isinstance(deployable_capital, Mapping)
-        and deployable_capital.get("schema_version") == "1.0"
-        and deployable_capital.get("artifact") == "stage_1_deployable_capital_calculation"
-        and deployable_capital.get("owner_profile_id") == owner_profile.profile_id
-        and deployable_capital.get("statement_date") == reconciliation.get("statement_end_date")
-        and deployable_capital.get("currency") == owner_profile.base_currency
-        and deployable_capital.get("status")
-        == "calculated_pending_independent_review_and_owner_signature"
-        and deployable_capital.get("calculation", {}).get("less_tax_reserve_eur")
-        == owner_profile.tax_reserve_amount
-        and deployable_capital.get("gates", {}).get("S1_E08") == "open"
-        and deployable_capital.get("gates", {}).get("capital_deployment_authorized") is False
-        and deployable_capital.get("controls", {}).get("read_only") is True
-        and deployable_capital.get("controls", {}).get("orders_created") is False
-        and deployable_capital.get("controls", {}).get("symbols_included") is False
+    deployable_capital_valid = _deployable_capital_artifact_valid(
+        deployable_capital,
+        reconciliation_valid=reconciliation_valid,
+        reconciliation=reconciliation,
+        owner_profile=owner_profile,
     )
     if activity_position_roll is not None and not activity_roll_valid:
         reconciliation_blockers.add("stage1_activity_position_roll_invalid_or_unbound")
@@ -566,7 +618,11 @@ def build_stage1_account_truth(
         "artifact": {
             "stage": STAGE,
             "owner_profile_id": owner_profile.profile_id if owner_profile else None,
-            "generated_at": audit.get("audit", {}).get("as_of") or datetime.now(timezone.utc).isoformat(),
+            "generated_at": (
+                reconciliation.get("generated_at")
+                if reconciliation_valid
+                else audit.get("audit", {}).get("as_of") or datetime.now(timezone.utc).isoformat()
+            ),
             "account_owner": audit.get("audit", {}).get("email"),
             "source": "scripts.audit_starting_portfolio.audit_starting_portfolio",
             "source_mode": "read_only",

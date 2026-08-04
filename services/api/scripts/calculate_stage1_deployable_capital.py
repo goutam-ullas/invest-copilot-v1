@@ -7,7 +7,6 @@ import hashlib
 import json
 import pathlib
 import sys
-from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -86,7 +85,7 @@ def build_deployable_artifact(
         "schema_version": "1.0",
         "artifact": "stage_1_deployable_capital_calculation",
         "owner_profile_id": profile.profile_id,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": account_truth.get("artifact", {}).get("generated_at"),
         "statement_date": statement_date,
         "currency": "EUR",
         "status": "calculated_pending_independent_review_and_owner_signature",
@@ -104,7 +103,7 @@ def build_deployable_artifact(
             "deployable_capital_is_reallocatable_risk_budget_not_uninvested_cash": True,
         },
         "dependencies": {
-            "account_truth_sha256": hashlib.sha256(account_truth_data).hexdigest(),
+            "input_account_truth_sha256": hashlib.sha256(account_truth_data).hexdigest(),
             "tax_reserve_sha256": hashlib.sha256(tax_data).hexdigest(),
             "latest_ibkr_partition_sha256": source_hash,
         },
