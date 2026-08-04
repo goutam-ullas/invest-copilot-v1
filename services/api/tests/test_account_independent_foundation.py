@@ -10,6 +10,7 @@ from app.fund_policy.account_independent_foundation import (
     estimate_generic_implementation_cost,
     load_research_config,
 )
+from app.migrations.versions.v20260804_0239_fund_account_independent_foundation import upgrade
 
 
 def _database():
@@ -116,3 +117,32 @@ def test_account_independent_builder_executes_read_only_sql():
 
     assert statements
     assert all(statement.startswith(("SELECT", "PRAGMA")) for statement in statements)
+
+
+def test_builder_prefers_earliest_available_vintage_over_later_revision():
+    engine = _database()
+    with engine.begin() as conn:
+        upgrade(conn)
+        conn.execute(text("""
+            INSERT INTO fund_macro_source_vintages (
+              research_profile_id, source_registry_hash, source_id, series_id,
+              observation_date, available_at, retrieved_at, release_id,
+              revision_id, value, source_payload_hash
+            ) VALUES (
+              'account_independent_v1', 'registry', 'fred_alfred', 'INDPRO',
+              '2025-01-01', '2025-02-01T00:00:00+00:00',
+              '2026-08-04T00:00:00+00:00', 'fred_release:13', 'initial', 100, 'a'
+            ), (
+              'account_independent_v1', 'registry', 'fred_alfred', 'INDPRO',
+              '2025-01-01', '2025-03-01T00:00:00+00:00',
+              '2026-08-04T00:00:00+00:00', 'fred_release:13', 'revision', 999, 'b'
+            )
+        """))
+    with engine.connect() as conn:
+        report = build_account_independent_foundation(
+            conn, load_research_config(), as_of_date=date(2026, 8, 4)
+        )
+    growth = report["stage3a"]["factor_calibration"]["growth"]
+    assert growth["point_in_time_vintages"] is True
+    assert growth["sample_count"] == 0
+    assert growth["first_available_at"].startswith("2025-02-01")

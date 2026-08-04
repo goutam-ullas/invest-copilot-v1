@@ -25,7 +25,7 @@
       "url": "https://api.stlouisfed.org/fred/",
       "supports_history": true,
       "supports_release_history": true,
-      "status": "latest_revised_history_ingested_vintages_not_ingested"
+      "status": "initial_release_ingestion_active_runtime_coverage_required"
     },
     {
       "id": "market_price_daily",
@@ -47,7 +47,7 @@
     "breakeven_inflation": {"kind": "macro_change", "series_id": "T10YIE", "scale": 100.0, "unit": "basis_points"},
     "sovereign_spreads": {"kind": "unavailable", "unit": "basis_points"},
     "investment_grade_spreads": {"kind": "macro_change", "series_id": "BAA10Y", "scale": 100.0, "unit": "basis_points"},
-    "high_yield_spreads": {"kind": "unavailable", "unit": "basis_points"},
+    "high_yield_spreads": {"kind": "macro_change", "series_id": "BAMLH0A0HYM2", "scale": 100.0, "unit": "basis_points", "proxy": true},
     "credit_spreads": {"kind": "macro_change", "series_id": "BAA10Y", "scale": 100.0, "unit": "basis_points"},
     "global_equity": {"kind": "market_return", "symbol": "SPY", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
     "technology_equity": {"kind": "market_return", "symbol": "XLK", "market_currency": "USD", "unit": "decimal_return", "proxy": true},

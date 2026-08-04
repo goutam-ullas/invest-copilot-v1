@@ -19,6 +19,7 @@ from typing import Any, Mapping, Sequence
 from sqlalchemy import bindparam, inspect, text
 
 from .scenario_foundation import REFERENCE_PORTFOLIOS, SCENARIO_REGISTRY
+from .fred_vintages import summarize_fred_vintages
 
 
 DEFAULT_RESEARCH_CONFIG = (
@@ -157,7 +158,7 @@ def _query_rows(conn, sql: str, params: Mapping[str, Any], expanding: str | None
 
 def _load_series(
     conn, config: Mapping[str, Any], as_of_date: date
-) -> tuple[dict[str, list[float]], dict[str, Any], dict[str, dict[str, float]]]:
+) -> tuple[dict[str, list[float]], dict[str, Any], dict[str, dict[str, float]], dict[str, Any]]:
     factors = config["factor_series"]
     market_symbols = sorted({
         str(value)
@@ -186,14 +187,39 @@ def _load_series(
         {"ids": macro_ids, "as_of": as_of_date.isoformat()},
         "ids",
     ) if macro_ids and inspect(conn).has_table("macro_fred_series") else []
+    vintage_rows = _query_rows(
+        conn,
+        """SELECT series_id, observation_date AS observed_at, available_at, value
+           FROM fund_macro_source_vintages
+           WHERE research_profile_id=:profile_id AND source_id='fred_alfred'
+             AND series_id IN :ids AND observation_date<=:as_of
+             AND available_at<=:as_of_timestamp
+           ORDER BY series_id, observation_date, available_at""",
+        {
+            "profile_id": config["research_profile_id"],
+            "ids": macro_ids,
+            "as_of": as_of_date.isoformat(),
+            "as_of_timestamp": f"{as_of_date.isoformat()}T23:59:59+00:00",
+        },
+        "ids",
+    ) if macro_ids and inspect(conn).has_table("fund_macro_source_vintages") else []
     market_grouped: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
     macro_grouped: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
+    vintage_grouped: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in market_rows:
         market_grouped[str(row["series_id"])].append(row)
     for row in macro_rows:
         macro_grouped[str(row["series_id"])].append(row)
+    seen_initial: set[tuple[str, str]] = set()
+    for row in vintage_rows:
+        key = (str(row["series_id"]), str(row["observed_at"]))
+        if key in seen_initial:
+            continue
+        seen_initial.add(key)
+        vintage_grouped[key[0]].append(row)
 
-    eurusd_rows = macro_grouped.get(str(config["currency_translation"]["series_id"]), [])
+    eurusd_id = str(config["currency_translation"]["series_id"])
+    eurusd_rows = vintage_grouped.get(eurusd_id) or macro_grouped.get(eurusd_id, [])
     eurusd_returns = _dated_returns(_monthly_levels(eurusd_rows, "observed_at", "value"))
 
     samples: dict[str, list[float]] = {}
@@ -202,6 +228,7 @@ def _load_series(
         kind = spec["kind"]
         values: list[float] = []
         source_rows: list[dict[str, Any]] = []
+        point_in_time_vintages = False
         if kind in {"market_return", "market_relative_return"}:
             primary = _monthly_levels(market_grouped.get(str(spec.get("symbol")), []), "observed_at", "value")
             primary_returns = _dated_returns(primary)
@@ -219,7 +246,9 @@ def _load_series(
             else:
                 values = list(primary_returns.values())
         elif kind in {"macro_change", "macro_return", "macro_yoy_change", "macro_difference_change"}:
-            primary_rows = macro_grouped.get(str(spec.get("series_id")), [])
+            primary_id = str(spec.get("series_id"))
+            primary_rows = vintage_grouped.get(primary_id) or macro_grouped.get(primary_id, [])
+            point_in_time_vintages = bool(vintage_grouped.get(primary_id))
             primary = _monthly_levels(primary_rows, "observed_at", "value")
             source_rows.extend(primary_rows)
             if kind == "macro_return":
@@ -227,7 +256,11 @@ def _load_series(
             elif kind == "macro_yoy_change":
                 values = _yoy_changes(primary)
             elif kind == "macro_difference_change":
-                secondary_rows = macro_grouped.get(str(spec.get("secondary_series_id")), [])
+                secondary_id = str(spec.get("secondary_series_id"))
+                secondary_rows = vintage_grouped.get(secondary_id) or macro_grouped.get(secondary_id, [])
+                point_in_time_vintages = (
+                    point_in_time_vintages and bool(vintage_grouped.get(secondary_id))
+                )
                 secondary = dict(_monthly_levels(secondary_rows, "observed_at", "value"))
                 difference = [(month, value - secondary[month]) for month, value in primary if month in secondary]
                 values = _changes(difference, scale=float(spec.get("scale", 1.0)))
@@ -244,7 +277,15 @@ def _load_series(
             "first_observation": observed_dates[0] if observed_dates else None,
             "last_observation": observed_dates[-1] if observed_dates else None,
             "source_content_hash": _sha(source_rows) if source_rows else None,
-            "point_in_time_vintages": False,
+            "point_in_time_vintages": point_in_time_vintages,
+            "first_available_at": min(
+                (str(row["available_at"]) for row in source_rows if row.get("available_at")),
+                default=None,
+            ),
+            "last_available_at": max(
+                (str(row["available_at"]) for row in source_rows if row.get("available_at")),
+                default=None,
+            ),
             "policy_currency": config["policy_currency"],
             "currency_translation": config["currency_translation"] if spec.get("market_currency") == "USD" else None,
         }
@@ -256,7 +297,12 @@ def _load_series(
         levels = _monthly_levels(market_grouped.get(str(symbol), []), "observed_at", "value")
         usd_returns = _dated_returns(levels)
         reference_monthly[sleeve] = _translate_usd_returns_to_eur(usd_returns, eurusd_returns)
-    return samples, lineage, reference_monthly
+    vintage_coverage = (
+        summarize_fred_vintages(conn, research_profile_id=config["research_profile_id"])
+        if inspect(conn).has_table("fund_macro_source_vintages")
+        else {"series_count": 0, "vintage_rows": 0, "series": {}}
+    )
+    return samples, lineage, reference_monthly, vintage_coverage
 
 
 def _factor_calibration(samples: Mapping[str, Sequence[float]], lineage: Mapping[str, Any]) -> dict[str, Any]:
@@ -277,7 +323,8 @@ def _factor_calibration(samples: Mapping[str, Sequence[float]], lineage: Mapping
 
 
 def _scenario_candidates(
-    calibration: Mapping[str, Any], samples: Mapping[str, Sequence[float]]
+    calibration: Mapping[str, Any], samples: Mapping[str, Sequence[float]],
+    *, point_in_time_macro_complete: bool,
 ) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     negative = {"down", "tighter", "better"}
@@ -315,7 +362,13 @@ def _scenario_candidates(
                     _quantile(absolute, min(q + 0.025, 0.99))
                 ),
                 "source_content_hash": factor_data["source_content_hash"],
-                "method": "empirical_latest_revised_proxy_quantiles_v1",
+                "method": (
+                    "empirical_initial_release_proxy_quantiles_v1"
+                    if factor_data["point_in_time_vintages"]
+                    else "empirical_market_proxy_quantiles_v1"
+                    if factor_data["kind"].startswith("market_")
+                    else "empirical_latest_revised_proxy_quantiles_v1"
+                ),
             }
         candidates.append({
             "scenario_id": scenario.scenario_id,
@@ -325,7 +378,7 @@ def _scenario_candidates(
             "calibration_accepted": False,
             "blockers": sorted(set(blockers)),
             "acceptance_blockers": [
-                "latest_revised_macro_data_not_point_in_time",
+                *([] if point_in_time_macro_complete else ["macro_vintage_coverage_incomplete"]),
                 "empirical_calibration_not_independently_signed",
             ],
         })
@@ -395,20 +448,29 @@ def _reference_risk(
 
 
 def build_account_independent_foundation(conn, config: Mapping[str, Any], *, as_of_date: date) -> dict[str, Any]:
-    samples, lineage, reference_monthly = _load_series(conn, config, as_of_date)
+    samples, lineage, reference_monthly, vintage_coverage = _load_series(conn, config, as_of_date)
     calibration = _factor_calibration(samples, lineage)
-    scenarios = _scenario_candidates(calibration, samples)
+    macro_kinds = {"macro_change", "macro_return", "macro_yoy_change", "macro_difference_change"}
+    point_in_time_macro_complete = all(
+        factor["point_in_time_vintages"]
+        for factor in calibration.values()
+        if factor["kind"] in macro_kinds
+    )
+    scenarios = _scenario_candidates(
+        calibration, samples, point_in_time_macro_complete=point_in_time_macro_complete
+    )
     source_registry = config["source_registry"]
     stage2_blockers = [
         "exact_policy_index_histories_not_ingested_or_licensed",
-        "point_in_time_inflation_release_vintages_not_ingested",
+        "netherlands_hicp_first_release_revision_chain_not_ingested",
         "generic_cost_priors_not_broker_or_owner_accepted",
         "composite_policy_benchmark_requires_stage4_policy_weights",
     ]
     stage3_blockers = sorted({
         blocker for scenario in scenarios for blocker in scenario["blockers"]
-    } | {
-        "latest_revised_macro_data_not_point_in_time",
+    } | ({
+        "macro_vintage_coverage_incomplete",
+    } if not point_in_time_macro_complete else set()) | {
         "empirical_calibration_not_independently_signed",
         "reference_risk_uses_investable_proxies_not_exact_policy_indexes",
     })
@@ -422,12 +484,14 @@ def build_account_independent_foundation(conn, config: Mapping[str, Any], *, as_
             "source_registry_hash": _sha(source_registry),
             "generic_cost_priors": config["generic_cost_priors"],
             "factor_data_coverage": lineage,
+            "fred_alfred_vintage_coverage": vintage_coverage,
             "implementation_complete": True,
             "acceptance_complete": False,
             "blockers": stage2_blockers,
         },
         "stage3a": {
             "factor_calibration": calibration,
+            "point_in_time_macro_complete": point_in_time_macro_complete,
             "scenario_candidates": scenarios,
             "reference_risk": _reference_risk(reference_monthly, config),
             "implementation_complete": True,
