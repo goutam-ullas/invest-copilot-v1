@@ -145,13 +145,15 @@ def test_confirmed_owner_liquidity_is_distinct_from_unreconciled_tax_reserve():
     blockers = report["coverage"]["deployable_capital"]["blockers"]
 
     assert "near_term_liquidity_requirements_not_confirmed" not in blockers
-    assert "tax_reserve_not_confirmed" in blockers
+    assert "tax_reserve_amount_not_determined" in blockers
     assert report["owner_mandate_facts"]["planned_withdrawal_count"] == 0
     assert report["owner_mandate_facts"]["minimum_owner_liquidity_reserve"] == {
         "amount": 0.0,
         "currency": "EUR",
     }
     assert report["owner_mandate_facts"]["emergency_reserve_location"] == "outside_mandate"
+    assert report["owner_mandate_facts"]["tax_reserve_retained_within_mandate"] is True
+    assert report["owner_mandate_facts"]["tax_payment_source"] == "outside_mandate"
 
 
 def test_private_evidence_validation_is_propagated_without_raw_records():
@@ -284,3 +286,19 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
     assert "canonical_transaction_ledger_not_materialized" not in report["blockers"]
     assert "stale_database_position_records_require_owner_disposition" in report["blockers"]
     assert report["controls"]["capital_deployment_authorized"] is False
+
+    accepted = build_stage1_account_truth(
+        _audit(),
+        owner_profile=load_owner_profile(),
+        evidence_validation=evidence,
+        reconciliation=reconciliation,
+        exception_validation=ExceptionRegisterValidation(
+            status="open",
+            complete=False,
+            blockers=(),
+            summary={"closed_ids": ["S1-E02"], "open_blocking_ids": []},
+        ),
+    )
+
+    assert accepted["coverage"]["positions"]["status"] == "reconciled_owner_disposition_accepted"
+    assert "stale_database_position_records_require_owner_disposition" not in accepted["blockers"]

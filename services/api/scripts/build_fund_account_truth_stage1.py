@@ -237,19 +237,32 @@ def build_stage1_account_truth(
     if reconciliation is not None and not reconciliation_valid:
         reconciliation_blockers.add("stage1_reconciliation_artifact_invalid_or_unbound")
     if reconciliation_valid:
+        closed_exception_ids = set(
+            exception_validation.summary.get("closed_ids", [])
+            if exception_validation is not None else []
+        )
         position_reconciliation = reconciliation["positions"]
         if str(position_reconciliation.get("status") or "").startswith("reconciled"):
             blockers = []
-            if position_reconciliation.get("database_only_stale_record_count"):
+            stale_records_dispositioned = "S1-E02" in closed_exception_ids
+            if (
+                position_reconciliation.get("database_only_stale_record_count")
+                and not stale_records_dispositioned
+            ):
                 blockers.append("stale_database_position_records_require_owner_disposition")
             coverage["positions"] = _coverage(
-                position_reconciliation["status"],
+                (
+                    "reconciled_owner_disposition_accepted"
+                    if stale_records_dispositioned
+                    else position_reconciliation["status"]
+                ),
                 {
                     **coverage["positions"]["evidence"],
                     "broker_name_count": position_reconciliation.get("broker_name_count"),
                     "exact_quantity_match_count": position_reconciliation.get("exact_quantity_match_count"),
                     "database_only_stale_record_count": position_reconciliation.get("database_only_stale_record_count"),
                     "database_only_stale_marked_exposure_eur": position_reconciliation.get("database_only_stale_marked_exposure_eur"),
+                    "database_only_stale_records_owner_disposition_accepted": stale_records_dispositioned,
                     "position_value_to_nav_max_abs_difference_eur": position_reconciliation.get("position_value_to_nav_max_abs_difference_eur"),
                 },
                 blockers,
@@ -347,7 +360,14 @@ def build_stage1_account_truth(
         blocker
         for domain in ("positions", "cash", "liabilities", "transactions", "tax_lots", "marks")
         for blocker in coverage[domain]["blockers"]
-    } | {"tax_reserve_not_confirmed"}
+    }
+    if owner_profile is None:
+        deployable_blocker_set.add("tax_reserve_policy_not_confirmed")
+    elif (
+        owner_profile.tax_reserve_retained_within_mandate
+        and owner_profile.tax_reserve_amount is None
+    ):
+        deployable_blocker_set.add("tax_reserve_amount_not_determined")
     evidence_blockers = (
         set(evidence_validation.blockers)
         if evidence_validation is not None
@@ -377,6 +397,14 @@ def build_stage1_account_truth(
             "currency": None,
             "formula": "reconciled_positions_plus_cash_minus_liabilities_minus_reserves",
             "marked_positions_only": canonical.get("net_value"),
+            "tax_reserve": {
+                "retained_within_mandate": owner_profile.tax_reserve_retained_within_mandate,
+                "payment_source": owner_profile.tax_payment_source,
+                "methodology": owner_profile.tax_reserve_methodology,
+                "status": owner_profile.tax_reserve_status,
+                "amount": owner_profile.tax_reserve_amount,
+                "currency": owner_profile.tax_reserve_currency,
+            } if owner_profile else None,
         },
         deployable_blockers,
     )
@@ -418,6 +446,8 @@ def build_stage1_account_truth(
                 "currency": owner_profile.minimum_owner_liquidity_reserve_currency,
             } if owner_profile else None,
             "emergency_reserve_location": owner_profile.emergency_reserve_location if owner_profile else None,
+            "tax_reserve_retained_within_mandate": owner_profile.tax_reserve_retained_within_mandate if owner_profile else None,
+            "tax_payment_source": owner_profile.tax_payment_source if owner_profile else None,
         },
         "broker_evidence": (
             evidence_validation.to_dict()

@@ -22,6 +22,12 @@ def test_pilot_profile_records_confirmed_owner_answers_without_closing_open_fact
     assert profile.base_currency == "EUR"
     assert profile.tax_residence_country_code == "NL"
     assert profile.other_tax_jurisdictions == ()
+    assert profile.tax_reserve_retained_within_mandate is True
+    assert profile.tax_payment_source == "outside_mandate"
+    assert profile.tax_reserve_methodology == "conservative_box3_estimate"
+    assert profile.tax_reserve_status == "pending_tax_base_inputs"
+    assert profile.tax_reserve_amount is None
+    assert profile.tax_reserve_currency == "EUR"
     assert profile.custodians[0]["provider"] == "IBKR Ireland"
     assert profile.liabilities_confirmed is True
     assert profile.relevant_liabilities == ()

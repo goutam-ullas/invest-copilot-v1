@@ -80,6 +80,7 @@ def validate_exception_register(
 
     ids: set[str] = set()
     open_blocking_ids: list[str] = []
+    closed_ids: list[str] = []
     closed_count = 0
     for index, item in enumerate(exceptions):
         prefix = f"exception_{index + 1}"
@@ -114,6 +115,8 @@ def validate_exception_register(
             open_blocking_ids.append(exception_id)
         if status == "closed":
             closed_count += 1
+            if exception_id:
+                closed_ids.append(exception_id)
             exposure = item.get("quantified_exposure")
             if not isinstance(exposure, Mapping) or not exposure:
                 blockers.append(f"{exception_id or prefix}_quantified_exposure_required_for_closure")
@@ -221,6 +224,7 @@ def validate_exception_register(
             "exception_count": len(exceptions),
             "open_blocking_count": len(open_blocking_ids),
             "open_blocking_ids": sorted(open_blocking_ids),
+            "closed_ids": sorted(closed_ids),
             "closed_count": closed_count,
             "raw_account_records_included": False,
         },

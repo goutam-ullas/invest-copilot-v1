@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 
-OWNER_PROFILE_SCHEMA_VERSION = "1.3"
+OWNER_PROFILE_SCHEMA_VERSION = "1.4"
 DEFAULT_OWNER_PROFILE_PATH = (
     Path(__file__).resolve().parents[2]
     / "config"
@@ -96,6 +96,12 @@ class OwnerProfile:
     tax_residence_label: str
     other_tax_jurisdictions: tuple[str, ...]
     account_owner_is_taxpayer: bool
+    tax_reserve_retained_within_mandate: bool
+    tax_payment_source: str
+    tax_reserve_methodology: str
+    tax_reserve_status: str
+    tax_reserve_amount: float | None
+    tax_reserve_currency: str
     liabilities_confirmed: bool
     relevant_liabilities: tuple[Mapping[str, Any], ...]
     liquidity_needs_confirmed: bool
@@ -263,6 +269,28 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         issues.append("other_tax_jurisdictions_list_required")
     if not isinstance(tax.get("account_owner_is_taxpayer"), bool):
         issues.append("account_owner_is_taxpayer_boolean_required")
+    tax_reserve = tax.get("reserve_policy")
+    if not isinstance(tax_reserve, Mapping):
+        issues.append("tax_reserve_policy_object_required")
+    else:
+        if not isinstance(tax_reserve.get("retained_within_mandate"), bool):
+            issues.append("tax_reserve_retained_within_mandate_boolean_required")
+        if tax_reserve.get("payment_source") not in {"inside_mandate", "outside_mandate"}:
+            issues.append("invalid_tax_payment_source")
+        if not str(tax_reserve.get("methodology") or "").strip():
+            issues.append("tax_reserve_methodology_required")
+        reserve_status = tax_reserve.get("status")
+        if reserve_status not in {"pending_tax_base_inputs", "amount_confirmed"}:
+            issues.append("invalid_tax_reserve_status")
+        reserve_amount = tax_reserve.get("amount")
+        if reserve_amount is not None and (
+            not _is_finite_number(reserve_amount) or reserve_amount < 0
+        ):
+            issues.append("invalid_tax_reserve_amount")
+        if reserve_status == "amount_confirmed" and reserve_amount is None:
+            issues.append("confirmed_tax_reserve_amount_required")
+        if len(str(tax_reserve.get("currency") or "").strip()) != 3:
+            issues.append("invalid_tax_reserve_currency")
     if objective.get("primary") not in OBJECTIVE_TYPES:
         issues.append("invalid_primary_objective")
     if len(str(objective.get("currency") or "").strip()) != 3:
@@ -495,6 +523,7 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
     capital = mandate["capital_scope"]
     planning = capital["planning_range"]
     tax = mandate["tax"]
+    tax_reserve = tax["reserve_policy"]
     liabilities = mandate["liabilities"]
     liquidity = mandate["liquidity"]
     objective = mandate["objective"]
@@ -528,6 +557,15 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
         tax_residence_label=str(tax["residence_label"]),
         other_tax_jurisdictions=tuple(str(item) for item in tax["other_jurisdictions"]),
         account_owner_is_taxpayer=bool(tax["account_owner_is_taxpayer"]),
+        tax_reserve_retained_within_mandate=bool(tax_reserve["retained_within_mandate"]),
+        tax_payment_source=str(tax_reserve["payment_source"]),
+        tax_reserve_methodology=str(tax_reserve["methodology"]),
+        tax_reserve_status=str(tax_reserve["status"]),
+        tax_reserve_amount=(
+            float(tax_reserve["amount"])
+            if tax_reserve.get("amount") is not None else None
+        ),
+        tax_reserve_currency=str(tax_reserve["currency"]).upper(),
         liabilities_confirmed=bool(liabilities["confirmed"]),
         relevant_liabilities=tuple(dict(item) for item in liabilities["relevant_obligations"]),
         liquidity_needs_confirmed=bool(liquidity["confirmed"]),

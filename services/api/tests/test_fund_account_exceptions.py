@@ -132,6 +132,7 @@ def test_closed_exception_binds_real_evidence_and_acceptance(tmp_path):
 
     assert result.blockers == ()
     assert result.summary["closed_count"] == 1
+    assert result.summary["closed_ids"] == ["S1-E01"]
 
 
 def test_owner_acceptance_evidence_must_be_distinct_from_closure(tmp_path):
