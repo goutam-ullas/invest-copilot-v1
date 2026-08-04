@@ -50,7 +50,7 @@ def test_flex_client_generates_and_retrieves_without_leaking_token():
     ])
     client = FlexClient(
         token="secret-token", query_id="123", session=session,
-        poll_interval_seconds=0, sleep=lambda _: None,
+        poll_interval_seconds=0, request_interval_seconds=0, sleep=lambda _: None,
     )
     payload = client.fetch(FlexWindow(date(2026, 1, 1), date(2026, 8, 4)))
     assert payload.startswith(b"<FlexQueryResponse")
@@ -75,7 +75,8 @@ def test_flex_client_retries_generation_in_progress_then_fails_safely():
     ])
     client = FlexClient(
         token="do-not-leak", query_id="123", session=session,
-        poll_attempts=2, poll_interval_seconds=0, sleep=lambda _: None,
+        poll_attempts=2, poll_interval_seconds=0, request_interval_seconds=0,
+        sleep=lambda _: None,
     )
     with pytest.raises(FlexServiceError, match="IBKR code 1019") as exc:
         client.fetch(FlexWindow(date(2026, 1, 1), date(2026, 1, 2)))
@@ -104,7 +105,8 @@ def test_flex_client_retries_undocumented_non_report_envelope():
     ])
     client = FlexClient(
         token="do-not-leak", query_id="123", session=session,
-        poll_attempts=2, poll_interval_seconds=0, sleep=lambda _: None,
+        poll_attempts=2, poll_interval_seconds=0, request_interval_seconds=0,
+        sleep=lambda _: None,
     )
     payload = client.fetch(FlexWindow(date(2026, 1, 1), date(2026, 1, 2)))
     assert b"FlexStatements" in payload

@@ -83,9 +83,11 @@ class FlexClient:
         query_id: str,
         session: requests.Session | None = None,
         timeout: float = 60.0,
-        poll_attempts: int = 8,
+        poll_attempts: int = 30,
         poll_interval_seconds: float = 2.0,
+        request_interval_seconds: float = 6.1,
         sleep: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         if not token.strip() or not query_id.strip():
             raise ValueError("IBKR Flex token and query ID are required")
@@ -97,7 +99,10 @@ class FlexClient:
         self._timeout = timeout
         self._poll_attempts = poll_attempts
         self._poll_interval_seconds = poll_interval_seconds
+        self._request_interval_seconds = request_interval_seconds
         self._sleep = sleep
+        self._monotonic = monotonic
+        self._last_request_at: float | None = None
         self._headers = {"User-Agent": "invest-copilot-fund-evidence/1.0"}
 
     def fetch(self, window: FlexWindow) -> bytes:
@@ -110,7 +115,9 @@ class FlexClient:
             status, _, code = _response_status(response.content)
             if status == "Fail" and code in RETRYABLE_STATEMENT_CODES:
                 if attempt + 1 < self._poll_attempts:
-                    self._sleep(self._poll_interval_seconds * (attempt + 1))
+                    self._sleep(min(
+                        self._poll_interval_seconds * (attempt + 1), 15.0
+                    ))
                     continue
                 raise FlexServiceError("retrieval", code)
             if status == "Fail":
@@ -118,7 +125,9 @@ class FlexClient:
             if _is_flex_report(response.content):
                 return response.content
             if attempt + 1 < self._poll_attempts:
-                self._sleep(self._poll_interval_seconds * (attempt + 1))
+                self._sleep(min(
+                    self._poll_interval_seconds * (attempt + 1), 15.0
+                ))
                 continue
             raise FlexServiceError("retrieval_non_report", code)
         raise FlexServiceError("retrieval")
@@ -137,6 +146,10 @@ class FlexClient:
         return reference
 
     def _request(self, operation: str, params: dict[str, str]):
+        if self._last_request_at is not None:
+            elapsed = self._monotonic() - self._last_request_at
+            if elapsed < self._request_interval_seconds:
+                self._sleep(self._request_interval_seconds - elapsed)
         try:
             response = self._session.get(
                 f"{FLEX_BASE_URL}/{operation}",
@@ -144,6 +157,7 @@ class FlexClient:
                 headers=self._headers,
                 timeout=self._timeout,
             )
+            self._last_request_at = self._monotonic()
             response.raise_for_status()
             return response
         except requests.RequestException as exc:
