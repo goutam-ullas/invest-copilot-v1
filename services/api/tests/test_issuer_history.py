@@ -57,6 +57,22 @@ def _blackrock_xml(isin: str = "IE00B0M62X26") -> bytes:
     </Workbook>'''.encode()
 
 
+def _dws_workbook(isin: str = "LU0290358497") -> bytes:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = isin
+    sheet.append(["Name", SOURCES["cash-xtrackers-eur-overnight-1c"].expected_name])
+    sheet.append(["ISIN", isin])
+    sheet.append(["Currency", "EUR"])
+    sheet.append(["As of", "04.08.2026"])
+    sheet.append(["Date", "Asset Under Management", "NAV", "Index Level****"])
+    sheet.append(["03.08.2026", 1000, 101, 1001])
+    sheet.append(["31.07.2026", 1000, 100, 1000])
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
 def test_ssga_parser_verifies_identity_and_sorts_history():
     source = replace(
         SOURCES["global-equity-spdr-acwi-imi-acc"],
@@ -79,6 +95,21 @@ def test_blackrock_parser_verifies_identity_and_total_return_series():
     assert rows[0] == {"date": "2026-07-31", "value": "10000"}
     with pytest.raises(ValueError, match="ISIN mismatch"):
         parse_official_history(source, _blackrock_xml("IE00B4ND3602"))
+
+
+def test_dws_parser_verifies_identity_and_uses_nav_column():
+    source = replace(
+        SOURCES["cash-xtrackers-eur-overnight-1c"],
+        inception_date="2026-07-31",
+        minimum_observations=2,
+    )
+    rows = parse_official_history(source, _dws_workbook())
+    assert rows == [
+        {"date": "2026-07-31", "value": "100"},
+        {"date": "2026-08-03", "value": "101"},
+    ]
+    with pytest.raises(ValueError, match="sheet identity mismatch"):
+        parse_official_history(source, _dws_workbook("IE00B4ND3602"))
 
 
 def test_blackrock_parser_rejects_wrong_growth_series():
@@ -136,6 +167,7 @@ def test_private_writer_exposes_metadata_not_observations(tmp_path):
     assert "observations" not in lineage
     assert lineage["controls"]["database_mutation_performed"] is False
     assert lineage["acquisition"]["final_url"] == source.source_url
+    assert lineage["acquisition"]["mode"] == "direct_https"
     assert all(path.stat().st_mode & 0o777 == 0o600 for path in (tmp_path / "issuer").iterdir())
 
 

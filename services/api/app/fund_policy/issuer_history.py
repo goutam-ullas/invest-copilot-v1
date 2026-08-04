@@ -20,7 +20,7 @@ from openpyxl import load_workbook
 
 
 MAX_SOURCE_BYTES = 25_000_000
-PARSER_VERSION = "1.1"
+PARSER_VERSION = "1.2"
 _ISIN = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
 
 
@@ -48,6 +48,8 @@ class FetchedIssuerSource:
     redirect_urls: tuple[str, ...]
     content_type: str
     retrieved_at: str
+    local_export_name: str | None = None
+    retrieval_time_basis: str = "http_response_time"
 
 
 SOURCES = {
@@ -65,6 +67,22 @@ SOURCES = {
         series_semantics="official_accumulating_share_class_nav",
         expected_name="State Street® SPDR® MSCI All Country World Investable Market UCITS ETF (Acc)",
         inception_date="2011-05-13",
+        minimum_observations=2500,
+    ),
+    "cash-xtrackers-eur-overnight-1c": IssuerSource(
+        instrument_id="cash-xtrackers-eur-overnight-1c",
+        sleeve="cash",
+        isin="LU0290358497",
+        provider="DWS Xtrackers",
+        source_url=(
+            "https://etf.dws.com/en-gb/"
+            "LU0290358497-eur-overnight-rate-swap-ucits-etf-1c/"
+        ),
+        source_format="dws_nav_xlsx",
+        currency="EUR",
+        series_semantics="official_capitalizing_share_class_nav_net_of_fund_fees",
+        expected_name="EUR Overnight Rate Swap UCITS ETF 1C",
+        inception_date="2007-05-25",
         minimum_observations=2500,
     ),
     "inflation-bonds-ishares-eur-linked": IssuerSource(
@@ -85,6 +103,25 @@ SOURCES = {
         inception_date="2005-11-18",
         minimum_observations=2500,
         expected_use_of_income="Accumulating",
+    ),
+    "nominal-government-bonds-ishares-core-eur": IssuerSource(
+        instrument_id="nominal-government-bonds-ishares-core-eur",
+        sleeve="nominal_government_bonds",
+        isin="IE00B4WXJJ64",
+        provider="BlackRock iShares",
+        source_url=(
+            "https://www.blackrock.com/varnish-api/uk-retail01-product-data/"
+            "product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&"
+            "appSubType=ISHARES&targetSite=ishares-uk&locale=en_GB&portfolioId=251740&"
+            "component=fundDownloadV2&userType=institutional"
+        ),
+        source_format="blackrock_spreadsheetml_growth",
+        currency="EUR",
+        series_semantics="official_growth_of_hypothetical_10000_total_return",
+        expected_name="iShares Core € Govt Bond UCITS ETF",
+        inception_date="2009-04-17",
+        minimum_observations=2500,
+        expected_use_of_income="Distributing",
     ),
     "gold-ishares-physical-gold-etc": IssuerSource(
         instrument_id="gold-ishares-physical-gold-etc",
@@ -134,6 +171,7 @@ def _validate_source(source: IssuerSource) -> None:
     allowed_hosts = {
         "State Street Global Advisors": {"www.ssga.com"},
         "BlackRock iShares": {"www.blackrock.com"},
+        "DWS Xtrackers": {"etf.dws.com"},
     }
     if parsed.hostname not in allowed_hosts.get(source.provider, set()):
         raise ValueError("issuer source host is not allowlisted for provider")
@@ -144,6 +182,8 @@ def _validate_source(source: IssuerSource) -> None:
 def fetch_official_source(source: IssuerSource, timeout: int = 30) -> FetchedIssuerSource:
     """Fetch one registry-defined official source with a bounded response size."""
     _validate_source(source)
+    if source.source_format == "dws_nav_xlsx":
+        raise ValueError("DWS history requires an explicit interactive issuer export")
     current_url = source.source_url
     redirect_urls: list[str] = []
     for _ in range(6):
@@ -291,6 +331,48 @@ def _parse_blackrock(source: IssuerSource, raw: bytes) -> list[dict[str, str]]:
     return observations
 
 
+def _parse_dws(source: IssuerSource, raw: bytes) -> list[dict[str, str]]:
+    workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    if workbook.sheetnames != [source.isin]:
+        raise ValueError("DWS workbook sheet identity mismatch")
+    rows = list(workbook[source.isin].iter_rows(values_only=True))
+    metadata = {
+        str(row[0]).strip(): str(row[1]).strip()
+        for row in rows
+        if len(row) > 1 and row[0] in {"Name", "ISIN", "Currency", "As of"}
+    }
+    if metadata.get("Name") != source.expected_name:
+        raise ValueError("DWS workbook fund-name mismatch")
+    if metadata.get("ISIN") != source.isin:
+        raise ValueError("DWS workbook ISIN mismatch")
+    if metadata.get("Currency") != source.currency:
+        raise ValueError("DWS workbook currency mismatch")
+    try:
+        report_date = datetime.strptime(metadata["As of"], "%d.%m.%Y").date()
+    except (KeyError, ValueError):
+        raise ValueError("DWS workbook report date missing or malformed") from None
+    header_indexes = [index for index, row in enumerate(rows) if row and row[0] == "Date"]
+    if len(header_indexes) != 1:
+        raise ValueError("DWS workbook history header missing or ambiguous")
+    header_index = header_indexes[0]
+    header = rows[header_index]
+    if "NAV" not in header:
+        raise ValueError("DWS workbook NAV column missing")
+    nav_index = header.index("NAV")
+    observations = []
+    for row in rows[header_index + 1 :]:
+        if not row or row[0] is None:
+            continue
+        try:
+            observed = datetime.strptime(str(row[0]), "%d.%m.%Y").date()
+            value = float(row[nav_index])
+        except (TypeError, ValueError):
+            raise ValueError("DWS history contains malformed NAV observation") from None
+        observations.append({"date": observed.isoformat(), "value": f"{value:.10g}"})
+    _validate_coverage(source, observations, report_date)
+    return observations
+
+
 def _validate_coverage(
     source: IssuerSource, observations: list[dict[str, str]], report_date: date
 ) -> None:
@@ -318,6 +400,8 @@ def parse_official_history(source: IssuerSource, raw: bytes) -> list[dict[str, s
     _validate_source(source)
     if source.source_format == "ssga_nav_xlsx":
         observations = _parse_ssga(source, raw)
+    elif source.source_format == "dws_nav_xlsx":
+        observations = _parse_dws(source, raw)
     elif source.source_format == "blackrock_spreadsheetml_growth":
         observations = _parse_blackrock(source, raw)
     else:
@@ -345,7 +429,7 @@ def write_private_issuer_history(
         raise ValueError("normalized observations do not match issuer source")
     private_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(private_root, 0o700)
-    raw_suffix = ".xlsx" if source.source_format == "ssga_nav_xlsx" else ".xml"
+    raw_suffix = ".xlsx" if source.source_format in {"ssga_nav_xlsx", "dws_nav_xlsx"} else ".xml"
     raw_path = private_root / f"{source.instrument_id}-raw{raw_suffix}"
     normalized_path = private_root / f"{source.instrument_id}-history.csv"
     raw_path.write_bytes(fetched.raw)
@@ -362,10 +446,17 @@ def write_private_issuer_history(
         "parser_version": PARSER_VERSION,
         "instrument": asdict(source),
         "acquisition": {
+            "mode": (
+                "interactive_issuer_export"
+                if source.source_format == "dws_nav_xlsx"
+                else "direct_https"
+            ),
             "requested_url": fetched.requested_url,
             "final_url": fetched.final_url,
             "redirect_urls": list(fetched.redirect_urls),
             "content_type": fetched.content_type,
+            "local_export_name": fetched.local_export_name,
+            "retrieval_time_basis": fetched.retrieval_time_basis,
         },
         "raw_sha256": hashlib.sha256(fetched.raw).hexdigest(),
         "normalized_sha256": hashlib.sha256(normalized_path.read_bytes()).hexdigest(),

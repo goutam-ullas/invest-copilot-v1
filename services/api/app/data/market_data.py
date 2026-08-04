@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..integrations import finnhub, alphavantage, polygon, stooq, fmp
-from .exchange_registry import is_international, get_currency_for_symbol
+from .exchange_registry import get_currency_for_symbol, get_exchange_info, is_international
 
 _HISTORY_CACHE: dict[str, dict[str, Any]] = {}
 _HISTORY_TTL_SECONDS = int((__import__("os").getenv("MARKET_HISTORY_TTL_SECONDS", "900") or "900"))
@@ -1072,7 +1072,7 @@ def _snapshot_from_stooq(symbol: str, currency: str | None) -> PriceSnapshot | N
 
 
 def _snapshot_from_fmp_quote(sym: str, currency: str | None = None) -> PriceSnapshot | None:
-    """Fetch price via FMP quote API — works for international symbols."""
+    """Fetch price via FMP only when the configured entitlement serves the symbol."""
     try:
         from ..integrations.fmp import get_quote
         q = get_quote(sym)
@@ -1112,9 +1112,12 @@ def fetch_price_snapshot(
         return None
     store_age_cap = 96 if max_stored_age_hours is None else max(0, int(max_stored_age_hours))
 
-    # International symbols bypass the US-only gate and use FMP directly
+    # The provider may return reference data for international symbols while
+    # withholding quote/history data under the configured plan.
     if is_international(sym):
         intl_ccy = currency or get_currency_for_symbol(sym)
+        exchange = get_exchange_info(sym)
+        region_key = _normalize_region(region) if region else exchange.region_code
         cache_key = f"intl:{sym}"
         cached = _quote_cache_get(cache_key)
         if cached:
@@ -1124,7 +1127,20 @@ def fetch_price_snapshot(
                 source=str(cached.get("source")),
                 currency=cached.get("currency"),
             )
-        snapshot = _snapshot_from_fmp_quote(sym, intl_ccy)
+        stored = _snapshot_from_store(sym, region_key, intl_ccy)
+        if stored and not price_is_stale(stored.asof_ts, stale_hours=store_age_cap):
+            _quote_cache_set(cache_key, {
+                "price": stored.price,
+                "asof_ts": stored.asof_ts,
+                "source": stored.source,
+                "currency": stored.currency,
+            })
+            return stored
+        snapshot = (
+            _snapshot_from_fmp_quote(sym, intl_ccy)
+            if exchange and exchange.fmp_supported
+            else None
+        )
         if snapshot:
             _quote_cache_set(cache_key, {
                 "price": snapshot.price,
@@ -1294,7 +1310,7 @@ def _history_from_stooq(sym: str, from_ts: int, to_ts: int) -> list[dict[str, An
 
 
 def _history_from_fmp(sym: str, from_ts: int, to_ts: int) -> list[dict[str, Any]]:
-    """Fetch daily OHLCV from FMP historical-price-full endpoint (Starter tier)."""
+    """Fetch daily OHLCV for symbols covered by the configured FMP entitlement."""
     raw = fmp.get_historical_daily(sym, limit=600)
     if not raw:
         return []
@@ -1344,6 +1360,7 @@ def fetch_daily_history_with_source(
         return [], None
     region_key = _normalize_region(region)
     providers = _provider_list(region=region)
+    exchange = get_exchange_info(sym) if is_international(sym) else None
     providers_key = ",".join(providers) if providers else "none"
     key = f"{region_key}:{sym}:D:{lookback_days}:{providers_key}"
     cached = _cache_get(key)
@@ -1391,7 +1408,7 @@ def fetch_daily_history_with_source(
                 rows = _history_from_polygon(sym, from_ts, to_ts)
             elif provider == "stooq":
                 rows = _history_from_stooq(sym, from_ts, to_ts)
-            elif provider == "fmp":
+            elif provider == "fmp" and (exchange is None or exchange.fmp_supported):
                 rows = _history_from_fmp(sym, from_ts, to_ts)
             else:
                 rows = []
@@ -1426,15 +1443,43 @@ def sync_daily_history(
     if not sym:
         return {"ok": False, "reason": "empty_symbol", "rows": 0, "source": None}
 
-    # International symbols: fetch a single snapshot via FMP and store it
+    # International symbols use stored data first and only call FMP when entitled.
     if is_international(sym):
         intl_ccy = get_currency_for_symbol(sym)
-        snapshot = _snapshot_from_fmp_quote(sym, intl_ccy)
+        exchange = get_exchange_info(sym)
+        region_key = _normalize_region(region) if region else exchange.region_code
+        stored_rows = _history_from_store(
+            sym,
+            region_key,
+            _now_ts() - max(1, int(lookback_days or 400)) * 86400,
+            _now_ts(),
+        )
+        if stored_rows and not force_refresh:
+            return {
+                "ok": True,
+                "rows": len(stored_rows),
+                "source": "market_price_daily",
+                "from_store": True,
+                "international": True,
+            }
+        snapshot = (
+            _snapshot_from_fmp_quote(sym, intl_ccy)
+            if exchange and exchange.fmp_supported
+            else None
+        )
         if snapshot:
-            region_key = _normalize_region(region) if region else "intl"
             _upsert_history_rows(sym, region_key, "fmp", [{"ts": snapshot.asof_ts, "close": snapshot.price}])
             return {"ok": True, "rows": 1, "source": "fmp", "international": True}
-        return {"ok": False, "reason": "fmp_fetch_failed", "rows": 0, "source": None}
+        if stored_rows:
+            return {
+                "ok": True,
+                "rows": len(stored_rows),
+                "source": "market_price_daily",
+                "from_store": True,
+                "international": True,
+            }
+        reason = "fmp_not_entitled" if exchange and not exchange.fmp_supported else "fmp_fetch_failed"
+        return {"ok": False, "reason": reason, "rows": 0, "source": None}
 
     if not _region_allowed(region):
         return {"ok": False, "reason": "region_not_allowed", "rows": 0, "source": None}

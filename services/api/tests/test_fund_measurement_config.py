@@ -94,7 +94,8 @@ def test_accepted_status_cannot_promote_placeholder_series_or_missing_evidence()
 
     blockers = assess_measurement_profile(measurement_profile_from_payload(payload), _owner())["blockers"]
 
-    assert "policy_benchmark_placeholder_prohibited:nominal_government_bonds" in blockers
+    assert "policy_benchmark_placeholder_prohibited:nominal_government_bonds" not in blockers
+    assert "policy_benchmark_placeholder_prohibited:managed_futures" in blockers
     assert "tax_measurement_authenticated_specialist_evidence_validation_required" in blockers
     assert "measurement_contract_owner_acceptance_reference_required" in blockers
 

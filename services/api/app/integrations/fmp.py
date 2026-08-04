@@ -4,8 +4,8 @@
 Provides forward estimates, price targets, analyst ratings, and
 financial statements via the /stable/ endpoints (post-Aug 2025 migration).
 
-Free tier: 250 calls/day, US coverage, EOD data.
-Starter ($29/mo): 300 calls/min, 5yr history, real-time.
+Basic and Starter personal plans provide US market coverage. International
+reference records may resolve, but historical EOD access is separately gated.
 """
 from __future__ import annotations
 
@@ -361,13 +361,13 @@ def get_institutional_holders(symbol: str) -> list[dict[str, Any]] | None:
     return data
 
 
-# ── Quote (works for international symbols) ─────────────────────────────────
+# ── Quote ────────────────────────────────────────────────────────────────────
 
 
 def get_quote(symbol: str) -> dict[str, Any] | None:
-    """Fetch real-time quote for any FMP-supported symbol (incl. international).
+    """Fetch a quote when the configured FMP entitlement supports the symbol.
 
-    Works for US and international tickers like HSBA.L, 7203.T, etc.
+    International reference records do not imply quote or history entitlement.
     Returns dict with keys: price, changesPercentage, change, dayLow, dayHigh,
     volume, avgVolume, marketCap, name, exchange, currency, etc.
     """
@@ -387,7 +387,7 @@ def get_historical_daily(symbol: str, limit: int = 500) -> list[dict[str, Any]] 
 
     Returns list of dicts with keys: date, open, high, low, close, volume,
     adjClose, changePercent, etc.  Sorted most-recent-first by FMP.
-    Works on Starter tier.  Returns None on failure.
+    Starter covers eligible US symbols only. Returns None on failure.
     """
     data = _get(
         "historical-price-eod/full",

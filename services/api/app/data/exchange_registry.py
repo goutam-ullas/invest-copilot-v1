@@ -22,7 +22,7 @@ class ExchangeInfo:
     timezone: str        # IANA timezone
     country: str         # Display country name
     region_code: str     # Internal region code for DB
-    fmp_supported: bool  # Whether FMP Starter plan covers this exchange
+    fmp_supported: bool  # Whether the configured FMP Starter entitlement covers this exchange
 
 
 EXCHANGE_REGISTRY: dict[str, ExchangeInfo] = {
@@ -34,7 +34,7 @@ EXCHANGE_REGISTRY: dict[str, ExchangeInfo] = {
         timezone="Europe/London",
         country="United Kingdom",
         region_code="uk",
-        fmp_supported=True,
+        fmp_supported=False,
     ),
     ".AS": ExchangeInfo(
         suffix=".AS",
@@ -44,7 +44,7 @@ EXCHANGE_REGISTRY: dict[str, ExchangeInfo] = {
         timezone="Europe/Amsterdam",
         country="Netherlands",
         region_code="eu",
-        fmp_supported=True,
+        fmp_supported=False,
     ),
     ".PA": ExchangeInfo(
         suffix=".PA",
@@ -54,7 +54,7 @@ EXCHANGE_REGISTRY: dict[str, ExchangeInfo] = {
         timezone="Europe/Paris",
         country="France",
         region_code="eu",
-        fmp_supported=True,
+        fmp_supported=False,
     ),
     ".DE": ExchangeInfo(
         suffix=".DE",
@@ -64,7 +64,7 @@ EXCHANGE_REGISTRY: dict[str, ExchangeInfo] = {
         timezone="Europe/Berlin",
         country="Germany",
         region_code="eu",
-        fmp_supported=True,
+        fmp_supported=False,
     ),
     ".T": ExchangeInfo(
         suffix=".T",
@@ -74,7 +74,7 @@ EXCHANGE_REGISTRY: dict[str, ExchangeInfo] = {
         timezone="Asia/Tokyo",
         country="Japan",
         region_code="jp",
-        fmp_supported=True,
+        fmp_supported=False,
     ),
     ".HK": ExchangeInfo(
         suffix=".HK",
@@ -84,7 +84,7 @@ EXCHANGE_REGISTRY: dict[str, ExchangeInfo] = {
         timezone="Asia/Hong_Kong",
         country="Hong Kong",
         region_code="hk",
-        fmp_supported=True,
+        fmp_supported=False,
     ),
     ".SI": ExchangeInfo(
         suffix=".SI",
@@ -94,7 +94,7 @@ EXCHANGE_REGISTRY: dict[str, ExchangeInfo] = {
         timezone="Asia/Singapore",
         country="Singapore",
         region_code="sg",
-        fmp_supported=True,
+        fmp_supported=False,
     ),
 }
 
