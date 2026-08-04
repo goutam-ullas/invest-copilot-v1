@@ -347,6 +347,12 @@ REGIME_SIGNAL_SPECS: dict[str, dict[str, float | int]] = {
     "core_cpi_yoy": {"lookback_days": 90, "max_age_days": 50, "min_change": 0.10},
     "pce_yoy": {"lookback_days": 90, "max_age_days": 50, "min_change": 0.10},
     "t5yifr": {"lookback_days": 30, "max_age_days": 10, "min_change": 0.10},
+    "recproba": {"lookback_days": 90, "max_age_days": 60, "min_change": 2.0},
+    "t10y2y": {"lookback_days": 30, "max_age_days": 10, "min_change": 0.10},
+    "bamlh0a0hym2": {"lookback_days": 30, "max_age_days": 10, "min_change": 0.25},
+    "vixcls": {"lookback_days": 30, "max_age_days": 10, "min_change": 5.0},
+    "unrate": {"lookback_days": 90, "max_age_days": 50, "min_change": 0.20},
+    "ism_mfg": {"lookback_days": 90, "max_age_days": 50, "min_change": 1.0},
 }
 
 
@@ -386,7 +392,7 @@ def _regime_indicator_metadata(conn, reference_date: date | str | None = None) -
             continue
         spec = REGIME_SIGNAL_SPECS[indicator]
         latest_date, latest_value = history[0]
-        age_days = max(0, (ref_date - latest_date).days)
+        age_days = (ref_date - latest_date).days
         max_age_days = int(spec["max_age_days"])
         cutoff = latest_date - timedelta(days=int(spec["lookback_days"]))
         prior = next(((d, v) for d, v in history[1:] if d <= cutoff), None)
@@ -433,8 +439,12 @@ def _regime_indicator_metadata(conn, reference_date: date | str | None = None) -
             "asof_date": latest_date.isoformat(),
             "age_days": age_days,
             "max_age_days": max_age_days,
-            "fresh": age_days <= max_age_days,
-            "freshness_score": round(max(0.0, 1.0 - age_days / max_age_days), 4),
+            "fresh": 0 <= age_days <= max_age_days,
+            "freshness_score": round(
+                max(0.0, 1.0 - age_days / max_age_days)
+                if age_days >= 0 else 0.0,
+                4,
+            ),
             "prior_asof_date": prior[0].isoformat() if prior else None,
             "prior_value": prior[1] if prior else None,
             "change": change,

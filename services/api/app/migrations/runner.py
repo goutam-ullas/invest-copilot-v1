@@ -1331,6 +1331,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260803_0238",
         module="app.migrations.versions.v20260804_0239_fund_account_independent_foundation",
     ),
+    Migration(
+        revision="20260804_0240",
+        down_revision="20260804_0239",
+        module="app.migrations.versions.v20260804_0240_fund_scenario_results",
+    ),
 ]
 
 

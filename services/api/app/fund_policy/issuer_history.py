@@ -12,6 +12,7 @@ import re
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Mapping
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -20,8 +21,17 @@ from openpyxl import load_workbook
 
 
 MAX_SOURCE_BYTES = 25_000_000
-PARSER_VERSION = "1.2"
+PARSER_VERSION = "1.3"
 _ISIN = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
+
+
+@dataclass(frozen=True)
+class ShareSplit:
+    effective_date: str
+    ratio_new_per_old: float
+    evidence_url: str
+    evidence_sha256: str
+    evidence_retrieved_at: str
 
 
 @dataclass(frozen=True)
@@ -38,6 +48,7 @@ class IssuerSource:
     inception_date: str
     minimum_observations: int
     expected_use_of_income: str | None = None
+    share_splits: tuple[ShareSplit, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -68,6 +79,16 @@ SOURCES = {
         expected_name="State Street® SPDR® MSCI All Country World Investable Market UCITS ETF (Acc)",
         inception_date="2011-05-13",
         minimum_observations=2500,
+        share_splits=(ShareSplit(
+            effective_date="2026-02-23",
+            ratio_new_per_old=25.0,
+            evidence_url=(
+                "https://www.ssga.com/library-content/announcement/etfs/emea/2025/"
+                "en/en-spdr-i-shareholder-notice-stock-split.pdf"
+            ),
+            evidence_sha256="b5415d2efad6eb1c334bc546c8ef4d315fab5a06b952fd9086b0f21fe8cfd577",
+            evidence_retrieved_at="2026-08-04",
+        ),),
     ),
     "cash-xtrackers-eur-overnight-1c": IssuerSource(
         instrument_id="cash-xtrackers-eur-overnight-1c",
@@ -406,6 +427,7 @@ def parse_official_history(source: IssuerSource, raw: bytes) -> list[dict[str, s
         observations = _parse_blackrock(source, raw)
     else:
         raise ValueError("unsupported issuer source format")
+    observations = adjust_share_splits(observations, source.share_splits)
     observations.sort(key=lambda row: row["date"])
     if not observations or len({row["date"] for row in observations}) != len(observations):
         raise ValueError("issuer history must contain unique observations")
@@ -415,6 +437,70 @@ def parse_official_history(source: IssuerSource, raw: bytes) -> list[dict[str, s
     ):
         raise ValueError("issuer history values must be positive")
     return observations
+
+
+def adjust_share_splits(
+    observations: list[dict[str, str]], splits: tuple[ShareSplit, ...]
+) -> list[dict[str, str]]:
+    adjusted = [dict(row) for row in observations]
+    for split in sorted(splits, key=lambda item: item.effective_date):
+        effective = date.fromisoformat(split.effective_date)
+        if (
+            not math.isfinite(split.ratio_new_per_old)
+            or split.ratio_new_per_old <= 1.0
+            or urlparse(split.evidence_url).scheme != "https"
+            or len(split.evidence_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in split.evidence_sha256)
+            or not split.evidence_retrieved_at
+        ):
+            raise ValueError("share-split evidence is invalid")
+        adjusted = [
+            {
+                **row,
+                "value": f"{float(row['value']) / split.ratio_new_per_old:.10g}"
+                if date.fromisoformat(row["date"]) < effective else row["value"],
+            }
+            for row in adjusted
+        ]
+    levels = sorted((date.fromisoformat(row["date"]), float(row["value"])) for row in adjusted)
+    if any(abs(current / previous - 1.0) > 0.50 for (_, previous), (_, current) in zip(levels, levels[1:])):
+        raise ValueError("issuer history contains an unexplained discontinuity")
+    return adjusted
+
+
+def archive_share_split_evidence(
+    private_root: Path, source: IssuerSource, evidence_by_date: Mapping[str, bytes]
+) -> list[dict[str, str]]:
+    private_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    archived = []
+    for split in source.share_splits:
+        raw = evidence_by_date.get(split.effective_date)
+        if raw is None or hashlib.sha256(raw).hexdigest() != split.evidence_sha256:
+            raise ValueError("share-split evidence bytes do not match reviewed digest")
+        path = private_root / f"{source.instrument_id}-split-{split.effective_date}.pdf"
+        path.write_bytes(raw)
+        os.chmod(path, 0o600)
+        archived.append({
+            "effective_date": split.effective_date,
+            "path": path.name,
+            "url": split.evidence_url,
+            "sha256": split.evidence_sha256,
+            "retrieved_at": split.evidence_retrieved_at,
+        })
+    return archived
+
+
+def fetch_and_archive_share_split_evidence(
+    private_root: Path, source: IssuerSource, *, timeout: int = 30
+) -> list[dict[str, str]]:
+    evidence = {}
+    for split in source.share_splits:
+        response = requests.get(split.evidence_url, timeout=timeout)
+        response.raise_for_status()
+        if not response.content or len(response.content) > 5_000_000:
+            raise ValueError("share-split evidence is empty or oversized")
+        evidence[split.effective_date] = response.content
+    return archive_share_split_evidence(private_root, source, evidence)
 
 
 def write_private_issuer_history(
@@ -439,6 +525,18 @@ def write_private_issuer_history(
         writer.writerows(observations)
     os.chmod(raw_path, 0o600)
     os.chmod(normalized_path, 0o600)
+    corporate_action_evidence = []
+    for split in source.share_splits:
+        evidence_path = private_root / f"{source.instrument_id}-split-{split.effective_date}.pdf"
+        if not evidence_path.is_file() or hashlib.sha256(evidence_path.read_bytes()).hexdigest() != split.evidence_sha256:
+            raise ValueError("archived share-split evidence missing or hash mismatch")
+        corporate_action_evidence.append({
+            "effective_date": split.effective_date,
+            "path": evidence_path.name,
+            "url": split.evidence_url,
+            "sha256": split.evidence_sha256,
+            "retrieved_at": split.evidence_retrieved_at,
+        })
     lineage: dict[str, object] = {
         "schema_version": "1.0",
         "artifact": "official_issuer_history_lineage",
@@ -447,9 +545,10 @@ def write_private_issuer_history(
         "instrument": asdict(source),
         "acquisition": {
             "mode": (
-                "interactive_issuer_export"
-                if source.source_format == "dws_nav_xlsx"
-                else "direct_https"
+                "local_issuer_export_reparse"
+                if fetched.local_export_name and source.source_format != "dws_nav_xlsx"
+                else "interactive_issuer_export"
+                if source.source_format == "dws_nav_xlsx" else "direct_https"
             ),
             "requested_url": fetched.requested_url,
             "final_url": fetched.final_url,
@@ -460,6 +559,7 @@ def write_private_issuer_history(
         },
         "raw_sha256": hashlib.sha256(fetched.raw).hexdigest(),
         "normalized_sha256": hashlib.sha256(normalized_path.read_bytes()).hexdigest(),
+        "corporate_action_evidence": corporate_action_evidence,
         "row_count": len(observations),
         "first_date": observations[0]["date"],
         "last_date": observations[-1]["date"],

@@ -105,6 +105,10 @@ def test_scenario_candidates_have_ordered_ranges_but_never_claim_acceptance():
         for shock in scenario["shocks"].values():
             if shock["point"] is not None:
                 assert shock["lower"] <= shock["point"] <= shock["upper"]
+            if shock["severity"] != "reference":
+                assert shock["point"] is None
+                assert shock["method"] == "withheld_pending_horizon_matched_joint_calibration"
+        assert "horizon_matched_joint_calibration_required" in scenario["blockers"]
 
 
 def test_account_independent_builder_executes_read_only_sql():

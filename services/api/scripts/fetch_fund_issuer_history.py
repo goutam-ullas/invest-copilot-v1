@@ -15,6 +15,7 @@ from app.fund_policy.issuer_history import (  # noqa: E402
     SOURCES,
     FetchedIssuerSource,
     fetch_official_source,
+    fetch_and_archive_share_split_evidence,
     parse_official_history,
     write_private_issuer_history,
 )
@@ -63,6 +64,8 @@ def main() -> int:
         / profile.profile_id
         / "issuer-market-data"
     )
+    if source.share_splits:
+        fetch_and_archive_share_split_evidence(private_root, source)
     lineage = write_private_issuer_history(private_root, source, fetched, observations)
     print(json.dumps(lineage, indent=2, sort_keys=True))
     return 0

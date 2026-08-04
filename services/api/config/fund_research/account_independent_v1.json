@@ -16,8 +16,8 @@
       "provider": "Eurostat",
       "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/",
       "supports_history": true,
-      "supports_release_history": false,
-      "status": "registered_not_ingested"
+      "supports_release_history": true,
+      "status": "first_published_hicp_gap_recovery_active"
     },
     {
       "id": "fred_alfred",

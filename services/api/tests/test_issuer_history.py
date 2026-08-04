@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import hashlib
 from dataclasses import replace
 from datetime import datetime, timedelta
 
@@ -9,7 +10,10 @@ from openpyxl import Workbook
 
 from app.fund_policy.issuer_history import (
     FetchedIssuerSource,
+    ShareSplit,
     SOURCES,
+    adjust_share_splits,
+    archive_share_split_evidence,
     fetch_official_source,
     parse_official_history,
     write_private_issuer_history,
@@ -85,6 +89,20 @@ def test_ssga_parser_verifies_identity_and_sorts_history():
         parse_official_history(source, _ssga_workbook("IE00B0M62X26"))
 
 
+def test_share_split_adjustment_preserves_economic_continuity():
+    rows = adjust_share_splits([
+        {"date": "2026-02-20", "value": "300"},
+        {"date": "2026-02-23", "value": "12.1"},
+    ], (ShareSplit(
+        effective_date="2026-02-23", ratio_new_per_old=25,
+        evidence_url="https://www.ssga.com/official-split.pdf",
+        evidence_sha256="a" * 64, evidence_retrieved_at="2026-08-04",
+    ),))
+
+    assert float(rows[0]["value"]) == 12.0
+    assert float(rows[1]["value"]) == 12.1
+
+
 def test_blackrock_parser_verifies_identity_and_total_return_series():
     source = replace(
         SOURCES["inflation-bonds-ishares-eur-linked"],
@@ -151,6 +169,10 @@ def test_private_writer_exposes_metadata_not_observations(tmp_path):
         inception_date="2026-08-02",
         minimum_observations=2,
     )
+    split_raw = b"reviewed split notice"
+    source = replace(source, share_splits=(replace(
+        source.share_splits[0], evidence_sha256=hashlib.sha256(split_raw).hexdigest()
+    ),))
     raw = _ssga_workbook()
     rows = parse_official_history(source, raw)
     fetched = FetchedIssuerSource(
@@ -160,6 +182,9 @@ def test_private_writer_exposes_metadata_not_observations(tmp_path):
         redirect_urls=(),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         retrieved_at="2026-08-04T00:00:00+00:00",
+    )
+    archive_share_split_evidence(
+        tmp_path / "issuer", source, {source.share_splits[0].effective_date: split_raw}
     )
     lineage = write_private_issuer_history(tmp_path / "issuer", source, fetched, rows)
 

@@ -34,6 +34,7 @@ def build_nl_hicp_vintages(
     required_start_month: str = "2015-11",
     series_ids: Sequence[str] = NL_HICP_SERIES,
     target_series_id: str = TARGET_SERIES_ID,
+    first_release_overrides: Sequence[Mapping[str, Any]] = (),
     persist: bool = True,
 ) -> dict[str, Any]:
     rows = conn.execute(text("""
@@ -142,6 +143,47 @@ def build_nl_hicp_vintages(
             "last_initial_release_month": initial_months[-1] if initial_months else None,
         }
 
+    existing_first_release_months = {
+        row["observation_month"] for row in output_rows if row["release_type"] == "first_release"
+    }
+    recovered_months = []
+    revised_source_conflicts = []
+    for override in first_release_overrides:
+        month = str(override.get("observation_month") or "")
+        if month in existing_first_release_months or month < required_start_month:
+            continue
+        if (
+            month >= METHODOLOGY_TRANSITION_MONTH
+            or override.get("source_vintage") != "eurostat:prc_hicp_fpd:FIN:I15:NL:TOTAL"
+            or not str(override.get("source_payload_hash") or "")
+            or not str(override.get("available_at") or "")
+        ):
+            raise ValueError("invalid Eurostat first-release override")
+        output_rows.append(_eurostat_override_panel_row(
+            measurement_profile_id, target_series_id, override
+        ))
+        prior_revised = next((
+            row for row in output_rows
+            if row["observation_month"] == month and row["release_type"] == "revised"
+        ), None)
+        revised_value = float(override.get("revised_value"))
+        if prior_revised and abs(float(prior_revised["value"]) - revised_value) > 1e-12:
+            revised_source_conflicts.append({
+                "observation_month": month,
+                "ecb_value": float(prior_revised["value"]),
+                "governed_eurostat_value": revised_value,
+                "disposition": "eurostat_current_snapshot_authoritative_per_measurement_contract",
+            })
+        output_rows = [
+            row for row in output_rows
+            if not (row["observation_month"] == month and row["release_type"] == "revised")
+        ]
+        output_rows.append(_eurostat_revised_override_panel_row(
+            measurement_profile_id, target_series_id, override
+        ))
+        existing_first_release_months.add(month)
+        recovered_months.append(month)
+
     statement = text("""
         INSERT INTO fund_inflation_vintages (
           measurement_profile_id, geography_code, series_id, observation_month,
@@ -186,7 +228,7 @@ def build_nl_hicp_vintages(
     ) and transition_validated
     blockers = []
     if missing_initial_months:
-        blockers.append("first_release_history_has_unrecoverable_public_vintage_gaps")
+        blockers.append("first_release_history_has_remaining_gaps")
     if missing_revised_months:
         blockers.append("revised_history_has_gaps")
     if not transition_validated:
@@ -215,6 +257,8 @@ def build_nl_hicp_vintages(
         "first_release_history_complete": bool(required_months) and not missing_initial_months,
         "missing_initial_release_month_count": len(missing_initial_months),
         "first_missing_initial_release_months": missing_initial_months[:24],
+        "eurostat_first_published_recovered_months": sorted(recovered_months),
+        "revised_source_conflicts_dispositioned": revised_source_conflicts,
         "missing_revised_month_count": len(missing_revised_months),
         "first_missing_revised_months": missing_revised_months[:24],
         "methodology_transition_requires_validation": not transition_validated,
@@ -225,6 +269,60 @@ def build_nl_hicp_vintages(
     return result
 
 
+def _eurostat_override_panel_row(
+    profile_id: str, target_series_id: str, row: Mapping[str, Any]
+) -> dict[str, Any]:
+    payload = {
+        "series_id": target_series_id,
+        "source_series_id": "prc_hicp_fpd",
+        "observation_month": row["observation_month"],
+        "release_type": "first_release",
+        "published_at": row["available_at"],
+        "value": float(row["value"]),
+        "source_payload_hash": row["source_payload_hash"],
+        "source_vintage": row["source_vintage"],
+    }
+    return {
+        "measurement_profile_id": profile_id,
+        "series_id": target_series_id,
+        "observation_month": row["observation_month"],
+        "value": float(row["value"]),
+        "release_type": "first_release",
+        "published_at": row["available_at"],
+        "source_vintage": row["source_vintage"] + ":payload:" + row["source_payload_hash"],
+        "content_hash": _hash(payload),
+    }
+
+
+def _eurostat_revised_override_panel_row(
+    profile_id: str, target_series_id: str, row: Mapping[str, Any]
+) -> dict[str, Any]:
+    required = (
+        "revised_value", "revised_available_at", "revised_source_payload_hash",
+        "revised_source_vintage",
+    )
+    if any(not str(row.get(key) or "") for key in required):
+        raise ValueError("Eurostat revised snapshot evidence is incomplete")
+    payload = {
+        "series_id": target_series_id,
+        "source_series_id": "prc_hicp_midx",
+        "observation_month": row["observation_month"],
+        "release_type": "revised",
+        "published_at": row["revised_available_at"],
+        "value": float(row["revised_value"]),
+        "source_payload_hash": row["revised_source_payload_hash"],
+        "source_vintage": row["revised_source_vintage"],
+    }
+    return {
+        "measurement_profile_id": profile_id,
+        "series_id": target_series_id,
+        "observation_month": row["observation_month"],
+        "value": float(row["revised_value"]),
+        "release_type": "revised",
+        "published_at": row["revised_available_at"],
+        "source_vintage": row["revised_source_vintage"] + ":payload:" + row["revised_source_payload_hash"],
+        "content_hash": _hash(payload),
+    }
 def _panel_row(
     profile_id: str, target_series_id: str, source_series_id: str, month: str,
     release_type: str, row: Mapping[str, Any],

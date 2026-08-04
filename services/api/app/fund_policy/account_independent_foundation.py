@@ -341,6 +341,7 @@ def _factor_calibration(samples: Mapping[str, Sequence[float]], lineage: Mapping
         output[factor] = {
             **lineage[factor],
             "absolute_change_quantiles": quantiles,
+            "quantile_role": "one_month_marginal_diagnostic_not_scenario_calibration",
             "sufficient_observations": sufficient,
             "empirically_calibratable": sufficient and lineage[factor]["kind"] != "unavailable",
         }
@@ -366,21 +367,28 @@ def _scenario_candidates(
             sign = -1.0 if shock.direction in negative else 1.0
             if shock.direction in {"mixed", "unchanged"}:
                 sign = 0.0
-            point = None if magnitude is None else sign * magnitude
+            coherent_horizon_calibration_available = shock.severity == "reference"
+            if not coherent_horizon_calibration_available:
+                blockers.append("horizon_matched_joint_calibration_required")
+            point = (
+                sign * magnitude
+                if coherent_horizon_calibration_available and magnitude is not None
+                else None
+            )
             shocks[factor] = {
                 "direction": shock.direction,
                 "severity": shock.severity,
                 "unit": shock.unit,
                 "point": point,
                 "lower": (
-                    None if magnitude is None else
+                    None if point is None else
                     -_quantile(absolute, min(q + 0.025, 0.99)) if sign < 0 else
                     -magnitude if shock.direction == "mixed" else
                     0.0 if shock.direction == "unchanged" else
                     _quantile(absolute, max(q - 0.05, 0.0))
                 ),
                 "upper": (
-                    None if magnitude is None else
+                    None if point is None else
                     -_quantile(absolute, max(q - 0.05, 0.0)) if sign < 0 else
                     magnitude if shock.direction == "mixed" else
                     0.0 if shock.direction == "unchanged" else
@@ -388,12 +396,11 @@ def _scenario_candidates(
                 ),
                 "source_content_hash": factor_data["source_content_hash"],
                 "method": (
-                    "empirical_initial_release_proxy_quantiles_v1"
-                    if factor_data["point_in_time_vintages"]
-                    else "empirical_market_proxy_quantiles_v1"
-                    if factor_data["kind"].startswith("market_")
-                    else "empirical_latest_revised_proxy_quantiles_v1"
+                    "reference_zero_no_shock"
+                    if shock.severity == "reference"
+                    else "withheld_pending_horizon_matched_joint_calibration"
                 ),
+                "diagnostic_marginal_quantile": magnitude,
             }
         candidates.append({
             "scenario_id": scenario.scenario_id,
@@ -486,8 +493,8 @@ def build_account_independent_foundation(conn, config: Mapping[str, Any], *, as_
     )
     source_registry = config["source_registry"]
     stage2_blockers = [
-        "exact_policy_index_histories_not_ingested_or_licensed",
-        "netherlands_hicp_first_release_history_incomplete_before_2016_and_after_methodology_change",
+        "exact_instrument_private_candidates_not_reconciled_or_canonically_published",
+        "netherlands_hicp_authenticated_preview_not_canonically_published",
         "generic_cost_priors_not_broker_or_owner_accepted",
         "composite_policy_benchmark_requires_stage4_policy_weights",
     ]

@@ -433,11 +433,23 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile, 
         ly, lm = map(int, later.split("-"))
         contiguous_months = contiguous_months and (ly * 12 + lm == ey * 12 + em + 1)
     time_bounded = _bounded_dates([row["published_at"] for row in rows], now)
+    def governed_vintage(row: Mapping[str, Any]) -> bool:
+        source = str(row.get("source_vintage") or "")
+        if row.get("release_type") == "first_release":
+            return source.startswith((
+                "ecb:", "eurostat:prc_hicp_fpd:FIN:I15:NL:TOTAL:payload:"
+            ))
+        if row.get("release_type") == "revised":
+            return source.startswith((
+                "ecb:", "eurostat:prc_hicp_midx:current_snapshot:I15:NL:CP00:payload:"
+            ))
+        return False
+
     valid = all(
         row.get("release_type") in {"first_release", "revised"}
         and math.isfinite(float(row["value"]))
         and str(row["published_at"]) >= str(row["observation_month"])
-        and str(row.get("source_vintage") or "").strip()
+        and governed_vintage(row)
         and bool(re.fullmatch(r"[0-9a-f]{64}", str(row.get("content_hash") or "")))
         for row in rows
     )
@@ -461,6 +473,7 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile, 
             "first_release_months": len(first_months),
             "revised_months": len(revised_months),
             "lineage_complete": valid,
+            "governed_source_vintages_required": True,
             "duplicate_release_keys": len(release_keys) - len(set(release_keys)),
             "release_order_valid": release_order_valid,
             "monthly_history_contiguous": contiguous_months,

@@ -17,6 +17,7 @@ from app.engines.macro_regime import (
     get_latest_regime,
     refresh_macro_regime,
 )
+from app.engines.macro_panel import _regime_indicator_metadata
 from app.fund_policy.scenario_foundation import validate_regime_evidence
 from app.migrations.runner import run_migrations
 
@@ -233,6 +234,87 @@ def test_sparse_cycle_panel_returns_insufficient_data_not_expansion():
 
     assert result["regime"] == "insufficient_data"
     assert result["expansion_score"] is None
+
+
+def test_stale_core_dimensions_override_superficially_positive_cycle_inputs():
+    values = {
+        "gdpnow": 2.0, "lei_yoy": 1.0, "payems_mom": 150.0, "retail_yoy": 3.0,
+        "cpi_yoy": 2.5, "core_cpi_yoy": 2.4, "pce_yoy": 2.3, "t5yifr": 2.2,
+        "recproba": 5.0, "t10y2y": 0.5, "bamlh0a0hym2": 3.0, "vixcls": 15.0,
+    }
+    directions = {key: "rising" for key in values}
+    panel = _panel(values, directions, stale=set(GROWTH + INFLATION))
+
+    result = classify_regime(panel)
+
+    assert result["regime"] == "insufficient_data"
+    assert result["expansion_score"] is None
+    assert result["regime_confidence"] == 0.0
+
+
+def test_stale_cycle_inputs_cannot_vote_with_fresh_core_dimensions():
+    values = {
+        "gdpnow": 2.0, "lei_yoy": 1.0, "payems_mom": 150.0, "retail_yoy": 3.0,
+        "cpi_yoy": 2.5, "core_cpi_yoy": 2.4, "pce_yoy": 2.3, "t5yifr": 2.2,
+        "t10y2y": 0.5, "bamlh0a0hym2": 2.5, "ism_mfg": 52.0,
+    }
+    directions = {key: "rising" for key in values}
+    panel = _panel(
+        values, directions,
+        stale={"t10y2y", "lei_yoy", "bamlh0a0hym2", "ism_mfg"},
+    )
+
+    result = classify_regime(panel)
+
+    assert result["regime"] == "insufficient_data"
+    assert result["expansion_score"] is None
+
+
+def test_production_metadata_path_supplies_fresh_cycle_votes():
+    engine = create_engine("sqlite:///:memory:")
+    latest = "2026-08-03"
+    with engine.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE macro_panel (asof_date TEXT, indicator TEXT, value REAL)"
+        ))
+        values = {
+            "gdpnow": 2.0, "lei_yoy": 1.0, "payems_mom": 150.0,
+            "retail_yoy": 3.0, "cpi_yoy": 2.5, "core_cpi_yoy": 2.4,
+            "pce_yoy": 2.3, "t5yifr": 2.2, "t10y2y": 0.5,
+            "bamlh0a0hym2": 3.0,
+        }
+        conn.execute(
+            text("INSERT INTO macro_panel VALUES (:d,:i,:v)"),
+            [
+                {"d": observed, "i": key, "v": value}
+                for key, value in values.items()
+                for observed in (latest, "2026-04-01")
+            ],
+        )
+        metadata = _regime_indicator_metadata(conn, reference_date="2026-08-04")
+
+    result = classify_regime({
+        **values, "_indicator_meta": metadata, "_evidence_asof_date": latest,
+    })
+
+    assert all(metadata[key]["fresh"] for key in ("lei_yoy", "t10y2y", "bamlh0a0hym2"))
+    assert result["regime"] == "expansion"
+
+
+def test_future_dated_production_metadata_fails_freshness():
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE macro_panel (asof_date TEXT, indicator TEXT, value REAL)"
+        ))
+        conn.execute(text(
+            "INSERT INTO macro_panel VALUES ('2026-08-05','t10y2y',0.5)"
+        ))
+        metadata = _regime_indicator_metadata(conn, reference_date="2026-08-04")
+
+    assert metadata["t10y2y"]["age_days"] == -1
+    assert metadata["t10y2y"]["fresh"] is False
+    assert metadata["t10y2y"]["freshness_score"] == 0.0
 
 
 def test_refresh_persists_evidence_vintage_and_regime_dimensions(tmp_path, monkeypatch):

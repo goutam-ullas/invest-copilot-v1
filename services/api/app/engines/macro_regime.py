@@ -247,15 +247,27 @@ def classify_regime(panel: dict[str, Any]) -> dict:
     not evidence of expansion.
     """
     signals: list[str] = []
+    dimensions = classify_growth_inflation(panel)
 
-    # Pull metrics with safe defaults.
-    recession_prob = panel.get("recproba")  # NY Fed recession prob (%)
-    t10y2y = panel.get("t10y2y")  # spread in % units
-    lei_yoy = panel.get("lei_yoy")  # YoY % change
-    hy_oas = panel.get("bamlh0a0hym2")  # high-yield credit OAS (%)
-    vix = panel.get("vixcls")
-    unrate = panel.get("unrate")
-    ism_mfg = panel.get("ism_mfg")  # placeholder; series may need swap
+    indicator_meta = panel.get("_indicator_meta") or {}
+
+    def fresh_value(indicator: str) -> Any:
+        value = panel.get(indicator)
+        meta = indicator_meta.get(indicator)
+        return (
+            value
+            if value is not None and isinstance(meta, dict) and meta.get("fresh") is True
+            else None
+        )
+
+    # Stale or unproven cycle observations cannot vote.
+    recession_prob = fresh_value("recproba")  # NY Fed recession prob (%)
+    t10y2y = fresh_value("t10y2y")  # spread in % units
+    lei_yoy = fresh_value("lei_yoy")  # YoY % change
+    hy_oas = fresh_value("bamlh0a0hym2")  # high-yield credit OAS (%)
+    vix = fresh_value("vixcls")
+    unrate = fresh_value("unrate")
+    ism_mfg = fresh_value("ism_mfg")
 
     # Signal flags (used both for regime + for the LA prompt).
     if t10y2y is not None and float(t10y2y) < 0:
@@ -278,7 +290,11 @@ def classify_regime(panel: dict[str, Any]) -> dict:
 
     # Regime decision tree (most-severe wins).
     regime: str
-    if resolved_cycle_inputs < 3:
+    core_dimensions_resolved = all(
+        dimensions[field] != "insufficient_data"
+        for field in ("growth_state", "inflation_state")
+    ) and float(dimensions.get("confidence") or 0.0) > 0
+    if resolved_cycle_inputs < 3 or not core_dimensions_resolved:
         regime = "insufficient_data"
     elif (recession_prob is not None and float(recession_prob) > 40) or (
         lei_yoy is not None and float(lei_yoy) < -2 and hy_oas is not None and float(hy_oas) > 5
@@ -290,8 +306,17 @@ def classify_regime(panel: dict[str, Any]) -> dict:
         regime = "late_cycle"
     elif ism_mfg is not None and "lei_negative" not in signals and hy_oas is not None and float(hy_oas) < 3:
         regime = "expansion"
-    else:
+    elif (
+        (ism_mfg is not None and float(ism_mfg) >= 50)
+        or (
+            lei_yoy is not None and float(lei_yoy) >= 0
+            and t10y2y is not None and float(t10y2y) >= 0
+            and hy_oas is not None and float(hy_oas) < 4.5
+        )
+    ):
         regime = "expansion"
+    else:
+        regime = "insufficient_data"
 
     # Rate trend from 10Y direction.
     rate_trend = panel.get("_dgs10_trend") or "stable"  # set by caller if available
@@ -303,7 +328,6 @@ def classify_regime(panel: dict[str, Any]) -> dict:
         if regime != "insufficient_data" else None
     )
 
-    dimensions = classify_growth_inflation(panel)
     return {
         "regime": regime,
         "recession_prob": float(recession_prob) if recession_prob is not None else None,
