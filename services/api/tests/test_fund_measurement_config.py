@@ -32,7 +32,8 @@ def test_pilot_contract_is_structurally_valid_but_decision_incomplete():
 
     assert profile.policy_currency == "EUR"
     assert profile.payload["measurement_architecture"]["measurement_basis"] == "exact_investable_instruments"
-    assert profile.payload["measurement_architecture"]["primary_market_data_route"] == "ibkr_tws_api_adjusted_last"
+    assert profile.payload["measurement_architecture"]["primary_market_data_route"] == "existing_licensed_neon_exact_instrument_data"
+    assert profile.payload["measurement_architecture"]["ibkr_route_role"] == "optional_validation_and_gap_fill"
     assert {item["id"] for item in profile.payload["policy_benchmarks"]} == REQUIRED_SLEEVES
     assert {item["id"] for item in profile.payload["cost_model"]["components"]} == REQUIRED_COST_COMPONENTS
     assert assessment["status"] == "fail"
@@ -115,3 +116,16 @@ def test_contract_rejects_transferable_or_committed_ibkr_market_data():
 
     assert "invalid_ibkr_entitlement_scope" in issues
     assert "raw_ibkr_market_data_must_not_be_committed" in issues
+
+
+def test_contract_rejects_ibkr_first_or_subscription_without_owner_gate():
+    payload = copy.deepcopy(load_measurement_profile().payload)
+    payload["measurement_architecture"]["source_priority"].reverse()
+    payload["measurement_architecture"]["primary_market_data_route"] = "ibkr_tws_api_adjusted_last"
+    payload["measurement_architecture"]["new_subscription_requires_separate_owner_approval"] = False
+
+    issues = validate_measurement_profile(payload)
+
+    assert "invalid_measurement_source_priority" in issues
+    assert "invalid_primary_market_data_route" in issues
+    assert "new_subscription_owner_approval_required" in issues

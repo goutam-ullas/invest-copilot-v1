@@ -47,6 +47,12 @@ REQUIRED_LEDGER_FORMULAS = {
 }
 _DECISION_STATUSES = {"accepted", "proposed", "unresolved"}
 _COMPONENT_STATUSES = {"modeled", "not_applicable", "unresolved"}
+_SOURCE_PRIORITY = [
+    "existing_licensed_neon_exact_instrument_data",
+    "issuer_official_nav_and_distributions",
+    "ibkr_tws_api_optional_validation_and_gap_fill",
+    "new_paid_provider_only_after_owner_approval",
+]
 
 
 @dataclass(frozen=True)
@@ -101,12 +107,18 @@ def validate_measurement_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append("measurement_architecture_owner_acceptance_required")
         if architecture.get("measurement_basis") != "exact_investable_instruments":
             issues.append("invalid_measurement_architecture_basis")
-        if architecture.get("primary_market_data_route") != "ibkr_tws_api_adjusted_last":
+        if architecture.get("source_priority") != _SOURCE_PRIORITY:
+            issues.append("invalid_measurement_source_priority")
+        if architecture.get("primary_market_data_route") != _SOURCE_PRIORITY[0]:
             issues.append("invalid_primary_market_data_route")
+        if architecture.get("ibkr_route_role") != "optional_validation_and_gap_fill":
+            issues.append("invalid_ibkr_route_role")
         if architecture.get("ibkr_entitlement_scope") != "personal_noncommercial_nontransferable":
             issues.append("invalid_ibkr_entitlement_scope")
         if architecture.get("future_owner_entitlements") != "separate_per_owner":
             issues.append("future_owner_entitlements_must_be_separate")
+        if architecture.get("new_subscription_requires_separate_owner_approval") is not True:
+            issues.append("new_subscription_owner_approval_required")
         if architecture.get("raw_ibkr_market_data_committed") is not False:
             issues.append("raw_ibkr_market_data_must_not_be_committed")
         for field in ("issuer_validation_required", "official_macro_sources_required"):
@@ -118,6 +130,14 @@ def validate_measurement_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
             r"[0-9a-f]{64}", str(architecture.get("owner_acceptance_sha256") or "")
         ):
             issues.append("measurement_architecture_owner_acceptance_sha256_required")
+        for field in (
+            "superseded_owner_acceptance_sha256",
+            "existing_market_data_audit_sha256",
+        ):
+            if not re.fullmatch(r"[0-9a-f]{64}", str(architecture.get(field) or "")):
+                issues.append(f"measurement_architecture_{field}_required")
+        if not str(architecture.get("existing_market_data_audit_reference") or "").strip():
+            issues.append("measurement_architecture_existing_market_data_audit_reference_required")
 
     returns = _mapping(payload.get("return_policy"), "return_policy", issues)
     if returns:
@@ -304,6 +324,10 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
             "benchmark_count": len(benchmarks),
             "measurement_architecture": architecture["measurement_basis"],
             "primary_market_data_route": architecture["primary_market_data_route"],
+            "ibkr_route_role": architecture["ibkr_route_role"],
+            "new_subscription_requires_separate_owner_approval": architecture[
+                "new_subscription_requires_separate_owner_approval"
+            ],
             "architecture_owner_accepted": architecture["status"] == "owner_accepted",
             "accepted_benchmark_count": sum(item["decision_status"] == "accepted" for item in benchmarks),
             "confirmed_benchmark_data_count": sum(item.get("data_access_status") == "confirmed" for item in benchmarks),
