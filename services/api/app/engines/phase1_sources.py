@@ -216,6 +216,39 @@ def _replace_rows_for_region(
     return inserted
 
 
+def _replace_rows_scoped(
+    *,
+    table_name: str,
+    region: str,
+    rows: list[dict[str, Any]],
+    insert_sql: str,
+    delete_where: str,
+    delete_params: dict[str, Any],
+) -> int:
+    """Refresh variant that deletes ONLY the slice being reinserted.
+
+    Deep-history guard: several tables (macro_fred_series, sec_fails_to_deliver)
+    carry manual deep backfills far beyond what the scheduled collector reloads.
+    A region-wide DELETE + latest-window reload silently destroys that history,
+    so windowed collectors must scope their DELETE to exactly the
+    (series, date-window) they are about to rewrite.
+    """
+    chunk_size = max(100, min(int(os.getenv("PHASE1_INSERT_CHUNK_SIZE", "1000") or "1000"), 5000))
+    inserted = 0
+    with get_engine().begin() as conn:
+        conn.execute(
+            text(f"DELETE FROM {table_name} WHERE region = :region AND {delete_where}"),
+            {"region": region, **delete_params},
+        )
+        for i in range(0, len(rows), chunk_size):
+            batch = rows[i : i + chunk_size]
+            if not batch:
+                continue
+            conn.execute(text(insert_sql), batch)
+            inserted += len(batch)
+    return inserted
+
+
 def _dedupe_rows(rows: list[dict[str, Any]], key_fields: tuple[str, ...]) -> list[dict[str, Any]]:
     if not rows:
         return []
@@ -946,9 +979,14 @@ def _collect_sec_fails_to_deliver_external(*, region: str) -> dict[str, Any]:
     )
     normalized = _cap_rows(normalized, env_key="SEC_FTD_MAX_ROWS", default_cap=15000)
     normalized = _dedupe_rows(normalized, ("region", "settlement_date", "cusip", "symbol"))
-    inserted = _replace_rows_for_region(
+    # Scoped delete: only the settlement window being reinserted. Region-wide
+    # delete would wipe the 17-year deep FTD backfill (23M+ rows, 2009+).
+    min_settle = min((str(r["settlement_date"]) for r in normalized), default=None)
+    inserted = _replace_rows_scoped(
         table_name="sec_fails_to_deliver",
         region=region,
+        delete_where="settlement_date >= :min_settle",
+        delete_params={"min_settle": min_settle or "9999-12-31"},
         rows=normalized,
         insert_sql=f"""
             INSERT INTO sec_fails_to_deliver (
@@ -1005,9 +1043,15 @@ def _collect_fred_external(*, region: str) -> dict[str, Any]:
             )
     rows = _dedupe_rows(rows, ("region", "series_id", "date"))
     rows = _cap_rows(rows, env_key="FRED_MAX_ROWS", default_cap=20000)
-    inserted = _replace_rows_for_region(
+    # Scoped delete: only the 5 collector-managed series inside the reload
+    # window. Region-wide delete would wipe the deep eval backfills
+    # (DGS curve to 1962, T10Y2Y/BAA10Y/... from factor_panel).
+    series_list = ", ".join(f"'{s}'" for s in _FRED_SERIES)
+    inserted = _replace_rows_scoped(
         table_name="macro_fred_series",
         region=region,
+        delete_where=f"series_id IN ({series_list}) AND date >= :min_date",
+        delete_params={"min_date": min_date},
         rows=rows,
         insert_sql=f"""
             INSERT INTO macro_fred_series (

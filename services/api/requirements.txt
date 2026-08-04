@@ -60,3 +60,5 @@ playwright>=1.40
 pdfplumber>=0.11.4
 # Excel (.xlsx) reading — SPF parser + M2.1 file-import-as-context
 openpyxl>=3.1.0
+# Legacy .xls reading — GPR index reference load (backfill_macro_references.py)
+xlrd>=2.0.1
