@@ -9,7 +9,7 @@
       "url": "https://data-api.ecb.europa.eu/service/",
       "supports_history": true,
       "supports_release_history": true,
-      "status": "registered_not_ingested"
+      "status": "history_ingested_runtime_coverage_required"
     },
     {
       "id": "eurostat_statistics_api",
@@ -45,7 +45,7 @@
     "curve_2s10s": {"kind": "macro_change", "series_id": "T10Y2Y", "scale": 100.0, "unit": "basis_points"},
     "real_yield": {"kind": "macro_difference_change", "series_id": "DGS10", "secondary_series_id": "T10YIE", "scale": 100.0, "unit": "basis_points"},
     "breakeven_inflation": {"kind": "macro_change", "series_id": "T10YIE", "scale": 100.0, "unit": "basis_points"},
-    "sovereign_spreads": {"kind": "unavailable", "unit": "basis_points"},
+    "sovereign_spreads": {"kind": "macro_difference_change", "series_id": "IRS.M.IT.L.L40.CI.0000.EUR.N.Z", "secondary_series_id": "IRS.M.DE.L.L40.CI.0000.EUR.N.Z", "scale": 100.0, "unit": "basis_points", "proxy": true},
     "investment_grade_spreads": {"kind": "macro_change", "series_id": "BAA10Y", "scale": 100.0, "unit": "basis_points"},
     "high_yield_spreads": {"kind": "macro_change", "series_id": "BAMLH0A0HYM2", "scale": 100.0, "unit": "basis_points", "proxy": true},
     "credit_spreads": {"kind": "macro_change", "series_id": "BAA10Y", "scale": 100.0, "unit": "basis_points"},
@@ -60,6 +60,58 @@
     "gold": {"kind": "market_return", "symbol": "GLD", "market_currency": "USD", "unit": "decimal_return", "proxy": true},
     "eur_fx": {"kind": "macro_return", "series_id": "DEXUSEU", "unit": "decimal_return", "proxy": true},
     "market_liquidity": {"kind": "unavailable", "unit": "decimal_change"}
+  },
+  "ecb_history_series": [
+    {"flow": "EST", "key": "B.EU000A2QQF08.CI", "role": "estr_compounded_index"},
+    {"flow": "HICP", "key": "M.NL.N.000000.4D0.INX", "role": "netherlands_hicp_current_methodology"},
+    {"flow": "ICP", "key": "M.NL.N.000000.4.INX", "role": "netherlands_hicp_legacy_index_history"},
+    {"flow": "ICP", "key": "M.NL.N.000000.4.ANR", "role": "netherlands_hicp_legacy_annual_rate_history"},
+    {"flow": "IRS", "key": "M.DE.L.L40.CI.0000.EUR.N.Z", "role": "germany_ten_year_convergence_yield"},
+    {"flow": "IRS", "key": "M.NL.L.L40.CI.0000.EUR.N.Z", "role": "netherlands_ten_year_convergence_yield"},
+    {"flow": "IRS", "key": "M.IT.L.L40.CI.0000.EUR.N.Z", "role": "italy_ten_year_convergence_yield"}
+  ],
+  "factor_data_reassessment": {
+    "as_of": "2026-08-04",
+    "admission_contract": {
+      "minimum_monthly_observations": 120,
+      "point_in_time_required": true,
+      "semantic_match_required": true,
+      "silent_proxy_substitution_permitted": false
+    },
+    "high_yield_spreads": {
+      "contract": "monthly change in broad high-yield option-adjusted spread",
+      "selected_candidate": "BAMLH0A0HYM2",
+      "status": "valid_point_in_time_history_but_insufficient_length",
+      "point_in_time_monthly_observations": 35,
+      "admitted": false,
+      "next_resolution": "license or source at least 120 months of release-vintaged high-yield OAS history"
+    },
+    "market_liquidity": {
+      "contract": "change in bid-ask spreads and financing haircuts",
+      "selected_candidate": null,
+      "status": "no_admissible_candidate",
+      "admitted": false,
+      "candidates": [
+        {
+          "id": "polygon_historical_quotes",
+          "status": "not_authorized_by_current_entitlement",
+          "semantic_match": "partial_bid_ask_only"
+        },
+        {
+          "id": "STLFSI4",
+          "status": "rejected",
+          "semantic_match": "financial_stress_proxy_not_bid_ask_or_haircuts",
+          "point_in_time_history": "too_short_for_admission"
+        },
+        {
+          "id": "NFCI",
+          "status": "rejected_pending_new_contract",
+          "semantic_match": "financial_conditions_proxy_not_bid_ask_or_haircuts",
+          "retrieval": "initial_release_request_stalled"
+        }
+      ],
+      "next_resolution": "obtain licensed quote and financing-condition history or approve a governed change to the scenario-factor contract"
+    }
   },
   "reference_sleeve_proxies": {
     "global_equity": "SPY",

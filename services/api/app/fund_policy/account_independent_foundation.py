@@ -20,6 +20,7 @@ from sqlalchemy import bindparam, inspect, text
 
 from .scenario_foundation import REFERENCE_PORTFOLIOS, SCENARIO_REGISTRY
 from .fred_vintages import summarize_fred_vintages
+from .ecb_history import summarize_ecb_histories
 
 
 DEFAULT_RESEARCH_CONFIG = (
@@ -27,6 +28,7 @@ DEFAULT_RESEARCH_CONFIG = (
 )
 SEVERITY_QUANTILES = {"reference": 0.0, "mild": 0.50, "moderate": 0.75, "severe": 0.90, "extreme": 0.975}
 MIN_FACTOR_OBSERVATIONS = 120
+MAX_POINT_IN_TIME_PUBLICATION_LAG_DAYS = 120
 
 
 def estimate_generic_implementation_cost(
@@ -92,6 +94,18 @@ def _quantile(values: Sequence[float], q: float) -> float | None:
 
 def _month_key(value: Any) -> str:
     return str(value)[:7]
+
+
+def _contemporaneously_available(row: Mapping[str, Any]) -> bool:
+    try:
+        observed = datetime.fromisoformat(str(row["observed_at"])[:10]).date()
+        available = datetime.fromisoformat(
+            str(row["available_at"]).replace("Z", "+00:00")
+        ).date()
+    except (KeyError, TypeError, ValueError):
+        return False
+    lag = (available - observed).days
+    return 0 <= lag <= MAX_POINT_IN_TIME_PUBLICATION_LAG_DAYS
 
 
 def _monthly_levels(rows: Sequence[Mapping[str, Any]], date_field: str, value_field: str) -> list[tuple[str, float]]:
@@ -191,7 +205,7 @@ def _load_series(
         conn,
         """SELECT series_id, observation_date AS observed_at, available_at, value
            FROM fund_macro_source_vintages
-           WHERE research_profile_id=:profile_id AND source_id='fred_alfred'
+           WHERE research_profile_id=:profile_id
              AND series_id IN :ids AND observation_date<=:as_of
              AND available_at<=:as_of_timestamp
            ORDER BY series_id, observation_date, available_at""",
@@ -212,6 +226,8 @@ def _load_series(
         macro_grouped[str(row["series_id"])].append(row)
     seen_initial: set[tuple[str, str]] = set()
     for row in vintage_rows:
+        if not _contemporaneously_available(row):
+            continue
         key = (str(row["series_id"]), str(row["observed_at"]))
         if key in seen_initial:
             continue
@@ -302,7 +318,16 @@ def _load_series(
         if inspect(conn).has_table("fund_macro_source_vintages")
         else {"series_count": 0, "vintage_rows": 0, "series": {}}
     )
-    return samples, lineage, reference_monthly, vintage_coverage
+    ecb_coverage = (
+        summarize_ecb_histories(conn, research_profile_id=config["research_profile_id"])
+        if inspect(conn).has_table("fund_macro_source_vintages")
+        else {"series_count": 0, "vintage_rows": 0, "series": {}}
+    )
+    return samples, lineage, reference_monthly, {
+        "fred_alfred": vintage_coverage,
+        "ecb_data_portal": ecb_coverage,
+        "point_in_time_max_publication_lag_days": MAX_POINT_IN_TIME_PUBLICATION_LAG_DAYS,
+    }
 
 
 def _factor_calibration(samples: Mapping[str, Sequence[float]], lineage: Mapping[str, Any]) -> dict[str, Any]:
@@ -452,7 +477,7 @@ def build_account_independent_foundation(conn, config: Mapping[str, Any], *, as_
     calibration = _factor_calibration(samples, lineage)
     macro_kinds = {"macro_change", "macro_return", "macro_yoy_change", "macro_difference_change"}
     point_in_time_macro_complete = all(
-        factor["point_in_time_vintages"]
+        factor["point_in_time_vintages"] and factor["sufficient_observations"]
         for factor in calibration.values()
         if factor["kind"] in macro_kinds
     )
@@ -462,7 +487,7 @@ def build_account_independent_foundation(conn, config: Mapping[str, Any], *, as_
     source_registry = config["source_registry"]
     stage2_blockers = [
         "exact_policy_index_histories_not_ingested_or_licensed",
-        "netherlands_hicp_first_release_revision_chain_not_ingested",
+        "netherlands_hicp_first_release_history_incomplete_before_2016_and_after_methodology_change",
         "generic_cost_priors_not_broker_or_owner_accepted",
         "composite_policy_benchmark_requires_stage4_policy_weights",
     ]
@@ -484,13 +509,14 @@ def build_account_independent_foundation(conn, config: Mapping[str, Any], *, as_
             "source_registry_hash": _sha(source_registry),
             "generic_cost_priors": config["generic_cost_priors"],
             "factor_data_coverage": lineage,
-            "fred_alfred_vintage_coverage": vintage_coverage,
+            "macro_vintage_coverage": vintage_coverage,
             "implementation_complete": True,
             "acceptance_complete": False,
             "blockers": stage2_blockers,
         },
         "stage3a": {
             "factor_calibration": calibration,
+            "factor_data_reassessment": config.get("factor_data_reassessment", {}),
             "point_in_time_macro_complete": point_in_time_macro_complete,
             "scenario_candidates": scenarios,
             "reference_risk": _reference_risk(reference_monthly, config),

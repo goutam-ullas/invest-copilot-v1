@@ -5,6 +5,7 @@ from datetime import date
 from sqlalchemy import create_engine, event, text
 
 from app.fund_policy.account_independent_foundation import (
+    _contemporaneously_available,
     _translate_usd_returns_to_eur,
     build_account_independent_foundation,
     estimate_generic_implementation_cost,
@@ -59,6 +60,10 @@ def test_unavailable_factors_remain_explicit_scenario_blockers():
     blockers = report["stage3a"]["blockers"]
     assert "factor_not_empirically_calibratable:market_liquidity" in blockers
     assert "factor_not_empirically_calibratable:high_yield_spreads" in blockers
+    reassessment = report["stage3a"]["factor_data_reassessment"]
+    assert reassessment["high_yield_spreads"]["admitted"] is False
+    assert reassessment["market_liquidity"]["admitted"] is False
+    assert reassessment["admission_contract"]["silent_proxy_substitution_permitted"] is False
     assert report["controls"]["candidate_selection_authorized"] is False
 
 
@@ -146,3 +151,14 @@ def test_builder_prefers_earliest_available_vintage_over_later_revision():
     assert growth["point_in_time_vintages"] is True
     assert growth["sample_count"] == 0
     assert growth["first_available_at"].startswith("2025-02-01")
+
+
+def test_migrated_history_outside_publication_lag_is_not_point_in_time():
+    assert _contemporaneously_available({
+        "observed_at": "2025-01-01",
+        "available_at": "2025-02-01T00:00:00+00:00",
+    }) is True
+    assert _contemporaneously_available({
+        "observed_at": "2000-01-01",
+        "available_at": "2025-02-01T00:00:00+00:00",
+    }) is False

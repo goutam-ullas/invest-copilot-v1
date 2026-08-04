@@ -17,6 +17,11 @@ from datetime import date
 
 from snaptrade_client import SnapTrade
 
+try:
+    from snaptrade_client import SnapTradeAuth
+except ImportError:  # SDK v11 compatibility
+    SnapTradeAuth = None
+
 from ...core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -24,6 +29,11 @@ logger = logging.getLogger(__name__)
 
 def _client() -> SnapTrade:
     """Initialise the SnapTrade SDK client with config credentials."""
+    if SnapTradeAuth is not None:
+        return SnapTrade(auth=SnapTradeAuth.commercial_api_key(
+            consumer_key=settings.SNAPTRADE_CONSUMER_KEY,
+            client_id=settings.SNAPTRADE_CLIENT_ID,
+        ))
     return SnapTrade(
         consumer_key=settings.SNAPTRADE_CONSUMER_KEY,
         client_id=settings.SNAPTRADE_CLIENT_ID,
