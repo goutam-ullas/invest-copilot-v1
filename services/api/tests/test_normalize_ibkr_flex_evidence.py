@@ -13,6 +13,7 @@ def test_normalizer_maps_ibkr_fields_and_preserves_explicit_gaps(tmp_path: Path)
       <AccountInformation accountId="A1" currency="EUR" dateOpened="20210108"/>
       <EquitySummaryByReportDateInBase accountId="A1" reportDate="20260803" cash="2" stock="8" bonds="0" options="0" interestAccruals="0" dividendAccruals="0" total="10"/>
       <OpenPosition accountId="A1" reportDate="20260803" currency="EUR" assetCategory="STK" symbol="ABC" conid="1" isin="XX1" position="2" multiplier="1" markPrice="4" positionValue="8" costBasisPrice="3" costBasisMoney="6" fxRateToBase="1" side="Long" levelOfDetail="LOT" openDateTime="20220101;120000" originatingTransactionID="T1" accruedInt=""/>
+      <FIFOPerformanceSummaryUnderlying accountId="A1" assetCategory="STK" symbol="ABC" conid="1" realizedSTProfit="1" realizedSTLoss="0" realizedLTProfit="2" realizedLTLoss="0" totalRealizedPnl="3" totalUnrealizedPnl="1" totalFifoPnl="4"/>
       <Transfers/><UnbookedTrades/><UnsettledTransfers/>
     </FlexStatement></FlexStatements></FlexQueryResponse>"""
     source_file = source / "part.xml"
@@ -38,7 +39,7 @@ def test_normalizer_maps_ibkr_fields_and_preserves_explicit_gaps(tmp_path: Path)
     assert "STK" in position
     assert "20220101;120000" in position
     assert result["normalization_complete"] is False
-    assert result["empty_sections"] == ["cash_report", "cash_transactions", "corporate_actions", "fx_rates", "interest_accruals", "open_dividend_accruals", "realized_performance", "statement_of_funds", "trades", "transfers", "unbooked_trades", "unsettled_transfers"]
+    assert result["empty_sections"] == ["cash_report", "cash_transactions", "corporate_actions", "fx_rates", "interest_accruals", "open_dividend_accruals", "statement_of_funds", "trades", "transfers", "unbooked_trades", "unsettled_transfers"]
     assert result["broker_section_container_counts"] == {
         "transfers": 1,
         "unbooked_trades": 1,
@@ -52,6 +53,7 @@ def test_normalizer_maps_ibkr_fields_and_preserves_explicit_gaps(tmp_path: Path)
     assert transfer_evidence["row_tag"] == "Transfer"
     assert transfer_evidence["sources"][0]["path"] == "source/part.xml"
     assert "accruedinterest" not in result["missing_required_fields"].get("open_positions_lots", [])
+    assert "realizedshorttermprofit" not in result["missing_required_fields"].get("realized_performance", [])
     assert (output / "normalization-lineage.json").stat().st_mode & 0o777 == 0o600
 
 
