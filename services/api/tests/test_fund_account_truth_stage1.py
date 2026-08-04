@@ -359,6 +359,17 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
             "fx_reference": {"series_id": "fixture"},
             "controls": {"read_only": True, "orders_created": False, "symbols_included": False},
         },
+        deployable_capital={
+            "schema_version": "1.0",
+            "artifact": "stage_1_deployable_capital_calculation",
+            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "statement_date": "2026-08-03",
+            "currency": "EUR",
+            "status": "calculated_pending_independent_review_and_owner_signature",
+            "calculation": {"less_tax_reserve_eur": 3036.01, "deployable_capital_eur": 100000},
+            "gates": {"S1_E08": "open", "capital_deployment_authorized": False},
+            "controls": {"read_only": True, "orders_created": False, "symbols_included": False},
+        },
     )
 
     assert with_supplemental_checks["coverage"]["transactions"]["status"] == "canonical_ledger_position_roll_reconciled_from_archive_close"
@@ -366,3 +377,5 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
     assert with_supplemental_checks["coverage"]["tax_lots"]["status"] == "open_lots_and_realized_results_reconciled"
     assert "external_mark_reasonableness_check_pending" not in with_supplemental_checks["blockers"]
     assert "realized_results_reconciliation_pending" not in with_supplemental_checks["blockers"]
+    assert with_supplemental_checks["coverage"]["deployable_capital"]["status"] == "calculated_pending_independent_review_and_owner_signature"
+    assert with_supplemental_checks["coverage"]["deployable_capital"]["evidence"]["amount"] == 100000

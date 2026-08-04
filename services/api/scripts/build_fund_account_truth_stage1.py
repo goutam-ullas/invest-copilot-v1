@@ -139,6 +139,7 @@ def build_stage1_account_truth(
     activity_position_roll: Mapping[str, Any] | None = None,
     external_mark_check: Mapping[str, Any] | None = None,
     realized_results: Mapping[str, Any] | None = None,
+    deployable_capital: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Summarize reconciliation coverage without carrying raw account records."""
     portfolio = audit.get("portfolio", {})
@@ -316,12 +317,32 @@ def build_stage1_account_truth(
         and realized_results.get("controls", {}).get("orders_created") is False
         and realized_results.get("controls", {}).get("symbols_included") is False
     )
+    deployable_capital_valid = bool(
+        reconciliation_valid
+        and isinstance(deployable_capital, Mapping)
+        and deployable_capital.get("schema_version") == "1.0"
+        and deployable_capital.get("artifact") == "stage_1_deployable_capital_calculation"
+        and deployable_capital.get("owner_profile_id") == owner_profile.profile_id
+        and deployable_capital.get("statement_date") == reconciliation.get("statement_end_date")
+        and deployable_capital.get("currency") == owner_profile.base_currency
+        and deployable_capital.get("status")
+        == "calculated_pending_independent_review_and_owner_signature"
+        and deployable_capital.get("calculation", {}).get("less_tax_reserve_eur")
+        == owner_profile.tax_reserve_amount
+        and deployable_capital.get("gates", {}).get("S1_E08") == "open"
+        and deployable_capital.get("gates", {}).get("capital_deployment_authorized") is False
+        and deployable_capital.get("controls", {}).get("read_only") is True
+        and deployable_capital.get("controls", {}).get("orders_created") is False
+        and deployable_capital.get("controls", {}).get("symbols_included") is False
+    )
     if activity_position_roll is not None and not activity_roll_valid:
         reconciliation_blockers.add("stage1_activity_position_roll_invalid_or_unbound")
     if external_mark_check is not None and not external_mark_check_valid:
         reconciliation_blockers.add("stage1_external_mark_check_invalid_or_unbound")
     if realized_results is not None and not realized_results_valid:
         reconciliation_blockers.add("stage1_realized_results_artifact_invalid_or_unbound")
+    if deployable_capital is not None and not deployable_capital_valid:
+        reconciliation_blockers.add("stage1_deployable_capital_artifact_invalid_or_unbound")
     if reconciliation_valid:
         closed_exception_ids = set(
             exception_validation.summary.get("closed_ids", [])
@@ -501,12 +522,24 @@ def build_stage1_account_truth(
         deployable_blocker_set.add("near_term_liquidity_requirements_not_confirmed")
     deployable_blockers = sorted(deployable_blocker_set)
     coverage["deployable_capital"] = _coverage(
-        "not_determined",
+        (
+            "calculated_pending_independent_review_and_owner_signature"
+            if deployable_capital_valid else "not_determined"
+        ),
         {
-            "amount": None,
-            "currency": None,
+            "amount": deployable_capital.get("calculation", {}).get("deployable_capital_eur") if deployable_capital_valid else None,
+            "currency": deployable_capital.get("currency") if deployable_capital_valid else None,
             "formula": "reconciled_positions_plus_cash_minus_liabilities_minus_reserves",
-            "marked_positions_only": canonical.get("net_value"),
+            "marked_positions_only": (
+                None if deployable_capital_valid else canonical.get("net_value")
+            ),
+            "legacy_database_marked_positions_eur": (
+                canonical.get("net_value") if deployable_capital_valid else None
+            ),
+            "reconciled_net_broker_nav_eur": (
+                deployable_capital.get("calculation", {}).get("reconciled_net_broker_nav_eur")
+                if deployable_capital_valid else None
+            ),
             "tax_reserve": {
                 "retained_within_mandate": owner_profile.tax_reserve_retained_within_mandate,
                 "payment_source": owner_profile.tax_payment_source,
@@ -593,6 +626,7 @@ def build_stage1_account_truth(
         "activity_position_roll": dict(activity_position_roll) if activity_roll_valid else None,
         "external_mark_check": dict(external_mark_check) if external_mark_check_valid else None,
         "realized_results_reconciliation": dict(realized_results) if realized_results_valid else None,
+        "deployable_capital_calculation": dict(deployable_capital) if deployable_capital_valid else None,
         "blockers": all_blockers,
         "controls": {
             "broker_sync_performed": False,
@@ -641,6 +675,7 @@ def main() -> int:
     parser.add_argument("--activity-position-roll", type=pathlib.Path)
     parser.add_argument("--external-mark-check", type=pathlib.Path)
     parser.add_argument("--realized-results", type=pathlib.Path)
+    parser.add_argument("--deployable-capital", type=pathlib.Path)
     parser.add_argument(
         "--exception-register",
         type=pathlib.Path,
@@ -692,6 +727,10 @@ def main() -> int:
             json.loads(args.realized_results.read_text(encoding="utf-8"))
             if args.realized_results else None
         )
+        deployable_capital = (
+            json.loads(args.deployable_capital.read_text(encoding="utf-8"))
+            if args.deployable_capital else None
+        )
         exception_validation = validate_exception_register(
             args.exception_register,
             expected_profile_id=profile.profile_id,
@@ -705,6 +744,7 @@ def main() -> int:
             activity_position_roll=activity_position_roll,
             external_mark_check=external_mark_check,
             realized_results=realized_results,
+            deployable_capital=deployable_capital,
         )
     except Exception as exc:
         print(f"Stage 1 account-truth build failed: {exc}", file=sys.stderr)
