@@ -31,6 +31,8 @@ def test_pilot_contract_is_structurally_valid_but_decision_incomplete():
     assessment = assess_measurement_profile(profile, _owner())
 
     assert profile.policy_currency == "EUR"
+    assert profile.payload["measurement_architecture"]["measurement_basis"] == "exact_investable_instruments"
+    assert profile.payload["measurement_architecture"]["primary_market_data_route"] == "ibkr_tws_api_adjusted_last"
     assert {item["id"] for item in profile.payload["policy_benchmarks"]} == REQUIRED_SLEEVES
     assert {item["id"] for item in profile.payload["cost_model"]["components"]} == REQUIRED_COST_COMPONENTS
     assert assessment["status"] == "fail"
@@ -91,7 +93,7 @@ def test_accepted_status_cannot_promote_placeholder_series_or_missing_evidence()
 
     blockers = assess_measurement_profile(measurement_profile_from_payload(payload), _owner())["blockers"]
 
-    assert "policy_benchmark_placeholder_prohibited:inflation_linked_bonds" in blockers
+    assert "policy_benchmark_placeholder_prohibited:nominal_government_bonds" in blockers
     assert "tax_measurement_authenticated_specialist_evidence_validation_required" in blockers
     assert "measurement_contract_owner_acceptance_reference_required" in blockers
 
@@ -102,3 +104,14 @@ def test_structural_loader_allows_unresolved_decisions_but_not_malformed_statuse
 
     with pytest.raises(ValueError, match="invalid_benchmark_decision_status"):
         measurement_profile_from_payload(payload)
+
+
+def test_contract_rejects_transferable_or_committed_ibkr_market_data():
+    payload = copy.deepcopy(load_measurement_profile().payload)
+    payload["measurement_architecture"]["ibkr_entitlement_scope"] = "shared_service"
+    payload["measurement_architecture"]["raw_ibkr_market_data_committed"] = True
+
+    issues = validate_measurement_profile(payload)
+
+    assert "invalid_ibkr_entitlement_scope" in issues
+    assert "raw_ibkr_market_data_must_not_be_committed" in issues

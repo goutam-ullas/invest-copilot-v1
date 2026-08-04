@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -91,6 +92,32 @@ def validate_measurement_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         length = 3 if field == "policy_currency" else 2
         if len(str(payload.get(field) or "").strip()) != length:
             issues.append(f"invalid_{field}")
+
+    architecture = _mapping(
+        payload.get("measurement_architecture"), "measurement_architecture", issues
+    )
+    if architecture:
+        if architecture.get("status") != "owner_accepted":
+            issues.append("measurement_architecture_owner_acceptance_required")
+        if architecture.get("measurement_basis") != "exact_investable_instruments":
+            issues.append("invalid_measurement_architecture_basis")
+        if architecture.get("primary_market_data_route") != "ibkr_tws_api_adjusted_last":
+            issues.append("invalid_primary_market_data_route")
+        if architecture.get("ibkr_entitlement_scope") != "personal_noncommercial_nontransferable":
+            issues.append("invalid_ibkr_entitlement_scope")
+        if architecture.get("future_owner_entitlements") != "separate_per_owner":
+            issues.append("future_owner_entitlements_must_be_separate")
+        if architecture.get("raw_ibkr_market_data_committed") is not False:
+            issues.append("raw_ibkr_market_data_must_not_be_committed")
+        for field in ("issuer_validation_required", "official_macro_sources_required"):
+            if architecture.get(field) is not True:
+                issues.append(f"measurement_architecture_{field}_must_be_true")
+        if not str(architecture.get("owner_acceptance_reference") or "").strip():
+            issues.append("measurement_architecture_owner_acceptance_reference_required")
+        if not re.fullmatch(
+            r"[0-9a-f]{64}", str(architecture.get("owner_acceptance_sha256") or "")
+        ):
+            issues.append("measurement_architecture_owner_acceptance_sha256_required")
 
     returns = _mapping(payload.get("return_policy"), "return_policy", issues)
     if returns:
@@ -224,6 +251,8 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
     if profile.tax_residence_country_code != owner_profile.tax_residence_country_code:
         blockers.append("measurement_contract_tax_residence_mismatch")
 
+    architecture = payload["measurement_architecture"]
+
     hurdles = payload["hurdles"]
     for hurdle_id in ("cash", "inflation"):
         if hurdles[hurdle_id]["decision_status"] != "accepted":
@@ -273,6 +302,9 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
             "policy_currency": profile.policy_currency,
             "tax_residence_country_code": profile.tax_residence_country_code,
             "benchmark_count": len(benchmarks),
+            "measurement_architecture": architecture["measurement_basis"],
+            "primary_market_data_route": architecture["primary_market_data_route"],
+            "architecture_owner_accepted": architecture["status"] == "owner_accepted",
             "accepted_benchmark_count": sum(item["decision_status"] == "accepted" for item in benchmarks),
             "confirmed_benchmark_data_count": sum(item.get("data_access_status") == "confirmed" for item in benchmarks),
             "unresolved_cost_components": sorted(

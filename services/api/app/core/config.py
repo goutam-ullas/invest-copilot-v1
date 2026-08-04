@@ -478,6 +478,9 @@ class Settings:
     IBKR_FLEX_QUERY_ID: str = os.getenv("IBKR_FLEX_QUERY_ID", "")
     DEFAULT_ACCOUNT_ID: str = os.getenv("DEFAULT_ACCOUNT_ID", "primary")
     IBKR_ENABLED: bool = os.getenv("IBKR_ENABLED", "false").lower() in {"1", "true", "yes"}
+    IBKR_MARKET_DATA_READ_ONLY_ENABLED: bool = os.getenv(
+        "IBKR_MARKET_DATA_READ_ONLY_ENABLED", "false"
+    ).lower() in {"1", "true", "yes"}
 
     # Multi-account limits
     STARTER_MAX_ACCOUNTS: int = int(os.getenv("STARTER_MAX_ACCOUNTS", "1"))

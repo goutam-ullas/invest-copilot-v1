@@ -60,6 +60,15 @@ def _audit(engine, email="contact@example.com", *, now=None):
     )
 
 
+def _benchmark_series_id(sleeve: str) -> str:
+    _, measurement = _accepted_profiles()
+    return next(
+        item["series_id"]
+        for item in measurement.payload["policy_benchmarks"]
+        if item["id"] == sleeve
+    )
+
+
 def _engine(*, complete_prices: bool = True):
     engine = create_engine("sqlite:///:memory:")
     with engine.begin() as conn:
@@ -215,7 +224,10 @@ def test_inflation_levels_without_vintages_fail_point_in_time_requirement():
 def test_canonical_policy_series_requires_complete_lineage():
     engine = _engine()
     with engine.begin() as conn:
-        conn.execute(text("UPDATE fund_measurement_series SET source_vintage='' WHERE series_id='MSCI_ACWI_NET_TOTAL_RETURN_EUR'"))
+        conn.execute(
+            text("UPDATE fund_measurement_series SET source_vintage='' WHERE series_id=:series_id"),
+            {"series_id": _benchmark_series_id("global_equity")},
+        )
 
     report = _audit(engine)
     coverage = next(item for item in report["requirements"] if item["id"] == "canonical_policy_series_coverage")
@@ -281,7 +293,10 @@ def test_cost_pairs_single_day_ledger_and_placeholder_hashes_fail_closed():
     engine = _engine()
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM fund_cost_assumptions WHERE instrument_id='gold' AND component='market_impact'"))
-        conn.execute(text("UPDATE fund_measurement_series SET content_hash='hash' WHERE series_id='MSCI_ACWI_NET_TOTAL_RETURN_EUR'"))
+        conn.execute(
+            text("UPDATE fund_measurement_series SET content_hash='hash' WHERE series_id=:series_id"),
+            {"series_id": _benchmark_series_id("global_equity")},
+        )
         conn.execute(text("UPDATE fund_inflation_vintages SET content_hash='hash'"))
         for table in ("portfolio_nav_history", "portfolio_cash_flows", "fund_performance_ledger"):
             conn.execute(text(f"DELETE FROM {table} WHERE date <> '2026-08-01'"))
