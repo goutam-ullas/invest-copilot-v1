@@ -198,3 +198,89 @@ def test_open_exception_register_is_wired_into_stage_gate():
     assert "open_stage1_exception:S1-E03" in report["coverage"]["deployable_capital"]["blockers"]
     assert report["exception_register"]["status"] == "open"
     assert report["controls"]["capital_deployment_authorized"] is False
+
+
+def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_work():
+    evidence = EvidenceValidation(
+        status="intake_validated",
+        complete=True,
+        blockers=(),
+        summary={"coverage_end": "2026-08-03"},
+    )
+    reconciliation = {
+        "schema_version": "1.0",
+        "artifact": "stage_1_ibkr_reconciliation",
+        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "statement_end_date": "2026-08-03",
+        "source_evidence": {"intake_complete": True},
+        "positions": {
+            "status": "reconciled_with_stale_database_records",
+            "broker_name_count": 2,
+            "exact_quantity_match_count": 2,
+            "database_only_stale_record_count": 1,
+            "database_only_stale_marked_exposure_eur": 10.0,
+            "position_value_to_nav_max_abs_difference_eur": 0.0,
+        },
+        "cash": {
+            "status": "reconciled",
+            "online_currency_roll_count": 2,
+            "online_max_abs_roll_residual": 0.0,
+            "latest_currency_to_base_difference_eur": 0.0,
+            "archive": {"max_abs_residual": 0.004},
+        },
+        "liabilities_and_settlement": {
+            "status": "reconciled_zero_observed",
+            "negative_cash_eur": 0.0,
+            "negative_interest_accrual_eur": 0.0,
+            "unbooked_trade_count": 0,
+            "unsettled_transfer_count": 0,
+        },
+        "transactions_and_activity": {
+            "status": "canonical_ledger_materialized",
+            "online": {"Trade": {"row_count": 1}},
+            "archive_required_sections_present": True,
+            "ledger_lineage_valid": True,
+            "ledger_row_count": 3,
+            "unique_event_id_count": 3,
+            "category_counts": {"trade": 3},
+        },
+        "tax_lots_and_realized_results": {
+            "status": "open_lots_and_online_security_realized_reconciled_archive_realized_pending",
+            "current_open_lot_count": 2,
+            "current_lots_with_cost_basis_count": 2,
+            "current_lots_with_open_date_count": 2,
+            "realized_summary_row_count": 1,
+            "online_security_realized_max_abs_difference_eur": 0.0,
+            "archive_realized_base_currency_reproduction_pending": True,
+        },
+        "marks_and_fx": {
+            "status": "broker_statement_reconciled_external_marks_pending",
+            "nav_component_difference_eur": 0.0,
+            "position_value_to_nav_max_abs_difference_eur": 0.0,
+            "required_fx_rate_missing_count": 0,
+        },
+        "controls": {
+            "read_only": True,
+            "database_mutation_performed": False,
+            "orders_created": False,
+            "raw_records_included": False,
+            "account_ids_included": False,
+            "symbols_included": False,
+        },
+    }
+
+    report = build_stage1_account_truth(
+        _audit(),
+        owner_profile=load_owner_profile(),
+        evidence_validation=evidence,
+        reconciliation=reconciliation,
+    )
+
+    assert report["coverage"]["cash"]["status"] == "reconciled"
+    assert report["coverage"]["liabilities"]["status"] == "reconciled_zero_observed"
+    assert "position_snapshot_stale" not in report["blockers"]
+    assert "transaction_totals_not_matched_to_broker_statements" not in report["blockers"]
+    assert report["coverage"]["transactions"]["status"] == "canonical_ledger_materialized"
+    assert "canonical_transaction_ledger_not_materialized" not in report["blockers"]
+    assert "stale_database_position_records_require_owner_disposition" in report["blockers"]
+    assert report["controls"]["capital_deployment_authorized"] is False

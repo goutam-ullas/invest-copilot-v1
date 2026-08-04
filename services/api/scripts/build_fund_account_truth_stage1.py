@@ -10,7 +10,7 @@ import json
 import pathlib
 import sys
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Mapping
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -101,6 +101,7 @@ def build_stage1_account_truth(
     audit: dict[str, Any], *, owner_profile: OwnerProfile | None = None,
     evidence_validation: EvidenceValidation | None = None,
     exception_validation: ExceptionRegisterValidation | None = None,
+    reconciliation: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Summarize reconciliation coverage without carrying raw account records."""
     portfolio = audit.get("portfolio", {})
@@ -216,6 +217,132 @@ def build_stage1_account_truth(
         ),
     }
 
+    reconciliation_valid = bool(
+        isinstance(reconciliation, Mapping)
+        and reconciliation.get("schema_version") == "1.0"
+        and reconciliation.get("artifact") == "stage_1_ibkr_reconciliation"
+        and owner_profile is not None
+        and reconciliation.get("owner_profile_id") == owner_profile.profile_id
+        and reconciliation.get("statement_end_date")
+        == (evidence_validation.summary.get("coverage_end") if evidence_validation else None)
+        and reconciliation.get("source_evidence", {}).get("intake_complete") is True
+        and reconciliation.get("controls", {}).get("read_only") is True
+        and reconciliation.get("controls", {}).get("database_mutation_performed") is False
+        and reconciliation.get("controls", {}).get("orders_created") is False
+        and reconciliation.get("controls", {}).get("raw_records_included") is False
+        and reconciliation.get("controls", {}).get("account_ids_included") is False
+        and reconciliation.get("controls", {}).get("symbols_included") is False
+    )
+    reconciliation_blockers: set[str] = set()
+    if reconciliation is not None and not reconciliation_valid:
+        reconciliation_blockers.add("stage1_reconciliation_artifact_invalid_or_unbound")
+    if reconciliation_valid:
+        position_reconciliation = reconciliation["positions"]
+        if str(position_reconciliation.get("status") or "").startswith("reconciled"):
+            blockers = []
+            if position_reconciliation.get("database_only_stale_record_count"):
+                blockers.append("stale_database_position_records_require_owner_disposition")
+            coverage["positions"] = _coverage(
+                position_reconciliation["status"],
+                {
+                    **coverage["positions"]["evidence"],
+                    "broker_name_count": position_reconciliation.get("broker_name_count"),
+                    "exact_quantity_match_count": position_reconciliation.get("exact_quantity_match_count"),
+                    "database_only_stale_record_count": position_reconciliation.get("database_only_stale_record_count"),
+                    "database_only_stale_marked_exposure_eur": position_reconciliation.get("database_only_stale_marked_exposure_eur"),
+                    "position_value_to_nav_max_abs_difference_eur": position_reconciliation.get("position_value_to_nav_max_abs_difference_eur"),
+                },
+                blockers,
+            )
+        cash_reconciliation = reconciliation["cash"]
+        if cash_reconciliation.get("status") == "reconciled":
+            coverage["cash"] = _coverage(
+                "reconciled",
+                {
+                    "currency_breakdown_available": True,
+                    "online_currency_roll_count": cash_reconciliation.get("online_currency_roll_count"),
+                    "online_max_abs_roll_residual": cash_reconciliation.get("online_max_abs_roll_residual"),
+                    "archive_max_abs_roll_residual": cash_reconciliation.get("archive", {}).get("max_abs_residual"),
+                    "latest_currency_to_base_difference_eur": cash_reconciliation.get("latest_currency_to_base_difference_eur"),
+                },
+                [],
+            )
+        liability_reconciliation = reconciliation["liabilities_and_settlement"]
+        if str(liability_reconciliation.get("status") or "").startswith("reconciled"):
+            coverage["liabilities"] = _coverage(
+                liability_reconciliation["status"],
+                {
+                    "negative_cash_eur": liability_reconciliation.get("negative_cash_eur"),
+                    "negative_interest_accrual_eur": liability_reconciliation.get("negative_interest_accrual_eur"),
+                    "unbooked_trade_count": liability_reconciliation.get("unbooked_trade_count"),
+                    "unsettled_transfer_count": liability_reconciliation.get("unsettled_transfer_count"),
+                },
+                [],
+            )
+        activity_reconciliation = reconciliation["transactions_and_activity"]
+        if activity_reconciliation.get("status") in {
+            "broker_history_classified", "canonical_ledger_materialized",
+        }:
+            ledger_materialized = (
+                activity_reconciliation.get("status") == "canonical_ledger_materialized"
+                and activity_reconciliation.get("ledger_lineage_valid") is True
+            )
+            coverage["transactions"] = _coverage(
+                (
+                    "canonical_ledger_materialized"
+                    if ledger_materialized
+                    else "broker_history_reconciled_internal_ledger_pending"
+                ),
+                {
+                    **coverage["transactions"]["evidence"],
+                    "broker_activity": activity_reconciliation.get("online"),
+                    "archive_required_sections_present": activity_reconciliation.get("archive_required_sections_present"),
+                    "ledger_row_count": activity_reconciliation.get("ledger_row_count"),
+                    "unique_event_id_count": activity_reconciliation.get("unique_event_id_count"),
+                    "ledger_category_counts": activity_reconciliation.get("category_counts"),
+                },
+                [] if ledger_materialized else ["canonical_transaction_ledger_not_materialized"],
+            )
+            coverage["transfers_income_corporate_actions"] = _coverage(
+                "broker_history_classified",
+                {
+                    "transfers_classified": True,
+                    "income_classified": True,
+                    "corporate_actions_classified": True,
+                },
+                [],
+            )
+        lot_reconciliation = reconciliation["tax_lots_and_realized_results"]
+        if lot_reconciliation.get("status") in {
+            "open_lots_reconciled_realized_results_pending",
+            "open_lots_and_online_security_realized_reconciled_archive_realized_pending",
+        }:
+            coverage["tax_lots"] = _coverage(
+                lot_reconciliation["status"],
+                {
+                    "current_open_lot_count": lot_reconciliation.get("current_open_lot_count"),
+                    "current_lots_with_cost_basis_count": lot_reconciliation.get("current_lots_with_cost_basis_count"),
+                    "current_lots_with_open_date_count": lot_reconciliation.get("current_lots_with_open_date_count"),
+                    "realized_summary_row_count": lot_reconciliation.get("realized_summary_row_count"),
+                    "online_security_realized_max_abs_difference_eur": lot_reconciliation.get("online_security_realized_max_abs_difference_eur"),
+                    "archive_realized_base_currency_reproduction_pending": lot_reconciliation.get("archive_realized_base_currency_reproduction_pending"),
+                },
+                ["realized_results_reconciliation_pending"],
+            )
+        mark_reconciliation = reconciliation["marks_and_fx"]
+        if mark_reconciliation.get("status") == "broker_statement_reconciled_external_marks_pending":
+            coverage["marks"] = _coverage(
+                mark_reconciliation["status"],
+                {
+                    "canonical_source": "ibkr_statement_close",
+                    "canonical_status": "current_statement",
+                    "nav_component_difference_eur": mark_reconciliation.get("nav_component_difference_eur"),
+                    "position_value_to_nav_max_abs_difference_eur": mark_reconciliation.get("position_value_to_nav_max_abs_difference_eur"),
+                    "required_fx_rate_missing_count": mark_reconciliation.get("required_fx_rate_missing_count"),
+                },
+                ["external_mark_reasonableness_check_pending"],
+            )
+
     deployable_blocker_set = {
         blocker
         for domain in ("positions", "cash", "liabilities", "transactions", "tax_lots", "marks")
@@ -239,6 +366,7 @@ def build_stage1_account_truth(
             for exception_id in exception_validation.summary.get("open_blocking_ids", [])
         )
     deployable_blocker_set.update(exception_blockers)
+    deployable_blocker_set.update(reconciliation_blockers)
     if owner_profile is None or not owner_profile.liquidity_needs_confirmed:
         deployable_blocker_set.add("near_term_liquidity_requirements_not_confirmed")
     deployable_blockers = sorted(deployable_blocker_set)
@@ -255,9 +383,10 @@ def build_stage1_account_truth(
 
     all_blockers = sorted({
         blocker for domain in coverage.values() for blocker in domain["blockers"]
-    } | evidence_blockers | exception_blockers)
+    } | evidence_blockers | exception_blockers | reconciliation_blockers)
     observed_domains = sum(
-        domain["status"] == "observed_not_reconciled" for domain in coverage.values()
+        domain["status"] not in {"incomplete", "not_observed", "not_classified", "not_determined"}
+        for domain in coverage.values()
     )
     return {
         "artifact": {
@@ -312,6 +441,12 @@ def build_stage1_account_truth(
                 "summary": {"raw_account_records_included": False},
             }
         ),
+        "account_reconciliation": dict(reconciliation) if reconciliation_valid else {
+            "status": "not_supplied_or_invalid",
+            "raw_records_included": False,
+            "account_ids_included": False,
+            "symbols_included": False,
+        },
         "blockers": all_blockers,
         "controls": {
             "broker_sync_performed": False,
@@ -353,6 +488,11 @@ def main() -> int:
         help="Frozen authenticated SnapTrade scope exported from the credentialed runtime",
     )
     parser.add_argument(
+        "--reconciliation-artifact",
+        type=pathlib.Path,
+        help="Redacted Stage 1 IBKR reconciliation artifact",
+    )
+    parser.add_argument(
         "--exception-register",
         type=pathlib.Path,
         default=DEFAULT_EXCEPTION_REGISTER_PATH,
@@ -387,6 +527,10 @@ def main() -> int:
             )
             if args.evidence_manifest else None
         )
+        reconciliation = (
+            json.loads(args.reconciliation_artifact.read_text(encoding="utf-8"))
+            if args.reconciliation_artifact else None
+        )
         exception_validation = validate_exception_register(
             args.exception_register,
             expected_profile_id=profile.profile_id,
@@ -396,6 +540,7 @@ def main() -> int:
             owner_profile=profile,
             evidence_validation=evidence_validation,
             exception_validation=exception_validation,
+            reconciliation=reconciliation,
         )
     except Exception as exc:
         print(f"Stage 1 account-truth build failed: {exc}", file=sys.stderr)
