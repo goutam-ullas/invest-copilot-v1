@@ -57,8 +57,11 @@ def _response_status(payload: bytes) -> tuple[str | None, str | None, str | None
         return None, None, None
     if root.tag.rsplit("}", 1)[-1] != "FlexStatementResponse":
         return None, None, None
-    status = root.findtext("Status")
-    return status, root.findtext("ReferenceCode"), root.findtext("ErrorCode")
+    values = {
+        child.tag.rsplit("}", 1)[-1]: (child.text or "").strip()
+        for child in root
+    }
+    return values.get("Status"), values.get("ReferenceCode"), values.get("ErrorCode")
 
 
 class FlexClient:

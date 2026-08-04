@@ -78,3 +78,14 @@ def test_flex_client_retries_generation_in_progress_then_fails_safely():
     with pytest.raises(FlexServiceError, match="IBKR code 1019") as exc:
         client.fetch(FlexWindow(date(2026, 1, 1), date(2026, 1, 2)))
     assert "do-not-leak" not in str(exc.value)
+
+
+def test_flex_client_reads_namespaced_error_envelopes():
+    session = _Session([
+        _Response(b"<FlexStatementResponse xmlns='urn:ibkr:flex'>"
+                  b"<Status>Fail</Status><ErrorCode>1015</ErrorCode>"
+                  b"</FlexStatementResponse>"),
+    ])
+    client = FlexClient(token="do-not-leak", query_id="123", session=session)
+    with pytest.raises(FlexServiceError, match="IBKR code 1015"):
+        client.fetch(FlexWindow(date(2026, 1, 1), date(2026, 1, 2)))
