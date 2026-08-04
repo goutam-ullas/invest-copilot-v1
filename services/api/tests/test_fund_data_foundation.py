@@ -13,6 +13,7 @@ from scripts.audit_fund_data_foundation import (
     audit_fund_data_foundation,
 )
 from app.fund_policy.measurement_config import load_measurement_profile, measurement_profile_from_payload
+from app.fund_policy.cost_assumptions import APPLICATION_RULE_BY_COMPONENT
 
 pytestmark = pytest.mark.unit
 
@@ -82,7 +83,7 @@ def _engine(*, complete_prices: bool = True):
         conn.execute(text("INSERT INTO portfolio_transactions VALUES ('owner')"))
         conn.execute(text("CREATE TABLE tax_config (owner_profile_id TEXT, jurisdiction TEXT, effective_date TEXT, methodology_version TEXT, specialist_confirmed_at TEXT, specialist_identity TEXT, evidence_hash TEXT, account_scope_hash TEXT)"))
         conn.execute(text("INSERT INTO tax_config VALUES ('test_owner', 'NL', '2026-08-01', 'v1', '2026-08-01', 'fixture-specialist', :hash, :hash)"), {"hash": "a" * 64})
-        conn.execute(text("CREATE TABLE fund_cost_assumptions (owner_profile_id TEXT, instrument_id TEXT, component TEXT, asof_date TEXT, value REAL, unit TEXT, source TEXT, model_version TEXT, evidence_hash TEXT)"))
+        conn.execute(text("CREATE TABLE fund_cost_assumptions (owner_profile_id TEXT, instrument_id TEXT, component TEXT, asof_date TEXT, value REAL, unit TEXT, source TEXT, model_version TEXT, evidence_hash TEXT, application_rule TEXT DEFAULT 'deduct_once', evidence_status TEXT DEFAULT 'validated')"))
         conn.execute(text("CREATE TABLE fund_benchmark_history (owner_profile_id TEXT, date TEXT, value REAL, policy_currency TEXT, constituent_version TEXT, methodology_version TEXT, source_vintage TEXT)"))
         conn.execute(text("CREATE TABLE portfolio_nav_history (owner_profile_id TEXT, date TEXT, nav REAL, currency TEXT, source_version TEXT)"))
         conn.execute(text("CREATE TABLE account_nav_history (date TEXT)"))
@@ -110,7 +111,11 @@ def _engine(*, complete_prices: bool = True):
             if item["status"] != "not_applicable"
         ]
         cost_rows = [
-            {"instrument": benchmark["id"], "component": component}
+            {
+                "instrument": benchmark["id"],
+                "component": component,
+                "rule": APPLICATION_RULE_BY_COMPONENT[component],
+            }
             for benchmark in measurement["policy_benchmarks"]
             for component in modeled_components
         ]
@@ -158,7 +163,7 @@ def _engine(*, complete_prices: bool = True):
         conn.execute(text("INSERT INTO fund_inflation_vintages VALUES ('pilot_project_owner_personal_fund_measurement','NL','prc_hicp_midx:NL:CP00',:d,:v,:r,:p,:p,:hash)"), [{**row, "hash": "d" * 64} for row in inflation_rows])
         conn.execute(text("INSERT INTO fund_benchmark_history VALUES ('test_owner',:d,:v,'EUR','v1','v1',:d)"), daily_rows)
         conn.execute(
-            text("INSERT INTO fund_cost_assumptions VALUES ('test_owner',:instrument,:component,'2026-08-01',0.0,'fraction','fixture','v1',:hash)"),
+            text("INSERT INTO fund_cost_assumptions VALUES ('test_owner',:instrument,:component,'2026-08-01',0.0,'fraction','fixture','v1',:hash,:rule,'validated')"),
             [{**row, "hash": "b" * 64} for row in cost_rows],
         )
         conn.execute(text("INSERT INTO portfolio_nav_history VALUES ('test_owner',:d,:v,'EUR','v1')"), daily_rows)
@@ -219,6 +224,47 @@ def test_inflation_levels_without_vintages_fail_point_in_time_requirement():
 
     assert inflation["status"] == "fail"
     assert "netherlands_inflation_first_release_and_revision_history_incomplete" in inflation["blockers"]
+
+
+def test_inflation_vintages_require_contiguous_months():
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text(
+            "DELETE FROM fund_inflation_vintages WHERE observation_month='2020-03-01'"
+        ))
+    report = _audit(engine)
+    inflation = next(item for item in report["requirements"] if item["id"] == "point_in_time_inflation")
+
+    assert inflation["status"] == "fail"
+    assert inflation["evidence"]["monthly_history_contiguous"] is False
+
+
+def test_research_only_cost_status_cannot_pass_canonical_gate():
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text(
+            "UPDATE fund_cost_assumptions SET evidence_status='execution_observation_required'"
+        ))
+    report = _audit(engine)
+    costs = next(item for item in report["requirements"] if item["id"] == "cost_and_tax_inputs")
+
+    assert costs["status"] == "fail"
+    assert costs["evidence"]["cost_values_and_lineage_valid"] is False
+
+
+def test_cost_component_application_rule_cannot_be_misassigned():
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text("""
+            UPDATE fund_cost_assumptions
+            SET application_rule='reported_embedded_in_issuer_net_return_do_not_deduct_again'
+            WHERE component='market_impact'
+        """))
+    report = _audit(engine)
+    costs = next(item for item in report["requirements"] if item["id"] == "cost_and_tax_inputs")
+
+    assert costs["status"] == "fail"
+    assert costs["evidence"]["cost_values_and_lineage_valid"] is False
 
 
 def test_canonical_policy_series_requires_complete_lineage():
@@ -341,7 +387,7 @@ def test_incomplete_cost_schema_unexpected_pairs_and_first_returns_fail_structur
     engine = _engine()
     with engine.begin() as conn:
         conn.execute(
-            text("INSERT INTO fund_cost_assumptions VALUES ('test_owner','unknown_sleeve','unknown_component','2026-08-01',0.0,'fraction','fixture','v1',:hash)"),
+            text("INSERT INTO fund_cost_assumptions VALUES ('test_owner','unknown_sleeve','unknown_component','2026-08-01',0.0,'fraction','fixture','v1',:hash,'deduct_once','validated')"),
             {"hash": "e" * 64},
         )
         first_date = conn.execute(text("SELECT MIN(date) FROM fund_performance_ledger")).scalar_one()

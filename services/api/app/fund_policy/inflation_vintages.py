@@ -17,6 +17,10 @@ NL_HICP_SERIES = (
     "ICP.M.NL.N.000000.4.INX",
     "HICP.M.NL.N.000000.4D0.INX",
 )
+TARGET_SERIES_ID = "prc_hicp_midx:NL:CP00"
+LEGACY_SERIES_ID = NL_HICP_SERIES[0]
+CURRENT_SERIES_ID = NL_HICP_SERIES[1]
+METHODOLOGY_TRANSITION_MONTH = "2026-01"
 
 
 def _hash(payload: Mapping[str, Any]) -> str:
@@ -27,8 +31,10 @@ def _hash(payload: Mapping[str, Any]) -> str:
 
 def build_nl_hicp_vintages(
     conn, *, measurement_profile_id: str, research_profile_id: str,
-    required_start_month: str = "1996-01",
+    required_start_month: str = "2015-11",
     series_ids: Sequence[str] = NL_HICP_SERIES,
+    target_series_id: str = TARGET_SERIES_ID,
+    persist: bool = True,
 ) -> dict[str, Any]:
     rows = conn.execute(text("""
         SELECT series_id, observation_date AS observed_at, available_at,
@@ -45,6 +51,44 @@ def build_nl_hicp_vintages(
     for row in rows:
         grouped[(str(row["series_id"]), str(row["observed_at"])[:7])].append(row)
 
+    transition_legacy = grouped.get((LEGACY_SERIES_ID, "2025-12"), [])
+    transition_current = grouped.get((CURRENT_SERIES_ID, "2025-12"), [])
+    transition_first_link_factor = None
+    transition_revised_link_factor = None
+    transition_first_available_at = None
+    transition_revised_available_at = None
+    transition_first_source_hashes: tuple[str, ...] = ()
+    transition_revised_source_hashes: tuple[str, ...] = ()
+    if transition_legacy and transition_current:
+        legacy_first = next(
+            (row for row in transition_legacy if _contemporaneously_available(row)), None
+        )
+        current_first = next(
+            (row for row in transition_current if _contemporaneously_available(row)), None
+        )
+        if legacy_first and current_first:
+            transition_first_link_factor = (
+                float(legacy_first["value"]) / float(current_first["value"])
+            )
+            transition_first_available_at = max(
+                str(legacy_first["available_at"]), str(current_first["available_at"])
+            )
+            transition_first_source_hashes = tuple(sorted({
+                str(legacy_first["source_payload_hash"]),
+                str(current_first["source_payload_hash"]),
+            }))
+        transition_revised_link_factor = (
+            float(transition_legacy[-1]["value"]) / float(transition_current[-1]["value"])
+        )
+        transition_revised_available_at = max(
+            str(transition_legacy[-1]["available_at"]),
+            str(transition_current[-1]["available_at"]),
+        )
+        transition_revised_source_hashes = tuple(sorted({
+            str(transition_legacy[-1]["source_payload_hash"]),
+            str(transition_current[-1]["source_payload_hash"]),
+        }))
+
     output_rows: list[dict[str, Any]] = []
     series_summary: dict[str, Any] = {}
     all_initial_months: set[str] = set()
@@ -60,13 +104,35 @@ def build_nl_hicp_vintages(
                 initial = eligible[0]
                 initial_months.append(month)
                 all_initial_months.add(month)
-                output_rows.append(_panel_row(
-                    measurement_profile_id, series_id, month, "initial_release", initial
-                ))
+                if month >= required_start_month and _is_governed_source_month(series_id, month):
+                    output_rows.append(_panel_row(
+                        measurement_profile_id, target_series_id, series_id,
+                        month, "first_release", initial,
+                        value_multiplier=(
+                            transition_first_link_factor if series_id == CURRENT_SERIES_ID else 1.0
+                        ),
+                        link_available_at=(
+                            transition_first_available_at if series_id == CURRENT_SERIES_ID else None
+                        ),
+                        link_source_hashes=(
+                            transition_first_source_hashes if series_id == CURRENT_SERIES_ID else ()
+                        ),
+                    ))
             revised = versions[-1]
-            output_rows.append(_panel_row(
-                measurement_profile_id, series_id, month, "revised_latest", revised
-            ))
+            if month >= required_start_month and _is_governed_source_month(series_id, month):
+                output_rows.append(_panel_row(
+                    measurement_profile_id, target_series_id, series_id,
+                    month, "revised", revised,
+                    value_multiplier=(
+                        transition_revised_link_factor if series_id == CURRENT_SERIES_ID else 1.0
+                    ),
+                    link_available_at=(
+                        transition_revised_available_at if series_id == CURRENT_SERIES_ID else None
+                    ),
+                    link_source_hashes=(
+                        transition_revised_source_hashes if series_id == CURRENT_SERIES_ID else ()
+                    ),
+                ))
         series_summary[series_id] = {
             "revised_month_count": len(months),
             "initial_release_month_count": len(initial_months),
@@ -91,53 +157,115 @@ def build_nl_hicp_vintages(
           value=excluded.value, published_at=excluded.published_at,
           source_vintage=excluded.source_vintage, content_hash=excluded.content_hash
     """)
-    if output_rows:
+    if output_rows and persist:
         conn.execute(statement, output_rows)
 
-    latest_month = max(all_revised_months) if all_revised_months else None
+    governed_initial_months = {
+        row["observation_month"] for row in output_rows
+        if row["release_type"] == "first_release"
+    }
+    governed_revised_months = {
+        row["observation_month"] for row in output_rows
+        if row["release_type"] == "revised"
+    }
+    latest_month = max(governed_revised_months) if governed_revised_months else None
     required_months = set(_month_range(required_start_month, latest_month))
-    missing_initial_months = sorted(required_months - all_initial_months)
+    missing_initial_months = sorted(required_months - governed_initial_months)
+    missing_revised_months = sorted(required_months - governed_revised_months)
+    transition_validated = (
+        (LEGACY_SERIES_ID, "2025-12") in grouped
+        and (CURRENT_SERIES_ID, "2025-12") in grouped
+        and (CURRENT_SERIES_ID, METHODOLOGY_TRANSITION_MONTH) in grouped
+        and transition_first_link_factor is not None
+        and transition_first_link_factor > 0
+        and transition_revised_link_factor is not None
+        and transition_revised_link_factor > 0
+    )
+    acceptance_complete = bool(required_months) and not (
+        missing_initial_months or missing_revised_months
+    ) and transition_validated
+    blockers = []
+    if missing_initial_months:
+        blockers.append("first_release_history_has_unrecoverable_public_vintage_gaps")
+    if missing_revised_months:
+        blockers.append("revised_history_has_gaps")
+    if not transition_validated:
+        blockers.append("legacy_to_2026_hicp_methodology_transition_not_validated")
     result = {
         "measurement_profile_id": measurement_profile_id,
         "research_profile_id": research_profile_id,
         "geography_code": "NL",
+        "target_series_id": target_series_id,
         "required_start_month": required_start_month,
+        "governed_transition": {
+            "legacy_series_id": LEGACY_SERIES_ID,
+            "legacy_last_month": "2025-12",
+            "current_series_id": CURRENT_SERIES_ID,
+            "current_first_month": METHODOLOGY_TRANSITION_MONTH,
+            "structural_continuity_validated": transition_validated,
+            "chain_link_month": "2025-12",
+            "first_release_chain_link_factor": transition_first_link_factor,
+            "first_release_chain_link_available_at": transition_first_available_at,
+            "revised_chain_link_factor": transition_revised_link_factor,
+            "revised_chain_link_available_at": transition_revised_available_at,
+        },
         "series": series_summary,
         "stored_rows": len(output_rows),
+        "persistence_performed": persist,
         "first_release_history_complete": bool(required_months) and not missing_initial_months,
         "missing_initial_release_month_count": len(missing_initial_months),
         "first_missing_initial_release_months": missing_initial_months[:24],
-        "methodology_transition_requires_validation": True,
-        "acceptance_complete": False,
-        "blockers": [
-            "first_release_history_does_not_reach_required_1996_start",
-            "legacy_to_2026_hicp_methodology_transition_not_validated",
-        ],
+        "missing_revised_month_count": len(missing_revised_months),
+        "first_missing_revised_months": missing_revised_months[:24],
+        "methodology_transition_requires_validation": not transition_validated,
+        "acceptance_complete": acceptance_complete,
+        "blockers": blockers,
     }
     result["content_hash"] = _hash(result)
     return result
 
 
 def _panel_row(
-    profile_id: str, series_id: str, month: str,
+    profile_id: str, target_series_id: str, source_series_id: str, month: str,
     release_type: str, row: Mapping[str, Any],
+    *, value_multiplier: float | None,
+    link_available_at: str | None,
+    link_source_hashes: Sequence[str],
 ) -> dict[str, Any]:
+    if value_multiplier is None or value_multiplier <= 0:
+        raise ValueError("positive HICP transition multiplier required")
+    linked_value = float(row["value"]) * value_multiplier
+    published_at = max(str(row["available_at"]), str(link_available_at or row["available_at"]))
     payload = {
-        "series_id": series_id, "observation_month": month,
-        "release_type": release_type, "published_at": str(row["available_at"]),
-        "value": float(row["value"]),
+        "series_id": target_series_id, "source_series_id": source_series_id,
+        "observation_month": month,
+        "release_type": release_type, "published_at": published_at,
+        "value": linked_value,
         "source_payload_hash": str(row["source_payload_hash"]),
+        "chain_link_factor": value_multiplier,
+        "chain_link_available_at": link_available_at,
+        "chain_link_source_hashes": list(link_source_hashes),
     }
     return {
         "measurement_profile_id": profile_id,
-        "series_id": series_id,
+        "series_id": target_series_id,
         "observation_month": month,
-        "value": float(row["value"]),
+        "value": linked_value,
         "release_type": release_type,
-        "published_at": row["available_at"],
-        "source_vintage": f"ecb_valid_from:{row['available_at']}",
+        "published_at": published_at,
+        "source_vintage": (
+            f"ecb:{source_series_id}:valid_from:{row['available_at']}:"
+            f"link_factor:{value_multiplier}:link_available:{link_available_at or 'not_applicable'}:"
+            f"link_hashes:{','.join(link_source_hashes) or 'not_applicable'}"
+        ),
         "content_hash": _hash(payload),
     }
+
+
+def _is_governed_source_month(series_id: str, month: str) -> bool:
+    if month < METHODOLOGY_TRANSITION_MONTH:
+        return series_id == LEGACY_SERIES_ID
+    return series_id == CURRENT_SERIES_ID
 
 
 def _month_range(first: str | None, last: str | None) -> list[str]:

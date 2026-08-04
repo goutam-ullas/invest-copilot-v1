@@ -39,6 +39,7 @@ def test_pilot_contract_is_structurally_valid_but_decision_incomplete():
     assert assessment["status"] == "fail"
     assert "cash_hurdle_history_chain_incomplete" in assessment["blockers"]
     assert "policy_benchmark_not_accepted:inflation_linked_bonds" in assessment["blockers"]
+    assert "research_alignment_acceptance_evidence_invalid" not in assessment["blockers"]
     assert assessment["evidence"]["capital_deployment_authorized"] is False
 
 
@@ -62,6 +63,16 @@ def test_contract_requires_policy_currency_and_complete_hedge_formula():
 
     assert "benchmark_currency_must_match_policy_currency:global_equity" in issues
     assert "invalid_fully_hedged_return_formula" in issues
+
+
+def test_research_fx_acceptance_is_hash_bound():
+    payload = copy.deepcopy(load_measurement_profile().payload)
+    payload["return_policy"]["currency_translation"]["research_alignment_acceptance_sha256"] = "0" * 64
+    profile = measurement_profile_from_payload(payload)
+
+    assert "research_alignment_acceptance_evidence_invalid" in assess_measurement_profile(
+        profile, _owner()
+    )["blockers"]
 
 
 def test_owner_currency_and_tax_binding_fail_closed():

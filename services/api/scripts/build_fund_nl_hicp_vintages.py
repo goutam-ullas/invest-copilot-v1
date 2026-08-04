@@ -23,6 +23,11 @@ from scripts.audit_starting_portfolio import _ensure_env  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--json-out", type=pathlib.Path, required=True)
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Persist the governed panel; preview mode is read-only by default",
+    )
     args = parser.parse_args()
     _ensure_env()
     profile = load_measurement_profile()
@@ -33,6 +38,7 @@ def main() -> int:
         result = build_nl_hicp_vintages(
             conn, measurement_profile_id=profile.profile_id,
             research_profile_id=research["research_profile_id"],
+            persist=args.apply,
         )
     args.json_out.parent.mkdir(parents=True, exist_ok=True)
     args.json_out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")

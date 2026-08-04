@@ -32,6 +32,10 @@ from app.fund_policy.measurement_config import (  # noqa: E402
     assess_measurement_profile,
     load_measurement_profile,
 )
+from app.fund_policy.cost_assumptions import (  # noqa: E402
+    APPLICATION_RULE_BY_COMPONENT,
+    CANONICAL_EVIDENCE_BY_COMPONENT,
+)
 from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile  # noqa: E402
 
 
@@ -422,6 +426,12 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile, 
         and releases["revised"] >= releases["first_release"]
         for releases in publications_by_month.values()
     )
+    observed_months = sorted(first_months | revised_months)
+    contiguous_months = True
+    for earlier, later in zip(observed_months, observed_months[1:]):
+        ey, em = map(int, earlier.split("-"))
+        ly, lm = map(int, later.split("-"))
+        contiguous_months = contiguous_months and (ly * 12 + lm == ey * 12 + em + 1)
     time_bounded = _bounded_dates([row["published_at"] for row in rows], now)
     valid = all(
         row.get("release_type") in {"first_release", "revised"}
@@ -436,6 +446,7 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile, 
         and first_months == revised_months
         and len(release_keys) == len(set(release_keys))
         and release_order_valid
+        and contiguous_months
         and time_bounded
         and valid
     )
@@ -452,6 +463,7 @@ def _canonical_inflation_coverage(conn, inspector, profile: MeasurementProfile, 
             "lineage_complete": valid,
             "duplicate_release_keys": len(release_keys) - len(set(release_keys)),
             "release_order_valid": release_order_valid,
+            "monthly_history_contiguous": contiguous_months,
             "time_bounded_and_fresh": time_bounded,
         },
         blockers,
@@ -672,6 +684,7 @@ def audit_fund_data_foundation(
             {
                 "owner_profile_id", "instrument_id", "component", "asof_date",
                 "value", "unit", "source", "model_version", "evidence_hash",
+                "application_rule", "evidence_status",
             },
             date_column="asof_date",
             where_sql="WHERE owner_profile_id=:owner_profile_id",
@@ -684,7 +697,8 @@ def audit_fund_data_foundation(
         if cost_evidence["schema_complete"]:
             cost_rows = _rows(
                 conn,
-                """SELECT component, asof_date, instrument_id, value, unit, source, model_version, evidence_hash
+                """SELECT component, asof_date, instrument_id, value, unit, source, model_version,
+                          evidence_hash, application_rule, evidence_status
                    FROM fund_cost_assumptions WHERE owner_profile_id=:owner_profile_id""",
                 {"owner_profile_id": owner_profile_id},
             )
@@ -696,6 +710,12 @@ def audit_fund_data_foundation(
                 and float(row["value"]) >= 0
                 and row["unit"] in {"fraction", "basis_points", "eur_per_trade"}
                 and all(str(row.get(field) or "").strip() for field in ("source", "model_version"))
+                and str(row.get("application_rule") or "")
+                    == APPLICATION_RULE_BY_COMPONENT.get(str(row.get("component") or ""))
+                and str(row.get("evidence_status") or "")
+                    in CANONICAL_EVIDENCE_BY_COMPONENT.get(
+                        str(row.get("component") or ""), set()
+                    )
                 and bool(re.fullmatch(r"[0-9a-f]{64}", str(row.get("evidence_hash") or "")))
                 for row in cost_rows
             ) and len(observed_cost_pairs) == len(cost_rows) and _bounded_dates([row["asof_date"] for row in cost_rows], now)

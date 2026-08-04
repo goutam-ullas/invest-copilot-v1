@@ -1,7 +1,7 @@
 """Canonical stores for account-independent fund measurement and calibration evidence."""
 from __future__ import annotations
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 
 def upgrade(conn) -> None:
@@ -51,9 +51,22 @@ def upgrade(conn) -> None:
           source TEXT NOT NULL,
           model_version TEXT NOT NULL,
           evidence_hash TEXT NOT NULL,
+          application_rule TEXT NOT NULL DEFAULT 'unresolved',
+          evidence_status TEXT NOT NULL DEFAULT 'unresolved',
           PRIMARY KEY (owner_profile_id, instrument_id, component, asof_date, model_version)
         )
     """))
+    cost_columns = {
+        str(column["name"]) for column in inspect(conn).get_columns("fund_cost_assumptions")
+    }
+    if "application_rule" not in cost_columns:
+        conn.execute(text(
+            "ALTER TABLE fund_cost_assumptions ADD COLUMN application_rule TEXT NOT NULL DEFAULT 'unresolved'"
+        ))
+    if "evidence_status" not in cost_columns:
+        conn.execute(text(
+            "ALTER TABLE fund_cost_assumptions ADD COLUMN evidence_status TEXT NOT NULL DEFAULT 'unresolved'"
+        ))
     conn.execute(text(f"""
         CREATE TABLE IF NOT EXISTS fund_macro_source_vintages (
           research_profile_id TEXT NOT NULL,

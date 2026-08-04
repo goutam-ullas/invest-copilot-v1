@@ -159,6 +159,14 @@ def validate_measurement_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
                 issues.append("invalid_fx_quote_convention")
             if fx.get("same_valuation_timestamp_required") is not True:
                 issues.append("same_valuation_timestamp_required")
+            if fx.get("research_alignment_owner_accepted") is True:
+                if not str(fx.get("research_alignment_acceptance_reference") or "").strip():
+                    issues.append("research_alignment_acceptance_reference_required")
+                if not re.fullmatch(
+                    r"[0-9a-f]{64}",
+                    str(fx.get("research_alignment_acceptance_sha256") or ""),
+                ):
+                    issues.append("research_alignment_acceptance_sha256_required")
             if fx.get("unhedged_return_formula") != "(1 + local_total_return) * (1 + fx_return) - 1":
                 issues.append("invalid_unhedged_return_formula")
             for field in ("fx_series_lineage_required", "hedge_cost_required"):
@@ -291,6 +299,24 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
         issuer_hash_valid = False
     if not issuer_hash_valid:
         blockers.append("measurement_contract_official_issuer_history_evidence_invalid")
+
+    fx = payload["return_policy"]["currency_translation"]
+    if fx.get("research_alignment_owner_accepted") is True:
+        acceptance_path = (
+            _REPO_ROOT / str(fx.get("research_alignment_acceptance_reference") or "")
+        ).resolve()
+        acceptance_hash_valid = False
+        try:
+            acceptance_hash_valid = (
+                acceptance_path.is_relative_to(_REPO_ROOT)
+                and acceptance_path.is_file()
+                and hashlib.sha256(acceptance_path.read_bytes()).hexdigest()
+                == fx.get("research_alignment_acceptance_sha256")
+            )
+        except OSError:
+            acceptance_hash_valid = False
+        if not acceptance_hash_valid:
+            blockers.append("research_alignment_acceptance_evidence_invalid")
 
     hurdles = payload["hurdles"]
     for hurdle_id in ("cash", "inflation"):
