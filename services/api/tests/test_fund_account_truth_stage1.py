@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -9,6 +10,7 @@ from scripts.build_fund_account_truth_stage1 import (
     DEFAULT_EXCEPTION_REGISTER_PATH,
     _active_snaptrade_scope,
     _portfolio_email,
+    _tax_reserve_evidence_valid,
     build_stage1_account_truth,
 )
 from app.fund_policy.account_evidence import EvidenceValidation
@@ -140,12 +142,13 @@ def test_unscoped_or_empty_ledgers_are_explicit_blockers():
     assert "realized_gain_history_missing_or_empty" in report["coverage"]["tax_lots"]["blockers"]
 
 
-def test_confirmed_owner_liquidity_is_distinct_from_unreconciled_tax_reserve():
+def test_confirmed_owner_liquidity_and_bound_tax_reserve_are_distinct_controls():
     report = build_stage1_account_truth(_audit(), owner_profile=load_owner_profile())
     blockers = report["coverage"]["deployable_capital"]["blockers"]
 
     assert "near_term_liquidity_requirements_not_confirmed" not in blockers
-    assert "tax_reserve_amount_not_determined" in blockers
+    assert "tax_reserve_amount_not_determined" not in blockers
+    assert "tax_reserve_evidence_invalid_or_unbound" not in blockers
     assert report["owner_mandate_facts"]["planned_withdrawal_count"] == 0
     assert report["owner_mandate_facts"]["minimum_owner_liquidity_reserve"] == {
         "amount": 0.0,
@@ -154,6 +157,13 @@ def test_confirmed_owner_liquidity_is_distinct_from_unreconciled_tax_reserve():
     assert report["owner_mandate_facts"]["emergency_reserve_location"] == "outside_mandate"
     assert report["owner_mandate_facts"]["tax_reserve_retained_within_mandate"] is True
     assert report["owner_mandate_facts"]["tax_payment_source"] == "outside_mandate"
+    assert report["coverage"]["deployable_capital"]["evidence"]["tax_reserve"]["evidence_valid"] is True
+
+
+def test_tax_reserve_evidence_hash_is_fail_closed():
+    profile = replace(load_owner_profile(), tax_reserve_evidence_sha256="0" * 64)
+
+    assert _tax_reserve_evidence_valid(profile) is False
 
 
 def test_private_evidence_validation_is_propagated_without_raw_records():

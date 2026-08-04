@@ -25,9 +25,11 @@ def test_pilot_profile_records_confirmed_owner_answers_without_closing_open_fact
     assert profile.tax_reserve_retained_within_mandate is True
     assert profile.tax_payment_source == "outside_mandate"
     assert profile.tax_reserve_methodology == "conservative_box3_estimate"
-    assert profile.tax_reserve_status == "pending_tax_base_inputs"
-    assert profile.tax_reserve_amount is None
+    assert profile.tax_reserve_status == "amount_confirmed"
+    assert profile.tax_reserve_amount == 3036.01
     assert profile.tax_reserve_currency == "EUR"
+    assert profile.tax_reserve_evidence_path == "docs/fund/nl-box3-tax-reserve-2026-08-04.json"
+    assert len(profile.tax_reserve_evidence_sha256) == 64
     assert profile.custodians[0]["provider"] == "IBKR Ireland"
     assert profile.liabilities_confirmed is True
     assert profile.relevant_liabilities == ()

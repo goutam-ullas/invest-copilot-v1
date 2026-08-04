@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "policy_id": "nl_box3_2026_provisional",
+  "assessment_year": 2026,
+  "currency": "EUR",
+  "valuation_date": "2026-01-01",
+  "deemed_return_rates": {
+    "bank_deposits": 0.0128,
+    "investments_and_other_assets": 0.06,
+    "deductible_debts": 0.027
+  },
+  "tax_rate": 0.36,
+  "exemption_per_person": 59357,
+  "debt_threshold_per_person": 3800,
+  "primary_source": "https://www.belastingdienst.nl/wps/wcm/connect/nl/box-3/content/berekening-box-3-inkomen-2026",
+  "source_checked_on": "2026-08-04",
+  "status": "provisional_subject_to_tax_review"
+}

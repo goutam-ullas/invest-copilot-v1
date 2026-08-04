@@ -6,6 +6,7 @@ represent an unsigned machine report as a completed reconciliation.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import sys
@@ -34,6 +35,39 @@ DEFAULT_EXCEPTION_REGISTER_PATH = (
     / "fund"
     / "stage1-exception-register-2026-08-03.json"
 )
+
+
+def _tax_reserve_evidence_valid(owner_profile: OwnerProfile | None) -> bool:
+    if (
+        owner_profile is None
+        or owner_profile.tax_reserve_amount is None
+        or not owner_profile.tax_reserve_evidence_path
+        or not owner_profile.tax_reserve_evidence_sha256
+    ):
+        return False
+    repository_root = pathlib.Path(__file__).resolve().parents[3]
+    evidence_path = (repository_root / owner_profile.tax_reserve_evidence_path).resolve()
+    try:
+        evidence_path.relative_to(repository_root)
+        data = evidence_path.read_bytes()
+        payload = json.loads(data.decode("utf-8"))
+        artifact_reserve = float(
+            payload.get("calculation", {}).get("provisional_reserve_eur")
+        )
+    except (TypeError, ValueError, OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    assumptions = owner_profile.tax_reserve_planning_assumptions
+    return bool(
+        hashlib.sha256(data).hexdigest() == owner_profile.tax_reserve_evidence_sha256
+        and payload.get("schema_version") == "1.0"
+        and payload.get("artifact") == "provisional_nl_box3_tax_reserve"
+        and payload.get("owner_profile_id") == owner_profile.profile_id
+        and payload.get("assessment_year") == assumptions.get("assessment_year")
+        and payload.get("currency") == owner_profile.tax_reserve_currency
+        and abs(artifact_reserve - owner_profile.tax_reserve_amount) <= 0.005
+        and payload.get("controls", {}).get("capital_deployment_authorized") is False
+        and payload.get("controls", {}).get("orders_created") is False
+    )
 
 
 def _coverage(status: str, evidence: dict[str, Any], blockers: list[str]) -> dict[str, Any]:
@@ -361,6 +395,7 @@ def build_stage1_account_truth(
         for domain in ("positions", "cash", "liabilities", "transactions", "tax_lots", "marks")
         for blocker in coverage[domain]["blockers"]
     }
+    tax_reserve_evidence_valid = _tax_reserve_evidence_valid(owner_profile)
     if owner_profile is None:
         deployable_blocker_set.add("tax_reserve_policy_not_confirmed")
     elif (
@@ -368,6 +403,11 @@ def build_stage1_account_truth(
         and owner_profile.tax_reserve_amount is None
     ):
         deployable_blocker_set.add("tax_reserve_amount_not_determined")
+    elif (
+        owner_profile.tax_reserve_retained_within_mandate
+        and not tax_reserve_evidence_valid
+    ):
+        deployable_blocker_set.add("tax_reserve_evidence_invalid_or_unbound")
     evidence_blockers = (
         set(evidence_validation.blockers)
         if evidence_validation is not None
@@ -404,6 +444,9 @@ def build_stage1_account_truth(
                 "status": owner_profile.tax_reserve_status,
                 "amount": owner_profile.tax_reserve_amount,
                 "currency": owner_profile.tax_reserve_currency,
+                "evidence_path": owner_profile.tax_reserve_evidence_path,
+                "evidence_sha256": owner_profile.tax_reserve_evidence_sha256,
+                "evidence_valid": tax_reserve_evidence_valid,
             } if owner_profile else None,
         },
         deployable_blockers,

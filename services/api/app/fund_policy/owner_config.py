@@ -102,6 +102,9 @@ class OwnerProfile:
     tax_reserve_status: str
     tax_reserve_amount: float | None
     tax_reserve_currency: str
+    tax_reserve_planning_assumptions: Mapping[str, Any]
+    tax_reserve_evidence_path: str | None
+    tax_reserve_evidence_sha256: str | None
     liabilities_confirmed: bool
     relevant_liabilities: tuple[Mapping[str, Any], ...]
     liquidity_needs_confirmed: bool
@@ -289,8 +292,31 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
             issues.append("invalid_tax_reserve_amount")
         if reserve_status == "amount_confirmed" and reserve_amount is None:
             issues.append("confirmed_tax_reserve_amount_required")
+        if reserve_status == "amount_confirmed":
+            if not str(tax_reserve.get("evidence_path") or "").strip():
+                issues.append("confirmed_tax_reserve_evidence_path_required")
+            digest = str(tax_reserve.get("evidence_sha256") or "").lower()
+            if len(digest) != 64 or any(character not in "0123456789abcdef" for character in digest):
+                issues.append("confirmed_tax_reserve_evidence_sha256_required")
         if len(str(tax_reserve.get("currency") or "").strip()) != 3:
             issues.append("invalid_tax_reserve_currency")
+        assumptions = tax_reserve.get("planning_assumptions")
+        if not isinstance(assumptions, Mapping):
+            issues.append("tax_reserve_planning_assumptions_object_required")
+        else:
+            year = assumptions.get("assessment_year")
+            if not isinstance(year, int) or isinstance(year, bool) or year < 2000:
+                issues.append("invalid_tax_reserve_assessment_year")
+            if not isinstance(assumptions.get("fiscal_partner"), bool):
+                issues.append("tax_reserve_fiscal_partner_boolean_required")
+            for field in (
+                "outside_bank_deposits_eur",
+                "outside_investments_and_other_assets_eur",
+                "deductible_debts_eur",
+            ):
+                value = assumptions.get(field)
+                if not _is_finite_number(value) or value < 0:
+                    issues.append(f"invalid_tax_reserve_{field}")
     if objective.get("primary") not in OBJECTIVE_TYPES:
         issues.append("invalid_primary_objective")
     if len(str(objective.get("currency") or "").strip()) != 3:
@@ -566,6 +592,15 @@ def load_owner_profile(path: str | Path = DEFAULT_OWNER_PROFILE_PATH) -> OwnerPr
             if tax_reserve.get("amount") is not None else None
         ),
         tax_reserve_currency=str(tax_reserve["currency"]).upper(),
+        tax_reserve_planning_assumptions=dict(tax_reserve["planning_assumptions"]),
+        tax_reserve_evidence_path=(
+            str(tax_reserve["evidence_path"])
+            if tax_reserve.get("evidence_path") else None
+        ),
+        tax_reserve_evidence_sha256=(
+            str(tax_reserve["evidence_sha256"]).lower()
+            if tax_reserve.get("evidence_sha256") else None
+        ),
         liabilities_confirmed=bool(liabilities["confirmed"]),
         relevant_liabilities=tuple(dict(item) for item in liabilities["relevant_obligations"]),
         liquidity_needs_confirmed=bool(liquidity["confirmed"]),
