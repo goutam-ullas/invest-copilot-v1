@@ -41,6 +41,9 @@ def _headers(section: str) -> list[str]:
 
 
 def test_required_headers_track_current_ibkr_flex_field_names():
+    assert set(_headers("account_information")) == {
+        "accountid", "currency", "dateopened",
+    }
     assert set(_headers("fx_rates")) == {"datetime", "fromcurrency", "tocurrency", "rate"}
     assert {
         "fromdate", "todate", "interestaccrual", "accrualreversal",
@@ -60,10 +63,6 @@ def test_required_headers_track_current_ibkr_flex_field_names():
 def _value(header: str) -> str:
     if header == "accountid":
         return "private-account-1"
-    if header == "primaryemail":
-        return "contact@example.com"
-    if header == "ibentity":
-        return "IBIE"
     if header == "dateopened":
         return "2024-01-01"
     if header in {

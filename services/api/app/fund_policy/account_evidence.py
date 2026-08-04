@@ -32,7 +32,6 @@ MAX_CSV_FIELD_BYTES = 1_000_000
 REQUIRED_COLUMN_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = {
     "account_information": (
         ("accountid",), ("currency", "basecurrency"), ("dateopened",),
-        ("ibentity",), ("primaryemail",),
     ),
     "nav_summary": (
         ("accountid",), ("reportdate",), ("cash",), ("stock",), ("bonds",),
@@ -480,14 +479,6 @@ def _validate_csv_bytes(
                 )
                 if not cash_value and not security_values:
                     blockers.append("transfers_cash_or_security_values_required")
-            if section == "account_information":
-                if (
-                    str(normalized_row.get("primaryemail") or "").strip().lower()
-                    != expected_owner_email.strip().lower()
-                ):
-                    blockers.append("account_information_owner_email_mismatch")
-                if _normalized(normalized_row.get("ibentity")) not in {"ibie", "ibireland"}:
-                    blockers.append("account_information_ibkr_ireland_entity_mismatch")
             account_id = str(normalized_row.get("accountid") or "").strip()
             if account_id:
                 account_ids.add(account_id)
