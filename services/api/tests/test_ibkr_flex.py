@@ -44,7 +44,9 @@ def test_flex_client_generates_and_retrieves_without_leaking_token():
     session = _Session([
         _Response(b"<FlexStatementResponse><Status>Success</Status>"
                   b"<ReferenceCode>456</ReferenceCode></FlexStatementResponse>"),
-        _Response(b"<FlexQueryResponse queryName='account-truth'/>")
+        _Response(b"<FlexQueryResponse queryName='account-truth'>"
+                  b"<FlexStatements count='1'><FlexStatement/>"
+                  b"</FlexStatements></FlexQueryResponse>")
     ])
     client = FlexClient(
         token="secret-token", query_id="123", session=session,
@@ -89,3 +91,20 @@ def test_flex_client_reads_namespaced_error_envelopes():
     client = FlexClient(token="do-not-leak", query_id="123", session=session)
     with pytest.raises(FlexServiceError, match="IBKR code 1015"):
         client.fetch(FlexWindow(date(2026, 1, 1), date(2026, 1, 2)))
+
+
+def test_flex_client_retries_undocumented_non_report_envelope():
+    session = _Session([
+        _Response(b"<FlexStatementResponse><Status>Success</Status>"
+                  b"<ReferenceCode>456</ReferenceCode></FlexStatementResponse>"),
+        _Response(b"<FlexQueryResponse type='AF'><Status/><ErrorCode/>"
+                  b"</FlexQueryResponse>"),
+        _Response(b"<FlexQueryResponse type='AF'><FlexStatements count='1'>"
+                  b"<FlexStatement/></FlexStatements></FlexQueryResponse>"),
+    ])
+    client = FlexClient(
+        token="do-not-leak", query_id="123", session=session,
+        poll_attempts=2, poll_interval_seconds=0, sleep=lambda _: None,
+    )
+    payload = client.fetch(FlexWindow(date(2026, 1, 1), date(2026, 1, 2)))
+    assert b"FlexStatements" in payload

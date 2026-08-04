@@ -55,13 +55,24 @@ def _response_status(payload: bytes) -> tuple[str | None, str | None, str | None
         root = ET.fromstring(payload)
     except ET.ParseError:
         return None, None, None
-    if root.tag.rsplit("}", 1)[-1] != "FlexStatementResponse":
-        return None, None, None
     values = {
-        child.tag.rsplit("}", 1)[-1]: (child.text or "").strip()
-        for child in root
+        element.tag.rsplit("}", 1)[-1]: (element.text or "").strip()
+        for element in root.iter()
     }
     return values.get("Status"), values.get("ReferenceCode"), values.get("ErrorCode")
+
+
+def _is_flex_report(payload: bytes) -> bool:
+    try:
+        root = ET.fromstring(payload)
+    except ET.ParseError:
+        return False
+    if root.tag.rsplit("}", 1)[-1] != "FlexQueryResponse":
+        return False
+    return any(
+        child.tag.rsplit("}", 1)[-1] == "FlexStatements"
+        for child in root
+    )
 
 
 class FlexClient:
@@ -104,9 +115,12 @@ class FlexClient:
                 raise FlexServiceError("retrieval", code)
             if status == "Fail":
                 raise FlexServiceError("retrieval", code)
-            if not response.content.lstrip().startswith(b"<"):
-                raise FlexServiceError("retrieval_non_xml")
-            return response.content
+            if _is_flex_report(response.content):
+                return response.content
+            if attempt + 1 < self._poll_attempts:
+                self._sleep(self._poll_interval_seconds * (attempt + 1))
+                continue
+            raise FlexServiceError("retrieval_non_report", code)
         raise FlexServiceError("retrieval")
 
     def _generate(self, window: FlexWindow) -> str:
