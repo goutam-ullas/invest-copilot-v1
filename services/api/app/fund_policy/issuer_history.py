@@ -1,0 +1,388 @@
+"""Acquire and normalize official issuer history without broker or database access."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import math
+import os
+import re
+from dataclasses import asdict, dataclass, replace
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
+import requests
+from lxml import etree
+from openpyxl import load_workbook
+
+
+MAX_SOURCE_BYTES = 25_000_000
+PARSER_VERSION = "1.1"
+_ISIN = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
+
+
+@dataclass(frozen=True)
+class IssuerSource:
+    instrument_id: str
+    sleeve: str
+    isin: str
+    provider: str
+    source_url: str
+    source_format: str
+    currency: str
+    series_semantics: str
+    expected_name: str
+    inception_date: str
+    minimum_observations: int
+    expected_use_of_income: str | None = None
+
+
+@dataclass(frozen=True)
+class FetchedIssuerSource:
+    raw: bytes
+    requested_url: str
+    final_url: str
+    redirect_urls: tuple[str, ...]
+    content_type: str
+    retrieved_at: str
+
+
+SOURCES = {
+    "global-equity-spdr-acwi-imi-acc": IssuerSource(
+        instrument_id="global-equity-spdr-acwi-imi-acc",
+        sleeve="global_equity",
+        isin="IE00B3YLTY66",
+        provider="State Street Global Advisors",
+        source_url=(
+            "https://www.ssga.com/library-content/products/fund-data/etfs/emea/"
+            "navhist-emea-en-spyi-gy.xlsx"
+        ),
+        source_format="ssga_nav_xlsx",
+        currency="USD",
+        series_semantics="official_accumulating_share_class_nav",
+        expected_name="State Street® SPDR® MSCI All Country World Investable Market UCITS ETF (Acc)",
+        inception_date="2011-05-13",
+        minimum_observations=2500,
+    ),
+    "inflation-bonds-ishares-eur-linked": IssuerSource(
+        instrument_id="inflation-bonds-ishares-eur-linked",
+        sleeve="inflation_linked_bonds",
+        isin="IE00B0M62X26",
+        provider="BlackRock iShares",
+        source_url=(
+            "https://www.blackrock.com/varnish-api/uk-retail01-product-data/"
+            "product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&"
+            "appSubType=ISHARES&targetSite=ishares-uk&locale=en_GB&portfolioId=251739&"
+            "component=fundDownloadV2&userType=institutional"
+        ),
+        source_format="blackrock_spreadsheetml_growth",
+        currency="EUR",
+        series_semantics="official_growth_of_hypothetical_10000_total_return",
+        expected_name="iShares € Inflation Linked Govt Bond UCITS ETF",
+        inception_date="2005-11-18",
+        minimum_observations=2500,
+        expected_use_of_income="Accumulating",
+    ),
+    "gold-ishares-physical-gold-etc": IssuerSource(
+        instrument_id="gold-ishares-physical-gold-etc",
+        sleeve="gold",
+        isin="IE00B4ND3602",
+        provider="BlackRock iShares",
+        source_url=(
+            "https://www.blackrock.com/varnish-api/uk-retail01-product-data/"
+            "product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&"
+            "appSubType=ISHARES&targetSite=ishares-uk&locale=en_GB&portfolioId=258441&"
+            "component=fundDownloadV2&userType=institutional"
+        ),
+        source_format="blackrock_spreadsheetml_growth",
+        currency="USD",
+        series_semantics="official_growth_of_hypothetical_10000_no_income_return",
+        expected_name="iShares Physical Gold ETC",
+        inception_date="2011-04-08",
+        minimum_observations=2500,
+        expected_use_of_income="No Income",
+    ),
+    "commodities-ishares-diversified-swap-de": IssuerSource(
+        instrument_id="commodities-ishares-diversified-swap-de",
+        sleeve="broad_commodities",
+        isin="DE000A0H0728",
+        provider="BlackRock iShares",
+        source_url=(
+            "https://www.blackrock.com/varnish-api/uk-retail01-product-data/"
+            "product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&"
+            "appSubType=ISHARES&targetSite=ishares-uk&locale=en_GB&portfolioId=251772&"
+            "component=fundDownloadV2&userType=institutional"
+        ),
+        source_format="blackrock_spreadsheetml_growth",
+        currency="EUR",
+        series_semantics="official_growth_of_hypothetical_10000_total_return",
+        expected_name="iShares Diversified Commodity Swap UCITS ETF (DE)",
+        inception_date="2007-08-07",
+        minimum_observations=2500,
+        expected_use_of_income="No Income",
+    ),
+}
+
+
+def _validate_source(source: IssuerSource) -> None:
+    parsed = urlparse(source.source_url)
+    if parsed.scheme != "https":
+        raise ValueError("issuer source must use HTTPS")
+    allowed_hosts = {
+        "State Street Global Advisors": {"www.ssga.com"},
+        "BlackRock iShares": {"www.blackrock.com"},
+    }
+    if parsed.hostname not in allowed_hosts.get(source.provider, set()):
+        raise ValueError("issuer source host is not allowlisted for provider")
+    if not _ISIN.fullmatch(source.isin):
+        raise ValueError("valid source ISIN required")
+
+
+def fetch_official_source(source: IssuerSource, timeout: int = 30) -> FetchedIssuerSource:
+    """Fetch one registry-defined official source with a bounded response size."""
+    _validate_source(source)
+    current_url = source.source_url
+    redirect_urls: list[str] = []
+    for _ in range(6):
+        _validate_source(replace(source, source_url=current_url))
+        response = requests.get(
+            current_url, timeout=timeout, stream=True, allow_redirects=False
+        )
+        if response.status_code not in {301, 302, 303, 307, 308}:
+            break
+        location = str(response.headers.get("Location") or "").strip()
+        if not location:
+            raise ValueError("issuer redirect location missing")
+        next_url = urljoin(current_url, location)
+        _validate_source(replace(source, source_url=next_url))
+        redirect_urls.append(next_url)
+        current_url = next_url
+    else:
+        raise ValueError("issuer source redirect limit exceeded")
+    response.raise_for_status()
+    _validate_source(replace(source, source_url=response.url))
+    chunks: list[bytes] = []
+    size = 0
+    for chunk in response.iter_content(64 * 1024):
+        size += len(chunk)
+        if size > MAX_SOURCE_BYTES:
+            raise ValueError("issuer source exceeds size limit")
+        chunks.append(chunk)
+    if not chunks:
+        raise ValueError("issuer source is empty")
+    return FetchedIssuerSource(
+        raw=b"".join(chunks),
+        requested_url=source.source_url,
+        final_url=response.url,
+        redirect_urls=tuple(redirect_urls),
+        content_type=str(response.headers.get("Content-Type") or "").split(";", 1)[0].strip(),
+        retrieved_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+
+def _parse_ssga(source: IssuerSource, raw: bytes) -> list[dict[str, str]]:
+    workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    if "navhist" not in workbook.sheetnames:
+        raise ValueError("SSGA navhist worksheet missing")
+    rows = list(workbook["navhist"].iter_rows(values_only=True))
+    metadata = {str(row[0]).strip(): str(row[1]).strip() for row in rows[:6] if row[0]}
+    if metadata.get("ISIN:") != source.isin:
+        raise ValueError("SSGA workbook ISIN mismatch")
+    if metadata.get("Fund Name:") != source.expected_name:
+        raise ValueError("SSGA workbook fund-name mismatch")
+    if metadata.get("NAV Currency:") != source.currency:
+        raise ValueError("SSGA workbook currency mismatch")
+    observations = []
+    for row in rows[6:]:
+        if not row[0]:
+            break
+        try:
+            observed = datetime.strptime(str(row[0]), "%d-%b-%Y").date()
+            value = float(row[1])
+        except (TypeError, ValueError):
+            raise ValueError("SSGA history contains malformed observation") from None
+        observations.append({"date": observed.isoformat(), "value": f"{value:.10g}"})
+    report_date = datetime.strptime(metadata["Report Date:"], "%d-%b-%Y").date()
+    _validate_coverage(source, observations, report_date)
+    return observations
+
+
+def _cell_values(row: etree._Element) -> list[str | None]:
+    namespace = {"ss": "urn:schemas-microsoft-com:office:spreadsheet"}
+    return [item.text for item in row.xpath("./ss:Cell/ss:Data", namespaces=namespace)]
+
+
+def _blackrock_worksheet(raw: bytes, name: str) -> etree._Element:
+    encoded_name = name.encode()
+    markers = (
+        (b'<ss:Worksheet ss:Name="' + encoded_name + b'">', b"</ss:Worksheet>"),
+        (b'<Worksheet ss:Name="' + encoded_name + b'">', b"</Worksheet>"),
+    )
+    marker, closing, start = next(
+        ((marker, closing, raw.find(marker)) for marker, closing in markers if raw.find(marker) >= 0),
+        (b"", b"", -1),
+    )
+    if start < 0:
+        raise ValueError(f"BlackRock worksheet missing: {name}")
+    end = raw.find(closing, start)
+    if end < 0:
+        raise ValueError(f"BlackRock worksheet incomplete: {name}")
+    fragment = raw[start : end + len(closing)]
+    wrapped = (
+        b'<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" '
+        b'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
+        + fragment
+        + b"</Workbook>"
+    )
+    return etree.fromstring(wrapped, parser=etree.XMLParser(recover=False, no_network=True))
+
+
+def _parse_blackrock(source: IssuerSource, raw: bytes) -> list[dict[str, str]]:
+    namespace = {"ss": "urn:schemas-microsoft-com:office:spreadsheet"}
+    header = _blackrock_worksheet(raw, "Fund Header")
+    facts = _blackrock_worksheet(raw, "Key Facts")
+    growth = _blackrock_worksheet(raw, "Growth of Hypothetical 10,000")
+    header_rows = [_cell_values(row) for row in header.xpath(".//ss:Row", namespaces=namespace)]
+    if not header_rows or header_rows[0] != [source.expected_name]:
+        raise ValueError("BlackRock workbook fund-name mismatch")
+    fact_rows = [_cell_values(row) for row in facts.xpath(".//ss:Row", namespaces=namespace)]
+    fact_map = {str(row[0]).strip(): str(row[1]).strip() for row in fact_rows if len(row) > 1}
+    if fact_map.get("ISIN") != source.isin:
+        raise ValueError("BlackRock workbook ISIN mismatch")
+    if fact_map.get("Base Currency") != source.currency:
+        raise ValueError("BlackRock workbook currency mismatch")
+    if fact_map.get("Use of Income") != source.expected_use_of_income:
+        raise ValueError("BlackRock workbook income treatment mismatch")
+    growth_rows = growth.xpath(".//ss:Row", namespaces=namespace)
+    series_header = _cell_values(growth_rows[0]) if growth_rows else []
+    if len(series_header) < 2 or series_header[1] != source.expected_name:
+        raise ValueError("BlackRock growth-series identity mismatch")
+    observations = []
+    for row in growth_rows[1:]:
+        values = _cell_values(row)
+        if len(values) < 2 or values[0] is None or values[1] is None:
+            raise ValueError("BlackRock history contains malformed observation")
+        try:
+            observed = datetime.strptime(values[0].replace(" Sept ", " Sep "), "%a, %d %b %Y").date()
+            value = float(values[1].replace(",", ""))
+        except ValueError:
+            raise ValueError("BlackRock history contains malformed observation") from None
+        observations.append({"date": observed.isoformat(), "value": f"{value:.10g}"})
+    nav_dates = [
+        datetime.strptime(row[0].removeprefix("NAV as of "), "%d/%b/%Y").date()
+        for row in header_rows
+        if row and str(row[0]).startswith("NAV as of ")
+    ]
+    if len(nav_dates) != 1:
+        raise ValueError("BlackRock workbook NAV date missing or ambiguous")
+    total_return_dates = [
+        datetime.strptime(
+            row[0].removeprefix("NAV Total Return as of "), "%d/%b/%Y"
+        ).date()
+        for row in header_rows
+        if row and str(row[0]).startswith("NAV Total Return as of ")
+    ]
+    if total_return_dates != nav_dates:
+        raise ValueError("BlackRock NAV total-return designation missing or stale")
+    _validate_coverage(source, observations, nav_dates[0])
+    return observations
+
+
+def _validate_coverage(
+    source: IssuerSource, observations: list[dict[str, str]], report_date: date
+) -> None:
+    if len(observations) < source.minimum_observations:
+        raise ValueError("issuer history has insufficient observations")
+    dates = sorted(datetime.fromisoformat(row["date"]).date() for row in observations)
+    inception = datetime.fromisoformat(source.inception_date).date()
+    if dates[0] < inception or dates[0] > inception + timedelta(days=7):
+        raise ValueError("issuer history does not begin at inception")
+    if dates[-1] > report_date or dates[-1] < report_date - timedelta(days=7):
+        raise ValueError("issuer history does not reach report date")
+    if any((later - earlier).days > 10 for earlier, later in zip(dates, dates[1:])):
+        raise ValueError("issuer history contains an unexplained long gap")
+    expected_weekdays = sum(
+        1
+        for offset in range((dates[-1] - dates[0]).days + 1)
+        if (dates[0] + timedelta(days=offset)).weekday() < 5
+    )
+    observed_weekdays = sum(observed.weekday() < 5 for observed in dates)
+    if observed_weekdays / expected_weekdays < 0.90:
+        raise ValueError("issuer history has insufficient trading-day density")
+
+
+def parse_official_history(source: IssuerSource, raw: bytes) -> list[dict[str, str]]:
+    _validate_source(source)
+    if source.source_format == "ssga_nav_xlsx":
+        observations = _parse_ssga(source, raw)
+    elif source.source_format == "blackrock_spreadsheetml_growth":
+        observations = _parse_blackrock(source, raw)
+    else:
+        raise ValueError("unsupported issuer source format")
+    observations.sort(key=lambda row: row["date"])
+    if not observations or len({row["date"] for row in observations}) != len(observations):
+        raise ValueError("issuer history must contain unique observations")
+    if any(
+        not math.isfinite(float(row["value"])) or float(row["value"]) <= 0
+        for row in observations
+    ):
+        raise ValueError("issuer history values must be positive")
+    return observations
+
+
+def write_private_issuer_history(
+    private_root: Path,
+    source: IssuerSource,
+    fetched: FetchedIssuerSource,
+    observations: list[dict[str, str]],
+) -> dict[str, object]:
+    """Persist evidence privately and return observation-free public lineage."""
+    reparsed = parse_official_history(source, fetched.raw)
+    if observations != reparsed:
+        raise ValueError("normalized observations do not match issuer source")
+    private_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(private_root, 0o700)
+    raw_suffix = ".xlsx" if source.source_format == "ssga_nav_xlsx" else ".xml"
+    raw_path = private_root / f"{source.instrument_id}-raw{raw_suffix}"
+    normalized_path = private_root / f"{source.instrument_id}-history.csv"
+    raw_path.write_bytes(fetched.raw)
+    with normalized_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=("date", "value"))
+        writer.writeheader()
+        writer.writerows(observations)
+    os.chmod(raw_path, 0o600)
+    os.chmod(normalized_path, 0o600)
+    lineage: dict[str, object] = {
+        "schema_version": "1.0",
+        "artifact": "official_issuer_history_lineage",
+        "retrieved_at": fetched.retrieved_at,
+        "parser_version": PARSER_VERSION,
+        "instrument": asdict(source),
+        "acquisition": {
+            "requested_url": fetched.requested_url,
+            "final_url": fetched.final_url,
+            "redirect_urls": list(fetched.redirect_urls),
+            "content_type": fetched.content_type,
+        },
+        "raw_sha256": hashlib.sha256(fetched.raw).hexdigest(),
+        "normalized_sha256": hashlib.sha256(normalized_path.read_bytes()).hexdigest(),
+        "row_count": len(observations),
+        "first_date": observations[0]["date"],
+        "last_date": observations[-1]["date"],
+        "contains_observations": False,
+        "controls": {
+            "official_source_identity_verified": True,
+            "private_raw_and_normalized_data": True,
+            "database_mutation_performed": False,
+            "orders_created": False,
+            "trades_authorized": False,
+            "capital_deployment_authorized": False,
+        },
+    }
+    manifest_path = private_root / f"{source.instrument_id}-lineage.json"
+    manifest_path.write_text(json.dumps(lineage, indent=2, sort_keys=True) + "\n")
+    os.chmod(manifest_path, 0o600)
+    return lineage

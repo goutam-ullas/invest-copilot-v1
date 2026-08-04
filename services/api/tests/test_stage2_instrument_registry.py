@@ -57,6 +57,8 @@ def test_registry_and_measurement_contract_bind_exact_owner_acceptance_bytes():
     digest = hashlib.sha256(acceptance.read_bytes()).hexdigest()
     audit = REPO_ROOT / measurement["measurement_architecture"]["existing_market_data_audit_reference"]
     audit_digest = hashlib.sha256(audit.read_bytes()).hexdigest()
+    issuer_history = REPO_ROOT / measurement["measurement_architecture"]["official_issuer_history_reference"]
+    issuer_history_digest = hashlib.sha256(issuer_history.read_bytes()).hexdigest()
     acceptance_payload = json.loads(acceptance.read_text(encoding="utf-8"))
 
     assert digest == measurement["measurement_architecture"]["owner_acceptance_sha256"]
@@ -64,4 +66,6 @@ def test_registry_and_measurement_contract_bind_exact_owner_acceptance_bytes():
     assert audit_digest == measurement["measurement_architecture"]["existing_market_data_audit_sha256"]
     assert audit_digest == registry["existing_market_data_audit_sha256"]
     assert audit_digest == acceptance_payload["evidence"]["existing_market_data_audit_sha256"]
+    assert issuer_history_digest == measurement["measurement_architecture"]["official_issuer_history_sha256"]
+    assert issuer_history_digest == registry["official_issuer_history_sha256"]
     assert acceptance_payload["controls"]["subscription_purchase_approved"] is False

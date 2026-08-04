@@ -129,3 +129,13 @@ def test_contract_rejects_ibkr_first_or_subscription_without_owner_gate():
     assert "invalid_measurement_source_priority" in issues
     assert "invalid_primary_market_data_route" in issues
     assert "new_subscription_owner_approval_required" in issues
+
+
+def test_contract_runtime_recomputes_official_issuer_evidence_hash():
+    payload = copy.deepcopy(load_measurement_profile().payload)
+    payload["measurement_architecture"]["official_issuer_history_sha256"] = "0" * 64
+
+    assessment = assess_measurement_profile(measurement_profile_from_payload(payload), _owner())
+
+    assert "measurement_contract_official_issuer_history_evidence_invalid" in assessment["blockers"]
+    assert assessment["evidence"]["official_issuer_history_evidence_hash_valid"] is False

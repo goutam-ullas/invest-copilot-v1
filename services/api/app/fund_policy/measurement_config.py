@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,6 +54,7 @@ _SOURCE_PRIORITY = [
     "ibkr_tws_api_optional_validation_and_gap_fill",
     "new_paid_provider_only_after_owner_approval",
 ]
+_REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 @dataclass(frozen=True)
@@ -133,11 +135,14 @@ def validate_measurement_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
         for field in (
             "superseded_owner_acceptance_sha256",
             "existing_market_data_audit_sha256",
+            "official_issuer_history_sha256",
         ):
             if not re.fullmatch(r"[0-9a-f]{64}", str(architecture.get(field) or "")):
                 issues.append(f"measurement_architecture_{field}_required")
         if not str(architecture.get("existing_market_data_audit_reference") or "").strip():
             issues.append("measurement_architecture_existing_market_data_audit_reference_required")
+        if not str(architecture.get("official_issuer_history_reference") or "").strip():
+            issues.append("measurement_architecture_official_issuer_history_reference_required")
 
     returns = _mapping(payload.get("return_policy"), "return_policy", issues)
     if returns:
@@ -272,6 +277,20 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
         blockers.append("measurement_contract_tax_residence_mismatch")
 
     architecture = payload["measurement_architecture"]
+    issuer_reference = str(architecture.get("official_issuer_history_reference") or "")
+    issuer_path = (_REPO_ROOT / issuer_reference).resolve()
+    issuer_hash_valid = False
+    try:
+        issuer_hash_valid = (
+            issuer_path.is_relative_to(_REPO_ROOT)
+            and issuer_path.is_file()
+            and hashlib.sha256(issuer_path.read_bytes()).hexdigest()
+            == architecture.get("official_issuer_history_sha256")
+        )
+    except OSError:
+        issuer_hash_valid = False
+    if not issuer_hash_valid:
+        blockers.append("measurement_contract_official_issuer_history_evidence_invalid")
 
     hurdles = payload["hurdles"]
     for hurdle_id in ("cash", "inflation"):
@@ -329,6 +348,7 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
                 "new_subscription_requires_separate_owner_approval"
             ],
             "architecture_owner_accepted": architecture["status"] == "owner_accepted",
+            "official_issuer_history_evidence_hash_valid": issuer_hash_valid,
             "accepted_benchmark_count": sum(item["decision_status"] == "accepted" for item in benchmarks),
             "confirmed_benchmark_data_count": sum(item.get("data_access_status") == "confirmed" for item in benchmarks),
             "unresolved_cost_components": sorted(

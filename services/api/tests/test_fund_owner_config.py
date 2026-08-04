@@ -212,3 +212,10 @@ def test_profile_rejects_contradictory_authority_and_legal_structure():
     assert "pooled_fund_requires_outside_capital_structure" in issues
     assert "pooled_fund_requires_pooled_vehicle_structure" in issues
     assert "pooled_fund_requires_pooled_capital_intent" in issues
+
+
+def test_profile_id_cannot_escape_owner_evidence_root():
+    payload = json.loads(DEFAULT_OWNER_PROFILE_PATH.read_text(encoding="utf-8"))
+    payload["profile_id"] = "../../outside"
+
+    assert "profile_id_must_be_safe_lowercase_identifier" in validate_owner_profile(payload)

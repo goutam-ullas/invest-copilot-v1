@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -221,8 +222,11 @@ def validate_owner_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
     issues: list[str] = []
     if payload.get("schema_version") != OWNER_PROFILE_SCHEMA_VERSION:
         issues.append("unsupported_schema_version")
-    if not str(payload.get("profile_id") or "").strip():
+    profile_id = str(payload.get("profile_id") or "").strip()
+    if not profile_id:
         issues.append("profile_id_required")
+    elif not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,63}", profile_id):
+        issues.append("profile_id_must_be_safe_lowercase_identifier")
     prohibited = _find_prohibited_keys(payload)
     issues.extend(f"credential_key_prohibited:{path}" for path in prohibited)
 
