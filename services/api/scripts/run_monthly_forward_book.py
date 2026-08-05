@@ -123,6 +123,7 @@ def main() -> None:
     from app.evals import credit_pod as cdp           # breadth Tier-1 #2 — IG credit carry (LQD-vs-IEF, Baa spread)
     from app.evals import fx_carry_pod as fxp          # breadth — G10 FX carry (new asset class; DEX+rate panel)
     from app.evals import merger_pod as mgp            # 2C — merger-arb (deal-completion premium; rescued 2026-07-28)
+    from app.evals import macro_revision_pod as mrev   # P6-B — revision-reactive cross-asset sleeve (WEO vintages)
     book_anchor = next((b.get("anchor") for b in out["books"] if b.get("anchor")), None)
     # Every pod persists its OWN sealed track (deterministic pods + the LLM assumption pod). insider no-ops until
     # the Form-4 crawl runs; assumption reads existing packets (no LLM). All return {ok:False} gracefully on no-data.
@@ -178,6 +179,12 @@ def main() -> None:
         # merger_arb_deals snapshot (EDGAR cash deals 2001+); re-crawl periodically so the snapshot doesn't decay.
         ("merger_arb", mgp.MERGER_MODEL_VERSION, mgp.MERGER_HORIZON_DAYS,
          lambda a: mgp.persist_merger_book(anchor=a)),
+        # P6-B — revision-reactive cross-asset sleeve (CANDIDATE-ADMIT per
+        # result-macro-revision-pod-v1). Seals its OWN forward track only; NOT
+        # in the multistrat roster (fair-weather delta + operational evidence
+        # pack pending as a separate declaration).
+        ("macro_revision", mrev.MACRO_REVISION_MODEL_VERSION, mrev.MACRO_REVISION_HORIZON_DAYS,
+         lambda a: mrev.persist_revision_book(anchor=a)),
     ]
     for label, mv, _hz, fn in pod_persisters:
         r = fn(book_anchor)
