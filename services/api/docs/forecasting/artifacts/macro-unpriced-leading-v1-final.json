@@ -1,0 +1,739 @@
+{
+ "meta": {
+  "enumerated": 38,
+  "computed": 38,
+  "not_computable": 0,
+  "bh_threshold_p": 0.0,
+  "fdr_q": 0.05,
+  "n_events_total": 33,
+  "n_events_train": 22,
+  "n_events_verify": 11,
+  "statuses": {
+   "NULL": 38
+  }
+ },
+ "ledger": [
+  {
+   "pred": "bis:cpi_yoy",
+   "transform": "chg",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:cpi_yoy|chg|gdp_growth|next_revision",
+   "seed_key": 0,
+   "train_mean_ic": -0.02975206611570247,
+   "train_n_ics": 22,
+   "train_se": 0.05702268646236767,
+   "train_ci95": [
+    -0.13925619834710742,
+    0.08016528925619833
+   ],
+   "train_p_two": 0.6,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:cpi_yoy",
+   "transform": "accel",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:cpi_yoy|accel|gdp_growth|next_revision",
+   "seed_key": 1,
+   "train_mean_ic": -0.03471074380165289,
+   "train_n_ics": 22,
+   "train_se": 0.05526701768097857,
+   "train_ci95": [
+    -0.1417355371900826,
+    0.07355371900826443
+   ],
+   "train_p_two": 0.502,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:policy_rate",
+   "transform": "chg",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:policy_rate|chg|gdp_growth|next_revision",
+   "seed_key": 2,
+   "train_mean_ic": -0.04685670136897638,
+   "train_n_ics": 22,
+   "train_se": 0.08627830334454717,
+   "train_ci95": [
+    -0.21575043589453782,
+    0.12008503158333421
+   ],
+   "train_p_two": 0.6015,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:policy_rate",
+   "transform": "accel",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:policy_rate|accel|gdp_growth|next_revision",
+   "seed_key": 3,
+   "train_mean_ic": -0.014005220234513867,
+   "train_n_ics": 22,
+   "train_se": 0.0587098615705123,
+   "train_ci95": [
+    -0.12548762486967063,
+    0.10381310823137949
+   ],
+   "train_p_two": 0.7915,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:credit_gap_bis",
+   "transform": "chg",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:credit_gap_bis|chg|gdp_growth|next_revision",
+   "seed_key": 4,
+   "train_mean_ic": -0.03884297520661157,
+   "train_n_ics": 22,
+   "train_se": 0.057199469260539246,
+   "train_ci95": [
+    -0.1545661157024793,
+    0.06652892561983469
+   ],
+   "train_p_two": 0.5355,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:credit_gap_bis",
+   "transform": "accel",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:credit_gap_bis|accel|gdp_growth|next_revision",
+   "seed_key": 5,
+   "train_mean_ic": 0.05826446280991733,
+   "train_n_ics": 22,
+   "train_se": 0.043545280904330526,
+   "train_ci95": [
+    -0.025227272727272723,
+    0.14588842975206617
+   ],
+   "train_p_two": 0.1735,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:dsr_private",
+   "transform": "chg",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:dsr_private|chg|gdp_growth|next_revision",
+   "seed_key": 6,
+   "train_mean_ic": -0.07127903375180954,
+   "train_n_ics": 22,
+   "train_se": 0.07478413503021315,
+   "train_ci95": [
+    -0.21590724197305905,
+    0.0782237091977375
+   ],
+   "train_p_two": 0.3235,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:dsr_private",
+   "transform": "accel",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:dsr_private|accel|gdp_growth|next_revision",
+   "seed_key": 7,
+   "train_mean_ic": 0.010951910956150123,
+   "train_n_ics": 22,
+   "train_se": 0.036533046383145855,
+   "train_ci95": [
+    -0.0590324637897799,
+    0.08418458492566816
+   ],
+   "train_p_two": 0.7555,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_private_pgdp",
+   "transform": "chg",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_private_pgdp|chg|gdp_growth|next_revision",
+   "seed_key": 8,
+   "train_mean_ic": -0.06652138676141471,
+   "train_n_ics": 22,
+   "train_se": 0.06338421322045598,
+   "train_ci95": [
+    -0.1932747287154035,
+    0.05755394411279204
+   ],
+   "train_p_two": 0.2945,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_private_pgdp",
+   "transform": "accel",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_private_pgdp|accel|gdp_growth|next_revision",
+   "seed_key": 9,
+   "train_mean_ic": 0.03492536540897208,
+   "train_n_ics": 22,
+   "train_se": 0.045750910432613125,
+   "train_ci95": [
+    -0.057856069250596796,
+    0.12361430078993274
+   ],
+   "train_p_two": 0.4445,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_govt_pgdp",
+   "transform": "chg",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_govt_pgdp|chg|gdp_growth|next_revision",
+   "seed_key": 10,
+   "train_mean_ic": 0.037943462152362085,
+   "train_n_ics": 22,
+   "train_se": 0.06087047950590021,
+   "train_ci95": [
+    -0.0832989611902606,
+    0.1537378427521562
+   ],
+   "train_p_two": 0.5275,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_govt_pgdp",
+   "transform": "accel",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_govt_pgdp|accel|gdp_growth|next_revision",
+   "seed_key": 11,
+   "train_mean_ic": 0.1000318671043361,
+   "train_n_ics": 22,
+   "train_se": 0.05971062684438107,
+   "train_ci95": [
+    -0.014588548339267617,
+    0.21874046609909606
+   ],
+   "train_p_two": 0.0965,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": true
+  },
+  {
+   "pred": "bis:tc_households_pgdp",
+   "transform": "chg",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_households_pgdp|chg|gdp_growth|next_revision",
+   "seed_key": 12,
+   "train_mean_ic": -0.12481203318006,
+   "train_n_ics": 22,
+   "train_se": 0.061797036027849465,
+   "train_ci95": [
+    -0.2388291359934102,
+    0.0014703044362450902
+   ],
+   "train_p_two": 0.052,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": true
+  },
+  {
+   "pred": "bis:tc_households_pgdp",
+   "transform": "accel",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_households_pgdp|accel|gdp_growth|next_revision",
+   "seed_key": 13,
+   "train_mean_ic": -0.015122694813455457,
+   "train_n_ics": 22,
+   "train_se": 0.04757574074921992,
+   "train_ci95": [
+    -0.11436859211792191,
+    0.07190414235933106
+   ],
+   "train_p_two": 0.7385,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_nfc_pgdp",
+   "transform": "chg",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_nfc_pgdp|chg|gdp_growth|next_revision",
+   "seed_key": 14,
+   "train_mean_ic": -0.044982766087640985,
+   "train_n_ics": 22,
+   "train_se": 0.07717967881775893,
+   "train_ci95": [
+    -0.19706792604297266,
+    0.10562880217667397
+   ],
+   "train_p_two": 0.5815,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_nfc_pgdp",
+   "transform": "accel",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_nfc_pgdp|accel|gdp_growth|next_revision",
+   "seed_key": 15,
+   "train_mean_ic": 0.09320207886382191,
+   "train_n_ics": 22,
+   "train_se": 0.04509636070764155,
+   "train_ci95": [
+    0.00035991517254816205,
+    0.17795305542585033
+   ],
+   "train_p_two": 0.0495,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "gpr:gprc",
+   "transform": "level_z",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|gpr:gprc|level_z|gdp_growth|next_revision",
+   "seed_key": 16,
+   "train_mean_ic": 0.15371900826446278,
+   "train_n_ics": 22,
+   "train_se": 0.08698412925005575,
+   "train_ci95": [
+    -0.005785123966942149,
+    0.33472107438016535
+   ],
+   "train_p_two": 0.0585,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": true
+  },
+  {
+   "pred": "gpr:gprc",
+   "transform": "chg",
+   "subject": "gdp_growth",
+   "known_mechanics": false,
+   "test_id": "U|gpr:gprc|chg|gdp_growth|next_revision",
+   "seed_key": 17,
+   "train_mean_ic": 0.07425035583916205,
+   "train_n_ics": 22,
+   "train_se": 0.0637192717847066,
+   "train_ci95": [
+    -0.049310448511362424,
+    0.19326186553822433
+   ],
+   "train_p_two": 0.2565,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "weo:past_revision",
+   "transform": "raw",
+   "subject": "gdp_growth",
+   "known_mechanics": true,
+   "test_id": "U|weo:past_revision|raw|gdp_growth|next_revision",
+   "seed_key": 18,
+   "train_mean_ic": -0.01467271973816206,
+   "train_n_ics": 22,
+   "train_se": 0.09728446821845686,
+   "train_ci95": [
+    -0.2084796203762442,
+    0.17334380918745776
+   ],
+   "train_p_two": 0.875,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:cpi_yoy",
+   "transform": "chg",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:cpi_yoy|chg|cpi_inflation|next_revision",
+   "seed_key": 19,
+   "train_mean_ic": 0.10357029380846497,
+   "train_n_ics": 22,
+   "train_se": 0.08809297503019504,
+   "train_ci95": [
+    -0.07501135122387552,
+    0.2738940565537436
+   ],
+   "train_p_two": 0.2445,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": true
+  },
+  {
+   "pred": "bis:cpi_yoy",
+   "transform": "accel",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:cpi_yoy|accel|cpi_inflation|next_revision",
+   "seed_key": 20,
+   "train_mean_ic": -0.006458463938595391,
+   "train_n_ics": 22,
+   "train_se": 0.08431195617071481,
+   "train_ci95": [
+    -0.17589105983351344,
+    0.15370301537602588
+   ],
+   "train_p_two": 0.932,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:policy_rate",
+   "transform": "chg",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:policy_rate|chg|cpi_inflation|next_revision",
+   "seed_key": 21,
+   "train_mean_ic": 0.12045626103626385,
+   "train_n_ics": 22,
+   "train_se": 0.04427565628069731,
+   "train_ci95": [
+    0.03355227862742185,
+    0.20856133473999888
+   ],
+   "train_p_two": 0.007,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": true
+  },
+  {
+   "pred": "bis:policy_rate",
+   "transform": "accel",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:policy_rate|accel|cpi_inflation|next_revision",
+   "seed_key": 22,
+   "train_mean_ic": 0.15710665562237913,
+   "train_n_ics": 22,
+   "train_se": 0.05147463521605568,
+   "train_ci95": [
+    0.05264170939915659,
+    0.2509009962296071
+   ],
+   "train_p_two": 0.004,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": true
+  },
+  {
+   "pred": "bis:credit_gap_bis",
+   "transform": "chg",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:credit_gap_bis|chg|cpi_inflation|next_revision",
+   "seed_key": 23,
+   "train_mean_ic": -0.004125052897351156,
+   "train_n_ics": 22,
+   "train_se": 0.07668785110329084,
+   "train_ci95": [
+    -0.14467877862020748,
+    0.15384348187124058
+   ],
+   "train_p_two": 0.937,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:credit_gap_bis",
+   "transform": "accel",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:credit_gap_bis|accel|cpi_inflation|next_revision",
+   "seed_key": 24,
+   "train_mean_ic": -0.07459715651817256,
+   "train_n_ics": 22,
+   "train_se": 0.08757565147956434,
+   "train_ci95": [
+    -0.24122325716817863,
+    0.10253229905505039
+   ],
+   "train_p_two": 0.395,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:dsr_private",
+   "transform": "chg",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:dsr_private|chg|cpi_inflation|next_revision",
+   "seed_key": 25,
+   "train_mean_ic": 0.0019012747590979062,
+   "train_n_ics": 22,
+   "train_se": 0.07179239970838722,
+   "train_ci95": [
+    -0.14803915605168344,
+    0.13379031273583583
+   ],
+   "train_p_two": 0.948,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:dsr_private",
+   "transform": "accel",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:dsr_private|accel|cpi_inflation|next_revision",
+   "seed_key": 26,
+   "train_mean_ic": 0.009913801630022598,
+   "train_n_ics": 22,
+   "train_se": 0.08328618638585779,
+   "train_ci95": [
+    -0.14812087976913957,
+    0.17769345549177687
+   ],
+   "train_p_two": 0.931,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_private_pgdp",
+   "transform": "chg",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_private_pgdp|chg|cpi_inflation|next_revision",
+   "seed_key": 27,
+   "train_mean_ic": -0.013722118150891189,
+   "train_n_ics": 22,
+   "train_se": 0.07450264877777713,
+   "train_ci95": [
+    -0.15467591801754443,
+    0.13995853617135978
+   ],
+   "train_p_two": 0.84,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_private_pgdp",
+   "transform": "accel",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_private_pgdp|accel|cpi_inflation|next_revision",
+   "seed_key": 28,
+   "train_mean_ic": -0.06392411573848845,
+   "train_n_ics": 22,
+   "train_se": 0.08728360068939392,
+   "train_ci95": [
+    -0.22943767082340766,
+    0.115262197641264
+   ],
+   "train_p_two": 0.452,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_govt_pgdp",
+   "transform": "chg",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_govt_pgdp|chg|cpi_inflation|next_revision",
+   "seed_key": 29,
+   "train_mean_ic": -0.1615914319565951,
+   "train_n_ics": 22,
+   "train_se": 0.08310255044376702,
+   "train_ci95": [
+    -0.32240399320976804,
+    -0.0031162312135058776
+   ],
+   "train_p_two": 0.047,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": true
+  },
+  {
+   "pred": "bis:tc_govt_pgdp",
+   "transform": "accel",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_govt_pgdp|accel|cpi_inflation|next_revision",
+   "seed_key": 30,
+   "train_mean_ic": 0.004647666367577105,
+   "train_n_ics": 22,
+   "train_se": 0.07152195257378174,
+   "train_ci95": [
+    -0.14349598091057966,
+    0.13657378441008491
+   ],
+   "train_p_two": 0.946,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_households_pgdp",
+   "transform": "chg",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_households_pgdp|chg|cpi_inflation|next_revision",
+   "seed_key": 31,
+   "train_mean_ic": -0.03493776139589044,
+   "train_n_ics": 22,
+   "train_se": 0.07432649734836609,
+   "train_ci95": [
+    -0.1823220147165681,
+    0.10900469076397468
+   ],
+   "train_p_two": 0.666,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_households_pgdp",
+   "transform": "accel",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_households_pgdp|accel|cpi_inflation|next_revision",
+   "seed_key": 32,
+   "train_mean_ic": -0.03631865072212733,
+   "train_n_ics": 22,
+   "train_se": 0.08559726843572313,
+   "train_ci95": [
+    -0.20405052015617992,
+    0.13045858534578447
+   ],
+   "train_p_two": 0.671,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_nfc_pgdp",
+   "transform": "chg",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_nfc_pgdp|chg|cpi_inflation|next_revision",
+   "seed_key": 33,
+   "train_mean_ic": 0.03897614721344125,
+   "train_n_ics": 22,
+   "train_se": 0.07169797162172604,
+   "train_ci95": [
+    -0.09810227790791355,
+    0.18076529297504731
+   ],
+   "train_p_two": 0.5925,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "bis:tc_nfc_pgdp",
+   "transform": "accel",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|bis:tc_nfc_pgdp|accel|cpi_inflation|next_revision",
+   "seed_key": 34,
+   "train_mean_ic": -0.04509846601728879,
+   "train_n_ics": 22,
+   "train_se": 0.0719567768088479,
+   "train_ci95": [
+    -0.19049834638234098,
+    0.09295166021042744
+   ],
+   "train_p_two": 0.5405,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "gpr:gprc",
+   "transform": "level_z",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|gpr:gprc|level_z|cpi_inflation|next_revision",
+   "seed_key": 35,
+   "train_mean_ic": -0.0990607657382093,
+   "train_n_ics": 22,
+   "train_se": 0.06951653437471185,
+   "train_ci95": [
+    -0.23437277271502815,
+    0.037021506803651114
+   ],
+   "train_p_two": 0.1545,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  },
+  {
+   "pred": "gpr:gprc",
+   "transform": "chg",
+   "subject": "cpi_inflation",
+   "known_mechanics": false,
+   "test_id": "U|gpr:gprc|chg|cpi_inflation|next_revision",
+   "seed_key": 36,
+   "train_mean_ic": -0.10415937087021838,
+   "train_n_ics": 22,
+   "train_se": 0.07071477213879575,
+   "train_ci95": [
+    -0.23729639263832406,
+    0.03338729833532214
+   ],
+   "train_p_two": 0.14,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": true
+  },
+  {
+   "pred": "weo:past_revision",
+   "transform": "raw",
+   "subject": "cpi_inflation",
+   "known_mechanics": true,
+   "test_id": "U|weo:past_revision|raw|cpi_inflation|next_revision",
+   "seed_key": 37,
+   "train_mean_ic": -0.011286189192149078,
+   "train_n_ics": 22,
+   "train_se": 0.07492928665791225,
+   "train_ci95": [
+    -0.15621292284586794,
+    0.13570943966845123
+   ],
+   "train_p_two": 0.879,
+   "status": "NULL",
+   "fdr_pass": false,
+   "floor_pass": false
+  }
+ ]
+}
