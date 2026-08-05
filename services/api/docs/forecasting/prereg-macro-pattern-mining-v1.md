@@ -111,6 +111,12 @@ same sort-and-alternate rule to the JST country list at run time.
 Quarterly series enter the monthly grid as a PIT step function: for each
 month-end anchor t, the latest observation with published_at ≤ t.
 
+GPR availability convention (declared at implementation time, still before any
+sweep): `macro_reference_series` has no published_at column; the GPR month-m
+value is treated as available from month-end(m) + 1 month (conservative — the
+index is actually released within days of month end; no vintage archive
+exists, so this is current-vintage with the standard caveat).
+
 **WEO revision family (2 series, per country, PIT):** for anchor t, let v =
 latest vintage ≤ t and v_prev = the preceding vintage; target year Y =
 calendar year(t) + 1; revision = value(v, country, subject, Y) − value(v_prev,
