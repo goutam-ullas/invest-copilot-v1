@@ -534,6 +534,21 @@ def compute_ltdc(conn, region: str, as_of: str) -> dict:
     out["ltdc_composite_0_100"] = round(float(np.mean(dims)), 1) if dims else None
     out["dims_covered"] = len(dims)
     out["evidence_complete"] = len(dims) >= 2
+
+    # ewi_hedge:v1 FORWARD MONITOR (result-ewi-hedge-sizing-v1: INCONCLUSIVE —
+    # monitor only, NOT a wired weight). Declared bands over the engine's own
+    # gap-z / DSR-z: pressure < -0.5 -> 0.5x, > +0.5 -> 1.5x, else 1.0x.
+    pressure_components = []
+    hg_now = out.get("credit_gap_hamilton")
+    if hg_now and hg_now.get("gap_z") is not None:
+        pressure_components.append(hg_now["gap_z"])
+    if out.get("dsr_z_own_history") is not None:
+        pressure_components.append(out["dsr_z_own_history"])
+    if pressure_components:
+        pressure = float(np.mean(pressure_components))
+        out["ewi_hedge_pressure_monitor"] = round(pressure, 2)
+        out["ewi_hedge_multiplier_monitor"] = 0.5 if pressure < -0.5 else (1.5 if pressure > 0.5 else 1.0)
+        out["ewi_hedge_monitor_status"] = "monitor_only_not_wired (prereg-ewi-hedge-sizing-v1)"
     return out
 
 
