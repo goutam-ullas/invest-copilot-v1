@@ -107,6 +107,15 @@ def test_fiscal_month_series():
     assert _to_month_series(dated) == {"2026-01-30": 2.0, "2026-02-11": 3.0}
 
 
+def test_country_indicator_periods_are_normalized_to_period_end():
+    from app.engines.macro_sources.country_indicators import _period_end
+
+    assert _period_end("2026-04-01", "quarterly") == "2026-06-30"
+    assert _period_end("2026-02-01", "monthly") == "2026-02-28"
+    assert _period_end("2025-01-01", "annual") == "2025-12-31"
+    assert _period_end("2026-08-04", "daily") == "2026-08-04"
+
+
 class _FakeResp:
     def __init__(self, payload=None, text_body: str = ""):
         self._payload = payload
@@ -220,3 +229,94 @@ def test_phase1_fred_refresh_preserves_deep_history(db_engine, monkeypatch):
     assert ("T10Y2Y", "2020-01-02") in remaining
     assert ("DGS10", "2025-01-02") not in remaining
     assert ("DGS10", f"{this_year}-01-02") in remaining
+
+
+def test_country_indicator_partial_refresh_writes_nothing(db_engine, monkeypatch):
+    from app.engines.macro_sources import country_indicators
+
+    monkeypatch.setattr(country_indicators, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(
+        country_indicators,
+        "COUNTRY_MIRRORS",
+        (
+            ("GOOD", "us", "unemployment", 7, "monthly"),
+            ("MISSING", "us", "gdp_real", 30, "quarterly"),
+        ),
+    )
+    monkeypatch.setattr(
+        country_indicators,
+        "_fetch_fredgraph",
+        lambda series_id: [("2026-07-01", 4.0)] if series_id == "GOOD" else [],
+    )
+    result = country_indicators.run_country_indicator_ingest()
+    assert result["ok"] is False
+    assert result["committed"] is False
+    with db_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM macro_country_series")).scalar() == 0
+        assert conn.execute(text("SELECT count(*) FROM macro_ingest_seal")).scalar() == 0
+
+
+def test_bis_missing_required_region_writes_nothing(db_engine, monkeypatch):
+    from app.engines.macro_sources import bis_client
+
+    monkeypatch.setattr(bis_client, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(
+        bis_client,
+        "_BIS_SPECS",
+        (("FLOW", "1.0", "M.{CTYS}", "policy_rate", 7),),
+    )
+    monkeypatch.setattr(
+        bis_client,
+        "fetch_bis_flow",
+        lambda *_args: [{"ref_area": "US", "period": "2026-07", "value": 4.0}],
+    )
+    result = bis_client.run_bis_ingest(countries=("US", "XM"))
+    assert result["ok"] is False
+    assert result["committed"] is False
+    assert result["missing_required_coverage"] == ["policy_rate:ea"]
+    with db_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM macro_country_series")).scalar() == 0
+        assert conn.execute(text("SELECT count(*) FROM macro_ingest_seal")).scalar() == 0
+
+
+def test_bis_refresh_clears_omitted_optional_regional_rows(db_engine, monkeypatch):
+    from app.engines.macro_sources import bis_client
+
+    monkeypatch.setattr(bis_client, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(
+        bis_client,
+        "_BIS_SPECS",
+        (
+            ("POLICY", "1.0", "M.{CTYS}", "policy_rate", 7),
+            ("DSR", "1.0", "Q.{CTYS}.P", "dsr_private", 150),
+        ),
+    )
+
+    def fake_fetch(flow, *_args):
+        if flow == "POLICY":
+            return [
+                {"ref_area": "US", "period": "2026-07", "value": 4.0},
+                {"ref_area": "XM", "period": "2026-07", "value": 2.0},
+            ]
+        return [{"ref_area": "US", "period": "2026-Q2", "value": 8.0}]
+
+    monkeypatch.setattr(bis_client, "fetch_bis_flow", fake_fetch)
+    with db_engine.connect() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO macro_country_series "
+                "(region, source, series_id, date, value, published_at) "
+                "VALUES ('ea','bis','dsr_private','2025-12-31',9.9,'2026-05-01')"
+            )
+        )
+        conn.commit()
+
+    result = bis_client.run_bis_ingest(countries=("US", "XM"))
+    assert result["ok"] is True
+    with db_engine.connect() as conn:
+        assert conn.execute(
+            text(
+                "SELECT count(*) FROM macro_country_series "
+                "WHERE region='ea' AND source='bis' AND series_id='dsr_private'"
+            )
+        ).scalar() == 0

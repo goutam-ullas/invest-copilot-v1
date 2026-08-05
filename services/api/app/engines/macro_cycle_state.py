@@ -1,0 +1,959 @@
+# app/engines/macro_cycle_state.py
+"""Dalio-engine Phase 1: per-country cycle STATE vectors (us/ea/jp/gb/cn).
+
+Five deterministic sub-modules, each an explicit template with named inputs:
+  1. STDC   — 6-phase short-term debt-cycle state machine (template: GDP gap /
+              slack, inflation vs target, credit growth, policy direction,
+              curve slope, activity momentum)
+  2. LTDC   — long-term debt-cycle gauges (Δ3y credit/GDP vs the +20pp bubble
+              marker, Hamilton-projection credit gap — NEVER an HP filter,
+              DSR own-history z, policy distance-to-zero)
+  3. MP     — MP1/MP2/MP3 monetary-regime ladder (rate floor -> QE -> deficit
+              monetization; MP3 requires measured CB absorption of issuance)
+  4. FISCAL — debt dynamics identity Δd = pd + (r−g)/(1+g)·d₋₁ + sfa and
+              Dalio's ratios (interest/revenue, debt/revenue, deficit vs 3%)
+  5. EXTERNAL — reserve-currency share trends (COFER), foreign holdings of
+              debt, auction-demand deterioration
+
+EPISTEMIC CONTRACT: every output row is a STATE VARIABLE. Cycle-timing is
+structurally unvalidatable as alpha under the house gates (~11 independent
+cycles since 1950); these states may ONLY be consumed as descriptive context,
+pre-declared covariates/strata, or diversifier/hedge-book conditioning — never
+as a standalone trading signal. Provenance carries this classification.
+
+Data: `macro_country_series` (PIT via published_at <= as_of), `macro_fred_series`
+(daily market series, same-day publication). All fetches degrade gracefully —
+a missing input lowers `confidence` and is listed in provenance, never raises.
+"""
+from __future__ import annotations
+
+import json
+import hashlib
+import logging
+import os
+from datetime import date as date_cls
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+MACRO_CYCLE_STATE_ENABLED = os.getenv("MACRO_CYCLE_STATE_ENABLED", "1").lower() in ("1", "true", "yes")
+
+REGIONS: tuple[str, ...] = ("us", "ea", "jp", "gb", "cn")
+CLASSIFICATION = "state_variable — not validated as a signal"
+ENGINE_VERSION = "macro_cycle_state:current-state-research:v2"
+MAX_CURRENT_ANCHOR_AGE_DAYS = 7
+
+_INFLATION_TARGET = {"us": 2.0, "ea": 2.0, "jp": 2.0, "gb": 2.0, "cn": 3.0}
+_REGION_CCY = {"us": "usd", "ea": "eur", "jp": "jpy", "gb": "gbp", "cn": "cny"}
+_SERIES_SOURCES = {
+    "cpi_yoy": "bis", "policy_rate": "bis", "tc_private_pgdp": "bis",
+    "tc_govt_pgdp": "bis", "dsr_private": "bis", "credit_gap_bis": "bis",
+    "unemployment": "fred", "gdp_real": "fred", "gdp_potential": "fred",
+    "gdp_nominal": "fred", "capacity_util": "fred", "rate_10y": "fred",
+    "cb_balance_sheet_usd_mn": "fred", "cb_balance_sheet_100mn_jpy": "fred",
+    "mts_deficit_usd_mn": "fred", "mts_receipts_usd_mn": "fred",
+    "foreign_holdings_usd_bn": "fred", "interest_expense_usd": "fiscaldata",
+    "debt_outstanding_usd": "fiscaldata", "soma_total_usd": "nyfed",
+    "auction_dealer_share_notes": "treasurydirect",
+}
+_SERIES_MAX_AGE_DAYS = {
+    "cpi_yoy": 75, "policy_rate": 75, "unemployment": 90,
+    "gdp_real": 240, "gdp_potential": 240, "gdp_nominal": 240,
+    "capacity_util": 75, "rate_10y": 75,
+    "tc_private_pgdp": 300, "tc_govt_pgdp": 300, "dsr_private": 300,
+    "credit_gap_bis": 300, "cb_balance_sheet_usd_mn": 75,
+    "cb_balance_sheet_100mn_jpy": 90, "mts_deficit_usd_mn": 75,
+    "mts_receipts_usd_mn": 75, "interest_expense_usd": 75,
+    "debt_outstanding_usd": 45, "soma_total_usd": 45,
+    "foreign_holdings_usd_bn": 300, "auction_dealer_share_notes": 75,
+}
+_SEALED_COUNTRY_INDICATOR_SERIES = {
+    "unemployment", "gdp_real", "gdp_potential", "gdp_nominal",
+    "capacity_util", "core_pce_index", "rate_10y",
+}
+
+# Template asset-map priors per STDC phase (How the Economic Machine Works).
+# PRIORS ONLY — never validated as signals; surfaced for research context.
+_PHASE_ASSET_PRIORS = {
+    "early_cycle": "template prior: equities best; inflation hedges/commodities worst",
+    "mid_cycle": "template prior: moderate equity gains; rates becalmed",
+    "late_cycle": "template prior: inflation hedges best; equities last advance",
+    "tightening": "template prior: equities fall before the economy turns",
+    "recession_tight": "template prior: equities/commodities fall; policy not yet easing",
+    "recession_easing": "template prior: equities rise before the economy turns up",
+}
+
+
+# --------------------------------------------------------------------------- #
+# Series access (PIT)                                                         #
+# --------------------------------------------------------------------------- #
+def _country_series(conn, region: str, series_id: str, as_of: str, source: str | None = None) -> list[tuple[str, float]]:
+    """Ascending [(date, value)] from macro_country_series with published_at <= as_of."""
+    try:
+        governed_source = source or _SERIES_SOURCES.get(series_id)
+        if not governed_source and not series_id.startswith("cofer_share_"):
+            log.warning("cycle_state: no governed provider for %s", series_id)
+            return []
+        governed_source = governed_source or "imf_cofer"
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT date, value FROM macro_country_series
+                WHERE region=:r AND series_id=:sid AND value IS NOT NULL
+                  AND published_at <= :asof AND source=:src
+                ORDER BY date
+                """
+            ),
+            {"r": region, "sid": series_id, "asof": as_of, "src": governed_source},
+        ).fetchall()
+        series = [(str(r[0])[:10], float(r[1])) for r in rows]
+        if series:
+            maximum_age = 300 if series_id.startswith("cofer_share_") else _SERIES_MAX_AGE_DAYS[series_id]
+            if (date_cls.fromisoformat(as_of) - date_cls.fromisoformat(series[-1][0])).days > maximum_age:
+                return []
+        return series
+    except Exception as e:
+        log.warning("cycle_state: _country_series(%s,%s) failed: %s", region, series_id, e)
+        return []
+
+
+def _fred_series(conn, series_id: str, as_of: str, region: str = "us") -> list[tuple[str, float]]:
+    """Daily market series from macro_fred_series (same-day publication assumed)."""
+    try:
+        rows = conn.execute(
+            text(
+                """
+                SELECT date, value FROM macro_fred_series
+                WHERE region=:r AND series_id=:sid AND value IS NOT NULL AND date <= :asof
+                ORDER BY date
+                """
+            ),
+            {"r": region, "sid": series_id, "asof": as_of},
+        ).fetchall()
+        series = [(str(r[0])[:10], float(r[1])) for r in rows]
+        if series and (date_cls.fromisoformat(as_of) - date_cls.fromisoformat(series[-1][0])).days > 14:
+            return []
+        return series
+    except Exception as e:
+        log.warning("cycle_state: _fred_series(%s) failed: %s", series_id, e)
+        return []
+
+
+# --------------------------------------------------------------------------- #
+# Math utilities                                                              #
+# --------------------------------------------------------------------------- #
+def _latest(series: list[tuple[str, float]]) -> tuple[str, float] | None:
+    return series[-1] if series else None
+
+
+def _value_asof_offset(series: list[tuple[str, float]], months_back: int) -> float | None:
+    """Value in the exact calendar month at the governed month offset."""
+    if not series:
+        return None
+    last_d = date_cls.fromisoformat(series[-1][0])
+    month_index = last_d.year * 12 + last_d.month - 1 - months_back
+    target_year, target_month = divmod(month_index, 12)
+    target_key = f"{target_year:04d}-{target_month + 1:02d}"
+    by_month = {observed_at[:7]: value for observed_at, value in series}
+    return by_month.get(target_key)
+
+
+def _trailing_complete_months(series: list[tuple[str, float]], count: int) -> list[tuple[str, float]]:
+    by_month = {observed_at[:7]: (observed_at, value) for observed_at, value in series}
+    if not by_month:
+        return []
+    latest = date_cls.fromisoformat(series[-1][0])
+    required = []
+    for offset in range(count - 1, -1, -1):
+        index = latest.year * 12 + latest.month - 1 - offset
+        year, month = divmod(index, 12)
+        key = f"{year:04d}-{month + 1:02d}"
+        if key not in by_month:
+            return []
+        required.append(by_month[key])
+    return required
+
+
+def _shared_trailing_complete_months(
+    series_by_name: dict[str, list[tuple[str, float]]], count: int
+) -> dict[str, list[tuple[str, float]]]:
+    if not series_by_name or any(not series for series in series_by_name.values()):
+        return {}
+    by_name_month = {
+        name: {observed_at[:7]: (observed_at, value) for observed_at, value in series}
+        for name, series in series_by_name.items()
+    }
+    common_months = set.intersection(*(set(values) for values in by_name_month.values()))
+    if not common_months:
+        return {}
+    latest_key = max(common_months)
+    latest = date_cls.fromisoformat(f"{latest_key}-01")
+    required_keys = []
+    for offset in range(count - 1, -1, -1):
+        index = latest.year * 12 + latest.month - 1 - offset
+        year, month = divmod(index, 12)
+        required_keys.append(f"{year:04d}-{month + 1:02d}")
+    if any(key not in common_months for key in required_keys):
+        return {}
+    return {
+        name: [months[key] for key in required_keys]
+        for name, months in by_name_month.items()
+    }
+
+
+def _utc_today() -> date_cls:
+    return datetime.now(timezone.utc).date()
+
+
+def _validate_current_anchor(as_of: str) -> date_cls:
+    anchor = date_cls.fromisoformat(as_of)
+    today = _utc_today()
+    if anchor > today or (today - anchor).days > MAX_CURRENT_ANCHOR_AGE_DAYS:
+        raise ValueError("macro cycle state supports current anchors only; historical PIT is not authorized")
+    return anchor
+
+
+def _delta(series: list[tuple[str, float]], months_back: int) -> float | None:
+    cur = _latest(series)
+    prev = _value_asof_offset(series, months_back)
+    if cur is None or prev is None:
+        return None
+    return cur[1] - prev
+
+
+def _yoy_pct(series: list[tuple[str, float]]) -> float | None:
+    cur = _latest(series)
+    prev = _value_asof_offset(series, 12)
+    if cur is None or prev is None or prev == 0:
+        return None
+    return (cur[1] / prev - 1.0) * 100.0
+
+
+def _pctile(series_values: list[float], value: float) -> float | None:
+    if len(series_values) < 20:
+        return None
+    arr = np.asarray(series_values, dtype=float)
+    return float((arr <= value).mean() * 100.0)
+
+
+def _zscore(series_values: list[float], value: float, min_n: int = 20) -> float | None:
+    if len(series_values) < min_n:
+        return None
+    arr = np.asarray(series_values, dtype=float)
+    sd = float(arr.std())
+    if sd <= 0:
+        return None
+    return float((value - arr.mean()) / sd)
+
+
+def hamilton_gap(series: list[tuple[str, float]], h: int = 8, lags: int = 4, min_obs: int = 40) -> dict | None:
+    """One-sided Hamilton (2018) projection gap for a QUARTERLY-ish series.
+
+    Regress y_t on [1, y_{t-h}, ..., y_{t-h-lags+1}] using all data <= as_of
+    (the series is already PIT-truncated), predict y at the end point, and
+    return the residual — the real-time-safe replacement for the HP filter
+    (whose one-sided end-point drift is disqualifying; Edge-Meisenzahl, Fed
+    IFDP 1307, Hamilton 2018).
+    """
+    vals = [v for _, v in series]
+    n = len(vals)
+    if n < max(min_obs, h + lags + 8):
+        return None
+    y = np.asarray(vals, dtype=float)
+    rows_x, rows_y = [], []
+    for t in range(h + lags - 1, n):
+        rows_x.append([1.0] + [y[t - h - j] for j in range(lags)])
+        rows_y.append(y[t])
+    X = np.asarray(rows_x)
+    Y = np.asarray(rows_y)
+    try:
+        beta, *_ = np.linalg.lstsq(X, Y, rcond=None)
+    except Exception:
+        return None
+    resid = Y - X @ beta
+    gap_now = float(resid[-1])
+    sd = float(resid.std()) or None
+    return {
+        "gap": gap_now,
+        "gap_z": (gap_now / sd) if sd else None,
+        "gap_pctile": _pctile(list(resid), gap_now),
+        "n_obs": n,
+        "method": "hamilton_projection(h=%d,lags=%d)" % (h, lags),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# 1. STDC phase machine                                                       #
+# --------------------------------------------------------------------------- #
+def compute_stdc(conn, region: str, as_of: str) -> dict:
+    sig: dict = {}
+    inputs_used: dict[str, str] = {}
+
+    def _track(name: str, series: list[tuple[str, float]]) -> list[tuple[str, float]]:
+        if series:
+            inputs_used[name] = series[-1][0]
+        return series
+
+    cpi = _track("cpi_yoy", _country_series(conn, region, "cpi_yoy", as_of))
+    policy = _track("policy_rate", _country_series(conn, region, "policy_rate", as_of))
+    credit = _track("tc_private_pgdp", _country_series(conn, region, "tc_private_pgdp", as_of))
+    unemp = _track("unemployment", _country_series(conn, region, "unemployment", as_of))
+    gdp_real = _track("gdp_real", _country_series(conn, region, "gdp_real", as_of))
+
+    # All assembled-state inputs stay on manifest-sealed macro_country_series.
+    if region == "us":
+        gdp_pot = _track("gdp_potential", _country_series(conn, region, "gdp_potential", as_of))
+        long_rate = _track("rate_10y", _country_series(conn, region, "rate_10y", as_of))
+        capacity = _track("capacity_util", _country_series(conn, region, "capacity_util", as_of))
+        if capacity:
+            sig["capacity_util"] = _latest(capacity)[1]
+    else:
+        gdp_pot = []
+        long_rate = _track("rate_10y", _country_series(conn, region, "rate_10y", as_of))
+        capacity = []
+
+    # --- slack -------------------------------------------------------------
+    gdp_gap = None
+    if region == "us" and gdp_real and gdp_pot:
+        pot = {d[:7]: v for d, v in gdp_pot}
+        matched = [(d, v / pot[d[:7]] - 1.0) for d, v in gdp_real if d[:7] in pot and pot[d[:7]]]
+        if matched:
+            gdp_gap = round(matched[-1][1] * 100.0, 2)
+    elif gdp_real:
+        hg = hamilton_gap([(d, float(np.log(v))) for d, v in gdp_real if v > 0], h=8, min_obs=40)
+        if hg:
+            gdp_gap = round(hg["gap"] * 100.0, 2)  # log-gap in %
+    sig["gdp_gap_pct"] = gdp_gap
+
+    unemp_now = _latest(unemp)[1] if unemp else None
+    unemp_d6 = _delta(unemp, 6)
+    unemp_vs_5y = None
+    if unemp and len(unemp) >= 24:
+        window = [v for d, v in unemp[-60:]]
+        unemp_vs_5y = round(unemp_now - float(np.median(window)), 2)
+    sig.update({"unemployment": unemp_now, "unemp_delta_6m": unemp_d6, "unemp_vs_5y_median": unemp_vs_5y})
+
+    slack = None
+    if gdp_gap is not None:
+        slack = "high" if gdp_gap < -1.5 else ("low" if gdp_gap > 0.5 else "moderate")
+    elif unemp_vs_5y is not None:
+        slack = "high" if unemp_vs_5y > 0.5 else ("low" if unemp_vs_5y < -0.3 else "moderate")
+    sig["slack"] = slack
+
+    # --- inflation ---------------------------------------------------------
+    target = _INFLATION_TARGET.get(region, 2.0)
+    cpi_now = _latest(cpi)[1] if cpi else None
+    cpi_d6 = _delta(cpi, 6)
+    sig.update(
+        {
+            "cpi_yoy": cpi_now,
+            "cpi_delta_6m": cpi_d6,
+            "inflation_target": target,
+            "inflation_hot": (cpi_now is not None and cpi_now > target + 0.5),
+            "inflation_rising": (cpi_d6 is not None and cpi_d6 > 0.3),
+        }
+    )
+
+    # --- credit ------------------------------------------------------------
+    credit_d4q = _delta(credit, 12)
+    sig["credit_pgdp_delta_1y"] = credit_d4q
+    sig["credit_strong"] = credit_d4q is not None and credit_d4q > 2.0
+    sig["credit_contracting"] = credit_d4q is not None and credit_d4q < -1.0
+
+    # --- policy + curve ----------------------------------------------------
+    policy_now = _latest(policy)[1] if policy else None
+    policy_d6 = _delta(policy, 6)
+    real_policy = (policy_now - cpi_now) if (policy_now is not None and cpi_now is not None) else None
+    curve = None
+    if long_rate and policy_now is not None:
+        curve = round(_latest(long_rate)[1] - policy_now, 2)
+    sig.update(
+        {
+            "policy_rate": policy_now,
+            "policy_delta_6m": policy_d6,
+            "real_policy_rate": real_policy,
+            "curve_10y_minus_policy": curve,
+            "tightening": policy_d6 is not None and policy_d6 > 0.20,
+            "easing": policy_d6 is not None and policy_d6 < -0.20,
+            "curve_inverted": curve is not None and curve < 0.0,
+            "curve_flat": curve is not None and curve < 0.5,
+        }
+    )
+
+    # --- activity momentum -------------------------------------------------
+    gdp_yoy = _yoy_pct(gdp_real)
+    gdp_yoy_prev = None
+    if gdp_real and len(gdp_real) > 8:
+        prev_series = gdp_real[:-2]
+        gdp_yoy_prev = _yoy_pct(prev_series)
+    growth_improving = gdp_yoy is not None and gdp_yoy_prev is not None and gdp_yoy > gdp_yoy_prev
+    sahm_rising = unemp_d6 is not None and unemp_d6 > 0.35
+    contracting = (gdp_yoy is not None and gdp_yoy < 0.3) or sahm_rising
+    sig.update({"gdp_yoy_pct": gdp_yoy, "growth_improving": growth_improving, "activity_contracting": contracting})
+
+    # --- classifier (priority-ordered; the SEQUENCE is the template) --------
+    phase = None
+    if contracting and sig["easing"]:
+        phase = "recession_easing"
+    elif contracting:
+        phase = "recession_tight"
+    elif sig["tightening"] and (sig["inflation_hot"] or sig["curve_flat"]):
+        phase = "tightening"
+    elif slack == "low" and (sig["inflation_hot"] or sig["inflation_rising"]):
+        phase = "late_cycle"
+    elif slack == "high" and (sig["easing"] or (real_policy is not None and real_policy < 0)) and (
+        growth_improving or (unemp_d6 is not None and unemp_d6 < 0)
+    ):
+        phase = "early_cycle"
+    elif slack is not None and cpi_now is not None and policy_now is not None:
+        phase = "mid_cycle"
+
+    core_inputs = ("cpi_yoy", "policy_rate")
+    coverage = [
+        slack is not None,
+        cpi_now is not None,
+        policy_now is not None,
+        credit_d4q is not None,
+        curve is not None,
+        gdp_yoy is not None,
+    ]
+    confidence = round(sum(coverage) / len(coverage), 2)
+    if any(inputs_used.get(k) is None for k in core_inputs):
+        confidence = min(confidence, 0.4)
+    evidence_complete = (
+        phase is not None
+        and slack is not None
+        and cpi_now is not None
+        and policy_now is not None
+        and sum(coverage) >= 4
+    )
+    if not evidence_complete:
+        phase = None
+        confidence = 0.0
+
+    return {
+        "phase": phase,
+        "signals": sig,
+        "asset_prior": _PHASE_ASSET_PRIORS.get(phase or "", None),
+        "confidence": confidence,
+        "evidence_complete": evidence_complete,
+        "inputs_used": inputs_used,
+    }
+
+
+# --------------------------------------------------------------------------- #
+# 2. LTDC gauges                                                              #
+# --------------------------------------------------------------------------- #
+def compute_ltdc(conn, region: str, as_of: str) -> dict:
+    out: dict = {}
+    credit = _country_series(conn, region, "tc_private_pgdp", as_of)
+    govt = _country_series(conn, region, "tc_govt_pgdp", as_of)
+    dsr = _country_series(conn, region, "dsr_private", as_of)
+    bis_gap = _country_series(conn, region, "credit_gap_bis", as_of)
+    policy = _country_series(conn, region, "policy_rate", as_of)
+
+    if credit:
+        cur = _latest(credit)[1]
+        out["credit_private_pgdp"] = cur
+        out["credit_pctile_own_history"] = _pctile([v for _, v in credit], cur)
+        d3y = _delta(credit, 36)
+        out["credit_pgdp_delta_3y"] = d3y
+        # Big Debt Crises archetype: debt +20-25pp of GDP over ~3 years = bubble pace
+        out["bubble_pace_flag"] = d3y is not None and d3y >= 20.0
+        hg = hamilton_gap(credit)
+        out["credit_gap_hamilton"] = hg
+    if govt:
+        out["credit_govt_pgdp"] = _latest(govt)[1]
+        if credit:
+            out["credit_total_pgdp"] = round(out["credit_private_pgdp"] + out["credit_govt_pgdp"], 1)
+    if bis_gap:
+        out["credit_gap_bis_official"] = _latest(bis_gap)[1]
+    if dsr:
+        cur = _latest(dsr)[1]
+        out["dsr_private"] = cur
+        out["dsr_z_own_history"] = _zscore([v for _, v in dsr], cur)
+        out["dsr_delta_2y"] = _delta(dsr, 24)
+    if policy:
+        out["policy_rate"] = _latest(policy)[1]
+        out["policy_room_to_zero"] = out["policy_rate"]
+
+    # Descriptive 0-100 composite (percentile mean over available dims)
+    dims: list[float] = []
+    if out.get("credit_pctile_own_history") is not None:
+        dims.append(out["credit_pctile_own_history"])
+    hg = out.get("credit_gap_hamilton")
+    if hg and hg.get("gap_pctile") is not None:
+        dims.append(hg["gap_pctile"])
+    if out.get("dsr_z_own_history") is not None:
+        dims.append(float(np.clip(50 + 25 * out["dsr_z_own_history"], 0, 100)))
+    if out.get("policy_rate") is not None:
+        # less room to cut = later in the long cycle
+        dims.append(float(np.clip(100 - out["policy_rate"] * 12.5, 0, 100)))
+    out["ltdc_composite_0_100"] = round(float(np.mean(dims)), 1) if dims else None
+    out["dims_covered"] = len(dims)
+    out["evidence_complete"] = len(dims) >= 2
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# 3. MP1/2/3 ladder                                                           #
+# --------------------------------------------------------------------------- #
+def compute_mp_regime(conn, region: str, as_of: str) -> dict:
+    out: dict = {}
+    policy = _country_series(conn, region, "policy_rate", as_of)
+    bs = _country_series(conn, region, "cb_balance_sheet_usd_mn", as_of) or _country_series(
+        conn, region, "cb_balance_sheet_100mn_jpy", as_of
+    )
+    policy_now = _latest(policy)[1] if policy else None
+    bs_yoy = _yoy_pct(bs)
+    out.update({"policy_rate": policy_now, "cb_bs_yoy_pct": bs_yoy})
+
+    at_floor = policy_now is not None and policy_now <= 0.75
+    qe_active = at_floor and bs_yoy is not None and bs_yoy > -2.0
+    out.update({"rate_at_floor": at_floor, "qe_active": qe_active, "mp1_room": policy_now is not None and policy_now > 1.0})
+
+    # MP3: QE-era + wartime-scale deficit + CB absorbing a large share of new
+    # issuance (Dalio's coordination test). Absorption is US-computable only.
+    deficit_gdp = None
+    absorption = None
+    if region == "us":
+        deficit = _country_series(conn, region, "mts_deficit_usd_mn", as_of)
+        gdp_nom = _country_series(conn, region, "gdp_nominal", as_of)
+        soma = _country_series(conn, region, "soma_total_usd", as_of)
+        debt = _country_series(conn, region, "debt_outstanding_usd", as_of)
+        deficit_ttm = _trailing_complete_months(deficit, 12)
+        if deficit_ttm and gdp_nom:
+            ttm = -sum(v for _, v in deficit_ttm)  # MTS: deficit months are negative
+            deficit_gdp = round(ttm / (_latest(gdp_nom)[1] * 1000.0) * 100.0, 2)  # GDP $bn -> $mn
+        if soma and debt:
+            d_soma = _delta(soma, 12)
+            d_debt = _delta(debt, 12)
+            if d_soma is not None and d_debt and d_debt > 0:
+                absorption = round(d_soma / d_debt * 100.0, 1)
+    out.update({"deficit_gdp_ttm_pct": deficit_gdp, "cb_absorption_of_new_debt_pct": absorption})
+
+    if qe_active and deficit_gdp is not None and deficit_gdp >= 8.0 and absorption is not None and absorption >= 35.0:
+        regime = "mp3"
+    elif qe_active:
+        regime = "mp2"
+    elif policy_now is not None:
+        regime = "mp1"
+    else:
+        regime = None
+    if regime == "mp2" and region != "us" and bs_yoy is not None and bs_yoy > 15.0:
+        out["mp3_possible_unmeasured"] = True  # absorption not computable outside US
+    out["regime"] = regime
+    out["evidence_complete"] = regime is not None and policy_now is not None
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# 4. Fiscal monitor                                                           #
+# --------------------------------------------------------------------------- #
+def compute_fiscal(conn, region: str, as_of: str) -> dict:
+    out: dict = {}
+    if region == "us":
+        receipts = _country_series(conn, region, "mts_receipts_usd_mn", as_of)
+        interest = _country_series(conn, region, "interest_expense_usd", as_of)
+        deficit = _country_series(conn, region, "mts_deficit_usd_mn", as_of)
+        debt = _country_series(conn, region, "debt_outstanding_usd", as_of)
+        gdp_nom = _country_series(conn, region, "gdp_nominal", as_of)
+        common_ttm = _shared_trailing_complete_months(
+            {"receipts": receipts, "interest": interest, "deficit": deficit}, 12
+        )
+        receipts_ttm = common_ttm.get("receipts", [])
+        interest_ttm = common_ttm.get("interest", [])
+        deficit_ttm = common_ttm.get("deficit", [])
+        if receipts_ttm:
+            out["revenue_ttm_usd_bn"] = round(sum(v for _, v in receipts_ttm) / 1000.0, 0)
+        if interest_ttm:
+            out["interest_ttm_usd_bn"] = round(sum(v for _, v in interest_ttm) / 1e9, 0)
+        if deficit_ttm:
+            out["deficit_ttm_usd_bn"] = round(-sum(v for _, v in deficit_ttm) / 1000.0, 0)
+        if debt:
+            out["debt_usd_bn"] = round(_latest(debt)[1] / 1e9, 0)
+        gdp_bn = _latest(gdp_nom)[1] if gdp_nom else None
+        if gdp_bn:
+            out["gdp_usd_bn"] = round(gdp_bn, 0)
+        # Dalio's ratios
+        rev = out.get("revenue_ttm_usd_bn")
+        if rev:
+            if out.get("interest_ttm_usd_bn") is not None:
+                out["interest_over_revenue_pct"] = round(out["interest_ttm_usd_bn"] / rev * 100.0, 1)
+            if out.get("debt_usd_bn") is not None:
+                out["debt_over_revenue_x"] = round(out["debt_usd_bn"] / rev, 1)
+        if gdp_bn and out.get("deficit_ttm_usd_bn") is not None:
+            out["deficit_gdp_pct"] = round(out["deficit_ttm_usd_bn"] / gdp_bn * 100.0, 2)
+            out["deficit_vs_3pct_solution"] = round(out["deficit_gdp_pct"] - 3.0, 2)
+        # r vs g + identity decomposition (annual, latest)
+        if debt and out.get("interest_ttm_usd_bn") is not None:
+            debt_prev = _value_asof_offset(debt, 12)
+            if debt_prev:
+                r_eff = out["interest_ttm_usd_bn"] * 1e9 / debt_prev
+                out["r_effective_pct"] = round(r_eff * 100.0, 2)
+        g_nom = _yoy_pct(gdp_nom)
+        out["g_nominal_pct"] = round(g_nom, 2) if g_nom is not None else None
+        if out.get("r_effective_pct") is not None and g_nom is not None:
+            out["r_minus_g_pp"] = round(out["r_effective_pct"] - g_nom, 2)
+        if debt and gdp_bn and g_nom is not None:
+            debt_prev = _value_asof_offset(debt, 12)
+            gdp_prev = _value_asof_offset(gdp_nom, 12)
+            if debt_prev and gdp_prev:
+                d_now = _latest(debt)[1] / 1e9 / gdp_bn
+                d_prev = debt_prev / 1e9 / gdp_prev
+                g = g_nom / 100.0
+                r = (out.get("r_effective_pct") or 0.0) / 100.0
+                interest_component = (r - g) / (1.0 + g) * d_prev
+                primary = (out.get("deficit_ttm_usd_bn") or 0.0) / gdp_bn - (out.get("interest_ttm_usd_bn") or 0.0) / gdp_bn
+                out["debt_dynamics"] = {
+                    "d_gdp_now_pct": round(d_now * 100.0, 1),
+                    "d_gdp_prev_pct": round(d_prev * 100.0, 1),
+                    "delta_d_pp": round((d_now - d_prev) * 100.0, 2),
+                    "primary_deficit_pp": round(primary * 100.0, 2),
+                    "r_minus_g_component_pp": round(interest_component * 100.0, 2),
+                    "stock_flow_residual_pp": round((d_now - d_prev - primary - interest_component) * 100.0, 2),
+                }
+    else:
+        govt = _country_series(conn, region, "tc_govt_pgdp", as_of)
+        rate10 = _country_series(conn, region, "rate_10y", as_of)
+        gdp_nom = _country_series(conn, region, "gdp_nominal", as_of)
+        if govt:
+            out["debt_gdp_pct"] = _latest(govt)[1]
+            out["debt_gdp_delta_1y_pp"] = _delta(govt, 12)
+            out["debt_gdp_delta_5y_pp"] = _delta(govt, 60)
+        g_nom = _yoy_pct(gdp_nom)
+        out["g_nominal_pct"] = round(g_nom, 2) if g_nom is not None else None
+        if rate10:
+            out["r_proxy_10y_pct"] = _latest(rate10)[1]
+            if g_nom is not None:
+                out["r_minus_g_pp"] = round(out["r_proxy_10y_pct"] - g_nom, 2)
+                if out.get("debt_gdp_pct") is not None:
+                    g = g_nom / 100.0
+                    out["debt_drift_pp_per_yr"] = round(
+                        (out["r_proxy_10y_pct"] / 100.0 - g) / (1.0 + g) * out["debt_gdp_pct"], 2
+                    )
+        out["coverage"] = "partial (no revenue/interest data outside US)"
+    out["evidence_complete"] = (
+        out.get("deficit_gdp_pct") is not None
+        and out.get("interest_over_revenue_pct") is not None
+        if region == "us"
+        else out.get("debt_gdp_pct") is not None and out.get("r_minus_g_pp") is not None
+    )
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# 5. External / reserve monitor                                               #
+# --------------------------------------------------------------------------- #
+def compute_external(conn, region: str, as_of: str) -> dict:
+    out: dict = {}
+    ccy = _REGION_CCY.get(region)
+    if ccy:
+        share = _country_series(conn, "world", f"cofer_share_{ccy}", as_of)
+        if share:
+            out["reserve_share_pct"] = _latest(share)[1]
+            out["reserve_share_delta_1y_pp"] = _delta(share, 12)
+            out["reserve_share_delta_5y_pp"] = _delta(share, 60)
+    if region == "us":
+        foreign = _country_series(conn, region, "foreign_holdings_usd_bn", as_of)
+        debt = _country_series(conn, region, "debt_outstanding_usd", as_of)
+        if foreign and debt:
+            f_now = _latest(foreign)[1]
+            d_now = _latest(debt)[1] / 1e9
+            out["foreign_share_of_debt_pct"] = round(f_now / d_now * 100.0, 1)
+            f_prev = _value_asof_offset(foreign, 60)
+            d_prev = _value_asof_offset(debt, 60)
+            if f_prev and d_prev:
+                out["foreign_share_delta_5y_pp"] = round(
+                    out["foreign_share_of_debt_pct"] - f_prev / (d_prev / 1e9) * 100.0, 1
+                )
+        dealer = _country_series(conn, region, "auction_dealer_share_notes", as_of)
+        if dealer and len(dealer) >= 15:
+            recent = float(np.mean([v for _, v in dealer[-3:]]))
+            base = float(np.mean([v for _, v in dealer[-15:-3]]))
+            out["auction_dealer_share_notes_recent"] = round(recent, 3)
+            out["auction_dealer_share_trend"] = round(recent - base, 3)
+            out["auction_demand_weakening"] = (recent - base) > 0.03
+    out["evidence_complete"] = any(
+        key in out
+        for key in ("reserve_share_pct", "foreign_share_of_debt_pct", "auction_demand_weakening")
+    )
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Assembly + persistence                                                      #
+# --------------------------------------------------------------------------- #
+def _input_manifest_hash(conn, region: str, as_of: str) -> str:
+    all_country_rows = conn.execute(
+        text(
+            "SELECT region, source, series_id, date, value, published_at, source_ref "
+            "FROM macro_country_series WHERE region IN (:region, 'world') "
+            "AND published_at<=:asof ORDER BY region, source, series_id, date"
+        ),
+        {"region": region, "asof": as_of},
+    ).fetchall()
+    country_rows = [
+        row for row in all_country_rows
+        if row[1] == "bis" or (row[1] == "fred" and row[2] in _SEALED_COUNTRY_INDICATOR_SERIES)
+    ]
+    seal_rows = conn.execute(
+        text(
+            "SELECT source_group, asof_date, manifest_hash, covered_regions_json, manifest_json, status "
+            "FROM macro_ingest_seal "
+            "WHERE asof_date<=:asof ORDER BY source_group, asof_date, id"
+        ),
+        {"asof": as_of},
+    ).fetchall()
+    payload = {
+        "country_rows": [list(row) for row in country_rows],
+        "ingest_seals": [list(row) for row in seal_rows],
+    }
+    return hashlib.sha256(
+        json.dumps(payload, default=str, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def _require_fresh_ingest_seals(conn, as_of: str, region: str) -> dict[str, str]:
+    rows = conn.execute(
+        text(
+            "SELECT source_group, asof_date, manifest_hash, covered_regions_json, manifest_json, status "
+            "FROM macro_ingest_seal "
+            "WHERE source_group IN ('bis', 'country_indicators') AND asof_date<=:asof "
+            "ORDER BY source_group, asof_date DESC, id DESC"
+        ),
+        {"asof": as_of},
+    ).fetchall()
+    latest = {}
+    anchor = date_cls.fromisoformat(as_of)
+    for source_group, seal_date, manifest_hash, covered_raw, manifest_raw, status in rows:
+        if source_group in latest:
+            continue
+        observed = date_cls.fromisoformat(str(seal_date)[:10])
+        covered = json.loads(covered_raw) if isinstance(covered_raw, str) else covered_raw
+        manifest = json.loads(manifest_raw) if isinstance(manifest_raw, str) else manifest_raw
+        payload = {
+            "source_group": source_group,
+            "asof_date": str(seal_date)[:10],
+            "manifest": manifest,
+        }
+        computed_hash = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        if (
+            status != "passed"
+            or not 0 <= (anchor - observed).days <= MAX_CURRENT_ANCHOR_AGE_DAYS
+            or computed_hash != manifest_hash
+            or not isinstance(covered, list)
+            or region not in covered
+            or not isinstance(manifest, dict)
+            or manifest.get("covered_regions") != covered
+            or not isinstance(manifest.get("rows"), list)
+        ):
+            continue
+        expected_rows = [row for row in manifest["rows"] if row.get("region") == region]
+        if not expected_rows:
+            continue
+        expected_series = {row.get("series_id") for row in expected_rows}
+        source = "bis" if source_group == "bis" else "fred"
+        actual_rows = [
+            {
+                key: value.isoformat() if hasattr(value, "isoformat") else value
+                for key, value in dict(row).items()
+            }
+            for row in conn.execute(
+                text(
+                    "SELECT region, source, series_id, date, value, published_at, source_ref "
+                    "FROM macro_country_series WHERE region=:region AND source=:source "
+                    "ORDER BY region, source, series_id, date"
+                ),
+                {"region": region, "source": source},
+            ).mappings().all()
+            if row["series_id"] in expected_series
+        ]
+        if actual_rows != expected_rows:
+            continue
+        latest[str(source_group)] = str(manifest_hash)
+    if set(latest) != {"bis", "country_indicators"}:
+        raise ValueError("fresh successful macro ingest seals are required")
+    return latest
+
+
+def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dict:
+    """Compute (and optionally persist via run_cycle_state) one region's state."""
+    as_of = as_of or datetime.now(timezone.utc).date().isoformat()
+    _validate_current_anchor(as_of)
+    if region not in REGIONS:
+        raise ValueError(f"unsupported macro cycle region: {region}")
+    own_conn = conn is None
+    eng = get_engine() if own_conn else None
+    conn = eng.connect() if own_conn else conn
+    try:
+        parts: dict[str, dict | None] = {}
+        for name, fn in (
+            ("stdc", compute_stdc),
+            ("ltdc", compute_ltdc),
+        ):
+            try:
+                parts[name] = fn(conn, region, as_of)
+            except Exception as e:
+                log.warning("cycle_state: %s(%s) failed: %s", name, region, e)
+                parts[name] = None
+        for name in ("mp", "fiscal", "external"):
+            parts[name] = {
+                "evidence_complete": False,
+                "withheld": "source_ingest_manifest_seal_required",
+            }
+
+        stdc = parts.get("stdc") or {}
+        sub_ok = sum(
+            1 for part in parts.values()
+            if isinstance(part, dict) and part.get("evidence_complete") is True
+        )
+        confidence = round((stdc.get("confidence") or 0.0) * 0.6 + (sub_ok / 5.0) * 0.4, 2)
+        caveats = [
+            "current-state research only; current-vintage histories are not authorized for historical PIT use",
+            "MP, fiscal and external modules withheld until their source groups have atomic manifest seals",
+        ]
+        if region == "us":
+            caveats.append("gdp_potential uses current-vintage CBO projections (revises ~2x/yr)")
+        if region == "ea":
+            caveats.append("unemployment unavailable (FRED OECD mirror frozen 2023) — slack from Hamilton GDP gap")
+        if region == "cn":
+            caveats.append("no 10y rate / unemployment; annual World Bank GDP — low-confidence state")
+
+        state = {
+            "region": region,
+            "asof_date": as_of,
+            "stdc_phase": stdc.get("phase"),
+            "stdc_json": stdc,
+            "ltdc_json": parts.get("ltdc"),
+            "mp_regime": (parts.get("mp") or {}).get("regime"),
+            "mp_json": parts.get("mp"),
+            "fiscal_json": parts.get("fiscal"),
+            "external_json": parts.get("external"),
+            "confidence": confidence,
+            "provenance_json": {
+                "classification": CLASSIFICATION,
+                "as_of": as_of,
+                "caveats": caveats,
+                "inputs_used": stdc.get("inputs_used"),
+                "engine": ENGINE_VERSION,
+                "historical_backtest_authorized": False,
+            },
+            "model_version": ENGINE_VERSION,
+            "model_content_hash": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "input_manifest_hash": _input_manifest_hash(conn, region, as_of),
+            "governance_status": "research_candidate_unaccepted",
+            "generated_at": f"{_utc_today().isoformat()}T00:00:00+00:00",
+        }
+        state["content_hash"] = hashlib.sha256(
+            json.dumps(state, default=str, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        return state
+    finally:
+        if own_conn:
+            conn.close()
+
+
+def _persist_state(conn, state: dict) -> None:
+    conn.execute(
+        text(
+            """
+            INSERT INTO macro_cycle_state
+              (region, asof_date, stdc_phase, stdc_json, ltdc_json, mp_regime,
+               mp_json, fiscal_json, external_json, confidence, provenance_json,
+               model_version, model_content_hash, input_manifest_hash, governance_status,
+               content_hash, generated_at)
+            VALUES (:region, :asof_date, :stdc_phase, :stdc_json, :ltdc_json, :mp_regime,
+                    :mp_json, :fiscal_json, :external_json, :confidence, :provenance_json,
+                    :model_version, :model_content_hash, :input_manifest_hash, :governance_status,
+                    :content_hash, :generated_at)
+            ON CONFLICT(content_hash) DO NOTHING
+            """
+        ),
+        {
+            "region": state["region"],
+            "asof_date": state["asof_date"],
+            "stdc_phase": state["stdc_phase"],
+            "stdc_json": json.dumps(state["stdc_json"], default=str),
+            "ltdc_json": json.dumps(state["ltdc_json"], default=str),
+            "mp_regime": state["mp_regime"],
+            "mp_json": json.dumps(state["mp_json"], default=str),
+            "fiscal_json": json.dumps(state["fiscal_json"], default=str),
+            "external_json": json.dumps(state["external_json"], default=str),
+            "confidence": state["confidence"],
+            "provenance_json": json.dumps(state["provenance_json"], default=str),
+            "model_version": state["model_version"],
+            "model_content_hash": state["model_content_hash"],
+            "input_manifest_hash": state["input_manifest_hash"],
+            "governance_status": state["governance_status"],
+            "content_hash": state["content_hash"],
+            "generated_at": state["generated_at"],
+        },
+    )
+
+
+def run_cycle_state(regions: tuple[str, ...] = REGIONS, as_of: str | None = None) -> dict:
+    """Batch entry point. Always returns {"ok": bool, ...}. Never raises."""
+    if not MACRO_CYCLE_STATE_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+    results: dict[str, str | None] = {}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            for region in regions:
+                _require_fresh_ingest_seals(conn, as_of or _utc_today().isoformat(), region)
+                state = compute_cycle_state(region, as_of=as_of, conn=conn)
+                _persist_state(conn, state)
+                results[region] = state["stdc_phase"]
+            conn.commit()
+        return {"ok": True, "count": len(results), "phases": results}
+    except Exception as e:
+        log.exception("cycle_state: run failed: %s", e)
+        return {"ok": False, "error": str(e), "phases": results}
+
+
+def fetch_cycle_state(region: str, *, include_unaccepted: bool = False) -> dict | None:
+    """Latest fresh state, withholding unaccepted research rows by default."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            governance_clause = "" if include_unaccepted else "AND governance_status='accepted'"
+            row = conn.execute(
+                text(
+                    "SELECT * FROM macro_cycle_state WHERE region=:r "
+                    f"{governance_clause} "
+                    "ORDER BY asof_date DESC, generated_at DESC LIMIT 1"
+                ),
+                {"r": region},
+            ).fetchone()
+        if not row:
+            return None
+        d = dict(row._mapping)
+        anchor = date_cls.fromisoformat(str(d["asof_date"])[:10])
+        generated = datetime.fromisoformat(str(d["generated_at"]).replace("Z", "+00:00")).date()
+        today = _utc_today()
+        if (
+            anchor > today
+            or generated > today
+            or (today - anchor).days > MAX_CURRENT_ANCHOR_AGE_DAYS
+            or (today - generated).days > MAX_CURRENT_ANCHOR_AGE_DAYS
+        ):
+            return None
+        for key in ("stdc_json", "ltdc_json", "mp_json", "fiscal_json", "external_json", "provenance_json"):
+            if isinstance(d.get(key), str):
+                try:
+                    d[key] = json.loads(d[key])
+                except Exception:
+                    pass
+        return d
+    except Exception as e:
+        log.warning("cycle_state: fetch(%s) failed: %s", region, e)
+        return None

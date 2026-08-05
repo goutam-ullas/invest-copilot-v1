@@ -1341,6 +1341,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260804_0240",
         module="app.migrations.versions.v20260805_0241_macro_country_tables",
     ),
+    Migration(
+        revision="20260805_0242",
+        down_revision="20260805_0241",
+        module="app.migrations.versions.v20260805_0242_macro_cycle_state",
+    ),
 ]
 
 

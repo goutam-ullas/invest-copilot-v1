@@ -20,7 +20,9 @@ MUST filter `published_at <= anchor` (the FTD-lag lesson).
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import logging
 import os
 import uuid
@@ -77,6 +79,9 @@ _BIS_SPECS: tuple[tuple[str, str, str, str, int], ...] = (
     ("WS_CREDIT_GAP", "1.0", "Q.{CTYS}.P.A.C", "credit_gap_bis", 150),
     # Central bank policy rates, monthly end-of-period.
     ("WS_CBPOL", "1.0", "M.{CTYS}", "policy_rate", 7),
+    # Consumer prices, year-over-year % (UNIT_MEASURE=771) — current for all
+    # regions incl. JP/CN where the FRED OECD-MEI mirrors froze in 2021-25.
+    ("WS_LONG_CPI", "1.0", "M.{CTYS}.771", "cpi_yoy", 14),
 )
 
 
@@ -190,18 +195,100 @@ def _persist_series(conn, *, source: str, series_id: str, lag_days: int, obs: li
     return written
 
 
+def _write_ingest_seal(
+    conn,
+    source_group: str,
+    *,
+    covered_regions: list[str],
+    rows: list[dict],
+    asof_date: str | None = None,
+) -> str:
+    asof = asof_date or datetime.now(timezone.utc).date().isoformat()
+    normalized_rows = sorted(
+        [
+            {
+                key: value.isoformat() if hasattr(value, "isoformat") else value
+                for key, value in row.items()
+            }
+            for row in rows
+        ],
+        key=lambda row: (
+            row["region"], row["source"], row["series_id"], str(row["date"])
+        ),
+    )
+    regions = sorted(set(covered_regions))
+    manifest = {"covered_regions": regions, "rows": normalized_rows}
+    payload = {"source_group": source_group, "asof_date": asof, "manifest": manifest}
+    manifest_hash = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    conn.execute(
+        text(
+            "INSERT INTO macro_ingest_seal "
+            "(source_group, asof_date, manifest_hash, covered_regions_json, manifest_json, status) "
+            "VALUES (:source_group, :asof, :manifest_hash, :regions, :manifest, 'passed') "
+            "ON CONFLICT(manifest_hash) DO NOTHING"
+        ),
+        {
+            "source_group": source_group,
+            "asof": asof,
+            "manifest_hash": manifest_hash,
+            "regions": json.dumps(regions, separators=(",", ":")),
+            "manifest": json.dumps(manifest, sort_keys=True, separators=(",", ":")),
+        },
+    )
+    return manifest_hash
+
+
 def run_bis_ingest(countries: tuple[str, ...] | None = None) -> dict:
     """Batch entry point: pull all BIS specs for the country set. Never raises."""
     if not MACRO_COUNTRY_INGEST_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
-    ctys = "+".join(countries or BIS_COUNTRIES)
+    requested_countries = countries or BIS_COUNTRIES
+    ctys = "+".join(requested_countries)
     written: dict[str, int] = {}
     try:
+        batches = []
+        for flow, version, key_tpl, series_id, lag_days in _BIS_SPECS:
+            key = key_tpl.format(CTYS=ctys)
+            obs = [row for row in fetch_bis_flow(flow, version, key) if _obs_date(row["period"])]
+            batches.append((flow, version, series_id, lag_days, obs))
+        failed_series = sorted(series_id for _, _, series_id, _, obs in batches if not obs)
+        required_regions = {
+            _region_of(country) for country in requested_countries
+        } & {"us", "ea", "jp", "gb", "cn"}
+        mandatory = {"tc_private_pgdp", "tc_govt_pgdp", "policy_rate", "cpi_yoy"}
+        missing_coverage = []
+        for _, _, series_id, _, obs in batches:
+            if series_id not in mandatory:
+                continue
+            covered = {_region_of(row["ref_area"]) for row in obs}
+            missing_coverage.extend(
+                f"{series_id}:{region}" for region in sorted(required_regions - covered)
+            )
+        if failed_series or missing_coverage:
+            return {
+                "ok": False,
+                "rows_written": 0,
+                "series": {},
+                "failed_series": failed_series,
+                "missing_required_coverage": sorted(missing_coverage),
+                "committed": False,
+                "historical_pit_authorized": False,
+            }
         eng = get_engine()
         with eng.connect() as conn:
-            for flow, version, key_tpl, series_id, lag_days in _BIS_SPECS:
-                key = key_tpl.format(CTYS=ctys)
-                obs = fetch_bis_flow(flow, version, key)
+            requested_regions = sorted({_region_of(country) for country in requested_countries})
+            for _, _, series_id, _, _ in batches:
+                for region in requested_regions:
+                    conn.execute(
+                        text(
+                            "DELETE FROM macro_country_series "
+                            "WHERE region=:region AND source='bis' AND series_id=:series_id"
+                        ),
+                        {"region": region, "series_id": series_id},
+                    )
+            for flow, version, series_id, lag_days, obs in batches:
                 written[series_id] = _persist_series(
                     conn,
                     source="bis",
@@ -210,9 +297,40 @@ def run_bis_ingest(countries: tuple[str, ...] | None = None) -> dict:
                     obs=obs,
                     source_ref=f"bis:{flow}/{version}",
                 )
+            if any(count == 0 for count in written.values()):
+                conn.rollback()
+                return {
+                    "ok": False, "rows_written": 0, "series": written,
+                    "committed": False, "reason": "normalized_persistence_incomplete",
+                    "historical_pit_authorized": False,
+                }
+            persisted_rows = [
+                dict(row) for row in conn.execute(
+                    text(
+                        "SELECT region, source, series_id, date, value, published_at, source_ref "
+                        "FROM macro_country_series WHERE source='bis' ORDER BY region, series_id, date"
+                    )
+                ).mappings().all()
+                if row["region"] in {_region_of(country) for country in requested_countries}
+            ]
+            seal_hash = _write_ingest_seal(
+                conn,
+                "bis",
+                covered_regions=requested_regions,
+                rows=persisted_rows,
+            )
             conn.commit()
         total = sum(written.values())
-        return {"ok": True, "rows_written": total, "series": written}
+        return {
+            "ok": True,
+            "rows_written": total,
+            "series": written,
+            "failed_series": [],
+            "missing_required_coverage": [],
+            "committed": True,
+            "ingest_seal_hash": seal_hash,
+            "historical_pit_authorized": False,
+        }
     except Exception as e:
         log.exception("bis_client: run_bis_ingest failed: %s", e)
         return {"ok": False, "error": str(e), "series": written}
