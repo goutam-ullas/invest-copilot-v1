@@ -30,6 +30,10 @@ from .bis_client import MACRO_COUNTRY_INGEST_ENABLED, _write_ingest_seal
 log = logging.getLogger(__name__)
 
 DBNOMICS_BASE = "https://api.db.nomics.world/v22"
+# Current-edition supplement: DBnomics's WEO mirror stalled at the 2025-04
+# edition (IMF portal migration); the IMF gateway serves the CURRENT edition
+# with an explicit PUBLICATION_DATE column (proper vintage attribution).
+IMF_WEO_URL = "https://api.imf.org/external/sdmx/2.1/data/IMF.RES,WEO"
 WEO_REQUEST_TIMEOUT = float(os.getenv("WEO_REQUEST_TIMEOUT", "90.0"))
 
 # WEO ISO3 <-> our region codes (euro area is a WEOAGG aggregate — omitted in v1;
@@ -107,6 +111,55 @@ def _vintage_date(edition: str) -> str:
     return f"{edition[:4]}-{edition[5:7]}-{_EDITION_DAY:02d}"
 
 
+def fetch_weo_current_from_imf() -> tuple[str | None, list[dict]]:
+    """(vintage_date, rows) for the CURRENT WEO edition from the IMF gateway.
+
+    Vintage comes from the response's own PUBLICATION_DATE — never inferred.
+    Returns (None, []) on any failure. Never raises.
+    """
+    import csv as _csv
+    import io as _io
+
+    key = f"{'+'.join(sorted(WEO_COUNTRIES))}.{'+'.join(sorted(WEO_SUBJECTS))}.A"
+    year_now = datetime.now(timezone.utc).year
+    try:
+        resp = requests.get(
+            f"{IMF_WEO_URL}/{key}",
+            params={"startPeriod": str(year_now - _TARGET_YEARS_BACK - 1)},
+            headers={"Accept": "text/csv"},
+            timeout=WEO_REQUEST_TIMEOUT,
+        )
+        resp.raise_for_status()
+        raw_rows = list(_csv.DictReader(_io.StringIO(resp.text)))
+    except Exception as e:
+        log.warning("expectations_client: IMF gateway current-edition fetch failed: %s", e)
+        return None, []
+    pub_dates = {str(r.get("PUBLICATION_DATE") or "")[:10] for r in raw_rows if r.get("PUBLICATION_DATE")}
+    pub_dates.discard("")
+    if not pub_dates:
+        return None, []
+    vintage = max(pub_dates)
+    vintage_year = int(vintage[:4])
+    lo, hi = vintage_year - _TARGET_YEARS_BACK, vintage_year + _TARGET_YEARS_FWD
+    out: list[dict] = []
+    for r in raw_rows:
+        country = (r.get("COUNTRY") or "").strip()
+        indicator = (r.get("INDICATOR") or "").strip()
+        if country not in WEO_COUNTRIES or indicator not in WEO_SUBJECTS:
+            continue
+        try:
+            year = int(str(r.get("TIME_PERIOD"))[:4])
+            v = float(r.get("OBS_VALUE"))
+        except (TypeError, ValueError):
+            continue
+        if lo <= year <= hi:
+            out.append(
+                {"region": WEO_COUNTRIES[country], "subject": WEO_SUBJECTS[indicator],
+                 "target_year": year, "value": v}
+            )
+    return vintage, out
+
+
 def run_weo_ingest(editions: list[str] | None = None) -> dict:
     """Atomic batch entry point (all-or-nothing + manifest seal). Never raises.
 
@@ -166,6 +219,44 @@ def run_weo_ingest(editions: list[str] | None = None) -> dict:
                     ],
                 )
                 written[edition] = len(rows)
+            # Current-edition supplement from the IMF gateway (non-fatal on
+            # failure — the historical editions above still seal).
+            cur_vintage, cur_rows = fetch_weo_current_from_imf()
+            supplement_status = "unavailable"
+            if cur_vintage and cur_rows:
+                have = conn.execute(
+                    text(
+                        "SELECT count(*) FROM macro_expectations "
+                        "WHERE source='imf_weo' AND vintage_date=:v"
+                    ),
+                    {"v": cur_vintage},
+                ).scalar() or 0
+                if have >= len(cur_rows):
+                    supplement_status = f"already_present:{cur_vintage}"
+                else:
+                    conn.execute(
+                        text("DELETE FROM macro_expectations WHERE source='imf_weo' AND vintage_date=:v"),
+                        {"v": cur_vintage},
+                    )
+                    conn.execute(
+                        text(
+                            """
+                            INSERT INTO macro_expectations
+                              (region, source, subject, target_period, vintage_date, value, created_at)
+                            VALUES (:region, 'imf_weo', :subject, :tp, :v, :value, :now)
+                            """
+                        ),
+                        [
+                            {
+                                "region": r["region"], "subject": r["subject"],
+                                "tp": f"{r['target_year']}-12-31", "v": cur_vintage,
+                                "value": r["value"], "now": now_iso,
+                            }
+                            for r in cur_rows
+                        ],
+                    )
+                    written[f"imf_gateway:{cur_vintage}"] = len(cur_rows)
+                    supplement_status = f"ingested:{cur_vintage}"
             persisted = [
                 dict(row)
                 for row in conn.execute(
@@ -188,6 +279,7 @@ def run_weo_ingest(editions: list[str] | None = None) -> dict:
             "rows_written": sum(written.values()),
             "editions": {k: v for k, v in written.items() if v},
             "editions_skipped": sum(1 for v in written.values() if v == 0),
+            "current_edition": supplement_status,
             "committed": True,
             "ingest_seal_hash": seal_hash,
         }

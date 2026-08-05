@@ -1351,6 +1351,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260805_0242",
         module="app.migrations.versions.v20260805_0243_macro_expectations",
     ),
+    Migration(
+        revision="20260805_0244",
+        down_revision="20260805_0243",
+        module="app.migrations.versions.v20260805_0244_macro_prob_claims",
+    ),
 ]
 
 

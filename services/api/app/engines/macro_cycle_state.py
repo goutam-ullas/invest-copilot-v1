@@ -47,7 +47,8 @@ MACRO_CYCLE_STATE_ENABLED = os.getenv("MACRO_CYCLE_STATE_ENABLED", "1").lower() 
 
 REGIONS: tuple[str, ...] = ("us", "ea", "jp", "gb", "cn")
 CLASSIFICATION = "state_variable — not validated as a signal"
-ENGINE_VERSION = "macro_cycle_state:current-state-research:v2"
+ENGINE_VERSION = "macro_cycle_state:current-state-research:v3"
+_N_MODULES = 6  # stdc, ltdc, mp, fiscal, external, expectations
 MAX_CURRENT_ANCHOR_AGE_DAYS = 7
 
 _INFLATION_TARGET = {"us": 2.0, "ea": 2.0, "jp": 2.0, "gb": 2.0, "cn": 3.0}
@@ -79,10 +80,11 @@ _SEALED_COUNTRY_INDICATOR_SERIES = {
     "capacity_util", "core_pce_index", "rate_10y",
 }
 
-# Seal groups and which macro_country_series rows each governs. 'fred' rows are
-# split between country_indicators and the fiscal mirrors by series_id
-# (disjoint sets by construction).
-_SEAL_GROUPS: tuple[str, ...] = ("bis", "country_indicators", "fiscal", "imf_cofer")
+# Seal groups and which rows each governs. 'fred' rows are split between
+# country_indicators and the fiscal mirrors by series_id (disjoint by
+# construction). 'expectations' governs macro_expectations (a different table —
+# see _group_actual_rows), sealed by expectations_client.run_weo_ingest.
+_SEAL_GROUPS: tuple[str, ...] = ("bis", "country_indicators", "fiscal", "imf_cofer", "expectations")
 
 
 def _group_row_predicate(group: str):
@@ -105,6 +107,7 @@ def _module_seal_requirements(region: str) -> dict[str, set[str]]:
         "mp": {"bis", "fiscal"} if region in ("us", "ea", "jp") else {"bis"},
         "fiscal": {"fiscal"} if region == "us" else {"bis", "country_indicators"},
         "external": {"imf_cofer"} | ({"fiscal"} if region == "us" else set()),
+        "expectations": {"expectations", "bis"},
     }
 
 # Template asset-map priors per STDC phase (How the Economic Machine Works).
@@ -743,6 +746,53 @@ def compute_external(conn, region: str, as_of: str) -> dict:
 
 
 # --------------------------------------------------------------------------- #
+# 6. Expectations read (what's discounted — Phase 5.3)                        #
+# --------------------------------------------------------------------------- #
+def compute_expectations_read(conn, region: str, as_of: str) -> dict:
+    """Discounted path + revision + variant objects from the vintage-PIT WEO
+    panel (seal group 'expectations'). Never raises."""
+    from .macro_surprises import _path_at_vintage, _vintages, engine_vs_consensus, expectation_revision
+
+    out: dict = {}
+    year_now = int(as_of[:4])
+    try:
+        vs = _vintages(conn, region, "gdp_growth", as_of)
+        if vs:
+            vintage = vs[-1]
+            out["vintage"] = vintage
+            out["vintage_staleness_days"] = (
+                date_cls.fromisoformat(as_of) - date_cls.fromisoformat(vintage)
+            ).days
+            path = _path_at_vintage(conn, region, "gdp_growth", vintage)
+            out["discounted_gdp_growth"] = {
+                "current_year": path.get(year_now),
+                "next_year": path.get(year_now + 1),
+            }
+            cpi_path = _path_at_vintage(conn, region, "cpi_inflation", vintage)
+            out["discounted_cpi_inflation"] = {
+                "current_year": cpi_path.get(year_now),
+                "next_year": cpi_path.get(year_now + 1),
+            }
+        for subject in ("gdp_growth", "cpi_inflation"):
+            rev = expectation_revision(conn, region, subject, as_of)
+            if rev:
+                out[f"revision_{subject}"] = {
+                    "vintage": rev["vintage"],
+                    "next_year_revision_pp": rev["next_year_revision_pp"],
+                    "current_year_revision_pp": rev["revisions_pp"].get(year_now),
+                }
+        evc = engine_vs_consensus(conn, region, as_of)
+        if evc.get("cpi_inflation"):
+            out["engine_vs_consensus_cpi"] = evc["cpi_inflation"]
+    except Exception as e:
+        log.warning("cycle_state: expectations_read(%s) failed: %s", region, e)
+    out["evidence_complete"] = (
+        out.get("vintage") is not None and (out.get("vintage_staleness_days") or 999) <= 400
+    )
+    return out
+
+
+# --------------------------------------------------------------------------- #
 # Assembly + persistence                                                      #
 # --------------------------------------------------------------------------- #
 def _input_manifest_hash(conn, region: str, as_of: str, verified_groups: set[str] | None = None) -> str:
@@ -763,6 +813,10 @@ def _input_manifest_hash(conn, region: str, as_of: str, verified_groups: set[str
         or ("fiscal" in verified_groups and fiscal_pred(row[1], row[2]))
         or ("imf_cofer" in verified_groups and row[1] == "imf_cofer")
     ]
+    if "expectations" in verified_groups:
+        country_rows = country_rows + [
+            tuple(r.values()) for r in _group_actual_rows(conn, "expectations", region)
+        ]
     seal_rows = conn.execute(
         text(
             "SELECT source_group, asof_date, manifest_hash, covered_regions_json, manifest_json, status "
@@ -778,6 +832,43 @@ def _input_manifest_hash(conn, region: str, as_of: str, verified_groups: set[str
     return hashlib.sha256(
         json.dumps(payload, default=str, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+def _group_actual_rows(conn, group: str, check_region: str) -> list[dict]:
+    """The live table slice a group's seal manifest must match, normalized.
+
+    'expectations' governs macro_expectations (aliased to the shared manifest
+    row shape by its sealing client); every other group governs its
+    macro_country_series slice via _group_row_predicate.
+    """
+    if group == "expectations":
+        rows = conn.execute(
+            text(
+                "SELECT region, 'imf_weo' AS source, subject AS series_id, target_period AS date, "
+                "value, vintage_date AS published_at, 'dbnomics:IMF/WEO' AS source_ref "
+                "FROM macro_expectations WHERE source='imf_weo' AND region=:region "
+                "ORDER BY region, subject, target_period, vintage_date"
+            ),
+            {"region": check_region},
+        ).mappings().all()
+        return [
+            {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in dict(row).items()}
+            for row in rows
+        ]
+    predicate = _group_row_predicate(group)
+    rows = conn.execute(
+        text(
+            "SELECT region, source, series_id, date, value, published_at, source_ref "
+            "FROM macro_country_series WHERE region=:region "
+            "ORDER BY region, source, series_id, date"
+        ),
+        {"region": check_region},
+    ).mappings().all()
+    return [
+        {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in dict(row).items()}
+        for row in rows
+        if predicate(row["source"], row["series_id"])
+    ]
 
 
 def _verify_group_seal(conn, group: str, as_of: str, region: str) -> str | None:
@@ -828,22 +919,7 @@ def _verify_group_seal(conn, group: str, as_of: str, region: str) -> str | None:
         expected_rows = [row for row in manifest["rows"] if row.get("region") == check_region]
         if not expected_rows:
             return None
-        predicate = _group_row_predicate(group)
-        actual_rows = [
-            {
-                key: value.isoformat() if hasattr(value, "isoformat") else value
-                for key, value in dict(row).items()
-            }
-            for row in conn.execute(
-                text(
-                    "SELECT region, source, series_id, date, value, published_at, source_ref "
-                    "FROM macro_country_series WHERE region=:region "
-                    "ORDER BY region, source, series_id, date"
-                ),
-                {"region": check_region},
-            ).mappings().all()
-            if predicate(row["source"], row["series_id"])
-        ]
+        actual_rows = _group_actual_rows(conn, group, check_region)
         if actual_rows != expected_rows:
             return None
         return str(manifest_hash)
@@ -899,6 +975,7 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
             ("mp", compute_mp_regime),
             ("fiscal", compute_fiscal),
             ("external", compute_external),
+            ("expectations", compute_expectations_read),
         ):
             missing = sorted(requirements[name] - verified_groups)
             if missing:
@@ -919,7 +996,7 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
             1 for part in parts.values()
             if isinstance(part, dict) and part.get("evidence_complete") is True
         )
-        confidence = round((stdc.get("confidence") or 0.0) * 0.6 + (sub_ok / 5.0) * 0.4, 2)
+        confidence = round((stdc.get("confidence") or 0.0) * 0.6 + (sub_ok / float(_N_MODULES)) * 0.4, 2)
         withheld_modules = sorted(
             name for name, part in parts.items()
             if isinstance(part, dict) and part.get("withheld")
@@ -949,6 +1026,7 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
             "mp_json": parts.get("mp"),
             "fiscal_json": parts.get("fiscal"),
             "external_json": parts.get("external"),
+            "expectations_json": parts.get("expectations"),
             "confidence": confidence,
             "provenance_json": {
                 "classification": CLASSIFICATION,
@@ -980,11 +1058,11 @@ def _persist_state(conn, state: dict) -> None:
             """
             INSERT INTO macro_cycle_state
               (region, asof_date, stdc_phase, stdc_json, ltdc_json, mp_regime,
-               mp_json, fiscal_json, external_json, confidence, provenance_json,
+               mp_json, fiscal_json, external_json, expectations_json, confidence, provenance_json,
                model_version, model_content_hash, input_manifest_hash, governance_status,
                content_hash, generated_at)
             VALUES (:region, :asof_date, :stdc_phase, :stdc_json, :ltdc_json, :mp_regime,
-                    :mp_json, :fiscal_json, :external_json, :confidence, :provenance_json,
+                    :mp_json, :fiscal_json, :external_json, :expectations_json, :confidence, :provenance_json,
                     :model_version, :model_content_hash, :input_manifest_hash, :governance_status,
                     :content_hash, :generated_at)
             ON CONFLICT(content_hash) DO NOTHING
@@ -1000,6 +1078,7 @@ def _persist_state(conn, state: dict) -> None:
             "mp_json": json.dumps(state["mp_json"], default=str),
             "fiscal_json": json.dumps(state["fiscal_json"], default=str),
             "external_json": json.dumps(state["external_json"], default=str),
+            "expectations_json": json.dumps(state["expectations_json"], default=str),
             "confidence": state["confidence"],
             "provenance_json": json.dumps(state["provenance_json"], default=str),
             "model_version": state["model_version"],
@@ -1059,7 +1138,7 @@ def fetch_cycle_state(region: str, *, include_unaccepted: bool = False) -> dict 
             or (today - generated).days > MAX_CURRENT_ANCHOR_AGE_DAYS
         ):
             return None
-        for key in ("stdc_json", "ltdc_json", "mp_json", "fiscal_json", "external_json", "provenance_json"):
+        for key in ("stdc_json", "ltdc_json", "mp_json", "fiscal_json", "external_json", "expectations_json", "provenance_json"):
             if isinstance(d.get(key), str):
                 try:
                     d[key] = json.loads(d[key])

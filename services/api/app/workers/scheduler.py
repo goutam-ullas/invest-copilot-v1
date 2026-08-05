@@ -1101,20 +1101,25 @@ def job_macro_country_cycle_state():
     try:
         from ..engines.macro_sources.bis_client import run_bis_ingest
         from ..engines.macro_sources.country_indicators import run_country_indicator_ingest
+        from ..engines.macro_sources.expectations_client import run_weo_ingest
         from ..engines.macro_sources.fiscal_client import run_fiscal_ingest
         from ..engines.macro_sources.imf_client import run_cofer_ingest
         from ..engines.macro_cycle_state import run_cycle_state
+        from ..engines.macro_prob_claims import seal_claims, settle_claims
 
         results = {
             "bis": run_bis_ingest(),
             "country_indicators": run_country_indicator_ingest(),
             "fiscal": run_fiscal_ingest(),
             "imf_cofer": run_cofer_ingest(),
+            "expectations": run_weo_ingest(),
         }
         for name, r in results.items():
             log.info("scheduler: macro ingest %s: ok=%s rows=%s", name, r.get("ok"), r.get("rows_written"))
         state = run_cycle_state()
         log.info("scheduler: macro_country_cycle_state done: %s", state)
+        log.info("scheduler: macro_prob_claims seal: %s", seal_claims())
+        log.info("scheduler: macro_prob_claims settle: %s", settle_claims())
     except Exception as e:
         log.exception("scheduler: macro_country_cycle_state failed: %s", e)
 
