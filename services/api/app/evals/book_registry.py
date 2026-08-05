@@ -281,6 +281,54 @@ V2_PRE_REGISTRATION: dict[str, Any] = {
 }
 
 
+# ---------------------------------------------------------------------------
+# book:v1-mo — the macro-aware allocator track (Phase 6-A, prereg-macro-overlay-v1.md)
+# ---------------------------------------------------------------------------
+# Adding an allocator raises family_size and requires a NEW registration id (the rule
+# PRE_REGISTRATION itself states). This registration EXTENDS the secondary family to include
+# `multistrat_mvf_mo` without editing the sealed book:v1 dict above.
+MO_REGISTRATION_ID = "book:v1-mo"
+MO_COMMITTED = "2026-08-06"
+MO_SECONDARY_ALLOCATORS = SECONDARY_ALLOCATORS + ("multistrat_mvf_mo",)
+
+MO_PRE_REGISTRATION: dict[str, Any] = {
+    "registration_id": MO_REGISTRATION_ID,
+    "committed": MO_COMMITTED,
+    "supersedes_family_of": REGISTRATION_ID,
+    "declaration": "docs/forecasting/prereg-macro-overlay-v1.md",
+    "track": "multistrat_mvf_mo",
+    "mechanisms": {
+        "m1_drawdown_crisis_derisk": "_derisk_factor(crisis, dd); crisis = US stdc_phase in "
+                                     "{recession_tight, recession_easing}, staleness <= 45d",
+        "m2_fragile_trio_scalar": "fx_carry/merger_arb/credit_carry weight x [1.0 .. 0.6] linear on "
+                                  "LTDC pressure in [0, +1.5] (ewi_hedge_pressure construction)",
+        "m3_inflation_cov_uplift": "trailing 12 published US CPI-yoy ALL > 3.0% -> trailing vol x 1.2 "
+                                   "before the vol-target division",
+    },
+    "constants_frozen": {"fragile_floor": 0.6, "pressure_ramp": [0.0, 1.5],
+                         "cpi_threshold_pct": 3.0, "cpi_months": 12,
+                         "vol_uplift": 1.2, "state_staleness_days": 45},
+    "secondary": [{"comparison": f"{a} vs {CONTROL_ALLOCATOR}", "metric": "net Sharpe"}
+                  for a in MO_SECONDARY_ALLOCATORS],
+    "multiplicity": {
+        "method": "bonferroni",
+        "family_size": len(MO_SECONDARY_ALLOCATORS),
+        "nominal_alpha": 0.05,
+        "adjusted_alpha": round(0.05 / len(MO_SECONDARY_ALLOCATORS), 5),
+        "note": "F7 restated: six parallel sealed tracks are a selection surface; any 'mvf_mo wins' "
+                "claim must clear the corrected alpha against the control.",
+    },
+    "kill_criteria": "forward maxDD or vol worse than multistrat_mvf_vt over the first 24 matured "
+                     "anchors with no offsetting crisis-window protection -> retire the label",
+    "no_sharpe_claim": "risk-model/sizing track; the paired backtest reads risk metrics only",
+}
+
+
+def mo_registration_sha() -> str:
+    return hashlib.sha256(
+        json.dumps(MO_PRE_REGISTRATION, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
 def registration_sha() -> str:
     """SHA-256 over the registration, so a later edit is detectable the way mu:v1's hash makes a
     quiet universe change detectable. A changed registration means a NEW id, not a quiet edit."""

@@ -1124,6 +1124,128 @@ def persist_multistrat_mvf_vt(anchor: str, *, pod_specs=None, floor: float = EQU
             "first_seal": (commit or {}).get("first_seal")}
 
 
+# --------------------------------------------------------------------------- #
+# Phase 6-A — the macro-aware allocator track (prereg-macro-overlay-v1.md,     #
+# book_registry.MO_PRE_REGISTRATION). Sizing only, never directional.          #
+# --------------------------------------------------------------------------- #
+MO_FRAGILE_TRIO = ("fx_carry", "merger_arb", "credit_carry")
+MO_FRAGILE_FLOOR = 0.6
+MO_PRESSURE_RAMP = (0.0, 1.5)
+MO_CPI_THRESHOLD = 3.0
+MO_CPI_MONTHS = 12
+MO_VOL_UPLIFT = 1.2
+MO_STATE_STALENESS_DAYS = 45
+
+
+def _mo_fragility_scalar(pressure) -> float:
+    """1.0 at pressure <= 0, linear to MO_FRAGILE_FLOOR at >= +1.5. Missing -> 1.0."""
+    if pressure is None:
+        return 1.0
+    lo, hi = MO_PRESSURE_RAMP
+    if pressure <= lo:
+        return 1.0
+    if pressure >= hi:
+        return MO_FRAGILE_FLOOR
+    return 1.0 - (1.0 - MO_FRAGILE_FLOOR) * (pressure - lo) / (hi - lo)
+
+
+def _mo_overlay_state(conn, anchor: str) -> dict:
+    """Declared overlay inputs from the governed cycle-state row + archival CPI.
+
+    Reads macro_cycle_state DIRECTLY with its own declared staleness bound
+    (45d — the monthly cadence gap; fetch_cycle_state's 7d product bound is
+    deliberately not reused). Missing/stale state -> neutral defaults. Never raises.
+    """
+    from sqlalchemy import text as _text
+    import json as _json
+    from datetime import date as _date
+
+    out = {"crisis": False, "pressure": None, "sustained_inflation": False, "state_asof": None}
+    try:
+        row = conn.execute(_text(
+            "SELECT asof_date, stdc_phase, ltdc_json FROM macro_cycle_state "
+            "WHERE region='us' AND asof_date<=:a ORDER BY asof_date DESC, generated_at DESC LIMIT 1"),
+            {"a": anchor}).fetchone()
+        if row:
+            asof = str(row[0])[:10]
+            age = (_date.fromisoformat(str(anchor)[:10]) - _date.fromisoformat(asof)).days
+            if 0 <= age <= MO_STATE_STALENESS_DAYS:
+                out["state_asof"] = asof
+                out["crisis"] = str(row[1]) in ("recession_tight", "recession_easing")
+                ltdc = row[2]
+                if isinstance(ltdc, str):
+                    try:
+                        ltdc = _json.loads(ltdc)
+                    except Exception:
+                        ltdc = {}
+                out["pressure"] = (ltdc or {}).get("ewi_hedge_pressure_monitor")
+        cpi = conn.execute(_text(
+            "SELECT value FROM macro_country_series WHERE region='us' AND source='bis' "
+            "AND series_id='cpi_yoy' AND published_at<=:a ORDER BY date DESC LIMIT :n"),
+            {"a": anchor, "n": MO_CPI_MONTHS}).fetchall()
+        if len(cpi) == MO_CPI_MONTHS and all(float(v) > MO_CPI_THRESHOLD for (v,) in cpi):
+            out["sustained_inflation"] = True
+    except Exception as e:
+        log.warning("_mo_overlay_state failed (neutral defaults): %s", e)
+    return out
+
+
+def persist_multistrat_mvf_mo(anchor: str, *, pod_specs=None, floor: float = EQUITY_FLOOR,
+                              target_vol: float = MVF_VT_TARGET_VOL, max_leverage: float = MVF_VT_MAX_LEVERAGE,
+                              out_model_version: str = "combined_multistrat:v1",
+                              label: str = "multistrat_mvf_mo", region: str = "us") -> dict:
+    """MACRO-AWARE floored-mean-var vol-target book (Phase 6-A; book:v1-mo).
+
+    persist_multistrat_mvf_vt plus the three pre-registered SIZING mechanisms
+    (prereg-macro-overlay-v1.md): M1 crisis/drawdown de-risk via the existing
+    _derisk_factor (the state mvf_vt computes and discards), M2 fragile-trio
+    scalar (fx_carry/merger_arb/credit_carry x [1.0..0.6] on LTDC pressure),
+    M3 inflation-state vol uplift (sustained CPI>3% -> trailing vol x1.2 before
+    the vol-target division). All monotone, always-on, never directional.
+    A 6th parallel allocator track — zero mutation of the sealed five. NEVER trades."""
+    from . import forward_ledger as fl
+    from sqlalchemy import text
+    pod_specs = pod_specs or deterministic_multistrat_specs()
+    w, wdiag = meanvar_floored_weights(pod_specs, anchor, floor=floor)
+    cvol, dd = _combined_trailing_stats(pod_specs, w, anchor)
+    try:
+        with fl.get_engine().connect() as conn:
+            fl._ensure_book_table(conn)
+            mo = _mo_overlay_state(conn, anchor)
+            scalars = {spec: (_mo_fragility_scalar(mo["pressure"]) if spec[1] in MO_FRAGILE_TRIO else 1.0)
+                       for spec in pod_specs}
+            cvol_adj = cvol * (MO_VOL_UPLIFT if mo["sustained_inflation"] else 1.0) if cvol else cvol
+            lev = min(max_leverage, max(MVF_VT_MIN_LEVERAGE, target_vol / cvol_adj)) if (cvol_adj and cvol_adj > 0) else 1.0
+            g = _derisk_factor(mo["crisis"], dd)
+            lev = round(lev * g, 3)
+            ws = {spec: w[spec] * scalars[spec] * lev for spec in w}
+            merged, sectors = {}, {}
+            for (mv, bt) in pod_specs:
+                rows = conn.execute(text(
+                    "SELECT symbol, weight, sector FROM paper_book_positions "
+                    "WHERE model_version=:mv AND book_type=:bt AND anchor_date=:a"),
+                    {"mv": mv, "bt": bt, "a": anchor}).fetchall()
+                if not rows:
+                    return {"ok": False, "error": f"pod {mv}/{bt} missing at {anchor}", "anchor": anchor}
+                for sym, wt, sec in rows:
+                    merged[sym] = merged.get(sym, 0.0) + ws[(mv, bt)] * float(wt)
+                    sectors[sym] = sec
+            merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
+    except Exception as e:
+        log.warning("persist_multistrat_mvf_mo failed: %s", e)
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
+            "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
+            "leverage": lev, "trailing_vol": round(cvol, 4) if cvol else None,
+            "macro_overlay": {**mo, "fragile_scalar": round(_mo_fragility_scalar(mo["pressure"]), 3),
+                              "derisk_g": round(_derisk_factor(mo["crisis"], dd), 3),
+                              "vol_uplift_applied": mo["sustained_inflation"]},
+            "meanvar_floored": wdiag, "diagnostics": diag,
+            "commitment_digest": (commit or {}).get("committed_digest"),
+            "first_seal": (commit or {}).get("first_seal")}
+
+
 def multistrat_analysis(*, use_db: bool = True) -> dict:
     """THE PAYOFF: does adding each ORTHOGONAL hedge pod to the equity market-neutral book reduce risk further?
     Puts the equity book (neutral_ls) and the deterministic hedge pods (sector-rotation + cross-asset trend) on

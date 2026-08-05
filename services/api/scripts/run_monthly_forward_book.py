@@ -231,6 +231,13 @@ def main() -> None:
         out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mvf_vt",
                              **{k: dvt.get(k) for k in ("ok", "anchor", "n_positions", "leverage", "error")}})
         print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
+        # Phase 6-A: the macro-aware sizing track (book:v1-mo, prereg-macro-overlay-v1.md) —
+        # mvf_vt + crisis/drawdown de-risk + fragile-trio scalar + inflation-state vol uplift.
+        dmo = cb.persist_multistrat_mvf_mo(book_anchor, pod_specs=det)
+        out["books"].append({"arm": "combined_multistrat:v1", "fund": "multistrat_mvf_mo",
+                             **{k: dmo.get(k) for k in ("ok", "anchor", "n_positions", "leverage", "error")},
+                             "macro_overlay": dmo.get("macro_overlay")})
+        print("BOOK " + json.dumps(out["books"][-1], default=str), flush=True)
         # 1A-b: equal-capital + mechanical per-pod DRAWDOWN STOPS — the parallel track that tests whether stops
         # rescue equal-capital (the worst OOS scheme). MV already self-de-risks, so stops matter most for EC.
         dds = cb.persist_multistrat_book(book_anchor, pod_specs=det, label="multistrat_det_ec_ds", drawdown_stops=True)
