@@ -232,31 +232,93 @@ def collect_soma_summary() -> dict[str, dict[str, float]]:
     return out
 
 
+# Series the 'fiscal' seal group governs (used by the cycle-state engine's
+# seal verification and by manifest construction here — keep in sync).
+FISCAL_GROUP_SOURCES: tuple[str, ...] = ("fiscaldata", "treasurydirect", "nyfed")
+FISCAL_MIRROR_SERIES: frozenset[str] = frozenset(sid for _, sid, _, _ in _FRED_MIRRORS)
+# Feeds that must be present for the atomic fiscal refresh to commit at all.
+_MANDATORY_FISCAL = frozenset(
+    {
+        "us:interest_expense_usd",
+        "us:debt_outstanding_usd",
+        "us:soma_total_usd",
+        "us:mts_deficit_usd_mn",
+        "us:mts_receipts_usd_mn",
+        "us:auction_btc_notes",
+        "us:cb_balance_sheet_usd_mn",
+    }
+)
+
+
 def run_fiscal_ingest() -> dict:
-    """Batch entry point. Never raises."""
+    """Atomic batch entry point (all-or-nothing + manifest seal). Never raises."""
     if not MACRO_COUNTRY_INGEST_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
     written: dict[str, int] = {}
     try:
+        # Collect EVERYTHING before touching the DB (atomicity).
+        batches: list[tuple[str, str, str, int, dict[str, float], str]] = [
+            ("fiscaldata", "interest_expense_usd", "us", 12, collect_interest_expense(), "fiscaldata:interest_expense"),
+            ("fiscaldata", "debt_outstanding_usd", "us", 2, collect_debt_outstanding(), "fiscaldata:debt_to_penny"),
+        ]
+        for series_id, dated in collect_auction_aggregates().items():
+            batches.append(("treasurydirect", series_id, "us", 1, dated, "treasurydirect:search"))
+        for series_id, dated in collect_soma_summary().items():
+            batches.append(("nyfed", series_id, "us", 2, dated, "nyfed:soma_summary"))
+        for fred_id, series_id, region, lag in _FRED_MIRRORS:
+            batches.append(("fred", series_id, region, lag, dict(_fetch_fredgraph(fred_id)), f"fred_csv:{fred_id}"))
+
+        present = {f"{region}:{sid}" for _, sid, region, _, dated, _ in batches if dated}
+        missing_mandatory = sorted(_MANDATORY_FISCAL - present)
+        if missing_mandatory:
+            return {
+                "ok": False,
+                "rows_written": 0,
+                "series": {},
+                "missing_mandatory": missing_mandatory,
+                "committed": False,
+                "historical_pit_authorized": False,
+            }
+
+        from .bis_client import _write_ingest_seal
+
         eng = get_engine()
         with eng.connect() as conn:
-            def _write(source: str, series_id: str, region: str, lag_days: int, dated: dict[str, float], ref: str) -> None:
+            for source, series_id, region, lag_days, dated, ref in batches:
+                if not dated:
+                    continue
                 obs = [{"ref_area": region.upper(), "period": d, "value": v} for d, v in dated.items()]
-                # _persist_series maps ref_area via lowercase; pass region directly
-                n = _persist_series(conn, source=source, series_id=series_id, lag_days=lag_days, obs=obs, source_ref=ref)
-                written[f"{region}:{series_id}"] = n
-
-            _write("fiscaldata", "interest_expense_usd", "us", 12, collect_interest_expense(), "fiscaldata:interest_expense")
-            _write("fiscaldata", "debt_outstanding_usd", "us", 2, collect_debt_outstanding(), "fiscaldata:debt_to_penny")
-            for series_id, dated in collect_auction_aggregates().items():
-                _write("treasurydirect", series_id, "us", 1, dated, "treasurydirect:auctioned")
-            for series_id, dated in collect_soma_summary().items():
-                _write("nyfed", series_id, "us", 2, dated, "nyfed:soma_summary")
-            for fred_id, series_id, region, lag in _FRED_MIRRORS:
-                dated = dict(_fetch_fredgraph(fred_id))
-                _write("fred", series_id, region, lag, dated, f"fred_csv:{fred_id}")
+                written[f"{region}:{series_id}"] = _persist_series(
+                    conn, source=source, series_id=series_id, lag_days=lag_days, obs=obs, source_ref=ref
+                )
+            if any(count == 0 for count in written.values()):
+                conn.rollback()
+                return {
+                    "ok": False, "rows_written": 0, "series": written,
+                    "committed": False, "reason": "normalized_persistence_incomplete",
+                    "historical_pit_authorized": False,
+                }
+            covered_regions = sorted({region for _, _, region, _, dated, _ in batches if dated})
+            persisted_rows = [
+                dict(row) for row in conn.execute(
+                    text(
+                        "SELECT region, source, series_id, date, value, published_at, source_ref "
+                        "FROM macro_country_series ORDER BY region, source, series_id, date"
+                    )
+                ).mappings().all()
+                if row["source"] in FISCAL_GROUP_SOURCES
+                or (row["source"] == "fred" and row["series_id"] in FISCAL_MIRROR_SERIES)
+            ]
+            seal_hash = _write_ingest_seal(conn, "fiscal", covered_regions=covered_regions, rows=persisted_rows)
             conn.commit()
-        return {"ok": True, "rows_written": sum(written.values()), "series": written}
+        return {
+            "ok": True,
+            "rows_written": sum(written.values()),
+            "series": written,
+            "committed": True,
+            "ingest_seal_hash": seal_hash,
+            "historical_pit_authorized": False,
+        }
     except Exception as e:
         log.exception("fiscal_client: run_fiscal_ingest failed: %s", e)
         return {"ok": False, "error": str(e), "series": written}

@@ -39,6 +39,7 @@ import numpy as np
 from sqlalchemy import text
 
 from ..db import get_engine
+from .macro_sources.fiscal_client import FISCAL_GROUP_SOURCES, FISCAL_MIRROR_SERIES
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +78,34 @@ _SEALED_COUNTRY_INDICATOR_SERIES = {
     "unemployment", "gdp_real", "gdp_potential", "gdp_nominal",
     "capacity_util", "core_pce_index", "rate_10y",
 }
+
+# Seal groups and which macro_country_series rows each governs. 'fred' rows are
+# split between country_indicators and the fiscal mirrors by series_id
+# (disjoint sets by construction).
+_SEAL_GROUPS: tuple[str, ...] = ("bis", "country_indicators", "fiscal", "imf_cofer")
+
+
+def _group_row_predicate(group: str):
+    if group == "bis":
+        return lambda src, sid: src == "bis"
+    if group == "country_indicators":
+        return lambda src, sid: src == "fred" and sid in _SEALED_COUNTRY_INDICATOR_SERIES
+    if group == "fiscal":
+        return lambda src, sid: src in FISCAL_GROUP_SOURCES or (src == "fred" and sid in FISCAL_MIRROR_SERIES)
+    if group == "imf_cofer":
+        return lambda src, sid: src == "imf_cofer"
+    raise ValueError(f"unknown seal group: {group}")
+
+
+def _module_seal_requirements(region: str) -> dict[str, set[str]]:
+    """Which verified seal groups each assembled sub-module needs per region."""
+    return {
+        # b/s series exist only for us/ea/jp (fiscal-group mirrors); gb/cn MP
+        # runs on sealed BIS policy alone (indeterminate at the floor).
+        "mp": {"bis", "fiscal"} if region in ("us", "ea", "jp") else {"bis"},
+        "fiscal": {"fiscal"} if region == "us" else {"bis", "country_indicators"},
+        "external": {"imf_cofer"} | ({"fiscal"} if region == "us" else set()),
+    }
 
 # Template asset-map priors per STDC phase (How the Economic Machine Works).
 # PRIORS ONLY — never validated as signals; surfaced for research context.
@@ -261,7 +290,7 @@ def hamilton_gap(series: list[tuple[str, float]], h: int = 8, lags: int = 4, min
     (whose one-sided end-point drift is disqualifying; Edge-Meisenzahl, Fed
     IFDP 1307, Hamilton 2018).
     """
-    vals = [v for _, v in series]
+    vals = [v for _, v in series if np.isfinite(v)]
     n = len(vals)
     if n < max(min_obs, h + lags + 8):
         return None
@@ -542,6 +571,10 @@ def compute_mp_regime(conn, region: str, as_of: str) -> dict:
         regime = "mp3"
     elif qe_active:
         regime = "mp2"
+    elif at_floor and bs_yoy is None:
+        # ZLB with an unobservable balance sheet (gb/cn): MP2-vs-MP1 is
+        # indeterminate — refuse to label rather than mislabel QE eras as MP1.
+        regime = None
     elif policy_now is not None:
         regime = "mp1"
     else:
@@ -690,7 +723,8 @@ def compute_external(conn, region: str, as_of: str) -> dict:
 # --------------------------------------------------------------------------- #
 # Assembly + persistence                                                      #
 # --------------------------------------------------------------------------- #
-def _input_manifest_hash(conn, region: str, as_of: str) -> str:
+def _input_manifest_hash(conn, region: str, as_of: str, verified_groups: set[str] | None = None) -> str:
+    verified_groups = verified_groups or set()
     all_country_rows = conn.execute(
         text(
             "SELECT region, source, series_id, date, value, published_at, source_ref "
@@ -699,9 +733,13 @@ def _input_manifest_hash(conn, region: str, as_of: str) -> str:
         ),
         {"region": region, "asof": as_of},
     ).fetchall()
+    fiscal_pred = _group_row_predicate("fiscal")
     country_rows = [
         row for row in all_country_rows
-        if row[1] == "bis" or (row[1] == "fred" and row[2] in _SEALED_COUNTRY_INDICATOR_SERIES)
+        if row[1] == "bis"
+        or (row[1] == "fred" and row[2] in _SEALED_COUNTRY_INDICATOR_SERIES)
+        or ("fiscal" in verified_groups and fiscal_pred(row[1], row[2]))
+        or ("imf_cofer" in verified_groups and row[1] == "imf_cofer")
     ]
     seal_rows = conn.execute(
         text(
@@ -720,21 +758,29 @@ def _input_manifest_hash(conn, region: str, as_of: str) -> str:
     ).hexdigest()
 
 
-def _require_fresh_ingest_seals(conn, as_of: str, region: str) -> dict[str, str]:
-    rows = conn.execute(
-        text(
-            "SELECT source_group, asof_date, manifest_hash, covered_regions_json, manifest_json, status "
-            "FROM macro_ingest_seal "
-            "WHERE source_group IN ('bis', 'country_indicators') AND asof_date<=:asof "
-            "ORDER BY source_group, asof_date DESC, id DESC"
-        ),
-        {"asof": as_of},
-    ).fetchall()
-    latest = {}
-    anchor = date_cls.fromisoformat(as_of)
-    for source_group, seal_date, manifest_hash, covered_raw, manifest_raw, status in rows:
-        if source_group in latest:
-            continue
+def _verify_group_seal(conn, group: str, as_of: str, region: str) -> str | None:
+    """Verify the latest seal for one source group against the live table.
+
+    Returns the manifest hash when the seal is fresh (<= MAX_CURRENT_ANCHOR_AGE
+    days old), hash-intact, covers the region, and the persisted rows in the
+    group's slice for that region are byte-identical to the sealed manifest.
+    Returns None otherwise (including any tamper/drift). Never raises.
+    """
+    check_region = "world" if group == "imf_cofer" else region
+    try:
+        rows = conn.execute(
+            text(
+                "SELECT source_group, asof_date, manifest_hash, covered_regions_json, manifest_json, status "
+                "FROM macro_ingest_seal "
+                "WHERE source_group=:grp AND asof_date<=:asof "
+                "ORDER BY asof_date DESC, id DESC LIMIT 1"
+            ),
+            {"grp": group, "asof": as_of},
+        ).fetchall()
+        if not rows:
+            return None
+        source_group, seal_date, manifest_hash, covered_raw, manifest_raw, status = rows[0]
+        anchor = date_cls.fromisoformat(as_of)
         observed = date_cls.fromisoformat(str(seal_date)[:10])
         covered = json.loads(covered_raw) if isinstance(covered_raw, str) else covered_raw
         manifest = json.loads(manifest_raw) if isinstance(manifest_raw, str) else manifest_raw
@@ -751,17 +797,16 @@ def _require_fresh_ingest_seals(conn, as_of: str, region: str) -> dict[str, str]
             or not 0 <= (anchor - observed).days <= MAX_CURRENT_ANCHOR_AGE_DAYS
             or computed_hash != manifest_hash
             or not isinstance(covered, list)
-            or region not in covered
+            or check_region not in covered
             or not isinstance(manifest, dict)
             or manifest.get("covered_regions") != covered
             or not isinstance(manifest.get("rows"), list)
         ):
-            continue
-        expected_rows = [row for row in manifest["rows"] if row.get("region") == region]
+            return None
+        expected_rows = [row for row in manifest["rows"] if row.get("region") == check_region]
         if not expected_rows:
-            continue
-        expected_series = {row.get("series_id") for row in expected_rows}
-        source = "bis" if source_group == "bis" else "fred"
+            return None
+        predicate = _group_row_predicate(group)
         actual_rows = [
             {
                 key: value.isoformat() if hasattr(value, "isoformat") else value
@@ -770,16 +815,36 @@ def _require_fresh_ingest_seals(conn, as_of: str, region: str) -> dict[str, str]
             for row in conn.execute(
                 text(
                     "SELECT region, source, series_id, date, value, published_at, source_ref "
-                    "FROM macro_country_series WHERE region=:region AND source=:source "
+                    "FROM macro_country_series WHERE region=:region "
                     "ORDER BY region, source, series_id, date"
                 ),
-                {"region": region, "source": source},
+                {"region": check_region},
             ).mappings().all()
-            if row["series_id"] in expected_series
+            if predicate(row["source"], row["series_id"])
         ]
         if actual_rows != expected_rows:
-            continue
-        latest[str(source_group)] = str(manifest_hash)
+            return None
+        return str(manifest_hash)
+    except Exception as e:
+        log.warning("cycle_state: seal verification %s/%s failed: %s", group, region, e)
+        return None
+
+
+def _verified_seal_groups(conn, as_of: str, region: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for group in _SEAL_GROUPS:
+        h = _verify_group_seal(conn, group, as_of, region)
+        if h:
+            out[group] = h
+    return out
+
+
+def _require_fresh_ingest_seals(conn, as_of: str, region: str) -> dict[str, str]:
+    latest = {
+        group: h
+        for group, h in _verified_seal_groups(conn, as_of, region).items()
+        if group in ("bis", "country_indicators")
+    }
     if set(latest) != {"bis", "country_indicators"}:
         raise ValueError("fresh successful macro ingest seals are required")
     return latest
@@ -795,6 +860,9 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
     eng = get_engine() if own_conn else None
     conn = eng.connect() if own_conn else conn
     try:
+        verified_groups = set(_verified_seal_groups(conn, region=region, as_of=as_of))
+        requirements = _module_seal_requirements(region)
+
         parts: dict[str, dict | None] = {}
         for name, fn in (
             ("stdc", compute_stdc),
@@ -805,11 +873,24 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
             except Exception as e:
                 log.warning("cycle_state: %s(%s) failed: %s", name, region, e)
                 parts[name] = None
-        for name in ("mp", "fiscal", "external"):
-            parts[name] = {
-                "evidence_complete": False,
-                "withheld": "source_ingest_manifest_seal_required",
-            }
+        for name, fn in (
+            ("mp", compute_mp_regime),
+            ("fiscal", compute_fiscal),
+            ("external", compute_external),
+        ):
+            missing = sorted(requirements[name] - verified_groups)
+            if missing:
+                parts[name] = {
+                    "evidence_complete": False,
+                    "withheld": "source_ingest_manifest_seal_required",
+                    "missing_seals": missing,
+                }
+                continue
+            try:
+                parts[name] = fn(conn, region, as_of)
+            except Exception as e:
+                log.warning("cycle_state: %s(%s) failed: %s", name, region, e)
+                parts[name] = None
 
         stdc = parts.get("stdc") or {}
         sub_ok = sum(
@@ -817,10 +898,18 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
             if isinstance(part, dict) and part.get("evidence_complete") is True
         )
         confidence = round((stdc.get("confidence") or 0.0) * 0.6 + (sub_ok / 5.0) * 0.4, 2)
+        withheld_modules = sorted(
+            name for name, part in parts.items()
+            if isinstance(part, dict) and part.get("withheld")
+        )
         caveats = [
             "current-state research only; current-vintage histories are not authorized for historical PIT use",
-            "MP, fiscal and external modules withheld until their source groups have atomic manifest seals",
         ]
+        if withheld_modules:
+            caveats.append(
+                "withheld until their source groups have fresh atomic manifest seals: "
+                + ", ".join(withheld_modules)
+            )
         if region == "us":
             caveats.append("gdp_potential uses current-vintage CBO projections (revises ~2x/yr)")
         if region == "ea":
@@ -846,10 +935,11 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
                 "inputs_used": stdc.get("inputs_used"),
                 "engine": ENGINE_VERSION,
                 "historical_backtest_authorized": False,
+                "verified_seal_groups": sorted(verified_groups),
             },
             "model_version": ENGINE_VERSION,
             "model_content_hash": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-            "input_manifest_hash": _input_manifest_hash(conn, region, as_of),
+            "input_manifest_hash": _input_manifest_hash(conn, region, as_of, verified_groups),
             "governance_status": "research_candidate_unaccepted",
             "generated_at": f"{_utc_today().isoformat()}T00:00:00+00:00",
         }

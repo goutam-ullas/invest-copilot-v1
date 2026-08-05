@@ -1083,6 +1083,42 @@ def job_macro_tail_risk():
         log.exception("scheduler: macro_tail_risk failed: %s", e)
 
 
+def job_macro_country_cycle_state():
+    """Dalio-engine Phases 0-1 — multi-country data spine + cycle state.
+
+    Chains the four atomic sealed ingests (BIS credit/DSR/policy/CPI, per-country
+    FRED indicator mirrors, US fiscal stack, IMF COFER) and then computes the
+    per-country cycle STATE vectors (STDC phase, LTDC gauges, MP1/2/3 ladder,
+    fiscal monitor, external/reserve monitor). The state run refuses to compute
+    unless the ingest seals are fresh (<=7 days) and manifest-verified, and each
+    sub-module is withheld unless its source group's seal verifies — so this job
+    must run the ingests and the state computation together. Rows are research
+    candidates (`governance_status='research_candidate_unaccepted'`); readers see
+    nothing until acceptance. No-ops when MACRO_COUNTRY_INGEST_ENABLED /
+    MACRO_CYCLE_STATE_ENABLED are off.
+    """
+    log.info("scheduler: starting macro_country_cycle_state")
+    try:
+        from ..engines.macro_sources.bis_client import run_bis_ingest
+        from ..engines.macro_sources.country_indicators import run_country_indicator_ingest
+        from ..engines.macro_sources.fiscal_client import run_fiscal_ingest
+        from ..engines.macro_sources.imf_client import run_cofer_ingest
+        from ..engines.macro_cycle_state import run_cycle_state
+
+        results = {
+            "bis": run_bis_ingest(),
+            "country_indicators": run_country_indicator_ingest(),
+            "fiscal": run_fiscal_ingest(),
+            "imf_cofer": run_cofer_ingest(),
+        }
+        for name, r in results.items():
+            log.info("scheduler: macro ingest %s: ok=%s rows=%s", name, r.get("ok"), r.get("rows_written"))
+        state = run_cycle_state()
+        log.info("scheduler: macro_country_cycle_state done: %s", state)
+    except Exception as e:
+        log.exception("scheduler: macro_country_cycle_state failed: %s", e)
+
+
 def job_policy_refresh():
     """Phase 4 of news/macro plan — central-bank speech ingestion + Haiku
     scoring.
@@ -3639,6 +3675,20 @@ def start_scheduler():
         job_macro_tail_risk,
         CronTrigger(day_of_week="mon", hour=10, minute=0),
         id="macro_tail_risk",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Dalio-engine — multi-country spine ingest + cycle state (Phases 0-1).
+    # MONTHLY (2nd, 11:00 UTC — after the 1st's macro substrate jobs). The BIS
+    # quarterly series only move ~4x/yr but CBPOL/CPI/fiscal/COFER are monthly-
+    # or-faster, and the cycle-state seals demand ingest freshness <=7 days, so
+    # ingest + state must run in the same job (they do).
+    sched.add_job(
+        job_macro_country_cycle_state,
+        CronTrigger(day=2, hour=11, minute=0),
+        id="macro_country_cycle_state",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

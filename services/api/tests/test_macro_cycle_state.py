@@ -41,9 +41,10 @@ def _seed(conn, region, source, sid, dated, pub_offset_days=0):
     )
 
 
-def _seal_inputs(conn, regions):
+def _seal_inputs(conn, regions, groups=("bis", "country_indicators", "fiscal", "imf_cofer")):
     from app.engines.macro_sources.bis_client import _write_ingest_seal
     from app.engines.macro_sources.country_indicators import COUNTRY_MIRRORS
+    from app.engines.macro_sources.fiscal_client import FISCAL_GROUP_SOURCES, FISCAL_MIRROR_SERIES
 
     indicator_pairs = {(region, series_id) for _, region, series_id, _, _ in COUNTRY_MIRRORS}
     rows = conn.execute(
@@ -52,21 +53,30 @@ def _seal_inputs(conn, regions):
             "FROM macro_country_series ORDER BY region, source, series_id, date"
         )
     ).mappings().all()
-    bis_rows = [dict(row) for row in rows if row["source"] == "bis" and row["region"] in regions]
-    country_rows = [
-        dict(row) for row in rows
-        if row["source"] == "fred" and (row["region"], row["series_id"]) in indicator_pairs
-    ]
-    _write_ingest_seal(
-        conn, "bis", covered_regions=list(regions), rows=bis_rows, asof_date=ASOF
-    )
-    _write_ingest_seal(
-        conn,
-        "country_indicators",
-        covered_regions=list(regions),
-        rows=country_rows,
-        asof_date=ASOF,
-    )
+    if "bis" in groups:
+        bis_rows = [dict(row) for row in rows if row["source"] == "bis" and row["region"] in regions]
+        _write_ingest_seal(conn, "bis", covered_regions=list(regions), rows=bis_rows, asof_date=ASOF)
+    if "country_indicators" in groups:
+        country_rows = [
+            dict(row) for row in rows
+            if row["source"] == "fred" and (row["region"], row["series_id"]) in indicator_pairs
+        ]
+        _write_ingest_seal(
+            conn, "country_indicators", covered_regions=list(regions), rows=country_rows, asof_date=ASOF
+        )
+    if "fiscal" in groups:
+        fiscal_rows = [
+            dict(row) for row in rows
+            if row["region"] in regions
+            and (
+                row["source"] in FISCAL_GROUP_SOURCES
+                or (row["source"] == "fred" and row["series_id"] in FISCAL_MIRROR_SERIES)
+            )
+        ]
+        _write_ingest_seal(conn, "fiscal", covered_regions=list(regions), rows=fiscal_rows, asof_date=ASOF)
+    if "imf_cofer" in groups:
+        cofer_rows = [dict(row) for row in rows if row["source"] == "imf_cofer"]
+        _write_ingest_seal(conn, "imf_cofer", covered_regions=["world"], rows=cofer_rows, asof_date=ASOF)
 
 
 def _monthly(end: str, n: int, fn) -> list[tuple[str, float]]:
@@ -318,8 +328,39 @@ def test_external_and_roundtrip(db_engine):
     state = mcs.fetch_cycle_state("us", include_unaccepted=True)
     assert state is not None
     assert state["provenance_json"]["classification"].startswith("state_variable")
-    assert state["external_json"]["withheld"] == "source_ingest_manifest_seal_required"
-    assert state["mp_regime"] is None
+    # All four groups are sealed in this test -> the gated modules COMPUTE.
+    assert set(state["provenance_json"]["verified_seal_groups"]) == {
+        "bis", "country_indicators", "fiscal", "imf_cofer"
+    }
+    assert state["external_json"]["auction_demand_weakening"] is True
+    assert state["mp_regime"] == "mp1"  # policy 4.0, no b/s series -> plain rate policy
+
+
+def test_gated_modules_withheld_again_on_post_seal_tamper(db_engine):
+    with db_engine.connect() as conn:
+        _seed(conn, "us", "bis", "policy_rate", _monthly("2026-07-01", 12, lambda _i: 4.0))
+        _seed(conn, "us", "fred", "unemployment", _monthly("2026-07-01", 12, lambda _i: 4.0))
+        _seed(conn, "world", "imf_cofer", "cofer_share_usd", _quarterly("2026-01-01", 30, lambda i: 60.0))
+        _seed(conn, "us", "fiscaldata", "debt_outstanding_usd", _monthly("2026-07-01", 24, lambda i: 30e12))
+        _seal_inputs(conn, {"us"})
+        conn.commit()
+        clean = mcs.compute_cycle_state("us", as_of=ASOF, conn=conn)
+        assert "withheld" not in (clean["external_json"] or {})
+        # Tamper a FISCAL-group row after sealing: fiscal + external (which
+        # depends on the fiscal seal for us) must fall back to withheld, while
+        # the run itself (gated on bis+country_indicators) stays valid.
+        conn.execute(
+            text(
+                "UPDATE macro_country_series SET value=1 "
+                "WHERE region='us' AND source='fiscaldata' AND series_id='debt_outstanding_usd' "
+                "AND date='2026-07-01'"
+            )
+        )
+        conn.commit()
+        tampered = mcs.compute_cycle_state("us", as_of=ASOF, conn=conn)
+    assert tampered["fiscal_json"]["withheld"] == "source_ingest_manifest_seal_required"
+    assert tampered["external_json"]["withheld"] == "source_ingest_manifest_seal_required"
+    assert mcs.run_cycle_state(regions=("us",), as_of=ASOF)["ok"] is True
 
 
 def test_pit_excludes_unpublished(db_engine):

@@ -62,17 +62,30 @@ def fetch_cofer_shares(currencies: tuple[str, ...] | None = None) -> list[dict]:
 
 
 def run_cofer_ingest() -> dict:
-    """Batch entry point. Never raises."""
+    """Atomic batch entry point (all-or-nothing + manifest seal). Never raises."""
     if not MACRO_COUNTRY_INGEST_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
     written: dict[str, int] = {}
     try:
         obs = fetch_cofer_shares()
+        by_ccy: dict[str, list[dict]] = {}
+        for o in obs:
+            by_ccy.setdefault(o["ref_area"], []).append(o)
+        present = {ci.removeprefix("CI_").lower() for ci in by_ccy}
+        if not {"usd", "eur"} <= present:
+            return {
+                "ok": False,
+                "rows_written": 0,
+                "series": {},
+                "missing_mandatory": sorted({"usd", "eur"} - present),
+                "committed": False,
+                "historical_pit_authorized": False,
+            }
+
+        from .bis_client import _write_ingest_seal
+
         eng = get_engine()
         with eng.connect() as conn:
-            by_ccy: dict[str, list[dict]] = {}
-            for o in obs:
-                by_ccy.setdefault(o["ref_area"], []).append(o)
             for ci_ccy, ccy_obs in by_ccy.items():
                 ccy = ci_ccy.removeprefix("CI_").lower()
                 normalized = [{"ref_area": "WORLD", "period": o["period"], "value": o["value"]} for o in ccy_obs]
@@ -84,8 +97,34 @@ def run_cofer_ingest() -> dict:
                     obs=normalized,
                     source_ref="imf:COFER",
                 )
+            if any(count == 0 for count in written.values()):
+                conn.rollback()
+                return {
+                    "ok": False, "rows_written": 0, "series": written,
+                    "committed": False, "reason": "normalized_persistence_incomplete",
+                    "historical_pit_authorized": False,
+                }
+            from sqlalchemy import text as _text
+
+            persisted_rows = [
+                dict(row) for row in conn.execute(
+                    _text(
+                        "SELECT region, source, series_id, date, value, published_at, source_ref "
+                        "FROM macro_country_series WHERE source='imf_cofer' "
+                        "ORDER BY region, source, series_id, date"
+                    )
+                ).mappings().all()
+            ]
+            seal_hash = _write_ingest_seal(conn, "imf_cofer", covered_regions=["world"], rows=persisted_rows)
             conn.commit()
-        return {"ok": True, "rows_written": sum(written.values()), "series": written}
+        return {
+            "ok": True,
+            "rows_written": sum(written.values()),
+            "series": written,
+            "committed": True,
+            "ingest_seal_hash": seal_hash,
+            "historical_pit_authorized": False,
+        }
     except Exception as e:
         log.exception("imf_client: run_cofer_ingest failed: %s", e)
         return {"ok": False, "error": str(e), "series": written}
