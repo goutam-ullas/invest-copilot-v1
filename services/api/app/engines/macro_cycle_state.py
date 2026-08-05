@@ -109,6 +109,11 @@ def _module_seal_requirements(region: str) -> dict[str, set[str]]:
 
 # Template asset-map priors per STDC phase (How the Economic Machine Works).
 # PRIORS ONLY — never validated as signals; surfaced for research context.
+# JST panel calibration (result-dalio-template-validation-v1): the templates'
+# DIRECTIONAL claims validated (credit run-up, equity underperformance, output
+# contraction); the SEVERITY claims (−50% equities, lost-decade recoveries,
+# debt/GDP rising through the bust) hold only in the depression TAIL — the
+# median systemic crisis recovers in ~2 years and mildly deleverages.
 _PHASE_ASSET_PRIORS = {
     "early_cycle": "template prior: equities best; inflation hedges/commodities worst",
     "mid_cycle": "template prior: moderate equity gains; rates becalmed",
@@ -493,7 +498,9 @@ def compute_ltdc(conn, region: str, as_of: str) -> dict:
         out["credit_pctile_own_history"] = _pctile([v for _, v in credit], cur)
         d3y = _delta(credit, 36)
         out["credit_pgdp_delta_3y"] = d3y
-        # Big Debt Crises archetype: debt +20-25pp of GDP over ~3 years = bubble pace
+        # Big Debt Crises archetype: debt +20-25pp of GDP over ~3 years = bubble
+        # pace. JST calibration: this is an EXTREME-TAIL threshold — the panel
+        # mean run-up into the 88 historical crises is ~+8pp/3y.
         out["bubble_pace_flag"] = d3y is not None and d3y >= 20.0
         hg = hamilton_gap(credit)
         out["credit_gap_hamilton"] = hg
