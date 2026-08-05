@@ -79,6 +79,10 @@ def main() -> int:
             input_limitations.add("same_valuation_timestamp_not_verified_for_all_inputs")
         histories[sleeve] = _monthly_levels(history)
         lineages[sleeve] = {
+            "source_id": f"exact_instrument_eur_history:{instrument_id}",
+            "source_vintage": str(lineage["last_date"])[:10],
+            "point_in_time": False,
+            "semantic_measure": "total_return_pct",
             "instrument_id": instrument_id,
             "series_content_hash": lineage["normalized_sha256"],
             "lineage_content_hash": hashlib.sha256(lineage_path.read_bytes()).hexdigest(),

@@ -23,6 +23,8 @@ def _series() -> dict:
             "lineage": {
                 "source_id": "market_history",
                 "source_content_hash": "a" * 64,
+                "source_vintage": "2025-06-01",
+                "semantic_measure": "total_return_pct",
                 "point_in_time": True,
             },
         },
@@ -37,6 +39,8 @@ def _series() -> dict:
             "lineage": {
                 "source_id": "macro_vintages",
                 "source_content_hash": "b" * 64,
+                "source_vintage": "2025-06-01",
+                "semantic_measure": "change_bps",
                 "point_in_time": True,
             },
         },
@@ -135,7 +139,7 @@ def test_fails_closed_on_insufficient_shared_windows():
 def test_fails_closed_on_invalid_lineage_and_loss_beyond_total_return():
     missing_lineage = _series()
     missing_lineage["equity"]["lineage"].pop("source_content_hash")
-    with pytest.raises(ValueError, match="source_content_hash"):
+    with pytest.raises(ValueError, match="complete source lineage"):
         build_horizon_matched_joint_calibration(
             missing_lineage, horizon_periods=2, observation_frequency="monthly", minimum_windows=4
         )

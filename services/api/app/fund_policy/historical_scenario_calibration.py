@@ -14,7 +14,7 @@ from datetime import date
 from typing import Any, Mapping, Sequence
 
 
-METHODOLOGY_VERSION = "horizon-matched-joint-historical-changes:v1"
+METHODOLOGY_VERSION = "horizon-matched-joint-historical-changes:v2"
 _HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 _SERIES_KINDS = {"level", "return"}
 _LEVEL_CHANGE_METHODS = {"difference", "relative_change"}
@@ -97,8 +97,25 @@ def _normalize_series(
         if not isinstance(lineage, Mapping) or not lineage:
             raise ValueError(f"lineage is required for factor {factor}")
         source_hash = lineage.get("source_content_hash")
-        if not isinstance(source_hash, str) or not _HASH_PATTERN.fullmatch(source_hash):
-            raise ValueError(f"valid source_content_hash is required for factor {factor}")
+        source_id = lineage.get("source_id")
+        source_vintage = lineage.get("source_vintage")
+        if (
+            not isinstance(source_hash, str)
+            or not _HASH_PATTERN.fullmatch(source_hash)
+            or not isinstance(source_id, str)
+            or not source_id.strip()
+            or not isinstance(source_vintage, str)
+            or not isinstance(lineage.get("point_in_time"), bool)
+            or not isinstance(lineage.get("semantic_measure"), str)
+            or not lineage.get("semantic_measure")
+        ):
+            raise ValueError(f"complete source lineage is required for factor {factor}")
+        try:
+            parsed_vintage = date.fromisoformat(source_vintage)
+        except ValueError as exc:
+            raise ValueError(f"canonical source_vintage is required for factor {factor}") from exc
+        if parsed_vintage.isoformat() != source_vintage:
+            raise ValueError(f"canonical source_vintage is required for factor {factor}")
         _canonical_bytes(lineage)
 
         dates, values = _observations(factor, spec.get("observations"))
@@ -196,6 +213,15 @@ def build_horizon_matched_joint_calibration(
     source_lineage = {
         factor: normalized[factor]["lineage"] for factor in factor_order
     }
+    factor_definitions = {
+        factor: {
+            "series_kind": normalized[factor]["series_kind"],
+            "change_method": normalized[factor]["change_method"],
+            "unit": normalized[factor]["unit"],
+            "semantic_measure": normalized[factor]["lineage"]["semantic_measure"],
+        }
+        for factor in factor_order
+    }
     normalized_input = {
         "factor_series": {factor: normalized[factor] for factor in factor_order},
         "horizon_periods": horizon_periods,
@@ -224,6 +250,7 @@ def build_horizon_matched_joint_calibration(
         "provenance": {
             "source_lineage": source_lineage,
             "source_lineage_content_hash": _content_hash(source_lineage),
+            "factor_definitions": factor_definitions,
             "normalized_input_content_hash": _content_hash(normalized_input),
             "window_construction": "shared_endpoints_no_marginal_recombination",
             "cadence_validation": "consecutive_calendar_months",
