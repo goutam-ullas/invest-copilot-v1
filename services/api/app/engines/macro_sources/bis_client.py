@@ -41,12 +41,14 @@ MACRO_COUNTRY_INGEST_ENABLED = os.getenv("MACRO_COUNTRY_INGEST_ENABLED", "1").lo
 BIS_API_BASE = "https://stats.bis.org/api/v2/data/dataflow/BIS"
 BIS_REQUEST_TIMEOUT = float(os.getenv("BIS_REQUEST_TIMEOUT", "60.0"))
 
-# BIS REF_AREA codes to pull. XM = euro area. Env-overridable.
+# BIS REF_AREA codes to pull. XM = euro area. Env-overridable. The tail set
+# (NL..ZA) completes coverage of the iShares single-country ETF universe for
+# the cross-country cycle book (TW is not a BIS reporter).
 BIS_COUNTRIES: tuple[str, ...] = tuple(
     c.strip().upper()
     for c in os.getenv(
         "MACRO_BIS_COUNTRIES",
-        "US,XM,JP,GB,CN,DE,FR,IT,ES,CA,AU,KR,CH,SE,IN,BR,MX",
+        "US,XM,JP,GB,CN,DE,FR,IT,ES,CA,AU,KR,CH,SE,IN,BR,MX,NL,BE,HK,SG,MY,ZA",
     ).split(",")
     if c.strip()
 )
