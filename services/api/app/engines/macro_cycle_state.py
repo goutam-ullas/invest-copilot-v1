@@ -47,8 +47,8 @@ MACRO_CYCLE_STATE_ENABLED = os.getenv("MACRO_CYCLE_STATE_ENABLED", "1").lower() 
 
 REGIONS: tuple[str, ...] = ("us", "ea", "jp", "gb", "cn")
 CLASSIFICATION = "state_variable — not validated as a signal"
-ENGINE_VERSION = "macro_cycle_state:current-state-research:v3"
-_N_MODULES = 6  # stdc, ltdc, mp, fiscal, external, expectations
+ENGINE_VERSION = "macro_cycle_state:current-state-research:v4"
+_N_MODULES = 7  # stdc, ltdc, mp, fiscal, external, expectations, actors
 MAX_CURRENT_ANCHOR_AGE_DAYS = 7
 
 _INFLATION_TARGET = {"us": 2.0, "ea": 2.0, "jp": 2.0, "gb": 2.0, "cn": 3.0}
@@ -74,6 +74,9 @@ _SERIES_MAX_AGE_DAYS = {
     "mts_receipts_usd_mn": 75, "interest_expense_usd": 75,
     "debt_outstanding_usd": 45, "soma_total_usd": 45,
     "foreign_holdings_usd_bn": 300, "auction_dealer_share_notes": 75,
+    "auction_btc_notes": 75, "auction_btc_bonds": 75,
+    "auction_dealer_share_bonds": 75,
+    "auction_indirect_share_notes": 75, "auction_indirect_share_bonds": 75,
 }
 _SEALED_COUNTRY_INDICATOR_SERIES = {
     "unemployment", "gdp_real", "gdp_potential", "gdp_nominal",
@@ -108,6 +111,8 @@ def _module_seal_requirements(region: str) -> dict[str, set[str]]:
         "fiscal": {"fiscal"} if region == "us" else {"bis", "country_indicators"},
         "external": {"imf_cofer"} | ({"fiscal"} if region == "us" else set()),
         "expectations": {"expectations", "bis"},
+        # Actor data (auctions/SOMA/foreign) is the fiscal group; us-only.
+        "actors": {"fiscal"},
     }
 
 # Template asset-map priors per STDC phase (How the Economic Machine Works).
@@ -793,6 +798,99 @@ def compute_expectations_read(conn, region: str, as_of: str) -> dict:
 
 
 # --------------------------------------------------------------------------- #
+# 7. Actor monitor — who buys the bonds (Phase 4)                             #
+# --------------------------------------------------------------------------- #
+def compute_actors(conn, region: str, as_of: str) -> dict:
+    """Auction demand / SOMA absorption / foreign-holdings actor states (US)
+    plus the forward-only Fedspeak tone read. Never raises.
+
+    Fedspeak is SUPPLEMENTARY: policy_statements accrues at classification
+    time (forward-only by construction) but sits OUTSIDE the manifest-seal
+    system — flagged on the output, never part of evidence_complete.
+    """
+    out: dict = {}
+    if region != "us":
+        out["coverage"] = "us_only"
+        out["evidence_complete"] = False
+        return out
+
+    # --- auction demand ----------------------------------------------------
+    auction: dict = {}
+    for cls in ("notes", "bonds"):
+        btc = _country_series(conn, region, f"auction_btc_{cls}", as_of, source="treasurydirect")
+        if btc and len(btc) >= 24:
+            cur = btc[-1][1]
+            auction[f"btc_{cls}"] = cur
+            auction[f"btc_{cls}_z"] = _zscore([v for _, v in btc[:-1]], cur)
+            recent = float(np.mean([v for _, v in btc[-3:]]))
+            base = float(np.mean([v for _, v in btc[-12:-3]]))
+            auction[f"btc_{cls}_trend"] = round(recent - base, 3)
+        dealer = _country_series(conn, region, f"auction_dealer_share_{cls}", as_of, source="treasurydirect")
+        if dealer and len(dealer) >= 15:
+            recent = float(np.mean([v for _, v in dealer[-3:]]))
+            base = float(np.mean([v for _, v in dealer[-15:-3]]))
+            auction[f"dealer_share_{cls}"] = round(recent, 3)
+            auction[f"dealer_share_{cls}_trend"] = round(recent - base, 3)
+        indirect = _country_series(conn, region, f"auction_indirect_share_{cls}", as_of, source="treasurydirect")
+        if indirect and len(indirect) >= 15:
+            recent = float(np.mean([v for _, v in indirect[-3:]]))
+            base = float(np.mean([v for _, v in indirect[-15:-3]]))
+            auction[f"indirect_share_{cls}_trend"] = round(recent - base, 3)
+    if auction:
+        # high dealer take-down = weak end-investor demand (JFE 2024)
+        auction["demand_weakening"] = any(
+            auction.get(f"dealer_share_{c}_trend", 0.0) > 0.03 for c in ("notes", "bonds")
+        )
+        out["auction"] = auction
+
+    # --- SOMA absorption ---------------------------------------------------
+    soma = _country_series(conn, region, "soma_total_usd", as_of, source="nyfed")
+    debt = _country_series(conn, region, "debt_outstanding_usd", as_of, source="fiscaldata")
+    if soma and debt:
+        s = {}
+        d_soma, d_debt = _delta(soma, 12), _delta(debt, 12)
+        if d_soma is not None and d_debt and d_debt > 0:
+            s["absorption_of_new_debt_pct"] = round(d_soma / d_debt * 100.0, 1)
+        s["soma_share_of_debt_pct"] = round(_latest(soma)[1] / _latest(debt)[1] * 100.0, 1)
+        out["soma"] = s
+
+    # --- foreign holdings --------------------------------------------------
+    foreign = _country_series(conn, region, "foreign_holdings_usd_bn", as_of)
+    if foreign and debt:
+        f = {"share_of_debt_pct": round(_latest(foreign)[1] / (_latest(debt)[1] / 1e9) * 100.0, 1)}
+        f_prev, d_prev = _value_asof_offset(foreign, 60), _value_asof_offset(debt, 60)
+        if f_prev and d_prev:
+            f["share_delta_5y_pp"] = round(f["share_of_debt_pct"] - f_prev / (d_prev / 1e9) * 100.0, 1)
+        out["foreign"] = f
+
+    # --- Fedspeak (supplementary, forward-only, unsealed) -------------------
+    try:
+        rows = conn.execute(
+            text(
+                "SELECT hawkish_dovish_score, classified_at FROM policy_statements "
+                "WHERE region='us' AND hawkish_dovish_score IS NOT NULL AND classified_at<=:asof "
+                "ORDER BY classified_at DESC LIMIT 60"
+            ),
+            {"asof": as_of},
+        ).fetchall()
+        recent = [float(s) for s, ts in rows if str(ts)[:10] >= (
+            (date_cls.fromisoformat(as_of) - timedelta(days=90)).isoformat())]
+        prior = [float(s) for s, ts in rows if str(ts)[:10] < (
+            (date_cls.fromisoformat(as_of) - timedelta(days=90)).isoformat())]
+        if recent:
+            fs = {"n_90d": len(recent), "mean_score_90d": round(float(np.mean(recent)), 3),
+                  "supplementary_unsealed": True}
+            if len(prior) >= 3:
+                fs["shift_vs_prior_90d"] = round(float(np.mean(recent)) - float(np.mean(prior)), 3)
+            out["fedspeak"] = fs
+    except Exception as e:
+        log.warning("cycle_state: fedspeak read failed: %s", e)
+
+    out["evidence_complete"] = "auction" in out and "soma" in out
+    return out
+
+
+# --------------------------------------------------------------------------- #
 # Assembly + persistence                                                      #
 # --------------------------------------------------------------------------- #
 def _input_manifest_hash(conn, region: str, as_of: str, verified_groups: set[str] | None = None) -> str:
@@ -976,6 +1074,7 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
             ("fiscal", compute_fiscal),
             ("external", compute_external),
             ("expectations", compute_expectations_read),
+            ("actors", compute_actors),
         ):
             missing = sorted(requirements[name] - verified_groups)
             if missing:
@@ -1027,6 +1126,7 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
             "fiscal_json": parts.get("fiscal"),
             "external_json": parts.get("external"),
             "expectations_json": parts.get("expectations"),
+            "actors_json": parts.get("actors"),
             "confidence": confidence,
             "provenance_json": {
                 "classification": CLASSIFICATION,
@@ -1058,11 +1158,11 @@ def _persist_state(conn, state: dict) -> None:
             """
             INSERT INTO macro_cycle_state
               (region, asof_date, stdc_phase, stdc_json, ltdc_json, mp_regime,
-               mp_json, fiscal_json, external_json, expectations_json, confidence, provenance_json,
+               mp_json, fiscal_json, external_json, expectations_json, actors_json, confidence, provenance_json,
                model_version, model_content_hash, input_manifest_hash, governance_status,
                content_hash, generated_at)
             VALUES (:region, :asof_date, :stdc_phase, :stdc_json, :ltdc_json, :mp_regime,
-                    :mp_json, :fiscal_json, :external_json, :expectations_json, :confidence, :provenance_json,
+                    :mp_json, :fiscal_json, :external_json, :expectations_json, :actors_json, :confidence, :provenance_json,
                     :model_version, :model_content_hash, :input_manifest_hash, :governance_status,
                     :content_hash, :generated_at)
             ON CONFLICT(content_hash) DO NOTHING
@@ -1079,6 +1179,7 @@ def _persist_state(conn, state: dict) -> None:
             "fiscal_json": json.dumps(state["fiscal_json"], default=str),
             "external_json": json.dumps(state["external_json"], default=str),
             "expectations_json": json.dumps(state["expectations_json"], default=str),
+            "actors_json": json.dumps(state["actors_json"], default=str),
             "confidence": state["confidence"],
             "provenance_json": json.dumps(state["provenance_json"], default=str),
             "model_version": state["model_version"],
@@ -1138,7 +1239,7 @@ def fetch_cycle_state(region: str, *, include_unaccepted: bool = False) -> dict 
             or (today - generated).days > MAX_CURRENT_ANCHOR_AGE_DAYS
         ):
             return None
-        for key in ("stdc_json", "ltdc_json", "mp_json", "fiscal_json", "external_json", "expectations_json", "provenance_json"):
+        for key in ("stdc_json", "ltdc_json", "mp_json", "fiscal_json", "external_json", "expectations_json", "actors_json", "provenance_json"):
             if isinstance(d.get(key), str):
                 try:
                     d[key] = json.loads(d[key])
