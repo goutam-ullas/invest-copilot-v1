@@ -87,7 +87,23 @@ POD_ADMISSION_EVIDENCE: dict[str, dict[str, Any]] = {
     "macro_rotation": _record(
         "macro_rotation", "diversifier", corr_to_book=0.000,
         uncond_corr=0.000, tail_corr=None,
-        leave_one_out_risk_reduction=None, stress={},
+        # Measured 2026-08-05 (docs/forecasting/result-macro-rotation-loo-v1.md):
+        # LOO vol reduction -0.006 vs the +0.05 bar — the gate now fails on a
+        # measured number, not absence of evidence. At production floored-MV
+        # weights the pod's trailing edge is ~0 -> near-zero capital -> ~zero
+        # book-risk contribution. Window 2013+ (excludes GFC, where its
+        # crisis-flat guard is most valuable — recorded caveat).
+        leave_one_out_risk_reduction=-0.006,
+        risk_reduction_metric="annualized vol of monthly book net returns, meanvar_floored allocator, 2013+ common sample",
+        stress={"GFC": {"covered": True, "cum_return": 0.0},
+                "COVID": {"covered": True, "cum_return": 0.0438},
+                "BEAR22": {"covered": True, "cum_return": 0.1963}},
+        provenance={
+            "source_artifact": "docs/forecasting/result-macro-rotation-loo-v1.md",
+            "measurement_run_id": "macro-rotation-loo-2026-08-05",
+            "measured_at": "2026-08-05",
+            "methodology_version": POD_ADMISSION_POLICY_VERSION,
+        },
     ),
     "carry_curve": _record(
         "carry_curve", "alpha", deflated_prob=0.471, corr_to_book=-0.016,
