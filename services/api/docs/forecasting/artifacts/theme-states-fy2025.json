@@ -1,0 +1,76 @@
+{
+ "fy": 2025,
+ "grade": "monitor_only_never_gates",
+ "themes": {
+  "aging-demographics-longevity-care": {
+   "capex_growth": 0.4508514918216797,
+   "capex_to_ocf": 0.2523094825031449,
+   "rev_growth": 0.16772964653617817,
+   "valuation_spread_ps": 5.2940000000000005,
+   "capex_conversion": -0.15326162463689652
+  },
+  "ai-compute-infrastructure": {
+   "capex_growth": 0.0011896824764103808,
+   "capex_to_ocf": 0.19810549257427604,
+   "rev_growth": 0.0985143914984159,
+   "valuation_spread_ps": 3.258,
+   "capex_conversion": 0.2273195312675491
+  },
+  "commercial-space-economy": {
+   "capex_growth": 0.5378272759878056,
+   "capex_to_ocf": 0.6800527909480802,
+   "rev_growth": 0.06822962486568307,
+   "valuation_spread_ps": 0.12799999999999967,
+   "capex_conversion": 0.13901818954951084
+  },
+  "cybersecurity": {
+   "capex_growth": 0.14819983330774456,
+   "capex_to_ocf": 0.10663297932353649,
+   "rev_growth": 0.14623666754404852,
+   "valuation_spread_ps": 8.236,
+   "capex_conversion": 0.07347439528000499
+  },
+  "defense-western-rearmament": {
+   "capex_growth": -0.15638587809320514,
+   "capex_to_ocf": 0.13252082773741072,
+   "rev_growth": -0.010507305691623059,
+   "valuation_spread_ps": -0.7730000000000001,
+   "capex_conversion": 0.003008769066016548
+  },
+  "electrification-of-the-grid": {
+   "capex_growth": 0.3132070354807588,
+   "capex_to_ocf": 0.2214527162825948,
+   "rev_growth": 0.11917459012558607,
+   "valuation_spread_ps": 1.082,
+   "capex_conversion": 0.11491182293976343
+  },
+  "glp-1-anti-obesity-drugs": {
+   "capex_growth": -0.008999123401451037,
+   "capex_to_ocf": 0.1968676247315257,
+   "rev_growth": 0.014701675378087753,
+   "valuation_spread_ps": 0.8250000000000002,
+   "capex_conversion": 0.13497504153242013
+  },
+  "nuclear-smr-power-for-datacenters": {
+   "capex_growth": 0.2739925579091145,
+   "capex_to_ocf": 0.7330847429410466,
+   "rev_growth": 0.1327362099191618,
+   "valuation_spread_ps": 3.8810000000000002,
+   "capex_conversion": 0.22369548169538078
+  },
+  "reshoring-us-industrial-buildout": {
+   "capex_growth": -0.07997980853491915,
+   "capex_to_ocf": 0.2059136780244497,
+   "rev_growth": 0.05218751605970717,
+   "valuation_spread_ps": 1.6159999999999997,
+   "capex_conversion": 0.16402364924814072
+  },
+  "water-infrastructure-scarcity": {
+   "capex_growth": -0.08792630228060982,
+   "capex_to_ocf": 0.21432409230231358,
+   "rev_growth": 0.01579390452026974,
+   "valuation_spread_ps": 1.5819999999999999,
+   "capex_conversion": -0.0921070335330032
+  }
+ }
+}
