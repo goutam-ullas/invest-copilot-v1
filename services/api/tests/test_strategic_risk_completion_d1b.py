@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -72,9 +73,49 @@ def test_metrics_match_canonical_runtime_and_d1a_recovery():
 
 def test_real_shape_synthetic_benchmark_is_bounded():
     returns, turnover, costs = matrices(variants=135, months=167)
-    indices = d1b.stationary_indices(167, 6, 100)
+    indices = d1b.stationary_indices(167, 6, 1_000)
     started = time.monotonic()
     observed, intervals = d1b.candidate_uncertainty(returns, turnover, costs, indices, batch_size=100)
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 5
     assert set(observed) == set(d1b.METRICS)
     assert set(intervals) == set(d1b.METRICS)
+
+
+def test_top_level_reuses_indices_excludes_incomplete_and_builds_envelope(monkeypatch):
+    origins = tuple(f"2020-{month:02d}" for month in range(1, 13)) + tuple(f"2021-{month:02d}" for month in range(1, 13))
+    monkeypatch.setattr(d1b.ledger_api, "validate_ledger", lambda _ledger: None)
+    monkeypatch.setattr(d1b.ledger_api, "CANDIDATE_IDS", ("complete", "incomplete"))
+    monkeypatch.setattr(d1b.ledger_api, "ORIGINS", origins)
+    monkeypatch.setattr(d1b.runtime, "CANONICAL_VARIANT_COUNT", 3)
+    calls = []
+
+    def fixed_indices(length, block, replications):
+        calls.append((length, block, replications))
+        return np.full((20, length), block, dtype=np.int64)
+
+    observed = {metric: float(index) for index, metric in enumerate(d1b.METRICS)}
+
+    def fixed_uncertainty(_returns, _turnovers, _costs, indices, *, batch_size):
+        block = int(indices[0, 0])
+        assert batch_size == d1b.BATCH_SIZE
+        return observed, {metric: {"lower": float(block), "upper": float(block + 1)} for metric in d1b.METRICS}
+
+    monkeypatch.setattr(d1b, "stationary_indices", fixed_indices)
+    monkeypatch.setattr(d1b, "candidate_uncertainty", fixed_uncertainty)
+    complete = {
+        "completed_origin_count": len(origins),
+        "fund_returns": ["0.010000000000"] * len(origins),
+        "turnovers": ["0.001000000000"] * len(origins),
+        "trading_costs": ["0.000100000000"] * len(origins),
+    }
+    incomplete = {**complete, "completed_origin_count": len(origins) - 1}
+    ledger = SimpleNamespace(path_records=tuple([complete] * 3 + [incomplete] * 3))
+    result = d1b.build_uncertainty(ledger)
+    assert calls == [(24, block, d1b.REPLICATIONS) for block in d1b.BLOCK_LENGTHS]
+    assert [row["candidate_id"] for row in result["candidate_results"]] == ["complete"]
+    assert result["ineligible_candidates"] == [{"candidate_id": "incomplete", "reason": "incomplete_variant_paths"}]
+    envelope = result["candidate_results"][0]["block_length_envelope"]
+    assert all(value == {"lower": 6.0, "upper": 25.0} for value in envelope.values())
+    assert result["portfolio_authority"] == "none"
+    assert "variant_probabilities_unknown" in result["limitations"]
+    assert "no_optimizer_rerun_or_leave_era_analysis" in result["limitations"]
