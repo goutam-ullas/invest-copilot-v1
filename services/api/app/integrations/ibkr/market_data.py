@@ -313,6 +313,18 @@ def validate_runtime_gateway_attestation(
         if item["role"] == "gateway_owner_attestation"
     )
     owner = registry_lineage["gateway_attestation"]
+    try:
+        runtime_attested = datetime.fromisoformat(str(runtime.get("attested_at")))
+        owner_attested = datetime.fromisoformat(str(owner.get("attested_at")))
+        if (
+            runtime_attested.tzinfo is None
+            or owner_attested.tzinfo is None
+            or runtime_attested.astimezone(timezone.utc)
+            < owner_attested.astimezone(timezone.utc)
+        ):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError("runtime Gateway confirmation predates owner attestation") from None
     if any((
         runtime.get("evidence_reference") != gateway_evidence["reference"],
         runtime.get("evidence_sha256") != gateway_evidence["sha256"],
@@ -320,7 +332,6 @@ def validate_runtime_gateway_attestation(
         runtime.get("mode") != owner.get("mode"),
         runtime.get("host") != owner.get("host"),
         runtime.get("port") != owner.get("port"),
-        runtime.get("attested_at") != owner.get("attested_at"),
         client_id not in owner.get("approved_client_ids", []),
         owner.get("read_only_enabled") is not True,
     )):

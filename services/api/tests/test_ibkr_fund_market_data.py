@@ -399,9 +399,18 @@ def test_market_data_registry_verifies_hashes_and_discovered_listing(tmp_path):
         "evidence_sha256": attestation_digest,
     }
     validate_runtime_gateway_attestation(runtime, lineage, client_id=72)
+    validate_runtime_gateway_attestation(
+        {**runtime, "attested_at": "2026-08-14T15:45:00+02:00"},
+        lineage, client_id=72,
+    )
     with pytest.raises(ValueError, match="owner Gateway attestation"):
         validate_runtime_gateway_attestation(
-            {**runtime, "attested_at": "2026-08-05T16:34:56+02:00"},
+            {**runtime, "mode": "paper"},
+            lineage, client_id=72,
+        )
+    with pytest.raises(ValueError, match="predates owner attestation"):
+        validate_runtime_gateway_attestation(
+            {**runtime, "attested_at": "2026-08-04T16:34:56+02:00"},
             lineage, client_id=72,
         )
 
