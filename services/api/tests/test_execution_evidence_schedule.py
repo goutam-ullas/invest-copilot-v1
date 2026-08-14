@@ -263,6 +263,27 @@ def test_due_window_is_inclusive(tmp_path, now, expected):
     assert action.status == expected
 
 
+def test_scheduler_results_publish_deterministic_status_reason_codes(tmp_path):
+    config = _load_config(tmp_path)
+    actions = plan_scheduled_actions(
+        config, sessions=_sessions(),
+        now=datetime.fromisoformat("2026-08-06T15:35:01+02:00"),
+    )
+    results = execute_scheduled_actions(
+        config, actions, dry_run=False, collector=lambda *_: pytest.fail("no collection"),
+    )
+    by_label = {item["sample_label"]: item for item in results}
+    assert by_label["session_25"]["status_reason_code"] == (
+        "AFTER_SAMPLING_WINDOW_NO_BACKFILL"
+    )
+    assert by_label["session_50"]["status_reason_code"] == (
+        "AFTER_SAMPLING_WINDOW_NO_BACKFILL"
+    )
+    assert by_label["session_75"]["status_reason_code"] == (
+        "AFTER_SAMPLING_WINDOW_NO_BACKFILL"
+    )
+
+
 def test_retained_validator_accepts_exact_sample_and_rejects_lineage_slot_authority(tmp_path):
     config = _load_config(tmp_path)
     path, _ = _write(config)
@@ -468,6 +489,9 @@ def test_dry_run_never_calls_collector(tmp_path):
     )
     assert calls == []
     assert next(item for item in results if item["sample_label"] == "session_75")["status"] == "due_dry_run"
+    assert next(
+        item for item in results if item["sample_label"] == "session_75"
+    )["status_reason_code"] == "DRY_RUN_INSIDE_SAMPLING_WINDOW"
 
 
 def test_post_lock_recheck_skips_collector(monkeypatch, tmp_path):
@@ -508,6 +532,7 @@ def test_live_collection_requires_exact_new_bound_artifact_and_result(tmp_path):
     )
     assert results[0]["status"] == "collected"
     assert results[0]["retained_status"] == "eligible"
+    assert results[0]["status_reason_code"] == "COLLECTED_ELIGIBLE_OBSERVATION"
 
 
 @pytest.mark.parametrize("mutation", (

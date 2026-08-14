@@ -784,6 +784,14 @@ def execute_scheduled_actions(
             "window_open": action.window_open.isoformat(),
             "window_close": action.window_close.isoformat(),
             "status": action.status,
+            "status_reason_code": {
+                "pending": "BEFORE_SAMPLING_WINDOW",
+                "missed": "AFTER_SAMPLING_WINDOW_NO_BACKFILL",
+                "due": "INSIDE_SAMPLING_WINDOW",
+                "existing": "ELIGIBLE_OBSERVATION_RETAINED",
+                "existing_invalid": "INVALID_OBSERVATION_RETAINED_NO_RETRY",
+                "blocked_corrupt": "CORRUPT_OBSERVATION_REQUIRES_QUARANTINE",
+            }[action.status],
             "retained_status": action.retained_status,
         }
         if action.existing_path:
@@ -791,17 +799,20 @@ def execute_scheduled_actions(
         if action.status != "due" or dry_run:
             if action.status == "due" and dry_run:
                 result["status"] = "due_dry_run"
+                result["status_reason_code"] = "DRY_RUN_INSIDE_SAMPLING_WINDOW"
             results.append(result)
             continue
         with _sample_slot_lock(config.private_observation_root, action) as claimed:
             if not claimed:
                 result["status"] = "in_progress"
+                result["status_reason_code"] = "SLOT_LOCK_HELD"
                 results.append(result)
                 continue
             matching, invalid = _slot_records(config, action)
             if matching:
                 result.update(
                     status="existing", retained_status="eligible",
+                    status_reason_code="ELIGIBLE_OBSERVATION_RETAINED_AFTER_LOCK",
                     existing_private_sample=True,
                 )
                 results.append(result)
@@ -811,6 +822,10 @@ def execute_scheduled_actions(
                 result.update(
                     status="blocked_corrupt" if corrupt else "existing_invalid",
                     retained_status="corrupt" if corrupt else "retained_invalid",
+                    status_reason_code=(
+                        "CORRUPT_OBSERVATION_REQUIRES_QUARANTINE"
+                        if corrupt else "INVALID_OBSERVATION_RETAINED_NO_RETRY"
+                    ),
                     existing_private_sample=True,
                 )
                 results.append(result)
@@ -821,6 +836,11 @@ def execute_scheduled_actions(
             )
             result.update(
                 status="collected", retained_status=retained.status,
+                status_reason_code=(
+                    "COLLECTED_ELIGIBLE_OBSERVATION"
+                    if retained.status == "eligible"
+                    else "COLLECTED_INVALID_OBSERVATION_RETAINED_NO_RETRY"
+                ),
                 collector_result=collected,
             )
             results.append(result)
