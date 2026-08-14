@@ -13,9 +13,10 @@ Persistence: `macro_country_series`, per-(region, source, series_id) scoped
 delete+reinsert (idempotent, never touches other series — the factor_panel
 pattern; NO region-wide deletes).
 
-PIT: multi-country vintage archives do not exist, so every row carries
-`published_at` = observation date + the documented publication lag. Consumers
-MUST filter `published_at <= anchor` (the FTD-lag lesson).
+Historical-vintage boundary: multi-country vintage archives do not exist, so
+every row carries `published_at` = observation date + the documented publication
+lag. This supports conservative availability filtering of current snapshots,
+not historical PIT claims or admission evidence.
 """
 from __future__ import annotations
 

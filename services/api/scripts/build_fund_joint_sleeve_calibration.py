@@ -39,6 +39,15 @@ def main() -> int:
     parser.add_argument("--horizon-months", type=int, default=12)
     parser.add_argument("--minimum-windows", type=int, default=60)
     args = parser.parse_args()
+    quarantine = (
+        args.private_root
+        / "scenario-foundation/quarantined/joint-sleeve-calibration-pre-results-blind-freeze.json"
+    )
+    if quarantine.exists():
+        raise RuntimeError(
+            "prior joint-sleeve calibration is quarantined; a successor owner-accepted "
+            "preregistration is required before value processing"
+        )
     owner = load_owner_profile(args.owner_config)
     sleeve_config = json.loads(args.sleeve_config.read_text(encoding="utf-8"))
     configured = sleeve_config.get("joint_calibration_instruments") or []

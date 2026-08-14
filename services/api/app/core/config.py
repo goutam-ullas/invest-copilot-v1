@@ -487,8 +487,14 @@ class Settings:
     IBKR_CONTRACT_DISCOVERY_CLIENT_ID: int = int(os.getenv(
         "IBKR_CONTRACT_DISCOVERY_CLIENT_ID", "71"
     ))
+    IBKR_MARKET_DATA_CLIENT_ID: int = int(os.getenv(
+        "IBKR_MARKET_DATA_CLIENT_ID", "72"
+    ))
     IBKR_TWS_READ_ONLY_ATTESTATION: str = os.getenv(
         "IBKR_TWS_READ_ONLY_ATTESTATION", ""
+    )
+    IBKR_MARKET_DATA_READ_ONLY_ATTESTATION: str = os.getenv(
+        "IBKR_MARKET_DATA_READ_ONLY_ATTESTATION", ""
     )
 
     # Multi-account limits

@@ -20,8 +20,10 @@ NEVER trades or moves money — target weights + analysis only.
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import math
+from datetime import date
 
 from .book_registry import (
     POD_ADMISSION_BARS,
@@ -400,6 +402,8 @@ def persist_combined_book(anchor: str | None = None, *, model_version=None, pods
                     merged[sym] = merged.get(sym, 0.0) + a_cap * float(wt)
                     sectors[sym] = sec
             merged = {s: w for s, w in merged.items() if abs(w) > 1e-9}
+            if not merged:
+                return {"ok": False, "error": "empty_allocated_book", "anchor": anchor}
             # Shared persist+seal tail (WRITE-ONCE commitment) — the same code path as the funds/pods.
             diag, commit = fl._persist_book(conn, anchor, model_version, label, merged, sectors, region)
     except Exception as e:
@@ -651,10 +655,51 @@ def _pod_net_series(book_type: str):
     return None
 
 
+_DECLARED_NET_SERIES_BOOKS = {
+    "macro_rotation", "trend_tsmom", "futures_trend", "carry_curve", "long_vol_tail_mt",
+    "qv_factor", "options_flow", "country_rotation", "cot_positioning", "credit_carry",
+    "fx_carry", "merger_arb",
+}
+
+
+def _validated_pod_net_series(book_type: str):
+    """Return a numeric monthly series or raise when a declared series is malformed."""
+    s = _pod_net_series(book_type)
+    if s is None:
+        if book_type in _DECLARED_NET_SERIES_BOOKS:
+            raise ValueError(f"declared series unavailable for {book_type}")
+        return None
+    if not isinstance(s, dict):
+        raise ValueError(f"invalid series mapping for {book_type}")
+    out = {}
+    for month, value in s.items():
+        invalid = (
+            not isinstance(month, str)
+            or len(month) not in (7, 10)
+            or month[4:5] != "-"
+            or not month[:4].isdigit()
+            or not month[5:7].isdigit()
+            or not 1 <= int(month[5:7]) <= 12
+            or (len(month) == 10 and (month[7:8] != "-" or not month[8:10].isdigit()))
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        )
+        if not invalid:
+            try:
+                date.fromisoformat(month if len(month) == 10 else f"{month}-01")
+            except ValueError:
+                invalid = True
+        if invalid:
+            raise ValueError(f"invalid series observation for {book_type}")
+        out[month] = float(value)
+    return out
+
+
 def _pit_vol(book_type: str, anchor: str, *, window_m: int = RP_TRAILING_M, min_obs: int = RP_MIN_OBS):
     """Annualized PIT trailing vol of a deterministic pod using ONLY months strictly before the anchor (walk-
     forward — no look-ahead, so it is sealable, unlike analyze()'s in-sample vols). None if not estimable."""
-    s = _pod_net_series(book_type)
+    s = _validated_pod_net_series(book_type)
     if not s:
         return None
     ym = str(anchor)[:7]
@@ -696,7 +741,7 @@ def _pit_meanvar(book_type: str, anchor: str, *, window_m: int = MV_TRAILING_M, 
     """PIT trailing edge-per-risk (mean / variance) of a deterministic pod using ONLY months strictly before the
     anchor (walk-forward). Clipped at 0 (a pod with negative trailing mean gets no capital). None if not
     estimable."""
-    s = _pod_net_series(book_type)
+    s = _validated_pod_net_series(book_type)
     if not s:
         return None
     ym = str(anchor)[:7]
@@ -717,16 +762,71 @@ def meanvar_weights(pod_specs, anchor: str, *, max_weight: float = MV_MAX_WEIGHT
     max_weight and renormalized (iterative water-fill). Walk-forward — no look-ahead, so it is sealable. Pods
     without a net series (the LLM fund) get the MEDIAN of the estimable raw scores as a neutral stand-in; if NO
     pod is estimable, falls back to equal-capital. Returns (weights, diag). Never raises."""
-    raw = {spec: _pit_meanvar(spec[1], anchor) for spec in pod_specs}
+    if not pod_specs:
+        return {}, {"scheme": "meanvar", "fallback": "no_pods", "unallocated_cash": 1.0,
+                    "raw_edge": {}, "weights": {}}
+    if (
+        isinstance(max_weight, bool)
+        or not isinstance(max_weight, (int, float))
+        or not math.isfinite(max_weight)
+        or not 0.0 <= float(max_weight) <= 1.0
+    ):
+        return ({spec: 0.0 for spec in pod_specs}, {
+            "scheme": "meanvar", "fallback": "invalid_max_weight_fail_closed",
+            "unallocated_cash": 1.0, "raw_edge": {},
+            "weights": {f"{m}/{b}": 0.0 for m, b in pod_specs},
+        })
+    observed = {}
+    source_errors = []
+    for spec in pod_specs:
+        try:
+            observed[spec] = _pit_meanvar(spec[1], anchor)
+        except Exception:
+            observed[spec] = None
+            source_errors.append(spec)
+    if source_errors:
+        return ({spec: 0.0 for spec in pod_specs}, {
+            "scheme": "meanvar", "fallback": "invalid_edge_source_fail_closed",
+            "unallocated_cash": 1.0,
+            "invalid_edge": [f"{m}/{b}" for m, b in source_errors],
+            "raw_edge": {f"{m}/{b}": None for m, b in pod_specs},
+            "weights": {f"{m}/{b}": 0.0 for m, b in pod_specs},
+        })
+    invalid = {
+        spec: value for spec, value in observed.items()
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+        )
+    }
+    if invalid:
+        return ({spec: 0.0 for spec in pod_specs}, {
+            "scheme": "meanvar", "fallback": "invalid_edge_fail_closed", "unallocated_cash": 1.0,
+            "invalid_edge": [f"{m}/{b}" for m, b in invalid],
+            "raw_edge": {f"{m}/{b}": None for m, b in pod_specs},
+            "weights": {f"{m}/{b}": 0.0 for m, b in pod_specs},
+        })
+    raw = {
+        spec: (max(0.0, float(value)) if value is not None else None)
+        for spec, value in observed.items()
+    }
     present = [v for v in raw.values() if v is not None]
     n = len(pod_specs)
-    if not present:
-        return ({spec: 1.0 / n for spec in pod_specs}, {"scheme": "meanvar", "fallback": "equal_capital"})
-    med = _median(present)
-    score = {spec: (raw[spec] if raw[spec] is not None else med) for spec in pod_specs}
-    tot = sum(score.values()) or 1.0
-    w = {spec: score[spec] / tot for spec in pod_specs}
-    if max_weight and max_weight < 1.0:
+    unestimable_fallback = not present
+    med = _median(present) if present else 1.0
+    score = {
+        spec: (raw[spec] if raw[spec] is not None else med)
+        for spec in pod_specs
+    }
+    tot = sum(score.values())
+    nonpositive_fallback = tot <= 0
+    w = (
+        {spec: 1.0 / n for spec in pod_specs}
+        if nonpositive_fallback
+        else {spec: score[spec] / tot for spec in pod_specs}
+    )
+    if max_weight == 0:
+        w = {spec: 0.0 for spec in pod_specs}
+    elif max_weight < 1.0:
         for _ in range(8):
             over = {s: v for s, v in w.items() if v > max_weight + 1e-12}
             if not over:
@@ -739,6 +839,12 @@ def meanvar_weights(pod_specs, anchor: str, *, max_weight: float = MV_MAX_WEIGHT
             for s in under:
                 w[s] = rem * under[s] / utot
     diag = {"scheme": "meanvar", "max_weight": max_weight,
+            "fallback": (
+                "equal_capital" if unestimable_fallback
+                else "equal_capital_nonpositive_edge" if nonpositive_fallback
+                else None
+            ),
+            "unallocated_cash": round(max(0.0, 1.0 - sum(w.values())), 3),
             "raw_edge": {f"{m}/{b}": (round(raw[(m, b)], 4) if raw[(m, b)] is not None else None)
                          for (m, b) in pod_specs},
             "weights": {f"{m}/{b}": round(w[(m, b)], 3) for (m, b) in pod_specs}}
@@ -756,16 +862,52 @@ def meanvar_floored_weights(pod_specs, anchor: str, *, equity_leg: str = EQUITY_
     sleeve instead of stealing equity weight. PIT/walk-forward (floor is a fixed constant; the rest uses trailing
     mean/var) -> sealable. Falls back to plain mean-var if the equity leg or the others are absent. Returns
     (weights, diag). Never raises."""
+    invalid_control = any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or not 0.0 <= float(value) <= 1.0
+        for value in (floor, max_weight)
+    )
+    if invalid_control:
+        return ({spec: 0.0 for spec in pod_specs}, {
+            "scheme": "meanvar_floored", "fallback": "invalid_control_fail_closed",
+            "unallocated_cash": 1.0,
+            "weights": {f"{m}/{b}": 0.0 for m, b in pod_specs},
+        })
+    if max_weight == 0:
+        return ({spec: 0.0 for spec in pod_specs}, {
+            "scheme": "meanvar_floored", "fallback": "zero_max_weight",
+            "unallocated_cash": 1.0,
+            "weights": {f"{m}/{b}": 0.0 for m, b in pod_specs},
+        })
+    try:
+        for _model_version, book_type in pod_specs:
+            _validated_pod_net_series(book_type)
+    except Exception:
+        return ({spec: 0.0 for spec in pod_specs}, {
+            "scheme": "meanvar_floored", "fallback": "invalid_edge_source_fail_closed",
+            "unallocated_cash": 1.0,
+            "weights": {f"{m}/{b}": 0.0 for m, b in pod_specs},
+        })
     others = [sp for sp in pod_specs if sp[1] != equity_leg]
     eq = [sp for sp in pod_specs if sp[1] == equity_leg]
     if not eq or not others:
         return meanvar_weights(pod_specs, anchor, max_weight=max_weight)
-    ow, _ = meanvar_weights(others, anchor, max_weight=1.0)   # edge-weight the diversifier sleeve (uncapped within)
+    ow, odiag = meanvar_weights(others, anchor, max_weight=1.0)
+    if str(odiag.get("fallback", "")).startswith("invalid_"):
+        return ({spec: 0.0 for spec in pod_specs}, {
+            "scheme": "meanvar_floored", "fallback": odiag["fallback"],
+            "unallocated_cash": 1.0,
+            "weights": {f"{m}/{b}": 0.0 for m, b in pod_specs},
+        })
     otot = sum(ow.values()) or 1.0
     w = {eq[0]: floor}
     for sp in others:
-        w[sp] = (1.0 - floor) * ow[sp] / otot
+        w[sp] = min(max_weight, (1.0 - floor) * ow[sp] / otot)
     diag = {"scheme": "meanvar_floored", "equity_leg": equity_leg, "equity_floor": floor,
+            "max_weight": max_weight,
+            "unallocated_cash": round(max(0.0, 1.0 - sum(w.values())), 3),
             "weights": {f"{m}/{b}": round(w[(m, b)], 3) for (m, b) in pod_specs}}
     return w, diag
 
@@ -785,7 +927,7 @@ DD_STOP_FLOOR = 0.30     # never cut a pod below 30% of its base weight (avoid w
 def _pit_drawdown(book_type: str, anchor: str, *, window_m: int = MV_TRAILING_M, min_obs: int = MV_MIN_OBS):
     """PIT trailing max drawdown (<=0) of a pod's cumulative net return over months strictly before the anchor.
     None if not estimable. Walk-forward → no look-ahead."""
-    s = _pod_net_series(book_type)
+    s = _validated_pod_net_series(book_type)
     if not s:
         return None
     ym = str(anchor)[:7]
@@ -816,7 +958,14 @@ def _dd_scaler(dd, *, soft: float = DD_STOP_SOFT, hard: float = DD_STOP_HARD, fl
 def drawdown_stop_weights(base_weights: dict, pod_specs, anchor: str, **kw) -> tuple[dict, dict]:
     """Apply mechanical per-pod drawdown stops to a base capital-weight dict, renormalized to preserve gross
     (freed capital → healthy pods). PIT → sealable. Returns (weights, diag). Never raises."""
-    scal = {sp: _dd_scaler(_pit_drawdown(sp[1], anchor), **kw) for sp in pod_specs}
+    try:
+        scal = {sp: _dd_scaler(_pit_drawdown(sp[1], anchor), **kw) for sp in pod_specs}
+    except Exception:
+        return ({spec: 0.0 for spec in pod_specs}, {
+            "scheme": "drawdown_stops", "fallback": "invalid_source_fail_closed",
+            "unallocated_cash": 1.0,
+            "weights": {f"{m}/{b}": 0.0 for m, b in pod_specs},
+        })
     w = {sp: base_weights.get(sp, 0.0) * scal[sp] for sp in pod_specs}
     tot = sum(w.values()) or 1.0
     w = {sp: v / tot for sp, v in w.items()}
@@ -839,7 +988,13 @@ def riskparity_weights(pod_specs, anchor: str) -> tuple[dict, dict]:
     without a deterministic vol estimate (the equity fund) get the MEDIAN of the available vols (a neutral
     stand-in). If NO pod is estimable, fall back to equal-capital (logged). Returns (weights, diag). Never
     raises."""
-    vols = {spec: _pit_vol(spec[1], anchor) for spec in pod_specs}
+    try:
+        vols = {spec: _pit_vol(spec[1], anchor) for spec in pod_specs}
+    except Exception:
+        return ({spec: 0.0 for spec in pod_specs}, {
+            "scheme": "risk_parity_pit", "fallback": "invalid_source_fail_closed",
+            "unallocated_cash": 1.0,
+        })
     present = [v for v in vols.values() if v and v > 0]
     if not present:
         n = len(pod_specs)
@@ -861,7 +1016,10 @@ def _combined_trailing_stats(pod_specs, w: dict, anchor: str, *, window_m: int =
     (None, None) if too little history. Never raises."""
     series = {}
     for spec in pod_specs:
-        s = _pod_net_series(spec[1])
+        try:
+            s = _validated_pod_net_series(spec[1])
+        except Exception:
+            return None, None
         if s:
             series[spec] = s
     if not series:
@@ -937,6 +1095,9 @@ def persist_multistrat_riskparity(anchor: str, *, pod_specs=None, target_vol: fl
                     merged[sym] = merged.get(sym, 0.0) + scale[(mv, bt)] * float(wt)
                     sectors[sym] = sec
             merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            if not merged:
+                return {"ok": False, "error": "empty_allocated_book", "anchor": anchor,
+                        "meanvar_floored": wdiag}
             diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
     except Exception as e:
         log.warning("persist_multistrat_riskparity failed: %s", e)
@@ -982,6 +1143,8 @@ def persist_multistrat_book(anchor: str, *, pod_specs=None, out_model_version: s
                     merged[sym] = merged.get(sym, 0.0) + w[(mv, bt)] * float(wt)
                     sectors[sym] = sec
             merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            if not merged:
+                return {"ok": False, "error": "empty_allocated_book", "anchor": anchor}
             diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
     except Exception as e:
         log.warning("persist_multistrat_book failed: %s", e)
@@ -1020,6 +1183,9 @@ def persist_multistrat_mv(anchor: str, *, pod_specs=None, max_weight: float = MV
                     merged[sym] = merged.get(sym, 0.0) + w[(mv, bt)] * float(wt)
                     sectors[sym] = sec
             merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            if not merged:
+                return {"ok": False, "error": "empty_allocated_book", "anchor": anchor,
+                        "meanvar": wdiag}
             diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
     except Exception as e:
         log.warning("persist_multistrat_mv failed: %s", e)
@@ -1059,6 +1225,9 @@ def persist_multistrat_mvf(anchor: str, *, pod_specs=None, floor: float = EQUITY
                     merged[sym] = merged.get(sym, 0.0) + w[(mv, bt)] * float(wt)
                     sectors[sym] = sec
             merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            if not merged:
+                return {"ok": False, "error": "empty_allocated_book", "anchor": anchor,
+                        "meanvar_floored": wdiag}
             diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
     except Exception as e:
         log.warning("persist_multistrat_mvf failed: %s", e)
@@ -1112,6 +1281,9 @@ def persist_multistrat_mvf_vt(anchor: str, *, pod_specs=None, floor: float = EQU
                     merged[sym] = merged.get(sym, 0.0) + ws[(mv, bt)] * float(wt)
                     sectors[sym] = sec
             merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            if not merged:
+                return {"ok": False, "error": "empty_allocated_book", "anchor": anchor,
+                        "meanvar_floored": wdiag}
             diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
     except Exception as e:
         log.warning("persist_multistrat_mvf_vt failed: %s", e)
@@ -1149,42 +1321,163 @@ def _mo_fragility_scalar(pressure) -> float:
     return 1.0 - (1.0 - MO_FRAGILE_FLOOR) * (pressure - lo) / (hi - lo)
 
 
-def _mo_overlay_state(conn, anchor: str) -> dict:
+_MACRO_ALLOCATOR_PAYLOAD_KEYS = {
+    "schema_version", "owner_profile_id", "region", "state_content_hash",
+    "model_content_hash", "input_manifest_hash", "asof_date", "generated_at",
+    "accepted_at", "acceptance_created_at", "effective_from_anchor",
+    "stdc_phase", "ewi_hedge_pressure_monitor", "sustained_inflation",
+}
+
+
+def _canonical_macro_allocator_payload_hash(payload: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def _canonical_timestamp(value) -> str:
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value).replace(" ", "T")
+
+
+def _utc_timestamp(value):
+    from datetime import datetime as _datetime, timezone as _timezone
+
+    parsed = _datetime.fromisoformat(_canonical_timestamp(value).replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("timezone-aware timestamp required")
+    return parsed.astimezone(_timezone.utc)
+
+
+def _mo_overlay_state(conn, anchor: str, owner_profile_id: str | None = None) -> dict:
     """Declared overlay inputs from the governed cycle-state row + archival CPI.
 
-    Reads macro_cycle_state DIRECTLY with its own declared staleness bound
+    Reads accepted macro_cycle_state rows with its own declared staleness bound
     (45d — the monthly cadence gap; fetch_cycle_state's 7d product bound is
     deliberately not reused). Missing/stale state -> neutral defaults. Never raises.
     """
     from sqlalchemy import text as _text
-    import json as _json
-    from datetime import date as _date
+    import os as _os
+    import math as _math
+    from datetime import date as _date, datetime as _datetime, time as _time, timezone as _timezone
+    from ..fund_policy.macro_state_acceptance import (
+        is_sha256 as _is_sha256,
+        loads_strict_json as _loads_strict_json,
+        validate_allocator_acceptance_artifacts as _validate_acceptance_artifacts,
+    )
 
-    out = {"crisis": False, "pressure": None, "sustained_inflation": False, "state_asof": None}
+    owner_profile_id = owner_profile_id or _os.getenv(
+        "FUND_OWNER_PROFILE_ID", "pilot_project_owner_personal_fund"
+    )
+    out = {
+        "crisis": False,
+        "pressure": None,
+        "sustained_inflation": False,
+        "state_asof": None,
+        "state_governance": "no_accepted_state",
+        "owner_profile_id": owner_profile_id,
+        "effective_from_anchor": None,
+    }
     try:
+        anchor_date = _date.fromisoformat(str(anchor)[:10])
+        anchor_end = _datetime.combine(anchor_date, _time.max, tzinfo=_timezone.utc)
         row = conn.execute(_text(
-            "SELECT asof_date, stdc_phase, ltdc_json FROM macro_cycle_state "
-            "WHERE region='us' AND asof_date<=:a ORDER BY asof_date DESC, generated_at DESC LIMIT 1"),
-            {"a": anchor}).fetchone()
+            "SELECT s.asof_date, s.generated_at, s.content_hash, s.model_content_hash, "
+            "s.input_manifest_hash, a.allocator_payload_json, a.allocator_payload_hash, "
+            "a.independent_review_sha256, a.owner_acceptance_sha256, "
+            "a.accepted_at, a.created_at "
+            "FROM macro_cycle_state s JOIN macro_cycle_state_acceptance a "
+            "ON a.state_content_hash=s.content_hash "
+            "AND a.model_content_hash=s.model_content_hash "
+            "AND a.input_manifest_hash=s.input_manifest_hash "
+            "WHERE s.region='us' AND s.governance_status='accepted' "
+            "AND a.owner_profile_id=:owner AND a.region=s.region "
+            "AND a.status='accepted_for_paper_allocator' "
+            "AND s.asof_date<=:a "
+            "ORDER BY s.asof_date DESC, s.generated_at DESC LIMIT 1"),
+            {"a": anchor, "owner": owner_profile_id}).fetchone()
         if row:
+            if not all(_is_sha256(value) for value in (row[2], row[3], row[4], row[6], row[7], row[8])):
+                return out
+            payload_raw = row[5]
+            try:
+                serialized_payload = payload_raw if isinstance(payload_raw, (str, bytes)) else json.dumps(payload_raw)
+                payload = _loads_strict_json(serialized_payload)
+            except Exception:
+                return out
+            if not isinstance(payload, dict) or set(payload) != _MACRO_ALLOCATOR_PAYLOAD_KEYS:
+                return out
+            expected = {
+                "schema_version": "1.0",
+                "owner_profile_id": owner_profile_id,
+                "region": "us",
+                "state_content_hash": str(row[2]),
+                "model_content_hash": str(row[3]),
+                "input_manifest_hash": str(row[4]),
+                "asof_date": str(row[0])[:10],
+            }
+            if any(payload.get(key) != value for key, value in expected.items()):
+                return out
+            if _canonical_macro_allocator_payload_hash(payload) != str(row[6]):
+                return out
+            phase = payload.get("stdc_phase")
+            allowed_phases = {
+                "early_cycle", "mid_cycle", "late_cycle", "tightening",
+                "recession_tight", "recession_easing",
+            }
+            pressure = payload.get("ewi_hedge_pressure_monitor")
+            if (
+                phase not in allowed_phases
+                or not isinstance(payload.get("sustained_inflation"), bool)
+                or (
+                    pressure is not None
+                    and (
+                        isinstance(pressure, bool)
+                        or not isinstance(pressure, (int, float))
+                        or not _math.isfinite(float(pressure))
+                    )
+                )
+            ):
+                return out
+            try:
+                generated_at = _utc_timestamp(row[1])
+                payload_generated_at = _utc_timestamp(payload.get("generated_at"))
+                accepted_at = _utc_timestamp(row[9])
+                created_at = _utc_timestamp(row[10])
+                payload_accepted_at = _utc_timestamp(payload.get("accepted_at"))
+                payload_created_at = _utc_timestamp(payload.get("acceptance_created_at"))
+                effective_from_anchor = _date.fromisoformat(payload.get("effective_from_anchor"))
+            except Exception:
+                return out
+            if (
+                payload_generated_at != generated_at
+                or payload_accepted_at != accepted_at
+                or payload_created_at != created_at
+                or not generated_at <= accepted_at <= created_at <= anchor_end
+                or effective_from_anchor < accepted_at.date()
+                or anchor_date < effective_from_anchor
+            ):
+                return out
+            if not _validate_acceptance_artifacts(
+                owner_profile_id=owner_profile_id,
+                allocator_payload_hash=str(row[6]),
+                independent_review_sha256=str(row[7]),
+                owner_acceptance_sha256=str(row[8]),
+                accepted_at=str(payload["accepted_at"]),
+                acceptance_created_at=str(payload["acceptance_created_at"]),
+                effective_from_anchor=str(payload["effective_from_anchor"]),
+            ):
+                return out
             asof = str(row[0])[:10]
-            age = (_date.fromisoformat(str(anchor)[:10]) - _date.fromisoformat(asof)).days
+            age = (anchor_date - _date.fromisoformat(asof)).days
             if 0 <= age <= MO_STATE_STALENESS_DAYS:
                 out["state_asof"] = asof
-                out["crisis"] = str(row[1]) in ("recession_tight", "recession_easing")
-                ltdc = row[2]
-                if isinstance(ltdc, str):
-                    try:
-                        ltdc = _json.loads(ltdc)
-                    except Exception:
-                        ltdc = {}
-                out["pressure"] = (ltdc or {}).get("ewi_hedge_pressure_monitor")
-        cpi = conn.execute(_text(
-            "SELECT value FROM macro_country_series WHERE region='us' AND source='bis' "
-            "AND series_id='cpi_yoy' AND published_at<=:a ORDER BY date DESC LIMIT :n"),
-            {"a": anchor, "n": MO_CPI_MONTHS}).fetchall()
-        if len(cpi) == MO_CPI_MONTHS and all(float(v) > MO_CPI_THRESHOLD for (v,) in cpi):
-            out["sustained_inflation"] = True
+                out["state_governance"] = "accepted"
+                out["effective_from_anchor"] = str(effective_from_anchor)
+                out["crisis"] = phase in ("recession_tight", "recession_easing")
+                out["pressure"] = float(pressure) if pressure is not None else None
+                out["sustained_inflation"] = payload["sustained_inflation"] is True
     except Exception as e:
         log.warning("_mo_overlay_state failed (neutral defaults): %s", e)
     return out
@@ -1193,7 +1486,8 @@ def _mo_overlay_state(conn, anchor: str) -> dict:
 def persist_multistrat_mvf_mo(anchor: str, *, pod_specs=None, floor: float = EQUITY_FLOOR,
                               target_vol: float = MVF_VT_TARGET_VOL, max_leverage: float = MVF_VT_MAX_LEVERAGE,
                               out_model_version: str = "combined_multistrat:v1",
-                              label: str = "multistrat_mvf_mo", region: str = "us") -> dict:
+                              label: str = "multistrat_mvf_mo", region: str = "us",
+                              owner_profile_id: str | None = None) -> dict:
     """MACRO-AWARE floored-mean-var vol-target book (Phase 6-A; book:v1-mo).
 
     persist_multistrat_mvf_vt plus the three pre-registered SIZING mechanisms
@@ -1203,15 +1497,22 @@ def persist_multistrat_mvf_mo(anchor: str, *, pod_specs=None, floor: float = EQU
     M3 inflation-state vol uplift (sustained CPI>3% -> trailing vol x1.2 before
     the vol-target division). All monotone, always-on, never directional.
     A 6th parallel allocator track — zero mutation of the sealed five. NEVER trades."""
+    from datetime import date as _date, datetime as _datetime, timezone as _timezone
     from . import forward_ledger as fl
     from sqlalchemy import text
+    try:
+        anchor_date = _date.fromisoformat(str(anchor)[:10])
+    except ValueError:
+        return {"ok": False, "error": "invalid_anchor_date", "anchor": anchor}
+    if anchor_date < _datetime.now(_timezone.utc).date():
+        return {"ok": False, "error": "retrospective_macro_seal_prohibited", "anchor": anchor}
     pod_specs = pod_specs or deterministic_multistrat_specs()
     w, wdiag = meanvar_floored_weights(pod_specs, anchor, floor=floor)
     cvol, dd = _combined_trailing_stats(pod_specs, w, anchor)
     try:
         with fl.get_engine().connect() as conn:
             fl._ensure_book_table(conn)
-            mo = _mo_overlay_state(conn, anchor)
+            mo = _mo_overlay_state(conn, anchor, owner_profile_id=owner_profile_id)
             scalars = {spec: (_mo_fragility_scalar(mo["pressure"]) if spec[1] in MO_FRAGILE_TRIO else 1.0)
                        for spec in pod_specs}
             cvol_adj = cvol * (MO_VOL_UPLIFT if mo["sustained_inflation"] else 1.0) if cvol else cvol
@@ -1231,11 +1532,15 @@ def persist_multistrat_mvf_mo(anchor: str, *, pod_specs=None, floor: float = EQU
                     merged[sym] = merged.get(sym, 0.0) + ws[(mv, bt)] * float(wt)
                     sectors[sym] = sec
             merged = {s: v for s, v in merged.items() if abs(v) > 1e-9}
+            if not merged:
+                return {"ok": False, "error": "empty_allocated_book", "anchor": anchor,
+                        "meanvar_floored": wdiag}
             diag, commit = fl._persist_book(conn, anchor, out_model_version, label, merged, sectors, region)
     except Exception as e:
         log.warning("persist_multistrat_mvf_mo failed: %s", e)
         return {"ok": False, "error": str(e)}
     return {"ok": True, "anchor": anchor, "model_version": out_model_version, "book_type": label,
+            "paper_track_only": True, "capital_deployment_authorized": False,
             "pods": [f"{mv}/{bt}" for mv, bt in pod_specs], "n_positions": len(merged),
             "leverage": lev, "trailing_vol": round(cvol, 4) if cvol else None,
             "macro_overlay": {**mo, "fragile_scalar": round(_mo_fragility_scalar(mo["pressure"]), 3),

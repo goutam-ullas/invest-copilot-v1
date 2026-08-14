@@ -21,8 +21,9 @@ cycles since 1950); these states may ONLY be consumed as descriptive context,
 pre-declared covariates/strata, or diversifier/hedge-book conditioning — never
 as a standalone trading signal. Provenance carries this classification.
 
-Data: `macro_country_series` (PIT via published_at <= as_of), `macro_fred_series`
-(daily market series, same-day publication). All fetches degrade gracefully —
+Data: `macro_country_series` (availability-filtered current snapshots via
+published_at <= as_of; not historical PIT), `macro_fred_series` (daily market
+series, same-day publication). All fetches degrade gracefully —
 a missing input lowers `confidence` and is listed in provenance, never raises.
 """
 from __future__ import annotations
@@ -47,9 +48,18 @@ MACRO_CYCLE_STATE_ENABLED = os.getenv("MACRO_CYCLE_STATE_ENABLED", "1").lower() 
 
 REGIONS: tuple[str, ...] = ("us", "ea", "jp", "gb", "cn")
 CLASSIFICATION = "state_variable — not validated as a signal"
-ENGINE_VERSION = "macro_cycle_state:current-state-research:v4"
+ENGINE_VERSION = "macro_cycle_state:current-state-research:v5"
 _N_MODULES = 7  # stdc, ltdc, mp, fiscal, external, expectations, actors
 MAX_CURRENT_ANCHOR_AGE_DAYS = 7
+_MODEL_DEPENDENCIES = (
+    "macro_cycle_state.py",
+    "macro_surprises.py",
+    "macro_sources/bis_client.py",
+    "macro_sources/country_indicators.py",
+    "macro_sources/expectations_client.py",
+    "macro_sources/fiscal_client.py",
+    "macro_sources/imf_client.py",
+)
 
 _INFLATION_TARGET = {"us": 2.0, "ea": 2.0, "jp": 2.0, "gb": 2.0, "cn": 3.0}
 _REGION_CCY = {"us": "usd", "ea": "eur", "jp": "jpy", "gb": "gbp", "cn": "cny"}
@@ -932,6 +942,18 @@ def _input_manifest_hash(conn, region: str, as_of: str, verified_groups: set[str
     ).hexdigest()
 
 
+def _model_package_hash() -> str:
+    root = Path(__file__).parent
+    digest = hashlib.sha256()
+    for relative in _MODEL_DEPENDENCIES:
+        path = root / relative
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
 def _group_actual_rows(conn, group: str, check_region: str) -> list[dict]:
     """The live table slice a group's seal manifest must match, normalized.
 
@@ -1095,7 +1117,11 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
             1 for part in parts.values()
             if isinstance(part, dict) and part.get("evidence_complete") is True
         )
-        confidence = round((stdc.get("confidence") or 0.0) * 0.6 + (sub_ok / float(_N_MODULES)) * 0.4, 2)
+        module_completeness = round(sub_ok / float(_N_MODULES), 2)
+        data_completeness = round(
+            (stdc.get("confidence") or 0.0) * 0.6 + module_completeness * 0.4,
+            2,
+        )
         withheld_modules = sorted(
             name for name, part in parts.items()
             if isinstance(part, dict) and part.get("withheld")
@@ -1127,18 +1153,40 @@ def compute_cycle_state(region: str, as_of: str | None = None, conn=None) -> dic
             "external_json": parts.get("external"),
             "expectations_json": parts.get("expectations"),
             "actors_json": parts.get("actors"),
-            "confidence": confidence,
+            # Compatibility alias. This is evidence coverage, not predictive
+            # confidence or agreement among independent regime models.
+            "confidence": data_completeness,
+            "data_completeness": data_completeness,
+            "module_completeness": module_completeness,
+            "regime_agreement": None,
+            "forecast_calibration": {
+                "status": "separate_forward_monitor_not_yet_eligible",
+                "source": "macro_prob_claims:v1",
+            },
             "provenance_json": {
                 "classification": CLASSIFICATION,
                 "as_of": as_of,
                 "caveats": caveats,
                 "inputs_used": stdc.get("inputs_used"),
                 "engine": ENGINE_VERSION,
+                "model_dependencies": list(_MODEL_DEPENDENCIES),
                 "historical_backtest_authorized": False,
+                "confidence_semantics": {
+                    "confidence": "deprecated_alias_for_data_completeness",
+                    "data_completeness": "input_and_module_evidence_coverage_only",
+                    "regime_agreement": "unavailable_until_independent_classifier_validation",
+                    "forecast_calibration": "reported_only_by_macro_prob_claims_after_readout_floor",
+                },
+                "state_quality": {
+                    "data_completeness": data_completeness,
+                    "module_completeness": module_completeness,
+                    "regime_agreement": None,
+                    "forecast_calibration_status": "separate_forward_monitor_not_yet_eligible",
+                },
                 "verified_seal_groups": sorted(verified_groups),
             },
             "model_version": ENGINE_VERSION,
-            "model_content_hash": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "model_content_hash": _model_package_hash(),
             "input_manifest_hash": _input_manifest_hash(conn, region, as_of, verified_groups),
             "governance_status": "research_candidate_unaccepted",
             "generated_at": f"{_utc_today().isoformat()}T00:00:00+00:00",

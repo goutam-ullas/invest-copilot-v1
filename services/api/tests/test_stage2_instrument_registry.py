@@ -37,7 +37,7 @@ def test_unresolved_sleeves_are_explicit_and_every_candidate_has_blockers():
         if item["decision_status"] == "unresolved"
     }
 
-    assert unresolved == {"nominal_government_bonds", "managed_futures"}
+    assert unresolved == {"managed_futures"}
     assert all(item["open_blockers"] for item in payload["candidates"])
 
 

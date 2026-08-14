@@ -7,9 +7,10 @@ early-cycle-like countries (easing policy, cool credit, cool inflation), short
 the 3 most late-cycle-like, dollar-neutral, hold 1 month, net 15 bps × turnover,
 total returns (close_tr).
 
-PIT: every signal input from `macro_country_series` with published_at <= anchor
-(documented-lag discipline; BIS archival series carry moderate revision risk —
-declared approximation). Power (declared): ~350 monthly anchors → Sharpe MDE
+Diagnostic timing: every signal input is filtered by published_at <= anchor,
+but the underlying BIS histories are current revised snapshots with inferred
+release lags. This is not historical PIT and cannot support admission. Power
+(declared): ~350 monthly anchors -> Sharpe MDE
 ≈ 0.52 → NO alpha claim; DIVERSIFIER-role admission bars only.
 """
 from __future__ import annotations
@@ -212,6 +213,8 @@ def backtest(conn, *, signal_extra_lag_months: int = 0) -> dict:
     return {
         "ok": True,
         "spec": "country_cycle:v1 (pre-registered, single spec)",
+        "evidence_classification": "diagnostic_current_vintage_not_admission_eligible",
+        "admission_eligible": False,
         "n_months": len(net_series),
         "start": net_series[0][0],
         "end": net_series[-1][0],

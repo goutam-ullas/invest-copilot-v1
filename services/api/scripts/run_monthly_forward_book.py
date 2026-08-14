@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date, timedelta
+from datetime import datetime, timedelta, timezone
 import os
 
 
@@ -38,6 +38,13 @@ def _ensure_env() -> None:
             load_dotenv(p)
             if os.getenv("NEON_CONN_STR"):
                 return
+
+
+def _equity_anchor_for_utc_day(today) -> str:
+    if today.day >= 2:
+        return f"{today.year}-{today.month:02d}-02"
+    previous_month = today.replace(day=1) - timedelta(days=1)
+    return f"{previous_month.year}-{previous_month.month:02d}-02"
 
 
 def main() -> None:
@@ -286,12 +293,7 @@ def main() -> None:
     # run on the 1st and the current month's 2nd has not happened yet, so fall back to last month's.
     # This is what makes a DAILY cadence safe — the seal is write-once, so every run after the first
     # success in a month is a no-op, and a missed day costs nothing.
-    _t = date.today()
-    if _t.day >= 2:
-        eq_anchor = f"{_t.year}-{_t.month:02d}-02"
-    else:
-        _p = _t.replace(day=1) - timedelta(days=1)
-        eq_anchor = f"{_p.year}-{_p.month:02d}-02"
+    eq_anchor = _equity_anchor_for_utc_day(datetime.now(timezone.utc).date())
     out["equity_tracks"] = []
     for label, fn in (("qv_active_lo", qp.persist_qv_active_book),
                       ("qv_calib_lo", qp.persist_calibrated_active_book),

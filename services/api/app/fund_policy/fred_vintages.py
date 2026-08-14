@@ -13,6 +13,8 @@ from typing import Any, Iterable, Mapping, Sequence
 import requests
 from sqlalchemy import text
 
+from .macro_vintage_manifest import immutable_vintage_content
+
 
 FRED_BASE_URL = "https://api.stlouisfed.org/fred"
 
@@ -209,7 +211,7 @@ def ingest_fred_vintages(
     retrieved_at: datetime | None = None,
     include_revisions: bool = False,
 ) -> dict[str, Any]:
-    """Idempotently persist initial releases and revisions for each series."""
+    """Append and verify FRED rows atomically, rejecting conflicting duplicates."""
     retrieved = (retrieved_at or datetime.now(timezone.utc)).isoformat()
     insert_prefix = """
         INSERT INTO fund_macro_source_vintages (
@@ -220,21 +222,15 @@ def ingest_fred_vintages(
     """
     conflict_suffix = """
         ON CONFLICT (research_profile_id, source_id, series_id, observation_date, revision_id)
-        DO UPDATE SET
-          source_registry_hash=excluded.source_registry_hash,
-          available_at=excluded.available_at,
-          retrieved_at=excluded.retrieved_at,
-          release_id=excluded.release_id,
-          value=excluded.value,
-          source_payload_hash=excluded.source_payload_hash
+        DO NOTHING
+        RETURNING observation_date, revision_id
     """
     columns = (
         "research_profile_id", "source_registry_hash", "series_id",
         "observation_date", "available_at", "retrieved_at", "release_id",
         "revision_id", "value", "source_payload_hash",
     )
-    series_results: dict[str, Any] = {}
-    total_rows = 0
+    prepared_series: list[dict[str, Any]] = []
     for series_id in sorted(set(series_ids)):
         release_id = client.release_id(series_id)
         revisions = (
@@ -265,34 +261,84 @@ def ingest_fred_vintages(
                 "value": item.value,
                 "source_payload_hash": _content_hash(hash_payload),
             })
-        for batch_start in range(0, len(rows), 500):
-            batch = rows[batch_start:batch_start + 500]
-            params: dict[str, Any] = {}
-            value_groups: list[str] = []
-            for index, row in enumerate(batch):
-                placeholders = []
-                for column in columns:
-                    parameter = f"{column}_{index}"
-                    params[parameter] = row[column]
-                    placeholders.append(f":{parameter}")
-                value_groups.append(
-                    "(" + ",".join(placeholders[:2]) + ",'fred_alfred'," +
-                    ",".join(placeholders[2:]) + ")"
-                )
-            conn.execute(text(insert_prefix + ",".join(value_groups) + conflict_suffix), params)
-        total_rows += len(rows)
-        series_results[series_id] = {
+        prepared_series.append({
+            "series_id": series_id,
             "release_id": release_id,
-            "vintage_rows": len(rows),
-            "observation_mode": "all_revisions" if include_revisions else "initial_release_only",
-            "first_available_at": rows[0]["available_at"] if rows else None,
-            "last_available_at": rows[-1]["available_at"] if rows else None,
-        }
+            "rows": rows,
+        })
+
+    series_results: dict[str, Any] = {}
+    total_attempted = 0
+    total_inserted = 0
+    with conn.begin_nested():
+        for prepared in prepared_series:
+            series_id = prepared["series_id"]
+            rows = prepared["rows"]
+            inserted_rows = 0
+            for batch_start in range(0, len(rows), 500):
+                batch = rows[batch_start:batch_start + 500]
+                params: dict[str, Any] = {}
+                value_groups: list[str] = []
+                for index, row in enumerate(batch):
+                    placeholders = []
+                    for column in columns:
+                        parameter = f"{column}_{index}"
+                        params[parameter] = row[column]
+                        placeholders.append(f":{parameter}")
+                    value_groups.append(
+                        "(" + ",".join(placeholders[:2]) + ",'fred_alfred'," +
+                        ",".join(placeholders[2:]) + ")"
+                    )
+                inserted_rows += len(conn.execute(
+                    text(insert_prefix + ",".join(value_groups) + conflict_suffix), params
+                ).all())
+
+            stored_rows = conn.execute(text("""
+                SELECT research_profile_id, source_registry_hash, source_id, series_id,
+                       observation_date, available_at, retrieved_at, release_id,
+                       revision_id, value, source_payload_hash
+                FROM fund_macro_source_vintages
+                WHERE research_profile_id=:profile AND source_id='fred_alfred'
+                  AND series_id=:series
+            """), {
+                "profile": research_profile_id,
+                "series": series_id,
+            }).mappings().all()
+            stored_by_key = {
+                (str(row["observation_date"]), str(row["revision_id"])): row
+                for row in stored_rows
+            }
+            for row in rows:
+                key = (row["observation_date"], row["revision_id"])
+                stored = stored_by_key.get(key)
+                expected = immutable_vintage_content({**row, "source_id": "fred_alfred"})
+                if stored is None or immutable_vintage_content(stored) != expected:
+                    raise ValueError(
+                        "conflicting duplicate macro vintage content: "
+                        f"fred_alfred/{series_id}/{row['observation_date']}/{row['revision_id']}"
+                    )
+
+            attempted_rows = len(rows)
+            total_attempted += attempted_rows
+            total_inserted += inserted_rows
+            series_results[series_id] = {
+                "release_id": prepared["release_id"],
+                "attempted_rows": attempted_rows,
+                "inserted_rows": inserted_rows,
+                "vintage_rows": inserted_rows,
+                "observation_mode": (
+                    "all_revisions" if include_revisions else "initial_release_only"
+                ),
+                "first_available_at": rows[0]["available_at"] if rows else None,
+                "last_available_at": rows[-1]["available_at"] if rows else None,
+            }
     return {
         "research_profile_id": research_profile_id,
         "source_id": "fred_alfred",
         "series_count": len(series_results),
-        "vintage_rows": total_rows,
+        "attempted_rows": total_attempted,
+        "inserted_rows": total_inserted,
+        "vintage_rows": total_inserted,
         "observation_mode": "all_revisions" if include_revisions else "initial_release_only",
         "series": series_results,
     }

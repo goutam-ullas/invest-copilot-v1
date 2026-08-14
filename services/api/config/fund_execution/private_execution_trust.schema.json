@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "private_execution_trust.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "owner_profile_id", "private_execution_trust_model", "administrator_identity", "controls"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "owner_profile_id": {"type": "string", "minLength": 1},
+    "private_execution_trust_model": {"enum": ["trusted_owner_administrator", "privilege_separated_local_service", "remote_attested_service"]},
+    "administrator_identity": {"type": "string", "minLength": 1},
+    "controls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anti_administrator_attestation_claimed", "independent_recomputation_required", "result_quarantine_required", "trades_authorized"],
+      "properties": {
+        "anti_administrator_attestation_claimed": {"type": "boolean"},
+        "independent_recomputation_required": {"const": true},
+        "result_quarantine_required": {"const": true},
+        "trades_authorized": {"const": false}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"private_execution_trust_model": {"const": "trusted_owner_administrator"}}},
+      "then": {"properties": {"controls": {"properties": {"anti_administrator_attestation_claimed": {"const": false}}}}}
+    }
+  ]
+}

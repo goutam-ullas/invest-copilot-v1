@@ -14,17 +14,26 @@ from app.evals import forward_ledger as fl
 # --------------------------------------------------------------------------- pure functions
 @pytest.mark.unit
 def test_anchor_provenance_timing():
-    # sealed same day / within grace -> forward
-    assert fl.anchor_provenance("2026-07-28", "2026-07-27 17:51:56+00:00") == "forward"
-    assert fl.anchor_provenance("2026-07-22", "2026-07-24 19:03:19+00:00") == "forward"  # 2d < 7d grace
+    # A database-only timestamp cannot prove a timely seal.
+    assert fl.anchor_provenance("2026-07-28", "2026-07-27 17:51:56+00:00") == "unverified"
+    # A separately verified timestamp can establish a forward seal.
+    assert fl.anchor_provenance(
+        "2026-07-22", "2026-07-24 19:03:19+00:00", timestamp_verified=True
+    ) == "forward"
     # sealed 26-27d late -> backtest (2026-06-30 anchors)
     assert fl.anchor_provenance("2026-06-30", "2026-07-27 09:08:01+00:00") == "backtest"
     # sealed 569d late -> backtest (the -6.04% assumption_value_gap anchor)
     assert fl.anchor_provenance("2025-01-02", "2026-07-25 19:33:00+00:00") == "backtest"
     # unknown commit time -> unverified (cannot prove forward)
     assert fl.anchor_provenance("2025-01-02", None) == "unverified"
-    assert fl.is_forward_anchor("2026-07-28", "2026-07-27 00:00:00+00:00") is True
+    assert fl.is_forward_anchor("2026-07-28", "2026-07-27 00:00:00+00:00") is False
+    assert fl.is_forward_anchor(
+        "2026-07-28", "2026-07-27 00:00:00+00:00", timestamp_verified=True
+    ) is True
     assert fl.is_forward_anchor("2025-01-02", "2026-07-25 00:00:00+00:00") is False
+    assert fl.anchor_provenance(
+        "2026-08-01", "2026-08-08T23:30:00-10:00", timestamp_verified=True
+    ) == "backtest"
 
 
 @pytest.mark.unit
@@ -87,13 +96,14 @@ def test_book_record_separates_forward_from_backtest(seeded):
     assert rec["ok"]
     by_bt = {b["book_type"]: b for b in rec["books"]}
 
-    # The forward carry_curve anchor: provenance forward, and its settled return feeds `performance`.
+    # A timely-looking DB-only seal remains unverified and cannot feed forward performance.
     carry = by_bt["carry_curve"]
     assert carry["llm_provenance"] == "deterministic"
     carry_anchor = carry["anchors"][0]
-    assert carry_anchor["provenance"] == "forward"
+    assert carry_anchor["provenance"] == "unverified"
     assert carry_anchor["status"] == "settled"
     assert carry_anchor["book_return_365d"] == pytest.approx(0.15, abs=1e-6)
+    assert carry["performance"] is None
 
     # The backtest assumption_value_gap anchor: provenance backtest, dated LLM, and CRUCIALLY the -6.04%
     # is flagged has_settled_backtest but NEVER surfaced as forward `performance`.

@@ -19,7 +19,8 @@ from sqlalchemy import text
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from app.fund_policy import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile, run_tournament  # noqa: E402
+from app.fund_policy.owner_config import DEFAULT_OWNER_PROFILE_PATH, load_owner_profile  # noqa: E402
+from app.fund_policy.tournament import run_tournament  # noqa: E402
 from scripts.audit_starting_portfolio import _ensure_env  # noqa: E402
 
 
