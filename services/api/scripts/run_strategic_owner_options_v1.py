@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -21,6 +22,7 @@ LEDGER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_f
 LEDGER_SHA256 = "43c340273778796e5c46add34bf86a93899972bf4d8356745b6898db87c7e4b3"
 OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-owner-options-v1"
 PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-owner-options-v1-result-2026-08-14.json"
+PUBLIC_ATTEMPT = ROOT / "docs/fund/strategic-owner-options-v1-attempt-2026-08-14.json"
 REVIEW_RECEIPT = ROOT / "docs/fund/strategic-owner-options-v1-independent-review.json"
 PREREGISTRATION = ROOT / "docs/fund/strategic-owner-options-v1-preregistration-2026-08-14.md"
 MODULE = ROOT / "services/api/app/fund_policy/strategic_owner_options_v1.py"
@@ -66,29 +68,35 @@ def extract(ledger: ledger_api.StaticOptimizerLedgerV2) -> dict[str, object]:
 
 
 def run_once() -> dict[str, object]:
-    if PUBLIC_RECEIPT.exists():
+    if PUBLIC_RECEIPT.exists() or PUBLIC_ATTEMPT.exists():
         raise FileExistsError("strategic owner-options receipt exists")
     require_review()
-    OUTPUT_ROOT.mkdir(parents=True, mode=0o700, exist_ok=False)
-    attempt = {"status": "started", "reviewed_files": reviewed_files(), "ledger_sha256": LEDGER_SHA256, "authority": "research_only"}
-    helpers.write_new(OUTPUT_ROOT / "attempt.json", attempt)
+    review_sha256 = helpers.file_sha256(REVIEW_RECEIPT)
+    attempt = {"status": "started", "reviewed_files": reviewed_files(), "independent_review_sha256": review_sha256, "ledger_sha256": LEDGER_SHA256, "authority": "research_only"}
+    helpers.write_new(PUBLIC_ATTEMPT, attempt)
     try:
-        if helpers.file_sha256(LEDGER) != LEDGER_SHA256:
+        OUTPUT_ROOT.mkdir(parents=True, mode=0o700, exist_ok=False)
+        helpers.write_new(OUTPUT_ROOT / "attempt.json", attempt)
+        ledger_raw = LEDGER.read_bytes()
+        if hashlib.sha256(ledger_raw).hexdigest() != LEDGER_SHA256:
             raise options.StrategicOwnerOptionsError("canonical ledger binding differs")
-        result = extract(ledger_api.parse_canonical_ledger_bytes(LEDGER.read_bytes()))
+        result = extract(ledger_api.parse_canonical_ledger_bytes(ledger_raw))
         helpers.write_new(OUTPUT_ROOT / "result.json", {**result, "attempt": attempt})
-        receipt = {key: value for key, value in result.items() if key != "candidate_summaries"}
+        receipt = dict(result)
         receipt["private_result_sha256"] = helpers.file_sha256(OUTPUT_ROOT / "result.json")
+        receipt["ledger_sha256"] = LEDGER_SHA256
+        receipt["independent_review_sha256"] = review_sha256
+        receipt["reviewed_files"] = reviewed_files()
         receipt["allocation_deployment_orders_trades_authorized"] = False
         helpers.write_new(PUBLIC_RECEIPT, receipt)
         return receipt
     except Exception as exc:
-        failure = {"status": "failed_no_retry", "error_type": type(exc).__name__, "error": str(exc)[:500], "portfolio_authority": "none", "allocation_deployment_orders_trades_authorized": False}
-        helpers.write_new(OUTPUT_ROOT / "failure.json", failure)
+        failure = {"status": "failed_no_retry", "error_type": type(exc).__name__, "error": str(exc)[:500], "ledger_sha256": LEDGER_SHA256, "independent_review_sha256": review_sha256, "reviewed_files": reviewed_files(), "portfolio_authority": "none", "allocation_deployment_orders_trades_authorized": False}
+        if OUTPUT_ROOT.exists():
+            helpers.write_new(OUTPUT_ROOT / "failure.json", failure)
         helpers.write_new(PUBLIC_RECEIPT, failure)
         raise
 
 
 if __name__ == "__main__":
     print(json.dumps(run_once(), sort_keys=True))
-

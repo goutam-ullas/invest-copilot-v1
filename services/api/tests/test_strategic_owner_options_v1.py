@@ -23,7 +23,9 @@ def test_conservative_bounds_and_roles_are_deterministic():
     result = options.build_options([low, target, high], [])
     assert result["pareto_candidate_ids"] == ["high", "low", "target"]
     assert [row["candidate_id"] for row in result["role_options"]] == ["low", "target", "high"]
+    assert result["role_options"][-1]["role"] == "highest_observed_frontier_volatility"
     assert result["role_options"][-1]["mandate_bucket"] == "mandate_amendment_required"
+    assert all("mandate_bucket" in row for row in result["candidate_summaries"])
     assert result["portfolio_authority"] == "none"
 
 
@@ -46,4 +48,3 @@ def test_incomplete_or_nonfinite_evidence_fails_closed():
     bad[0]["annualized_volatility"] = float("nan")
     with pytest.raises(options.StrategicOwnerOptionsError, match="metric"):
         options.summarize_candidate("x", bad)
-

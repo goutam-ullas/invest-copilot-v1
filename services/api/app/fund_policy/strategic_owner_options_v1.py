@@ -71,7 +71,7 @@ def build_options(candidates: Sequence[Mapping[str, Any]], ineligible: Sequence[
             [row for row in frontier if row["conservative_scores"]["annualized_volatility"] <= CEILING_VOLATILITY + COMPARISON_TOLERANCE],
             key=lambda row: (abs(row["conservative_scores"]["annualized_volatility"] - TARGET_VOLATILITY), row["candidate_id"]),
         )),
-        ("highest_supported_risk", lambda: min(frontier, key=lambda row: (-row["conservative_scores"]["annualized_volatility"], row["candidate_id"]))),
+        ("highest_observed_frontier_volatility", lambda: min(frontier, key=lambda row: (-row["conservative_scores"]["annualized_volatility"], row["candidate_id"]))),
     )
     for role, selector in selectors:
         try:
@@ -88,12 +88,24 @@ def build_options(candidates: Sequence[Mapping[str, Any]], ineligible: Sequence[
             "mandate_bucket": "within_current_ceiling" if volatility <= CEILING_VOLATILITY + COMPARISON_TOLERANCE else "mandate_amendment_required",
             "conservative_scores": row["conservative_scores"],
         })
+    labelled_candidates = []
+    for row in candidates:
+        volatility = row["conservative_scores"]["annualized_volatility"]
+        labelled_candidates.append({
+            **row,
+            "mandate_bucket": "within_current_ceiling" if volatility <= CEILING_VOLATILITY + COMPARISON_TOLERANCE else "mandate_amendment_required",
+        })
     return {
         "schema_version": "1.0", "status": "research_only",
         "eligible_candidate_count": len(candidates), "ineligible_candidates": list(ineligible),
         "pareto_candidate_ids": [row["candidate_id"] for row in frontier],
-        "role_options": roles, "candidate_summaries": list(candidates),
-        "limitations": ["nominal_pre_tax_only", "no_real_return", "no_tax", "no_recovery_or_failure_probability", "no_instrument_or_transition_evidence"],
+        "role_options": roles, "candidate_summaries": labelled_candidates,
+        "limitations": [
+            "nominal_pre_tax_only", "no_real_return", "no_tax",
+            "no_recovery_or_failure_probability", "no_instrument_or_transition_evidence",
+            "EUR_FX_sufficiency_unresolved", "inflation_and_cash_hurdles_unresolved",
+            "sampling_and_model_uncertainty_unresolved", "variant_probabilities_unknown",
+            "named_stress_behavior_unresolved", "five_unadmitted_active_candidates_excluded",
+        ],
         "portfolio_authority": "none",
     }
-
