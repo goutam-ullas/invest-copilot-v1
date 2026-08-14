@@ -95,9 +95,12 @@ def run_once() -> dict[str, object]:
         return receipt
     except Exception as exc:
         failure = {"status": "failed_no_retry", "error_type": type(exc).__name__, "error": str(exc)[:500], "ledger_sha256": LEDGER_SHA256, "independent_review_sha256": review_sha256, "reviewed_files": accepted_files, "portfolio_authority": "none", "allocation_deployment_orders_trades_authorized": False}
-        if OUTPUT_ROOT.exists():
-            helpers.write_new(OUTPUT_ROOT / "failure.json", failure)
         helpers.write_new(PUBLIC_RECEIPT, failure)
+        if OUTPUT_ROOT.exists():
+            try:
+                helpers.write_new(OUTPUT_ROOT / "failure.json", failure)
+            except Exception:
+                pass
         raise
 
 

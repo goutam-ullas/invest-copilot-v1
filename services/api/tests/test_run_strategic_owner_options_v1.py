@@ -77,12 +77,21 @@ def test_success_publishes_attempt_first_and_preserves_accepted_lineage(monkeypa
 
 
 def test_failure_preserves_accepted_lineage_without_retry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    public_attempt, public_receipt, _output_root, accepted_files = configure_synthetic_run(monkeypatch, tmp_path)
+    public_attempt, public_receipt, output_root, accepted_files = configure_synthetic_run(monkeypatch, tmp_path)
     monkeypatch.setattr(
         runner.ledger_api,
         "parse_canonical_ledger_bytes",
         lambda _raw: (_ for _ in ()).throw(ValueError("synthetic failure")),
     )
+    write_new = runner.helpers.write_new
+
+    def fail_private_failure_write(path: Path, payload: dict[str, object]):
+        if path == output_root / "failure.json":
+            assert public_receipt.exists()
+            raise OSError("synthetic private write failure")
+        return write_new(path, payload)
+
+    monkeypatch.setattr(runner.helpers, "write_new", fail_private_failure_write)
 
     with pytest.raises(ValueError, match="synthetic failure"):
         runner.run_once()
