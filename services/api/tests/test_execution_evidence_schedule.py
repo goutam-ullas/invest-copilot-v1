@@ -373,8 +373,75 @@ def test_gate_counts_only_complete_eligible_sessions_over_thirty_days(tmp_path):
     assert gate["invalid_observations"] == 1
     assert slot["complete_regular_sessions"] == 20
     assert slot["calendar_day_span"] == 39
+    assert slot["provisional_research_sufficiency_satisfied"] is True
     assert slot["gate_satisfied"] is True
+    assert gate["all_enabled_slots_provisional_research_sufficiency_satisfied"] is True
     assert gate["all_enabled_slots_gate_satisfied"] is True
+
+
+def test_provisional_research_sufficiency_does_not_satisfy_full_gate(tmp_path):
+    config = _load_config(tmp_path)
+    for day in ("2026-08-06", "2026-08-07", "2026-08-10", "2026-08-11", "2026-08-12"):
+        for label in ("session_25", "session_50", "session_75"):
+            _write(config, day=day, label=label)
+    _write(config, day="2026-08-13", label="session_25")
+
+    gate = execution_evidence_gate_status(config)
+    slot = gate["slots"][0]
+
+    assert slot["complete_regular_sessions"] == 5
+    assert slot["calendar_day_span"] == 7
+    assert slot["remaining_provisional_research_regular_sessions"] == 0
+    assert slot["remaining_provisional_research_calendar_days"] == 0
+    assert slot["provisional_research_sufficiency_date"] == "2026-08-12"
+    assert slot["provisional_research_cohort_regular_sessions"] == 5
+    assert slot["provisional_research_sufficiency_satisfied"] is True
+    assert slot["gate_satisfied"] is False
+    assert gate["all_enabled_slots_provisional_research_sufficiency_satisfied"] is True
+    assert gate["all_enabled_slots_gate_satisfied"] is False
+
+
+@pytest.mark.parametrize(
+    ("days", "expected_sessions", "expected_span"),
+    [
+        (("2026-08-06", "2026-08-08", "2026-08-13", "2026-08-15"), 4, 10),
+        (("2026-08-06", "2026-08-07", "2026-08-08", "2026-08-09", "2026-08-10"), 5, 5),
+    ],
+)
+def test_provisional_research_sufficiency_requires_both_boundaries(
+    tmp_path, days, expected_sessions, expected_span,
+):
+    config = _load_config(tmp_path)
+    for day in days:
+        for label in ("session_25", "session_50", "session_75"):
+            _write(config, day=day, label=label)
+
+    slot = execution_evidence_gate_status(config)["slots"][0]
+
+    assert slot["complete_regular_sessions"] == expected_sessions
+    assert slot["calendar_day_span"] == expected_span
+    assert slot["provisional_research_sufficiency_satisfied"] is False
+    assert slot["gate_satisfied"] is False
+
+
+def test_provisional_cohort_includes_sixth_session_when_it_first_closes_span(tmp_path):
+    config = _load_config(tmp_path)
+    days = (
+        "2026-08-17", "2026-08-18", "2026-08-19",
+        "2026-08-20", "2026-08-21", "2026-08-24",
+    )
+    for day in days:
+        for label in ("session_25", "session_50", "session_75"):
+            _write(config, day=day, label=label)
+
+    slot = execution_evidence_gate_status(config)["slots"][0]
+
+    assert slot["complete_regular_sessions"] == 6
+    assert slot["calendar_day_span"] == 8
+    assert slot["provisional_research_sufficiency_date"] == "2026-08-24"
+    assert slot["provisional_research_cohort_regular_sessions"] == 6
+    assert slot["provisional_research_sufficiency_satisfied"] is True
+    assert slot["gate_satisfied"] is False
 
 
 def test_gate_inventory_ignores_files_outside_exact_roster(tmp_path):
@@ -528,6 +595,8 @@ def test_summary_preserves_gate_minimums_and_zero_authority(tmp_path):
     summary = schedule_summary(_load_config(tmp_path), [])
     assert summary["minimum_regular_sessions"] == MINIMUM_REGULAR_SESSIONS == 20
     assert summary["minimum_calendar_days"] == MINIMUM_CALENDAR_DAYS == 30
+    assert summary["provisional_research_minimum_regular_sessions"] == 5
+    assert summary["provisional_research_minimum_calendar_days"] == 7
     assert all(value is False for value in summary["controls"].values())
 
 

@@ -38,6 +38,8 @@ SAMPLE_FRACTIONS = {"session_25": 0.25, "session_50": 0.50, "session_75": 0.75}
 MAX_TARGET_DEVIATION_SECONDS = 300
 MINIMUM_REGULAR_SESSIONS = 20
 MINIMUM_CALENDAR_DAYS = 30
+PROVISIONAL_RESEARCH_MINIMUM_REGULAR_SESSIONS = 5
+PROVISIONAL_RESEARCH_MINIMUM_CALENDAR_DAYS = 7
 ALLOWED_VENUES = {"SMART", "PRIMARY"}
 COLLECTOR_RESULT_KEYS = {
     "ok", "instrument_id", "venue_scope", "sample_label", "private_output",
@@ -534,7 +536,7 @@ def retained_observations(config: ExecutionEvidenceSchedule) -> list[RetainedObs
 
 
 def execution_evidence_gate_status(config: ExecutionEvidenceSchedule) -> dict[str, Any]:
-    """Return executable 20-complete-session and 30-calendar-day gate counts."""
+    """Return research-sufficiency and full execution-gate counts."""
     records = retained_observations(config)
     slots: list[dict[str, Any]] = []
     for entry in config.roster:
@@ -552,6 +554,20 @@ def execution_evidence_gate_status(config: ExecutionEvidenceSchedule) -> dict[st
             span = (date.fromisoformat(complete_dates[-1]) - date.fromisoformat(complete_dates[0])).days + 1
         sessions_met = len(complete_dates) >= MINIMUM_REGULAR_SESSIONS
         days_met = span >= MINIMUM_CALENDAR_DAYS
+        provisional_sufficiency_date: str | None = None
+        provisional_cohort_regular_sessions = 0
+        for index, day in enumerate(complete_dates):
+            candidate_sessions = index + 1
+            candidate_span = (
+                date.fromisoformat(day) - date.fromisoformat(complete_dates[0])
+            ).days + 1
+            if (
+                candidate_sessions >= PROVISIONAL_RESEARCH_MINIMUM_REGULAR_SESSIONS
+                and candidate_span >= PROVISIONAL_RESEARCH_MINIMUM_CALENDAR_DAYS
+            ):
+                provisional_sufficiency_date = day
+                provisional_cohort_regular_sessions = candidate_sessions
+                break
         slots.append({
             "slot_id": entry.slot_id,
             "eligible_observations": len(eligible),
@@ -559,12 +575,32 @@ def execution_evidence_gate_status(config: ExecutionEvidenceSchedule) -> dict[st
             "calendar_day_span": span,
             "remaining_regular_sessions": max(0, MINIMUM_REGULAR_SESSIONS - len(complete_dates)),
             "remaining_calendar_days": max(0, MINIMUM_CALENDAR_DAYS - span),
+            "remaining_provisional_research_regular_sessions": max(
+                0,
+                PROVISIONAL_RESEARCH_MINIMUM_REGULAR_SESSIONS - len(complete_dates),
+            ),
+            "remaining_provisional_research_calendar_days": max(
+                0, PROVISIONAL_RESEARCH_MINIMUM_CALENDAR_DAYS - span,
+            ),
+            "provisional_research_sufficiency_date": provisional_sufficiency_date,
+            "provisional_research_cohort_regular_sessions": (
+                provisional_cohort_regular_sessions
+            ),
+            "provisional_research_sufficiency_satisfied": (
+                provisional_sufficiency_date is not None
+            ),
             "gate_satisfied": sessions_met and days_met,
         })
     return {
         "eligible_observations": sum(item.status == "eligible" for item in records),
         "invalid_observations": sum(item.status == "invalid" for item in records),
         "slots": slots,
+        "all_enabled_slots_provisional_research_sufficiency_satisfied": (
+            bool(slots)
+            and all(
+                item["provisional_research_sufficiency_satisfied"] for item in slots
+            )
+        ),
         "all_enabled_slots_gate_satisfied": bool(slots) and all(item["gate_satisfied"] for item in slots),
     }
 
@@ -801,9 +837,17 @@ def schedule_summary(
         "accepted_registry_sha256": config.registry_sha256,
         "minimum_regular_sessions": MINIMUM_REGULAR_SESSIONS,
         "minimum_calendar_days": MINIMUM_CALENDAR_DAYS,
+        "provisional_research_minimum_regular_sessions": (
+            PROVISIONAL_RESEARCH_MINIMUM_REGULAR_SESSIONS
+        ),
+        "provisional_research_minimum_calendar_days": (
+            PROVISIONAL_RESEARCH_MINIMUM_CALENDAR_DAYS
+        ),
         "gate_status": execution_evidence_gate_status(config),
         "results": results,
         "controls": {
+            "candidate_admission_granted": False,
+            "automatic_portfolio_use": False,
             "account_requests_permitted": False,
             "portfolio_requests_permitted": False,
             "order_requests_permitted": False,
