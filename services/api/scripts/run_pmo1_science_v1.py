@@ -23,6 +23,7 @@ PUBLIC_RECEIPT = ROOT / "docs/fund/pmo1-science-evaluation-v1-result-2026-08-14.
 PREREGISTRATION = ROOT / "docs/fund/pmo1-science-preregistration-v1-2026-08-14.md"
 IMPLEMENTATION = ROOT / "services/api/app/fund_policy/pmo1_science_v1.py"
 RUNNER = Path(__file__).resolve()
+REVIEW_RECEIPT = ROOT / "docs/fund/pmo1-science-evaluation-v1-independent-review.json"
 SOURCE_MANIFEST_SHA256 = "2eff85634109118fd009246fb1ee6c498279c4cb6e9916826af8b8c355c91447"
 _NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
 
@@ -103,11 +104,37 @@ def validate_archive(source_root: Path, expected_manifest_sha256: str | None = N
     return dict(manifest)
 
 
+def reviewed_files() -> dict[str, str]:
+    return {
+        str(path.relative_to(ROOT)): file_sha256(path)
+        for path in (PREREGISTRATION, IMPLEMENTATION, RUNNER)
+    }
+
+
+def require_review(path: Path = REVIEW_RECEIPT) -> dict[str, object]:
+    try:
+        receipt = json.loads(path.read_bytes())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PMO1ScienceRunnerError("accepted independent review is unavailable") from exc
+    if (
+        not isinstance(receipt, Mapping)
+        or receipt.get("classification") != "substantive"
+        or receipt.get("verdict") != "pass"
+        or receipt.get("reviewed_files") != reviewed_files()
+    ):
+        raise PMO1ScienceRunnerError("accepted independent review binding differs")
+    return dict(receipt)
+
+
 def run_once(
     source_root: Path = SOURCE_ROOT,
     output_root: Path = OUTPUT_ROOT,
     public_receipt: Path = PUBLIC_RECEIPT,
+    review_receipt: Path = REVIEW_RECEIPT,
 ) -> dict[str, object]:
+    if public_receipt.exists():
+        raise FileExistsError("PMO1 science evaluation receipt already exists")
+    review = require_review(review_receipt)
     output_root.mkdir(parents=True, mode=0o700, exist_ok=False)
     attempt = {
         "schema_version": "1.0",
@@ -116,6 +143,7 @@ def run_once(
         "implementation_sha256": file_sha256(IMPLEMENTATION),
         "runner_sha256": file_sha256(RUNNER),
         "source_manifest_sha256": SOURCE_MANIFEST_SHA256,
+        "independent_review_sha256": file_sha256(review_receipt),
         "authority": "historical_research_only_no_portfolio_use",
     }
     write_new(output_root / "attempt.json", attempt)
@@ -137,17 +165,26 @@ def run_once(
             "claims": public_claims,
             "private_result_sha256": file_sha256(output_root / "result.json"),
             "source_manifest_sha256": attempt["source_manifest_sha256"],
+            "independent_review_sha256": attempt["independent_review_sha256"],
             "portfolio_authority": "none",
             "allocation_deployment_orders_trades_authorized": False,
         }
         write_new(public_receipt, receipt)
         return receipt
     except Exception as exc:
-        write_new(output_root / "failure.json", {
+        failure = {
             "schema_version": "1.0",
             "status": "failed_no_retry",
             "error_type": type(exc).__name__,
             "error": str(exc)[:500],
+        }
+        write_new(output_root / "failure.json", failure)
+        write_new(public_receipt, {
+            **failure,
+            "independent_review_sha256": attempt["independent_review_sha256"],
+            "source_manifest_sha256": attempt["source_manifest_sha256"],
+            "portfolio_authority": "none",
+            "allocation_deployment_orders_trades_authorized": False,
         })
         raise
 

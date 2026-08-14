@@ -24,6 +24,7 @@ HESSIAN_DETERMINANT_FLOOR = 1e-14
 BOOTSTRAP_DRAWS = 10_000
 BOOTSTRAP_BLOCK_LENGTH = 12
 BOOTSTRAP_SEED = 20_260_814
+FAMILY_ALPHA = 0.05
 
 
 class PMO1ScienceError(ValueError):
@@ -291,8 +292,9 @@ def bootstrap_interval(differences: Sequence[float]) -> tuple[float, float]:
             sample.extend(differences[(start + offset) % count] for offset in range(BOOTSTRAP_BLOCK_LENGTH))
         draws.append(math.fsum(sample[:count]) / count)
     draws.sort()
-    lower = draws[math.floor(0.025 * (BOOTSTRAP_DRAWS - 1))]
-    upper = draws[math.ceil(0.975 * (BOOTSTRAP_DRAWS - 1))]
+    tail_alpha = FAMILY_ALPHA / len(CLAIMS) / 2.0
+    lower = draws[math.floor(tail_alpha * (BOOTSTRAP_DRAWS - 1))]
+    upper = draws[math.ceil((1.0 - tail_alpha) * (BOOTSTRAP_DRAWS - 1))]
     return lower, upper
 
 
@@ -334,8 +336,8 @@ def evaluate_claim(index: VintageIndex, claim: str, origins: Sequence[date]) -> 
         "candidate_log_loss": candidate_loss,
         "climatology_log_loss": climatology_loss,
         "paired_difference": climatology_loss - candidate_loss,
-        "bootstrap_95_lower": lower,
-        "bootstrap_95_upper": upper,
+        "bootstrap_fwer_95_lower": lower,
+        "bootstrap_fwer_95_upper": upper,
         "decision": "candidate_pass" if candidate_loss < climatology_loss and lower > 0.0 else "climatology",
         "forecasts": [
             {
