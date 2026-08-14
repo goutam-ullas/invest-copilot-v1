@@ -19,6 +19,9 @@ htmlcov/
 venv/
 services/api/reports/
 services/api/.fund-account-truth/
+services/api/.fund-runtime/
+services/api/private/fund_market_price_packages/
+services/api/private/fund_source_packages/
 
 # Node / Next
 node_modules/
@@ -47,6 +50,8 @@ tmp/
 # Local artifacts
 services/api/predeploy_*.json
 services/api/postdeploy_*.json
+docs/fund/private/
+services/api/private/runtimes/
 
 # Local backups
 copies/
