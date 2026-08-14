@@ -1,0 +1,37 @@
+name: Fund research timestamp
+
+on:
+  push:
+    tags:
+      - "**"
+  schedule:
+    - cron: "17 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  timestamp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build sorted research digest
+        run: |
+          find docs/fund -type f -print0 \
+            | LC_ALL=C sort -z \
+            | xargs -0 sha256sum > fund-research-files.sha256
+          sha256sum fund-research-files.sha256 > fund-research-release.sha256
+      - name: Create external timestamp receipt
+        run: |
+          python -m pip install --disable-pip-version-check opentimestamps-client==0.7.2
+          ots stamp fund-research-release.sha256
+      - name: Retain digest and receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: fund-research-timestamp-${{ github.run_id }}
+          path: |
+            fund-research-files.sha256
+            fund-research-release.sha256
+            fund-research-release.sha256.ots
+          retention-days: 90
