@@ -39,13 +39,17 @@ def reviewed_files() -> dict[str, str]:
     return {str(path.relative_to(ROOT)): helpers.file_sha256(path) for path in (PREREGISTRATION, MODULE, RUNNER, *DEPENDENCIES)}
 
 
-def require_review(path: Path = REVIEW_RECEIPT) -> None:
+def require_review(path: Path = REVIEW_RECEIPT) -> tuple[dict[str, object], str, dict[str, str]]:
     try:
-        payload = json.loads(path.read_bytes())
+        raw = path.read_bytes()
+        payload = json.loads(raw)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise options.StrategicOwnerOptionsError("accepted independent review is unavailable") from exc
-    if not isinstance(payload, Mapping) or payload.get("classification") != "substantive" or payload.get("verdict") != "pass" or payload.get("reviewed_files") != reviewed_files():
+    expected_files = reviewed_files()
+    if not isinstance(payload, Mapping) or payload.get("classification") != "substantive" or payload.get("verdict") != "pass" or payload.get("reviewed_files") != expected_files:
         raise options.StrategicOwnerOptionsError("accepted independent review binding differs")
+    accepted_files = dict(expected_files)
+    return dict(payload), hashlib.sha256(raw).hexdigest(), accepted_files
 
 
 def extract(ledger: ledger_api.StaticOptimizerLedgerV2) -> dict[str, object]:
@@ -70,9 +74,8 @@ def extract(ledger: ledger_api.StaticOptimizerLedgerV2) -> dict[str, object]:
 def run_once() -> dict[str, object]:
     if PUBLIC_RECEIPT.exists() or PUBLIC_ATTEMPT.exists():
         raise FileExistsError("strategic owner-options receipt exists")
-    require_review()
-    review_sha256 = helpers.file_sha256(REVIEW_RECEIPT)
-    attempt = {"status": "started", "reviewed_files": reviewed_files(), "independent_review_sha256": review_sha256, "ledger_sha256": LEDGER_SHA256, "authority": "research_only"}
+    _review, review_sha256, accepted_files = require_review()
+    attempt = {"status": "started", "reviewed_files": accepted_files, "independent_review_sha256": review_sha256, "ledger_sha256": LEDGER_SHA256, "authority": "research_only"}
     helpers.write_new(PUBLIC_ATTEMPT, attempt)
     try:
         OUTPUT_ROOT.mkdir(parents=True, mode=0o700, exist_ok=False)
@@ -86,12 +89,12 @@ def run_once() -> dict[str, object]:
         receipt["private_result_sha256"] = helpers.file_sha256(OUTPUT_ROOT / "result.json")
         receipt["ledger_sha256"] = LEDGER_SHA256
         receipt["independent_review_sha256"] = review_sha256
-        receipt["reviewed_files"] = reviewed_files()
+        receipt["reviewed_files"] = accepted_files
         receipt["allocation_deployment_orders_trades_authorized"] = False
         helpers.write_new(PUBLIC_RECEIPT, receipt)
         return receipt
     except Exception as exc:
-        failure = {"status": "failed_no_retry", "error_type": type(exc).__name__, "error": str(exc)[:500], "ledger_sha256": LEDGER_SHA256, "independent_review_sha256": review_sha256, "reviewed_files": reviewed_files(), "portfolio_authority": "none", "allocation_deployment_orders_trades_authorized": False}
+        failure = {"status": "failed_no_retry", "error_type": type(exc).__name__, "error": str(exc)[:500], "ledger_sha256": LEDGER_SHA256, "independent_review_sha256": review_sha256, "reviewed_files": accepted_files, "portfolio_authority": "none", "allocation_deployment_orders_trades_authorized": False}
         if OUTPUT_ROOT.exists():
             helpers.write_new(OUTPUT_ROOT / "failure.json", failure)
         helpers.write_new(PUBLIC_RECEIPT, failure)
