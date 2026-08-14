@@ -22,6 +22,7 @@ services/api/.fund-account-truth/
 services/api/.fund-runtime/
 services/api/private/fund_market_price_packages/
 services/api/private/fund_source_packages/
+services/api/private-runtime/
 
 # Node / Next
 node_modules/
