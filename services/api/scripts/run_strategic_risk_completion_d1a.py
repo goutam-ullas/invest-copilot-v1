@@ -33,6 +33,7 @@ DEPENDENCIES = (
     ROOT / "services/api/app/fund_policy/canonical_strategic_runtime_v5.py",
     ROOT / "services/api/app/fund_policy/canonical_strategic_static_optimizer_executor_v1.py",
     ROOT / "services/api/app/fund_policy/canonical_strategic_static_optimizer_executor_v2.py",
+    ROOT / "services/api/app/fund_policy/pmo1_science_v1.py",
     ROOT / "services/api/scripts/run_pmo1_science_v1.py",
 )
 
