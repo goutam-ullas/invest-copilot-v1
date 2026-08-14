@@ -16,6 +16,13 @@ SCENARIO_IDS = (
     "stagflation",
     "liquidity_crisis",
 )
+EXPECTED_SHOCKS = {
+    "global_equity_crash": (-0.4, 0.08, 0.04, 0.0, -0.2, 0.0),
+    "inflation_rate_shock": (-0.2, -0.15, -0.08, 0.1, 0.2, 0.0),
+    "stagflation": (-0.25, -0.12, 0.0, 0.12, 0.2, 0.0),
+    "liquidity_crisis": (-0.35, 0.05, -0.05, -0.05, -0.2, 0.0),
+}
+MAXIMUM_CANDIDATE_LOSS = -0.2
 WINDOWS = {
     "pandemic": ("2020-02", "2020-04"),
     "inflation_rate_shock": ("2021-01", "2022-10"),
@@ -77,9 +84,12 @@ def validate_stress_contract(contract: Mapping[str, Any], sleeve_order: Sequence
         _require(isinstance(shock, Mapping) and set(shock) == set(sleeve_order), "stress sleeve set differs")
         vector = [shock[sleeve] for sleeve in sleeve_order]
         _require(all(not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value)) for value in vector), "stress shock differs")
-        vectors[scenario_id] = [float(value) for value in vector]
+        parsed = [float(value) for value in vector]
+        expected_by_sleeve = dict(zip(runtime.POLICY_SLEEVES, EXPECTED_SHOCKS[scenario_id], strict=True))
+        _require(parsed == [expected_by_sleeve[sleeve] for sleeve in sleeve_order], "stress shock differs from frozen contract")
+        vectors[scenario_id] = parsed
     threshold = contract.get("maximum_candidate_loss")
-    _require(not isinstance(threshold, bool) and isinstance(threshold, (int, float)) and -1 < float(threshold) < 0, "stress threshold differs")
+    _require(not isinstance(threshold, bool) and isinstance(threshold, (int, float)) and float(threshold) == MAXIMUM_CANDIDATE_LOSS, "stress threshold differs")
     return vectors, float(threshold)
 
 
