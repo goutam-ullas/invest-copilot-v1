@@ -143,3 +143,9 @@ At $49, the gap is $19→$49 = **2.6x**:
 
 Blended at 70/30 Investor/Pro mix (monthly): $228 × 0.7 + $588 × 0.3 = $159.6 + $176.4 = **$336 LTV**
 LTV/CAC target (CAC ≤ $30): **11.2x** — healthy
+
+## Strategy Lab Pricing Decision — 2026-08-03
+
+The historical pricing experiments above are retained for context. The current canonical tier map is [`product_tiers.md`](product_tiers.md): Starter plus Pro, with the professional Fund Manager path separately defined.
+
+Strategy Lab does not create a new tier at launch. It is a gated Pro capability whose first pricing test is whether a better portfolio decision and recurring forward review improve activation and retention at the existing subscription. Do not price it from backtest sophistication, number of simulations, or a promise of outperformance. Consider a higher-priced strategy or team tier only after private-beta evidence shows repeated use, stable compute economics, clear collaboration demand, and completed compliance review.

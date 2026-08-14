@@ -1,19 +1,19 @@
 # Roadmap
 
-*Last updated: 2026-06-07*
+*Last updated: 2026-08-03*
 
 ---
 
 ## Product Vision
 
-**Dawo is "Claude Code + Bloomberg Terminal" for self-directed, non-professional investors** — Bloomberg's analytical horsepower without its learning curve. The AI plays the Bloomberg-operator role (knows the commands, reads the data, translates to plain language + visuals); the user asks, interacts with visuals (drag / click / slide / compare), and decides — never needing to know what "Beneish M-score" or "WACC" means. Four pillars: **legibility** (verdict-first, evidence-on-demand), **conversation + a working-surface whiteboard beside it** (single-focus, vetoable promotion — the accumulating-canvas grid was tried and deliberately dropped), **the file bridge** ("save to your world" — export to `.md`/`.pdf` + import/round-trip your own model), and **trust** (a calibration track record an LLM structurally can't fake). Full assessment: `.claude/plans/our-product-vision-is-memoized-bird.md`.
+**Dawo is "Claude Code + Bloomberg Terminal" for self-directed, non-professional investors** — Bloomberg's analytical horsepower without its learning curve. The AI plays the Bloomberg-operator role (knows the commands, reads the data, translates to plain language + visuals); the user asks, interacts with visuals (drag / click / slide / compare), and decides — never needing to know what "Beneish M-score" or "WACC" means. Five pillars: **legibility** (verdict-first, evidence-on-demand), **conversation + a working-surface whiteboard beside it** (single-focus, vetoable promotion — the accumulating-canvas grid was tried and deliberately dropped), **the file bridge** ("save to your world" — export to `.md`/`.pdf` + import/round-trip your own model), **trust** (a calibration track record an LLM structurally can't fake), and **evidence-aware experimentation** (bounded Strategy Lab workflows that expose assumptions, failure modes, and forward evidence rather than promising alpha). Full assessment: `.claude/plans/our-product-vision-is-memoized-bird.md`.
 
 **Demand-gated milestones** (not a rigid plan):
 - **M1 — legible, conversation-driven, on the web** ✅ (2026-06): verdict-first card redesign + universal `Jargon` glossary; single-focus conversation-driven working surface (`PanelCommandProvider` promote-whitelist + "open in panel" + pin strip); investment-memo export → `.md`/`.pdf` with citations; interactive valuation (re-blend methods / odds / per-scenario assumptions / NL "what if").
 - **M2 — make it a tool you live in** ✅ (2026-06): file import as advisor context (`doc_context.py`) + round-trip diff (`compare_my_assumptions` reprices your edited model); persistent research workspaces (`workspace_engine.py`); per-symbol trust/track-record on the verdict (`compute_symbol_track_record` + `VerdictTrustLine`); onboarding first-wow (auto-populate the working surface + greeting); native iOS (`apps/mobile`, Expo/RN) merged + on the release track.
 - **Agentic flagship** ✅ (2026-06): `run_research_plan` — the "Dawo does the multi-step analyst work" flow: one request → screen → fan-out persisted verdicts → portfolio-fit → conviction-weighted allocation + phased entry plan, with the work shown (`ResearchPlanCard`). Pro-gated, research-not-advice, no trade execution.
 - **Agentic flagship** ✅ · **transactional emails** ✅ (hardened; operational: verify dawo.ai in Resend + flip `DIGEST_EMAIL_ENABLED`) · **programmatic access / MCP** ✅ (per-user API keys + stdio MCP server in `services/mcp-server`, gated to Pro).
-- **Next** (demand-gated): **native iOS → action-surface parity → TestFlight/App Store** (the current focus) · options-flow sentiment scoring (cheapest remaining signal) · content/SEO · the **Fund-Manager tier** ($299/mo: multi-portfolio, bulk research, PDF/CSV export, team seats) · social/ESG signals (need a data source first).
+- **Next** (demand-gated): **native iOS → action-surface parity → TestFlight/App Store** (the current focus) · **Strategy Lab Phase 0/1** (demand, compliance, evidence contract, and reproducible internal runs) · options-flow sentiment scoring (cheapest remaining signal) · content/SEO · the **Fund-Manager tier** ($299/mo: multi-portfolio, bulk research, PDF/CSV export, team seats) only after Strategy Lab and core portfolio workflows prove demand · social/ESG signals (need a data source first).
 
 ---
 
@@ -26,6 +26,7 @@
 - **Frontend**: Screen-based layout — two top-level tabs (**Portfolio**, **Opportunities**) + single-symbol deep-dive — with CopilotPanel (Ask Dawo, left) + a conversation-driven working surface + ActionsPanel (right). Verdict-first cards, file import/export, persistent workspaces, per-symbol trust line. Streaming chat with Dawo. Deployed on Vercel. **Surfaces**: responsive web (live) + native iOS (`apps/mobile`, Expo/RN — simulator-grade, on the release track).
 - **Pricing**: 2-tier (Starter free / Pro $19/mo) with usage tracking, rate limiting, and "show don't hide" upgrade nudges everywhere.
 - **Data coverage**: S&P 500 (full), Russell 1000 (mostly), Russell 2000 (degraded). Demand-driven pipeline refreshes holdings daily. Lead Analyst coverage live at 95/97 eligible symbols (98%). Segment data populated for 94 symbols (FMP segmentation), 4-quarter transcript history backfilled for 94 symbols.
+- **Strategy Lab foundation**: Portfolio strategy, stress-test/all, Monte Carlo, historical replay, research workspaces, and track-along primitives exist. A user-facing Strategy Lab is not yet launched; the evidence-state, data-manifest, immutable-run, and forward-track contracts are the next build gate.
 
 ---
 
@@ -161,15 +162,28 @@
 - [ ] Export to PDF/CSV
 - [ ] Team management UI
 
+### Strategy Lab — gated product bet
+**Goal**: extend portfolio intelligence into an evidence-aware strategy research workflow without becoming a retail trading or performance-marketing platform.
+
+**Phase 0 — Demand and compliance proof:** interview target users, run a concierge fit/failure workflow on existing analysis primitives, define the bounded strategy grammar, and obtain counsel review.
+
+**Phase 1 — Internal foundation:** add versioned strategy definitions, experiment records, data manifests, evidence states, immutable run history, and reproducibility tests. Keep this private until the calculation and provenance contract is sound.
+
+**Phase 2 — Private beta:** release portfolio fit, stress, baseline comparison, limited variants, and "not testable" outcomes to a small invite-only cohort. Measure decision quality, evidence comprehension, repeat use, and compute cost.
+
+**Phase 3 — Forward Lab:** seal paper target weights/predictions and monitor 30/90/180-day review points. The forward record is observational and private; it is not actual managed performance.
+
+**Launch gate:** do not make Strategy Lab broadly available until demand, evidence comprehension, reproducibility, compute economics, and compliance gates in [`docs/product/strategy_lab_adversarial_review.md`](docs/product/strategy_lab_adversarial_review.md) pass.
+
 ---
 
 ## Long-Term Vision
 
 ### Horizon 1 — Portfolio Decision Layer (now → 3 months)
-Self-directed investors get portfolio intelligence + new-money allocation. Ship Sprints 4–6, acquire first 100 users. Success: users identify non-obvious insights and act on contribution recommendations.
+Self-directed investors get portfolio intelligence + new-money allocation, with Strategy Lab tested as a gated extension. Ship the core action surfaces, acquire the first 100 users, and validate the lab with a private cohort. Success: users identify non-obvious insights, make clearer contribution decisions, and return to review evidence rather than chase headline returns.
 
 ### Horizon 2 — Fund Manager OS (6–12 months)
-Professional tier with multi-portfolio, bulk research, API access, team seats, white-label reports. Target: 20 fund manager accounts.
+Professional tier with multi-portfolio, bulk research, API access, team seats, white-label reports, and eventually private team strategy workspaces. Target: 20 fund manager accounts, subject to demand and compliance gates.
 
 ### Horizon 3 — Category Leadership (12–18 months)
 Alternative data integration (satellite, job postings), multi-analyst committee (specialist Lead Analysts per sector), India region (NSE/BSE), real-time thesis updates on material 8-K filings, learned confidence model, portfolio optimizer.
@@ -190,4 +204,5 @@ Fund managers raise capital from investors on-platform. Requires: 50+ verified f
 - Social/community features
 - Daily news / market recap product
 - Alert spam
+- Open-ended code/Pine backtesting, public performance leaderboards, strategy copy/follow, or automated execution
 - Premature network/marketplace features before regulatory framework
