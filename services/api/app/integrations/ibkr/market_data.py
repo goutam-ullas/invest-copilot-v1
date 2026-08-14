@@ -20,6 +20,10 @@ _EVIDENCE_ROLES = {
     "execution_registry", "candidate_approval", "gateway_owner_attestation",
     "personal_data_use_policy", "listing_proposal", "owner_listing_acceptance",
 }
+_DATA_GOVERNANCE_ROLES = {
+    "superseding_owner_data_governance_policy",
+    "owner_data_governance_direction",
+}
 
 
 class HistoricalDataAPI(Protocol):
@@ -69,7 +73,13 @@ def load_market_data_registry(
         raise ValueError("research listing registry requires owner acceptance")
     evidence = payload.get("evidence") or []
     roles = [item.get("role") for item in evidence]
-    if len(roles) != len(_EVIDENCE_ROLES) or set(roles) != _EVIDENCE_ROLES:
+    role_set = set(roles)
+    has_governance_overlay = _DATA_GOVERNANCE_ROLES.issubset(role_set)
+    if (
+        len(roles) != len(role_set)
+        or not _EVIDENCE_ROLES.issubset(role_set)
+        or role_set - _EVIDENCE_ROLES not in (set(), _DATA_GOVERNANCE_ROLES)
+    ):
         raise ValueError("complete market-data evidence roles required")
     evidence_payloads: dict[str, dict[str, Any]] = {}
     lineage = []
@@ -133,6 +143,31 @@ def load_market_data_registry(
     ):
         raise ValueError("approved discovery candidates are not semantically identical")
     policy = evidence_payloads["personal_data_use_policy"]
+    if has_governance_overlay:
+        governance_policy = evidence_payloads["superseding_owner_data_governance_policy"]
+        governance_direction = evidence_payloads["owner_data_governance_direction"]
+        direction_lineage = next(
+            item for item in lineage if item["role"] == "owner_data_governance_direction"
+        )
+        if any((
+            governance_policy.get("owner_profile_id") != owner_profile_id,
+            governance_direction.get("owner_profile_id") != owner_profile_id,
+            governance_direction.get("status") != "accepted_and_implemented",
+            (governance_policy.get("bindings") or {}).get("owner_direction_reference")
+            != direction_lineage["reference"],
+            (governance_policy.get("bindings") or {}).get("owner_direction_sha256")
+            != direction_lineage["sha256"],
+            (governance_policy.get("mandate_scope") or {}).get(
+                "owner_is_data_subject_and_system_owner"
+            ) is not True,
+            (governance_policy.get("mandate_scope") or {}).get("commercial_distribution")
+            is not False,
+            (governance_direction.get("authority") or {}).get("allocation") is not False,
+            (governance_direction.get("authority") or {}).get("deployment") is not False,
+            (governance_direction.get("authority") or {}).get("orders") is not False,
+            (governance_direction.get("authority") or {}).get("trades") is not False,
+        )):
+            raise ValueError("owner data-governance evidence invalid")
     attestation = evidence_payloads["gateway_owner_attestation"]
     proposal = evidence_payloads["listing_proposal"]
     acceptance = evidence_payloads["owner_listing_acceptance"]
@@ -168,7 +203,9 @@ def load_market_data_registry(
     proposal_roles = {item.get("role") for item in proposal.get("evidence") or []}
     base_evidence = [
         item for item in evidence
-        if item.get("role") not in {"listing_proposal", "owner_listing_acceptance"}
+        if item.get("role") not in {
+            "listing_proposal", "owner_listing_acceptance", *_DATA_GOVERNANCE_ROLES,
+        }
     ]
     if (
         proposal_roles != _EVIDENCE_ROLES - {"listing_proposal", "owner_listing_acceptance"}
