@@ -18,7 +18,7 @@ The upgrade wall sits between **awareness and action**:
 
 | Layer | What it is | When |
 |---|---|---|
-| **Layer 1** | Portfolio intelligence for self-directed investors | Now |
+| **Layer 1** | Portfolio intelligence plus a gated Strategy Lab for self-directed investors | Now; Strategy Lab demand-gated |
 | **Layer 2** | Fund Manager OS: team seats, client portfolios, white-label reports | H2 (6–12 months) |
 | **Layer 3** | Investment network: fund managers raise from investors on-platform | H4 (18+ months, needs regulatory framework first) |
 
@@ -98,6 +98,21 @@ The upgrade wall sits between **awareness and action**:
 | Brinson attribution | ✗ | ✓ |
 | Risk budget (conviction-weighted sizing) | ✗ | ✓ |
 | Lot tracking (cost basis, P&L) | ✗ | ✓ |
+
+### Strategy Lab (Gated Product Bet)
+
+Strategy Lab is included in Pro only after the private-beta evidence and compliance gates pass. It is a bounded, portfolio-aware research workflow, not an open-ended backtesting or trading product.
+
+| Feature | Starter | Pro |
+|---|---|---|
+| Guided strategy question and profile | Example / teaser | ✓ |
+| Portfolio-fit audit (overlap, concentration, factor and sector impact) | Preview | ✓ |
+| Stress tests, historical replay, and baseline comparison | Preview | ✓, quota-controlled |
+| Structured rule templates and limited variants | ✗ | ✓, quota-controlled |
+| Evidence state, assumptions, data sources, and failure modes | Summary | Full |
+| Immutable experiment history and reproducible run manifest | ✗ | ✓ |
+| Private forward paper track | ✗ | Invite-only during beta; ✓ after launch gate |
+| Arbitrary code, live execution, public leaderboard, copy/follow | ✗ | Not offered |
 
 ### Chat
 
@@ -248,6 +263,7 @@ These are the moments where Starter users see what they're missing. Each trigger
 - Generic financial news feed / market recap
 - Alert spam
 - Options trading tools
+- Open-ended code backtesting, public strategy performance rankings, and copy/follow features
 
 ---
 
@@ -264,6 +280,10 @@ Never completely hide Pro-only content from Starter users. Blurred previews, loc
 
 ### Why Forward Model + Debate Agent are in Pro
 These features support portfolio decisions about holdings — they're not power-user extras. Including them at $19/mo makes the tier more compelling. The Fund Manager tier ($299/mo) eventually serves professional users who need multi-portfolio + team features.
+
+### Why Strategy Lab starts inside Pro
+
+The product risk is not a lack of knobs; it is false confidence. Strategy Lab begins as a gated Pro workflow so Dawo can validate repeat use, evidence comprehension, compute economics, and compliance with the existing subscription before inventing a higher-priced tier. A higher price is justified only by proven recurring workflow value or team/audit needs, not by more backtest runs.
 
 ### Why 2 tiers, not 3
 Two tiers (free + paid) with a contact-us enterprise path is simpler to message, simpler to build, and avoids the "which paid plan?" decision paralysis. The Fund Manager tier eventually replaces the enterprise path for professional users.

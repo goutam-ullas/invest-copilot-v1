@@ -11,6 +11,8 @@ Internal product, pricing, and launch planning documents. Not user-facing and no
 | [`launch_plan.md`](launch_plan.md) | First-100 users launch sequence |
 | [`analytics_plan.md`](analytics_plan.md) | Event instrumentation plan (PostHog/Sentry) |
 | [`e2e_test_plan.md`](e2e_test_plan.md) | End-to-end test coverage targets |
+| [`strategy_lab_adversarial_review.md`](strategy_lab_adversarial_review.md) | Adversarial review and go/no-go boundaries for Strategy Lab |
+| [`strategy_lab_plan.md`](strategy_lab_plan.md) | Product, evidence, delivery, and launch plan for Strategy Lab |
 | [`ux_specs/UX_001_pricing_copy.md`](ux_specs/UX_001_pricing_copy.md) | Pricing page copy spec |
 | [`ux_specs/UX_002_fund_manager_plan.md`](ux_specs/UX_002_fund_manager_plan.md) | Fund manager plan UX spec |
 

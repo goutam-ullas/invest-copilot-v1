@@ -1,6 +1,6 @@
 # Launch Plan — Real Users
 
-_Last updated: 2026-03-23_
+_Last updated: 2026-08-03_
 
 ## P0 — Must fix before any real user
 
@@ -57,3 +57,15 @@ Week 4: Gather feedback, fix bugs, iterate
 ## Critical Path
 
 The single most important thing: verify the analyst pipeline produces quality ideas with real FMP forward estimates. Everything else is fixable, but if the core research output is still mostly NEUTRAL or wrong, users won't stick around.
+
+## Strategy Lab Launch Gate
+
+Strategy Lab is a later, demand-gated extension of the core portfolio product. It must not be bundled into broad launch messaging as a backtesting or performance product.
+
+1. Complete the [adversarial review](strategy_lab_adversarial_review.md) and [product plan](strategy_lab_plan.md).
+2. Run a concierge fit-and-failure workflow with 10-15 target users using existing portfolio strategy, stress, Monte Carlo, historical replay, workspace, and forward-tracking primitives.
+3. Add versioned strategy definitions, run manifests, evidence states, cost assumptions, and immutable run history before exposing self-serve results.
+4. Obtain counsel review of the interactive workflow, disclosures, performance communications, data retention, and jurisdictional scope.
+5. Invite a small private-beta cohort only after reproducibility, calculation, evidence-comprehension, compute-cost, and permission tests pass.
+
+The public launch bar is repeated decision value and clear understanding of hypothetical results, not a headline backtest return.

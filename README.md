@@ -6,6 +6,8 @@ Portfolio intelligence and new-money allocation for busy DIY investors. Shows wh
 
 A decision layer for self-directed investors who manage their own investments, want to stay in control, and need help understanding their portfolio and deciding where new money should go. Not a broker dashboard, not a robo-advisor, not a generic AI wrapper — a tool that helps users know what matters and what to do next.
 
+The next product extension is **Dawo Strategy Lab**: a bounded, portfolio-aware research environment where users can define an investing process, examine its portfolio consequences and failure modes, and build a sealed forward record. It is a decision-quality lab, not an alpha promise, open-ended backtester, trading system, or strategy marketplace. The [adversarial review](docs/product/strategy_lab_adversarial_review.md) and [product plan](docs/product/strategy_lab_plan.md) define the boundaries.
+
 Long-term: a two-sided platform where individual investors and boutique fund managers both use the same portfolio intelligence engine.
 
 ## Core User Problems
@@ -61,6 +63,12 @@ Long-term: a two-sided platform where individual investors and boutique fund man
 - **Portfolio Analytics**: Factor exposure, risk budget, Brinson attribution
 - **Debate Agent**: Structured bull/bear/adjudicator for active coverage stocks
 
+### Analysis Workbench (Strategy Lab foundation)
+- **Portfolio Strategy**: Diagnose, size, source, construct, and monitor against current holdings
+- **Risk Analysis**: Stress tests, Monte Carlo ranges, factor/correlation views, and historical replay with counterfactual overlays
+- **Research Workspaces**: Persistent, inspectable projects for questions, evidence, and decisions
+- **Forward Discipline**: Paper target weights and research records are observational, never trade execution or individualized performance promises
+
 ### Frontend (panels-first)
 - **Layout**: CopilotPanel (left, resizable) + Content Zone (center, 1fr) + ActionsPanel (right, collapsible)
 - **Screens**: Portfolio, Analysis (AnalysisTerminal), Research — hash-routed
@@ -106,6 +114,7 @@ npm run dev
 | [ROADMAP.md](ROADMAP.md) | Completed sprints and upcoming work |
 | [OPS_GUIDE.md](OPS_GUIDE.md) | Production operations, deployment, monitoring |
 | [USER_GUIDE.md](USER_GUIDE.md) | End-user experience guide |
+| [docs/product/strategy_lab_plan.md](docs/product/strategy_lab_plan.md) | Strategy Lab product and delivery plan |
 
 ## Non-Goals
 
@@ -117,6 +126,7 @@ npm run dev
 - Social/community features
 - Daily news / market recap product
 - Alert spam
+- Open-ended code backtesting, public strategy leaderboards, and copy/follow features
 
 ## Success Metric
 
@@ -126,4 +136,4 @@ User says: "This helped me understand something important about my portfolio and
 
 ## Disclosures
 
-Dawo is portfolio analysis software. It is not a registered investment advisor and does not provide personalized financial advice. All analysis is for informational purposes only. Past performance does not guarantee future results.
+Dawo is portfolio analysis software. It is not a registered investment advisor and does not provide personalized financial advice. Strategy simulations and replays are hypothetical, depend on stated assumptions, and do not represent actual performance. All analysis is for informational purposes only. Past performance does not guarantee future results.
