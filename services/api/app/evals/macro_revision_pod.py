@@ -3,8 +3,8 @@
 
 Pre-registered: docs/forecasting/prereg-macro-revision-pod-v1.md (declared
 before this ran; ONE spec, integer bias map, no decay parameters). Reacts to
-vintage-PIT WEO revisions (observable events — each edition is a dated
-document) across asset classes: growth revised up -> pro-growth assets;
+availability-bound WEO revisions (historical DBnomics indexed-at dates;
+current IMF publication dates) across asset classes: growth revised up -> pro-growth assets;
 inflation revised up -> inflation assets. React-and-hold; never anticipates.
 
 Power (declared): ~213 monthly obs but only ~36 independent vintage events ->
@@ -136,6 +136,8 @@ def persist_revision_book(anchor: str | None = None, *, model_version: str = MAC
         log.warning("persist_revision_book failed: %s", e)
         return {"ok": False, "error": str(e)}
     return {"ok": True, "anchor": anchor, "model_version": model_version, "book_type": book_type,
+            "master_plan_status": "research_forward_only_stage7_not_admitted",
+            "capital_deployment_authorized": False,
             "n_positions": len(weights), "signal_z": {k: round(v, 3) for k, v in z.items()},
             "weights": {k: round(v, 3) for k, v in weights.items()},
             "diagnostics": diag, "commitment_digest": (commit or {}).get("committed_digest"),
@@ -183,6 +185,8 @@ def backtest(conn, *, stale_by_one: bool = False) -> dict:
     return {
         "ok": True,
         "spec": "macro_revision:v1 (pre-registered, single spec)" + (" [R1 stale placebo]" if stale_by_one else ""),
+        "master_plan_status": "research_forward_only_stage7_not_admitted",
+        "admission_eligible": False,
         "n_months": len(series),
         "n_vintage_events": n_events,
         "start": series[0][0],

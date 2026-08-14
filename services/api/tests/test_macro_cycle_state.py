@@ -392,6 +392,13 @@ def test_stale_series_is_withheld_from_current_state(db_engine):
 def test_empty_database_has_zero_confidence_and_no_phase(db_engine):
     state = mcs.compute_cycle_state("us", as_of=ASOF)
     assert state["confidence"] == 0.0
+    assert state["data_completeness"] == 0.0
+    assert state["regime_agreement"] is None
+    assert state["forecast_calibration"]["status"] == "separate_forward_monitor_not_yet_eligible"
+    assert state["provenance_json"]["confidence_semantics"]["confidence"].startswith("deprecated_alias")
+    assert state["provenance_json"]["state_quality"]["data_completeness"] == 0.0
+    assert len(state["model_content_hash"]) == 64
+    assert "macro_sources/expectations_client.py" in state["provenance_json"]["model_dependencies"]
     assert state["stdc_phase"] is None
     assert state["governance_status"] == "research_candidate_unaccepted"
     assert state["provenance_json"]["historical_backtest_authorized"] is False

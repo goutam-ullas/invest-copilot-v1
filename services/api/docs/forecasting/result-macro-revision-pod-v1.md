@@ -1,4 +1,11 @@
-# Result — macro_revision:v1 (revision-reactive cross-asset sleeve): CANDIDATE-ADMIT
+# Result — macro_revision:v1: LOCAL CANDIDATE READ, MASTER-PLAN RESEARCH ONLY
+
+**Master-plan remediation, 2026-08-05:** `CANDIDATE-ADMIT` below records the
+original local preregistration verdict only. It is not Stage 7 admission. The
+sleeve remains a standalone forward research track at zero deployable weight,
+pending role definition, exact implementation evidence, independent review,
+and owner acceptance. Historical DBnomics editions now use their indexed-at
+availability dates, with conservative month-end fallback when metadata is absent.
 
 **Run 2026-08-06** under `prereg-macro-revision-pod-v1.md` (declared first; ONE
 spec, integer bias map, no decay parameters). Eval:

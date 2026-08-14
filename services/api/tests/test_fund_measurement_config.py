@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +15,7 @@ from app.fund_policy.measurement_config import (
     measurement_profile_from_payload,
     validate_measurement_profile,
 )
+from app.fund_policy import measurement_config
 
 
 pytestmark = pytest.mark.unit
@@ -97,6 +100,8 @@ def test_accepted_status_cannot_promote_placeholder_series_or_missing_evidence()
         benchmark["data_access_status"] = "confirmed"
     payload["hurdles"]["cash"]["history_chain_status"] = "complete"
     payload["tax_measurement"]["specialist_confirmation_status"] = "confirmed"
+    payload["tax_measurement"]["research_measurement_status"] = "pending"
+    payload["tax_measurement"]["confirmation_basis"] = "specialist_evidence_pending"
     payload["acceptance"].update({
         "data_access_confirmed": True,
         "owner_accepted": True,
@@ -117,6 +122,107 @@ def test_structural_loader_allows_unresolved_decisions_but_not_malformed_statuse
 
     with pytest.raises(ValueError, match="invalid_benchmark_decision_status"):
         measurement_profile_from_payload(payload)
+
+
+def test_owner_accepted_provisional_tax_measurement_is_hash_bound_and_not_advice():
+    profile = load_measurement_profile()
+    assessment = assess_measurement_profile(profile, _owner())
+
+    assert assessment["evidence"]["tax_research_measurement_status"] == "owner_accepted_provisional"
+    assert assessment["evidence"]["tax_owner_acceptance_hash_valid"] is True
+    assert assessment["evidence"]["tax_specialist_confirmation_status"] == "pending"
+    assert assessment["evidence"]["tax_vehicle_admission_authorized"] is False
+    assert "tax_measurement_owner_acceptance_pending" not in assessment["blockers"]
+    assert "tax_measurement_specialist_confirmation_pending" in assessment["blockers"]
+    assert "tax_measurement_authenticated_specialist_evidence_validation_required" in assessment["blockers"]
+
+
+def test_provisional_tax_measurement_rejects_wrong_owner_acceptance_hash():
+    payload = copy.deepcopy(load_measurement_profile().payload)
+    payload["tax_measurement"]["owner_acceptance_sha256"] = "0" * 64
+
+    assessment = assess_measurement_profile(
+        measurement_profile_from_payload(payload), _owner()
+    )
+
+    assert "tax_measurement_owner_acceptance_evidence_invalid" in assessment["blockers"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected_issue"),
+    [
+        (
+            "specialist_confirmation_status",
+            "confirmed",
+            "provisional_tax_measurement_requires_pending_specialist_status",
+        ),
+        (
+            "confirmation_basis",
+            "specialist_evidence_pending",
+            "provisional_tax_measurement_confirmation_basis_invalid",
+        ),
+        ("specialist_advice_claimed", True, "tax_specialist_advice_claim_must_be_false"),
+        ("vehicle_admission_authorized", True, "tax_measurement_cannot_authorize_vehicle_admission"),
+        ("annual_refresh_required", False, "provisional_tax_measurement_annual_refresh_required"),
+    ],
+)
+def test_provisional_tax_measurement_rejects_contradictory_statuses(
+    field, value, expected_issue
+):
+    payload = copy.deepcopy(load_measurement_profile().payload)
+    payload["tax_measurement"][field] = value
+
+    assert expected_issue in validate_measurement_profile(payload)
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value"),
+    [
+        ("accepted_scope", "after_tax_candidate_ranking", True),
+        ("preserved_limitations", "future_tax_year_assumptions_frozen", True),
+        ("preserved_limitations", "owner_profile_reuse_authorized", True),
+        ("controls", "specialist_confirmation_status", "confirmed"),
+        ("controls", "measurement_profile_reference_update_authorized", False),
+        ("refresh_policy", "annual_refresh_required", False),
+        ("refresh_policy", "annual_refresh_required", "__delete__"),
+        ("refresh_policy", "unexpected_refresh", True),
+        ("refresh_policy", "", "__empty_section__"),
+    ],
+)
+def test_tax_acceptance_scope_cannot_be_widened_with_a_rehashed_artifact(
+    tmp_path, monkeypatch, section, field, value
+):
+    payload = copy.deepcopy(load_measurement_profile().payload)
+    acceptance_source = measurement_config._REPO_ROOT / payload["tax_measurement"][
+        "owner_acceptance_reference"
+    ]
+    acceptance = json.loads(acceptance_source.read_text(encoding="utf-8"))
+    evidence_source = measurement_config._REPO_ROOT / acceptance[
+        "accepted_measurement_evidence"
+    ]["reference"]
+    evidence_path = tmp_path / "tax-reserve.json"
+    evidence_path.write_bytes(evidence_source.read_bytes())
+    acceptance["accepted_measurement_evidence"]["reference"] = "tax-reserve.json"
+    if value == "__empty_section__":
+        acceptance[section] = {}
+    elif value == "__delete__":
+        acceptance[section].pop(field)
+    else:
+        acceptance[section][field] = value
+    acceptance_path = tmp_path / "acceptance.json"
+    acceptance_path.write_text(json.dumps(acceptance), encoding="utf-8")
+    payload["tax_measurement"]["owner_acceptance_reference"] = "acceptance.json"
+    payload["tax_measurement"]["owner_acceptance_sha256"] = hashlib.sha256(
+        acceptance_path.read_bytes()
+    ).hexdigest()
+    monkeypatch.setattr(measurement_config, "_REPO_ROOT", tmp_path)
+
+    assessment = assess_measurement_profile(
+        measurement_profile_from_payload(payload), _owner()
+    )
+
+    assert "tax_measurement_owner_acceptance_evidence_invalid" in assessment["blockers"]
+    assert "tax_measurement_specialist_confirmation_pending" in assessment["blockers"]
 
 
 def test_contract_rejects_transferable_or_committed_ibkr_market_data():

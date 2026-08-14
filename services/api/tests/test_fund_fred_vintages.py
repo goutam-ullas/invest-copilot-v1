@@ -124,7 +124,10 @@ def test_ingestion_is_idempotent_and_preserves_revision_lineage():
             FROM fund_macro_source_vintages ORDER BY available_at
         """)).mappings().all()
 
-    assert first["vintage_rows"] == second["vintage_rows"] == 2
+    assert first["vintage_rows"] == 2
+    assert second["vintage_rows"] == 0
+    assert second["attempted_rows"] == 2
+    assert second["inserted_rows"] == 0
     assert first["observation_mode"] == "all_revisions"
     assert len(rows) == 2
     assert rows[0]["release_id"] == "fred_release:10"

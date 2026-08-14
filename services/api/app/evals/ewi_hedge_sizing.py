@@ -6,8 +6,10 @@ this ran; ONE spec, four fixed variants, window-level descriptive metrics —
 hedge role, no Sharpe bar, forward monitor arbitrates).
 
 Signal: US LTDC pressure = mean of z(one-sided Hamilton credit gap on BIS US
-private credit/GDP) and z(US DSR vs own expanding history), published_at-PIT.
-Bands 0.5x / 1.0x / 1.5x on the 10% always-on VIXM overlay.
+private credit/GDP) and z(US DSR vs own expanding history). Historical inputs
+are current revised snapshots with inferred availability lags, so the backtest
+is diagnostic rather than historical PIT. Bands are 0.5x / 1.0x / 1.5x on the
+10% always-on VIXM overlay.
 """
 from __future__ import annotations
 
@@ -208,6 +210,8 @@ def run(conn) -> dict:
     return {
         "ok": True,
         "spec": "ewi_hedge:v1 (pre-registered)",
+        "evidence_classification": "diagnostic_current_vintage_not_admission_eligible",
+        "admission_eligible": False,
         "n_months": len(months) - 1,
         "start": months[0],
         "end": months[-1],

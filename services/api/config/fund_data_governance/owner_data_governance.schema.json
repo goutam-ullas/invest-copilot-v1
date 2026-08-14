@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "owner_data_governance.schema.json",
+  "title": "Owner mandate data governance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "owner_profile_id",
+    "as_of_date",
+    "effective_policy",
+    "bindings",
+    "mandate_scope",
+    "sources",
+    "cross_owner_policy",
+    "authority"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0"},
+    "owner_profile_id": {"type": "string", "minLength": 1},
+    "as_of_date": {"type": "string", "format": "date"},
+    "effective_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effective_date", "review_on_scope_change", "expires_automatically"],
+      "properties": {
+        "effective_date": {"type": "string", "format": "date"},
+        "review_on_scope_change": {"type": "boolean", "const": true},
+        "expires_automatically": {"type": "boolean", "const": false}
+      }
+    },
+    "bindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner_direction_reference", "owner_direction_sha256"],
+      "properties": {
+        "owner_direction_reference": {"type": "string", "minLength": 1},
+        "owner_direction_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "mandate_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner_is_data_subject_and_system_owner", "purpose", "commercial_distribution"],
+      "properties": {
+        "owner_is_data_subject_and_system_owner": {"type": "boolean"},
+        "purpose": {"type": "string", "enum": ["personal_owner_investment_research", "separate_owner_mandate"]},
+        "commercial_distribution": {"type": "boolean"}
+      }
+    },
+    "sources": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[A-Za-z0-9_]+$"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["classification", "admission_basis", "lineage_required", "permitted_uses", "prohibited_uses"],
+        "properties": {
+          "classification": {
+            "type": "string",
+            "enum": [
+              "OWNER_INTERNAL_ADMITTED",
+              "PUBLIC_METHODOLOGY_ADMITTED",
+              "PROPRIETARY_BENCHMARK_VALUES_CONDITIONAL",
+              "DIRECT_USE_AVOIDED"
+            ]
+          },
+          "admission_basis": {"type": "string", "minLength": 1},
+          "lineage_required": {"type": "boolean", "const": true},
+          "permitted_uses": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^permit:[a-z0-9_]+$"}, "uniqueItems": true},
+          "prohibited_uses": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^prohibit:[a-z0-9_]+$"}, "uniqueItems": true},
+          "preferred_substitute": {"type": ["string", "null"]},
+          "notes": {"type": "string"}
+        }
+      }
+    },
+    "cross_owner_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["raw_data_portable_by_default", "derived_code_portable", "new_owner_entitlement_required"],
+      "properties": {
+        "raw_data_portable_by_default": {"type": "boolean", "const": false},
+        "derived_code_portable": {"type": "boolean", "const": true},
+        "new_owner_entitlement_required": {"type": "boolean", "const": true}
+      }
+    },
+    "authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["research", "model_construction", "calibration", "selection", "allocation", "deployment", "orders", "trades"],
+      "properties": {
+        "research": {"type": "boolean"},
+        "model_construction": {"type": "boolean"},
+        "calibration": {"type": "boolean"},
+        "selection": {"type": "boolean"},
+        "allocation": {"type": "boolean", "const": false},
+        "deployment": {"type": "boolean", "const": false},
+        "orders": {"type": "boolean", "const": false},
+        "trades": {"type": "boolean", "const": false}
+      }
+    }
+  }
+}

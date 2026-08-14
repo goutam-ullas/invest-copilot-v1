@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from calendar import monthrange
 from datetime import datetime, timezone
 
 import requests
@@ -45,9 +46,9 @@ WEO_COUNTRIES: dict[str, str] = {
     "HKG": "hk", "SGP": "sg", "MYS": "my", "ZAF": "za",
 }
 WEO_SUBJECTS: dict[str, str] = {"NGDP_RPCH": "gdp_growth", "PCPIPCH": "cpi_inflation"}
-# Edition publication dates: April editions land mid-April, October mid-October
-# (documented approximation; each edition IS the dated vintage).
-_EDITION_DAY = 15
+# Historical availability is bound to DBnomics' per-series `indexed_at` date.
+# When a fixture or legacy mirror omits that field, month-end is the conservative
+# fallback: it may delay a signal but cannot expose it before the edition month ends.
 _TARGET_YEARS_BACK = 1
 _TARGET_YEARS_FWD = 5
 
@@ -103,12 +104,32 @@ def fetch_weo_edition(edition: str) -> list[dict]:
             except (TypeError, ValueError):
                 continue
             if lo <= year <= hi:
-                out.append({"region": region, "subject": subject, "target_year": year, "value": v})
+                out.append({
+                    "region": region,
+                    "subject": subject,
+                    "target_year": year,
+                    "value": v,
+                    "available_at": str(s.get("indexed_at") or "")[:10] or None,
+                })
     return out
 
 
-def _vintage_date(edition: str) -> str:
-    return f"{edition[:4]}-{edition[5:7]}-{_EDITION_DAY:02d}"
+def _vintage_date(edition: str, rows: list[dict] | None = None) -> str:
+    indexed_dates = sorted({
+        str(row.get("available_at"))[:10]
+        for row in (rows or [])
+        if row.get("available_at")
+    })
+    if indexed_dates:
+        return indexed_dates[-1]
+    year, month = int(edition[:4]), int(edition[5:7])
+    return f"{year:04d}-{month:02d}-{monthrange(year, month)[1]:02d}"
+
+
+def _edition_bounds(edition: str) -> tuple[str, str]:
+    year, month = int(edition[:4]), int(edition[5:7])
+    next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return f"{year:04d}-{month:02d}-01", f"{next_year:04d}-{next_month:02d}-01"
 
 
 def fetch_weo_current_from_imf() -> tuple[str | None, list[dict]]:
@@ -177,26 +198,37 @@ def run_weo_ingest(editions: list[str] | None = None) -> dict:
         now_iso = datetime.now(timezone.utc).isoformat()
         with eng.connect() as conn:
             for edition in eds:
-                vdate = _vintage_date(edition)
-                have = conn.execute(
-                    text(
-                        "SELECT count(*) FROM macro_expectations "
-                        "WHERE source='imf_weo' AND vintage_date=:v"
-                    ),
-                    {"v": vdate},
-                ).scalar() or 0
-                if have >= len(WEO_COUNTRIES) * len(WEO_SUBJECTS) * 3:
-                    written[edition] = 0  # already ingested (immutable)
-                    continue
                 rows = fetch_weo_edition(edition)
                 if not rows:
                     return {
                         "ok": False, "rows_written": sum(written.values()), "series": written,
                         "failed_edition": edition, "committed": False,
                     }
-                conn.execute(
-                    text("DELETE FROM macro_expectations WHERE source='imf_weo' AND vintage_date=:v"),
+                vdate = _vintage_date(edition, rows)
+                lo, hi = _edition_bounds(edition)
+                have_exact = conn.execute(
+                    text(
+                        "SELECT count(*) FROM macro_expectations "
+                        "WHERE source='imf_weo' AND vintage_date=:v"
+                    ),
                     {"v": vdate},
+                ).scalar() or 0
+                have_month = conn.execute(
+                    text(
+                        "SELECT count(*) FROM macro_expectations WHERE source='imf_weo' "
+                        "AND vintage_date>=:lo AND vintage_date<:hi"
+                    ),
+                    {"lo": lo, "hi": hi},
+                ).scalar() or 0
+                if have_exact == len(rows) and have_month == have_exact:
+                    written[edition] = 0  # already ingested (immutable)
+                    continue
+                conn.execute(
+                    text(
+                        "DELETE FROM macro_expectations WHERE source='imf_weo' "
+                        "AND vintage_date>=:lo AND vintage_date<:hi"
+                    ),
+                    {"lo": lo, "hi": hi},
                 )
                 conn.execute(
                     text(
@@ -224,6 +256,7 @@ def run_weo_ingest(editions: list[str] | None = None) -> dict:
             cur_vintage, cur_rows = fetch_weo_current_from_imf()
             supplement_status = "unavailable"
             if cur_vintage and cur_rows:
+                cur_lo, cur_hi = _edition_bounds(cur_vintage[:7])
                 have = conn.execute(
                     text(
                         "SELECT count(*) FROM macro_expectations "
@@ -231,12 +264,22 @@ def run_weo_ingest(editions: list[str] | None = None) -> dict:
                     ),
                     {"v": cur_vintage},
                 ).scalar() or 0
-                if have >= len(cur_rows):
+                have_month = conn.execute(
+                    text(
+                        "SELECT count(*) FROM macro_expectations WHERE source='imf_weo' "
+                        "AND vintage_date>=:lo AND vintage_date<:hi"
+                    ),
+                    {"lo": cur_lo, "hi": cur_hi},
+                ).scalar() or 0
+                if have == len(cur_rows) and have_month == have:
                     supplement_status = f"already_present:{cur_vintage}"
                 else:
                     conn.execute(
-                        text("DELETE FROM macro_expectations WHERE source='imf_weo' AND vintage_date=:v"),
-                        {"v": cur_vintage},
+                        text(
+                            "DELETE FROM macro_expectations WHERE source='imf_weo' "
+                            "AND vintage_date>=:lo AND vintage_date<:hi"
+                        ),
+                        {"lo": cur_lo, "hi": cur_hi},
                     )
                     conn.execute(
                         text(
@@ -280,6 +323,7 @@ def run_weo_ingest(editions: list[str] | None = None) -> dict:
             "editions": {k: v for k, v in written.items() if v},
             "editions_skipped": sum(1 for v in written.values() if v == 0),
             "current_edition": supplement_status,
+            "historical_vintage_timing": "dbnomics_indexed_at_with_conservative_month_end_fallback",
             "committed": True,
             "ingest_seal_hash": seal_hash,
         }

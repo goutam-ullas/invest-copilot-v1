@@ -228,10 +228,35 @@ def validate_measurement_profile(payload: Mapping[str, Any]) -> tuple[str, ...]:
     if tax:
         if tax.get("specialist_confirmation_status") not in {"confirmed", "pending"}:
             issues.append("invalid_tax_specialist_confirmation_status")
+        if tax.get("research_measurement_status") not in {
+            "owner_accepted_provisional", "pending"
+        }:
+            issues.append("invalid_tax_research_measurement_status")
+        if tax.get("confirmation_basis") not in {
+            "owner_accepted_provisional_assumption", "specialist_evidence_pending"
+        }:
+            issues.append("invalid_tax_confirmation_basis")
         if tax.get("account_specific_evidence_required") is not True:
             issues.append("account_specific_tax_evidence_required")
         if tax.get("model_may_infer_tax_law") is not False:
             issues.append("model_tax_law_inference_prohibited")
+        if tax.get("research_measurement_status") == "owner_accepted_provisional":
+            if tax.get("specialist_confirmation_status") != "pending":
+                issues.append("provisional_tax_measurement_requires_pending_specialist_status")
+            if tax.get("confirmation_basis") != "owner_accepted_provisional_assumption":
+                issues.append("provisional_tax_measurement_confirmation_basis_invalid")
+            if not str(tax.get("owner_acceptance_reference") or "").strip():
+                issues.append("tax_owner_acceptance_reference_required")
+            if not re.fullmatch(
+                r"[0-9a-f]{64}", str(tax.get("owner_acceptance_sha256") or "")
+            ):
+                issues.append("tax_owner_acceptance_sha256_required")
+            if tax.get("specialist_advice_claimed") is not False:
+                issues.append("tax_specialist_advice_claim_must_be_false")
+            if tax.get("vehicle_admission_authorized") is not False:
+                issues.append("tax_measurement_cannot_authorize_vehicle_admission")
+            if tax.get("annual_refresh_required") is not True:
+                issues.append("provisional_tax_measurement_annual_refresh_required")
 
     ledger = _mapping(payload.get("ledger_contract"), "ledger_contract", issues)
     formulas = ledger.get("formulas") if ledger else None
@@ -341,7 +366,83 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
     for component in payload["cost_model"]["components"]:
         if component["status"] == "unresolved":
             blockers.append(f"cost_component_unresolved:{component['id']}")
-    if payload["tax_measurement"]["specialist_confirmation_status"] != "confirmed":
+    tax = payload["tax_measurement"]
+    tax_acceptance_hash_valid = False
+    if tax.get("research_measurement_status") == "owner_accepted_provisional":
+        acceptance_path = (
+            _REPO_ROOT / str(tax.get("owner_acceptance_reference") or "")
+        ).resolve()
+        try:
+            acceptance_payload = json.loads(acceptance_path.read_text(encoding="utf-8"))
+            accepted_measurement = acceptance_payload.get(
+                "accepted_measurement_evidence"
+            ) or {}
+            measurement_evidence_path = (
+                _REPO_ROOT / str(accepted_measurement.get("reference") or "")
+            ).resolve()
+            measurement_evidence_payload = json.loads(
+                measurement_evidence_path.read_text(encoding="utf-8")
+            )
+            accepted_scope = acceptance_payload.get("accepted_scope") or {}
+            limitations = acceptance_payload.get("preserved_limitations") or {}
+            refresh_policy = acceptance_payload.get("refresh_policy") or {}
+            acceptance_controls = acceptance_payload.get("controls") or {}
+            required_refresh = {
+                "annual_refresh_required",
+                "refresh_on_material_dutch_tax_law_change",
+                "refresh_on_owner_household_or_outside_asset_assumption_change",
+                "refresh_on_account_or_vehicle_structure_change",
+            }
+            tax_acceptance_hash_valid = (
+                acceptance_path.is_relative_to(_REPO_ROOT)
+                and hashlib.sha256(acceptance_path.read_bytes()).hexdigest()
+                == tax.get("owner_acceptance_sha256")
+                and measurement_evidence_path.is_relative_to(_REPO_ROOT)
+                and hashlib.sha256(measurement_evidence_path.read_bytes()).hexdigest()
+                == accepted_measurement.get("sha256")
+                and measurement_evidence_payload.get("artifact")
+                == "provisional_nl_box3_tax_reserve"
+                and measurement_evidence_payload.get("owner_profile_id")
+                == profile.owner_profile_id
+                and acceptance_payload.get("artifact")
+                == "stage2_dutch_tax_measurement_owner_acceptance"
+                and acceptance_payload.get("owner_profile_id") == profile.owner_profile_id
+                and acceptance_payload.get("decision")
+                == "accepted_for_stage2_provisional_research_measurement"
+                and accepted_scope.get("pre_tax_performance_reporting") is True
+                and accepted_scope.get("provisional_after_tax_sensitivity") is True
+                and accepted_scope.get("after_tax_candidate_ranking") is False
+                and accepted_scope.get("stage2_provisional_research_measurement") is True
+                and limitations.get("specialist_confirmation_present") is False
+                and limitations.get("qualified_tax_advice_claimed") is False
+                and limitations.get("tax_return_preparation_authorized") is False
+                and limitations.get("vehicle_specific_tax_admission_authorized") is False
+                and limitations.get("future_tax_year_assumptions_frozen") is False
+                and limitations.get("owner_profile_reuse_authorized") is False
+                and limitations.get("model_may_infer_tax_law") is False
+                and set(refresh_policy) == required_refresh
+                and all(refresh_policy[key] is True for key in required_refresh)
+                and acceptance_controls.get("research_tax_measurement_owner_accepted") is True
+                and acceptance_controls.get("specialist_confirmation_status") == "pending"
+                and acceptance_controls.get(
+                    "measurement_profile_reference_update_authorized"
+                ) is True
+                and acceptance_controls.get("canonical_tax_methodology_confirmed") is False
+                and acceptance_controls.get("canonical_database_publication_authorized") is False
+                and acceptance_controls.get("after_tax_candidate_selection_authorized") is False
+                and acceptance_controls.get("vehicle_admission_authorized") is False
+                and acceptance_controls.get("stage2_final_acceptance_authorized") is False
+                and acceptance_controls.get("capital_deployment_authorized") is False
+                and acceptance_controls.get("orders_authorized") is False
+                and acceptance_controls.get("trades_authorized") is False
+            )
+        except (OSError, ValueError, TypeError):
+            tax_acceptance_hash_valid = False
+        if not tax_acceptance_hash_valid:
+            blockers.append("tax_measurement_owner_acceptance_evidence_invalid")
+    else:
+        blockers.append("tax_measurement_owner_acceptance_pending")
+    if tax.get("specialist_confirmation_status") != "confirmed":
         blockers.append("tax_measurement_specialist_confirmation_pending")
     blockers.append("tax_measurement_authenticated_specialist_evidence_validation_required")
     acceptance = payload["acceptance"]
@@ -382,6 +483,12 @@ def assess_measurement_profile(profile: MeasurementProfile, owner_profile: Any) 
             ),
             "account_specific_tax_evidence_required": True,
             "model_may_infer_tax_law": False,
+            "tax_research_measurement_status": tax.get("research_measurement_status"),
+            "tax_owner_acceptance_hash_valid": tax_acceptance_hash_valid,
+            "tax_specialist_confirmation_status": tax.get(
+                "specialist_confirmation_status"
+            ),
+            "tax_vehicle_admission_authorized": False,
             "capital_deployment_authorized": False,
         },
         "blockers": sorted(set(blockers)),

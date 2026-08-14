@@ -1361,6 +1361,31 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260805_0244",
         module="app.migrations.versions.v20260806_0245_macro_actors",
     ),
+    Migration(
+        revision="20260806_0246",
+        down_revision="20260806_0245",
+        module="app.migrations.versions.v20260806_0246_macro_state_acceptance",
+    ),
+    Migration(
+        revision="20260806_0247",
+        down_revision="20260806_0246",
+        module="app.migrations.versions.v20260806_0247_macro_allocator_snapshot",
+    ),
+    Migration(
+        revision="20260806_0248",
+        down_revision="20260806_0247",
+        module="app.migrations.versions.v20260806_0248_macro_vintage_manifests",
+    ),
+    Migration(
+        revision="20260806_0249",
+        down_revision="20260806_0248",
+        module="app.migrations.versions.v20260806_0249_fund_market_price_manifests",
+    ),
+    Migration(
+        revision="20260806_0250",
+        down_revision="20260806_0249",
+        module="app.migrations.versions.v20260806_0250_fund_raw_source_archives",
+    ),
 ]
 
 

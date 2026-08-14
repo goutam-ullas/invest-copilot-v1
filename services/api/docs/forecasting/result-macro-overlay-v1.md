@@ -31,6 +31,12 @@ EWI family.
 
 ## Standing
 
+**Master-plan remediation, 2026-08-05:** the track now consumes only
+`governance_status='accepted'` cycle-state rows. Existing cycle-state rows are
+unaccepted, so the live forward path is neutral until a frozen full-engine
+review and owner acceptance exist. The historical comparison remains a
+current-vintage diagnostic and cannot provide admission evidence.
+
 The track is **registered (`book:v1-mo`, family_size 4, adjusted α 0.0125),
 wired into the monthly cadence, and unsealed** — the first seal occurs at the
 next cadence run, strictly after this declaration chain was committed. The

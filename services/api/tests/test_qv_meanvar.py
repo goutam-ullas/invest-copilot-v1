@@ -3,6 +3,8 @@
 The walk-forward horse-race (2026-07-27) established mean-variance as the deployable alternative to equal-capital:
 it concentrates into the high-edge pod but stays capped for robustness. These lock that behavior in.
 """
+import pytest
+
 from app.evals import combined_book as cb
 from app.evals import qv_pod as qp
 
@@ -38,6 +40,145 @@ def test_meanvar_falls_back_to_equal_when_unestimable(monkeypatch):
     w, diag = cb.meanvar_weights(specs, "2024-06")
     assert w == {("a:v1", "a"): 0.5, ("b:v1", "b"): 0.5}
     assert diag.get("fallback") == "equal_capital"
+
+
+def test_single_nonpositive_edge_respects_cap_and_leaves_cash(monkeypatch):
+    specs = [("qv_factor:v1", "qv_factor")]
+    monkeypatch.setattr(cb, "_pit_meanvar", lambda *_args, **_kwargs: 0.0)
+    weights, diag = cb.meanvar_weights(specs, "2026-08", max_weight=0.60)
+    assert weights[specs[0]] == pytest.approx(0.60)
+    assert diag["fallback"] == "equal_capital_nonpositive_edge"
+    assert diag["unallocated_cash"] == pytest.approx(0.40)
+
+
+def test_mixed_negative_edges_cannot_create_negative_weights(monkeypatch):
+    specs = [("a:v1", "a"), ("b:v1", "b"), ("c:v1", "c")]
+    edges = {"a": -0.1, "b": 0.5, "c": 0.6}
+    monkeypatch.setattr(cb, "_pit_meanvar", lambda book_type, *_args, **_kwargs: edges[book_type])
+    weights, _diag = cb.meanvar_weights(specs, "2026-08", max_weight=0.60)
+    assert weights[specs[0]] == 0.0
+    assert all(0.0 <= value <= 0.60 for value in weights.values())
+    assert sum(weights.values()) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), "bad", True])
+def test_invalid_edge_fails_closed_to_cash(monkeypatch, invalid):
+    specs = [("a:v1", "a"), ("b:v1", "b")]
+    monkeypatch.setattr(
+        cb,
+        "_pit_meanvar",
+        lambda book_type, *_args, **_kwargs: invalid if book_type == "a" else 1.0,
+    )
+    weights, diag = cb.meanvar_weights(specs, "2026-08")
+    assert weights == {specs[0]: 0.0, specs[1]: 0.0}
+    assert diag["fallback"] == "invalid_edge_fail_closed"
+    assert diag["unallocated_cash"] == 1.0
+
+
+def test_no_pods_returns_cash_without_division_by_zero():
+    weights, diag = cb.meanvar_weights([], "2026-08")
+    assert weights == {}
+    assert diag["fallback"] == "no_pods"
+    assert diag["unallocated_cash"] == 1.0
+
+
+@pytest.mark.parametrize("invalid", [-0.1, float("nan"), float("inf"), float("-inf"), "bad", True])
+def test_invalid_max_weight_fails_closed(monkeypatch, invalid):
+    specs = [("a:v1", "a")]
+    monkeypatch.setattr(cb, "_pit_meanvar", lambda *_args, **_kwargs: 1.0)
+    weights, diag = cb.meanvar_weights(specs, "2026-08", max_weight=invalid)
+    assert weights == {specs[0]: 0.0}
+    assert diag["fallback"] == "invalid_max_weight_fail_closed"
+    assert diag["unallocated_cash"] == 1.0
+
+
+def test_zero_max_weight_retains_all_cash(monkeypatch):
+    specs = [("a:v1", "a")]
+    monkeypatch.setattr(cb, "_pit_meanvar", lambda *_args, **_kwargs: 1.0)
+    weights, diag = cb.meanvar_weights(specs, "2026-08", max_weight=0.0)
+    assert weights == {specs[0]: 0.0}
+    assert diag["unallocated_cash"] == 1.0
+
+
+@pytest.mark.parametrize("floor", [-0.1, 1.1, float("nan"), float("inf"), "bad", True])
+def test_invalid_equity_floor_fails_closed(floor):
+    specs = [("qv_factor:v1", "qv_factor"), ("fx:v1", "fx_carry")]
+    weights, diag = cb.meanvar_floored_weights(specs, "2026-08", floor=floor, max_weight=0.6)
+    assert weights == {specs[0]: 0.0, specs[1]: 0.0}
+    assert diag["fallback"] == "invalid_control_fail_closed"
+    assert diag["unallocated_cash"] == 1.0
+
+
+def test_floored_zero_max_weight_retains_all_cash():
+    specs = [("qv_factor:v1", "qv_factor"), ("fx:v1", "fx_carry")]
+    weights, diag = cb.meanvar_floored_weights(specs, "2026-08", max_weight=0.0)
+    assert weights == {specs[0]: 0.0, specs[1]: 0.0}
+    assert diag["fallback"] == "zero_max_weight"
+    assert diag["unallocated_cash"] == 1.0
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf"), "bad", True])
+def test_floored_invalid_nested_score_fails_closed(monkeypatch, invalid):
+    specs = [("qv_factor:v1", "qv_factor"), ("fx:v1", "fx_carry")]
+    monkeypatch.setattr(cb, "_pit_meanvar", lambda *_args, **_kwargs: invalid)
+    weights, diag = cb.meanvar_floored_weights(specs, "2026-08")
+    assert weights == {specs[0]: 0.0, specs[1]: 0.0}
+    assert diag["fallback"] == "invalid_edge_fail_closed"
+    assert diag["unallocated_cash"] == 1.0
+
+
+def test_floored_diversifier_cap_leaves_cash(monkeypatch):
+    specs = [("qv_factor:v1", "qv_factor"), ("fx:v1", "fx_carry")]
+    monkeypatch.setattr(cb, "_pit_meanvar", lambda *_args, **_kwargs: 1.0)
+    weights, diag = cb.meanvar_floored_weights(specs, "2026-08", floor=0.6, max_weight=0.1)
+    assert weights == {specs[0]: 0.6, specs[1]: 0.1}
+    assert diag["unallocated_cash"] == pytest.approx(0.3)
+
+
+@pytest.mark.parametrize("bad_value", ["bad", None, float("nan"), float("inf"), float("-inf"), True])
+def test_malformed_source_series_fails_closed_without_raising(monkeypatch, bad_value):
+    specs = [("a:v1", "a")]
+    monkeypatch.setattr(
+        cb,
+        "_pod_net_series",
+        lambda _book_type: {f"2024-{month:02d}": bad_value for month in range(1, 13)}
+        | {f"2025-{month:02d}": bad_value for month in range(1, 13)},
+    )
+    weights, diag = cb.meanvar_weights(specs, "2026-08")
+    assert weights == {specs[0]: 0.0}
+    assert diag["fallback"] == "invalid_edge_source_fail_closed"
+    assert diag["unallocated_cash"] == 1.0
+
+
+@pytest.mark.parametrize("bad_key", [None, 202401, "bad", "2024-13", "2024-01-xx", "2024-02-31"])
+def test_malformed_source_keys_fail_closed_without_raising(monkeypatch, bad_key):
+    specs = [("a:v1", "a")]
+    monkeypatch.setattr(cb, "_pod_net_series", lambda _book_type: {bad_key: 0.01})
+    weights, diag = cb.meanvar_weights(specs, "2026-08")
+    assert weights == {specs[0]: 0.0}
+    assert diag["fallback"] == "invalid_edge_source_fail_closed"
+
+
+def test_riskparity_malformed_source_fails_closed(monkeypatch):
+    specs = [("a:v1", "a"), ("b:v1", "b")]
+    monkeypatch.setattr(cb, "_pod_net_series", lambda _book_type: {"2024-01": float("nan")})
+    weights, diag = cb.riskparity_weights(specs, "2026-08")
+    assert weights == {specs[0]: 0.0, specs[1]: 0.0}
+    assert diag["fallback"] == "invalid_source_fail_closed"
+
+
+@pytest.mark.parametrize(
+    "bad_source",
+    [None, [0.01], "bad", True, {"2024-01": float("nan")}, {"2024-02-31": 0.01}],
+)
+def test_drawdown_stops_malformed_source_fails_closed(monkeypatch, bad_source):
+    specs = [("a:v1", "a"), ("b:v1", "b")]
+    monkeypatch.setattr(cb, "_DECLARED_NET_SERIES_BOOKS", cb._DECLARED_NET_SERIES_BOOKS | {"a", "b"})
+    monkeypatch.setattr(cb, "_pod_net_series", lambda _book_type: bad_source)
+    weights, diag = cb.drawdown_stop_weights({specs[0]: 0.5, specs[1]: 0.5}, specs, "2026-08")
+    assert weights == {specs[0]: 0.0, specs[1]: 0.0}
+    assert diag["fallback"] == "invalid_source_fail_closed"
+    assert diag["unallocated_cash"] == 1.0
 
 
 def test_pit_meanvar_is_walk_forward(monkeypatch):

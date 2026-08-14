@@ -70,26 +70,50 @@ DEFAULT_UNIVERSE = "easy_games"
 FORWARD_SEAL_GRACE_DAYS = int(os.getenv("FORWARD_SEAL_GRACE_DAYS", "7"))
 
 
-def anchor_provenance(anchor_date, committed_at, *, grace_days: int = FORWARD_SEAL_GRACE_DAYS) -> str:
+def anchor_provenance(
+    anchor_date,
+    committed_at,
+    *,
+    grace_days: int = FORWARD_SEAL_GRACE_DAYS,
+    timestamp_verified: bool = False,
+) -> str:
     """Classify a sealed anchor by the TIMING of its write-once seal:
-      'forward'    — sealed at/near the anchor (committed_at <= anchor + grace) → genuine forward prediction.
+      'forward'    — externally timestamped at/near the anchor → genuine forward prediction.
       'backtest'   — sealed materially after the anchor → outcome may have been known at seal; NOT forward.
       'unverified' — committed_at unknown (legacy pre-commitment anchor) → cannot prove forward → excluded
                      from forward performance (treated like backtest for the forward/perf split).
     Never raises."""
+    # Database-only timestamps are not proof of when a seal existed and cannot
+    # elevate a timely-looking record from unverified to forward.
     if not committed_at:
         return "unverified"
     try:
         ad = datetime.fromisoformat(str(anchor_date)[:10]).date()
-        cd = datetime.fromisoformat(str(committed_at)[:10]).date()
+        parsed = datetime.fromisoformat(str(committed_at).replace("Z", "+00:00"))
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return "unverified"
+        cd = parsed.astimezone(timezone.utc).date()
     except Exception:
         return "unverified"
-    return "forward" if (cd - ad).days <= grace_days else "backtest"
+    if (cd - ad).days > grace_days:
+        return "backtest"
+    return "forward" if timestamp_verified is True else "unverified"
 
 
-def is_forward_anchor(anchor_date, committed_at, *, grace_days: int = FORWARD_SEAL_GRACE_DAYS) -> bool:
+def is_forward_anchor(
+    anchor_date,
+    committed_at,
+    *,
+    grace_days: int = FORWARD_SEAL_GRACE_DAYS,
+    timestamp_verified: bool = False,
+) -> bool:
     """True only when the anchor counts as genuine forward validation (see anchor_provenance)."""
-    return anchor_provenance(anchor_date, committed_at, grace_days=grace_days) == "forward"
+    return anchor_provenance(
+        anchor_date,
+        committed_at,
+        grace_days=grace_days,
+        timestamp_verified=timestamp_verified,
+    ) == "forward"
 
 
 # (2) CURRENT-LLM-ONLY filter. The public LLM track must reflect the CURRENT
@@ -1372,11 +1396,12 @@ def book_public_record(*, horizon: int = 365, model_version: str | None = None) 
             "universe": DEFAULT_UNIVERSE, "books": out_books,
             "current_llm_model": CURRENT_LLM_MODEL,
             "forward_guard": {"grace_days": FORWARD_SEAL_GRACE_DAYS,
-                              "rule": "An anchor counts as forward only if its write-once seal was committed "
-                                      "within grace_days of the anchor date; otherwise it is a backtest anchor "
-                                      "and is excluded from all forward performance."},
+                              "rule": "A timely database seal remains unverified. Forward status additionally "
+                                      "requires an external timestamp attestation; none is implemented, so "
+                                      "database-only anchors are excluded from forward performance."},
             "disclaimer": "Paper/prop book — target weights only. No trade was placed and no capital moved. "
-                          "IN-SAMPLE construction; the sealed FORWARD record is the only performance arbiter."}
+                          "IN-SAMPLE construction; forward performance is unavailable pending external "
+                          "timestamp attestation."}
 
 
 def _resolve_book_mv(conn, book_type: str, model_version: str | None) -> str | None:
@@ -1884,15 +1909,15 @@ def public_record(*, horizon: int = 365, model_version: str | None = None) -> di
         "arms": arms,
         "current_llm_model": CURRENT_LLM_MODEL,
         "forward_guard": {"grace_days": FORWARD_SEAL_GRACE_DAYS,
-                          "rule": "An anchor counts as forward only if its write-once seal was committed within "
-                                  "grace_days of the anchor date; later seals are backtest anchors, excluded "
-                                  "from all forward performance."},
+                          "rule": "A timely database seal remains unverified. Forward status additionally "
+                                  "requires an external timestamp attestation; none is implemented, so "
+                                  "database-only anchors are excluded from forward performance."},
         "methodology": {
-            "leak_proof": "Predictions are sealed at the anchor date, when the forward return does not yet "
-                          "exist. No model of any training cutoff can have seen the outcome.",
+            "leak_proof": "Database commitments preserve row consistency but do not prove seal time. Until "
+                          "external timestamp attestation exists, no anchor contributes forward performance.",
             "commitment": "Each anchor's SHA-256 digest (over its sealed prediction rows, outcome columns "
                           "excluded) is captured WRITE-ONCE at seal time; the published commitment is "
-                          "immutable and `commitment_verified` re-checks that the current rows still hash to it.",
+                          "rechecked for row consistency but is not treated as external proof of time.",
             "metric": "Spearman rank IC of the equal-weight seat ensemble against the realized forward "
                       "return, orthogonalized to a 50/50 value+quality composite.",
             "no_survivorship": "The universe is fixed at the anchor date; names are never dropped after "

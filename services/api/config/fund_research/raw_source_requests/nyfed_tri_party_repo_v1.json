@@ -1,0 +1,17 @@
+[
+  {
+    "source_id": "new_york_fed_tri_party_repo",
+    "logical_payload_name": "explanatory_notes",
+    "canonical_url": "https://www.newyorkfed.org/medialibrary/Research/Interactives/Data/tri-party-repo/tripartyrepo_explanatory_notes"
+  },
+  {
+    "source_id": "new_york_fed_tri_party_repo",
+    "logical_payload_name": "post_november_2025_workbook",
+    "canonical_url": "https://www.newyorkfed.org/medialibrary/Research/Interactives/Data/tri-party-repo/tri-party-repo_data"
+  },
+  {
+    "source_id": "new_york_fed_tri_party_repo",
+    "logical_payload_name": "pre_november_2025_workbook",
+    "canonical_url": "https://www.newyorkfed.org/medialibrary/Research/Interactives/Data/tri-party-repo/tri-party-repo-preNov25_data"
+  }
+]
