@@ -121,7 +121,7 @@ def _payload(
             "received_at": received,
         }))
     lineage = {
-        **_expected_lineage(config, _gateway(config)),
+        **_expected_lineage(config, _gateway(config), config.roster[0]),
         "adapter_controls": {
             "request_counts": {
                 "contract_details": 1, "tick_by_tick_bid_ask": 1,

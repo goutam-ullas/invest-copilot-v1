@@ -354,14 +354,27 @@ def _expected_instrument(config: ExecutionEvidenceSchedule, entry: RosterEntry) 
 
 
 def _expected_lineage(
-    config: ExecutionEvidenceSchedule, gateway_attestation: Mapping[str, Any],
+    config: ExecutionEvidenceSchedule,
+    gateway_attestation: Mapping[str, Any],
+    entry: RosterEntry | None = None,
 ) -> dict[str, Any]:
+    if entry is None and len(config.roster) == 1:
+        entry = config.roster[0]
+    sleeve = None
+    if entry is not None:
+        sleeve = next(
+            item["sleeve"] for item in config.registry["instruments"]
+            if item["instrument_id"] == entry.instrument_id
+        )
     values = {
         "registry_sha256": config.registry_sha256,
         "methodology_acceptance_reference": config.methodology_acceptance_reference,
         "methodology_acceptance_sha256": config.methodology_acceptance_sha256,
         "methodology_not_before_date": config.methodology_not_before_date,
-        "managed_futures_acceptance_sha256": config.managed_futures_acceptance_sha256,
+        "managed_futures_acceptance_sha256": (
+            config.managed_futures_acceptance_sha256
+            if sleeve == "managed_futures" else None
+        ),
         "adapter_version": _ADAPTER_VERSION,
         "adapter_sha256": _sha256(
             config.repo_root / "services/api/app/integrations/ibkr/restricted_execution_evidence.py"
@@ -429,11 +442,11 @@ def validate_retained_observation(
         gateway = _validate_gateway_attestation(
             config, (raw.get("lineage") or {}).get("gateway_attestation"),
         )
+        entry = _entry_for_payload(config, raw)
         payload = validate_private_observation(
             resolved, expected_owner_profile_id=config.owner_profile_id,
-            expected_lineage=_expected_lineage(config, gateway),
+            expected_lineage=_expected_lineage(config, gateway, entry),
         )
-        entry = _entry_for_payload(config, payload)
         if payload["instrument"] != _expected_instrument(config, entry):
             raise ValueError("retained observation instrument identity mismatch")
         sample = payload["sample"]
