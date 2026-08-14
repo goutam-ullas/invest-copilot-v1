@@ -30,10 +30,13 @@ PUBLIC_ATTEMPT = ROOT / "docs/fund/strategic-risk-completion-d1a-attempt-2026-08
 PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-risk-completion-d1a-result-2026-08-14.json"
 OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-risk-completion-d1a"
 DEPENDENCIES = (
+    ROOT / "services/api/app/__init__.py",
+    ROOT / "services/api/app/fund_policy/__init__.py",
     ROOT / "services/api/app/fund_policy/canonical_strategic_runtime_v5.py",
     ROOT / "services/api/app/fund_policy/canonical_strategic_static_optimizer_executor_v1.py",
     ROOT / "services/api/app/fund_policy/canonical_strategic_static_optimizer_executor_v2.py",
     ROOT / "services/api/app/fund_policy/pmo1_science_v1.py",
+    ROOT / "services/api/scripts/__init__.py",
     ROOT / "services/api/scripts/run_pmo1_science_v1.py",
 )
 

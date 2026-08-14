@@ -12,6 +12,9 @@ from scripts import run_strategic_risk_completion_d1a as runner
 def test_review_gate_hashes_and_accepts_one_exact_snapshot(tmp_path: Path):
     files = runner.reviewed_files()
     assert "services/api/app/fund_policy/pmo1_science_v1.py" in files
+    assert "services/api/app/__init__.py" in files
+    assert "services/api/app/fund_policy/__init__.py" in files
+    assert "services/api/scripts/__init__.py" in files
     payload = {"classification": "substantive", "verdict": "pass", "reviewed_files": files}
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     path = tmp_path / "review.json"
