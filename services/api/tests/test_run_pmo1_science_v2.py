@@ -27,9 +27,23 @@ def test_review_gate_accepts_only_exact_substantive_pass(tmp_path: Path):
         runner.require_review(review)
 
 
+def test_review_binding_includes_reused_v1_runner(tmp_path: Path):
+    files = runner.reviewed_files()
+    key = "services/api/scripts/run_pmo1_science_v1.py"
+    assert key in files
+    review = tmp_path / "review.json"
+    files[key] = "0" * 64
+    review.write_bytes(canonical({
+        "classification": "substantive",
+        "verdict": "pass",
+        "reviewed_files": files,
+    }))
+    with pytest.raises(runner.v1_runner.PMO1ScienceRunnerError, match="review binding"):
+        runner.require_review(review)
+
+
 def test_missing_review_fails_before_attempt_directory(tmp_path: Path):
     output = tmp_path / "output"
     with pytest.raises(runner.v1_runner.PMO1ScienceRunnerError, match="review is unavailable"):
         runner.run_once(tmp_path / "source", output, tmp_path / "public.json", tmp_path / "missing.json")
     assert not output.exists()
-

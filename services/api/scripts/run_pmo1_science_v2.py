@@ -21,6 +21,7 @@ REVIEW_RECEIPT = ROOT / "docs/fund/pmo1-science-evaluation-v2-independent-review
 V1_PREREGISTRATION = v1_runner.PREREGISTRATION
 V2_PREREGISTRATION = ROOT / "docs/fund/pmo1-science-v2-preregistration-2026-08-14.md"
 V1_KERNEL = v1_runner.IMPLEMENTATION
+V1_RUNNER = ROOT / "services/api/scripts/run_pmo1_science_v1.py"
 V2_ADAPTER = ROOT / "services/api/app/fund_policy/pmo1_science_v2.py"
 RUNNER = Path(__file__).resolve()
 
@@ -28,7 +29,10 @@ RUNNER = Path(__file__).resolve()
 def reviewed_files() -> dict[str, str]:
     return {
         str(path.relative_to(ROOT)): v1_runner.file_sha256(path)
-        for path in (V1_PREREGISTRATION, V2_PREREGISTRATION, V1_KERNEL, V2_ADAPTER, RUNNER)
+        for path in (
+            V1_PREREGISTRATION, V2_PREREGISTRATION, V1_KERNEL,
+            V1_RUNNER, V2_ADAPTER, RUNNER,
+        )
     }
 
 
@@ -105,4 +109,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
