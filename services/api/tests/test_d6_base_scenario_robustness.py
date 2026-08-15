@@ -7,6 +7,8 @@ import json
 import pytest
 
 from app.fund_policy import d6_base_scenario_robustness as d6
+from scripts import build_d6_base_scenario_contract as contract_publisher
+from scripts import build_d6_base_scenario_result as result_publisher
 
 
 pytestmark = pytest.mark.unit
@@ -170,3 +172,69 @@ def test_result_tampering_fails_closed(mutate, match):
     mutate(result)
     with pytest.raises(ValueError, match=match):
         d6.validate_result(result, contract, points, v7_source_sha256=d6.V7_SOURCE_SHA256)
+
+
+def test_sub_tolerance_contribution_tampering_fails_closed():
+    contract = _contract()
+    points = _points()
+    result = d6.evaluate(contract, points, v7_source_sha256=d6.V7_SOURCE_SHA256)
+    case = result["points"][0]["scenario_results"][0]["cases"][0]
+    case["sleeve_contributions"]["global_equity"] += 1e-12
+    case["contributions_reconcile"] = True
+    with pytest.raises(ValueError, match="contribution differs"):
+        d6.validate_result(result, contract, points, v7_source_sha256=d6.V7_SOURCE_SHA256)
+
+
+def test_reconciliation_flag_cannot_replace_arithmetic_reconciliation():
+    contract = _contract()
+    points = _points()
+    result = d6.evaluate(contract, points, v7_source_sha256=d6.V7_SOURCE_SHA256)
+    case = result["points"][0]["scenario_results"][0]["cases"][0]
+    case["portfolio_return"] += 1e-12
+    case["contributions_reconcile"] = True
+    with pytest.raises(ValueError, match="portfolio return differs"):
+        d6.validate_result(result, contract, points, v7_source_sha256=d6.V7_SOURCE_SHA256)
+
+
+@pytest.mark.parametrize("publisher", [contract_publisher, result_publisher])
+def test_publish_pair_is_immutable_and_idempotent(tmp_path, monkeypatch, publisher):
+    output = tmp_path / "result.json"
+    memo = tmp_path / "result.md"
+    monkeypatch.setattr(publisher, "OUTPUT", output)
+    monkeypatch.setattr(publisher, "MEMO", memo)
+
+    assert publisher._publish_pair(b"exact-json", b"exact-memo") == "PUBLISHED_NEW"
+    assert publisher._publish_pair(b"exact-json", b"exact-memo") == "ALREADY_IDENTICAL"
+    with pytest.raises(FileExistsError, match="already exists or is partial"):
+        publisher._publish_pair(b"changed-json", b"exact-memo")
+
+    memo.unlink()
+    with pytest.raises(FileExistsError, match="already exists or is partial"):
+        publisher._publish_pair(b"exact-json", b"exact-memo")
+
+
+def test_checked_in_publishers_reproduce_identical_bytes(capsys):
+    contract_publisher.main()
+    contract_receipt = json.loads(capsys.readouterr().out)
+    result_publisher.main()
+    result_receipt = json.loads(capsys.readouterr().out)
+    assert contract_receipt["publication_status"] == "ALREADY_IDENTICAL"
+    assert result_receipt["publication_status"] == "ALREADY_IDENTICAL"
+    assert contract_receipt["contract_sha256"] == result_publisher.CONTRACT_SHA256
+    assert result_receipt["result_sha256"] == hashlib.sha256(result_publisher.OUTPUT.read_bytes()).hexdigest()
+
+
+def test_contract_publisher_rejects_wrong_v7_bytes(tmp_path, monkeypatch):
+    altered = tmp_path / "v7.json"
+    altered.write_bytes(b"{}")
+    monkeypatch.setattr(contract_publisher, "V7", altered)
+    with pytest.raises(ValueError, match="V7 source binding differs"):
+        contract_publisher.main()
+
+
+def test_result_publisher_rejects_wrong_contract_bytes(tmp_path, monkeypatch):
+    altered = tmp_path / "contract.json"
+    altered.write_bytes(b"{}")
+    monkeypatch.setattr(result_publisher, "CONTRACT", altered)
+    with pytest.raises(ValueError, match="result input binding differs"):
+        result_publisher.main()

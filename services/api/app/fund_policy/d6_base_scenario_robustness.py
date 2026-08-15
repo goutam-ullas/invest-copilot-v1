@@ -390,13 +390,18 @@ def validate_result(
                 supplied = output_case["sleeve_contributions"]
                 if not isinstance(supplied, Mapping) or set(supplied) != set(SLEEVES):
                     raise ValueError("D6 base result contribution schema differs")
-                if any(
-                    not math.isclose(_finite(supplied[sleeve], f"contribution.{sleeve}"), expected_contributions[sleeve], abs_tol=1e-15)
+                supplied_values = {
+                    sleeve: _finite(supplied[sleeve], f"contribution.{sleeve}")
                     for sleeve in SLEEVES
-                ):
+                }
+                if supplied_values != expected_contributions:
                     raise ValueError("D6 base result contribution differs")
                 supplied_return = _finite(output_case["portfolio_return"], "portfolio return")
-                if not math.isclose(supplied_return, expected_return, abs_tol=1e-15) or supplied_return < prior_return:
+                if (
+                    supplied_return != expected_return
+                    or sum(supplied_values.values()) != supplied_return
+                    or supplied_return < prior_return
+                ):
                     raise ValueError("D6 base result portfolio return differs")
                 prior_return = supplied_return
                 row_count += 1
