@@ -32,6 +32,9 @@ BOUND_FILES = (
     "services/api/app/fund_policy/optimizer_century_falsification.py",
     "services/api/scripts/run_optimizer_century_falsification.py",
     "services/api/tests/test_optimizer_century_falsification.py",
+    "services/api/app/fund_policy/d4g_global_composite.py",
+    "services/api/app/fund_policy/d4_v6_deep_history.py",
+    "services/api/app/fund_policy/d4g_global_feasibility.py",
 )
 
 
