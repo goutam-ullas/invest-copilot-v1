@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 
 import pytest
 
 from app.fund_policy import strategic_measurement_d7_benchmarks as d7b
+from scripts import construct_d7_gross_benchmark_panel as panel_runner
 
 
 def _write(path, rows):
@@ -81,3 +83,30 @@ def test_sources_reject_nonpositive_or_duplicate_levels(tmp_path):
     _write(path, [("2026-01-01", 1), ("2026-01-01", 0)])
     with pytest.raises(ValueError):
         d7b.load_daily_levels(path)
+
+
+def test_panel_consumer_authenticates_source_bytes_before_use(tmp_path):
+    source = tmp_path / "source.csv"
+    source.write_bytes(b"date,value\n2026-01-01,1\n")
+    package = {"sources": [{
+        "source_id": "source",
+        "source_path": str(source),
+        "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+    }]}
+    assert panel_runner.verified_source_paths(package) == {"source": source}
+    source.write_bytes(b"date,value\n2026-01-01,2\n")
+    with pytest.raises(RuntimeError, match="source bytes differ"):
+        panel_runner.verified_source_paths(package)
+
+
+def test_panel_repeats_all_closed_authority_fields():
+    assert panel_runner.PANEL_AUTHORITY == {
+        "selection": False,
+        "ranking": False,
+        "metric_admission": False,
+        "automatic_portfolio_use": False,
+        "allocation": False,
+        "deployment": False,
+        "orders": False,
+        "trades": False,
+    }

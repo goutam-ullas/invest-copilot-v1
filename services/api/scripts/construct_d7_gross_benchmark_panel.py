@@ -22,7 +22,12 @@ from app.fund_policy.strategic_measurement_d7_benchmarks import (  # noqa: E402
 
 OWNER = "pilot_project_owner_personal_fund"
 PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth" / OWNER / "d7-measurement"
-PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-measurement-d7-gross-benchmark-panel-receipt-v2-2026-08-15.json"
+PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-measurement-d7-gross-benchmark-panel-receipt-v3-2026-08-15.json"
+PANEL_AUTHORITY = {
+    "selection": False, "ranking": False, "metric_admission": False,
+    "automatic_portfolio_use": False, "allocation": False, "deployment": False,
+    "orders": False, "trades": False,
+}
 
 
 def _bytes(value: object) -> bytes:
@@ -45,13 +50,23 @@ def _write_once(path: Path, data: bytes) -> None:
     path.write_bytes(data)
 
 
+def verified_source_paths(source_package: dict) -> dict[str, Path]:
+    sources = {}
+    for item in source_package["sources"]:
+        source = Path(item["source_path"])
+        if hashlib.sha256(source.read_bytes()).hexdigest() != item["source_sha256"]:
+            raise RuntimeError(f"D7 source bytes differ: {item['source_id']}")
+        sources[item["source_id"]] = source
+    return sources
+
+
 def main() -> None:
     source_path = PRIVATE_ROOT / "benchmark-source-package-v2.json"
     source_raw = source_path.read_bytes()
     source_package = json.loads(source_raw)
     if source_package.get("artifact") != "d7_owner_private_benchmark_source_package":
         raise RuntimeError("D7 source package identity differs")
-    sources = {item["source_id"]: Path(item["source_path"]) for item in source_package["sources"]}
+    sources = verified_source_paths(source_package)
     spyi_usd = load_daily_levels(sources["spyi_official_accumulating_nav_usd"])
     eunh_eur = load_daily_levels(sources["eunh_official_growth_10000_eur"])
     fx = load_daily_levels(sources["fred_dexuseu_usd_per_eur"])
@@ -91,10 +106,10 @@ def main() -> None:
             "owner_tax": "excluded_from_fund_returns_reported_separately",
         },
         "series": {key: [{"month": month, "return": value} for month, value in rows] for key, rows in series.items()},
-        "authority": {"ranking": False, "allocation": False, "deployment": False, "orders": False, "trades": False},
+        "authority": dict(PANEL_AUTHORITY),
     }
     private_bytes = _bytes(package)
-    private_path = PRIVATE_ROOT / "gross-benchmark-panel-v2.json"
+    private_path = PRIVATE_ROOT / "gross-benchmark-panel-v3.json"
     _write_once(private_path, private_bytes)
     receipt = {
         "schema_version": "1.0",
