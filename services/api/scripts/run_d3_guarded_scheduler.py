@@ -15,6 +15,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SERVICE_ENV = REPO_ROOT / "services/.env"
 PYTHON = REPO_ROOT / "services/api/.venv/bin/python"
 SCHEDULER = REPO_ROOT / "services/api/scripts/run_scheduled_ibkr_execution_evidence.py"
+STATUS_REPORTER = REPO_ROOT / "services/api/scripts/report_d3_staged_status.py"
 CONFIG = REPO_ROOT / (
     "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_d3.json"
 )
@@ -77,6 +78,22 @@ def main() -> int:
         print(completed.stdout.strip())
     if completed.stderr:
         print(completed.stderr.strip(), file=sys.stderr)
+    for stage in ("provisional", "full"):
+        status = subprocess.run(
+            [str(PYTHON), str(STATUS_REPORTER), "--stage", stage],
+            cwd=REPO_ROOT,
+            env=runtime,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if status.stdout:
+            print(status.stdout.strip())
+        if status.stderr:
+            print(status.stderr.strip(), file=sys.stderr)
+        if status.returncode != 0 and completed.returncode == 0:
+            completed = status
     return completed.returncode
 
 
