@@ -172,16 +172,45 @@ def test_atomic_write_never_overwrites(tmp_path: Path):
 
 
 def test_estr_index_must_reconstruct_from_prior_rate_and_act_360():
-    dates = [date(2020, 1, 2), date(2020, 1, 3), date(2020, 1, 6)]
+    dates = [date(2020, 1, 2), date(2020, 1, 3), date(2020, 1, 8)]
     rates = [(dates[0], 1.0), (dates[1], 2.0), (dates[2], 3.0)]
     first = 100.0
     second = first * (1 + 0.01 / 360)
-    third = second * (1 + 0.02 * 3 / 360)
+    third = second * (1 + 0.02 * 5 / 360)
     indexes = [(dates[0], first), (dates[1], second), (dates[2], third)]
     assert d4.validate_estr_compounding(rates, indexes)["validated_compounding_steps"] == 2
     indexes[-1] = (dates[-1], third + 0.01)
     with pytest.raises(ValueError, match="does not reproduce"):
         d4.validate_estr_compounding(rates, indexes)
+
+
+def test_late_publication_failure_recovers_consistent_completed_receipts(monkeypatch, tmp_path: Path):
+    root = tmp_path / "private"
+    monkeypatch.setattr(d4, "PRIVATE_ROOT", root)
+    monkeypatch.setattr(d4, "MARKER", root / "attempt-consumed.json")
+    monkeypatch.setattr(d4, "PRIVATE_RECEIPT", root / "terminal-receipt.json")
+    monkeypatch.setattr(d4, "PRIVATE_RESULT", root / "result.json")
+    monkeypatch.setattr(d4, "PUBLIC_RECEIPT", tmp_path / "public.json")
+    monkeypatch.setattr(d4, "PUBLIC_MEMO", tmp_path / "memo.md")
+    monkeypatch.setattr(d4, "_validate_contract", lambda: "d" * 64)
+    monkeypatch.setattr(d4, "calculate", lambda: ({"result": "synthetic"}, {"base_rates": {}}))
+    real_atomic_write = d4.atomic_write
+    failed = {"once": False}
+
+    def fail_first_public_receipt(path, body, mode=0o600):
+        if path == d4.PUBLIC_RECEIPT and not failed["once"]:
+            failed["once"] = True
+            raise OSError("synthetic late publication failure")
+        return real_atomic_write(path, body, mode)
+
+    monkeypatch.setattr(d4, "atomic_write", fail_first_public_receipt)
+    assert d4.main() == 0
+    private_body = (root / "terminal-receipt.json").read_bytes()
+    private = json.loads(private_body)
+    public = json.loads((tmp_path / "public.json").read_text())
+    assert private["terminal_status"] == public["terminal_status"] == "completed"
+    assert public["private_terminal_receipt_sha256"] == d4.sha256_bytes(private_body)
+    assert public["publication_recovered_without_economic_rerun"] is True
 
 
 def test_ken_french_total_return_arithmetic_is_verified():

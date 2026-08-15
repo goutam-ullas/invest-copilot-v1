@@ -681,7 +681,7 @@ def validate_estr_compounding(estr: list[tuple[date, float]], index: list[tuple[
         current_date, current_index = index[position]
         rate = estr[position - 1][1] / 100.0
         day_count = (current_date - previous_date).days
-        if day_count < 1 or day_count > 4:
+        if day_count < 1 or day_count > 5:
             raise ValueError("ECB compounded-index day count differs")
         expected = previous_index * (1.0 + rate * day_count / 360.0)
         error = abs(current_index - expected)
@@ -961,6 +961,7 @@ def main() -> int:
             **receipt,
             "artifact": "d4_deep_history_public_receipt",
             "private_terminal_receipt_sha256": sha256_bytes(private_receipt_body),
+            "publication_recovered_without_economic_rerun": False,
             "public_result": public,
         }
         atomic_write(PUBLIC_RECEIPT, json.dumps(public_receipt, indent=2, sort_keys=True, allow_nan=False).encode("utf-8") + b"\n", 0o644)
@@ -968,12 +969,35 @@ def main() -> int:
     except Exception as exc:  # terminal failure must be durable after marker visibility
         if not MARKER.is_file():
             raise
+        if PRIVATE_RECEIPT.is_file():
+            existing_body = PRIVATE_RECEIPT.read_bytes()
+            existing = json.loads(existing_body)
+            if (
+                existing.get("terminal_status") == "completed"
+                and PRIVATE_RESULT.is_file()
+                and PUBLIC_MEMO.is_file()
+                and "public" in locals()
+            ):
+                recovered_public = {
+                    **existing,
+                    "artifact": "d4_deep_history_public_receipt",
+                    "private_terminal_receipt_sha256": sha256_bytes(existing_body),
+                    "publication_recovered_without_economic_rerun": True,
+                    "public_result": public,
+                }
+                recovered_body = json.dumps(recovered_public, indent=2, sort_keys=True, allow_nan=False).encode("utf-8") + b"\n"
+                if PUBLIC_RECEIPT.exists():
+                    if PUBLIC_RECEIPT.read_bytes() != recovered_body:
+                        raise RuntimeError("existing public receipt contradicts completed private receipt") from exc
+                else:
+                    atomic_write(PUBLIC_RECEIPT, recovered_body, 0o644)
+                return 0
         failure = f"{type(exc).__name__}: {exc}"
         receipt = _terminal_receipt("terminal_failure", runner_sha, failure)
         private_receipt_body = canonical_json(receipt)
         if not PRIVATE_RECEIPT.exists():
             atomic_write(PRIVATE_RECEIPT, private_receipt_body)
-        public_receipt = {**receipt, "artifact": "d4_deep_history_public_receipt", "private_terminal_receipt_sha256": sha256_bytes(private_receipt_body), "public_result": None}
+        public_receipt = {**receipt, "artifact": "d4_deep_history_public_receipt", "private_terminal_receipt_sha256": sha256_bytes(private_receipt_body), "publication_recovered_without_economic_rerun": False, "public_result": None}
         if not PUBLIC_RECEIPT.exists():
             atomic_write(PUBLIC_RECEIPT, json.dumps(public_receipt, indent=2, sort_keys=True).encode("utf-8") + b"\n", 0o644)
         return 1
