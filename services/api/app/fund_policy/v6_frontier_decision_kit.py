@@ -9,6 +9,16 @@ from app.fund_policy import v6_modern_seven_point as modern
 
 POINT_IDS = modern.POINT_IDS
 PAIR_IDS = tuple(f"{low}__{high}" for low, high in zip(POINT_IDS, POINT_IDS[1:]))
+SLEEVE_ORDER = ("global_equity", "nominal_bonds", "inflation_linked_bonds", "gold", "broad_commodities", "cash")
+RATIONAL_WEIGHT_STRINGS = {
+    "R04": ("2/13", "12/65", "6/65", "4/65", "2/65", "31/65"),
+    "R06": ("3/13", "18/65", "9/65", "6/65", "3/65", "14/65"),
+    "R08": ("23/60", "7/30", "7/60", "1/10", "1/20", "7/60"),
+    "R10": ("119/220", "39/220", "17/220", "17/220", "1/20", "17/220"),
+    "R12": ("27/40", "17/120", "1/24", "1/20", "1/24", "1/20"),
+    "R14": ("31/40", "13/120", "1/120", "1/20", "1/120", "1/20"),
+    "R16": ("13/15", "1/15", "0/1", "1/30", "0/1", "1/30"),
+}
 DEEP_METRICS = (
     "INFLATION_PLUS_3_CLEARANCE",
     "BILL_RATE_PROXY_PLUS_2_5_CLEARANCE",
@@ -132,6 +142,13 @@ def _pairwise(modern_owner: Mapping[str, Any], deep: Mapping[str, Any]) -> list[
                 "worst_wealth_difference_per_100": recent["global_worst_wealth_observation"]["wealth_difference_per_100"],
                 "higher_risk_underperformance_rate": recent["underperformance"]["descriptive_total_share"],
                 "median_break_even_annual_premium": recent["break_even_annual_premium"]["across_variant_statistics"]["median"]["median"],
+                "sample_structure": {
+                    "unique_economic_paths": 1,
+                    "overlapping_start_dates": modern_pairs[pair]["historical_start_date_count"],
+                    "maximum_non_overlapping_complete_windows": 1,
+                    "variant_count": recent["wealth_difference_per_100"]["variant_count"],
+                    "raw_variant_windows": recent["wealth_difference_per_100"]["variant_count"] * recent["wealth_difference_per_100"]["observations_per_variant"],
+                },
                 "inference_authorized": False,
             },
             "deep_history_1930_windows": {
@@ -190,6 +207,11 @@ def compose(
         _require(owners[point].get("status") == "AVAILABLE", f"{point} D2 unavailable")
         points.append({
             "point_id": point,
+            "composition": {
+                "sleeve_order": list(SLEEVE_ORDER),
+                "exact_fraction_weights": list(RATIONAL_WEIGHT_STRINGS[point]),
+                "binary64_weights": list(modern.POINT_WEIGHTS[point]),
+            },
             "exact_six_sleeve_weights": list(modern.POINT_WEIGHTS[point]),
             "modern": _modern_point(risks[point], owners[point]),
             "deep_history": _deep_point(deep_result, point),
@@ -206,9 +228,47 @@ def compose(
         "points": points,
         "adjacent_regret": _pairwise(d2_result, deep_result),
         "tax_context": d2_result["owner_tax_context"],
+        "composition": {
+            "sleeve_order": list(SLEEVE_ORDER),
+            "weight_representation": "exact rational declarations plus reviewed binary64 conversion",
+        },
+        "sample_structure": {
+            "modern": {
+                "shared_market_history_count": 1,
+                "point_specific_portfolio_path_count": 7,
+                "historical_identifier_count_per_point": d1_result["method"]["variant_count_per_point"],
+                "distinct_path_count_per_point": 1,
+                "d1_common_month_count": 167,
+                "d2_common_month_count": 128,
+                "rolling_7y_starts": 45,
+                "rolling_10y_starts": 9,
+                "rolling_7y_raw_variant_windows": 6075,
+                "rolling_10y_raw_variant_windows": 1215,
+                "maximum_non_overlapping_complete_7y_windows": 1,
+                "maximum_non_overlapping_complete_10y_windows": 1,
+                "independence_claimed": False,
+            },
+            "deep_history": {
+                "source_country_count": deep_result["coverage"]["source_country_count"],
+                "analytical_country_clusters": deep_result["coverage"]["analytical_country_count"],
+                "eligible_country_years": deep_result["coverage"]["eligible_country_years"],
+                "rolling_7y_country_windows": deep_result["base_rates"]["7"]["R04"]["INFLATION_PLUS_3_CLEARANCE"]["all_contributors"]["window_count"],
+                "rolling_10y_country_windows": deep_result["base_rates"]["10"]["R04"]["INFLATION_PLUS_3_CLEARANCE"]["all_contributors"]["window_count"],
+                "overlapping_windows_are_independent": False,
+            },
+        },
+        "modern_conditional_resampling": {
+            "label": "conditional historical resampling envelopes; not confidence intervals, forecasts, or probabilities",
+            "block_lengths_months": d1_result["method"]["block_lengths_months"],
+            "replications_per_block_length": d1_result["method"]["replications_per_block_length"],
+            "bootstrap_quantiles": d1_result["method"]["bootstrap_quantiles"],
+            "shared_calendar_month_count": 167,
+            "independence_claimed": False,
+        },
         "evidence_boundaries": {
-            "modern": "seven unique recent economic paths; 135 identifiers are exact duplicates in the analysis window",
+            "modern": "one unique recent economic path per point; 135 identifiers are exact duplicates in the analysis window",
             "deep_history": "generic three-asset country proxies; non-PIT discovery/stress evidence, not actual instruments or forecasts",
+            "deep_proxy_collapse": "inflation-linked bonds map to nominal sovereign bonds; gold, broad commodities, and cash map to bills",
             "cash_conventions": "modern additive D2B and deep multiplicative bill conventions remain separate",
             "decision": "no utility function, dominance claim, or risk point is inferred",
         },
@@ -221,4 +281,4 @@ def compose(
     }
 
 
-__all__ = ("PAIR_IDS", "POINT_IDS", "V6FrontierDecisionKitError", "compose")
+__all__ = ("PAIR_IDS", "POINT_IDS", "RATIONAL_WEIGHT_STRINGS", "SLEEVE_ORDER", "V6FrontierDecisionKitError", "compose")

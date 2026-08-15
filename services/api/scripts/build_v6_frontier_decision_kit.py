@@ -82,6 +82,15 @@ def _median(row: dict[str, Any]) -> float:
     return row["median"]
 
 
+def _range(row: dict[str, Any]) -> str:
+    return f"{_pct(row['minimum_lower'])}-{_pct(row['maximum_upper'])}"
+
+
+def _rate_with_interval(row: dict[str, Any]) -> str:
+    low, high = row["bootstrap_interval"]
+    return f"{_pct(row['equal_country_rate'])} [{_pct(low)}, {_pct(high)}]"
+
+
 def _memo(result: dict[str, Any], bindings: dict[str, Any], result_sha: str) -> str:
     lines = [
         "# V6 Seven-Point Frontier: Provisional Decision Kit",
@@ -90,26 +99,57 @@ def _memo(result: dict[str, Any], bindings: dict[str, Any], result_sha: str) -> 
         "",
         "## Evidence Boundary",
         "",
-        "The modern and century-history estimates are deliberately shown side by side, not blended. The modern sample has seven unique economic histories; its 135 identifiers are duplicates during the analysis window. The century study uses generic, non-PIT country proxies and informs stress and base rates, not instrument forecasts.",
+        "The modern and century-history estimates are deliberately shown side by side, not blended. The modern sample has one unique economic path per frontier point; its 135 identifiers are duplicates during the analysis window. It supplies 45 overlapping seven-year starts and nine overlapping ten-year starts, but at most one non-overlapping complete window at either horizon. The century panel has 16 analytical country clusters, 2,008 overlapping seven-year country-windows, and 1,930 overlapping ten-year country-windows. No overlapping-window count is an independent sample size.",
+        "",
+        "The century study uses generic, non-PIT country proxies. Inflation-linked bonds map to nominal sovereign bonds; gold, broad commodities, and cash map to bills. It informs stress and base rates, not actual six-sleeve performance, instrument forecasts, or selection.",
+        "",
+        "`R08`-`R12` is a provisional knee region for further comparison only: the point estimates flatten while losses deepen, but the uncertainty ranges overlap and no point is preferred.",
+        "",
+        "## Exact Six-Sleeve Composition",
+        "",
+        "| Point | Global equity | Nominal bonds | Inflation-linked bonds | Gold | Commodities | Cash |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in result["points"]:
+        lines.append(f"| {row['point_id']} | " + " | ".join(_pct(value) for value in row["exact_six_sleeve_weights"]) + " |")
+    lines += [
         "",
         "## Frontier",
         "",
-        "| Point | Modern return | Modern vol | Modern max drawdown | Modern real return | Modern inflation+3 (7y / 10y) | Century inflation+3 (7y / 10y) | Century median / worst real drawdown | Worst fixed shock | D3 |",
+        "| Point | Modern return | Modern vol | Modern max drawdown | Modern real return | Modern inflation+3 (7y / 10y; descriptive) | Century inflation+3 (7y / 10y; 95% clustered interval) | Century median / worst real drawdown | Worst fixed shock | D3 |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for row in result["points"]:
         modern = row["modern"]
         deep = row["deep_history"]
         clearance = modern["inflation_plus_3_clearance"]
-        deep7 = deep["base_rates"]["7"]["INFLATION_PLUS_3_CLEARANCE"]["equal_country_rate"]
-        deep10 = deep["base_rates"]["10"]["INFLATION_PLUS_3_CLEARANCE"]["equal_country_rate"]
+        deep7 = deep["base_rates"]["7"]["INFLATION_PLUS_3_CLEARANCE"]
+        deep10 = deep["base_rates"]["10"]["INFLATION_PLUS_3_CLEARANCE"]
         full = deep["full_history"]["deepest_real_drawdown"]
         shock = min(item["distribution"]["median"] for item in modern["fixed_signed_shocks"].values())
         lines.append(
             f"| {row['point_id']} | {_pct(_median(modern['nominal_return']))} | {_pct(_median(modern['annualized_volatility']))} | "
             f"{_pct(-_median(modern['maximum_drawdown_magnitude']))} | {_pct(modern['eur_real_return']['full_period']['median'])} | "
             f"{_pct(clearance['rolling_84m']['descriptive_total_share'])} / {_pct(clearance['rolling_120m']['descriptive_total_share'])} | "
-            f"{_pct(deep7)} / {_pct(deep10)} | {_pct(full['median'])} / {_pct(full['minimum'])} | {_pct(shock)} | Pending |"
+            f"{_rate_with_interval(deep7)} / {_rate_with_interval(deep10)} | {_pct(full['median'])} / {_pct(full['minimum'])} | {_pct(shock)} | Pending |"
+        )
+    lines += [
+        "",
+        "Modern hurdle rates above are descriptive observations from one economic path. The 45 and nine starts overlap; `0%` and `100%` do not imply precise probabilities.",
+        "",
+        "## Modern Conditional Envelopes",
+        "",
+        "These D1B ranges combine the frozen 6-, 12-, and 24-month block-length sensitivities. They are conditional historical envelopes, not forecasts.",
+        "",
+        "| Point | Nominal return | Volatility | Drawdown magnitude |",
+        "|---|---:|---:|---:|",
+    ]
+    for row in result["points"]:
+        envelope = row["modern"]["conditional_bootstrap_envelope"]
+        lines.append(
+            f"| {row['point_id']} | {_range(envelope['pre_tax_nominal_geometric_return']['conservative_reduction'])} | "
+            f"{_range(envelope['annualized_volatility']['conservative_reduction'])} | "
+            f"{_range(envelope['maximum_drawdown_magnitude']['conservative_reduction'])} |"
         )
     lines += ["", "## Loss Biographies", ""]
     for row in result["points"]:
@@ -147,7 +187,7 @@ def _memo(result: dict[str, Any], bindings: dict[str, Any], result_sha: str) -> 
     return "\n".join(lines)
 
 
-def main() -> None:
+def _build() -> tuple[dict[str, Any], dict[str, Any]]:
     d1, d1_binding = _read_bound("d1_modern")
     d2, d2_binding = _read_bound("d2_modern")
     d4, d4_binding = _read_bound("d4_deep_history")
@@ -181,6 +221,11 @@ def main() -> None:
     }
     result = kit.compose(d1, d2, d4, d3b, d3c)
     result["source_bindings"] = bindings
+    return result, bindings
+
+
+def main() -> None:
+    result, bindings = _build()
     raw = (json.dumps(result, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
     memo = _memo(result, bindings, _sha(raw)).encode("ascii")
     OUTPUT_JSON.write_bytes(raw)

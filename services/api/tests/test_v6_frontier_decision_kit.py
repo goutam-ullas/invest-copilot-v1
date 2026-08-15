@@ -79,6 +79,26 @@ def test_d3_unavailability_is_derived_and_dated(result):
     assert d3["evidence_as_of"] == {"d3b": "2026-08-14", "d3c": "2026-08-14"}
 
 
+def test_sample_strength_and_proxy_collapse_are_explicit(result):
+    modern = result["sample_structure"]["modern"]
+    assert modern["shared_market_history_count"] == 1
+    assert modern["point_specific_portfolio_path_count"] == 7
+    assert modern["historical_identifier_count_per_point"] == 135
+    assert modern["distinct_path_count_per_point"] == 1
+    assert modern["rolling_7y_starts"] == 45
+    assert modern["rolling_10y_starts"] == 9
+    assert modern["maximum_non_overlapping_complete_7y_windows"] == 1
+    assert modern["maximum_non_overlapping_complete_10y_windows"] == 1
+    assert modern["independence_claimed"] is False
+    deep = result["sample_structure"]["deep_history"]
+    assert deep["analytical_country_clusters"] == 16
+    assert deep["rolling_7y_country_windows"] == 2008
+    assert deep["rolling_10y_country_windows"] == 1930
+    assert deep["overlapping_windows_are_independent"] is False
+    assert "gold, broad commodities, and cash map to bills" in result["evidence_boundaries"]["deep_proxy_collapse"]
+    assert result["points"][0]["composition"]["exact_fraction_weights"] == ["2/13", "12/65", "6/65", "4/65", "2/65", "31/65"]
+
+
 def test_no_investment_authority(result):
     assert result["authority"] == {"selection": False, "allocation": False, "deployment": False, "orders": False, "trades": False}
     assert result["status"] == "PROVISIONAL_PENDING_D3_D5_AND_OWNER_DECISION"
@@ -135,5 +155,11 @@ def test_publication_is_byte_deterministic(tmp_path, monkeypatch):
     monkeypatch.setattr(publisher, "OUTPUT_MEMO", memo_path)
     publisher.main()
     first = (json_path.read_bytes(), memo_path.read_bytes())
+    memo = first[1].decode("ascii")
+    assert "## Exact Six-Sleeve Composition" in memo
+    assert "95% clustered interval" in memo
+    assert "## Modern Conditional Envelopes" in memo
+    assert "at most one non-overlapping complete window" in memo
+    assert "provisional knee region" in memo
     publisher.main()
     assert (json_path.read_bytes(), memo_path.read_bytes()) == first
