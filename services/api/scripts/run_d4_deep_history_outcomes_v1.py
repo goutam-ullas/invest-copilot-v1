@@ -78,16 +78,22 @@ def canonical_json(value: Any) -> bytes:
 
 
 def atomic_write(path: Path, body: bytes, mode: int = 0o600) -> None:
+    if path.exists():
+        raise FileExistsError(f"governed output exists: {path.name}")
     temporary = path.with_name(f".{path.name}.tmp-{os.getpid()}")
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     try:
+        os.fchmod(descriptor, mode)
         with os.fdopen(descriptor, "wb", closefd=False) as stream:
             stream.write(body)
             stream.flush()
             os.fsync(stream.fileno())
     finally:
         os.close(descriptor)
-    os.replace(temporary, path)
+    try:
+        os.link(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
     directory = os.open(path.parent, os.O_RDONLY)
     try:
         os.fsync(directory)
@@ -133,6 +139,9 @@ def _create_marker(runner_sha: str) -> None:
     if PRIVATE_ROOT.exists() or PUBLIC_RECEIPT.exists() or PUBLIC_MEMO.exists():
         raise FileExistsError("D4 governed output already exists; retry prohibited")
     os.mkdir(PRIVATE_ROOT, 0o700)
+    os.chmod(PRIVATE_ROOT, 0o700)
+    if (PRIVATE_ROOT.stat().st_mode & 0o777) != 0o700:
+        raise PermissionError("private output root mode differs")
     marker = {
         "schema_version": "1.0",
         "artifact": "d4_deep_history_attempt_marker",
@@ -146,11 +155,14 @@ def _create_marker(runner_sha: str) -> None:
     }
     descriptor = os.open(MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
+        os.fchmod(descriptor, 0o600)
         body = canonical_json(marker)
         os.write(descriptor, body)
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+    if (MARKER.stat().st_mode & 0o777) != 0o600:
+        raise PermissionError("attempt marker mode differs")
     directory = os.open(PRIVATE_ROOT, os.O_RDONLY)
     try:
         os.fsync(directory)
@@ -467,7 +479,8 @@ def episode_recovery(rows: dict[int, float], years: tuple[int, ...]) -> dict[str
             future.append((year, wealth))
     if not at_prior or prior_wealth is None:
         return {"status": "PREEXISTING_UNDERWATER"}
-    first_underwater = next((year for year, value in future if value < prior_wealth), None)
+    episode_years = set(years)
+    first_underwater = next((year for year, value in future if year in episode_years and value < prior_wealth), None)
     if first_underwater is None:
         return {"status": "NO_UNDERWATER_EPISODE", "duration_years": 0, "recovery_year": years[0]}
     recovery_year = next((year for year, value in future if year > first_underwater and value >= prior_wealth), None)
@@ -502,15 +515,36 @@ def panel_a_stress(common: dict[str, dict[int, dict[str, float]]], assets: dict[
                 real_metric = episode_metrics(real_by_country[iso], years)
                 if metric is not None and real_metric is not None:
                     results[iso] = {**metric, "cumulative_real_return": real_metric["cumulative_return"], "recovery": episode_recovery(values, years)}
+            excluded = sorted(set(by_country) - set(results))
+            exclusion_reasons = {
+                iso: [f"{year}:{series_id}_or_inflation_absent" for year in years if year not in by_country[iso] or year not in real_by_country[iso]]
+                for iso in excluded
+            }
             private["named_episodes"][output_id][episode] = {
                 "country_results": results,
-                "excluded_countries": sorted(set(by_country) - set(results)),
+                "excluded_countries": excluded,
+                "exclusion_reasons": exclusion_reasons,
             }
         episode_sets = [set(private["named_episodes"][output_id][episode]["country_results"]) for episode in sorted(EPISODES)]
         common_countries = sorted(set.intersection(*episode_sets)) if episode_sets else []
         private["common_episode_country_sensitivity"][output_id] = {
             "status": "AVAILABLE" if len(common_countries) >= 5 else "INSUFFICIENT_COMMON_EPISODE_SAMPLE",
             "countries": common_countries,
+            "episode_statistics": {
+                episode: {
+                    "country_count": len(common_countries),
+                    "cumulative_nominal_return": numeric_summary([
+                        private["named_episodes"][output_id][episode]["country_results"][iso]["cumulative_return"] for iso in common_countries
+                    ]),
+                    "cumulative_real_return": numeric_summary([
+                        private["named_episodes"][output_id][episode]["country_results"][iso]["cumulative_real_return"] for iso in common_countries
+                    ]),
+                    "maximum_drawdown": numeric_summary([
+                        private["named_episodes"][output_id][episode]["country_results"][iso]["maximum_drawdown"] for iso in common_countries
+                    ]),
+                }
+                for episode in sorted(EPISODES)
+            } if len(common_countries) >= 5 else None,
         }
     return private
 
@@ -532,8 +566,12 @@ def load_ken_french(body: bytes) -> dict[int, float]:
     monthly: dict[tuple[int, int], float] = {}
     for row in reader:
         year, month = (int(part) for part in row["month"].split("-"))
+        market_excess = float(row["mkt_rf"])
+        risk_free = float(row["rf"])
         value = float(row["market_total_return"])
-        if (year, month) in monthly or not math.isfinite(value) or value <= -1:
+        if not math.isclose(value, market_excess + risk_free, rel_tol=0.0, abs_tol=1e-12):
+            raise ValueError("Ken French total return arithmetic differs")
+        if (year, month) in monthly or not all(math.isfinite(item) for item in (market_excess, risk_free, value)) or value <= -1:
             raise ValueError("Ken French monthly value is invalid")
         monthly[(year, month)] = value
     if len(monthly) != 1200:
@@ -626,21 +664,52 @@ def validate_ecb(eonia_body: bytes, estr_body: bytes, index_body: bytes) -> dict
     index = parse(index_body, "EST.B.EU000A2QQF08.CI", "UNIT_MEASURE", "IX")
     if len(eonia) != 5311 or len(estr) != 1751 or len(index) != 1751:
         raise ValueError("ECB coverage differs")
-    changes = [index[position][1] / index[position - 1][1] - 1.0 for position in range(1, len(index))]
-    if any(not math.isfinite(value) or value <= -1 for value in changes):
-        raise ValueError("ECB compounded-index changes are invalid")
+    compounding = validate_estr_compounding(estr, index)
     return {
         "eonia": {"first_date": eonia[0][0].isoformat(), "last_date": eonia[-1][0].isoformat(), "observations": len(eonia)},
         "estr": {"first_date": estr[0][0].isoformat(), "last_date": estr[-1][0].isoformat(), "observations": len(estr)},
-        "estr_index": {"first_date": index[0][0].isoformat(), "last_date": index[-1][0].isoformat(), "observations": len(index), "validated_change_count": len(changes)},
+        "estr_index": {"first_date": index[0][0].isoformat(), "last_date": index[-1][0].isoformat(), "observations": len(index), **compounding},
     }
 
 
+def validate_estr_compounding(estr: list[tuple[date, float]], index: list[tuple[date, float]]) -> dict[str, Any]:
+    if [item[0] for item in estr] != [item[0] for item in index]:
+        raise ValueError("ECB rate and compounded-index dates differ")
+    maximum_error = 0.0
+    for position in range(1, len(index)):
+        previous_date, previous_index = index[position - 1]
+        current_date, current_index = index[position]
+        rate = estr[position - 1][1] / 100.0
+        day_count = (current_date - previous_date).days
+        if day_count < 1 or day_count > 4:
+            raise ValueError("ECB compounded-index day count differs")
+        expected = previous_index * (1.0 + rate * day_count / 360.0)
+        error = abs(current_index - expected)
+        maximum_error = max(maximum_error, error)
+        tolerance = max(5e-8, abs(current_index) * 5e-10)
+        if error > tolerance:
+            raise ValueError("ECB compounded index does not reproduce ESTR compounding")
+    return {"validated_compounding_steps": len(index) - 1, "maximum_absolute_reconstruction_error": maximum_error, "day_count": "ACT/360_previous_business_day_rate"}
+
+
 def panel_b_stress(annual: dict[str, dict[int, float]]) -> dict[str, Any]:
-    output: dict[str, Any] = {"named_episodes": {}, "exhaustive": {}}
+    labels = {
+        "aqr_commodity_excess_return": {"unit": "decimal_compounded_excess_return", "construction": "AQR long-only equal-weight commodity-futures excess-return index; no collateral return"},
+        "ken_french_us_equity_total_return": {"unit": "decimal_total_return", "construction": "Ken French U.S. market Mkt-RF plus RF"},
+        "world_bank_usd_gold_price_change": {"unit": "decimal_USD_spot_price_change", "construction": "World Bank Gold USD per troy ounce; no ETC fees or income"},
+    }
+    output: dict[str, Any] = {"named_episodes": {}, "exhaustive": {}, "series_metadata": labels}
     for source_id, rows in sorted(annual.items()):
         output["exhaustive"][source_id] = exhaustive_metrics(rows)
-        output["named_episodes"][source_id] = {episode: episode_metrics(rows, years) for episode, years in sorted(EPISODES.items())}
+        output["named_episodes"][source_id] = {}
+        for episode, years in sorted(EPISODES.items()):
+            metric = episode_metrics(rows, years)
+            output["named_episodes"][source_id][episode] = {
+                "status": "COMPLETE" if metric is not None else "INCOMPLETE",
+                "required_years": list(years),
+                "metric": metric,
+                **labels[source_id],
+            }
     return output
 
 
@@ -653,7 +722,7 @@ def correlation_regimes(common: dict[str, dict[int, dict[str, float]]], assets: 
         all_years = sorted(rows)
         if not all_years:
             continue
-        for year in range(min(all_years) + 10, max(all_years) + 2):
+        for year in range(min(all_years) + 10, max(all_years) + 1):
             lookback = list(range(year - 10, year))
             if any(item not in rows or "equity" not in rows[item] or "bond" not in rows[item] for item in lookback):
                 states[iso][year] = {"state": "UNCLASSIFIED_MISSING", "correlation": None}
@@ -693,12 +762,14 @@ def correlation_regimes(common: dict[str, dict[int, dict[str, float]]], assets: 
             runs.append({"country": iso, "state": current_state, "start_year": run[0][0], "end_year": run[-1][0], "maximum_drawdown": maximum_drawdown(item[1] for item in run)})
     window_rates: dict[str, dict[str, Any]] = {}
     for state in ("NON_POSITIVE_CORRELATION", "POSITIVE_CORRELATION"):
-        selected = [entry for entry in windows if states[entry["country"]].get(entry["start_year"], {}).get("state") == state]
-        window_rates[state] = {
-            hurdle: (sum(bool(entry[hurdle]) for entry in selected) / len(selected) if selected else None)
-            for hurdle in ("BILL_RATE_PROXY_PLUS_2_5_SUCCESS", "INFLATION_PLUS_3_SUCCESS")
-        }
-        window_rates[state]["window_count"] = len(selected)
+        window_rates[state] = {}
+        for comparator in sorted(COMPARATORS):
+            selected = [entry for entry in windows if entry["comparator"] == comparator and states[entry["country"]].get(entry["start_year"], {}).get("state") == state]
+            window_rates[state][comparator] = {
+                hurdle: (sum(bool(entry[hurdle]) for entry in selected) / len(selected) if selected else None)
+                for hurdle in ("BILL_RATE_PROXY_PLUS_2_5_SUCCESS", "INFLATION_PLUS_3_SUCCESS")
+            }
+            window_rates[state][comparator]["window_count"] = len(selected)
     state_counts = Counter(item["state"] for country in states.values() for item in country.values())
     return {
         "state_counts": dict(sorted(state_counts.items())),
@@ -727,9 +798,20 @@ def public_summary(private: dict[str, Any]) -> dict[str, Any]:
             episodes[series_id][episode] = {
                 "country_count": len(results),
                 "excluded_country_count": len(item["excluded_countries"]),
+                "exclusion_reason_count": sum(len(reasons) for reasons in item["exclusion_reasons"].values()),
                 "cumulative_return": numeric_summary([value["cumulative_return"] for value in results.values()]),
+                "cumulative_real_return": numeric_summary([value["cumulative_real_return"] for value in results.values()]),
                 "maximum_drawdown": numeric_summary([value["maximum_drawdown"] for value in results.values()]),
+                "recovery_status_counts": dict(sorted(Counter(value["recovery"]["status"] for value in results.values()).items())),
             }
+    common_sensitivity = {
+        series_id: {
+            "status": item["status"],
+            "country_count": len(item["countries"]),
+            "episode_statistics": item["episode_statistics"],
+        }
+        for series_id, item in sorted(stress["common_episode_country_sensitivity"].items())
+    }
     public_base_rates: dict[str, Any] = {}
     for comparator, hurdles in sorted(private["base_rates"].items()):
         public_base_rates[comparator] = {}
@@ -760,6 +842,7 @@ def public_summary(private: dict[str, Any]) -> dict[str, Any]:
         "base_rates": public_base_rates,
         "panel_a_exhaustive": exhaustive,
         "panel_a_named_episodes": episodes,
+        "panel_a_common_episode_sensitivity": common_sensitivity,
         "panel_b": private["panel_b_stress"],
         "correlation_regimes": {
             "state_counts": correlation["state_counts"],
@@ -767,6 +850,13 @@ def public_summary(private: dict[str, Any]) -> dict[str, Any]:
             "annual_return_summaries": correlation["annual_return_summaries"],
             "window_hurdle_rates": correlation["window_hurdle_rates"],
             "a2_state_run_drawdown_summaries": run_summaries,
+        },
+        "deep_vs_modern_comparison": {
+            "status": "DEFERRED_TO_CONVERGENCE_PACKAGE",
+            "reason": "The exact D4 input contract prohibits D1 modern candidate outcomes. This runner publishes frequency-labelled annual D4 stress and recovery evidence only; the later owner package must place it beside independently reviewed monthly D1 evidence without treating the estimators as identical.",
+            "d4_frequency": "annual",
+            "d1_frequency": "monthly",
+            "d1_value_consumed": False,
         },
         "source_semantics": private["source_semantics"],
     }
@@ -796,6 +886,8 @@ def render_memo(summary: dict[str, Any]) -> str:
         "## Boundaries",
         "",
         "No exact pre-2005 six-sleeve portfolio was constructed. JST country-local assets, Ken French U.S. equity, AQR commodity excess returns, World Bank USD gold prices, and ECB EUR cash context remain separate evidence panels.",
+        "",
+        "The exact input contract excludes D1 modern candidate outcomes, so the annual D4 evidence is placed beside monthly D1 evidence only in the later convergence package. No hidden D1 value was consumed here.",
         "",
         *[f"- `{item}`" for item in DISCLAIMERS],
         "",
@@ -856,11 +948,12 @@ def _terminal_receipt(status: str, runner_sha: str, failure: str | None, private
 
 def main() -> int:
     runner_sha = _validate_contract()
-    _create_marker(runner_sha)
     try:
+        _create_marker(runner_sha)
         private, public = calculate()
         private_body = canonical_json(private)
         atomic_write(PRIVATE_RESULT, private_body)
+        atomic_write(PUBLIC_MEMO, render_memo(public).encode("utf-8"), 0o644)
         receipt = _terminal_receipt("completed", runner_sha, None, sha256_bytes(private_body))
         private_receipt_body = canonical_json(receipt)
         atomic_write(PRIVATE_RECEIPT, private_receipt_body)
@@ -871,15 +964,18 @@ def main() -> int:
             "public_result": public,
         }
         atomic_write(PUBLIC_RECEIPT, json.dumps(public_receipt, indent=2, sort_keys=True, allow_nan=False).encode("utf-8") + b"\n", 0o644)
-        atomic_write(PUBLIC_MEMO, render_memo(public).encode("utf-8"), 0o644)
         return 0
     except Exception as exc:  # terminal failure must be durable after marker visibility
+        if not MARKER.is_file():
+            raise
         failure = f"{type(exc).__name__}: {exc}"
         receipt = _terminal_receipt("terminal_failure", runner_sha, failure)
         private_receipt_body = canonical_json(receipt)
-        atomic_write(PRIVATE_RECEIPT, private_receipt_body)
+        if not PRIVATE_RECEIPT.exists():
+            atomic_write(PRIVATE_RECEIPT, private_receipt_body)
         public_receipt = {**receipt, "artifact": "d4_deep_history_public_receipt", "private_terminal_receipt_sha256": sha256_bytes(private_receipt_body), "public_result": None}
-        atomic_write(PUBLIC_RECEIPT, json.dumps(public_receipt, indent=2, sort_keys=True).encode("utf-8") + b"\n", 0o644)
+        if not PUBLIC_RECEIPT.exists():
+            atomic_write(PUBLIC_RECEIPT, json.dumps(public_receipt, indent=2, sort_keys=True).encode("utf-8") + b"\n", 0o644)
         return 1
 
 

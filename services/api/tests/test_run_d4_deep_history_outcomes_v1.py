@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -69,6 +71,11 @@ def test_episode_drawdown_includes_initial_wealth():
     assert result["maximum_drawdown"] == pytest.approx(-0.10)
 
 
+def test_named_episode_recovery_cannot_absorb_later_unrelated_loss():
+    result = d4.episode_recovery({1993: 0.10, 1994: 0.05, 1995: -0.20, 1996: 0.30}, (1994,))
+    assert result == {"status": "NO_UNDERWATER_EPISODE", "duration_years": 0, "recovery_year": 1994}
+
+
 def test_level_change_requires_preceding_december_and_twelve_months():
     levels = {(1999, 12): 100.0}
     for month in range(1, 13):
@@ -114,6 +121,128 @@ def test_one_shot_marker_precedes_retry_and_binds_runner(monkeypatch, tmp_path: 
     assert marker["runner_sha256"] == "a" * 64
     with pytest.raises(FileExistsError, match="retry prohibited"):
         d4._create_marker("a" * 64)
+
+
+def test_marker_modes_ignore_restrictive_umask(monkeypatch, tmp_path: Path):
+    root = tmp_path / "private"
+    monkeypatch.setattr(d4, "PRIVATE_ROOT", root)
+    monkeypatch.setattr(d4, "MARKER", root / "attempt-consumed.json")
+    monkeypatch.setattr(d4, "PUBLIC_RECEIPT", tmp_path / "public.json")
+    monkeypatch.setattr(d4, "PUBLIC_MEMO", tmp_path / "memo.md")
+    previous = os.umask(0o277)
+    try:
+        d4._create_marker("b" * 64)
+    finally:
+        os.umask(previous)
+    assert root.stat().st_mode & 0o777 == 0o700
+    assert (root / "attempt-consumed.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_visible_marker_failure_writes_both_receipts(monkeypatch, tmp_path: Path):
+    root = tmp_path / "private"
+    monkeypatch.setattr(d4, "PRIVATE_ROOT", root)
+    monkeypatch.setattr(d4, "MARKER", root / "attempt-consumed.json")
+    monkeypatch.setattr(d4, "PRIVATE_RECEIPT", root / "terminal-receipt.json")
+    monkeypatch.setattr(d4, "PRIVATE_RESULT", root / "result.json")
+    monkeypatch.setattr(d4, "PUBLIC_RECEIPT", tmp_path / "public.json")
+    monkeypatch.setattr(d4, "PUBLIC_MEMO", tmp_path / "memo.md")
+    monkeypatch.setattr(d4, "_validate_contract", lambda: "c" * 64)
+    real_fsync = d4.os.fsync
+    calls = {"count": 0}
+
+    def fail_parent_once(descriptor):
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise OSError("synthetic parent fsync failure")
+        return real_fsync(descriptor)
+
+    monkeypatch.setattr(d4.os, "fsync", fail_parent_once)
+    assert d4.main() == 1
+    assert (root / "attempt-consumed.json").exists()
+    assert (root / "terminal-receipt.json").exists()
+    assert (tmp_path / "public.json").exists()
+
+
+def test_atomic_write_never_overwrites(tmp_path: Path):
+    path = tmp_path / "receipt.json"
+    d4.atomic_write(path, b"first")
+    with pytest.raises(FileExistsError):
+        d4.atomic_write(path, b"second")
+    assert path.read_bytes() == b"first"
+
+
+def test_estr_index_must_reconstruct_from_prior_rate_and_act_360():
+    dates = [date(2020, 1, 2), date(2020, 1, 3), date(2020, 1, 6)]
+    rates = [(dates[0], 1.0), (dates[1], 2.0), (dates[2], 3.0)]
+    first = 100.0
+    second = first * (1 + 0.01 / 360)
+    third = second * (1 + 0.02 * 3 / 360)
+    indexes = [(dates[0], first), (dates[1], second), (dates[2], third)]
+    assert d4.validate_estr_compounding(rates, indexes)["validated_compounding_steps"] == 2
+    indexes[-1] = (dates[-1], third + 0.01)
+    with pytest.raises(ValueError, match="does not reproduce"):
+        d4.validate_estr_compounding(rates, indexes)
+
+
+def test_ken_french_total_return_arithmetic_is_verified():
+    rows = ["month,mkt_rf,rf,market_total_return"]
+    for year in range(2000, 2001):
+        for month in range(1, 13):
+            rows.append(f"{year}-{month:02d},0.01,0.001,0.011")
+    body = ("\n".join(rows) + "\n").encode("ascii")
+    with pytest.raises(ValueError, match="coverage differs"):
+        d4.load_ken_french(body)
+    bad = body.replace(b",0.011\n", b",0.012\n", 1)
+    with pytest.raises(ValueError, match="arithmetic differs"):
+        d4.load_ken_french(bad)
+
+
+def test_correlation_states_exclude_year_without_outcome_and_group_comparators():
+    assets = {"AAA": {}}
+    common = {"AAA": {}}
+    for offset, year in enumerate(range(2000, 2020)):
+        row = {"equity": 0.01 * ((offset % 5) - 2), "bond": 0.005 * (((offset * 2) % 7) - 3), "bill_rate_proxy": 0.01, "inflation": 0.02}
+        for name, weights in d4.COMPARATORS.items():
+            row[name] = weights[0] * row["equity"] + weights[1] * row["bond"] + weights[2] * row["bill_rate_proxy"]
+        assets["AAA"][year] = dict(row)
+        common["AAA"][year] = dict(row)
+    windows = d4.seven_year_windows(common)
+    result = d4.correlation_regimes(common, assets, windows)
+    assert sum(result["state_counts"].values()) == 10
+    for state in ("NON_POSITIVE_CORRELATION", "POSITIVE_CORRELATION"):
+        assert set(result["window_hurdle_rates"][state]) == set(d4.COMPARATORS)
+
+
+def test_stress_reports_missing_fields_and_recomputes_common_episode_sample():
+    years = [1929, 1930, 1931, 1932, 1945, 1946, 1947, 1948, 1972, 1973, 1974, 1993, 1994]
+    common = {}
+    assets = {}
+    for country in ["A", "B", "C", "D", "E", "F"]:
+        common[country] = {}
+        assets[country] = {}
+        for year in years:
+            if country == "F" and year == 1931:
+                continue
+            row = {"equity": 0.03, "bond": 0.01, "bill_rate_proxy": 0.005, "inflation": 0.02}
+            for name, weights in d4.COMPARATORS.items():
+                row[name] = weights[0] * row["equity"] + weights[1] * row["bond"] + weights[2] * row["bill_rate_proxy"]
+            common[country][year] = dict(row)
+            assets[country][year] = dict(row)
+    result = d4.panel_a_stress(common, assets)
+    item = result["named_episodes"]["A2_balanced__COMMON_COMPARATOR"]["DEFLATION_1931"]
+    assert item["exclusion_reasons"]["F"] == ["1931:A2_balanced_or_inflation_absent"]
+    sensitivity = result["common_episode_country_sensitivity"]["A2_balanced__COMMON_COMPARATOR"]
+    assert sensitivity["status"] == "AVAILABLE"
+    assert sensitivity["countries"] == ["A", "B", "C", "D", "E"]
+    assert sensitivity["episode_statistics"]["BOND_SHOCK_1994"]["country_count"] == 5
+
+
+def test_panel_b_results_carry_source_labels_and_completeness():
+    result = d4.panel_b_stress({"world_bank_usd_gold_price_change": {1973: 0.10, 1974: 0.20}})
+    episode = result["named_episodes"]["world_bank_usd_gold_price_change"]["STAGFLATION_1973_74"]
+    assert episode["status"] == "COMPLETE"
+    assert episode["unit"] == "decimal_USD_spot_price_change"
+    assert "no ETC" in episode["construction"]
 
 
 def test_invalid_return_fails_closed():
