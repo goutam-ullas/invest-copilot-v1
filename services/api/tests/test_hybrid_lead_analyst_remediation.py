@@ -63,6 +63,16 @@ def test_materializes_v14_missing_fields_from_existing_evidence():
         "source": "upcoming_catalyst_feed",
     }]
     assert verdict["_catalyst_disposition"] == "materialized_from_upcoming_feed"
+    assert verdict["_case_evidence_provenance"] == {
+        "bull": {
+            "agent_authored_count": 0, "materialized_count": 2,
+            "final_count": 2, "source": "structured_tool_evidence",
+        },
+        "bear": {
+            "agent_authored_count": 0, "materialized_count": 2,
+            "final_count": 2, "source": "structured_tool_evidence",
+        },
+    }
 
 
 def test_legacy_citation_pool_reads_tool_derived_evidence():
@@ -130,6 +140,62 @@ def test_partial_agent_case_is_merged_with_tool_evidence():
     assert verdict["bear_cases"][0]["title"] == "Agent risk"
     assert len(verdict["bull_cases"]) >= 2
     assert len(verdict["bear_cases"]) >= 2
+    assert verdict["_bull_cases_source"] == "agent_authored_plus_structured_tool_evidence"
+    assert verdict["_bear_cases_source"] == "agent_authored_plus_structured_tool_evidence"
+    assert verdict["_case_evidence_provenance"]["bull"]["agent_authored_count"] == 1
+    assert verdict["_case_evidence_provenance"]["bull"]["materialized_count"] == 2
+
+
+def test_direct_terminal_cases_are_not_mislabeled_as_materialized():
+    bull, bear = _blocks()
+    verdict = {
+        "bull_cases": bull["items"],
+        "bear_cases": bear["items"],
+        "risks": bear["items"],
+    }
+    _materialize_structured_evidence(verdict)
+    assert verdict["_bull_cases_source"] == "agent_authored_terminal_response"
+    assert verdict["_bear_cases_source"] == "agent_authored_terminal_response"
+    assert verdict["_case_evidence_provenance"]["bull"]["materialized_count"] == 0
+
+
+def test_genuinely_absent_cases_remain_absent_and_fail_completeness():
+    verdict = {"bull_cases": [], "bear_cases": [], "risks": []}
+    _materialize_structured_evidence(verdict)
+    assert verdict["_bull_cases_source"] == "absent"
+    assert verdict["_bear_cases_source"] == "absent"
+    assert verdict["_case_evidence_provenance"]["bull"]["final_count"] == 0
+    assert "bull_cases_require_two_usable_entries" in _structured_completeness_errors(verdict)
+
+
+def test_materialization_provenance_is_idempotent():
+    bull, bear = _blocks()
+    verdict = {
+        "bull_cases": [], "bear_cases": [], "risks": [],
+        "_tool_derived": {"bull_champion": bull, "adversarial_challenge": bear},
+    }
+    _materialize_structured_evidence(verdict)
+    first = verdict["_case_evidence_provenance"]
+    _materialize_structured_evidence(verdict)
+    assert verdict["_case_evidence_provenance"] == first
+    assert verdict["_bull_cases_source"] == "structured_tool_evidence"
+
+
+def test_inconsistent_case_provenance_fails_completeness():
+    bull, bear = _blocks()
+    verdict = {
+        "bull_cases": bull["items"], "bear_cases": bear["items"],
+        "risks": bear["items"], "catalysts": [],
+        "_catalyst_disposition": "none_identified",
+        "_citation_disposition": "canonical_internal_analysis_uncited",
+        "_case_evidence_provenance": {
+            "bull": {"agent_authored_count": 0, "materialized_count": 1, "final_count": 2},
+            "bear": {"agent_authored_count": 2, "materialized_count": 0, "final_count": 2},
+        },
+    }
+    assert "bull_case_provenance_invalid" in _structured_completeness_errors(verdict)
+    _materialize_structured_evidence(verdict)
+    assert "case_evidence_provenance_invalid_prior" in _structured_completeness_errors(verdict)
 
 
 def test_mapping_preserves_run_context_and_materialized_evidence():
@@ -148,12 +214,17 @@ def test_mapping_preserves_run_context_and_materialized_evidence():
         },
         "_catalyst_disposition": "agent_authored",
         "_citation_disposition": "narrative_cited_subset",
+        "_case_evidence_provenance": {
+            "bull": {"agent_authored_count": 2, "materialized_count": 0, "final_count": 2, "source": "agent_authored_terminal_response"},
+            "bear": {"agent_authored_count": 2, "materialized_count": 0, "final_count": 2, "source": "agent_authored_terminal_response"},
+        },
     }
     mapped = map_verdict_to_debate_format(verdict)
     assert mapped["_run_price_context"]["price"] == 480.35
     assert mapped["bull_champion"] == bull
     assert mapped["adversarial_challenge"] == bear
     assert mapped["risks"] == bear["items"]
+    assert mapped["_case_evidence_provenance"] == verdict["_case_evidence_provenance"]
 
 
 def test_run_binds_price_and_applies_hybrid_anchor_before_narrative(monkeypatch):

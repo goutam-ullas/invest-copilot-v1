@@ -1391,6 +1391,34 @@ def _materialize_structured_evidence(
     ] if isinstance(verdict.get("bear_cases"), list) else []
     verdict["bull_cases"] = existing_bull
     verdict["bear_cases"] = existing_bear
+    prior_provenance = (
+        verdict.get("_case_evidence_provenance")
+        if isinstance(verdict.get("_case_evidence_provenance"), dict)
+        else {}
+    )
+
+    def _prior_counts(side: str, final_count: int) -> tuple[int, int] | None:
+        item = prior_provenance.get(side)
+        if not isinstance(item, dict):
+            return None
+        authored = item.get("agent_authored_count")
+        materialized = item.get("materialized_count")
+        recorded_final = item.get("final_count")
+        if (
+            type(authored) is int and authored >= 0
+            and type(materialized) is int and materialized >= 0
+            and recorded_final == final_count
+            and authored + materialized == final_count
+        ):
+            return authored, materialized
+        return None
+
+    prior_bull = _prior_counts("bull", len(existing_bull))
+    prior_bear = _prior_counts("bear", len(existing_bear))
+    if prior_provenance and (prior_bull is None or prior_bear is None):
+        verdict["_case_evidence_provenance_invalid_prior"] = True
+    authored_bull_count = prior_bull[0] if prior_bull else len(existing_bull)
+    authored_bear_count = prior_bear[0] if prior_bear else len(existing_bear)
 
     if len(existing_bull) < 2:
         additions = _cases_from_block(bull_block, side="bull")
@@ -1398,16 +1426,44 @@ def _materialize_structured_evidence(
         verdict["bull_cases"] = existing_bull + [
             case for case in additions if case["body"].lower() not in seen
         ]
-        if additions:
-            verdict["_bull_cases_source"] = "structured_tool_evidence"
+        materialized_bull_count = len(verdict["bull_cases"]) - authored_bull_count
+    else:
+        materialized_bull_count = prior_bull[1] if prior_bull else 0
     if len(existing_bear) < 2:
         additions = _cases_from_block(bear_block, side="bear")
         seen = {case["body"].lower() for case in existing_bear}
         verdict["bear_cases"] = existing_bear + [
             case for case in additions if case["body"].lower() not in seen
         ]
-        if additions:
-            verdict["_bear_cases_source"] = "structured_tool_evidence"
+        materialized_bear_count = len(verdict["bear_cases"]) - authored_bear_count
+    else:
+        materialized_bear_count = prior_bear[1] if prior_bear else 0
+
+    def _source(authored: int, materialized: int) -> str:
+        if authored and materialized:
+            return "agent_authored_plus_structured_tool_evidence"
+        if authored:
+            return "agent_authored_terminal_response"
+        if materialized:
+            return "structured_tool_evidence"
+        return "absent"
+
+    verdict["_bull_cases_source"] = _source(authored_bull_count, materialized_bull_count)
+    verdict["_bear_cases_source"] = _source(authored_bear_count, materialized_bear_count)
+    verdict["_case_evidence_provenance"] = {
+        "bull": {
+            "agent_authored_count": authored_bull_count,
+            "materialized_count": materialized_bull_count,
+            "final_count": len(verdict["bull_cases"]),
+            "source": verdict["_bull_cases_source"],
+        },
+        "bear": {
+            "agent_authored_count": authored_bear_count,
+            "materialized_count": materialized_bear_count,
+            "final_count": len(verdict["bear_cases"]),
+            "source": verdict["_bear_cases_source"],
+        },
+    }
 
     existing_risks = []
     raw_risks = verdict.get("risks")
@@ -1490,6 +1546,25 @@ def _structured_completeness_errors(verdict: dict[str, Any]) -> list[str]:
         errors.append("bull_cases_require_two_usable_entries")
     if len([x for x in bear_cases if _normalize_case(x, "Bear case")]) < 2:
         errors.append("bear_cases_require_two_usable_entries")
+    provenance = verdict.get("_case_evidence_provenance")
+    if verdict.get("_case_evidence_provenance_invalid_prior") is True:
+        errors.append("case_evidence_provenance_invalid_prior")
+    if provenance is not None:
+        for side, cases in (("bull", bull_cases), ("bear", bear_cases)):
+            item = provenance.get(side) if isinstance(provenance, dict) else None
+            if not isinstance(item, dict):
+                errors.append(f"{side}_case_provenance_invalid")
+                continue
+            authored = item.get("agent_authored_count")
+            materialized = item.get("materialized_count")
+            final = item.get("final_count")
+            if not (
+                type(authored) is int and authored >= 0
+                and type(materialized) is int and materialized >= 0
+                and final == len(cases)
+                and authored + materialized == final
+            ):
+                errors.append(f"{side}_case_provenance_invalid")
     if not [x for x in risks if _normalize_case(x, "Risk")]:
         errors.append("risks_missing")
     if verdict.get("catalysts") is None or not verdict.get("_catalyst_disposition"):
@@ -2750,6 +2825,7 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         "_run_price_context": verdict.get("_run_price_context"),
         "_bull_cases_source": verdict.get("_bull_cases_source"),
         "_bear_cases_source": verdict.get("_bear_cases_source"),
+        "_case_evidence_provenance": verdict.get("_case_evidence_provenance"),
         "_risks_source": verdict.get("_risks_source"),
         "_catalyst_disposition": verdict.get("_catalyst_disposition"),
         "_citation_disposition": verdict.get("_citation_disposition"),

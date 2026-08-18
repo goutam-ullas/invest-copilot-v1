@@ -71,7 +71,9 @@ def _safe_float(v: Any) -> float | None:
 
 # ── Public API ───────────────────────────────────────────────────────────────
 
-def run_etf_verdict(symbol: str, region: str = "us") -> dict:
+def run_etf_verdict(
+    symbol: str, region: str = "us", *, persist_outputs: bool = True,
+) -> dict:
     """Generate a verdict for an ETF. Always returns {"ok": bool, ...}. Never raises."""
     if not ETF_VERDICT_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
@@ -83,6 +85,13 @@ def run_etf_verdict(symbol: str, region: str = "us") -> dict:
 
         # Ensure etf_analysis exists
         analysis = fetch_etf_analysis(sym, region)
+        if not analysis and not persist_outputs:
+            return {
+                "ok": False,
+                "symbol": sym,
+                "error": "evaluation_requires_existing_etf_analysis",
+                "persistence_mode": "evaluation_only",
+            }
         if not analysis:
             log.info("run_etf_verdict(%s): no analysis, running etf_analysis first", sym)
             run_result = run_etf_analysis(sym, region)
@@ -100,19 +109,18 @@ def run_etf_verdict(symbol: str, region: str = "us") -> dict:
         else:
             verdict_data = _rule_based_verdict(sym, asset_class, analysis)
 
-        # Persist verdict to etf_analysis table
-        eng = get_engine()
-        with eng.connect() as conn:
-            _persist_verdict_to_etf_analysis(
-                conn, sym, region,
-                verdict=verdict_data["verdict"],
-                thesis=verdict_data["thesis"],
-                conviction=verdict_data["conviction"],
-            )
-            conn.commit()
-
-        # Write to analyst_research for unified research cards
-        _write_to_analyst_research(sym, region, verdict_data, analysis)
+        if persist_outputs:
+            # Persist verdict to etf_analysis table and unified research cards.
+            eng = get_engine()
+            with eng.connect() as conn:
+                _persist_verdict_to_etf_analysis(
+                    conn, sym, region,
+                    verdict=verdict_data["verdict"],
+                    thesis=verdict_data["thesis"],
+                    conviction=verdict_data["conviction"],
+                )
+                conn.commit()
+            _write_to_analyst_research(sym, region, verdict_data, analysis)
 
         log.info(
             "run_etf_verdict(%s): %s conviction=%d model=%s",
@@ -128,6 +136,7 @@ def run_etf_verdict(symbol: str, region: str = "us") -> dict:
             "risks": verdict_data.get("risks", ""),
             "conviction": verdict_data["conviction"],
             "model_version": verdict_data.get("model_version", "etf_verdict_rule_v1"),
+            "persistence_mode": "write" if persist_outputs else "evaluation_only",
         }
 
     except Exception as e:

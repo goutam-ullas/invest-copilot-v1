@@ -204,7 +204,7 @@ def test_equity_etf_verdict_llm_mocked(db_engine, monkeypatch):
     }
     monkeypatch.setattr(
         "app.integrations.openai_llm.call_openai_json",
-        lambda system, user, schema: mock_llm_response,
+        lambda system, user, schema, **kwargs: mock_llm_response,
     )
 
     from app.engines.etf_verdict_engine import _equity_etf_verdict
@@ -271,7 +271,7 @@ def test_run_etf_verdict_full_flow(db_engine, monkeypatch):
     }
     monkeypatch.setattr(
         "app.integrations.openai_llm.call_openai_json",
-        lambda system, user, schema: mock_llm,
+        lambda system, user, schema, **kwargs: mock_llm,
     )
 
     # Mock write_research to use SQLite-compatible SQL (avoids CAST AS jsonb)
@@ -318,6 +318,35 @@ def test_disabled_by_env_var(monkeypatch):
     assert result["ok"] is True
     assert result["skipped"] is True
     assert result["reason"] == "feature_disabled"
+
+
+def test_evaluation_only_etf_verdict_does_not_persist(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.etf_verdict_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.etf_analysis_engine.get_engine", lambda: db_engine)
+    _seed_etf_reference(db_engine, "EVAL", "equity")
+    _seed_etf_analysis(db_engine, "EVAL", "equity", etf_score=72)
+    monkeypatch.setattr(
+        "app.integrations.openai_llm.call_openai_json",
+        lambda *args, **kwargs: {
+            "verdict": "NEUTRAL", "thesis": "Evaluation only.", "risks": "Market risk.",
+            "conviction": 55, "key_strengths": [], "key_concerns": [],
+        },
+    )
+    monkeypatch.setattr(
+        "app.engines.analyst_modules.persistence.write_research",
+        lambda **kwargs: pytest.fail("evaluation-only path attempted analyst_research write"),
+    )
+
+    from app.engines.etf_verdict_engine import run_etf_verdict
+    result = run_etf_verdict("EVAL", persist_outputs=False)
+    assert result["ok"] is True
+    assert result["persistence_mode"] == "evaluation_only"
+    with db_engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT verdict, verdict_thesis, verdict_conviction FROM etf_analysis "
+            "WHERE symbol = 'EVAL'"
+        )).fetchone()
+    assert tuple(row) == (None, None, None)
 
 
 def test_etf_routing_in_analyst_detects_etf(db_engine, monkeypatch):
