@@ -1,0 +1,202 @@
+{
+  "authority": {
+    "allocation": false,
+    "automatic_portfolio_use": false,
+    "candidate_admission": false,
+    "deployment": false,
+    "historical_outcome_access": false,
+    "orders": false,
+    "risk_point_selection": false,
+    "trades": false
+  },
+  "candidate_order": [
+    "qv_long_only",
+    "global_small_value",
+    "global_multifactor",
+    "global_momentum"
+  ],
+  "decision_rule": {
+    "eligible_inputs": [
+      "legal_and_retail_access",
+      "fund_structure",
+      "factor_methodology",
+      "universe_and_diversification",
+      "fees",
+      "income_treatment",
+      "eur_listing",
+      "operational_fit"
+    ],
+    "forbidden_inputs": [
+      "fund_return",
+      "benchmark_return",
+      "tracking_record_rank",
+      "realized_alpha",
+      "realized_drawdown",
+      "realized_sharpe"
+    ],
+    "rule": "Select one exact expression only when its documented construction matches the frozen class without an additional material factor; otherwise hold the class before outcomes."
+  },
+  "program_id": "d5_factor_satellite_dose:f1:v1",
+  "records": {
+    "global_momentum": {
+      "content_sanity": {
+        "first_last_observations": "NOT_APPLICABLE_NO_TIME_SERIES_ADMITTED",
+        "reviewed_fields": {
+          "accumulating": true,
+          "domicile": "Ireland",
+          "factor": "momentum",
+          "isin": "IE00BP3QZ825",
+          "listing_currency": "EUR",
+          "physical": true,
+          "ter_bps": 25,
+          "ticker": "IS3R",
+          "ucits": true,
+          "venue": "XETRA"
+        },
+        "sign_distribution": "NOT_APPLICABLE_METADATA_ONLY",
+        "units_interpretation": "ter_bps is annual fund expense in basis points; listing currency is not currency hedging"
+      },
+      "expression": {
+        "fund_name": "iShares Edge MSCI World Momentum Factor UCITS ETF",
+        "isin": "IE00BP3QZ825",
+        "listing_currency": "EUR",
+        "ticker": "IS3R",
+        "venue": "XETRA"
+      },
+      "factor_fidelity": "Developed-world large/mid equity selected for momentum; no additional factor is part of the declared expression.",
+      "operational_status": {
+        "ibkr_contract": "QUALIFIED_READ_ONLY_XETRA_CONID_183908189",
+        "prospective_execution_evidence": "PENDING",
+        "securities_lending_review": "COMPLETE_CURRENT_DISCLOSURES",
+        "tax_measurement": "PROVISIONAL"
+      },
+      "official_sources": [
+        "https://www.ishares.com/de/privatanleger/de/produkte/270051/ishares-msci-world-momentum-factor-ucits-etf",
+        "https://www.ishares.com/de/individual/de/literature/fact-sheet/iwmo-ishares-edge-msci-world-momentum-factor-ucits-etf-fund-fact-sheet-en-de.pdf"
+      ],
+      "selection_rationale": "Direct single-factor expression, established UCITS structure, accumulating Irish share class, and exact EUR Xetra line.",
+      "status": "SELECTED_FOR_F2_SOURCE_BINDING_ONLY"
+    },
+    "global_multifactor": {
+      "alternatives": [
+        {
+          "expense_bps": 20,
+          "fund_name": "JPM Global Equity Multi-Factor UCITS ETF - USD (acc)",
+          "isin": "IE00BJRCLL96",
+          "mismatch": "Documented value, quality, and momentum construction omits the frozen size factor.",
+          "ticker": "JPGL",
+          "venue": "XETRA"
+        },
+        {
+          "expense_bps": 30,
+          "fund_name": "iShares STOXX World Equity Multifactor UCITS ETF",
+          "isin": "IE00BZ0PKT83",
+          "mismatch": "Includes value, quality, momentum, and size but also an unapproved low-volatility factor.",
+          "ticker": "IBCZ",
+          "venue": "XETRA"
+        }
+      ],
+      "content_sanity": {
+        "first_last_observations": "NOT_APPLICABLE_NO_TIME_SERIES_ADMITTED",
+        "reviewed_fields": {
+          "iShares_factors": [
+            "momentum",
+            "quality",
+            "value",
+            "low_volatility",
+            "size"
+          ],
+          "iShares_isin": "IE00BZ0PKT83",
+          "jpm_factors": [
+            "value",
+            "quality",
+            "momentum"
+          ],
+          "jpm_isin": "IE00BJRCLL96"
+        },
+        "sign_distribution": "NOT_APPLICABLE_METADATA_ONLY",
+        "units_interpretation": "expense_bps is annual fund expense in basis points"
+      },
+      "official_sources": [
+        "https://am.jpmorgan.com/content/dam/jpm-am-aem/emea/regional/en/regulatory/product-list/etf-product-list-emea.pdf",
+        "https://www.ishares.com/nl/particuliere-belegger/nl/producten/277246/ishares-factorselect-msci-world-ucits-etf"
+      ],
+      "selection_rationale": "No bounded candidate exactly implements the frozen four-factor class. Holding avoids changing the hypothesis or accepting an extra factor before outcomes.",
+      "status": "HELD_FACTOR_FIDELITY_MISMATCH"
+    },
+    "global_small_value": {
+      "alternatives": [
+        {
+          "expense_bps": 39,
+          "fund_name": "Avantis Global Small Cap Value UCITS ETF",
+          "isin": "IE0003R87OG3",
+          "mismatch": "The active construction deliberately adds higher profitability to the frozen small-value class.",
+          "ticker": "AVWS",
+          "venue": "XETRA"
+        }
+      ],
+      "content_sanity": {
+        "first_last_observations": "NOT_APPLICABLE_NO_TIME_SERIES_ADMITTED",
+        "reviewed_fields": {
+          "accumulating": true,
+          "domicile": "Ireland",
+          "factor": "small_cap_value_with_profitability_screen",
+          "isin": "IE0003R87OG3",
+          "listing_currency": "EUR",
+          "ocf_bps": 39,
+          "physical": true,
+          "ticker": "AVWS",
+          "ucits": true,
+          "venue": "XETRA"
+        },
+        "sign_distribution": "NOT_APPLICABLE_METADATA_ONLY",
+        "units_interpretation": "ocf_bps is annual ongoing charge in basis points; listing currency is not currency hedging"
+      },
+      "official_sources": [
+        "https://www.avantisinvestors.com/ucitsetf/avantis-global-small-cap-value-ucits-etf/",
+        "https://res.avantisinvestors.com/Avantis/ucits-etfs/PRIIP-Avantis-Global-Small-Cap-Value-UCITS-ETF-NL.pdf"
+      ],
+      "selection_rationale": "No bounded globally diversified UCITS expression implements small-cap value without an additional material factor; AVWS is held because profitability is deliberate, not incidental.",
+      "status": "HELD_FACTOR_FIDELITY_MISMATCH"
+    },
+    "qv_long_only": {
+      "content_sanity": {
+        "first_last_observations": "NOT_APPLICABLE_NO_TIME_SERIES_ADMITTED",
+        "reviewed_fields": {
+          "accumulating": true,
+          "domicile": "Ireland",
+          "factor": "lower_valuation_and_higher_profitability",
+          "isin": "IE000RJECXS5",
+          "listing_currency": "EUR",
+          "ocf_bps": 22,
+          "physical": true,
+          "ticker": "AVWC",
+          "ucits": true,
+          "venue": "XETRA"
+        },
+        "sign_distribution": "NOT_APPLICABLE_METADATA_ONLY",
+        "units_interpretation": "ocf_bps is annual ongoing charge in basis points; listing currency is not currency hedging"
+      },
+      "expression": {
+        "fund_name": "Avantis Global Equity UCITS ETF",
+        "isin": "IE000RJECXS5",
+        "listing_currency": "EUR",
+        "ticker": "AVWC",
+        "venue": "XETRA"
+      },
+      "factor_fidelity": "Broad developed-market all-cap equity with systematic lower-valuation and higher-profitability emphasis; related to, but not inherited from, the excluded Claude long-short QV book.",
+      "operational_status": {
+        "ibkr_contract": "QUALIFIED_READ_ONLY_XETRA_CONID_732963360",
+        "prospective_execution_evidence": "PENDING",
+        "securities_lending_review": "COMPLETE_CURRENT_DISCLOSURES",
+        "tax_measurement": "PROVISIONAL"
+      },
+      "official_sources": [
+        "https://www.avantisinvestors.com/ucitsetf/avantis-global-equity-ucits-etf/"
+      ],
+      "selection_rationale": "Single-fund expression directly implements the declared valuation-plus-profitability idea with less policy and trading complexity than a two-fund quality/value basket.",
+      "status": "SELECTED_FOR_F2_SOURCE_BINDING_ONLY"
+    }
+  },
+  "schema_version": "1.0"
+}
