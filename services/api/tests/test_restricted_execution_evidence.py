@@ -16,6 +16,7 @@ class FakeClient:
         self.wrapper = wrapper
         self.next_id = 10
         self.cancelled = []
+        self.tick_requests = []
 
     def connect(self, *_args, **_kwargs):
         self.wrapper.managedAccounts("discarded")
@@ -37,7 +38,12 @@ class FakeClient:
         self.wrapper.contractDetails(req_id, detail)
         self.wrapper.contractDetailsEnd(req_id)
 
-    def reqTickByTickData(self, req_id, *_args):
+    def reqTickByTickData(
+        self, req_id, contract, tick_type, number_of_ticks, ignore_size,
+    ):
+        self.tick_requests.append(
+            (req_id, contract, tick_type, number_of_ticks, ignore_size)
+        )
         self.wrapper.tickByTickBidAsk(req_id, 1786014909, 9.99, 10.01, 100, 200, None)
 
     def reqMktDepth(self, req_id, _contract, _rows, smart_depth, _options):
@@ -68,6 +74,7 @@ def test_restricted_client_collects_only_quote_and_depth():
     assert qualified[0].verifiedIsin == "LU2951555403"
     result = client.collect_quote_and_depth(qualified[0], depth_rows=5, smart_depth=True)
     assert result["quote"]["bid"] == 9.99
+    assert client._RestrictedExecutionEvidenceClient__client.tick_requests[0][3:] == (0, False)
     assert {item["side"] for item in result["depth"]} == {"bid", "ask"}
     assert result["errors"] == []
     controls = client.audit_controls()

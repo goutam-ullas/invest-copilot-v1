@@ -243,7 +243,9 @@ class RestrictedExecutionEvidenceClient:
         self.request_counts["tick_by_tick_bid_ask"] += 1
         self.request_counts["market_depth"] += 1
         started_at = datetime.now(timezone.utc)
-        self.__client.reqTickByTickData(tick_id, contract, "BidAsk", 1, False)
+        # A non-zero count returns a prior historical event before live data.
+        # This collector needs the next prospective quote update instead.
+        self.__client.reqTickByTickData(tick_id, contract, "BidAsk", 0, False)
         self.__client.reqMktDepth(depth_id, contract, depth_rows, smart_depth, [])
         completed = False
         try:

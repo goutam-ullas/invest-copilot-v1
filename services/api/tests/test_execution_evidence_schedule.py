@@ -284,6 +284,35 @@ def test_scheduler_results_publish_deterministic_status_reason_codes(tmp_path):
     )
 
 
+def test_closed_exchange_date_produces_explicit_closed_actions_and_summary(tmp_path):
+    config = _load_config(tmp_path)
+    sessions = {
+        SLOT: SessionMetadata(
+            "Europe/Amsterdam",
+            "20260815:0900-20260815:1730;20260816:CLOSED;20260817:0900-20260817:1730",
+        )
+    }
+    actions = plan_scheduled_actions(
+        config, sessions=sessions,
+        now=datetime.fromisoformat("2026-08-16T12:00:00+02:00"),
+    )
+    assert len(actions) == 3
+    assert all(action.status == "closed" for action in actions)
+    results = execute_scheduled_actions(
+        config, actions, dry_run=False, collector=lambda *_: pytest.fail("no collection"),
+    )
+    assert {item["status_reason_code"] for item in results} == {
+        "CLOSED_NO_REGULAR_SESSION"
+    }
+    assert schedule_summary(config, results)["run_status_reason_code"] == "NO_REGULAR_SESSION"
+
+
+def test_empty_action_input_is_not_misclassified_as_closed_session(tmp_path):
+    assert schedule_summary(
+        _load_config(tmp_path), [],
+    )["run_status_reason_code"] == "NO_SCHEDULED_ACTIONS"
+
+
 def test_retained_validator_accepts_exact_sample_and_rejects_lineage_slot_authority(tmp_path):
     config = _load_config(tmp_path)
     path, _ = _write(config)

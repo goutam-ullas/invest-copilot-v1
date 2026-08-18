@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from app.fund_policy.execution_evidence import (
     STATIC_LINEAGE_KEYS,
-    parse_ibkr_liquid_session,
+    ibkr_liquid_session_or_none,
     session_target,
     validate_private_observation,
 )
@@ -176,11 +176,11 @@ class ScheduledAction:
     entry: RosterEntry
     sample_label: str
     session_date: str
-    session_open: datetime
-    session_close: datetime
-    target_at: datetime
-    window_open: datetime
-    window_close: datetime
+    session_open: datetime | None
+    session_close: datetime | None
+    target_at: datetime | None
+    window_open: datetime | None
+    window_close: datetime | None
     status: str
     retained_status: str = "absent"
     existing_path: str | None = None
@@ -650,9 +650,18 @@ def plan_scheduled_actions(
             raise ValueError(f"IBKR liquid-hours metadata required for {entry.slot_id}")
         zone = ZoneInfo(metadata.timezone_id)
         session_date = now.astimezone(zone).date().isoformat()
-        opened, closed = parse_ibkr_liquid_session(
+        session = ibkr_liquid_session_or_none(
             metadata.liquid_hours, metadata.timezone_id, local_date=session_date,
         )
+        if session is None:
+            for label in SAMPLE_FRACTIONS:
+                actions.append(ScheduledAction(
+                    entry=entry, sample_label=label, session_date=session_date,
+                    session_open=None, session_close=None, target_at=None,
+                    window_open=None, window_close=None, status="closed",
+                ))
+            continue
+        opened, closed = session
         for label in SAMPLE_FRACTIONS:
             target = session_target(opened, closed, label)
             provisional = ScheduledAction(
@@ -780,9 +789,9 @@ def execute_scheduled_actions(
             "venue_scope": action.entry.venue_scope,
             "sample_label": action.sample_label,
             "session_date": action.session_date,
-            "target_at": action.target_at.isoformat(),
-            "window_open": action.window_open.isoformat(),
-            "window_close": action.window_close.isoformat(),
+            "target_at": action.target_at.isoformat() if action.target_at else None,
+            "window_open": action.window_open.isoformat() if action.window_open else None,
+            "window_close": action.window_close.isoformat() if action.window_close else None,
             "status": action.status,
             "status_reason_code": {
                 "pending": "BEFORE_SAMPLING_WINDOW",
@@ -791,6 +800,7 @@ def execute_scheduled_actions(
                 "existing": "ELIGIBLE_OBSERVATION_RETAINED",
                 "existing_invalid": "INVALID_OBSERVATION_RETAINED_NO_RETRY",
                 "blocked_corrupt": "CORRUPT_OBSERVATION_REQUIRES_QUARANTINE",
+                "closed": "CLOSED_NO_REGULAR_SESSION",
             }[action.status],
             "retained_status": action.retained_status,
         }
@@ -865,6 +875,11 @@ def schedule_summary(
         ),
         "gate_status": execution_evidence_gate_status(config),
         "results": results,
+        "run_status_reason_code": (
+            "NO_SCHEDULED_ACTIONS" if not results
+            else "NO_REGULAR_SESSION" if all(item["status"] == "closed" for item in results)
+            else "SCHEDULE_EVALUATED"
+        ),
         "controls": {
             "candidate_admission_granted": False,
             "automatic_portfolio_use": False,
