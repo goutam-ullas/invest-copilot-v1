@@ -59,6 +59,149 @@ def test_hybrid_handler_missing_symbol():
     assert out["ok"] is False and out["error"] == "missing_symbol"
 
 
+def test_hybrid_evaluation_threads_non_persisting_mode(monkeypatch):
+    import json
+    from app.engines import analyst
+
+    class _Row:
+        _mapping = {
+            "symbol": "NVDA", "region": "us", "run_ts": "2026-08-18T00:00:00+00:00",
+            "view": "NEGATIVE", "conviction": 35, "thesis": "relative view",
+            "target_range": json.dumps({"low": 90, "base": 120, "high": 150}),
+            "price_snapshot": json.dumps({"price": 100}), "upside_pct": 0.2,
+            "checklist_json": json.dumps({"p_beat_sector_pct": 35}),
+            "thesis_json": None, "model_version": "expectations_engine:v1",
+        }
+
+    class _Result:
+        def fetchone(self):
+            return _Row()
+
+    class _Conn:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def execute(self, *args, **kwargs):
+            return _Result()
+
+    class _Engine:
+        def connect(self):
+            return _Conn()
+
+    captured = {}
+    monkeypatch.setattr("app.db.get_engine", lambda: _Engine())
+    monkeypatch.setattr(analyst, "_fresh_hybrid_quote", lambda symbol: {
+        "ok": True, "price": 101.0, "market_cap": 1_000_000.0,
+        "currency": "USD", "source": "FMP_STABLE_QUOTE",
+        "asof_ts": "2026-08-18T12:00:00+00:00",
+    })
+
+    def fake_latest(**kwargs):
+        captured.update(kwargs)
+        return {
+            "ok": True, "persistence_mode": "evaluation_only",
+            "evaluation_rows": [{"symbol": "NVDA"}],
+        }
+
+    monkeypatch.setattr(analyst, "run_analyst_latest", fake_latest)
+    out = analyst.run_hybrid_analyst("nvda", persist_outputs=False)
+    assert out["ok"] is True
+    assert captured["persist_outputs"] is False
+    assert captured["model_version_override"] == "hybrid:v1"
+    anchor = captured["engine_anchor_by_symbol"]["NVDA"]
+    assert anchor["relative_view"] == "NEGATIVE"
+    assert anchor["absolute_view"] is None
+    quote_override = captured["price_override_by_symbol"]["NVDA"]
+    assert quote_override["price"] == 101.0
+    assert quote_override["anchor_spot"] == 100.0
+
+
+def test_hybrid_rejects_stale_quote_instead_of_using_anchor_spot(monkeypatch):
+    import json
+    from app.engines import analyst
+
+    class _Row:
+        _mapping = {
+            "symbol": "NVDA", "region": "us", "run_ts": "2026-07-01T00:00:00+00:00",
+            "view": "NEGATIVE", "conviction": 35, "thesis": "relative view",
+            "target_range": json.dumps({"low": 90, "base": 120, "high": 150}),
+            "price_snapshot": json.dumps({"price": 100}), "upside_pct": 0.2,
+            "checklist_json": json.dumps({"p_beat_sector_pct": 35}),
+            "thesis_json": None, "model_version": "expectations_engine:v1",
+        }
+
+    class _Result:
+        def fetchone(self): return _Row()
+    class _Conn:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, *args, **kwargs): return _Result()
+    class _Engine:
+        def connect(self): return _Conn()
+
+    monkeypatch.setattr("app.db.get_engine", lambda: _Engine())
+    monkeypatch.setattr(analyst, "_fresh_hybrid_quote", lambda symbol: {
+        "ok": False, "reason": "fresh_quote_stale", "age_hours": 240.0,
+    })
+    out = analyst.run_hybrid_analyst("NVDA", persist_outputs=False)
+    assert out["ok"] is False
+    assert out["error"] == "hybrid_fresh_quote_unavailable"
+    assert out["anchor_spot"] == 100.0
+
+
+def test_fresh_hybrid_quote_enforces_real_96_hour_boundary(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.engines import analyst
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(
+        "app.integrations.fmp.get_quote",
+        lambda symbol: {"price": 101.0, "timestamp": (now - timedelta(hours=95)).timestamp()},
+    )
+    assert analyst._fresh_hybrid_quote("NVDA")["ok"] is True
+
+    monkeypatch.setattr(
+        "app.integrations.fmp.get_quote",
+        lambda symbol: {"price": 101.0, "timestamp": (now - timedelta(hours=97)).timestamp()},
+    )
+    stale = analyst._fresh_hybrid_quote("NVDA")
+    assert stale["ok"] is False
+    assert stale["reason"] == "fresh_quote_stale"
+
+
+def test_hybrid_wrapper_rejects_public_success_with_zero_rows(monkeypatch):
+    from app.engines import analyst
+
+    monkeypatch.setattr(analyst, "_fresh_hybrid_quote", lambda symbol: {
+        "ok": True, "price": 101.0, "source": "FMP_STABLE_QUOTE",
+        "asof_ts": "2026-08-18T12:00:00+00:00",
+    })
+    monkeypatch.setattr(
+        analyst,
+        "run_analyst_latest",
+        lambda **kwargs: {
+            "ok": True, "evaluation_rows": [],
+            "failures": [{"symbol": "NVDA", "error": "hybrid_lead_analyst_incomplete"}],
+        },
+    )
+    # No engine row is sufficient to exercise the plain-LA branch of the
+    # wrapper; the acceptance contract is identical for either branch.
+    class _Result:
+        def fetchone(self): return None
+    class _Conn:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, *args, **kwargs): return _Result()
+    class _Engine:
+        def connect(self): return _Conn()
+    monkeypatch.setattr("app.db.get_engine", lambda: _Engine())
+
+    out = analyst.run_hybrid_analyst("NVDA", persist_outputs=False)
+    assert out["ok"] is False
+    assert out["error"] == "hybrid_analysis_not_accepted"
+
+
 # ── trigger: thin engine row → enqueue hybrid (flag on) ──────────────────────
 
 def _patch_common(monkeypatch, cached, is_pro=True):

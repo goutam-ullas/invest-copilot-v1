@@ -74,6 +74,7 @@ ANALYST_NEWS_SENTIMENT_ENABLED = os.getenv("ANALYST_NEWS_SENTIMENT_ENABLED", "1"
 SOURCES_USED_DEFAULT = "company_docs+company_facts+llm+market_price"
 
 PRICE_STALE_HOURS = int(os.getenv("ANALYST_PRICE_STALE_HOURS", "48"))
+HYBRID_QUOTE_STALE_HOURS = int(os.getenv("HYBRID_QUOTE_STALE_HOURS", "96"))
 TARGET_RANGE_ENABLED = os.getenv("ANALYST_TARGET_RANGE_ENABLED", "1").lower() in ("1", "true", "yes")
 TARGET_GATE_MAX_DISPERSION = float(os.getenv("ANALYST_TARGET_GATE_MAX_DISPERSION", "1.0"))
 TARGET_GATE_MIN_ANCHORS = int(os.getenv("ANALYST_TARGET_GATE_MIN_ANCHORS", "2"))
@@ -4029,7 +4030,62 @@ def _write_rankings(
 # -------------------------
 # Public engine functions (called by routes)
 # -------------------------
-def run_hybrid_analyst(symbol: str, user_id: str | None = None, region: str = "us") -> dict[str, Any]:
+def _fresh_hybrid_quote(symbol: str) -> dict[str, Any]:
+    """Resolve a current quote without borrowing the engine anchor's old spot."""
+    try:
+        from ..integrations.fmp import get_quote
+        quote = get_quote(symbol) or {}
+        price = _safe_float(quote.get("price"))
+        timestamp = _safe_float(quote.get("timestamp"))
+        if not price or price <= 0 or not timestamp:
+            return {"ok": False, "reason": "fresh_quote_missing"}
+        asof = datetime.fromtimestamp(timestamp, tz=timezone.utc)
+        age_hours = (datetime.now(timezone.utc) - asof).total_seconds() / 3600.0
+        if age_hours < 0 or age_hours > HYBRID_QUOTE_STALE_HOURS:
+            return {
+                "ok": False, "reason": "fresh_quote_stale",
+                "age_hours": round(age_hours, 3), "asof_ts": asof.isoformat(),
+            }
+        return {
+            "ok": True,
+            "price": price,
+            "market_cap": _safe_float(quote.get("marketCap")),
+            "currency": quote.get("currency") or "USD",
+            "source": "FMP_STABLE_QUOTE",
+            "asof_ts": asof.isoformat(),
+            "age_hours": round(age_hours, 3),
+        }
+    except Exception as exc:
+        return {"ok": False, "reason": "fresh_quote_error", "detail": str(exc)}
+
+
+def _enforce_hybrid_result(result: dict[str, Any], symbol: str, *, persist_outputs: bool) -> dict[str, Any]:
+    """A single-symbol Hybrid request cannot succeed without one accepted result."""
+    out = dict(result or {})
+    sym = str(symbol or "").upper()
+    symbol_failed = any(
+        str(item.get("symbol") or "").upper() == sym
+        for item in (out.get("failures") or [])
+        if isinstance(item, dict)
+    )
+    accepted = (
+        int(out.get("ready_rankable") or 0) >= 1
+        if persist_outputs
+        else len(out.get("evaluation_rows") or []) == 1
+    )
+    if not out.get("ok") or symbol_failed or not accepted:
+        out["ok"] = False
+        out.setdefault("error", "hybrid_analysis_not_accepted")
+    return out
+
+
+def run_hybrid_analyst(
+    symbol: str,
+    user_id: str | None = None,
+    region: str = "us",
+    *,
+    persist_outputs: bool = True,
+) -> dict[str, Any]:
     """Hybrid depth pass for a symbol surfaced in depth (2026-07-24).
 
     Reads the thin ``expectations_engine:v1`` row, builds the engine anchor, and
@@ -4051,7 +4107,8 @@ def run_hybrid_analyst(symbol: str, user_id: str | None = None, region: str = "u
             with get_engine().connect() as conn:
                 row = conn.execute(text(
                     "SELECT symbol, region, run_ts, view, conviction, thesis, target_range, "
-                    "checklist_json, thesis_json, model_version FROM analyst_research "
+                    "price_snapshot, upside_pct, checklist_json, thesis_json, model_version "
+                    "FROM analyst_research "
                     "WHERE symbol = :s AND model_version = :mv "
                     "ORDER BY run_ts DESC LIMIT 1"
                 ), {"s": sym, "mv": ENGINE_MV}).fetchone()
@@ -4063,14 +4120,38 @@ def run_hybrid_analyst(symbol: str, user_id: str | None = None, region: str = "u
         if anchor:
             log.info("run_hybrid_analyst(%s): engine anchor found (p50=%s) — hybrid depth run",
                      sym, anchor.get("p50"))
-            return run_analyst_latest(
+            quote = _fresh_hybrid_quote(sym)
+            if not quote.get("ok"):
+                return {
+                    "ok": False,
+                    "error": "hybrid_fresh_quote_unavailable",
+                    "quote_status": quote,
+                    "anchor_spot": anchor.get("spot"),
+                    "anchor_run_ts": anchor.get("run_ts"),
+                }
+            result = run_analyst_latest(
                 symbols_override=[sym], user_id=user_id, region=region,
                 engine_anchor_by_symbol={sym: anchor},
                 model_version_override="hybrid:v1",
+                persist_outputs=persist_outputs,
+                price_override_by_symbol={sym: {
+                    "price": quote["price"],
+                    "market_cap": quote.get("market_cap"),
+                    "currency": quote.get("currency"),
+                    "source": quote["source"],
+                    "asof_ts": quote["asof_ts"],
+                    "anchor_spot": anchor.get("spot"),
+                    "anchor_run_ts": anchor.get("run_ts"),
+                }},
             )
+            return _enforce_hybrid_result(result, sym, persist_outputs=persist_outputs)
         # No engine coverage → uncovered names still get full depth via plain LA.
         log.info("run_hybrid_analyst(%s): no engine row — plain LA depth run", sym)
-        return run_analyst_latest(symbols_override=[sym], user_id=user_id, region=region)
+        result = run_analyst_latest(
+            symbols_override=[sym], user_id=user_id, region=region,
+            persist_outputs=persist_outputs,
+        )
+        return _enforce_hybrid_result(result, sym, persist_outputs=persist_outputs)
     except Exception as e:
         log.exception("run_hybrid_analyst(%s) failed: %s", sym, e)
         return {"ok": False, "error": str(e)}
@@ -4086,6 +4167,8 @@ def run_analyst_latest(
     model_override: str | None = None,
     engine_anchor_by_symbol: dict | None = None,
     model_version_override: str | None = None,
+    persist_outputs: bool = True,
+    price_override_by_symbol: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Analyst v3 (dual-channel):
@@ -4094,14 +4177,15 @@ def run_analyst_latest(
     - tabular facts from company_facts -> deterministic trend signals
     - LLM reads narrative (and facts_context), then we MERGE signals (facts fill unknowns)
     - scores independently (0..100)
-    - writes analyst_research + analyst_rankings
+    - writes analyst_research + analyst_rankings unless persist_outputs=False
     """
     scope_user_id = normalize_user_id(user_id)
     cfg = get_analyst_config_db(user_id=scope_user_id)
     _apply_runtime_config(cfg)
 
-    _ensure_analyst_region_columns()
-    _ensure_analyst_output_columns()
+    if persist_outputs:
+        _ensure_analyst_region_columns()
+        _ensure_analyst_output_columns()
 
     # screener_run_ts is used for enrichment (pe_fwd, sector, industry, score).
     # It's nice-to-have but not required when the caller already knows which
@@ -4266,6 +4350,8 @@ def run_analyst_latest(
             "require_target_range_available": bool(ANALYST_READY_REQUIRE_TARGET_RANGE),
         },
         "version": "analyst.py:v5",
+        "persist_outputs": bool(persist_outputs),
+        "price_override_symbols": sorted((price_override_by_symbol or {}).keys()),
     }
     valuation_methodology_norm = config_snapshot["valuation_methodology"]
     readiness_cfg = config_snapshot["readiness_gate"]
@@ -4293,6 +4379,7 @@ def run_analyst_latest(
     upside_map: dict[str, float | None] = {}
     why_now_map: dict[str, str | None] = {}
     debate_map: dict[str, dict[str, Any]] = {}
+    evaluation_rows: list[dict[str, Any]] = []
 
     # Cap processing to process_limit symbols. The universe may be larger (holdings merged
     # for sector median context) but we only analyze up to process_limit symbols.
@@ -4314,6 +4401,13 @@ def run_analyst_latest(
         sym = (row.get("symbol") or "").upper().strip()
         if not sym:
             continue
+        _price_override = (price_override_by_symbol or {}).get(sym) or {}
+        _override_price = _safe_float(_price_override.get("price"))
+        if _override_price and _override_price > 0:
+            row = dict(row)
+            row["price"] = _override_price
+            if _safe_float(_price_override.get("market_cap")):
+                row["market_cap"] = _safe_float(_price_override.get("market_cap"))
         _processed_count += 1
 
         # --- ETF routing (Sprint 6) -------------------------------------------
@@ -4325,7 +4419,9 @@ def run_analyst_latest(
                 _asset_type = classify_asset_type(sym)
                 if _asset_type in ("equity_etf", "bond_etf", "cash_etf", "alternative"):
                     from .etf_verdict_engine import run_etf_verdict
-                    _etf_result = run_etf_verdict(sym, region=region)
+                    _etf_result = run_etf_verdict(
+                        sym, region=region, persist_outputs=persist_outputs,
+                    )
                     if _etf_result.get("ok"):
                         eligible_considered += 1
                     else:
@@ -4386,6 +4482,34 @@ def run_analyst_latest(
         try:
             _quant_baseline = None  # must be defined early — referenced before assignment at L4277
 
+            def _price_bundle_for_this_run(**kwargs: Any) -> dict[str, Any]:
+                if not (_override_price and _override_price > 0):
+                    return _compute_price_bundle(**kwargs)
+                return {
+                    "price_snapshot": {
+                        "price": _override_price,
+                        "currency": _price_override.get("currency") or currency or "USD",
+                        "asof_ts": _price_override.get("asof_ts") or run_ts,
+                        "source": _price_override.get("source") or "caller_bound_override",
+                        "market_cap": (
+                            _safe_float(_price_override.get("market_cap"))
+                            or _safe_float(row.get("market_cap"))
+                        ),
+                    },
+                    "price_signals": {
+                        "available": True,
+                        "vol_1y": _safe_float(row.get("vol_1y")),
+                        "drawdown_1y": _safe_float(row.get("drawdown_1y")),
+                        "mom_12m": _safe_float(row.get("mom_12m")),
+                        "price_momentum_12m": _safe_float(row.get("mom_12m")),
+                    },
+                    "price_sanity": "ok",
+                    "price_sanity_detail": "caller_bound_override",
+                    "sell_side_consensus": None,
+                    "history_points": int(row.get("history_points") or 0),
+                    "fetch_errors": [],
+                }
+
             prepared = prepare_symbol_inputs(
                 symbol=sym,
                 row=row,
@@ -4394,7 +4518,7 @@ def run_analyst_latest(
                 sector=sector,
                 sector_medians=sector_medians,
                 facts_enabled=ANALYST_FACTS_ENABLED,
-                compute_price_bundle=_compute_price_bundle,
+                compute_price_bundle=_price_bundle_for_this_run,
                 fetch_evidence=_fetch_evidence,
                 facts_signals=_facts_signals,
                 compute_valuation_signals=_compute_valuation_signals,
@@ -4406,6 +4530,21 @@ def run_analyst_latest(
                 safe_float=_safe_float,
                 safe_pct=_safe_pct,
             )
+
+            if _override_price and _override_price > 0:
+                _ps = dict(prepared.get("price_snapshot") or {})
+                _ps.update({
+                    "price": _override_price,
+                    "currency": _price_override.get("currency") or _ps.get("currency") or "USD",
+                    "source": _price_override.get("source") or "caller_bound_override",
+                    "asof_ts": _price_override.get("asof_ts") or run_ts,
+                })
+                if _safe_float(_price_override.get("market_cap")):
+                    _ps["market_cap"] = _safe_float(_price_override.get("market_cap"))
+                prepared["price_snapshot"] = _ps
+                prepared["price_for_targets"] = _ps
+                prepared["price_sanity"] = "ok"
+                prepared["price_sanity_detail"] = "caller_bound_override"
 
             price_snapshot = prepared["price_snapshot"]
             price_signals = prepared["price_signals"]
@@ -5114,18 +5253,25 @@ def run_analyst_latest(
                                 model_override=model_override,
                                 evidence_ledger=_evidence_ledger,
                                 engine_anchor=_hybrid_anchor,
+                                price_context={
+                                    "price": _la_price,
+                                    "currency": _ps.get("currency"),
+                                    "asof_ts": _ps.get("asof_ts"),
+                                    "source": _ps.get("source"),
+                                },
                             )
                             if _la_verdict.get("ok") is not False:
                                 # Hybrid: lock the valuation + calibrated headline to the
                                 # engine's BEFORE mapping/target-extraction, so the mapped
                                 # view/conviction and the extracted target_range are the
                                 # engine's. No-op when not a hybrid run.
-                                if _hybrid_anchor:
-                                    try:
-                                        from .hybrid_valuation import hard_anchor_verdict
-                                        hard_anchor_verdict(_la_verdict, _hybrid_anchor)
-                                    except Exception as _ha_e:
-                                        log.warning("hybrid hard-anchor failed for %s: %s", sym, _ha_e)
+                                if (
+                                    _hybrid_anchor
+                                    and _la_verdict.get("_engine_anchor_stage") != "before_narrative"
+                                ):
+                                    raise RuntimeError(
+                                        "hybrid_engine_anchor_not_applied_before_narrative"
+                                    )
                                 _verdict = map_verdict_to_debate_format(_la_verdict)
                                 _used_lead_analyst = True
                                 # Phase 7.23k/K2 — replace QUANT pre-analysis
@@ -5140,7 +5286,10 @@ def run_analyst_latest(
                                 _la_tr, _la_up = _la_target_range_from_verdict(
                                     _la_verdict, _la_price,
                                 )
-                                if _la_tr is not None:
+                                if _la_verdict.get("_hybrid_semantic_abstain"):
+                                    target_range = None
+                                    upside_pct = None
+                                elif _la_tr is not None:
                                     target_range = _la_tr
                                 if _la_up is not None:
                                     upside_pct = _la_up
@@ -5184,8 +5333,8 @@ def run_analyst_latest(
                         symbol=sym,
                     )
                     _used_adversarial = True
-                    log.info("lead_analyst: persisted for %s (view=%s, conv=%.0f)",
-                             sym, analysis.get("view"), analysis.get("score", 0))
+                    log.info("lead_analyst: completed for %s (view=%s, conv=%.0f, persist=%s)",
+                             sym, analysis.get("view"), analysis.get("score", 0), persist_outputs)
                     # Track freshness for event-driven re-analysis —
                     # but only if debate produced actual content (bull/bear cases).
                     # Empty debate data means adjudicator failed; leave stale so
@@ -5193,7 +5342,7 @@ def run_analyst_latest(
                     _has_debate_content = bool(
                         checklist.get("bull_cases") or checklist.get("bear_cases")
                     )
-                    if _has_debate_content:
+                    if _has_debate_content and persist_outputs:
                         try:
                             from .symbol_priority import mark_refreshed as _mark_fresh
                             _mark_fresh(sym, "analyst_debate", region or "us")
@@ -5416,37 +5565,52 @@ def run_analyst_latest(
                     scenarios["base"]["trigger"] = llm_base_trigger
                 checklist["scenarios"] = scenarios
 
-            _write_research(
-                run_ts=run_ts,
-                screener_run_ts=screener_run_ts,
-                symbol=sym,
-                name=name,
-                sector=sector,
-                region=region,
-                user_id=scope_user_id,
-                view=view,
-                conviction=conviction,
-                score=score,
-                thesis=thesis,
-                risks=risks,
-                checklist_json=checklist,
-                evidence_ids=evidence_ids,
-                price_snapshot=price_snapshot,
-                target_range=target_range,
-                upside_pct=_safe_pct(upside_pct),
-                why_now=why_now,
-                sources_used=sources_used,
-                # Canonical Lead Analyst version stamp. Legacy fallback paths
-                # (debate-only, single-pass narrative) no longer write rows;
-                # they're skipped above and counted as failures instead.
-                # Hybrid: a hybrid run stamps `hybrid:v1` so read_pref ranks the
-                # rich engine-anchored row above the thin engine row.
-                model_version=(model_version_override or _LA_MODEL_VERSION),
-                insight=explanation_short,
-            )
+            evaluation_rows.append({
+                "symbol": sym,
+                "model_version": (model_version_override or _LA_MODEL_VERSION),
+                "view": view,
+                "conviction": conviction,
+                "score": score,
+                "thesis": thesis,
+                "risks": risks,
+                "catalysts": catalysts if isinstance(catalysts, list) else [],
+                "checklist": _json_safe(checklist),
+                "evidence_ids": list(evidence_ids),
+                "price_snapshot": _json_safe(price_snapshot),
+                "target_range": _json_safe(target_range),
+                "upside_pct": _safe_pct(upside_pct),
+                "why_now": why_now,
+                "sources_used": sources_used,
+                "engine_anchor": _json_safe((engine_anchor_by_symbol or {}).get(sym)),
+            })
+
+            if persist_outputs:
+                _write_research(
+                    run_ts=run_ts,
+                    screener_run_ts=screener_run_ts,
+                    symbol=sym,
+                    name=name,
+                    sector=sector,
+                    region=region,
+                    user_id=scope_user_id,
+                    view=view,
+                    conviction=conviction,
+                    score=score,
+                    thesis=thesis,
+                    risks=risks,
+                    checklist_json=checklist,
+                    evidence_ids=evidence_ids,
+                    price_snapshot=price_snapshot,
+                    target_range=target_range,
+                    upside_pct=_safe_pct(upside_pct),
+                    why_now=why_now,
+                    sources_used=sources_used,
+                    model_version=(model_version_override or _LA_MODEL_VERSION),
+                    insight=explanation_short,
+                )
 
             # Phase 3B: Thesis Manager — create or update for active_coverage stocks
-            if ANALYST_THESIS_ENABLED and scope_user_id and coverage_tier == "active_coverage":
+            if persist_outputs and ANALYST_THESIS_ENABLED and scope_user_id and coverage_tier == "active_coverage":
                 try:
                     from .thesis_manager import get_current_thesis, create_thesis, update_thesis
                     fwd_output = (checklist.get("extra_context") or {}).get("forward_model")
@@ -5475,7 +5639,7 @@ def run_analyst_latest(
                     log.warning("thesis update failed for %s: %s", sym, e)
 
             # Phase 5A: Catalyst extraction for active_coverage symbols
-            if ANALYST_CATALYST_ENABLED and coverage_tier == "active_coverage" and scope_user_id:
+            if persist_outputs and ANALYST_CATALYST_ENABLED and coverage_tier == "active_coverage" and scope_user_id:
                 try:
                     from .catalyst_engine import run_catalyst_extraction as _run_catalyst_extraction
                     _cat_result = _run_catalyst_extraction(
@@ -5491,7 +5655,7 @@ def run_analyst_latest(
                     log.warning("catalyst extraction failed for %s: %s", sym, e)
 
             # Phase 7B: Knowledge Base — update from analyst run for active_coverage
-            if ANALYST_KNOWLEDGE_BASE_ENABLED and coverage_tier == "active_coverage":
+            if persist_outputs and ANALYST_KNOWLEDGE_BASE_ENABLED and coverage_tier == "active_coverage":
                 try:
                     from .knowledge_base import update_from_analyst
                     _analyst_kb_out = {
@@ -5535,22 +5699,23 @@ def run_analyst_latest(
     ranked_rows.sort(key=lambda r: (r.score, r.conviction), reverse=True)
     top_rows = ranked_rows[:top_n]
 
-    try:
-        _write_rankings(
-            run_ts=run_ts,
-            screener_run_ts=screener_run_ts,
-            region=region,
-            user_id=scope_user_id,
-            rows=top_rows,
-            config_snapshot=config_snapshot,
-            price_snapshot_map=price_snapshot_map,
-            target_range_map=target_range_map,
-            upside_map=upside_map,
-            why_now_map=why_now_map,
-            debate_map=debate_map,
-        )
-    except Exception as e:
-        failures.append({"symbol": "__rankings__", "error": str(e)})
+    if persist_outputs:
+        try:
+            _write_rankings(
+                run_ts=run_ts,
+                screener_run_ts=screener_run_ts,
+                region=region,
+                user_id=scope_user_id,
+                rows=top_rows,
+                config_snapshot=config_snapshot,
+                price_snapshot_map=price_snapshot_map,
+                target_range_map=target_range_map,
+                upside_map=upside_map,
+                why_now_map=why_now_map,
+                debate_map=debate_map,
+            )
+        except Exception as e:
+            failures.append({"symbol": "__rankings__", "error": str(e)})
 
     log.info(
         "ANALYST complete run_ts=%s screener_run_ts=%s eligible=%s ranked=%s excluded=%s not_ready=%s skipped_no_evidence=%s failures=%s",
@@ -5564,8 +5729,16 @@ def run_analyst_latest(
         len(failures),
     )
 
+    requested = [str(s).upper() for s in (symbols_override or []) if s]
+    single_symbol_failed = bool(
+        len(requested) == 1
+        and (
+            any(str(item.get("symbol") or "").upper() == requested[0] for item in failures)
+            or not any(row.symbol == requested[0] for row in ranked_rows)
+        )
+    )
     return {
-        "ok": True,
+        "ok": not single_symbol_failed,
         "run_ts": run_ts.isoformat(),
         "screener_run_ts": str(screener_run_ts),
         "ranked": len(top_rows),
@@ -5580,6 +5753,8 @@ def run_analyst_latest(
         "skipped_not_ready_counts": skipped_not_ready_counts,
         "skipped_no_evidence": skipped_no_evidence,
         "failures": failures,
+        "persistence_mode": "write" if persist_outputs else "evaluation_only",
+        "evaluation_rows": evaluation_rows if not persist_outputs else [],
     }
 
 

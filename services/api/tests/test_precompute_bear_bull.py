@@ -84,8 +84,9 @@ def test_precompute_both_handlers_succeed():
         "app.engines.analyst_tools._handle_bull_champion",
         return_value=bull_payload,
     ):
+        capture = {}
         result = _precompute_adversarial_briefs(
-            "AAPL", "Technology", 250.0, "Sample briefing"
+            "AAPL", "Technology", 250.0, "Sample briefing", capture=capture,
         )
 
     assert result is not None
@@ -98,6 +99,8 @@ def test_precompute_both_handlers_succeed():
 
     assert "PRE-COMPUTED BULL CASE" in bull
     assert "Strongest bull case" in bull
+    assert capture["bull_champion"] == bull_payload
+    assert capture["adversarial_challenge"] == bear_payload
     assert "Services growth" in bull
     assert "USE THIS" in bull
 

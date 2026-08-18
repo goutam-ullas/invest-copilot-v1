@@ -739,7 +739,8 @@ def _consensus_ntm_growth(historical: dict, conn=None, region: str = "us",
 
 def invert_expectations(symbol: str, region: str = "us", conn=None,
                         anchor_date: str | None = None,
-                        persist: bool = False, apply_fix: bool = False) -> dict:
+                        persist: bool = False, apply_fix: bool = False,
+                        spot_override: float | None = None) -> dict:
     """Invert the market price into an implied forward-driver vector, scored
     against base-rate cohorts. Returns a rich dict (see below); never raises.
 
@@ -764,7 +765,7 @@ def invert_expectations(symbol: str, region: str = "us", conn=None,
             return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
     try:
         return _invert(symbol.upper(), region, conn, anchor_date, persist,
-                       apply_fix=apply_fix)
+                       apply_fix=apply_fix, spot_override=spot_override)
     except Exception as e:
         log.exception("invert_expectations(%s) failed: %s", symbol, e)
         return {"ok": False, "error": str(e), "symbol": symbol.upper()}
@@ -776,8 +777,20 @@ def invert_expectations(symbol: str, region: str = "us", conn=None,
                 pass
 
 
+def _clean_live_spot_override(value, *, pit: bool = False) -> float | None:
+    """Return a finite positive live override; PIT and invalid values fail closed."""
+    if pit or value is None:
+        return None
+    try:
+        spot = float(value)
+    except (TypeError, ValueError):
+        return None
+    return spot if spot > 0 and math.isfinite(spot) else None
+
+
 def _invert(sym: str, region: str, conn, anchor_date: str | None,
-            persist: bool, apply_fix: bool = False) -> dict:
+            persist: bool, apply_fix: bool = False,
+            spot_override: float | None = None) -> dict:
     from ..forward_model import (
         _extract_historical, _compute_wacc, WACC_TERMINAL_GROWTH_BASE,
         _DEFAULT_TAX_RATE, DCF_MIDYEAR_DISCOUNTING_ENABLED,
@@ -799,7 +812,13 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         res["sector_methods"] = methods
         return res
 
-    spot = _fetch_spot(conn, sym, region, anchor_date=anchor_date)
+    # A caller-bound live quote may replace stale stored spot for a non-persisting
+    # evaluation. PIT runs never accept an override because that would bypass the
+    # anchor-date contract.
+    spot = _clean_live_spot_override(spot_override, pit=anchor_date is not None)
+    spot_override_used = spot is not None
+    if spot is None:
+        spot = _fetch_spot(conn, sym, region, anchor_date=anchor_date)
     shares = historical.get("shares_outstanding")
     rev0 = historical.get("latest_revenue")
     if not spot or not shares or shares <= 0 or not rev0 or rev0 <= 0:
@@ -975,6 +994,7 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         "invertible": True,
         "run_ts": now.isoformat(),
         "spot": spot,
+        "spot_source": "caller_bound_override" if spot_override_used else "stored_market_data",
         "wacc": wacc,
         "sector": sector,
         "cohort_key": cohort_key,

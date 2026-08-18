@@ -1142,6 +1142,7 @@ def _precompute_adversarial_briefs(
     briefing_text: str,
     conn=None,
     db_engine=None,
+    capture: dict[str, Any] | None = None,
 ) -> tuple[str, str] | None:
     """Run the adversarial_challenge + bull_champion Haiku endpoints
     once, BEFORE the LA loop kicks off. Returns formatted (bear_section,
@@ -1186,6 +1187,10 @@ def _precompute_adversarial_briefs(
     except Exception as e:
         log.debug("precompute bull_champion failed for %s: %s", symbol, e)
         bull_result = None
+
+    if isinstance(capture, dict):
+        capture["adversarial_challenge"] = bear_result
+        capture["bull_champion"] = bull_result
 
     if not bear_result and not bull_result:
         return None
@@ -1289,6 +1294,221 @@ def _precompute_adversarial_briefs(
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
+
+
+def _normalize_case(value: Any, fallback_title: str) -> dict[str, str] | None:
+    """Normalize one tool/agent case without inventing analytical content."""
+    if isinstance(value, str):
+        body = value.strip()
+        return {"title": fallback_title, "body": body} if body else None
+    if not isinstance(value, dict):
+        return None
+    body = str(
+        value.get("body")
+        or value.get("description")
+        or value.get("rebuttal")
+        or value.get("reinforcement")
+        or value.get("risk")
+        or value.get("text")
+        or ""
+    ).strip()
+    if not body:
+        return None
+    title = str(value.get("title") or value.get("name") or fallback_title).strip()
+    out = {"title": title or fallback_title, "body": body}
+    for key in ("source_line", "source_url", "category"):
+        if value.get(key):
+            out[key] = str(value[key])
+    return out
+
+
+def _cases_from_block(block: Any, *, side: str, limit: int = 3) -> list[dict[str, str]]:
+    if not isinstance(block, dict):
+        return []
+    keys = (
+        ("reinforcements", "items", "secular_tailwinds")
+        if side == "bull"
+        else ("rebuttals", "items", "secular_shifts")
+    )
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for key in keys:
+        values = block.get(key) or []
+        if not isinstance(values, list):
+            continue
+        for value in values:
+            case = _normalize_case(value, f"{side.capitalize()} case")
+            if not case:
+                continue
+            fingerprint = case["body"].lower()
+            if fingerprint in seen:
+                continue
+            seen.add(fingerprint)
+            out.append(case)
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def _materialize_structured_evidence(
+    verdict: dict[str, Any],
+    *,
+    upcoming_catalysts: list[dict[str, Any]] | None = None,
+    run_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Promote already-produced evidence into the public verdict contract."""
+    td = verdict.get("_tool_derived") if isinstance(verdict.get("_tool_derived"), dict) else {}
+    ro = run_overrides if isinstance(run_overrides, dict) else {}
+
+    bull_block = (
+        verdict.get("bull_champion")
+        or td.get("bull_champion")
+        or ro.get("_bull_champion_result")
+        or ro.get("_precomputed_bull_champion")
+    )
+    bear_block = (
+        verdict.get("adversarial_challenge")
+        or td.get("adversarial_challenge")
+        or ro.get("_adversarial_result")
+        or ro.get("_precomputed_adversarial_challenge")
+    )
+    if isinstance(bull_block, dict):
+        verdict["bull_champion"] = bull_block
+    if isinstance(bear_block, dict):
+        verdict["adversarial_challenge"] = bear_block
+
+    existing_bull = [
+        case for case in (
+            _normalize_case(value, "Bull case")
+            for value in (verdict.get("bull_cases") or [])
+        ) if case
+    ] if isinstance(verdict.get("bull_cases"), list) else []
+    existing_bear = [
+        case for case in (
+            _normalize_case(value, "Bear case")
+            for value in (verdict.get("bear_cases") or [])
+        ) if case
+    ] if isinstance(verdict.get("bear_cases"), list) else []
+    verdict["bull_cases"] = existing_bull
+    verdict["bear_cases"] = existing_bear
+
+    if len(existing_bull) < 2:
+        additions = _cases_from_block(bull_block, side="bull")
+        seen = {case["body"].lower() for case in existing_bull}
+        verdict["bull_cases"] = existing_bull + [
+            case for case in additions if case["body"].lower() not in seen
+        ]
+        if additions:
+            verdict["_bull_cases_source"] = "structured_tool_evidence"
+    if len(existing_bear) < 2:
+        additions = _cases_from_block(bear_block, side="bear")
+        seen = {case["body"].lower() for case in existing_bear}
+        verdict["bear_cases"] = existing_bear + [
+            case for case in additions if case["body"].lower() not in seen
+        ]
+        if additions:
+            verdict["_bear_cases_source"] = "structured_tool_evidence"
+
+    existing_risks = []
+    raw_risks = verdict.get("risks")
+    if isinstance(raw_risks, list):
+        existing_risks = [
+            risk for risk in (
+                _normalize_case(value, "Risk") for value in raw_risks
+            ) if risk
+        ]
+    elif raw_risks:
+        risk = _normalize_case(raw_risks, "Risk")
+        existing_risks = [risk] if risk else []
+    verdict["risks"] = existing_risks
+    if not existing_risks:
+        risks = list(verdict.get("bear_cases") or [])
+        if not risks:
+            primary = _normalize_case(verdict.get("primary_risk"), "Primary risk")
+            if primary:
+                risks.append(primary)
+        if not risks:
+            for caveat in verdict.get("caveats") or []:
+                risk = _normalize_case(caveat, "Risk")
+                if risk:
+                    risks.append(risk)
+        verdict["risks"] = risks
+        if risks:
+            verdict["_risks_source"] = "structured_evidence_fallback"
+
+    if not isinstance(verdict.get("catalysts"), list):
+        verdict["catalysts"] = []
+    if not verdict.get("catalysts"):
+        materialized = []
+        for item in upcoming_catalysts or []:
+            if not isinstance(item, dict):
+                continue
+            event_type = str(item.get("type") or "event").replace("_", " ").title()
+            date = item.get("date") or item.get("event_date")
+            materialized.append({
+                "title": event_type,
+                "date": str(date) if date else None,
+                "days_out": item.get("days_out"),
+                "source": "upcoming_catalyst_feed",
+            })
+        verdict["catalysts"] = materialized
+        verdict["_catalyst_disposition"] = (
+            "materialized_from_upcoming_feed" if materialized else "none_identified"
+        )
+    else:
+        verdict.setdefault("_catalyst_disposition", "agent_authored")
+    return verdict
+
+
+def _ensure_evidence_citations(verdict: dict[str, Any], symbol: str) -> None:
+    """Keep available sources distinct from sources cited by final prose."""
+    try:
+        from .narrative_composer import _build_source_pool
+        pool = _build_source_pool(verdict, symbol)
+    except Exception as exc:
+        log.warning("citation pool build failed for %s: %s", symbol, exc)
+        pool = []
+    verdict["available_sources"] = pool
+    if verdict.get("citations"):
+        verdict.setdefault("_citation_disposition", "narrative_cited_subset")
+        return
+    if pool:
+        if verdict.get("_narrative_source") == "canonical_template":
+            verdict["_citation_disposition"] = "canonical_internal_analysis_uncited"
+        else:
+            verdict["_citation_disposition"] = "source_evidence_available_but_uncited"
+    else:
+        verdict["_citation_disposition"] = "no_citable_source_evidence"
+
+
+def _structured_completeness_errors(verdict: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    bull_cases = verdict.get("bull_cases") if isinstance(verdict.get("bull_cases"), list) else []
+    bear_cases = verdict.get("bear_cases") if isinstance(verdict.get("bear_cases"), list) else []
+    risks = verdict.get("risks") if isinstance(verdict.get("risks"), list) else []
+    if len([x for x in bull_cases if _normalize_case(x, "Bull case")]) < 2:
+        errors.append("bull_cases_require_two_usable_entries")
+    if len([x for x in bear_cases if _normalize_case(x, "Bear case")]) < 2:
+        errors.append("bear_cases_require_two_usable_entries")
+    if not [x for x in risks if _normalize_case(x, "Risk")]:
+        errors.append("risks_missing")
+    if verdict.get("catalysts") is None or not verdict.get("_catalyst_disposition"):
+        errors.append("catalyst_disposition_missing")
+    if not verdict.get("_citation_disposition"):
+        errors.append("citation_disposition_missing")
+    if (
+        verdict.get("available_sources")
+        and verdict.get("_narrative_source") == "llm_post_reconcile"
+        and not verdict.get("citations")
+    ):
+        errors.append("llm_narrative_has_available_but_uncited_sources")
+    if verdict.get("_engine_anchor_error"):
+        errors.append("hybrid_engine_anchor_failed")
+    if verdict.get("_narrative_source") in {
+        "agent_draft_fallback", "error_fallback", "abstained_no_canonical",
+    }:
+        errors.append("narrative_source_not_publishable")
+    return errors
 
 _REACTION_LABELS = {
     "earnings": "Earnings",
@@ -1446,6 +1666,7 @@ def run_lead_analyst(
     model_override: str | None = None,
     evidence_ledger: dict | None = None,
     engine_anchor: dict | None = None,
+    price_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Run the Lead Analyst agentic loop for a single symbol.
@@ -1473,6 +1694,18 @@ def run_lead_analyst(
     from ..integrations.openai_llm import LLMError, run_llm_agentic
 
     log.info("run_lead_analyst(%s): starting agentic loop", symbol)
+
+    supplied_context = price_context if isinstance(price_context, dict) else {}
+    bound_price = supplied_context.get("price")
+    if not isinstance(bound_price, (int, float)) or bound_price <= 0:
+        bound_price = price
+    run_price_context = {
+        "price": float(bound_price) if isinstance(bound_price, (int, float)) and bound_price > 0 else None,
+        "currency": supplied_context.get("currency"),
+        "asof_ts": supplied_context.get("asof_ts"),
+        "source": supplied_context.get("source") or "run_lead_analyst_argument",
+    }
+    price = run_price_context["price"]
 
     # Look up pre-selected framework for this sector
     framework_hint = get_framework_for_sector(sector) if sector else None
@@ -1692,12 +1925,14 @@ def run_lead_analyst(
     # in Opus output + conversation-tail overhead.
     bear_bull_section = ""
     precompute_active = False
+    precompute_capture: dict[str, Any] = {}
     try:
         from ..core.config import settings as _settings
         if getattr(_settings, "LA_PRECOMPUTE_BEAR_BULL", False):
             res = _precompute_adversarial_briefs(
                 symbol, sector, price, quant_briefing_text,
                 conn=conn, db_engine=db_engine,
+                capture=precompute_capture,
             )
             if res:
                 bear_section, bull_section = res
@@ -1824,6 +2059,10 @@ def run_lead_analyst(
     # seeded here. The agent can still override any field mid-run via
     # `propose_assumption_override`.
     run_overrides: dict[str, Any] = dict(_preloaded_overrides)
+    if isinstance(precompute_capture.get("bull_champion"), dict):
+        run_overrides["_precomputed_bull_champion"] = precompute_capture["bull_champion"]
+    if isinstance(precompute_capture.get("adversarial_challenge"), dict):
+        run_overrides["_precomputed_adversarial_challenge"] = precompute_capture["adversarial_challenge"]
 
     # Phase 2 — build the canonical evidence ledger (evidence_id → item) from
     # the briefing and expose it so (a) the LA can cite evidence BY id and
@@ -1961,6 +2200,18 @@ def run_lead_analyst(
         if evidence_ledger is not None:
             verdict["_evidence_ledger"] = evidence_ledger
 
+        # Hybrid valuation authority must be applied before either canonical
+        # or LLM narrative generation. Applying it only in analyst.py after
+        # this function returns creates prose/target contradictions.
+        if engine_anchor:
+            try:
+                from .hybrid_valuation import hard_anchor_verdict
+                hard_anchor_verdict(verdict, engine_anchor)
+                verdict["_engine_anchor_stage"] = "before_narrative"
+            except Exception as exc:
+                log.warning("hybrid pre-narrative anchor failed for %s: %s", symbol, exc)
+                verdict["_engine_anchor_error"] = str(exc)
+
         # Ensure required fields have defaults
         verdict.setdefault("view", "NEUTRAL")
         verdict.setdefault("conviction_score", 50)
@@ -1976,6 +2227,31 @@ def run_lead_analyst(
         verdict.setdefault("explanation_short", "")
         verdict.setdefault("primary_risk", "")
         verdict.setdefault("why_now", "")
+        verdict["_run_price_context"] = dict(run_price_context)
+        _materialize_structured_evidence(
+            verdict,
+            upcoming_catalysts=upcoming_catalysts,
+            run_overrides=run_overrides,
+        )
+
+        try:
+            from .analyst_tools import _build_canonical_thesis
+            expected = verdict.get("expected_price")
+            if not isinstance(expected, (int, float)):
+                expected = verdict.get("target_base")
+            verdict["thesis_canonical"] = _build_canonical_thesis(
+                view=str(verdict.get("view") or "NEUTRAL"),
+                expected_price=expected,
+                current_price=run_price_context["price"],
+                target_low=verdict.get("target_low"),
+                target_base=verdict.get("target_base"),
+                target_high=verdict.get("target_high"),
+                probs=verdict.get("scenario_probabilities") or {},
+                per_scenario_assumptions=verdict.get("per_scenario_assumptions"),
+            )
+            verdict["_canonical_source"] = "run_context_reconciled"
+        except Exception as exc:
+            log.warning("canonical thesis fallback failed for %s: %s", symbol, exc)
 
         # Phase 7.23 — post-reconciliation narrative regeneration.
         # The agent's thesis / explanation_short / why_now / primary_risk /
@@ -1989,7 +2265,7 @@ def run_lead_analyst(
         # template already attached by _handle_finalize_report) → preserve
         # agent draft (only as a last resort; logged loudly).
         try:
-            from .narrative_composer import generate_final_narrative, _latest_live_price
+            from .narrative_composer import generate_final_narrative
 
             # Preserve the agent's draft before we overwrite — kept for
             # ops / debug via `checklist_json._thesis_draft_agent`.
@@ -2001,6 +2277,9 @@ def run_lead_analyst(
                 "variant_perception": verdict.get("variant_perception", ""),
             }
             verdict["_thesis_draft_agent"] = _draft
+            # Citations belong to the final published narrative, not the
+            # agent's pre-reconciliation draft. Rebuild from zero below.
+            verdict["citations"] = []
 
             # Evidence Ledger v2 (flag-gated) — build the rich per-claim ledger
             # (verbatim excerpts + concrete datapoints + working deep links) and
@@ -2036,22 +2315,10 @@ def run_lead_analyst(
             except Exception as _cse:
                 log.debug("narrative: sell-side PT inject failed for %s: %s", symbol, _cse)
 
-            # #7 — anchor the thesis prose percentages to the LIVE price. `price`
-            # is the analysis-time anchor (used for the $ targets, which are
-            # absolute and unchanged); but the upside % in the prose must match
-            # what the symbol page / opportunity cards show (both recompute vs
-            # the live close), else the paragraph reads as internally
-            # contradictory (e.g. "+39.3% vs $63.17" while live is $47.15).
-            _live_anchor = _latest_live_price(symbol)
-            _composer_price = (
-                _live_anchor
-                if isinstance(_live_anchor, (int, float)) and _live_anchor > 0
-                else price
-            )
             narrative = generate_final_narrative(
                 verdict=verdict,
                 symbol=symbol,
-                current_price=_composer_price,
+                current_price=run_price_context["price"],
                 sector=sector,
                 evidence_ledger=_evidence_ledger_v2,
             )
@@ -2070,8 +2337,7 @@ def run_lead_analyst(
                 # anything. `citations` carries {id, kind, label,
                 # source_line, source_url} enriched from the pool.
                 cits = narrative.get("citations")
-                if isinstance(cits, list) and cits:
-                    verdict["citations"] = cits
+                verdict["citations"] = cits if isinstance(cits, list) else []
                 verdict["_narrative_source"] = "llm_post_reconcile"
                 verdict["_narrative_model"] = narrative.get("_narrative_model")
                 log.info(
@@ -2086,17 +2352,18 @@ def run_lead_analyst(
                 canonical = verdict.get("thesis_canonical") or ""
                 if canonical:
                     verdict["thesis"] = canonical
+                    verdict["citations"] = []
                     verdict["_narrative_source"] = "canonical_template"
                     log.warning(
                         "run_lead_analyst(%s): narrative LLM failed (%s); using canonical template",
                         symbol, reason,
                     )
                 else:
-                    # No canonical either — keep agent draft and flag loudly.
-                    verdict["_narrative_source"] = "agent_draft_fallback"
+                    verdict["_narrative_source"] = "abstained_no_canonical"
+                    verdict["_narrative_abstain"] = True
                     log.error(
-                        "run_lead_analyst(%s): narrative LLM failed (%s) AND no canonical; "
-                        "keeping agent draft (DRIFT RISK)", symbol, reason,
+                        "run_lead_analyst(%s): narrative failed (%s) and no canonical exists",
+                        symbol, reason,
                     )
                 verdict["_narrative_fallback_reason"] = reason
                 # Both fallback branches (canonical_template / agent_draft_fallback)
@@ -2119,11 +2386,28 @@ def run_lead_analyst(
                     verdict["primary_risk"] = _first_risk
         except Exception as _nrv_e:
             log.warning(
-                "run_lead_analyst(%s): narrative composer crashed: %s — keeping agent draft",
+                "run_lead_analyst(%s): narrative composer crashed: %s",
                 symbol, _nrv_e,
             )
-            verdict["_narrative_source"] = "error_fallback"
+            canonical = verdict.get("thesis_canonical") or ""
+            if canonical:
+                verdict["thesis"] = canonical
+                verdict["citations"] = []
+                verdict["_narrative_source"] = "canonical_template"
+            else:
+                verdict["_narrative_source"] = "abstained_no_canonical"
+                verdict["_narrative_abstain"] = True
             verdict["_narrative_fallback_reason"] = f"exception: {_nrv_e}"
+
+        _ensure_evidence_citations(verdict, symbol)
+        completeness_errors = _structured_completeness_errors(verdict)
+        if verdict.get("_narrative_abstain"):
+            completeness_errors.append("narrative_has_no_valid_fallback")
+        if completeness_errors:
+            verdict["ok"] = False
+            verdict["error"] = "hybrid_lead_analyst_incomplete"
+            verdict["_completeness_errors"] = completeness_errors
+            return verdict
 
         # Macro Research Desk — Track A1 (ship-DARK). Apply the regime-
         # conditional scenario tilt to the verdict's bull/base/bear odds.
@@ -2461,6 +2745,17 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         # reverse_dcf). blend_analyst_verdict unpacks these into the
         # checklist on the persistence side.
         "_tool_derived": verdict.get("_tool_derived"),
+        "bull_champion": verdict.get("bull_champion"),
+        "adversarial_challenge": verdict.get("adversarial_challenge"),
+        "_run_price_context": verdict.get("_run_price_context"),
+        "_bull_cases_source": verdict.get("_bull_cases_source"),
+        "_bear_cases_source": verdict.get("_bear_cases_source"),
+        "_risks_source": verdict.get("_risks_source"),
+        "_catalyst_disposition": verdict.get("_catalyst_disposition"),
+        "_citation_disposition": verdict.get("_citation_disposition"),
+        "_engine_anchor_stage": verdict.get("_engine_anchor_stage"),
+        "_canonical_source": verdict.get("_canonical_source"),
+        "_engine_anchor_error": verdict.get("_engine_anchor_error"),
         # Macro Research Desk — Track A1. Pass the scenario-tilt provenance
         # through so blend_analyst_verdict (the batch/read persist path) can
         # route it into checklist.macro_tilt — exactly like _tool_derived
@@ -2499,6 +2794,7 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         # frontend CitedProse can render a numbered bibliography. Empty
         # on legacy rows; the UI degrades to plain prose when missing.
         "citations": verdict.get("citations"),
+        "available_sources": verdict.get("available_sources"),
         # Evidence Ledger v2 — the rich, numbered per-claim source ledger
         # (excerpt / datapoint / source_name / as_of / provenance_class /
         # trust_tier + working deep link). The API groups this into the three

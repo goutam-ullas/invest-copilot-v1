@@ -11,31 +11,29 @@ is LA-rich. This module holds the pure, side-effect-free glue:
   - `engine_anchor_from_row`  — extract the anchor {p10/p50/p90, p_beat, view,
     conviction, implied drivers} from a thin `expectations_engine:v1`
     `analyst_research` row.
-  - `p_beat_to_scenario_probs` — the engine's calibrated P(beat) -> a
-    {bull,base,bear} distribution.
   - `quantiles_to_target_range` — engine `{low,base,high}` quantiles -> the LA
-    `{target_base,target_low,target_high,expected,probabilities}` shape the
-    frontend reads (fixes the key-shape mismatch).
+    `{target_base,target_low,target_high,expected}` shape the frontend reads.
   - `anchor_to_overrides` — the anchor -> the LA `_preloaded_overrides` dict so
     LA's own DCF is steered toward the engine's number.
   - `anchor_prompt_section` — the "valuation is FIXED by the engine" prompt block.
-  - `hard_anchor_verdict` — overwrite the finalized verdict's targets + view +
-    conviction with the engine's, so the persisted hybrid row carries the
-    engine's valuation and calibrated headline verbatim.
+  - `hard_anchor_verdict` — overwrite the finalized verdict's targets and, when
+    spot is bound, its absolute view. The engine's relative P(beat sector) and
+    conviction remain separate metadata and never overwrite absolute fields.
 
 No DB, no LLM, no raising — every function is deterministic and total.
 """
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime, timezone
 
 log = logging.getLogger(__name__)
 
-# Fixed middle mass for the p_beat -> {bull,base,bear} map. The remaining mass is
-# split bull/bear by the engine's calibrated P(beat). A deterministic prior the
-# LA may then adjust with stated reason.
+# Retained only for reading historical hybrid artifacts. New hybrid construction
+# never maps a relative P(beat sector) probability into absolute scenario odds.
 _BASE_MASS = 0.40
+_ABSOLUTE_VIEW_BAND = 0.05
 
 
 def _num(v):
@@ -45,7 +43,7 @@ def _num(v):
         f = float(v)
     except (TypeError, ValueError):
         return None
-    return None if f != f else f
+    return f if math.isfinite(f) else None
 
 
 def _as_dict(v) -> dict:
@@ -70,7 +68,8 @@ def engine_anchor_from_row(row: dict) -> dict | None:
     `checklist.stress_summary.fair_value_p*`.
     """
     row = row or {}
-    checklist = _as_dict(row.get("checklist_json")) or _as_dict(row.get("thesis_json")).get("checklist") or {}
+    checklist = (_as_dict(row.get("checklist_json")) or _as_dict(row.get("checklist"))
+                 or _as_dict(row.get("thesis_json")).get("checklist") or {})
     tr = _as_dict(row.get("target_range"))
     stress = _as_dict(checklist.get("stress_summary"))
 
@@ -81,13 +80,50 @@ def engine_anchor_from_row(row: dict) -> dict | None:
         return None  # no central fair value -> unusable anchor
 
     drivers = _as_dict(checklist.get("driver_posteriors"))
+    price_snapshot = _as_dict(row.get("price_snapshot"))
+    spot = _num(price_snapshot.get("price"))
+    if spot is None:
+        spot = _num(row.get("spot"))
+    # A fair-value gap is not an absolute total-return forecast: it has no
+    # holding-period wealth convention and may omit carry. Only an explicitly
+    # typed absolute-return distribution may control the hybrid's absolute view.
+    # The current Expectations Engine does not publish one, so this normally
+    # fails closed into an unpublishable neutral/zero-conviction hybrid abstention.
+    absolute_dist = _as_dict(checklist.get("absolute_return_distribution"))
+    absolute_return = None
+    absolute_view = None
+    absolute_horizon = _num(absolute_dist.get("horizon_years"))
+    absolute_p10 = _num(absolute_dist.get("p10"))
+    absolute_p50 = _num(absolute_dist.get("p50"))
+    absolute_p90 = _num(absolute_dist.get("p90"))
+    absolute_dist_valid = bool(
+        absolute_dist.get("convention") == "annual_total_return"
+        and absolute_horizon is not None and absolute_horizon > 0
+        and None not in (absolute_p10, absolute_p50, absolute_p90)
+        and absolute_p10 <= absolute_p50 <= absolute_p90
+    )
+    if absolute_dist_valid:
+        absolute_return = absolute_p50
+        if absolute_return is not None:
+            if absolute_return >= _ABSOLUTE_VIEW_BAND:
+                absolute_view = "POSITIVE"
+            elif absolute_return <= -_ABSOLUTE_VIEW_BAND:
+                absolute_view = "NEGATIVE"
+            else:
+                absolute_view = "NEUTRAL"
     return {
         "p10": p10,
         "p50": p50,
         "p90": p90,
         "p_beat_sector_pct": _num(checklist.get("p_beat_sector_pct")),
-        "view": (row.get("view") or "").upper() or None,
-        "conviction": _num(row.get("conviction")),
+        "relative_view": (row.get("view") or "").upper() or None,
+        "relative_conviction": _num(row.get("conviction")),
+        "absolute_view": absolute_view,
+        "absolute_return": absolute_return,
+        "absolute_return_distribution": absolute_dist or None,
+        "absolute_return_distribution_valid": absolute_dist_valid,
+        "fair_value_gap": ((p50 / spot) - 1.0) if spot and spot > 0 else None,
+        "spot": spot,
         "variant_perception": checklist.get("variant_perception") or row.get("thesis"),
         "implied_growth": _num(drivers.get("g0")) if drivers.get("g0") is not None else _num(drivers.get("implied_cagr")),
         "terminal_margin": _num(drivers.get("mstar")) if drivers.get("mstar") is not None else _num(drivers.get("terminal_margin")),
@@ -98,10 +134,11 @@ def engine_anchor_from_row(row: dict) -> dict | None:
 
 
 def p_beat_to_scenario_probs(p_beat_sector_pct: float | None) -> dict:
-    """Engine calibrated P(beat sector) (0-100) -> {bull,base,bear} summing to 1.
+    """Historical compatibility helper; not used by current hybrid construction.
 
-    base is a fixed middle mass; the rest is split bull/bear by P(beat). A None or
-    out-of-range input falls back to a symmetric {0.30,0.40,0.30}."""
+    Mapping a relative P(beat sector) forecast into absolute bull/base/bear odds is
+    a category error. Existing artifacts may still need to be decoded, so the pure
+    helper remains available while all construction call sites are prohibited."""
     pb = _num(p_beat_sector_pct)
     if pb is None:
         pb = 50.0
@@ -114,25 +151,20 @@ def p_beat_to_scenario_probs(p_beat_sector_pct: float | None) -> dict:
 
 
 def quantiles_to_target_range(anchor: dict) -> dict:
-    """Engine quantiles + P(beat) -> the LA target_range shape the frontend reads:
-    {target_base,target_low,target_high,expected,probabilities}. `expected` is the
-    probability-weighted blend of the p10/p50/p90 ladder."""
+    """Engine quantiles -> the LA target-range shape the frontend reads.
+
+    Three quantiles do not identify a distribution mean, so `expected` uses the
+    calibrated median rather than inventing absolute scenario probabilities from
+    the engine's relative P(beat sector) forecast."""
     a = anchor or {}
     p10, p50, p90 = _num(a.get("p10")), _num(a.get("p50")), _num(a.get("p90"))
-    probs = p_beat_to_scenario_probs(a.get("p_beat_sector_pct"))
     lo = p10 if p10 is not None else p50
     hi = p90 if p90 is not None else p50
-    expected = None
-    if p50 is not None:
-        expected = round(probs["bull"] * (hi if hi is not None else p50)
-                         + probs["base"] * p50
-                         + probs["bear"] * (lo if lo is not None else p50), 4)
     return {
         "target_base": p50,
         "target_low": lo,
         "target_high": hi,
-        "expected": expected,
-        "probabilities": probs,
+        "expected": p50,
     }
 
 
@@ -155,13 +187,6 @@ def anchor_to_overrides(anchor: dict) -> dict[str, dict]:
     _emit("margin_y5", a.get("terminal_margin"), "Expectations engine steady-state margin")
     _emit("wacc_override", a.get("wacc"), "Expectations engine WACC (held fixed)")
 
-    probs = p_beat_to_scenario_probs(a.get("p_beat_sector_pct"))
-    out["scenario_probabilities"] = {
-        "value": probs,
-        "rationale": "Engine-calibrated P(beat sector) mapped to a bull/base/bear prior",
-        "recorded_at": now,
-        "source": "engine_anchor",
-    }
     return out
 
 
@@ -190,25 +215,44 @@ def anchor_prompt_section(anchor: dict) -> str:
 
 
 def hard_anchor_verdict(verdict: dict, anchor: dict) -> dict:
-    """Overwrite a finalized LA verdict's valuation + calibrated headline with the
-    engine's, IN PLACE (also returned). The narrative (cases/scorecard/catalysts/
-    risks/falsifier) is untouched — only the number and the view/conviction are
-    the engine's, so the hybrid row is single-source-of-truth on valuation."""
+    """Apply an engine anchor, abstaining unless absolute semantics are complete.
+
+    A valid absolute-return distribution binds the absolute view and fair-value
+    ladder. Without one, publishable targets are suppressed and the hybrid is
+    neutralized; the fair-value ladder remains diagnostic only. Relative
+    view/conviction stay attached under explicit relative names."""
     if not isinstance(verdict, dict) or not anchor:
         return verdict
     tr = quantiles_to_target_range(anchor)
+    if not anchor.get("absolute_return_distribution_valid"):
+        verdict["engine_fair_value_ladder"] = tr
+        verdict["analyst_view_before_hybrid_abstain"] = verdict.get("view")
+        verdict["analyst_conviction_before_hybrid_abstain"] = verdict.get("conviction_score")
+        verdict["target_low"] = None
+        verdict["target_base"] = None
+        verdict["target_high"] = None
+        verdict["expected_price"] = None
+        verdict["view"] = "NEUTRAL"
+        verdict["analyst_view"] = "NEUTRAL"
+        verdict["conviction_score"] = 0
+        verdict["relative_view"] = anchor.get("relative_view")
+        verdict["relative_conviction"] = anchor.get("relative_conviction")
+        verdict["p_beat_sector_pct"] = anchor.get("p_beat_sector_pct")
+        verdict["_hybrid"] = True
+        verdict["_hybrid_semantic_abstain"] = "missing_valid_absolute_return_distribution"
+        verdict["_hybrid_engine_anchor_run_ts"] = anchor.get("run_ts")
+        return verdict
     verdict["target_low"] = tr["target_low"]
     verdict["target_base"] = tr["target_base"]
     verdict["target_high"] = tr["target_high"]
     if tr["expected"] is not None:
         verdict["expected_price"] = tr["expected"]
-    verdict["scenario_probabilities"] = tr["probabilities"]
-    if anchor.get("view"):
-        verdict["view"] = anchor["view"]
-        verdict["analyst_view"] = anchor["view"]
-    if _num(anchor.get("conviction")) is not None:
-        verdict["conviction_score"] = anchor["conviction"]
-        verdict["conviction"] = anchor["conviction"]
+    if anchor.get("absolute_view"):
+        verdict["view"] = anchor["absolute_view"]
+        verdict["analyst_view"] = anchor["absolute_view"]
+    verdict["relative_view"] = anchor.get("relative_view")
+    verdict["relative_conviction"] = anchor.get("relative_conviction")
+    verdict["p_beat_sector_pct"] = anchor.get("p_beat_sector_pct")
     verdict["_hybrid"] = True
     verdict["_hybrid_engine_anchor_run_ts"] = anchor.get("run_ts")
     return verdict
