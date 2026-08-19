@@ -214,6 +214,7 @@ export function LandingPage() {
           <a href="/methodology" className="landingNavLink">Methodology</a>
           <a href="/blog" className="landingNavLink">Blog</a>
           <a href="/login" className="landingNavLink">Sign in</a>
+          <a href="/contact" className="landingNavGhost">Get in touch</a>
           <a href="/demo" className="landingNavCta">See it live</a>
         </div>
         <MobileMenuToggle />
