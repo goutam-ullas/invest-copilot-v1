@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 # never maps a relative P(beat sector) probability into absolute scenario odds.
 _BASE_MASS = 0.40
 _ABSOLUTE_VIEW_BAND = 0.05
+_SUPPORTED_ABSOLUTE_HORIZON_YEARS = 1.0
 
 
 def _num(v):
@@ -98,7 +99,11 @@ def engine_anchor_from_row(row: dict) -> dict | None:
     absolute_p90 = _num(absolute_dist.get("p90"))
     absolute_dist_valid = bool(
         absolute_dist.get("convention") == "annual_total_return"
-        and absolute_horizon is not None and absolute_horizon > 0
+        and absolute_horizon is not None
+        and math.isclose(
+            absolute_horizon, _SUPPORTED_ABSOLUTE_HORIZON_YEARS,
+            rel_tol=0.0, abs_tol=1e-9,
+        )
         and None not in (absolute_p10, absolute_p50, absolute_p90)
         and absolute_p10 <= absolute_p50 <= absolute_p90
     )
@@ -131,6 +136,11 @@ def engine_anchor_from_row(row: dict) -> dict | None:
         "run_ts": row.get("run_ts"),
         "model_version": row.get("model_version"),
     }
+
+
+def anchor_supports_hybrid(anchor: dict | None) -> bool:
+    """Return whether an anchor can produce a publishable hybrid verdict."""
+    return bool(anchor and anchor.get("absolute_return_distribution_valid") is True)
 
 
 def p_beat_to_scenario_probs(p_beat_sector_pct: float | None) -> dict:
@@ -235,6 +245,7 @@ def hard_anchor_verdict(verdict: dict, anchor: dict) -> dict:
         verdict["view"] = "NEUTRAL"
         verdict["analyst_view"] = "NEUTRAL"
         verdict["conviction_score"] = 0
+        verdict["conviction"] = 0
         verdict["relative_view"] = anchor.get("relative_view")
         verdict["relative_conviction"] = anchor.get("relative_conviction")
         verdict["p_beat_sector_pct"] = anchor.get("p_beat_sector_pct")

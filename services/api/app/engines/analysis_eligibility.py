@@ -200,7 +200,12 @@ def ensure_analysis_for_click(
     if cached:
         if not HYBRID_RESEARCH_ENABLED or _is_deep_row(cached):
             return {"status": "ready", "cached": True}
-        _needs_hybrid = True
+        try:
+            from .hybrid_valuation import anchor_supports_hybrid, engine_anchor_from_row
+            _needs_hybrid = anchor_supports_hybrid(engine_anchor_from_row(cached))
+        except Exception as exc:
+            log.warning("hybrid preflight failed for %s; routing plain LA: %s", sym, exc)
+            _needs_hybrid = False
 
     # 1b. Lead Analyst paused (e.g. beta cost-control window) — short-circuit
     #     before quota/wallet so users see a graceful "refreshing daily"
@@ -258,7 +263,8 @@ def ensure_analysis_for_click(
         from datetime import datetime as _dt, timezone as _tz
         from ..workers.durable_jobs import queue as _queue
 
-        # Hybrid depth pass when a thin engine row is cached; else the plain LA run.
+        # A thin engine row enters Hybrid only when its absolute-return contract
+        # passes before quota-backed model work; otherwise use the plain LA path.
         if _needs_hybrid:
             from .analyst import run_hybrid_analyst as _run_hybrid
 

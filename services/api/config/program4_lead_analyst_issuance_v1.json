@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "artifact": "program4_lead_analyst_cost_discovery_policy",
+  "enabled": false,
+  "source_model_version": "lead_analyst:reconciled-v1",
+  "enforce_server_derived_view": true,
+  "fixed_symbol_universe": ["MSFT", "JPM"],
+  "maximum_total_attempts": 2,
+  "maximum_attempts_per_calendar_month": 2,
+  "monthly_cost_ceiling_usd": 5.0,
+  "pre_call_cost_reserve_usd": 2.5,
+  "cost_ceiling_semantics": "pre_call_gate_not_provider_enforced_hard_cap_one_attempt_can_overshoot",
+  "selection_rule": "first_source_complete_symbol_with_new_unattempted_evidence_event",
+  "promotion_rule": "seal_actual_cost_and_output_eligibility_then_design_recurring_policy",
+  "authority": {
+    "research_only": true,
+    "allocation": false,
+    "deployment": false,
+    "orders": false,
+    "trades": false
+  }
+}

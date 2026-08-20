@@ -4099,7 +4099,7 @@ def run_hybrid_analyst(
     try:
         from sqlalchemy import text
         from ..db import get_engine
-        from .hybrid_valuation import engine_anchor_from_row
+        from .hybrid_valuation import anchor_supports_hybrid, engine_anchor_from_row
         from .expectations.read_pref import ENGINE_MV
 
         anchor = None
@@ -4117,6 +4117,19 @@ def run_hybrid_analyst(
         except Exception as _re:
             log.warning("run_hybrid_analyst(%s): engine-row read failed: %s", sym, _re)
 
+        if anchor and not anchor_supports_hybrid(anchor):
+            log.info(
+                "run_hybrid_analyst(%s): anchor lacks a valid absolute-return "
+                "distribution; bypassing hybrid before model work",
+                sym,
+            )
+            result = run_analyst_latest(
+                symbols_override=[sym], user_id=user_id, region=region,
+                persist_outputs=persist_outputs,
+            )
+            result["hybrid_bypass_reason"] = "missing_valid_absolute_return_distribution"
+            result["hybrid_model_invoked"] = False
+            return _enforce_hybrid_result(result, sym, persist_outputs=persist_outputs)
         if anchor:
             log.info("run_hybrid_analyst(%s): engine anchor found (p50=%s) — hybrid depth run",
                      sym, anchor.get("p50"))
