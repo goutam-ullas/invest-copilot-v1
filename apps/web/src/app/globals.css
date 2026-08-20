@@ -450,6 +450,25 @@ html { scroll-behavior: smooth; }
 }
 .landingNavCta:hover { opacity: 0.88; }
 
+/* Secondary outlined nav button — "Get in touch". Reads as a button without
+   competing with the primary .landingNavCta. */
+.landingNavGhost {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-2);
+  background: transparent;
+  border: 1px solid var(--border);
+  text-decoration: none;
+  padding: 7px 14px;
+  border-radius: 8px;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.landingNavGhost:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--card2);
+}
+
 .landingSection {
   /* Phase 7.49-followup — bumped from 960 → 1180 so wide screens use
      more horizontal real estate. Inner blocks (FAQ, chat, hero sub)
@@ -1501,6 +1520,7 @@ html { scroll-behavior: smooth; }
 @media (max-width: 700px) {
   .landingNav { padding: 11px 16px; }
   .landingNavLink { display: none; }
+  .landingNavGhost { display: none; }
   .landingNavLinks { gap: 8px; }
   .landingMobileMenuBtn { display: flex; align-items: center; }
   .landingMobileMenu {

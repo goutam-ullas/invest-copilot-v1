@@ -415,6 +415,7 @@ export function MobileMenuToggle() {
           <a href="/blog">Blog</a>
           <a href="#faq">FAQ</a>
           <a href="/login">Sign in</a>
+          <a href="/contact">Get in touch</a>
           <a href="/demo" className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>See it live</a>
         </div>
       )}
