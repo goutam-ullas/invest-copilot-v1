@@ -9,8 +9,12 @@
  *   1. SHARPES WERE OVERSTATED. The research pipeline was winsorizing REALIZED forward returns at
  *      p2/p98 before forming the long/short spread (a look-ahead — those percentiles are unknowable
  *      at trade time), dropping names that delisted mid-hold, and applying no short-side borrow cost
- *      or shortability constraint at all. The equity core showed 1.694; restated it is 0.283 as a
- *      long/short book.
+ *      or shortability constraint at all. The equity core showed 1.694; restated it is 0.159 as a
+ *      long/short book — an exact null (FF5+MOM alpha 0.08%, t 0.09).
+ *      (Corrected 2026-08-20: this line said 0.283, which is the fifth of SIX rungs. The final
+ *      rung — per-instrument costs on Σ|Δw| plus value denominators rebuilt at the anchor price —
+ *      was missing from the table, so the page understated its own correction on the one number
+ *      most likely to be quoted.)
  *   2. CORRELATIONS WERE ALSO OVERSTATED. corr→book was computed against a book CONTAINING the pod
  *      being tested. merger_arb runs 30.9% vol, so in an equal-capital book it dominated the book's
  *      own variance and scored 0.733 against itself; leave-one-out it is −0.165. Five "admitted"
@@ -66,6 +70,13 @@ const EQUITY_LADDER: Step[] = [
     note: "alpha no longer statistically significant" },
   { step: "+ shortability from observed SEC fails-to-deliver", sharpe: 0.283, maxdd: -0.177, alpha: 0.61, t: 0.62,
     note: "replacing the estimate with the observation made it worse again" },
+  // ADDED 2026-08-20. The table stopped at the row above, which understated this page's own
+  // correction: the restatement has a SIXTH rung and it is the one that reaches an exact null.
+  // Independently reproduced from the cached series (`qv_factor:v5_f9f12`): Sharpe 0.158,
+  // +0.76%/yr — matching the published 0.159 / +0.76% to within rounding.
+  { step: "+ per-instrument costs on Σ|Δw| and value denominators at the anchor price",
+    sharpe: 0.159, maxdd: -0.182, alpha: 0.08, t: 0.09,
+    note: "the fully corrected book — alpha is an exact null" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -271,8 +282,13 @@ export function BacktestEvidence() {
           short leg. This requires no borrowing, so none of the constraints above apply to it.
         </p>
         <div style={{ display: "flex", gap: 26, flexWrap: "wrap", marginTop: 14 }}>
+          {/* CORRECTED 2026-08-20. "Survives search 0.97" was the deflated Sharpe at n_trials = 1,
+              i.e. computed as though the signal had been specified in advance. At the NINE-variant
+              family this page itself cites, it is 0.887 and FAILS the 0.95 bar (0.786 at 22).
+              Reporting the n=1 figure under the label "survives search" asserted precisely what the
+              measurement denies. */}
           {[["Active return", "2.0%/yr"], ["Alpha vs factors", "1.55%/yr"], ["t-statistic", "2.87"],
-            ["Survives search", "0.97"], ["Active drawdown", "−7.6%"]].map(([k, v]) => (
+            ["Survives search (9 variants)", "0.89 — fails"], ["Active drawdown", "−7.6%"]].map(([k, v]) => (
             <div key={k}>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600 }}>{k}</div>
               <div style={{ fontSize: "1.15rem", fontWeight: 800, color: "var(--text)", marginTop: 2 }}>{v}</div>
@@ -284,8 +300,17 @@ export function BacktestEvidence() {
           {" "}drawdown — how far it fell behind its benchmark. It is not a hedged product: someone holding it still
           takes the full fall of the stock market underneath, which exceeded −50% in 2008. It is an overlay on an
           equity allocation, not an alternative to one. The result held up when the choice of signal was re-made
-          using only information available at each point in time, and after accounting for the fact that nine
-          variants were tested.
+          using only information available at each point in time. It does <strong style={{ color: "var(--text)" }}>not</strong>
+          {" "}hold up once the nine tested variants are penalised: the deflated-Sharpe probability is 0.89 against a
+          0.95 bar, and 0.79 if all 22 candidate strategies are counted. The active return is real and independently
+          reproduced; the claim that it beats the search which found it is not established.
+        </p>
+        <p style={{ ...sub, marginTop: 10, fontSize: "0.8rem" }}>
+          <strong style={{ color: "var(--text)" }}>And note the benchmark.</strong> The 2.0%/yr is measured against an
+          equal-weight sector-matched universe, which is a control, not an index anyone holds. The same book&rsquo;s
+          absolute return was 9.8%/yr over the period against a market that returned 12.4%. Against the market it
+          underperformed; against its own universe equal-weighted it selected well. Both are true, and the first is
+          the one that matters if the alternative is an index fund.
         </p>
       </div>
 

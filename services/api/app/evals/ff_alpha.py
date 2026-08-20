@@ -138,14 +138,33 @@ def _yyyymm(anchor: str) -> str:
 
 
 def regress_on_ff(strat: dict[str, float], ff: dict[str, dict[str, float]],
-                  factors=("mkt_rf", "smb", "hml", "rmw", "cma", "mom")) -> dict[str, Any]:
-    """Regress the strategy's monthly L/S return on the chosen FF factors. Alpha = intercept (MONTHLY);
-    also reported annualized. L/S is self-financing so we do NOT subtract RF."""
+                  factors=("mkt_rf", "smb", "hml", "rmw", "cma", "mom"),
+                  *, subtract_rf: bool = False) -> dict[str, Any]:
+    """Regress the strategy's monthly return on the chosen FF factors. Alpha = intercept (MONTHLY);
+    also reported annualized.
+
+    `subtract_rf` SELECTS THE SPECIFICATION AND IS NOT COSMETIC.
+
+      * FALSE (default) — for a SELF-FINANCING series: a long/short book, or any ACTIVE
+        (book minus benchmark) series, where the risk-free rate cancels between the two legs.
+        This is the original behaviour and every existing caller keeps it.
+      * TRUE — for a FUNDED, LONG-ONLY ABSOLUTE return. `mkt_rf` is an EXCESS return, so
+        regressing a raw total return against it puts the risk-free rate into the intercept:
+
+            r_t = rf_t + a + b*mkt_rf_t + e   =>   alpha_reported = alpha_true + mean(rf)
+
+        Over 2005-2026 mean rf is 1.72%/yr, so a long-only book regressed without this flag
+        reports an alpha 1.72pp too HIGH. That is exactly how the QV long-only book's absolute
+        alpha came to be recorded as -0.02% (t -0.01) when the correctly specified figure is
+        about -1.77%/yr — the difference between "prices like the market" and "loses to it".
+
+    Never raises."""
     rows = []
     for a, r in sorted(strat.items()):
         ym = _yyyymm(a)
         if ym in ff and math.isfinite(r):
-            rows.append((r, ff[ym]))
+            rr = r - (ff[ym].get("rf") or 0.0) if subtract_rf else r
+            rows.append((rr, ff[ym]))
     if len(rows) < len(factors) + 4:
         return {"ok": False, "reason": f"only {len(rows)} aligned months"}
     y = [r for r, _ in rows]
@@ -161,6 +180,12 @@ def regress_on_ff(strat: dict[str, float], ff: dict[str, dict[str, float]],
             "alpha_monthly": round(a_m, 5), "alpha_annualized_pct": round(((1 + a_m) ** 12 - 1) * 100, 2),
             "alpha_t": round(res["t"][0], 2), "alpha_significant": abs(res["t"][0]) > 2.0,
             "loadings": coef,
+            # Which specification produced this alpha. Recorded because the two differ by
+            # mean(rf) (~1.72%/yr on 2005-2026) and a reader cannot tell them apart from the
+            # number alone.
+            "spec": ("excess (rf subtracted; funded long-only)" if subtract_rf
+                     else "raw (self-financing L/S or active series; rf cancels)"),
+            "subtract_rf": bool(subtract_rf),
             "raw_mean_monthly": round(sum(y) / len(y), 5),
             "raw_ann_pct": round(((1 + sum(y) / len(y)) ** 12 - 1) * 100, 2)}
 
@@ -201,17 +226,28 @@ EQUITY_BOOKS = {"qv_factor", "qv_factor_v2", "neutral_ls", "event_pead", "forens
                 "insider_flow", "rating_drift", "assumption_value_gap"}
 
 
-def book_alpha(series: dict, label: str, ff: dict | None = None) -> dict:
+def book_alpha(series: dict, label: str, ff: dict | None = None, *,
+               subtract_rf: bool = False) -> dict:
     """FF5+MOM and FF5-only regressions for ONE book's monthly net-return series.
 
     `series` is {ym: net_return} (what every pod's net_return_series returns) or {anchor: return};
-    `_yyyymm` handles both. Never raises — a book that cannot be regressed reports why."""
+    `_yyyymm` handles both.
+
+    `subtract_rf` must be TRUE for a FUNDED LONG-ONLY ABSOLUTE series and FALSE for a
+    self-financing L/S book or an ACTIVE (book-minus-benchmark) series — see `regress_on_ff`.
+    Passing it wrongly shifts alpha by mean(rf), ~1.72%/yr on 2005-2026. Every book in
+    `EQUITY_BOOKS` and every pod series here is L/S or active, so the default is correct for
+    them; a long-only absolute series must opt in.
+
+    Never raises — a book that cannot be regressed reports why."""
     try:
         ff = ff if ff is not None else load_ff_factors()
         if not series:
             return {"book": label, "ok": False, "reason": "empty_series"}
-        full = regress_on_ff(series, ff, factors=("mkt_rf", "smb", "hml", "rmw", "cma", "mom"))
-        ff5 = regress_on_ff(series, ff, factors=("mkt_rf", "smb", "hml", "rmw", "cma"))
+        full = regress_on_ff(series, ff, factors=("mkt_rf", "smb", "hml", "rmw", "cma", "mom"),
+                             subtract_rf=subtract_rf)
+        ff5 = regress_on_ff(series, ff, factors=("mkt_rf", "smb", "hml", "rmw", "cma"),
+                            subtract_rf=subtract_rf)
         is_eq = label in EQUITY_BOOKS
         return {"book": label, "ok": bool(full.get("ok")), "is_equity_book": is_eq,
                 "interpretation": ("alpha is the real question — ~0 means purchasable factor premia"

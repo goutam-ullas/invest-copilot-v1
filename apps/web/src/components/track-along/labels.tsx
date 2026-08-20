@@ -81,9 +81,15 @@ export function MaturityBar({ pct, label }: { pct: number; label?: string }) {
  *  design", which is no longer true and was a risk statement, not a performance one — the long/short
  *  book that made it true has been retired. */
 const HAIRCUT_ROWS = [
-  { component: "Equity leg (long-only, active)", backtest: "0.73 Sharpe · 1.51% alpha (t 2.90)", realistic: "~2%/yr active return",
-    why: "Measured over 259 months after removing a look-ahead in the research code, marking delisted companies, and excluding untradeable ones. Survives re-choosing the signal point-in-time and a penalty for the nine variants tested." },
-  { component: "Equity leg (long/short) — RETIRED", backtest: "previously ~1.3–1.7 Sharpe", realistic: "0.28 · alpha not significant",
+  // CORRECTED 2026-08-20. The `why` previously ended "Survives ... a penalty for the nine
+  // variants tested." That was measured and it is NOT true. Deflated Sharpe on the active
+  // series (259 months): 0.9968 at n_trials=1, but 0.887 at n_trials=9 and 0.786 at 22 —
+  // it FAILS the 0.95 bar at the nine-variant family `deflated_sharpe.py` itself names.
+  // The active return is independently reproduced (+1.80%/yr, IR 0.621, t 2.88 via a simpler
+  // construction); what does not survive is the claim that it beats the search that found it.
+  { component: "Equity leg (long-only, active)", backtest: "0.73 Sharpe · 1.51% alpha (t 2.90)", realistic: "~1.8%/yr active return vs an equal-weight sector-matched universe",
+    why: "Measured over 259 months after removing a look-ahead in the research code, marking delisted companies, and excluding untradeable ones. Two limits belong with the number. It does NOT survive a penalty for the nine variants tested (deflated-Sharpe probability 0.887 against a 0.95 bar; it clears only if you assume the signal was chosen in advance). And it is measured against an equal-weight sector-matched universe, not an index — the same book's ABSOLUTE return is market beta, and it returned 9.8%/yr against a market that returned 12.4%." },
+  { component: "Equity leg (long/short) — RETIRED", backtest: "previously ~1.3–1.7 Sharpe", realistic: "0.16 · alpha an exact null (t 0.09)",
     why: "Does not survive the cost and availability of borrowing shares to short. The edge sat in small, cheap companies that often cannot be borrowed at any price; it needs blended borrow under ~46bps to stay significant, below even large-cap rates." },
   { component: "Blended multi-strat book", backtest: "previously ~1.15–1.5 (equal-capital)", realistic: "no figure published",
     why: "None of the return-seeking pods currently beats what the best of 22 tested strategies would show by chance. Averaging strategies whose individual edges are not established does not create one." },

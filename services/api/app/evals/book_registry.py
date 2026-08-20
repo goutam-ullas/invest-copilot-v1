@@ -61,8 +61,25 @@ SECONDARY_ALLOCATORS = ("multistrat_mv", "multistrat_mvf", "multistrat_mvf_vt")
 #
 # The argued replacement uses ONE governance parameter instead of two fitted ones:
 #   * MV_MAX_WEIGHT = 0.60 is a concentration CAP: no single pod may exceed 60% of capital.
-#   * The equity leg is the only sleeve whose edge is established (long-only active form: FF5+MOM
-#     alpha +1.51%, t = 2.90, deflated-Sharpe probability 0.9915, survives walk-forward selection).
+#   * The equity leg is the only sleeve whose edge is MEASURED (long-only active form: FF5+MOM
+#     alpha +1.51%, t = 2.90 — independently reproduced 2026-08-20 at +1.57%, t 2.74, via a
+#     simpler equal-weight top-tercile construction, so it does not depend on book_construction's
+#     caps/capacity/turnover machinery).
+#
+#     ⚠ "ESTABLISHED" WAS TOO STRONG, AND THE DEFLATED SHARPE IS WHY. This line previously cited
+#     "deflated-Sharpe probability 0.9915". That figure holds only at n_trials = 1 — i.e. as if
+#     `qv` had been specified in advance. `deflated_sharpe.py`'s own docstring says the opposite:
+#     "factor_blend.BLENDS holds NINE candidate specifications ... and `qv` was selected. A Sharpe
+#     chosen as the best of nine is not the same evidence as a Sharpe specified in advance."
+#     Measured across the ladder on the active series (259 months):
+#
+#         n_trials = 1  -> 0.9968   (the figure previously quoted)
+#         n_trials = 9  -> 0.887    FAILS the 0.95 bar  <-- the family the module itself names
+#         n_trials = 22 -> 0.786    FAILS
+#
+#     So the edge is real and its MULTIPLICITY claim is not. Read this floor as resting on a
+#     measured-but-not-search-survivable edge; that is a weaker justification than the original
+#     wording implied, and it is stated here rather than quietly carried.
 #   * An established edge should therefore sit AT the concentration limit — neither diluted below it
 #     by adding unestablished pods, nor allowed above it.
 # Floor == cap == the single governance constant. It lands on the same 0.60 the sweep chose; that is
