@@ -23,7 +23,10 @@ cancel in a cross-sectional rank — it becomes a sector bet.
 
 Saved cohort `app/evals/results/af_def_rows.json.gz` (n=734, 108 symbols, 19 monthly anchors
 2024-01→2025-07). Sector joined read-only from prod `screen_universe` + `screen_scores`,
-108/108 covered. `orth_ic` mirrors `assumption_formation._orth_ic` line for line; the
+108/108 covered. Harness: `services/api/scripts/measure_af_sector_confound.py` — free,
+offline, no prod access (the sector map is frozen to
+`app/evals/results/af_cohort_sectors.json`), and it reproduces the table below exactly.
+`orth_ic` mirrors `assumption_formation._orth_ic` line for line; the
 sector-neutral variant additionally demeans **both** the residualised signal and the realised
 return within sector, per anchor — i.e. a within-sector IC. Anchor-block bootstrap, 2000
 draws, seed 17.
