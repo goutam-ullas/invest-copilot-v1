@@ -4089,6 +4089,7 @@ supplement with your own world knowledge only if the disclosed set is thin."""
         run_overrides = kwargs.get("run_overrides")
         if isinstance(run_overrides, dict):
             run_overrides["_adversarial_called"] = True
+            run_overrides["_adversarial_result"] = result
         return result
     except Exception as e:
         log.warning("adversarial_challenge failed: %s", e)
@@ -4398,6 +4399,7 @@ your own world knowledge only if the disclosed set is thin."""
         run_overrides = kwargs.get("run_overrides")
         if isinstance(run_overrides, dict):
             run_overrides["_bull_champion_called"] = True
+            run_overrides["_bull_champion_result"] = result
         return result
     except Exception as e:
         log.warning("bull_champion failed: %s", e)
@@ -7933,6 +7935,38 @@ def _hard_independent_present(symbol: str | None) -> bool:
     return False
 
 
+def _cases_from_coverage_block(block: Any, *, side: str) -> list[Any]:
+    """Return usable authored/evidence cases for the Stage 4 content gate."""
+    if not isinstance(block, dict):
+        return []
+    keys = (
+        ("reinforcements", "items", "secular_tailwinds")
+        if side == "bull"
+        else ("rebuttals", "items", "secular_shifts")
+    )
+    usable: list[Any] = []
+    seen: set[str] = set()
+    for key in keys:
+        values = block.get(key) or []
+        if not isinstance(values, list):
+            continue
+        for value in values:
+            body = ""
+            if isinstance(value, str):
+                body = value.strip()
+            elif isinstance(value, dict):
+                body = next((
+                    str(value.get(field) or "").strip()
+                    for field in ("body", "description", "rebuttal", "reinforcement", "text")
+                    if str(value.get(field) or "").strip()
+                ), "")
+            fingerprint = body.lower()
+            if body and fingerprint not in seen:
+                seen.add(fingerprint)
+                usable.append(value)
+    return usable
+
+
 def _reconcile_scenario_pipeline_checks(
     params: dict,
     run_overrides: dict,
@@ -8035,7 +8069,17 @@ def _reconcile_scenario_pipeline_checks(
     bear_cases_n = (
         len(bear_cases_param) if isinstance(bear_cases_param, list) else 0
     )
-    if not run_overrides.get("_bull_champion_called") and bull_cases_n == 0:
+    bull_result = (
+        run_overrides.get("_bull_champion_result")
+        or run_overrides.get("_precomputed_bull_champion")
+    )
+    bear_result = (
+        run_overrides.get("_adversarial_result")
+        or run_overrides.get("_precomputed_adversarial_challenge")
+    )
+    bull_tool_n = len(_cases_from_coverage_block(bull_result, side="bull"))
+    bear_tool_n = len(_cases_from_coverage_block(bear_result, side="bear"))
+    if bull_cases_n < 2 and bull_tool_n < 2:
         errors.append(
             "Stage 4 incomplete: call `bull_champion` to stress-test your "
             "thesis from the bull side, OR submit >=2 `bull_cases` entries "
@@ -8043,7 +8087,7 @@ def _reconcile_scenario_pipeline_checks(
             "with adversarial_challenge / bear_cases is required — without "
             "it the Thesis tab renders \"Limited coverage\"."
         )
-    if not run_overrides.get("_adversarial_called") and bear_cases_n == 0:
+    if bear_cases_n < 2 and bear_tool_n < 2:
         errors.append(
             "Stage 4 incomplete: call `adversarial_challenge` to stress-test "
             "your thesis from the bear side, OR submit >=2 `bear_cases` "

@@ -607,3 +607,15 @@ def test_product_pipeline_opts_in_and_research_callers_do_not():
         "prior_assembler must never force the correction on — that would move "
         "the research baselines that share this helper"
     )
+
+
+@pytest.mark.parametrize("value", [None, 0, -1, float("nan"), float("inf"), "bad"])
+def test_invalid_live_spot_override_fails_closed(value):
+    from app.engines.expectations.expectations_inversion import _clean_live_spot_override
+    assert _clean_live_spot_override(value) is None
+
+
+def test_pit_never_accepts_live_spot_override():
+    from app.engines.expectations.expectations_inversion import _clean_live_spot_override
+    assert _clean_live_spot_override(123.45, pit=True) is None
+    assert _clean_live_spot_override(123.45, pit=False) == 123.45

@@ -1,0 +1,125 @@
+{
+  "schema_version": "1.0",
+  "artifact": "v22_layer1_imf_weo_indicator_spec",
+  "as_of_date": "2026-08-19",
+  "owner_profile_id": "pilot_project_owner_personal_fund",
+  "source_id": "imf_weo_sdmx",
+  "provider": "International Monetary Fund",
+  "source_api_base": "https://api.imf.org/external/sdmx/2.1/",
+  "source_api_documentation": "https://data.imf.org/en/Resource-Pages/IMF-API",
+  "dataflow_agency": "IMF.RES",
+  "dataflow_id": "WEO",
+  "dataflow_version": "9.0.0",
+  "frequency": "A",
+  "years": {
+    "start": 1980,
+    "end": 2025
+  },
+  "country_filter": "imf_weo_series_dimension_iso3_like_codes_only_excluding_group_codes",
+  "data_vintage_classification": "current_vintage_history_and_estimates_not_point_in_time",
+  "authority": {
+    "source_census": true,
+    "network_acquisition": true,
+    "research_data_materialization": true,
+    "mechanism_prior_input": true,
+    "forecast_skill_claim": false,
+    "candidate_admission": false,
+    "learning_pilot_authorization": false,
+    "production_admission": false,
+    "risk_point_selection": false,
+    "allocation": false,
+    "deployment": false,
+    "orders": false,
+    "trades": false
+  },
+  "prohibited_use": [
+    "forecast skill",
+    "point-in-time simulation",
+    "candidate admission",
+    "risk-point selection",
+    "allocation",
+    "deployment",
+    "orders",
+    "trades"
+  ],
+  "indicators": [
+    {
+      "indicator_id": "NGDP_RPCH",
+      "data_family": "macro_growth",
+      "expected_name": "Gross domestic product (GDP), Constant prices, Percent change",
+      "role": "real output growth cross-check"
+    },
+    {
+      "indicator_id": "NGAP_NPGDP",
+      "data_family": "macro_growth",
+      "expected_name": "Output gap, Percent of potential GDP",
+      "role": "cycle-state and recession/regime cross-check"
+    },
+    {
+      "indicator_id": "LUR",
+      "data_family": "macro_growth",
+      "expected_name": "Unemployment rate",
+      "role": "labor-market stress and cycle cross-check"
+    },
+    {
+      "indicator_id": "PCPIPCH",
+      "data_family": "inflation",
+      "expected_name": "All Items, Consumer price index (CPI), Period average, percent change",
+      "role": "inflation shock and disinflation cross-check"
+    },
+    {
+      "indicator_id": "PCPI",
+      "data_family": "inflation",
+      "expected_name": "All Items, Consumer price index (CPI), Period average",
+      "role": "price-level cross-check"
+    },
+    {
+      "indicator_id": "GGXWDG_NGDP",
+      "data_family": "fiscal",
+      "expected_name": "Gross debt, General government, Percent of GDP",
+      "role": "public-debt and fiscal-stress cross-check"
+    },
+    {
+      "indicator_id": "GGXCNL_NGDP",
+      "data_family": "fiscal",
+      "expected_name": "Net lending (+) / net borrowing (-), General government, Percent of GDP",
+      "role": "general-government balance cross-check"
+    },
+    {
+      "indicator_id": "GGXONLB_NGDP",
+      "data_family": "fiscal",
+      "expected_name": "Primary net lending (+) / net borrowing (-), General government, Percent of GDP",
+      "role": "primary fiscal balance cross-check"
+    },
+    {
+      "indicator_id": "BCA_NGDPD",
+      "data_family": "external_balance",
+      "expected_name": "Current account balance (credit less debit), Percent of GDP",
+      "role": "external balance and currency-stress cross-check"
+    },
+    {
+      "indicator_id": "TM_RPCH",
+      "data_family": "external_balance",
+      "expected_name": "Imports of goods and services, Volume, Cost insurance freight (CIF), Percent change",
+      "role": "import-volume and demand-shock cross-check"
+    },
+    {
+      "indicator_id": "TX_RPCH",
+      "data_family": "external_balance",
+      "expected_name": "Exports of goods and services, Volume, Free on board (FOB), Percent change",
+      "role": "export-volume and global-trade cross-check"
+    },
+    {
+      "indicator_id": "LP",
+      "data_family": "demographics_productivity",
+      "expected_name": "Population, Persons for countries / Index for country groups",
+      "role": "population scale and demographic-pressure cross-check"
+    },
+    {
+      "indicator_id": "NGDPRPPPPC",
+      "data_family": "demographics_productivity",
+      "expected_name": "Gross domestic product (GDP), Constant prices, Per capita, purchasing power parity (PPP) international dollar, ICP benchmark 2021",
+      "role": "real per-capita output level and productivity-adjacent cross-check"
+    }
+  ]
+}
