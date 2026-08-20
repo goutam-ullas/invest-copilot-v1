@@ -242,6 +242,54 @@ def test_discovery_summary_separates_product_match_from_listing_selection(tmp_pa
     assert summary["controls"]["orders_created"] is False
 
 
+def test_discovery_summary_supports_versioned_private_payload_names(tmp_path):
+    request = DiscoveryRequest(
+        "cash-xeon", "cash", "LU0290358497", ("STK",),
+        ("EUR",), ("XTRACKERS", "OVERNIGHT"),
+    )
+    summary = write_private_discovery(
+        tmp_path, [request], {"cash-xeon": discover_contracts(_API(), request)},
+        adapter_controls={
+            "request_counts": {
+                "contract_details": 1, "account_portfolio": 0,
+                "orders_executions": 0, "market_data": 0,
+            },
+            "contract_details_only_enforced": True,
+        },
+        attestation={"attested_at": "2026-08-04T19:00:00+02:00"},
+        lineage={"registry_sha256": "abc"},
+        output_stem="v22-spyi-benchmark-discovery",
+    )
+
+    output = tmp_path / "v22-spyi-benchmark-discovery.json"
+    assert output.is_file()
+    assert not (tmp_path / "ibkr-contract-discovery.json").exists()
+    assert summary["private_payload_sha256"] == hashlib.sha256(
+        output.read_bytes()
+    ).hexdigest()
+
+
+def test_discovery_summary_rejects_unsafe_private_payload_names(tmp_path):
+    request = DiscoveryRequest(
+        "cash-xeon", "cash", "LU0290358497", ("STK",),
+        ("EUR",), ("XTRACKERS", "OVERNIGHT"),
+    )
+    with pytest.raises(ValueError, match="safe lowercase"):
+        write_private_discovery(
+            tmp_path, [request], {"cash-xeon": discover_contracts(_API(), request)},
+            adapter_controls={
+                "request_counts": {
+                    "contract_details": 1, "account_portfolio": 0,
+                    "orders_executions": 0, "market_data": 0,
+                },
+                "contract_details_only_enforced": True,
+            },
+            attestation={"attested_at": "2026-08-04T19:00:00+02:00"},
+            lineage={"registry_sha256": "abc"},
+            output_stem="../bad",
+        )
+
+
 def test_discovery_summary_rejects_incomplete_or_unsafe_adapter_audit(tmp_path):
     request = DiscoveryRequest(
         "cash-xeon", "cash", "LU0290358497", ("STK",),

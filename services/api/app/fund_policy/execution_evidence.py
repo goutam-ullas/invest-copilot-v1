@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 SCHEMA_VERSION = "1.0"
 SAMPLE_FRACTIONS = {"session_25": 0.25, "session_50": 0.50, "session_75": 0.75}
 MAX_TARGET_DEVIATION_SECONDS = 300
-MAX_QUOTE_AGE_SECONDS = 2
+MAX_QUOTE_FUTURE_SKEW_SECONDS = 2
 MAX_COMPONENT_SKEW_SECONDS = 2
 INFORMATIONAL_IBKR_CODES = {2104, 2106, 2107, 2108, 2119, 2157, 2158}
 STATIC_LINEAGE_KEYS = {
@@ -66,6 +66,19 @@ def parse_ibkr_liquid_session(
     if len(matches) != 1:
         raise ValueError("exactly one IBKR liquid session is required for the local date")
     return matches[0]
+
+
+def ibkr_liquid_session_or_none(
+    liquid_hours: str, timezone_id: str, *, local_date: str
+) -> tuple[datetime, datetime] | None:
+    """Return no session only when IBKR explicitly marks the date closed."""
+
+    compact_date = local_date.replace("-", "")
+    if f"{compact_date}:CLOSED" in liquid_hours.split(";"):
+        return None
+    return parse_ibkr_liquid_session(
+        liquid_hours, timezone_id, local_date=local_date,
+    )
 
 
 def session_target(open_at: datetime, close_at: datetime, sample_label: str) -> datetime:
@@ -132,8 +145,11 @@ def build_execution_observation(
             blockers.append("invalid_bid_ask_or_size")
         if math.isfinite(bid) and math.isfinite(ask) and bid >= ask:
             blockers.append("locked_or_crossed_quote")
-        if age < 0 or age > MAX_QUOTE_AGE_SECONDS:
-            blockers.append("quote_age_exceeds_methodology_limit")
+        # IBKR's tick-by-tick event time is the last time the displayed quote
+        # state changed, not a transport timestamp. A live callback can validly
+        # carry an older event time when the current book is unchanged.
+        if age < -MAX_QUOTE_FUTURE_SKEW_SECONDS:
+            blockers.append("quote_exchange_timestamp_after_receipt")
         if abs((received_at.astimezone(timezone.utc) - target.astimezone(timezone.utc)).total_seconds()) > MAX_TARGET_DEVIATION_SECONDS:
             blockers.append("quote_outside_preregistered_sampling_tolerance")
         if not (
@@ -150,6 +166,7 @@ def build_execution_observation(
             "bid_size": bid_size,
             "ask_size": ask_size,
             "quote_age_seconds": age,
+            "quote_age_semantics": "last_bid_ask_state_change_to_local_receipt",
             "bid_ask_timestamp_skew_seconds": 0,
             "spread_bps": 10000 * (ask - bid) / ((ask + bid) / 2) if bid > 0 and ask > bid else None,
         }

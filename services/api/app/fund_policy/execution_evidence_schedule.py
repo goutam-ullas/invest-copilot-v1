@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from app.fund_policy.execution_evidence import (
     STATIC_LINEAGE_KEYS,
-    parse_ibkr_liquid_session,
+    ibkr_liquid_session_or_none,
     session_target,
     validate_private_observation,
 )
@@ -71,6 +71,14 @@ _CONTROL_KEYS = {
 }
 _GATE_STATUSES = {"eligible", "invalid"}
 _ADAPTER_VERSION = "1.0"
+_SUBSTITUTION_AUTHORIZATION_GLOB = (
+    "d3-execution-evidence-substitution-owner-authorization-*.json"
+)
+_TIMING_ONLY_BLOCKERS = {
+    "outside_preregistered_sampling_tolerance",
+    "quote_outside_preregistered_sampling_tolerance",
+    "depth_outside_preregistered_sampling_tolerance",
+}
 
 
 def _sha256(path: Path) -> str:
@@ -176,11 +184,11 @@ class ScheduledAction:
     entry: RosterEntry
     sample_label: str
     session_date: str
-    session_open: datetime
-    session_close: datetime
-    target_at: datetime
-    window_open: datetime
-    window_close: datetime
+    session_open: datetime | None
+    session_close: datetime | None
+    target_at: datetime | None
+    window_open: datetime | None
+    window_close: datetime | None
     status: str
     retained_status: str = "absent"
     existing_path: str | None = None
@@ -196,6 +204,59 @@ class RetainedObservation:
     observation_sha256: str | None
     reasons: tuple[str, ...]
     payload: Mapping[str, Any] | None = None
+    eligibility_basis: str = "preregistered_window"
+    authorization_reference: str | None = None
+
+
+def _authorized_timing_substitution(
+    config: ExecutionEvidenceSchedule,
+    path: Path,
+    payload: Mapping[str, Any],
+    blockers: tuple[str, ...],
+) -> str | None:
+    """Accept an exact owner-bound record whose only defects are timing-related."""
+    if not blockers or not set(blockers).issubset(_TIMING_ONLY_BLOCKERS):
+        return None
+    sample = payload.get("sample") or {}
+    instrument = payload.get("instrument") or {}
+    docs_root = config.repo_root / "docs/fund"
+    for authorization_path in sorted(docs_root.glob(_SUBSTITUTION_AUTHORIZATION_GLOB)):
+        try:
+            authorization = json.loads(authorization_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if (
+            authorization.get("schema_version") != "1.0"
+            or authorization.get("artifact")
+            != "d3_execution_evidence_substitution_owner_authorization"
+            or authorization.get("owner_profile_id") != config.owner_profile_id
+            or authorization.get("session_date")
+            != datetime.fromisoformat(str(sample.get("session_open"))).date().isoformat()
+            or authorization.get("sample_label") != sample.get("label")
+            or set(authorization.get("waived_blockers") or ()) != _TIMING_ONLY_BLOCKERS
+        ):
+            continue
+        controls = authorization.get("controls") or {}
+        if (
+            controls.get("one_date_one_slot_only") is not True
+            or controls.get("allocation_authorized") is not False
+            or controls.get("orders_authorized") is not False
+            or controls.get("trades_authorized") is not False
+        ):
+            continue
+        digest = _sha256(path)
+        matches = [
+            item for item in authorization.get("accepted_observations") or ()
+            if item == {
+                "instrument_id": instrument.get("instrument_id"),
+                "venue_scope": payload.get("venue_scope"),
+                "observation_file": path.name,
+                "observation_sha256": digest,
+            }
+        ]
+        if len(matches) == 1:
+            return str(authorization_path.relative_to(config.repo_root))
+    return None
 
 
 def load_execution_evidence_schedule(
@@ -467,16 +528,28 @@ def validate_retained_observation(
         ):
             raise ValueError("retained observation slot identity mismatch")
         methodology = payload["methodology_state"]
-        eligible = (
+        blockers = tuple(methodology.get("blockers") or ())
+        native_eligible = (
             methodology.get("development_observation") is True
-            and methodology.get("blockers") == []
+            and not blockers
         )
+        authorization_reference = None
+        if not native_eligible:
+            authorization_reference = _authorized_timing_substitution(
+                config, resolved, payload, blockers,
+            )
+        eligible = native_eligible or authorization_reference is not None
         return RetainedObservation(
             path=resolved, status="eligible" if eligible else "invalid",
             slot_id=entry.slot_id, session_date=session_date, sample_label=label,
             observation_sha256=_sha256(resolved),
-            reasons=() if eligible else tuple(methodology.get("blockers") or ("not_development_observation",)),
+            reasons=() if eligible else blockers or ("not_development_observation",),
             payload=payload,
+            eligibility_basis=(
+                "owner_authorized_same_day_timing_substitution"
+                if authorization_reference else "preregistered_window"
+            ),
+            authorization_reference=authorization_reference,
         )
     except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise ValueError(f"invalid retained observation {resolved.name}: {exc}") from None
@@ -543,6 +616,10 @@ def execution_evidence_gate_status(config: ExecutionEvidenceSchedule) -> dict[st
         if not entry.enabled:
             continue
         eligible = [item for item in records if item.status == "eligible" and item.slot_id == entry.slot_id]
+        substitutions = [
+            item for item in eligible
+            if item.eligibility_basis == "owner_authorized_same_day_timing_substitution"
+        ]
         by_date: dict[str, set[str]] = {}
         for item in eligible:
             by_date.setdefault(str(item.session_date), set()).add(str(item.sample_label))
@@ -571,6 +648,7 @@ def execution_evidence_gate_status(config: ExecutionEvidenceSchedule) -> dict[st
         slots.append({
             "slot_id": entry.slot_id,
             "eligible_observations": len(eligible),
+            "authorized_timing_substitutions": len(substitutions),
             "complete_regular_sessions": len(complete_dates),
             "calendar_day_span": span,
             "remaining_regular_sessions": max(0, MINIMUM_REGULAR_SESSIONS - len(complete_dates)),
@@ -650,9 +728,18 @@ def plan_scheduled_actions(
             raise ValueError(f"IBKR liquid-hours metadata required for {entry.slot_id}")
         zone = ZoneInfo(metadata.timezone_id)
         session_date = now.astimezone(zone).date().isoformat()
-        opened, closed = parse_ibkr_liquid_session(
+        session = ibkr_liquid_session_or_none(
             metadata.liquid_hours, metadata.timezone_id, local_date=session_date,
         )
+        if session is None:
+            for label in SAMPLE_FRACTIONS:
+                actions.append(ScheduledAction(
+                    entry=entry, sample_label=label, session_date=session_date,
+                    session_open=None, session_close=None, target_at=None,
+                    window_open=None, window_close=None, status="closed",
+                ))
+            continue
+        opened, closed = session
         for label in SAMPLE_FRACTIONS:
             target = session_target(opened, closed, label)
             provisional = ScheduledAction(
@@ -780,9 +867,9 @@ def execute_scheduled_actions(
             "venue_scope": action.entry.venue_scope,
             "sample_label": action.sample_label,
             "session_date": action.session_date,
-            "target_at": action.target_at.isoformat(),
-            "window_open": action.window_open.isoformat(),
-            "window_close": action.window_close.isoformat(),
+            "target_at": action.target_at.isoformat() if action.target_at else None,
+            "window_open": action.window_open.isoformat() if action.window_open else None,
+            "window_close": action.window_close.isoformat() if action.window_close else None,
             "status": action.status,
             "status_reason_code": {
                 "pending": "BEFORE_SAMPLING_WINDOW",
@@ -791,6 +878,7 @@ def execute_scheduled_actions(
                 "existing": "ELIGIBLE_OBSERVATION_RETAINED",
                 "existing_invalid": "INVALID_OBSERVATION_RETAINED_NO_RETRY",
                 "blocked_corrupt": "CORRUPT_OBSERVATION_REQUIRES_QUARANTINE",
+                "closed": "CLOSED_NO_REGULAR_SESSION",
             }[action.status],
             "retained_status": action.retained_status,
         }
@@ -865,6 +953,11 @@ def schedule_summary(
         ),
         "gate_status": execution_evidence_gate_status(config),
         "results": results,
+        "run_status_reason_code": (
+            "NO_SCHEDULED_ACTIONS" if not results
+            else "NO_REGULAR_SESSION" if all(item["status"] == "closed" for item in results)
+            else "SCHEDULE_EVALUATED"
+        ),
         "controls": {
             "candidate_admission_granted": False,
             "automatic_portfolio_use": False,

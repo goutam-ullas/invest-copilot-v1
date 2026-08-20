@@ -130,6 +130,65 @@ def test_private_writer_hashes_files_and_applies_restrictive_modes(tmp_path):
     assert manifest["controls"]["orders_created"] is False
 
 
+def test_private_writer_supports_versioned_history_output_names(tmp_path):
+    rows = [{"date": "2026-08-03", "open": 100, "high": 102, "low": 99, "close": 101, "volume": 10}]
+
+    manifest = write_private_history(
+        tmp_path / "market-data", _request(), {"ADJUSTED_LAST": rows},
+        adapter_controls={
+            "request_counts": {
+                "contract_details": 1, "historical_data": 1,
+                "streaming_market_data": 0, "account_portfolio": 0,
+                "orders_executions": 0,
+            },
+            "restricted_request_surface_observed": True,
+        },
+        attestation={"attested_at": "2026-08-05T15:34:56+02:00"},
+        lineage={"registry_sha256": "abc"},
+        acquisition={"duration": "10 Y", "series": ["ADJUSTED_LAST"]},
+        implementation_lineage={
+            "restricted_adapter_version": "1.0",
+            "restricted_adapter_sha256": "a" * 64,
+            "market_data_policy_sha256": "b" * 64,
+            "fetch_script_sha256": "c" * 64,
+        },
+        output_stem="v22-spyi-benchmark-refresh",
+    )
+
+    output = tmp_path / "market-data" / "v22-spyi-benchmark-refresh-adjusted_last.csv"
+    lineage = tmp_path / "market-data" / "v22-spyi-benchmark-refresh-lineage.json"
+    assert output.is_file()
+    assert lineage.is_file()
+    assert not (tmp_path / "market-data" / "global-equity-primary-lineage.json").exists()
+    assert manifest["series"]["ADJUSTED_LAST"]["path"] == output.name
+
+
+def test_private_writer_rejects_unsafe_history_output_names(tmp_path):
+    rows = [{"date": "2026-08-03", "open": 100, "high": 102, "low": 99, "close": 101, "volume": 10}]
+    with pytest.raises(ValueError, match="safe lowercase"):
+        write_private_history(
+            tmp_path / "market-data", _request(), {"ADJUSTED_LAST": rows},
+            adapter_controls={
+                "request_counts": {
+                    "contract_details": 1, "historical_data": 1,
+                    "streaming_market_data": 0, "account_portfolio": 0,
+                    "orders_executions": 0,
+                },
+                "restricted_request_surface_observed": True,
+            },
+            attestation={"attested_at": "2026-08-05T15:34:56+02:00"},
+            lineage={"registry_sha256": "abc"},
+            acquisition={"duration": "10 Y", "series": ["ADJUSTED_LAST"]},
+            implementation_lineage={
+                "restricted_adapter_version": "1.0",
+                "restricted_adapter_sha256": "a" * 64,
+                "market_data_policy_sha256": "b" * 64,
+                "fetch_script_sha256": "c" * 64,
+            },
+            output_stem="../bad",
+        )
+
+
 class _HistoricalOnlyClient:
     last_instance = None
 

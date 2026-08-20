@@ -29,6 +29,11 @@ def main() -> int:
     parser.add_argument("--owner-config", type=pathlib.Path, required=True)
     parser.add_argument("--registry", type=pathlib.Path, required=True)
     parser.add_argument("--json-out", type=pathlib.Path, required=True)
+    parser.add_argument(
+        "--private-output-stem",
+        default="ibkr-contract-discovery",
+        help="Safe private JSON filename stem for versioned discovery evidence.",
+    )
     args = parser.parse_args()
     _load_service_env()
     from app.core.config import settings
@@ -88,6 +93,7 @@ def main() -> int:
         private_root, requests, results,
         adapter_controls=ib.audit_controls(),
         attestation=attestation,
+        output_stem=args.private_output_stem,
         lineage={
             "registry_sha256": registry.registry_sha256,
             "registry_evidence": list(registry.evidence),

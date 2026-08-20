@@ -157,8 +157,7 @@ def test_authenticated_book_walk_separates_cost_and_unfilled_capacity(tmp_path):
 
 
 @pytest.mark.parametrize(("quote_age", "component_span"), (
-    (3, 0),
-    (-1, 0),
+    (-3, 0),
     (1, 3),
 ))
 def test_capacity_rejects_observation_that_fails_temporal_gate(
@@ -171,6 +170,15 @@ def test_capacity_rejects_observation_that_fails_temporal_gate(
     )
     with pytest.raises(ValueError, match="not eligible"):
         analyze_private_observation(config, path, target_notionals_eur=[1_000])
+
+
+def test_capacity_accepts_unchanged_current_quote_state(tmp_path):
+    config, path = _write_observation(
+        tmp_path, quote_age_seconds=60, component_span_seconds=1,
+    )
+    assert analyze_private_observation(
+        config, path, target_notionals_eur=[1_000],
+    )
 
 
 def test_capacity_rejects_manifest_or_observation_tampering(tmp_path):

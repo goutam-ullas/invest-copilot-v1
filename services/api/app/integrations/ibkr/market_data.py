@@ -24,6 +24,12 @@ _DATA_GOVERNANCE_ROLES = {
     "superseding_owner_data_governance_policy",
     "owner_data_governance_direction",
 }
+_DISCOVERY_RECOVERY_KEYS = {
+    "schema_version", "artifact", "expected_reference", "expected_sha256",
+    "replacement_reference", "replacement_sha256", "reacquisition_reference",
+    "reacquisition_sha256", "reacquisition_summary_reference",
+    "reacquisition_summary_sha256", "reason", "controls",
+}
 
 
 class HistoricalDataAPI(Protocol):
@@ -57,6 +63,49 @@ class InstrumentRequest:
     currency: str
 
 
+def _load_discovery_semantic_recovery(
+    target: Path, *, expected_reference: str, expected_sha256: str, repo_root: Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Recover an overwritten private discovery only through exact semantic replay."""
+    manifest_path = target.with_name(f"{target.stem}.semantic-recovery.json")
+    if not manifest_path.is_file():
+        raise ValueError("market-data evidence hash mismatch")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if set(manifest) != _DISCOVERY_RECOVERY_KEYS or any((
+        manifest.get("schema_version") != "1.0",
+        manifest.get("artifact") != "ibkr_contract_discovery_semantic_recovery",
+        manifest.get("expected_reference") != expected_reference,
+        manifest.get("expected_sha256") != expected_sha256,
+    )):
+        raise ValueError("contract-discovery recovery manifest mismatch")
+
+    loaded: dict[str, Any] = {}
+    for prefix in ("replacement", "reacquisition", "reacquisition_summary"):
+        reference = str(manifest.get(f"{prefix}_reference") or "")
+        path = (repo_root / reference).resolve()
+        if not path.is_relative_to(repo_root.resolve()) or not path.is_file():
+            raise ValueError("contract-discovery recovery path invalid")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest != manifest.get(f"{prefix}_sha256"):
+            raise ValueError("contract-discovery recovery hash mismatch")
+        loaded[prefix] = json.loads(path.read_text(encoding="utf-8"))
+
+    controls = manifest.get("controls") or {}
+    if controls != {
+        "semantic_equivalence_only": True,
+        "account_requests_permitted": False,
+        "market_data_requests_permitted": False,
+        "orders_authorized": False,
+        "trades_authorized": False,
+    }:
+        raise ValueError("contract-discovery recovery authority mismatch")
+    return loaded["replacement"], {
+        "manifest": manifest,
+        "reacquisition": loaded["reacquisition"],
+        "reacquisition_summary": loaded["reacquisition_summary"],
+    }
+
+
 def load_market_data_registry(
     path: Path,
     *,
@@ -82,18 +131,32 @@ def load_market_data_registry(
     ):
         raise ValueError("complete market-data evidence roles required")
     evidence_payloads: dict[str, dict[str, Any]] = {}
+    discovery_recovery: dict[str, Any] | None = None
     lineage = []
     for item in evidence:
         target = (repo_root / str(item.get("reference") or "")).resolve()
         if not target.is_relative_to(repo_root.resolve()) or not target.is_file():
             raise ValueError("market-data evidence path invalid")
         digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        lineage_digest = digest
         if digest != item.get("sha256"):
-            raise ValueError("market-data evidence hash mismatch")
-        evidence_payloads[str(item["role"])] = json.loads(target.read_text(encoding="utf-8"))
+            if item.get("role") != "contract_discovery_private_payload":
+                raise ValueError("market-data evidence hash mismatch")
+            recovered, discovery_recovery = _load_discovery_semantic_recovery(
+                target,
+                expected_reference=str(item["reference"]),
+                expected_sha256=str(item["sha256"]),
+                repo_root=repo_root,
+            )
+            evidence_payloads[str(item["role"])] = recovered
+            lineage_digest = str(item["sha256"])
+        else:
+            evidence_payloads[str(item["role"])] = json.loads(
+                target.read_text(encoding="utf-8")
+            )
         lineage.append({
             "role": str(item["role"]), "reference": str(item["reference"]),
-            "sha256": digest,
+            "sha256": lineage_digest,
         })
     raw = evidence_payloads["contract_discovery_private_payload"]
     summary = evidence_payloads["contract_discovery_summary"]
@@ -105,6 +168,23 @@ def load_market_data_registry(
     )
     if summary.get("private_payload_sha256") != raw_digest:
         raise ValueError("contract-discovery summary does not bind private payload")
+    if discovery_recovery is not None:
+        reacquired = discovery_recovery["reacquisition"]
+        reacquired_summary = discovery_recovery["reacquisition_summary"]
+        if any((
+            reacquired_summary.get("private_payload_sha256")
+            != discovery_recovery["manifest"]["reacquisition_sha256"],
+            reacquired_summary.get("result_counts") != summary.get("result_counts"),
+            reacquired_summary.get("lineage") != summary.get("lineage"),
+        )):
+            raise ValueError("contract-discovery recovery evidence differs")
+        expected_replacement = json.loads(json.dumps(reacquired))
+        expected_replacement["generated_at"] = summary.get("generated_at")
+        expected_replacement.setdefault("read_only_attestation", {})["attested_at"] = (
+            (evidence_payloads["gateway_owner_attestation"]).get("attested_at")
+        )
+        if raw != expected_replacement:
+            raise ValueError("contract-discovery recovery transform differs")
     execution_digest = next(
         item["sha256"] for item in lineage if item["role"] == "execution_registry"
     )
@@ -450,6 +530,7 @@ def write_private_history(
     lineage: Mapping[str, Any],
     acquisition: Mapping[str, Any],
     implementation_lineage: Mapping[str, Any],
+    output_stem: str | None = None,
 ) -> dict[str, Any]:
     validate_request(request)
     expected_implementation_keys = {
@@ -476,13 +557,16 @@ def write_private_history(
         raise ValueError("historical-data request count does not match output series")
     if int(counts.get("contract_details", -1)) != 1:
         raise ValueError("exactly one contract-qualification request required")
+    output_stem = output_stem or request.instrument_id
+    if not _SAFE_ID.fullmatch(output_stem):
+        raise ValueError("private history output stem must be a safe lowercase identifier")
     private_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(private_root, 0o700)
     outputs: dict[str, Any] = {}
     for series, rows in sorted(series_rows.items()):
         if series not in ALLOWED_SERIES or not rows:
             raise ValueError("only non-empty approved series may be written")
-        target = private_root / f"{request.instrument_id}-{series.lower()}.csv"
+        target = private_root / f"{output_stem}-{series.lower()}.csv"
         with target.open("w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(
                 handle, fieldnames=("date", "open", "high", "low", "close", "volume")
@@ -521,7 +605,7 @@ def write_private_history(
             "capital_deployment_authorized": False,
         },
     }
-    manifest_path = private_root / f"{request.instrument_id}-lineage.json"
+    manifest_path = private_root / f"{output_stem}-lineage.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     os.chmod(manifest_path, 0o600)
     return manifest

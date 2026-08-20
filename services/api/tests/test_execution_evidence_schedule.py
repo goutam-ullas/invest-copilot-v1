@@ -21,6 +21,7 @@ from app.fund_policy.execution_evidence_schedule import (
     MINIMUM_CALENDAR_DAYS,
     MINIMUM_REGULAR_SESSIONS,
     SessionMetadata,
+    _authorized_timing_substitution,
     _expected_lineage,
     _sample_slot_lock,
     execute_scheduled_actions,
@@ -263,6 +264,59 @@ def test_due_window_is_inclusive(tmp_path, now, expected):
     assert action.status == expected
 
 
+def test_timing_substitution_requires_exact_hash_and_timing_only_blockers(tmp_path):
+    config = _load_config(tmp_path / "private")
+    repo = tmp_path / "repo"
+    docs = repo / "docs/fund"
+    docs.mkdir(parents=True)
+    observation = tmp_path / "replacement.json"
+    observation.write_text("replacement\n")
+    digest = hashlib.sha256(observation.read_bytes()).hexdigest()
+    config = type(config)(**{**config.__dict__, "repo_root": repo})
+    authorization = {
+        "schema_version": "1.0",
+        "artifact": "d3_execution_evidence_substitution_owner_authorization",
+        "owner_profile_id": OWNER,
+        "session_date": "2026-08-19",
+        "sample_label": "session_25",
+        "waived_blockers": sorted({
+            "outside_preregistered_sampling_tolerance",
+            "quote_outside_preregistered_sampling_tolerance",
+            "depth_outside_preregistered_sampling_tolerance",
+        }),
+        "accepted_observations": [{
+            "instrument_id": "example",
+            "venue_scope": "PRIMARY",
+            "observation_file": observation.name,
+            "observation_sha256": digest,
+        }],
+        "controls": {
+            "one_date_one_slot_only": True,
+            "allocation_authorized": False,
+            "orders_authorized": False,
+            "trades_authorized": False,
+        },
+    }
+    (docs / "d3-execution-evidence-substitution-owner-authorization-test.json").write_text(
+        json.dumps(authorization)
+    )
+    payload = {
+        "instrument": {"instrument_id": "example"},
+        "venue_scope": "PRIMARY",
+        "sample": {
+            "label": "session_25",
+            "session_open": "2026-08-19T09:00:00+02:00",
+        },
+    }
+    timing = ("outside_preregistered_sampling_tolerance",)
+    assert _authorized_timing_substitution(config, observation, payload, timing)
+    assert _authorized_timing_substitution(
+        config, observation, payload, timing + ("simultaneous_bid_ask_missing",),
+    ) is None
+    observation.write_text("changed\n")
+    assert _authorized_timing_substitution(config, observation, payload, timing) is None
+
+
 def test_scheduler_results_publish_deterministic_status_reason_codes(tmp_path):
     config = _load_config(tmp_path)
     actions = plan_scheduled_actions(
@@ -282,6 +336,35 @@ def test_scheduler_results_publish_deterministic_status_reason_codes(tmp_path):
     assert by_label["session_75"]["status_reason_code"] == (
         "AFTER_SAMPLING_WINDOW_NO_BACKFILL"
     )
+
+
+def test_closed_exchange_date_produces_explicit_closed_actions_and_summary(tmp_path):
+    config = _load_config(tmp_path)
+    sessions = {
+        SLOT: SessionMetadata(
+            "Europe/Amsterdam",
+            "20260815:0900-20260815:1730;20260816:CLOSED;20260817:0900-20260817:1730",
+        )
+    }
+    actions = plan_scheduled_actions(
+        config, sessions=sessions,
+        now=datetime.fromisoformat("2026-08-16T12:00:00+02:00"),
+    )
+    assert len(actions) == 3
+    assert all(action.status == "closed" for action in actions)
+    results = execute_scheduled_actions(
+        config, actions, dry_run=False, collector=lambda *_: pytest.fail("no collection"),
+    )
+    assert {item["status_reason_code"] for item in results} == {
+        "CLOSED_NO_REGULAR_SESSION"
+    }
+    assert schedule_summary(config, results)["run_status_reason_code"] == "NO_REGULAR_SESSION"
+
+
+def test_empty_action_input_is_not_misclassified_as_closed_session(tmp_path):
+    assert schedule_summary(
+        _load_config(tmp_path), [],
+    )["run_status_reason_code"] == "NO_SCHEDULED_ACTIONS"
 
 
 def test_retained_validator_accepts_exact_sample_and_rejects_lineage_slot_authority(tmp_path):

@@ -218,7 +218,7 @@ def write_private_discovery(
     requests: list[DiscoveryRequest],
     results: Mapping[str, list[dict[str, Any]]],
     *, adapter_controls: Mapping[str, Any], attestation: Mapping[str, Any],
-    lineage: Mapping[str, Any],
+    lineage: Mapping[str, Any], output_stem: str = "ibkr-contract-discovery",
 ) -> dict[str, Any]:
     counts = adapter_controls.get("request_counts")
     if not isinstance(counts, Mapping) or set(counts) != {
@@ -238,9 +238,11 @@ def write_private_discovery(
     expected_contract_requests = sum(len(request.security_types) for request in requests)
     if int(counts["contract_details"]) != expected_contract_requests:
         raise ValueError("contract-detail request count does not match approved registry")
+    if not _SAFE_ID.fullmatch(output_stem):
+        raise ValueError("private discovery output stem must be a safe lowercase identifier")
     private_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(private_root, 0o700)
-    raw_path = private_root / "ibkr-contract-discovery.json"
+    raw_path = private_root / f"{output_stem}.json"
     raw_payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "requests": [asdict(item) for item in requests],

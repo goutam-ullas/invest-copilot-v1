@@ -8,6 +8,7 @@ import pytest
 
 from app.fund_policy.execution_evidence import (
     build_execution_observation,
+    ibkr_liquid_session_or_none,
     parse_ibkr_liquid_session,
     session_target,
     validate_private_observation,
@@ -109,6 +110,23 @@ def test_session_parser_and_targets_are_deterministic():
     assert session_target(opened, closed, "session_75").isoformat() == "2026-08-06T15:22:30+02:00"
 
 
+def test_explicit_ibkr_closed_date_has_no_regular_session():
+    assert ibkr_liquid_session_or_none(
+        "20260815:0900-20260815:1730;20260816:CLOSED;20260817:0900-20260817:1730",
+        "Europe/Amsterdam",
+        local_date="2026-08-16",
+    ) is None
+
+
+def test_absent_or_ambiguous_session_still_fails_closed():
+    with pytest.raises(ValueError, match="exactly one"):
+        ibkr_liquid_session_or_none(
+            "20260815:0900-20260815:1730",
+            "Europe/Amsterdam",
+            local_date="2026-08-16",
+        )
+
+
 def test_clean_observation_is_development_only_and_never_gate_eligible():
     result = _build()
     assert result["methodology_state"]["development_observation"] is True
@@ -152,9 +170,9 @@ def test_observation_fails_closed(overrides, blocker):
     assert blocker in result["methodology_state"]["blockers"]
 
 
-def test_stale_or_crossed_quote_is_not_development_evidence():
+def test_future_exchange_timestamp_or_crossed_quote_is_not_development_evidence():
     quote = {
-        "exchange_at": "2026-08-06T11:15:00+00:00",
+        "exchange_at": "2026-08-06T11:15:13+00:00",
         "received_at": "2026-08-06T11:15:10+00:00",
         "bid": 10.01,
         "ask": 10.00,
@@ -163,7 +181,26 @@ def test_stale_or_crossed_quote_is_not_development_evidence():
     }
     result = _build(quote=quote)
     assert "locked_or_crossed_quote" in result["methodology_state"]["blockers"]
-    assert "quote_age_exceeds_methodology_limit" in result["methodology_state"]["blockers"]
+    assert "quote_exchange_timestamp_after_receipt" in result["methodology_state"]["blockers"]
+
+
+def test_unchanged_live_quote_state_is_eligible_when_current_book_matches():
+    quote = {
+        **_build()["simultaneous_quote"],
+        "exchange_at": "2026-08-06T11:14:00+00:00",
+        "received_at": "2026-08-06T11:15:10+00:00",
+    }
+    for derived in (
+        "quote_age_seconds", "quote_age_semantics", "bid_ask_timestamp_skew_seconds",
+        "spread_bps",
+    ):
+        quote.pop(derived, None)
+    result = _build(quote=quote)
+    assert result["methodology_state"]["development_observation"] is True
+    assert result["simultaneous_quote"]["quote_age_seconds"] == 70
+    assert result["simultaneous_quote"]["quote_age_semantics"] == (
+        "last_bid_ask_state_change_to_local_receipt"
+    )
 
 
 def test_old_components_and_wrong_venue_flags_fail_closed():

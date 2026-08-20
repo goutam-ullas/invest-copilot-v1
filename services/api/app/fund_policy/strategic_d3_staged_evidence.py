@@ -35,6 +35,7 @@ AUTHORITY = {
     "trades": False,
 }
 TRANSITION_CONTRACT_SHA256 = "7b7c11779c689e50b3e41450dab5cc1d0f8924ca8b79e3b4c432d3ddd0a18c0d"
+QUOTE_AGE_REVIEW_SECONDS = 300.0
 
 
 def _require(condition: bool, message: str) -> None:
@@ -60,6 +61,15 @@ def _slot_cohort(records: Sequence[RetainedObservation], slot_id: str, stage: st
         {"session_date": day, "eligible_observations": len(by_date[day]), "complete_session": day in complete_dates}
         for day in sorted(by_date)
     ]
+    quote_ages = []
+    for row in eligible:
+        quote = (row.payload or {}).get("simultaneous_quote", {})
+        try:
+            age = float(quote.get("quote_age_seconds"))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(age) and age >= 0:
+            quote_ages.append(age)
     sufficiency_date = None
     cohort_dates: list[str] = []
     for index, day in enumerate(complete_dates):
@@ -75,6 +85,17 @@ def _slot_cohort(records: Sequence[RetainedObservation], slot_id: str, stage: st
         "miss_reason_counts": dict(sorted(miss_reasons.items())),
         "complete_sessions": len(complete_dates),
         "daily_eligible_counts": daily_counts,
+        "quote_age_diagnostic": {
+            "semantics": "LAST_STATE_CHANGE_AGE_NOT_TRANSPORT_OR_BOOK_FRESHNESS",
+            "eligibility_effect": "NONE_DIAGNOSTIC_ONLY",
+            "review_threshold_seconds": QUOTE_AGE_REVIEW_SECONDS,
+            "observations_with_age": len(quote_ages),
+            "observations_over_review_threshold": sum(
+                age > QUOTE_AGE_REVIEW_SECONDS for age in quote_ages
+            ),
+            "median_seconds": median(quote_ages) if quote_ages else None,
+            "maximum_seconds": max(quote_ages) if quote_ages else None,
+        },
         "stage": stage,
         "minimum_sessions": threshold["minimum_sessions"],
         "minimum_calendar_days": threshold["minimum_calendar_days"],
@@ -218,4 +239,7 @@ def build_staged_package(
     }
 
 
-__all__ = ("AUTHORITY", "STAGES", "TRANSITION_CONTRACT_SHA256", "build_staged_package", "staged_status")
+__all__ = (
+    "AUTHORITY", "QUOTE_AGE_REVIEW_SECONDS", "STAGES",
+    "TRANSITION_CONTRACT_SHA256", "build_staged_package", "staged_status",
+)

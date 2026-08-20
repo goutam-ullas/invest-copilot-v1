@@ -44,6 +44,10 @@ def main() -> int:
     parser.add_argument("--instrument-id", required=True)
     parser.add_argument("--duration", default="10 Y")
     parser.add_argument("--series", nargs="+", default=sorted(ALLOWED_SERIES))
+    parser.add_argument(
+        "--private-output-stem",
+        help="Safe private filename stem for versioned history evidence.",
+    )
     args = parser.parse_args()
     _load_service_env()
 
@@ -160,6 +164,7 @@ def main() -> int:
                     pathlib.Path(__file__).resolve().read_bytes()
                 ).hexdigest(),
             },
+            output_stem=args.private_output_stem,
         )
     finally:
         ib.disconnect()
