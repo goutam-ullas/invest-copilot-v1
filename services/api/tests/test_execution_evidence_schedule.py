@@ -21,6 +21,7 @@ from app.fund_policy.execution_evidence_schedule import (
     MINIMUM_CALENDAR_DAYS,
     MINIMUM_REGULAR_SESSIONS,
     SessionMetadata,
+    _authorized_timing_substitution,
     _expected_lineage,
     _sample_slot_lock,
     execute_scheduled_actions,
@@ -261,6 +262,59 @@ def test_due_window_is_inclusive(tmp_path, now, expected):
         ) if item.sample_label == "session_75"
     )
     assert action.status == expected
+
+
+def test_timing_substitution_requires_exact_hash_and_timing_only_blockers(tmp_path):
+    config = _load_config(tmp_path / "private")
+    repo = tmp_path / "repo"
+    docs = repo / "docs/fund"
+    docs.mkdir(parents=True)
+    observation = tmp_path / "replacement.json"
+    observation.write_text("replacement\n")
+    digest = hashlib.sha256(observation.read_bytes()).hexdigest()
+    config = type(config)(**{**config.__dict__, "repo_root": repo})
+    authorization = {
+        "schema_version": "1.0",
+        "artifact": "d3_execution_evidence_substitution_owner_authorization",
+        "owner_profile_id": OWNER,
+        "session_date": "2026-08-19",
+        "sample_label": "session_25",
+        "waived_blockers": sorted({
+            "outside_preregistered_sampling_tolerance",
+            "quote_outside_preregistered_sampling_tolerance",
+            "depth_outside_preregistered_sampling_tolerance",
+        }),
+        "accepted_observations": [{
+            "instrument_id": "example",
+            "venue_scope": "PRIMARY",
+            "observation_file": observation.name,
+            "observation_sha256": digest,
+        }],
+        "controls": {
+            "one_date_one_slot_only": True,
+            "allocation_authorized": False,
+            "orders_authorized": False,
+            "trades_authorized": False,
+        },
+    }
+    (docs / "d3-execution-evidence-substitution-owner-authorization-test.json").write_text(
+        json.dumps(authorization)
+    )
+    payload = {
+        "instrument": {"instrument_id": "example"},
+        "venue_scope": "PRIMARY",
+        "sample": {
+            "label": "session_25",
+            "session_open": "2026-08-19T09:00:00+02:00",
+        },
+    }
+    timing = ("outside_preregistered_sampling_tolerance",)
+    assert _authorized_timing_substitution(config, observation, payload, timing)
+    assert _authorized_timing_substitution(
+        config, observation, payload, timing + ("simultaneous_bid_ask_missing",),
+    ) is None
+    observation.write_text("changed\n")
+    assert _authorized_timing_substitution(config, observation, payload, timing) is None
 
 
 def test_scheduler_results_publish_deterministic_status_reason_codes(tmp_path):

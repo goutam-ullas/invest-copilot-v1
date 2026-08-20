@@ -182,6 +182,82 @@ SOURCES = {
         minimum_observations=2500,
         expected_use_of_income="No Income",
     ),
+    "equity-factor-ishares-usa-quality": IssuerSource(
+        instrument_id="equity-factor-ishares-usa-quality",
+        sleeve="global_equity_candidate",
+        isin="IE00BD1F4L37",
+        provider="BlackRock iShares",
+        source_url=(
+            "https://www.blackrock.com/varnish-api/uk-retail01-product-data/"
+            "product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&"
+            "appSubType=ISHARES&targetSite=ishares-uk&locale=en_GB&portfolioId=285209&"
+            "component=fundDownloadV2&userType=institutional"
+        ),
+        source_format="blackrock_spreadsheetml_growth",
+        currency="USD",
+        series_semantics="official_growth_of_hypothetical_10000_total_return",
+        expected_name="iShares Edge MSCI USA Quality Factor UCITS ETF",
+        inception_date="2016-10-13",
+        minimum_observations=2000,
+        expected_use_of_income="Accumulating",
+    ),
+    "equity-factor-ishares-usa-value": IssuerSource(
+        instrument_id="equity-factor-ishares-usa-value",
+        sleeve="global_equity_candidate",
+        isin="IE00BD1F4M44",
+        provider="BlackRock iShares",
+        source_url=(
+            "https://www.blackrock.com/varnish-api/uk-retail01-product-data/"
+            "product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&"
+            "appSubType=ISHARES&targetSite=ishares-uk&locale=en_GB&portfolioId=285207&"
+            "component=fundDownloadV2&userType=institutional"
+        ),
+        source_format="blackrock_spreadsheetml_growth",
+        currency="USD",
+        series_semantics="official_growth_of_hypothetical_10000_total_return",
+        expected_name="iShares Edge MSCI USA Value Factor UCITS ETF",
+        inception_date="2016-10-13",
+        minimum_observations=2000,
+        expected_use_of_income="Accumulating",
+    ),
+    "equity-factor-ishares-world-quality": IssuerSource(
+        instrument_id="equity-factor-ishares-world-quality",
+        sleeve="global_equity_candidate",
+        isin="IE00BP3QZ601",
+        provider="BlackRock iShares",
+        source_url=(
+            "https://www.blackrock.com/varnish-api/uk-retail01-product-data/"
+            "product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&"
+            "appSubType=ISHARES&targetSite=ishares-uk&locale=en_GB&portfolioId=270054&"
+            "component=fundDownloadV2&userType=institutional"
+        ),
+        source_format="blackrock_spreadsheetml_growth",
+        currency="USD",
+        series_semantics="official_growth_of_hypothetical_10000_total_return",
+        expected_name="iShares Edge MSCI World Quality Factor UCITS ETF",
+        inception_date="2014-10-03",
+        minimum_observations=2000,
+        expected_use_of_income="Accumulating",
+    ),
+    "equity-factor-ishares-world-value": IssuerSource(
+        instrument_id="equity-factor-ishares-world-value",
+        sleeve="global_equity_candidate",
+        isin="IE00BP3QZB59",
+        provider="BlackRock iShares",
+        source_url=(
+            "https://www.blackrock.com/varnish-api/uk-retail01-product-data/"
+            "product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&"
+            "appSubType=ISHARES&targetSite=ishares-uk&locale=en_GB&portfolioId=270048&"
+            "component=fundDownloadV2&userType=institutional"
+        ),
+        source_format="blackrock_spreadsheetml_growth",
+        currency="USD",
+        series_semantics="official_growth_of_hypothetical_10000_total_return",
+        expected_name="iShares Edge MSCI World Value Factor UCITS ETF",
+        inception_date="2014-10-03",
+        minimum_observations=2000,
+        expected_use_of_income="Accumulating",
+    ),
 }
 
 
@@ -313,7 +389,11 @@ def _parse_blackrock(source: IssuerSource, raw: bytes) -> list[dict[str, str]]:
     fact_map = {str(row[0]).strip(): str(row[1]).strip() for row in fact_rows if len(row) > 1}
     if fact_map.get("ISIN") != source.isin:
         raise ValueError("BlackRock workbook ISIN mismatch")
-    if fact_map.get("Base Currency") != source.currency:
+    currency_labels = {
+        value for key, value in fact_map.items()
+        if key in {"Base Currency", "Fund Base Currency"}
+    }
+    if currency_labels != {source.currency}:
         raise ValueError("BlackRock workbook currency mismatch")
     if fact_map.get("Use of Income") != source.expected_use_of_income:
         raise ValueError("BlackRock workbook income treatment mismatch")
@@ -328,7 +408,12 @@ def _parse_blackrock(source: IssuerSource, raw: bytes) -> list[dict[str, str]]:
             raise ValueError("BlackRock history contains malformed observation")
         try:
             observed = datetime.strptime(values[0].replace(" Sept ", " Sep "), "%a, %d %b %Y").date()
-            value = float(values[1].replace(",", ""))
+            number = values[1].strip().replace("\u00a0", "").replace(" ", "")
+            if "," in number and "." not in number and len(number.rsplit(",", 1)[1]) == 2:
+                number = number.replace(",", ".")
+            else:
+                number = number.replace(",", "")
+            value = float(number)
         except ValueError:
             raise ValueError("BlackRock history contains malformed observation") from None
         observations.append({"date": observed.isoformat(), "value": f"{value:.10g}"})
@@ -401,7 +486,7 @@ def _validate_coverage(
         raise ValueError("issuer history has insufficient observations")
     dates = sorted(datetime.fromisoformat(row["date"]).date() for row in observations)
     inception = datetime.fromisoformat(source.inception_date).date()
-    if dates[0] < inception or dates[0] > inception + timedelta(days=7):
+    if dates[0] < inception - timedelta(days=7) or dates[0] > inception + timedelta(days=7):
         raise ValueError("issuer history does not begin at inception")
     if dates[-1] > report_date or dates[-1] < report_date - timedelta(days=7):
         raise ValueError("issuer history does not reach report date")

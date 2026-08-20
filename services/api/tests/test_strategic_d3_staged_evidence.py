@@ -56,6 +56,28 @@ def test_incomplete_and_invalid_sessions_never_count():
     assert result["sufficiency_satisfied"] is False
 
 
+def test_quote_age_is_diagnostic_and_does_not_change_eligibility():
+    records = [
+        replace(_record("2026-08-17", "session_25"), payload={
+            "simultaneous_quote": {"quote_age_seconds": 10.0},
+        }),
+        replace(_record("2026-08-17", "session_50"), payload={
+            "simultaneous_quote": {"quote_age_seconds": 700.0},
+        }),
+    ]
+    result = staged._slot_cohort(records, "instrument|PRIMARY", "provisional")
+    assert result["eligible_observations"] == 2
+    assert result["quote_age_diagnostic"] == {
+        "semantics": "LAST_STATE_CHANGE_AGE_NOT_TRANSPORT_OR_BOOK_FRESHNESS",
+        "eligibility_effect": "NONE_DIAGNOSTIC_ONLY",
+        "review_threshold_seconds": 300.0,
+        "observations_with_age": 2,
+        "observations_over_review_threshold": 1,
+        "median_seconds": 355.0,
+        "maximum_seconds": 700.0,
+    }
+
+
 def test_full_gate_requires_twenty_sessions_and_thirty_days():
     records = []
     for day in range(1, 21):

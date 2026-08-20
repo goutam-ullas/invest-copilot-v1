@@ -41,6 +41,7 @@ def main() -> None:
                 "complete_sessions": row["complete_sessions"],
                 "sufficiency_date": row["sufficiency_date"],
                 "miss_reason_counts": row["miss_reason_counts"],
+                "quote_age_diagnostic": row["quote_age_diagnostic"],
             }
             for row in result["slots"]
         ],

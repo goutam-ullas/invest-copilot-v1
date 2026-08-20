@@ -50,7 +50,7 @@ def test_explicit_absolute_total_return_distribution_can_set_view():
     row = _engine_row()
     checklist = json.loads(row["checklist_json"])
     checklist["absolute_return_distribution"] = {
-        "convention": "annual_total_return", "horizon_years": 5,
+        "convention": "annual_total_return", "horizon_years": 1,
         "p10": -0.10, "p50": 0.08, "p90": 0.25,
     }
     row["checklist_json"] = json.dumps(checklist)
@@ -61,6 +61,19 @@ def test_explicit_absolute_total_return_distribution_can_set_view():
     assert out["view"] == "POSITIVE"
     assert out["target_base"] == 120.0
     assert "_hybrid_semantic_abstain" not in out
+
+
+def test_absolute_return_distribution_rejects_unsupported_horizon():
+    row = _engine_row()
+    checklist = json.loads(row["checklist_json"])
+    checklist["absolute_return_distribution"] = {
+        "convention": "annual_total_return", "horizon_years": 5,
+        "p10": -0.10, "p50": 0.08, "p90": 0.25,
+    }
+    row["checklist_json"] = json.dumps(checklist)
+    anchor = hv.engine_anchor_from_row(row)
+    assert anchor["absolute_return_distribution_valid"] is False
+    assert hv.anchor_supports_hybrid(anchor) is False
 
 
 def test_anchor_falls_back_to_stress_summary_when_no_target_range():
@@ -148,7 +161,7 @@ def test_hard_anchor_abstains_without_absolute_return_distribution():
     assert out["target_base"] is None and out["target_low"] is None and out["target_high"] is None
     assert out["engine_fair_value_ladder"]["target_base"] == 120.0
     assert out["view"] == "NEUTRAL" and out["analyst_view"] == "NEUTRAL"
-    assert out["conviction_score"] == 0 and "conviction" not in out
+    assert out["conviction_score"] == 0 and out["conviction"] == 0
     assert out["_hybrid_semantic_abstain"] == "missing_valid_absolute_return_distribution"
     assert out["relative_view"] == "POSITIVE" and out["relative_conviction"] == 62.0
     assert out["p_beat_sector_pct"] == 70.0

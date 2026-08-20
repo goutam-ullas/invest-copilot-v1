@@ -69,7 +69,13 @@ def test_hybrid_evaluation_threads_non_persisting_mode(monkeypatch):
             "view": "NEGATIVE", "conviction": 35, "thesis": "relative view",
             "target_range": json.dumps({"low": 90, "base": 120, "high": 150}),
             "price_snapshot": json.dumps({"price": 100}), "upside_pct": 0.2,
-            "checklist_json": json.dumps({"p_beat_sector_pct": 35}),
+            "checklist_json": json.dumps({
+                "p_beat_sector_pct": 35,
+                "absolute_return_distribution": {
+                    "convention": "annual_total_return", "horizon_years": 1,
+                    "p10": -0.2, "p50": 0.08, "p90": 0.3,
+                },
+            }),
             "thesis_json": None, "model_version": "expectations_engine:v1",
         }
 
@@ -111,7 +117,7 @@ def test_hybrid_evaluation_threads_non_persisting_mode(monkeypatch):
     assert captured["model_version_override"] == "hybrid:v1"
     anchor = captured["engine_anchor_by_symbol"]["NVDA"]
     assert anchor["relative_view"] == "NEGATIVE"
-    assert anchor["absolute_view"] is None
+    assert anchor["absolute_view"] == "POSITIVE"
     quote_override = captured["price_override_by_symbol"]["NVDA"]
     assert quote_override["price"] == 101.0
     assert quote_override["anchor_spot"] == 100.0
@@ -127,7 +133,13 @@ def test_hybrid_rejects_stale_quote_instead_of_using_anchor_spot(monkeypatch):
             "view": "NEGATIVE", "conviction": 35, "thesis": "relative view",
             "target_range": json.dumps({"low": 90, "base": 120, "high": 150}),
             "price_snapshot": json.dumps({"price": 100}), "upside_pct": 0.2,
-            "checklist_json": json.dumps({"p_beat_sector_pct": 35}),
+            "checklist_json": json.dumps({
+                "p_beat_sector_pct": 35,
+                "absolute_return_distribution": {
+                    "convention": "annual_total_return", "horizon_years": 1,
+                    "p10": -0.2, "p50": 0.08, "p90": 0.3,
+                },
+            }),
             "thesis_json": None, "model_version": "expectations_engine:v1",
         }
 
@@ -211,7 +223,7 @@ def _patch_common(monkeypatch, cached, is_pro=True):
     monkeypatch.setattr("app.engines.billing.is_plan_at_least", lambda u, t: is_pro, raising=False)
 
 
-def test_thin_row_enqueues_hybrid_when_flag_on(monkeypatch):
+def test_thin_row_without_absolute_distribution_enqueues_plain_when_flag_on(monkeypatch):
     _patch_common(monkeypatch, {"model_version": "expectations_engine:v1", "checklist_json": {}})
     monkeypatch.setattr(ae, "HYBRID_RESEARCH_ENABLED", True)
 
@@ -228,6 +240,39 @@ def test_thin_row_enqueues_hybrid_when_flag_on(monkeypatch):
     monkeypatch.setattr("app.engines.analysis_eligibility.upsert_recently_researched",
                         lambda *a, **k: None, raising=False)
 
+    out = ae.ensure_analysis_for_click("u1", "NVDA", "us")
+    assert out["status"] == "pending"
+    assert submitted["job_name"] == "analyst.click"
+    assert submitted["idem"].startswith("click:u1:NVDA")
+
+
+def test_thin_row_with_valid_absolute_distribution_enqueues_hybrid(monkeypatch):
+    _patch_common(monkeypatch, {
+        "model_version": "expectations_engine:v1",
+        "target_range": {"low": 90, "base": 110, "high": 130},
+        "checklist_json": {"absolute_return_distribution": {
+            "convention": "annual_total_return",
+            "horizon_years": 1,
+            "p10": -0.2,
+            "p50": 0.08,
+            "p90": 0.3,
+        }},
+    })
+    monkeypatch.setattr(ae, "HYBRID_RESEARCH_ENABLED", True)
+    submitted = {}
+
+    class _State:
+        run_id = "r2"
+
+    def fake_submit(*, job_name, fn, payload, max_attempts, idempotency_key):
+        submitted.update(job_name=job_name, idem=idempotency_key)
+        return _State()
+
+    monkeypatch.setattr("app.workers.durable_jobs.queue.submit", fake_submit)
+    monkeypatch.setattr(
+        "app.engines.analysis_eligibility.upsert_recently_researched",
+        lambda *a, **k: None, raising=False,
+    )
     out = ae.ensure_analysis_for_click("u1", "NVDA", "us")
     assert out["status"] == "pending"
     assert submitted["job_name"] == "analyst.hybrid"
