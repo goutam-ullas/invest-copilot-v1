@@ -336,6 +336,83 @@ def registration_sha() -> str:
         json.dumps(PRE_REGISTRATION, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
+# ---------------------------------------------------------------------------
+# POWER DECLARATION — a bar may not be set without knowing whether it can be cleared
+# ---------------------------------------------------------------------------
+# TWO registrations in this repo set bars that no true effect of the observed size could clear on
+# the data available, and both are on the books as KILLs:
+#
+#   N3 exclusion book   bar 0.90, observed 0.824 -> power 0.363; 80% power needs 112 years
+#   arm C calibration   bar 0.90, observed 0.772 -> power 0.296; 80% power needs 175 years
+#
+# Neither is evidence of absence. Both had confirmed mechanisms. The lesson was written down at the
+# time — "compute achievable power BEFORE choosing a threshold" — with no instrument to enforce it,
+# so the next registration could repeat it for free. This is that instrument.
+#
+# NOTE THE TRAP IT ENCODES. The bars are written as "bootstrap fraction > 0 must be >= 0.90", and
+# that fraction is itself a random variable. Where it lands ON AVERAGE (N3: 0.90 at ~41 years) is
+# NOT the probability of CLEARING the bar (N3: 0.90 needs ~112 years). The recorded "~43 years" was
+# the flattering quantity. `design_power` reports both and gates on the second.
+POWER_DECLARATION_REQUIRED_FROM = "2026-08-20"
+
+# Registrations committed BEFORE the requirement. Grandfathered rather than retro-invalidated —
+# the same principle that keeps a sealed book's identity when its analysis series moves. Adding an
+# id here is NOT a way to skip the gate: the date above is what makes the list closed.
+GRANDFATHERED_NO_POWER_DECLARATION = frozenset({
+    REGISTRATION_ID, V2_REGISTRATION_ID, MO_REGISTRATION_ID,
+})
+
+
+def validate_power_declaration(reg: dict) -> dict:
+    """Refuse a registration whose bar cannot be cleared at the effect it claims to look for.
+
+    A registration must carry a `power` block:
+
+        "power": {"bar": 0.90, "n_periods": 259, "target_power": 0.80,
+                  "observed_fraction": 0.82}      # OR "delta_ir": 0.16
+                  # optional: "periods_per_year", "block" (>1 for overlapping observations)
+
+    Returns {"ok": bool, ...}. Never raises — the caller decides whether to refuse the run.
+    """
+    from . import design_power as dp
+
+    rid = str(reg.get("registration_id") or "")
+    if rid in GRANDFATHERED_NO_POWER_DECLARATION:
+        return {"ok": True, "registration_id": rid, "grandfathered": True,
+                "note": f"committed before {POWER_DECLARATION_REQUIRED_FROM}; "
+                        "not retro-invalidated. New registrations must declare power."}
+
+    block = reg.get("power")
+    if not isinstance(block, dict):
+        return {"ok": False, "registration_id": rid, "reason": "no_power_declaration",
+                "detail": ("a registration must declare the bar, the sample size and the effect it "
+                           "is looking for, so achievable power is known BEFORE the run")}
+
+    missing = [k for k in ("bar", "n_periods", "target_power") if block.get(k) is None]
+    if not any(block.get(k) is not None for k in ("observed_fraction", "delta_ir")):
+        missing.append("observed_fraction|delta_ir")
+    if missing:
+        return {"ok": False, "registration_id": rid, "reason": "incomplete_power_declaration",
+                "missing": missing}
+
+    try:
+        a = dp.assess_bar(
+            bar=float(block["bar"]), n_periods=float(block["n_periods"]),
+            observed_fraction=block.get("observed_fraction"), delta_ir=block.get("delta_ir"),
+            periods_per_year=float(block.get("periods_per_year", 12.0)),
+            block=float(block.get("block", 1.0)), target_power=float(block["target_power"]),
+            label=rid)
+    except Exception as e:  # noqa: BLE001 — a malformed declaration is a refusal, not a crash
+        return {"ok": False, "registration_id": rid, "reason": "malformed_power_declaration",
+                "detail": str(e)[:200]}
+    if not a.get("ok"):
+        return {"ok": False, "registration_id": rid, "reason": "power_assessment_failed",
+                "detail": a.get("reason")}
+    return {"ok": bool(a["achievable"]), "registration_id": rid, "assessment": a,
+            "reason": None if a["achievable"] else "bar_not_achievable",
+            "detail": a["verdict"]}
+
+
 def describe() -> dict:
     return {"registration_id": REGISTRATION_ID, "committed": COMMITTED,
             "registration_sha": registration_sha(),

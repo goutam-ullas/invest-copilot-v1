@@ -60,6 +60,20 @@ QV_SIG = "qv"                 # quality 0.5 + value 0.5 blend (factor_blend.BLEN
 # the live multistrat equity leg. Reuses the research module's PIT NSI source (equity_factor_expansion).
 QV2_MODEL_VERSION = "qv_factor:v2"
 QV2_BOOK_TYPE = "qv_factor_v2"
+# TIER 0 (v2) — the same seal-identity / analysis-series split v1 got above, for the same reason.
+#
+# v1 was repaired; v2 was not, and the asymmetry was itself the bug. `qv_factor:v2` was built
+# 2026-07-28, THREE DAYS before the F2/F3/F9/F12 corrections landed, so reading the series under the
+# seal's name returned Sharpe 1.731 / annual mean 9.87% against the corrected 0.295 / 1.47%. A
+# v1-vs-v2 comparison — the entire reason the parallel track exists — therefore read 0.158 against
+# 1.731 and made NSI look ~10x better than it is. The true increment is +0.137 Sharpe.
+#
+# Same rule as v1: the SEAL keeps its name (write-once; repointing it forks the forward track's
+# identity), the ANALYSIS read moves to the remediated series. Corrected build is
+# `qv_factor:v2_f9f12` (260 months, 2005-01..2026-08), produced by the current code path, which
+# applies the identical F2/F3/F4/F9/F12 treatment as v1's `v5_f9f12` — the symmetry that makes the
+# v1-vs-v2 comparison mean anything.
+QV2_SERIES_VERSION = os.getenv("QV2_SERIES_VERSION", "qv_factor:v2_f9f12")
 QV2_WEIGHTS = (("quality", 0.425), ("value", 0.425), ("nsi", 0.15))
 FWD_DAYS = 30                 # ~monthly forward return for the net series
 COST_BPS = 10.0
@@ -72,6 +86,88 @@ BORROW_EXCLUDE_HTB = os.getenv("QV_BORROW_EXCLUDE_HTB", "1").lower() in ("1", "t
 WINSOR = 0.02
 TERCILE = 1.0 / 3.0
 BENCHMARK = "SPY"
+
+# ---------------------------------------------------------------------------
+# SEAL CONSTRUCTION AUDIT — which BUILD produced each sealed forward book.
+# ---------------------------------------------------------------------------
+# The series/identity split above fixes the ANALYSIS read. It does not fix the forward LEDGER,
+# where the same defect appears in a worse place: `qv_factor:v1` has seals at 2026-07-27 and
+# 2026-07-28 (pre-remediation) AND at 2026-08-06 (post), under ONE identifier.
+#
+# This is not a measurement detail. F12 moved the value denominators to the anchor-date market cap,
+# which changes the value z-score and therefore WHICH NAMES THE BOOK HOLDS. The 08-06 seal is a
+# different construction from the 07-27/07-28 seals. Scored as one track at 365d they pool two
+# constructions, and the pooled number describes neither.
+#
+# Nothing here rewrites a seal. Write-once means the record stands; what it needs is a LABEL so a
+# readout can PARTITION instead of pooling. Same shape, and the same reasoning, as
+# `combined_book.SEAL_SLEEVE_AUDIT`.
+#
+# WHY THIS IS HAND-MAINTAINED AND EMPIRICAL. F12 is not env-gated — it applies whenever the anchor
+# close is available, with a legacy fallback — so the construction is a CODE VINTAGE, not a flag
+# state, and cannot be recovered from the environment after the fact. Commit timestamps do not
+# settle it either: code runs from the working tree before it is committed, so a commit time is a
+# lower bound on when a build was live and never a bound on when it was in use (the lesson already
+# recorded on SEAL_SLEEVE_AUDIT). The classification below is therefore empirical — read off the
+# seal dates against the 2026-07-31 remediation — and the mechanism that keeps it honest is
+# `audit_seal_constructions`, which flags any seal this dict has not classified.
+CONSTRUCTION_PRE_REMEDIATION = "qv_construction:pre_2026_07_31"
+CONSTRUCTION_REMEDIATED = "qv_construction:f2_f3_f4_f9_f12"
+
+SEAL_CONSTRUCTION_AUDIT: dict[tuple[str, str], str] = {
+    ("qv_factor:v1", "2026-07-27"): CONSTRUCTION_PRE_REMEDIATION,
+    ("qv_factor:v1", "2026-07-28"): CONSTRUCTION_PRE_REMEDIATION,
+    ("qv_factor:v1", "2026-08-06"): CONSTRUCTION_REMEDIATED,
+    ("qv_factor:v2", "2026-07-28"): CONSTRUCTION_PRE_REMEDIATION,
+}
+
+
+def seal_construction(model_version: str, anchor: str) -> str | None:
+    """Which build produced this seal. `None` means UNCLASSIFIED — never treat as current."""
+    return SEAL_CONSTRUCTION_AUDIT.get((str(model_version), str(anchor)[:10]))
+
+
+def is_current_construction(model_version: str, anchor: str) -> bool:
+    """True only for a seal AUDITED to come from the remediated build.
+
+    FAILS CLOSED. An unclassified seal is not current: a book sealed tomorrow would otherwise
+    default to comparable, which is the silent-pooling failure this exists to prevent.
+    """
+    return seal_construction(model_version, anchor) == CONSTRUCTION_REMEDIATED
+
+
+def audit_seal_constructions(conn) -> dict:
+    """Report every sealed QV anchor and whether it is classified. Never raises.
+
+    The completeness instrument: a NEW seal that nobody classified shows up here as unclassified
+    rather than silently joining the pooled forward score.
+    """
+    try:
+        rows = conn.execute(text(
+            "SELECT model_version, anchor_date, COUNT(*) AS n FROM paper_book_positions "
+            "WHERE model_version LIKE 'qv_factor%' GROUP BY model_version, anchor_date"
+        )).fetchall()
+        seals, unclassified = [], []
+        for r in rows:
+            mv, anc = str(r[0]), str(r[1])[:10]
+            c = seal_construction(mv, anc)
+            rec = {"model_version": mv, "anchor": anc, "n_positions": int(r[2]),
+                   "construction": c, "current": c == CONSTRUCTION_REMEDIATED}
+            seals.append(rec)
+            if c is None:
+                unclassified.append(rec)
+        by_c: dict[str, int] = {}
+        for s in seals:
+            by_c[str(s["construction"])] = by_c.get(str(s["construction"]), 0) + 1
+        return {"ok": True, "n_seals": len(seals), "seals": sorted(
+            seals, key=lambda s: (s["model_version"], s["anchor"])),
+            "by_construction": by_c, "unclassified": unclassified,
+            "mixed_tracks": sorted({s["model_version"] for s in seals
+                                    if len({x["construction"] for x in seals
+                                            if x["model_version"] == s["model_version"]}) > 1})}
+    except Exception as e:  # noqa: BLE001
+        log.warning("audit_seal_constructions failed: %s", e)
+        return {"ok": False, "error": str(e)[:200]}
 
 
 def _ensure_series_table(conn) -> None:
@@ -433,7 +529,7 @@ def persist_qv2_book(anchor: str | None = None, *, model_version: str = QV2_MODE
 
 
 def rebuild_series_v2(lo: str = "2005-01", hi: str | None = None, *, region: str = "us",
-                      model_version: str = QV2_MODEL_VERSION) -> dict:
+                      model_version: str = QV2_SERIES_VERSION) -> dict:
     """(Re)build the deep MONTHLY net L/S series for the v2 (QV+NSI) leg into factor_pod_series. Mirrors
     rebuild_series but blends in the NSI seat. Chunked (12/chunk) so it doesn't OOM. FREE. Never raises."""
     from . import factor_library as flib
@@ -583,7 +679,7 @@ if __name__ == "__main__":
     elif mode == "snapshot_v2":
         print(json.dumps(persist_qv2_book(), indent=2, default=str))
     elif mode == "backtest_v2":
-        print(json.dumps(backtest(model_version=QV2_MODEL_VERSION), indent=2, default=str))
+        print(json.dumps(backtest(model_version=QV2_SERIES_VERSION), indent=2, default=str))
     else:
         print(json.dumps(backtest(), indent=2, default=str))
 
