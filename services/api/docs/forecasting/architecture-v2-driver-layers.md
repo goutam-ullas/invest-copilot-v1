@@ -16,8 +16,11 @@ or **a pod in the book**. Everything must become one or the other.
 Tier 1, Tier 3 and Tier 4 fit neither. So they take one of two exits:
 
 - **Rejected as pods for duplicating the book.** Credit-spread, breakeven-inflation and
-  curvature were all rejected at `corr_book` 0.35–0.47 — they re-bet the rates exposure the
-  pod book already carries.
+  curvature were all rejected at `corr_book` 0.35–0.47 — correlation to the *combined book*,
+  not to each other. (An earlier draft misread these as pairwise correlations among the
+  admitted T1 pods and concluded T1 was "one bet, four views." Measured, those five books run
+  mean |rho| **0.083** — decorrelated. The crowding claim is withdrawn; the rejections stand,
+  since `corr_book` is the correct bar for a pod.)
 - **Built with nowhere to land.** The Dalio Phase 0 spine ingested auction bidder shares, SOMA,
   `WALCL`, MTS and COFER with correct `published_at` lags, and nothing reads any of it.
 
@@ -128,8 +131,10 @@ Each step has a gate that can stop the next one.
 cohort outside 2024-25, bar declared first. *Free.* If af survives, §2 is wrong and Layer 2
 keeps its engine.
 
-**S1 — `driver` + `layer` on the registry, and the coverage readout.** Small, unblocks routing,
-and would have predicted the Sprint-1 crowding before the work was done.
+**S1 — `driver` + `layer` on the registry, and the coverage readout.** **BUILT** —
+`app/evals/driver_map.py`, 15 tests. Its first run on real data *refuted* this document's own
+T1 crowding claim and confirmed T3/T5/T7 empty. Worth noting the readout's demonstrated value
+was falsifying a coverage claim, not confirming one.
 
 **S2 — Layer 1 first, because it holds the measured wins.** Re-slot the three rates books as
 states; wire the T3 series (auction bidder shares first — a direct read on duration demand).
