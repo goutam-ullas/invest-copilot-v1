@@ -61,6 +61,7 @@ REQUIRED_INPUT_REFERENCES = {
     "mfeh_execution_nav_deviation_plan",
     "mfeh_schedule_activation_owner_authorization",
     "managed_futures_tax_evidence_request",
+    "managed_futures_forward_ledger_preregistration",
 }
 APPLICATION_KEYS = {
     "subject_id",
@@ -99,6 +100,7 @@ QUALITY_CONTROL_KEYS = {
     "mfeh_registry_preflight_passed",
     "tax_gate_still_blocked",
     "execution_gate_still_blocked",
+    "forward_ledger_rules_sealed",
     "both_subjects_unselected",
     "capital_authority_absent",
 }
@@ -183,15 +185,27 @@ def _validate_applications(issues: list[str], value: Any) -> None:
         if not isinstance(gates, list) or len(gates) < 7:
             issues.append(f"application_{index}_gate_count_invalid")
         else:
+            gate_map: dict[Any, Mapping[str, Any]] = {}
             for gate_index, gate in enumerate(gates):
                 if not isinstance(gate, Mapping):
                     issues.append(f"application_{index}_gate_{gate_index}_object_required")
                     continue
                 _schema_issues(issues, label=f"application_{index}_gate_{gate_index}", actual=set(gate), required=GATE_KEYS)
+                gate_map[gate.get("gate_id")] = gate
                 if gate.get("status") not in ALLOWED_GATE_STATUSES:
                     issues.append(f"application_{index}_gate_{gate_index}_status_invalid")
+            forward_gate = gate_map.get("forward_ledger_readiness")
+            if not isinstance(forward_gate, Mapping):
+                issues.append(f"application_{index}_forward_ledger_gate_missing")
+            else:
+                if forward_gate.get("status") != "PASS_FOR_RESEARCH_ONLY":
+                    issues.append(f"application_{index}_forward_ledger_gate_status_invalid")
+                if forward_gate.get("selection_blocking") is not False:
+                    issues.append(f"application_{index}_forward_ledger_gate_must_not_block")
         if not isinstance(app.get("blocking_open_gates"), list) or not app["blocking_open_gates"]:
             issues.append(f"application_{index}_blocking_open_gates_invalid")
+        elif "forward_ledger_readiness" in app["blocking_open_gates"]:
+            issues.append(f"application_{index}_forward_ledger_blocker_should_be_cleared")
         if not _text(app.get("overall_status")):
             issues.append(f"application_{index}_overall_status_required")
     if subject_ids != {"managed-futures-imgp-r-eur", "managed-futures-imgp-mfeh"}:
@@ -244,6 +258,7 @@ def _validate_quality(issues: list[str], value: Any) -> None:
         "mfeh_registry_preflight_passed",
         "tax_gate_still_blocked",
         "execution_gate_still_blocked",
+        "forward_ledger_rules_sealed",
         "both_subjects_unselected",
         "capital_authority_absent",
     }

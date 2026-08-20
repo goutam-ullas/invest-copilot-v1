@@ -33,8 +33,12 @@ def test_owner_decisions_are_integrated_without_selection():
     assert mfeh_gates["document_availability"]["status"] == "PASS_FOR_RESEARCH_ONLY"
     assert mfeh_gates["identity_reconciliation"]["status"] == "PASS"
     assert mfeh_gates["execution_liquidity_fit"]["status"] == "DEFER_BLOCKING"
+    assert dbmfe_gates["forward_ledger_readiness"]["status"] == "PASS_FOR_RESEARCH_ONLY"
+    assert mfeh_gates["forward_ledger_readiness"]["status"] == "PASS_FOR_RESEARCH_ONLY"
     assert "identity_reconciliation" not in mfeh["blocking_open_gates"]
     assert "execution_liquidity_fit" in mfeh["blocking_open_gates"]
+    assert "forward_ledger_readiness" not in dbmfe["blocking_open_gates"]
+    assert "forward_ledger_readiness" not in mfeh["blocking_open_gates"]
     assert dbmfe["exact_product_selected"] is False
     assert mfeh["exact_product_selected"] is False
     assert payload["quality_controls"]["dbmfe_currency_gate_cleared"] is True
@@ -43,6 +47,7 @@ def test_owner_decisions_are_integrated_without_selection():
     assert payload["quality_controls"]["mfeh_execution_nav_plan_bound"] is True
     assert payload["quality_controls"]["mfeh_schedule_activation_approved"] is True
     assert payload["quality_controls"]["mfeh_registry_preflight_passed"] is True
+    assert payload["quality_controls"]["forward_ledger_rules_sealed"] is True
 
 
 def test_tax_and_execution_remain_blocking():
@@ -52,6 +57,7 @@ def test_tax_and_execution_remain_blocking():
     for app in applications.values():
         assert "cost_tax_fit" in app["blocking_open_gates"]
         assert "execution_liquidity_fit" in app["blocking_open_gates"]
+        assert "forward_ledger_readiness" not in app["blocking_open_gates"]
     assert payload["quality_controls"]["tax_gate_still_blocked"] is True
     assert payload["quality_controls"]["execution_gate_still_blocked"] is True
     assert all(

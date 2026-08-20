@@ -16,6 +16,7 @@ REPO_ROOT = SERVICE_ROOT.parents[1]
 sys.path.insert(0, str(SERVICE_ROOT))
 
 from app.fund_policy import v22_layer1_rank3_managed_futures_gate_state_refresh as policy  # noqa: E402
+from app.fund_policy import v22_layer1_rank3_managed_futures_forward_ledger_preregistration as ledger_policy  # noqa: E402
 
 
 DOCS_ROOT = REPO_ROOT / "docs/fund"
@@ -31,6 +32,9 @@ MFEH_IDENTITY_RECONCILIATION_PATH = DOCS_ROOT / "v22-layer1-rank3-mfeh-identity-
 MFEH_EXECUTION_PLAN_PATH = DOCS_ROOT / "v22-layer1-rank3-mfeh-execution-nav-deviation-plan-v1-2026-08-20.json"
 MFEH_SCHEDULE_ACTIVATION_AUTH_PATH = DOCS_ROOT / "v22-layer1-rank3-mfeh-schedule-activation-owner-authorization-v1-2026-08-20.json"
 TAX_EVIDENCE_REQUEST_PATH = DOCS_ROOT / "v22-layer1-rank3-managed-futures-tax-evidence-request-v1-2026-08-20.json"
+FORWARD_LEDGER_PREREGISTRATION_PATH = DOCS_ROOT / (
+    "v22-layer1-rank3-managed-futures-forward-ledger-preregistration-v1-2026-08-20.json"
+)
 
 
 def _sha256_path(path: Path) -> str:
@@ -72,7 +76,16 @@ def _dbmfe_application(execution: Mapping[str, Any], tax: Mapping[str, Any]) -> 
         _gate("cost_tax_fit", "DEFER_BLOCKING", "Vehicle-specific Dutch tax and withholding response is not yet authenticated.", blocking=True),
         _gate("execution_liquidity_fit", "DEFER_BLOCKING", f"Execution/NAV gate status is {gate_status}; no eligible observations are available.", blocking=True),
         _gate("history_evidence_fit", "DEFER_NONBLOCKING", "Short history remains a confidence constraint, not a standalone rejection.", blocking=False),
-        _gate("forward_ledger_readiness", "DEFER_BLOCKING", "Benchmark, funding, cost and course-correction rules are not sealed.", blocking=True),
+        _gate(
+            "forward_ledger_readiness",
+            "PASS_FOR_RESEARCH_ONLY",
+            (
+                "Benchmark, funding, cost and course-correction rules are preregistered; "
+                "actual ledger activation still requires exact selection, tax, execution "
+                "evidence, owner pilot authorization and owner capital/risk sizing."
+            ),
+            blocking=False,
+        ),
     ]
     if tax_confirmed is not False:
         raise ValueError("tax gate unexpectedly confirmed")
@@ -123,7 +136,16 @@ def _mfeh_application(
             blocking=True,
         ),
         _gate("history_evidence_fit", "DEFER_NONBLOCKING", "Short history remains a confidence constraint, not a standalone rejection.", blocking=False),
-        _gate("forward_ledger_readiness", "DEFER_BLOCKING", "Benchmark, funding, cost and course-correction rules are not sealed.", blocking=True),
+        _gate(
+            "forward_ledger_readiness",
+            "PASS_FOR_RESEARCH_ONLY",
+            (
+                "Benchmark, funding, cost and course-correction rules are preregistered; "
+                "actual ledger activation still requires exact selection, tax, execution "
+                "evidence, owner pilot authorization and owner capital/risk sizing."
+            ),
+            blocking=False,
+        ),
     ]
     if tax_confirmed is not False:
         raise ValueError("tax gate unexpectedly confirmed")
@@ -147,6 +169,7 @@ def build_artifact() -> dict[str, Any]:
     mfeh_execution = _load_json(MFEH_EXECUTION_PLAN_PATH)
     mfeh_activation = _load_json(MFEH_SCHEDULE_ACTIVATION_AUTH_PATH)
     tax = _load_json(TAX_EVIDENCE_REQUEST_PATH)
+    forward_ledger = _load_json(FORWARD_LEDGER_PREREGISTRATION_PATH)
     if owner["owner_responses"]["dbmfe_currency_policy_response"] != "C_ACCEPT_UNHEDGED_FIT_FOR_FUTURE_SELECTION_GATE":
         raise ValueError("DBMFE owner response missing")
     if currency["currency_gate_result"]["gate_status"] != "PASS_FOR_FUTURE_CONSIDERATION_ONLY":
@@ -159,6 +182,13 @@ def build_artifact() -> dict[str, Any]:
         raise ValueError("MFEH schedule activation not recorded")
     if execution["current_evidence_status"]["all_enabled_slots_gate_satisfied"] is not False:
         raise ValueError("DBMFE execution gate unexpectedly satisfied")
+    ledger_issues = ledger_policy.validate_forward_ledger_preregistration(forward_ledger)
+    if ledger_issues:
+        raise ValueError(f"forward ledger preregistration invalid: {ledger_issues}")
+    if forward_ledger["interpretation"]["forward_ledger_rules_sealed"] is not True:
+        raise ValueError("forward ledger rules are not sealed")
+    if forward_ledger["interpretation"]["ledger_activated"] is not False:
+        raise ValueError("forward ledger unexpectedly activated")
     artifact = {
         "schema_version": policy.SCHEMA_VERSION,
         "artifact": policy.ARTIFACT,
@@ -176,6 +206,10 @@ def build_artifact() -> dict[str, Any]:
             "mfeh_execution_nav_deviation_plan": _file_reference(MFEH_EXECUTION_PLAN_PATH, "MFEH execution/NAV-deviation schedule draft and NAV probe"),
             "mfeh_schedule_activation_owner_authorization": _file_reference(MFEH_SCHEDULE_ACTIVATION_AUTH_PATH, "owner-approved MFEH read-only schedule activation with registry preflight pass"),
             "managed_futures_tax_evidence_request": _file_reference(TAX_EVIDENCE_REQUEST_PATH, "managed-futures tax evidence request"),
+            "managed_futures_forward_ledger_preregistration": _file_reference(
+                FORWARD_LEDGER_PREREGISTRATION_PATH,
+                "managed-futures forward-ledger benchmark/funding/cost/course-correction preregistration",
+            ),
         },
         "applications": [
             _dbmfe_application(execution, tax),
@@ -184,7 +218,7 @@ def build_artifact() -> dict[str, Any]:
         "queue_decision": {
             "rank3_lane_status": "CONTINUE_DUE_DILIGENCE_NO_EXACT_PRODUCT_SELECTED",
             "next_workstream_priority": "MANAGED_FUTURES_EXECUTION_EVIDENCE_AND_TAX_RESPONSE",
-            "reason": "DBMFE currency and MFEH document/identity/schedule-preflight gates are cleared or reduced, but tax, execution evidence and forward-ledger gates still block selection.",
+            "reason": "DBMFE currency, MFEH document/identity/schedule-preflight and forward-ledger rule gates are cleared or reduced, but tax and execution evidence still block selection.",
             "capital_authority_present": False,
         },
         "interpretation": {
@@ -194,17 +228,18 @@ def build_artifact() -> dict[str, Any]:
             "learning_pilot_authorized": False,
             "capital_authority_present": False,
             "primary_takeaways": [
-                "DBMFE is now past the currency-fit blocker but still blocked by tax, execution evidence and forward-ledger readiness.",
+                "DBMFE is now past the currency-fit blocker but still blocked by tax and execution evidence.",
                 "MFEH is past document and identity blockers for research only, with translation and venue caveats retained.",
                 "MFEH schedule activation is owner-approved and registry preflight now passes, but future observations are still required.",
-                "Both routes remain blocked by tax, execution evidence and forward-ledger readiness.",
+                "Forward-ledger benchmark, funding, cost and course-correction rules are sealed for research only; ledger activation remains closed.",
+                "Both routes remain blocked by tax and execution evidence.",
                 "No return ranking, backtest, after-tax ranking or product performance evidence was used.",
             ],
             "remaining_blockers": [
                 "Collect DBMFE execution/NAV-deviation evidence over future pre-registered windows.",
                 "Collect MFEH execution/NAV-deviation evidence only when future due windows arrive.",
                 "Obtain authenticated Dutch tax and withholding response.",
-                "Seal forward ledger benchmark, funding, cost and course-correction rules before any pilot.",
+                "Prepare a separate owner exact-selection and learning-pilot packet only after tax and execution evidence gates clear.",
             ],
         },
         "quality_controls": {
@@ -219,6 +254,7 @@ def build_artifact() -> dict[str, Any]:
             "mfeh_registry_preflight_passed": True,
             "tax_gate_still_blocked": True,
             "execution_gate_still_blocked": True,
+            "forward_ledger_rules_sealed": True,
             "both_subjects_unselected": True,
             "capital_authority_absent": True,
         },
@@ -226,6 +262,7 @@ def build_artifact() -> dict[str, Any]:
             "Schedule or run the next valid DBMFE read-only evidence collection window; do not backfill missed windows.",
             "Collect MFEH only in future valid read-only evidence windows; do not backfill missed windows.",
             "Wait for authenticated Dutch tax specialist response before after-tax ranking or vehicle-specific admission.",
+            "Use the sealed forward-ledger rules only in a later owner-authorized exact-selection/pilot packet.",
             "Keep exact selection, admission, pilot, allocation, orders and trades closed.",
         ],
     }
