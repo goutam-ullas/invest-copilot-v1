@@ -61,6 +61,7 @@ REQUIRED_INPUT_REFERENCES = {
     "mfeh_execution_nav_deviation_plan",
     "mfeh_schedule_activation_owner_authorization",
     "managed_futures_tax_evidence_request",
+    "managed_futures_tax_deferral_owner_direction",
     "managed_futures_forward_ledger_preregistration",
 }
 APPLICATION_KEYS = {
@@ -99,6 +100,7 @@ QUALITY_CONTROL_KEYS = {
     "mfeh_schedule_activation_approved",
     "mfeh_registry_preflight_passed",
     "tax_gate_still_blocked",
+    "tax_specialist_review_deferred_by_owner",
     "execution_gate_still_blocked",
     "forward_ledger_rules_sealed",
     "both_subjects_unselected",
@@ -219,7 +221,7 @@ def _validate_queue(issues: list[str], value: Any) -> None:
     _schema_issues(issues, label="queue_decision", actual=set(value), required=QUEUE_DECISION_KEYS)
     if value.get("rank3_lane_status") != "CONTINUE_DUE_DILIGENCE_NO_EXACT_PRODUCT_SELECTED":
         issues.append("queue_rank3_lane_status_invalid")
-    if value.get("next_workstream_priority") != "MANAGED_FUTURES_EXECUTION_EVIDENCE_AND_TAX_RESPONSE":
+    if value.get("next_workstream_priority") != "MANAGED_FUTURES_EXECUTION_EVIDENCE_TAX_REVIEW_DEFERRED":
         issues.append("queue_next_workstream_priority_invalid")
     if value.get("capital_authority_present") is not False:
         issues.append("queue_capital_authority_present_invalid")
@@ -257,6 +259,7 @@ def _validate_quality(issues: list[str], value: Any) -> None:
         "mfeh_schedule_activation_approved",
         "mfeh_registry_preflight_passed",
         "tax_gate_still_blocked",
+        "tax_specialist_review_deferred_by_owner",
         "execution_gate_still_blocked",
         "forward_ledger_rules_sealed",
         "both_subjects_unselected",

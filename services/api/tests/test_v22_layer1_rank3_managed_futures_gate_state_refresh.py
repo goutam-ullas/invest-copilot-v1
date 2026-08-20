@@ -15,7 +15,7 @@ def test_gate_state_refresh_is_valid_and_non_admitting():
 
     assert refresh.validate_gate_state_refresh(payload) == ()
     assert summary["status"] == refresh.STATUS
-    assert summary["next_workstream_priority"] == "MANAGED_FUTURES_EXECUTION_EVIDENCE_AND_TAX_RESPONSE"
+    assert summary["next_workstream_priority"] == "MANAGED_FUTURES_EXECUTION_EVIDENCE_TAX_REVIEW_DEFERRED"
     assert summary["exact_product_selected"] is False
     assert summary["candidate_admission_granted"] is False
     assert summary["capital_authority_present"] is False
@@ -30,6 +30,8 @@ def test_owner_decisions_are_integrated_without_selection():
     mfeh_gates = {item["gate_id"]: item for item in mfeh["gate_results"]}
 
     assert dbmfe_gates["currency_hedge_fit"]["status"] == "PASS"
+    assert dbmfe_gates["cost_tax_fit"]["status"] == "DEFER_BLOCKING"
+    assert "Owner deferred specialist tax review" in dbmfe_gates["cost_tax_fit"]["evidence_basis"]
     assert mfeh_gates["document_availability"]["status"] == "PASS_FOR_RESEARCH_ONLY"
     assert mfeh_gates["identity_reconciliation"]["status"] == "PASS"
     assert mfeh_gates["execution_liquidity_fit"]["status"] == "DEFER_BLOCKING"
@@ -48,6 +50,7 @@ def test_owner_decisions_are_integrated_without_selection():
     assert payload["quality_controls"]["mfeh_schedule_activation_approved"] is True
     assert payload["quality_controls"]["mfeh_registry_preflight_passed"] is True
     assert payload["quality_controls"]["forward_ledger_rules_sealed"] is True
+    assert payload["quality_controls"]["tax_specialist_review_deferred_by_owner"] is True
 
 
 def test_tax_and_execution_remain_blocking():
@@ -60,6 +63,10 @@ def test_tax_and_execution_remain_blocking():
         assert "forward_ledger_readiness" not in app["blocking_open_gates"]
     assert payload["quality_controls"]["tax_gate_still_blocked"] is True
     assert payload["quality_controls"]["execution_gate_still_blocked"] is True
+    assert any(
+        "tax review" in item.lower() and "deferred" in item.lower()
+        for item in payload["next_actions"]
+    )
     assert all(
         "registry preflight" not in item.lower()
         for item in payload["interpretation"]["remaining_blockers"]
