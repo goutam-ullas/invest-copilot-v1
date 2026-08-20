@@ -1,0 +1,253 @@
+{
+  "stats": {
+    "market": {
+      "n": 258,
+      "ann": 12.357055680101103,
+      "vol": 15.34170350270904,
+      "maxdd": -50.30641442636926,
+      "sharpe_excess": 0.6516816711376774
+    },
+    "core": {
+      "n": 259,
+      "ann": 10.224458058665832,
+      "vol": 16.590177533784242,
+      "maxdd": -52.554246884505964,
+      "sharpe_excess": 0.48609825388002725
+    },
+    "core_ex_d0": {
+      "n": 259,
+      "ann": 10.402130921553399,
+      "vol": 16.404836896935546,
+      "maxdd": -51.50725612185294,
+      "sharpe_excess": 0.5014887551150798
+    },
+    "base_hedged": {
+      "n": 259,
+      "ann": 9.419710812408578,
+      "vol": 14.707541157471345,
+      "maxdd": -51.50725612185294,
+      "sharpe_excess": 0.4981074765323275
+    },
+    "hedge_only": {
+      "n": 187,
+      "ann": -0.8834689352099412,
+      "vol": 22.66412741086329,
+      "maxdd": -62.382640730851314,
+      "sharpe_excess": -0.11458930592841898
+    }
+  },
+  "stress": {
+    "market": {
+      "asia_ltcm_1998": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "dotcom_2000_02": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "gfc_2008": {
+        "covered": true,
+        "cum_return": -0.4468,
+        "n_months": 18
+      },
+      "eu_debt_2011": {
+        "covered": true,
+        "cum_return": -0.0831,
+        "n_months": 6
+      },
+      "china_deval_2015": {
+        "covered": true,
+        "cum_return": -0.0897,
+        "n_months": 7
+      },
+      "volmageddon_2018": {
+        "covered": true,
+        "cum_return": -0.0031,
+        "n_months": 3
+      },
+      "covid_2020": {
+        "covered": true,
+        "cum_return": -0.0936,
+        "n_months": 3
+      },
+      "inflation_2022": {
+        "covered": true,
+        "cum_return": -0.1875,
+        "n_months": 10
+      }
+    },
+    "core": {
+      "asia_ltcm_1998": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "dotcom_2000_02": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "gfc_2008": {
+        "covered": true,
+        "cum_return": -0.4416,
+        "n_months": 18
+      },
+      "eu_debt_2011": {
+        "covered": true,
+        "cum_return": -0.071,
+        "n_months": 6
+      },
+      "china_deval_2015": {
+        "covered": true,
+        "cum_return": -0.0799,
+        "n_months": 7
+      },
+      "volmageddon_2018": {
+        "covered": true,
+        "cum_return": 0.003,
+        "n_months": 3
+      },
+      "covid_2020": {
+        "covered": true,
+        "cum_return": -0.1697,
+        "n_months": 3
+      },
+      "inflation_2022": {
+        "covered": true,
+        "cum_return": -0.2234,
+        "n_months": 10
+      }
+    },
+    "core_ex_d0": {
+      "asia_ltcm_1998": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "dotcom_2000_02": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "gfc_2008": {
+        "covered": true,
+        "cum_return": -0.43,
+        "n_months": 18
+      },
+      "eu_debt_2011": {
+        "covered": true,
+        "cum_return": -0.068,
+        "n_months": 6
+      },
+      "china_deval_2015": {
+        "covered": true,
+        "cum_return": -0.0782,
+        "n_months": 7
+      },
+      "volmageddon_2018": {
+        "covered": true,
+        "cum_return": 0.0063,
+        "n_months": 3
+      },
+      "covid_2020": {
+        "covered": true,
+        "cum_return": -0.1662,
+        "n_months": 3
+      },
+      "inflation_2022": {
+        "covered": true,
+        "cum_return": -0.2207,
+        "n_months": 10
+      }
+    },
+    "base_hedged": {
+      "asia_ltcm_1998": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "dotcom_2000_02": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "gfc_2008": {
+        "covered": true,
+        "cum_return": -0.43,
+        "n_months": 18
+      },
+      "eu_debt_2011": {
+        "covered": true,
+        "cum_return": -0.0318,
+        "n_months": 6
+      },
+      "china_deval_2015": {
+        "covered": true,
+        "cum_return": -0.0836,
+        "n_months": 7
+      },
+      "volmageddon_2018": {
+        "covered": true,
+        "cum_return": 0.0291,
+        "n_months": 3
+      },
+      "covid_2020": {
+        "covered": true,
+        "cum_return": -0.0697,
+        "n_months": 3
+      },
+      "inflation_2022": {
+        "covered": true,
+        "cum_return": -0.2039,
+        "n_months": 10
+      }
+    },
+    "hedge_only": {
+      "asia_ltcm_1998": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "dotcom_2000_02": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "gfc_2008": {
+        "covered": false,
+        "cum_return": null,
+        "n_months": 0
+      },
+      "eu_debt_2011": {
+        "covered": true,
+        "cum_return": 0.2417,
+        "n_months": 6
+      },
+      "china_deval_2015": {
+        "covered": true,
+        "cum_return": -0.1544,
+        "n_months": 7
+      },
+      "volmageddon_2018": {
+        "covered": true,
+        "cum_return": 0.2381,
+        "n_months": 3
+      },
+      "covid_2020": {
+        "covered": true,
+        "cum_return": 0.8396,
+        "n_months": 3
+      },
+      "inflation_2022": {
+        "covered": true,
+        "cum_return": -0.0633,
+        "n_months": 10
+      }
+    }
+  },
+  "hedge_weight": 0.1,
+  "d0_frac": 0.1
+}
