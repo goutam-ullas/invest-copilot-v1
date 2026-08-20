@@ -769,6 +769,28 @@ def pilot(*, anchors=ANCHORS_PILOT, pool="easy_games", h=365, max_names=40, use_
                     row[f"sig_{k}"] = asig.get(k, 0.0)
                 row["_has_af"] = ja is not None
                 row["_has_base"] = jb is not None
+                # PERSIST THE RAW LLM PACKET, not just the signals derived from it.
+                #
+                # Every sig_* above is `assumption_signals(ja, kernel)` -- a JOINT product of the
+                # LLM's forecast and the kernel that repriced it. Storing only the output welds
+                # each signal to the kernel version that produced it, so a later kernel change
+                # cannot be tested against the LLM layer at all: you would need `ja` to recompute,
+                # and `ja` was being dropped one line below where it was made.
+                #
+                # That is not a hypothetical. It made B.4.1's gate (a) -- "does the repair move
+                # af's orthogonal IC back toward raw" -- UNEVALUABLE on the frozen cohorts, and
+                # regenerating the packets is inadmissible because re-running an LLM over 2024-25
+                # anchors reintroduces the cutoff lookahead this program measured rather than
+                # assumed (PIT prompting is cosmetic; leakage scales with capability).
+                #
+                # These five fields are exactly what `assumption_signals` consumes (g_base/bull/
+                # bear, terminal_margin, and the three probabilities via `_clip_probs`). They are
+                # already in memory here, so the cost is a few bytes per row and the benefit is
+                # that every future kernel change stays testable.
+                if ja:
+                    for _k in ("g_base", "g_bull", "g_bear", "terminal_margin",
+                               "p_bull", "p_base", "p_bear"):
+                        row[f"af_{_k}"] = ja.get(_k)
                 rows.append(row)
                 # contamination diagnostic: blind assumption formation on a per-anchor subset
                 if ja and len([d for d in diag if d["anchor"] == anchor]) < diag_per_anchor:
@@ -804,8 +826,13 @@ def pilot(*, anchors=ANCHORS_PILOT, pool="easy_games", h=365, max_names=40, use_
         "corr_af_base": round(_corr_between(both_rows, "sig_ev_div", "sig_base") or 0, 4) if both_rows else None,
     }
     if save_rows:
+        # `af_*` are the RAW LLM drivers. Without them a saved cohort's sig_* values are welded
+        # to the kernel that produced them and no later kernel change can be tested against the
+        # LLM layer -- see the block where they are attached.
         keep = ("sym", "anchor", "realized", "val", "qual", "sig_base", "sig_ev_div", "sig_base_div",
-                "sig_cagr_gap", "sig_convexity", "sig_rand", "_has_af", "_has_base")
+                "sig_cagr_gap", "sig_convexity", "sig_rand", "_has_af", "_has_base",
+                "af_g_base", "af_g_bull", "af_g_bear", "af_terminal_margin",
+                "af_p_bull", "af_p_base", "af_p_bear")
         try:
             with open(save_rows, "w") as fh:
                 json.dump([{k: r.get(k) for k in keep} for r in rows], fh, default=str)
