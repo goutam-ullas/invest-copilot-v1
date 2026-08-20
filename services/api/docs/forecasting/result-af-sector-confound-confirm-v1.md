@@ -62,6 +62,42 @@ levels in this frame are unreliable. Against the control in the same arm:
 **af's edge over the control is taxonomy-dependent; base's is stable.** That is the robust
 form of the claim and the one to cite.
 
+### Null-floor frame, with CIs — the shared convention
+
+Adopted at the kernel session's request so both runs quote compatible magnitudes. Their
+independent check reported af losing **−64%** against the panel's own null floor rather than
+the −95% the pilot quoted against zero. **That criticism is accepted**: the pilot headlined a
+number measured against a zero its own caveat disowned. The null-floor figure is the
+defensible one.
+
+`above_null(sig, arm) = IC(sig, arm) − IC(sig_rand, arm)`, both legs computed on the same
+resample. n=676, 90% anchor-block CI, 2000 draws, seed 17.
+
+| signal | arm | IC | null | above null | 90% CI | loss vs raw |
+|---|---|---:|---:|---:|---:|---:|
+| af | raw | 0.0924 | −0.0732 | 0.1655 | [+0.080, +0.244] | — |
+| af | SIC-neutral | 0.0597 | −0.0616 | 0.1212 | [+0.023, +0.199] | **+27% [0, 74]** |
+| af | FMP-neutral | −0.0055 | −0.0630 | 0.0574 | [−0.044, +0.142] | **+65% [34, 152]** |
+| base | raw | 0.0550 | −0.0732 | 0.1282 | [+0.022, +0.227] | — |
+| base | SIC-neutral | 0.0526 | −0.0616 | 0.1141 | [−0.013, +0.208] | +11% [−61, 97] |
+| base | FMP-neutral | 0.0604 | −0.0630 | 0.1233 | [−0.016, +0.238] | +4% [−48, 99] |
+
+**af's FMP-neutral loss of +65% [34, 152] reconciles with the kernel session's independently
+derived −64%.** Two harnesses, different row sets, same answer.
+
+**The taxonomy-dependence is now inferential, not just a point estimate.** af's loss CI
+**excludes zero under the kernel's own partition** [+34, +152] and **touches zero under an
+independent one** [0, 74]. base's loss CI straddles zero widely under both. That is the
+sharpest available form of the claim.
+
+### One correction to the independent check
+
+The kernel session's second qualification — *"nothing is significant post-control at n=19; every
+interval straddles zero"* — holds for the **FMP arm**, which is the only one it tested. It does
+not hold under SIC: **af sits +0.1212 above its null with CI [+0.023, +0.199], which excludes
+zero.** So a post-control level *is* readable in that arm, and it is the arm that matters for
+the question of whether anything survives once the kernel's own bookkeeping is set aside.
+
 ## Consequence for B.4.1 — a sharper gate than the one already sent
 
 The gate handed to the kernel-repair session was "af's sector-neutral orth-IC should move back
