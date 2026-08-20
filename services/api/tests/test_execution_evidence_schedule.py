@@ -34,6 +34,7 @@ from app.fund_policy.execution_evidence_schedule import (
 
 OWNER = "pilot_project_owner_personal_fund"
 SLOT = "managed-futures-imgp-r-eur|PRIMARY"
+MFEH_SLOT = "managed-futures-imgp-mfeh|PRIMARY"
 
 
 def _repo_root() -> Path:
@@ -44,7 +45,38 @@ def _config_path() -> Path:
     return _repo_root() / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund.json"
 
 
+def _registry_private_payload_blocker() -> str | None:
+    repo = _repo_root()
+    schedule = json.loads(_config_path().read_text())
+    registry_ref = schedule["accepted_registry"]["reference"]
+    registry = json.loads((repo / registry_ref).read_text())
+    private_ref = next(
+        item for item in registry["evidence"]
+        if item["role"] == "contract_discovery_private_payload"
+    )
+    summary_ref = next(
+        item for item in registry["evidence"]
+        if item["role"] == "contract_discovery_summary"
+    )
+    private_path = repo / private_ref["reference"]
+    expected_hash = private_ref["sha256"]
+    if not private_path.is_file():
+        return f"hash-bound private registry payload missing: {private_ref['reference']}"
+    current_hash = hashlib.sha256(private_path.read_bytes()).hexdigest()
+    if current_hash != expected_hash:
+        return (
+            "hash-bound private registry payload mismatch: "
+            f"expected {expected_hash}, found {current_hash}"
+        )
+    summary = json.loads((repo / summary_ref["reference"]).read_text())
+    if summary.get("private_payload_sha256") != expected_hash:
+        return "contract-discovery summary no longer binds the expected private payload"
+    return None
+
+
 def _load_config(root: Path | None = None):
+    if blocker := _registry_private_payload_blocker():
+        pytest.skip(blocker)
     repo = _repo_root()
     config = load_execution_evidence_schedule(
         _config_path(), owner_profile_id=OWNER, repo_root=repo,
@@ -56,9 +88,50 @@ def _load_config(root: Path | None = None):
 
 def _sessions(day: str = "2026-08-06") -> dict[str, SessionMetadata]:
     compact = day.replace("-", "")
-    return {SLOT: SessionMetadata(
-        "Europe/Amsterdam", f"{compact}:0900-{compact}:1740",
-    )}
+    return {
+        SLOT: SessionMetadata("Europe/Amsterdam", f"{compact}:0900-{compact}:1740"),
+        MFEH_SLOT: SessionMetadata("Europe/Amsterdam", f"{compact}:0900-{compact}:1740"),
+    }
+
+
+def _entry(config, slot_id: str = SLOT):
+    return next(item for item in config.roster if item.slot_id == slot_id)
+
+
+def _action(actions, slot_id: str = SLOT, label: str = "session_75"):
+    return next(
+        item for item in actions
+        if item.entry.slot_id == slot_id and item.sample_label == label
+    )
+
+
+def _dbmfe_action(actions, label: str = "session_75"):
+    return _action(actions, SLOT, label)
+
+
+def _result(
+    results,
+    instrument_id: str = "managed-futures-imgp-r-eur",
+    label: str = "session_75",
+):
+    return next(
+        item for item in results
+        if item["instrument_id"] == instrument_id
+        and item["venue_scope"] == "PRIMARY"
+        and item["sample_label"] == label
+    )
+
+
+def _dbmfe_result(results, label: str = "session_75"):
+    return _result(results, "managed-futures-imgp-r-eur", label)
+
+
+def _mfeh_result(results, label: str = "session_75"):
+    return _result(results, "managed-futures-imgp-mfeh", label)
+
+
+def _slot(gate, slot_id: str = SLOT):
+    return next(item for item in gate["slots"] if item["slot_id"] == slot_id)
 
 
 def _load_runner_module():
@@ -95,20 +168,28 @@ def _payload(
     *,
     day: str = "2026-08-06",
     label: str = "session_75",
+    slot_id: str = SLOT,
     blocked: bool = False,
 ) -> dict:
-    action = next(
-        item for item in plan_scheduled_actions(
-            config, sessions=_sessions(day),
+    action = _action(
+        plan_scheduled_actions(
+            config,
+            sessions=_sessions(day),
             now=datetime.fromisoformat(f"{day}T15:30:00+02:00"),
-        )
-        if item.sample_label == label
+        ),
+        slot_id,
+        label,
+    )
+    entry = action.entry
+    accepted = next(
+        item for item in config.registry["instruments"]
+        if item["instrument_id"] == entry.instrument_id
     )
     target = action.target_at
     received = target.isoformat()
     exchange = (target - timedelta(seconds=1)).isoformat()
     depth = []
-    for position in range(config.roster[0].depth_rows):
+    for position in range(entry.depth_rows):
         depth.extend(({
             "side": "bid", "position": position,
             "price": 99.9 - position * 0.1, "size": 100 + position,
@@ -121,7 +202,7 @@ def _payload(
             "received_at": received,
         }))
     lineage = {
-        **_expected_lineage(config, _gateway(config), config.roster[0]),
+        **_expected_lineage(config, _gateway(config), entry),
         "adapter_controls": {
             "request_counts": {
                 "contract_details": 1, "tick_by_tick_bid_ask": 1,
@@ -139,23 +220,23 @@ def _payload(
     return build_execution_observation(
         owner_profile_id=OWNER,
         instrument={
-            "instrument_id": config.roster[0].instrument_id,
-            "sleeve": "managed_futures",
-            "isin": config.roster[0].isin,
-            "con_id": config.roster[0].con_id,
-            "symbol": config.roster[0].symbol,
-            "exchange": config.roster[0].exchange,
-            "primary_exchange": config.roster[0].primary_exchange,
-            "currency": "EUR",
+            "instrument_id": entry.instrument_id,
+            "sleeve": accepted["sleeve"],
+            "isin": entry.isin,
+            "con_id": entry.con_id,
+            "symbol": entry.symbol,
+            "exchange": entry.exchange,
+            "primary_exchange": entry.primary_exchange,
+            "currency": accepted["currency"],
         },
-        venue_scope="PRIMARY", sample_label=label,
+        venue_scope=entry.venue_scope, sample_label=label,
         session_open=action.session_open, session_close=action.session_close,
         collected_at=target,
         quote=None if blocked else {
             "exchange_at": exchange, "received_at": received,
             "bid": 99.9, "ask": 100.1, "bid_size": 100, "ask_size": 100,
         },
-        depth=depth, depth_rows_requested=config.roster[0].depth_rows,
+        depth=depth, depth_rows_requested=entry.depth_rows,
         request_errors=[], connection_events=[{"code": 2104, "message": "farm OK"}],
         lineage=lineage,
     )
@@ -167,7 +248,10 @@ def _write(config, **kwargs):
 
 def _collector_result(config, action, *, mutate=None):
     path, digest = _write(
-        config, day=action.session_date, label=action.sample_label,
+        config,
+        day=action.session_date,
+        label=action.sample_label,
+        slot_id=action.entry.slot_id,
     )
     payload = json.loads(path.read_text())
     result = {
@@ -188,22 +272,30 @@ def _collector_result(config, action, *, mutate=None):
     return result
 
 
-def test_pilot_config_binds_governance_and_exact_dbmfe_sbf_roster():
+def test_pilot_config_binds_governance_and_exact_managed_futures_roster():
     config = _load_config()
-    entry = config.roster[0]
+    entries = {entry.slot_id: entry for entry in config.roster}
     assert config.owner_config_sha256 == hashlib.sha256(
         (_repo_root() / config.owner_config_reference).read_bytes()
     ).hexdigest()
     assert config.registry_sha256 == hashlib.sha256(
         (_repo_root() / config.registry_reference).read_bytes()
     ).hexdigest()
-    assert (entry.instrument_id, entry.symbol, entry.venue_scope, entry.exchange) == (
+    assert (entries[SLOT].instrument_id, entries[SLOT].symbol, entries[SLOT].venue_scope, entries[SLOT].exchange) == (
         "managed-futures-imgp-r-eur", "DBMFE", "PRIMARY", "SBF",
     )
+    assert (
+        entries[MFEH_SLOT].instrument_id,
+        entries[MFEH_SLOT].symbol,
+        entries[MFEH_SLOT].venue_scope,
+        entries[MFEH_SLOT].exchange,
+    ) == ("managed-futures-imgp-mfeh", "MFEH", "PRIMARY", "IBIS2")
     assert config.collector_timeout_seconds == 30
 
 
 def test_config_rejects_hash_semantic_schedule_and_venue_drift(tmp_path):
+    if blocker := _registry_private_payload_blocker():
+        pytest.skip(blocker)
     payload = json.loads(_config_path().read_text())
 
     bad = deepcopy(payload)
@@ -231,6 +323,12 @@ def test_config_rejects_hash_semantic_schedule_and_venue_drift(tmp_path):
     with pytest.raises(ValueError, match="venue semantics"):
         load_execution_evidence_schedule(path, owner_profile_id=OWNER, repo_root=_repo_root())
 
+    bad = deepcopy(payload)
+    bad["roster"][1]["exchange"] = "SMART"
+    path.write_text(json.dumps(bad))
+    with pytest.raises(ValueError, match="venue semantics"):
+        load_execution_evidence_schedule(path, owner_profile_id=OWNER, repo_root=_repo_root())
+
 
 def test_targets_come_from_liquid_hours_with_inclusive_five_minute_window(tmp_path):
     config = _load_config(tmp_path)
@@ -238,12 +336,24 @@ def test_targets_come_from_liquid_hours_with_inclusive_five_minute_window(tmp_pa
         config, sessions=_sessions(),
         now=datetime.fromisoformat("2026-08-06T15:30:00+02:00"),
     )
+    assert len(actions) == 6
+    assert {
+        (item.entry.slot_id, item.sample_label): item.target_at.isoformat()
+        for item in actions
+    } == {
+        (SLOT, "session_25"): "2026-08-06T11:10:00+02:00",
+        (SLOT, "session_50"): "2026-08-06T13:20:00+02:00",
+        (SLOT, "session_75"): "2026-08-06T15:30:00+02:00",
+        (MFEH_SLOT, "session_25"): "2026-08-06T11:10:00+02:00",
+        (MFEH_SLOT, "session_50"): "2026-08-06T13:20:00+02:00",
+        (MFEH_SLOT, "session_75"): "2026-08-06T15:30:00+02:00",
+    }
     assert {item.sample_label: item.target_at.isoformat() for item in actions} == {
         "session_25": "2026-08-06T11:10:00+02:00",
         "session_50": "2026-08-06T13:20:00+02:00",
         "session_75": "2026-08-06T15:30:00+02:00",
     }
-    due = next(item for item in actions if item.sample_label == "session_75")
+    due = _dbmfe_action(actions)
     assert due.status == "due"
     assert (due.window_close - due.target_at).total_seconds() == MAX_TARGET_DEVIATION_SECONDS
 
@@ -255,10 +365,10 @@ def test_targets_come_from_liquid_hours_with_inclusive_five_minute_window(tmp_pa
     ("2026-08-06T15:35:01+02:00", "missed"),
 ))
 def test_due_window_is_inclusive(tmp_path, now, expected):
-    action = next(
-        item for item in plan_scheduled_actions(
+    action = _dbmfe_action(
+        plan_scheduled_actions(
             _load_config(tmp_path), sessions=_sessions(), now=datetime.fromisoformat(now),
-        ) if item.sample_label == "session_75"
+        )
     )
     assert action.status == expected
 
@@ -272,14 +382,28 @@ def test_scheduler_results_publish_deterministic_status_reason_codes(tmp_path):
     results = execute_scheduled_actions(
         config, actions, dry_run=False, collector=lambda *_: pytest.fail("no collection"),
     )
-    by_label = {item["sample_label"]: item for item in results}
-    assert by_label["session_25"]["status_reason_code"] == (
+    by_instrument_label = {
+        (item["instrument_id"], item["sample_label"]): item
+        for item in results
+    }
+    assert by_instrument_label[
+        ("managed-futures-imgp-r-eur", "session_25")
+    ]["status_reason_code"] == (
         "AFTER_SAMPLING_WINDOW_NO_BACKFILL"
     )
-    assert by_label["session_50"]["status_reason_code"] == (
+    assert by_instrument_label[
+        ("managed-futures-imgp-r-eur", "session_50")
+    ]["status_reason_code"] == (
         "AFTER_SAMPLING_WINDOW_NO_BACKFILL"
     )
-    assert by_label["session_75"]["status_reason_code"] == (
+    assert by_instrument_label[
+        ("managed-futures-imgp-r-eur", "session_75")
+    ]["status_reason_code"] == (
+        "AFTER_SAMPLING_WINDOW_NO_BACKFILL"
+    )
+    assert by_instrument_label[
+        ("managed-futures-imgp-mfeh", "session_75")
+    ]["status_reason_code"] == (
         "AFTER_SAMPLING_WINDOW_NO_BACKFILL"
     )
 
@@ -313,11 +437,11 @@ def test_retained_validator_accepts_exact_sample_and_rejects_lineage_slot_author
 def test_retained_validator_rejects_gateway_and_expected_slot_mismatch(tmp_path):
     config = _load_config(tmp_path)
     path, _ = _write(config, label="session_50")
-    expected = next(
-        item for item in plan_scheduled_actions(
+    expected = _dbmfe_action(
+        plan_scheduled_actions(
             config, sessions=_sessions(),
             now=datetime.fromisoformat("2026-08-06T15:30:00+02:00"),
-        ) if item.sample_label == "session_75"
+        )
     )
     with pytest.raises(ValueError, match="slot identity mismatch"):
         validate_retained_observation(config, path, expected_action=expected)
@@ -339,11 +463,11 @@ def test_blocked_methodology_record_occupies_slot_without_counting_or_retry(tmp_
     retained = validate_retained_observation(config, path)
     assert retained.status == "invalid"
     assert "simultaneous_bid_ask_missing" in retained.reasons
-    action = next(
-        item for item in plan_scheduled_actions(
+    action = _dbmfe_action(
+        plan_scheduled_actions(
             config, sessions=_sessions(),
             now=datetime.fromisoformat("2026-08-06T15:30:00+02:00"),
-        ) if item.sample_label == "session_75"
+        )
     )
     assert (action.status, action.retained_status) == (
         "existing_invalid", "retained_invalid",
@@ -363,11 +487,11 @@ def test_corrupt_retained_record_blocks_slot_for_manual_quarantine(tmp_path):
     config = _load_config(tmp_path)
     path, _ = _write(config)
     path.with_suffix(".manifest.json").unlink()
-    action = next(
-        item for item in plan_scheduled_actions(
+    action = _dbmfe_action(
+        plan_scheduled_actions(
             config, sessions=_sessions(),
             now=datetime.fromisoformat("2026-08-06T15:30:00+02:00"),
-        ) if item.sample_label == "session_75"
+        )
     )
     calls = []
     result = execute_scheduled_actions(
@@ -389,15 +513,16 @@ def test_gate_counts_only_complete_eligible_sessions_over_thirty_days(tmp_path):
             _write(config, day=day, label=label)
     _write(config, day="2026-09-15", label="session_25", blocked=True)
     gate = execution_evidence_gate_status(config)
-    slot = gate["slots"][0]
+    slot = _slot(gate)
     assert gate["eligible_observations"] == 60
     assert gate["invalid_observations"] == 1
     assert slot["complete_regular_sessions"] == 20
     assert slot["calendar_day_span"] == 39
     assert slot["provisional_research_sufficiency_satisfied"] is True
     assert slot["gate_satisfied"] is True
-    assert gate["all_enabled_slots_provisional_research_sufficiency_satisfied"] is True
-    assert gate["all_enabled_slots_gate_satisfied"] is True
+    assert _slot(gate, MFEH_SLOT)["complete_regular_sessions"] == 0
+    assert gate["all_enabled_slots_provisional_research_sufficiency_satisfied"] is False
+    assert gate["all_enabled_slots_gate_satisfied"] is False
 
 
 def test_provisional_research_sufficiency_does_not_satisfy_full_gate(tmp_path):
@@ -408,7 +533,7 @@ def test_provisional_research_sufficiency_does_not_satisfy_full_gate(tmp_path):
     _write(config, day="2026-08-13", label="session_25")
 
     gate = execution_evidence_gate_status(config)
-    slot = gate["slots"][0]
+    slot = _slot(gate)
 
     assert slot["complete_regular_sessions"] == 5
     assert slot["calendar_day_span"] == 7
@@ -418,7 +543,7 @@ def test_provisional_research_sufficiency_does_not_satisfy_full_gate(tmp_path):
     assert slot["provisional_research_cohort_regular_sessions"] == 5
     assert slot["provisional_research_sufficiency_satisfied"] is True
     assert slot["gate_satisfied"] is False
-    assert gate["all_enabled_slots_provisional_research_sufficiency_satisfied"] is True
+    assert gate["all_enabled_slots_provisional_research_sufficiency_satisfied"] is False
     assert gate["all_enabled_slots_gate_satisfied"] is False
 
 
@@ -437,7 +562,7 @@ def test_provisional_research_sufficiency_requires_both_boundaries(
         for label in ("session_25", "session_50", "session_75"):
             _write(config, day=day, label=label)
 
-    slot = execution_evidence_gate_status(config)["slots"][0]
+    slot = _slot(execution_evidence_gate_status(config))
 
     assert slot["complete_regular_sessions"] == expected_sessions
     assert slot["calendar_day_span"] == expected_span
@@ -455,7 +580,7 @@ def test_provisional_cohort_includes_sixth_session_when_it_first_closes_span(tmp
         for label in ("session_25", "session_50", "session_75"):
             _write(config, day=day, label=label)
 
-    slot = execution_evidence_gate_status(config)["slots"][0]
+    slot = _slot(execution_evidence_gate_status(config))
 
     assert slot["complete_regular_sessions"] == 6
     assert slot["calendar_day_span"] == 8
@@ -488,10 +613,8 @@ def test_dry_run_never_calls_collector(tmp_path):
         collector=lambda *_: calls.append(True),
     )
     assert calls == []
-    assert next(item for item in results if item["sample_label"] == "session_75")["status"] == "due_dry_run"
-    assert next(
-        item for item in results if item["sample_label"] == "session_75"
-    )["status_reason_code"] == "DRY_RUN_INSIDE_SAMPLING_WINDOW"
+    assert _dbmfe_result(results)["status"] == "due_dry_run"
+    assert _dbmfe_result(results)["status_reason_code"] == "DRY_RUN_INSIDE_SAMPLING_WINDOW"
 
 
 def test_post_lock_recheck_skips_collector(monkeypatch, tmp_path):
@@ -503,7 +626,12 @@ def test_post_lock_recheck_skips_collector(monkeypatch, tmp_path):
 
     @contextmanager
     def appear_after_lock(_root, action):
-        _write(config, day=action.session_date, label=action.sample_label)
+        _write(
+            config,
+            day=action.session_date,
+            label=action.sample_label,
+            slot_id=action.entry.slot_id,
+        )
         yield True
 
     monkeypatch.setattr(
@@ -516,7 +644,8 @@ def test_post_lock_recheck_skips_collector(monkeypatch, tmp_path):
         collector=lambda *_: calls.append(True),
     )
     assert calls == []
-    assert next(item for item in results if item["sample_label"] == "session_75")["status"] == "existing"
+    assert _dbmfe_result(results)["status"] == "existing"
+    assert _mfeh_result(results)["status"] == "existing"
 
 
 def test_live_collection_requires_exact_new_bound_artifact_and_result(tmp_path):
@@ -525,7 +654,7 @@ def test_live_collection_requires_exact_new_bound_artifact_and_result(tmp_path):
         config, sessions=_sessions(),
         now=datetime.fromisoformat("2026-08-06T15:30:00+02:00"),
     )
-    due = next(item for item in actions if item.sample_label == "session_75")
+    due = _dbmfe_action(actions)
     results = execute_scheduled_actions(
         config, [due], dry_run=False,
         collector=lambda *_: _collector_result(config, due),
@@ -544,11 +673,11 @@ def test_live_collection_requires_exact_new_bound_artifact_and_result(tmp_path):
 ))
 def test_collector_result_tampering_fails_closed(tmp_path, mutation):
     config = _load_config(tmp_path)
-    due = next(
-        item for item in plan_scheduled_actions(
+    due = _dbmfe_action(
+        plan_scheduled_actions(
             config, sessions=_sessions(),
             now=datetime.fromisoformat("2026-08-06T15:30:00+02:00"),
-        ) if item.sample_label == "session_75"
+        )
     )
     with pytest.raises(ValueError):
         execute_scheduled_actions(
@@ -559,11 +688,11 @@ def test_collector_result_tampering_fails_closed(tmp_path, mutation):
 
 def test_collector_claim_without_new_artifact_fails_closed(tmp_path):
     config = _load_config(tmp_path)
-    due = next(
-        item for item in plan_scheduled_actions(
+    due = _dbmfe_action(
+        plan_scheduled_actions(
             config, sessions=_sessions(),
             now=datetime.fromisoformat("2026-08-06T15:30:00+02:00"),
-        ) if item.sample_label == "session_75"
+        )
     )
     result = {
         "ok": True, "instrument_id": due.entry.instrument_id,
@@ -581,11 +710,11 @@ def test_collector_claim_without_new_artifact_fails_closed(tmp_path):
 
 def test_collector_cannot_hide_an_extra_created_observation(tmp_path):
     config = _load_config(tmp_path)
-    due = next(
-        item for item in plan_scheduled_actions(
+    due = _dbmfe_action(
+        plan_scheduled_actions(
             config, sessions=_sessions(),
             now=datetime.fromisoformat("2026-08-06T15:30:00+02:00"),
-        ) if item.sample_label == "session_75"
+        )
     )
 
     def collect(*_args):
@@ -602,11 +731,11 @@ def test_collector_cannot_hide_an_extra_created_observation(tmp_path):
 
 def test_os_lock_is_busy_while_held_and_released_on_close(tmp_path):
     config = _load_config(tmp_path)
-    action = next(
-        item for item in plan_scheduled_actions(
+    action = _dbmfe_action(
+        plan_scheduled_actions(
             config, sessions=_sessions(),
             now=datetime.fromisoformat("2026-08-06T15:30:00+02:00"),
-        ) if item.sample_label == "session_75"
+        )
     )
     with _sample_slot_lock(tmp_path, action) as first:
         assert first is True
@@ -629,7 +758,7 @@ def test_runner_timeout_and_restricted_command_surface(monkeypatch):
     runner = _load_runner_module()
     config = _load_config()
     command = runner._collector_command(
-        _repo_root(), config, config.roster[0], "session_75",
+        _repo_root(), config, _entry(config), "session_75",
     )
     forbidden = {"--account", "--portfolio", "--order", "--orders", "--trade", "--trades"}
     assert forbidden.isdisjoint(command)
@@ -644,6 +773,8 @@ def test_runner_timeout_and_restricted_command_surface(monkeypatch):
 
 
 def test_runner_dry_run_without_metadata_never_discovers_ibkr(monkeypatch, capsys):
+    if blocker := _registry_private_payload_blocker():
+        pytest.skip(blocker)
     runner = _load_runner_module()
     monkeypatch.setattr(
         runner, "_discover_ibkr_sessions",

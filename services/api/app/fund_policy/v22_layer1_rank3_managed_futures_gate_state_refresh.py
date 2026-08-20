@@ -59,6 +59,7 @@ REQUIRED_INPUT_REFERENCES = {
     "mfeh_controlled_translation_review",
     "mfeh_identity_reconciliation",
     "mfeh_execution_nav_deviation_plan",
+    "mfeh_schedule_activation_owner_authorization",
     "managed_futures_tax_evidence_request",
 }
 APPLICATION_KEYS = {
@@ -94,7 +95,8 @@ QUALITY_CONTROL_KEYS = {
     "mfeh_document_hard_block_reduced_for_research",
     "mfeh_identity_gate_cleared",
     "mfeh_execution_nav_plan_bound",
-    "mfeh_schedule_activation_required",
+    "mfeh_schedule_activation_approved",
+    "mfeh_registry_preflight_blocked",
     "tax_gate_still_blocked",
     "execution_gate_still_blocked",
     "both_subjects_unselected",
@@ -238,7 +240,8 @@ def _validate_quality(issues: list[str], value: Any) -> None:
         "mfeh_document_hard_block_reduced_for_research",
         "mfeh_identity_gate_cleared",
         "mfeh_execution_nav_plan_bound",
-        "mfeh_schedule_activation_required",
+        "mfeh_schedule_activation_approved",
+        "mfeh_registry_preflight_blocked",
         "tax_gate_still_blocked",
         "execution_gate_still_blocked",
         "both_subjects_unselected",

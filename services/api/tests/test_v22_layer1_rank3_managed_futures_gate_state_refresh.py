@@ -41,7 +41,8 @@ def test_owner_decisions_are_integrated_without_selection():
     assert payload["quality_controls"]["mfeh_document_hard_block_reduced_for_research"] is True
     assert payload["quality_controls"]["mfeh_identity_gate_cleared"] is True
     assert payload["quality_controls"]["mfeh_execution_nav_plan_bound"] is True
-    assert payload["quality_controls"]["mfeh_schedule_activation_required"] is True
+    assert payload["quality_controls"]["mfeh_schedule_activation_approved"] is True
+    assert payload["quality_controls"]["mfeh_registry_preflight_blocked"] is True
 
 
 def test_tax_and_execution_remain_blocking():
@@ -53,6 +54,10 @@ def test_tax_and_execution_remain_blocking():
         assert "execution_liquidity_fit" in app["blocking_open_gates"]
     assert payload["quality_controls"]["tax_gate_still_blocked"] is True
     assert payload["quality_controls"]["execution_gate_still_blocked"] is True
+    assert any(
+        "registry preflight" in item.lower()
+        for item in payload["interpretation"]["remaining_blockers"]
+    )
 
 
 def test_widened_authority_or_selection_is_rejected():
