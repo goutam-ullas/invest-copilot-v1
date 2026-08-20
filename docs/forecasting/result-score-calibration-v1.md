@@ -9,6 +9,30 @@
 **VERDICT: KILL, per the pre-registered criterion.** MVO stays out of production, `qv_active:v1`
 stands unchanged. The construction lever is declared dead.
 
+> **AMENDMENT 2026-08-20 — the KILL stands for the PRIMARY; arm C is relabelled
+> `UNRESOLVED — UNDERPOWERED`. The measurements below are unchanged.**
+>
+> The two halves of this result have different evidential standing and were being read as one.
+>
+> **The MVO kill is sound and is NOT a power problem.** Arms B and D lost on *drawdown*
+> (−23.2% and −22.5% against A's −8.3%), a large effect measured directly, not a threshold
+> near-miss. MVO stays dead. `result-construction-lever-v1.md`'s conclusion — *the optimiser is the
+> problem, not the alpha*, four measurements agreeing — is unaffected.
+>
+> **Arm C's near-miss is a power problem.** Computed for the first time with
+> `app/evals/design_power.py`: at C's observed fraction 0.772 over 259 months, **P(clearing the
+> 0.90 bar) = 0.296**, and 80% power would need **2,101 months (175 years)**. Arm C beat production
+> on Sharpe (0.723 vs 0.606), drawdown (−7.4% vs −8.3%) and t (3.34 vs 2.80) with DSR 0.997, and
+> was tested at **30% power**. That miss carries essentially no information about whether the
+> calibration works.
+>
+> This does not change the decision: MVO was the primary and it failed on its merits, so nothing is
+> adopted. It changes what arm C may be cited as — not "calibration was refuted" but "calibration
+> was not measurable on this panel". The already-registered forward track
+> (`prereg-forward-arm-c-v1.md`, `qv_calib_active:v1`, earliest evaluation 2028-08) is the correct
+> instrument and its existence is consistent with this reading. See
+> `result-review-actions-execution-2026-08-19.md` §3.
+
 ---
 
 ## The measurement
