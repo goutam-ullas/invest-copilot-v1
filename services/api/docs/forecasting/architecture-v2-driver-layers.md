@@ -141,8 +141,25 @@ states; wire the T3 series (auction bidder shares first — a direct read on dur
 Gate: leave-one-out risk reduction on the whole portfolio, on **covered** crisis windows only.
 
 **S3 — repair the kernel's discount-rate channel.** Precondition for any Layer 2 work and for
-the product's fair values. Gate: sector dispersion of the implied bar shrinks materially, and
-the af sector-collapse narrows.
+the product's fair values. **Owned by the B.4.1 session, not by this track.**
+
+*Updated 2026-08-20 after their measurement.* An earlier draft of this plan suggested the
+existing gated-off channels `#3` (`quality_wacc_compression`) and `#2b`
+(`quality_exit_premium`) might be mis-graded, since they were judged on level and nobody had
+measured their sector dispersion. **Measured, and that lead is closed.** They move dispersion
+the *wrong* way (14.7 → 14.9pp) and the reason is structural: `#2b` returns 1.0 outside
+{Consumer Staples, Consumer Defensive, Utilities}, and `#3`'s beta leg is zero for any β ≥ 1.
+Neither can reach Industrials, Healthcare or Technology — which is where the dispersion lives.
+The original grading was right.
+
+**So S3 is not a flag flip.** The discount-rate channel has to be built for exactly the
+growth and cyclical population the existing channels exclude.
+
+**Gate:** criterion (b), the between-sector component of implied-CAGR dispersion — with a
+floor, because dispersion alone is gameable by flattening the bar. See
+`note-gate-a-not-evaluable-2026-08-20.md`. Gate (a) is deferred to a forward cohort: the LLM
+driver packets were never persisted, so no stored af signal can be recomputed under a repaired
+kernel. Drivers are now persisted going forward (B.4.1 session, `6c40cdfc`).
 
 **S4 — Layer 2 candidate on the repaired kernel**, bar = sector-neutral incremental IC with a
 null-reading random control. Gate: clears on a cohort outside 2024-25 at declared power.

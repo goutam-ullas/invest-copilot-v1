@@ -60,3 +60,53 @@ Destruction is indistinguishable from repair under either. Both need a floor:
 
 Whichever formulation is adopted, the floor is what stops "we broke it" reading as "we fixed
 it."
+
+
+---
+
+## Addendum — criterion (b) needs a floor too, and one leg of the proposed floor is a trap
+
+The B.4.1 session made the symmetric point: with gate (a) deferred, criterion (b) is the only
+gate, and it has its own degenerate pass — **flatten the implied bar toward a constant and
+dispersion shrinks, so destroying information passes.** Correct, and the same shape as the
+degenerate pass in gate (a).
+
+Their proposed floor: (i) cross-sectional sd of implied CAGR must not collapse; (ii) rank
+correlation with sell-side consensus growth must not degrade; anchored on the record's median
+implied − consensus of **+3.8pp** with **41/86 inside 5pp**.
+
+**Taken, with two amendments.**
+
+### (i) → decompose the dispersion instead of flooring its total
+
+"sd must not collapse" is awkward because a *successful* repair should reduce total dispersion
+— that is the whole point. Splitting it removes the ambiguity:
+
+    var(implied CAGR) = between-sector + within-sector
+
+- **between-sector must fall** — that IS criterion (b), stated as a variance component rather
+  than a min-max spread;
+- **within-sector must be preserved** — that is the floor.
+
+Flattening the bar kills both components, so it fails. And criterion (b) and its floor become
+one measurement on one decomposition, computed from the kernel alone with no LLM packet.
+
+### (ii) rank only — the level anchors encode the defect being repaired
+
+Rank correlation with consensus is a legitimate validity check **for the bar specifically**.
+The implied bar is an inversion of price — a description of what the market expects — so it
+*should* order names similarly to consensus. That is not consensus anchoring.
+
+But the proposed **level** anchors must not be preserved. Median implied − consensus of
+**+3.8pp** is the inflation the repair exists to remove; `41/86 inside 5pp` is the same
+statistic in another form. Gating on them would gate *against* the repair succeeding. Expect
+both to improve — median gap toward 0, count inside 5pp upward — and treat that as evidence
+the repair worked, never as a floor to defend.
+
+### The boundary that must not be crossed
+
+**The bar may be validated against consensus. Any signal derived from the bar must not be.**
+Those are different objects and the program's `consensus_independence` work is about the
+second — the LA already agrees with the street on direction ~90% of the time and sits inside
+10% of its number. A validity check on the bar is fine; the same check applied one layer
+downstream would institutionalise the anchoring the telemetry exists to detect.
