@@ -57,6 +57,8 @@ REQUIRED_INPUT_REFERENCES = {
     "dbmfe_currency_gate_update",
     "dbmfe_execution_nav_deviation_plan",
     "mfeh_controlled_translation_review",
+    "mfeh_identity_reconciliation",
+    "mfeh_execution_nav_deviation_plan",
     "managed_futures_tax_evidence_request",
 }
 APPLICATION_KEYS = {
@@ -90,6 +92,9 @@ QUALITY_CONTROL_KEYS = {
     "performance_or_return_inputs_used",
     "dbmfe_currency_gate_cleared",
     "mfeh_document_hard_block_reduced_for_research",
+    "mfeh_identity_gate_cleared",
+    "mfeh_execution_nav_plan_bound",
+    "mfeh_schedule_activation_required",
     "tax_gate_still_blocked",
     "execution_gate_still_blocked",
     "both_subjects_unselected",
@@ -198,7 +203,7 @@ def _validate_queue(issues: list[str], value: Any) -> None:
     _schema_issues(issues, label="queue_decision", actual=set(value), required=QUEUE_DECISION_KEYS)
     if value.get("rank3_lane_status") != "CONTINUE_DUE_DILIGENCE_NO_EXACT_PRODUCT_SELECTED":
         issues.append("queue_rank3_lane_status_invalid")
-    if value.get("next_workstream_priority") != "DBMFE_EXECUTION_EVIDENCE_AND_MFEH_IDENTITY_RECONCILIATION":
+    if value.get("next_workstream_priority") != "MANAGED_FUTURES_EXECUTION_EVIDENCE_AND_TAX_RESPONSE":
         issues.append("queue_next_workstream_priority_invalid")
     if value.get("capital_authority_present") is not False:
         issues.append("queue_capital_authority_present_invalid")
@@ -231,6 +236,9 @@ def _validate_quality(issues: list[str], value: Any) -> None:
         "owner_decisions_integrated",
         "dbmfe_currency_gate_cleared",
         "mfeh_document_hard_block_reduced_for_research",
+        "mfeh_identity_gate_cleared",
+        "mfeh_execution_nav_plan_bound",
+        "mfeh_schedule_activation_required",
         "tax_gate_still_blocked",
         "execution_gate_still_blocked",
         "both_subjects_unselected",
