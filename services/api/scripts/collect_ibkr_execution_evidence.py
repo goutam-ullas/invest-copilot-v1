@@ -22,6 +22,9 @@ from app.fund_policy.execution_evidence import (  # noqa: E402
     write_private_observation,
 )
 from app.fund_policy.ibkr_execution import validate_read_only_attestation  # noqa: E402
+from app.fund_policy.market_data_rebind import (  # noqa: E402
+    validate_market_data_rebind_authorization,
+)
 from app.fund_policy.managed_futures_acceptance import (  # noqa: E402
     validate_managed_futures_refresh_acceptance,
 )
@@ -75,6 +78,7 @@ def main() -> int:
             "docs/fund/stage2-managed-futures-paper-only-evidence-refresh-owner-acceptance-2026-08-05.json"
         ),
     )
+    parser.add_argument("--market-data-rebind-authorization", type=pathlib.Path)
     args = parser.parse_args()
     _load_service_env()
 
@@ -126,11 +130,21 @@ def main() -> int:
         field: item[field] for field in InstrumentRequest.__dataclass_fields__
     })
     validate_request(request)
+    rebind_authorization = None
+    if args.market_data_rebind_authorization:
+        rebind_path = (repo_root / args.market_data_rebind_authorization).resolve()
+        rebind_authorization = validate_market_data_rebind_authorization(
+            rebind_path,
+            repo_root=repo_root,
+            owner_profile_id=profile.profile_id,
+            accepted_registry_sha256=registry_lineage["registry_sha256"],
+        )
     managed_acceptance_hash = None
     if item.get("sleeve") == "managed_futures":
         managed_path = (repo_root / args.managed_futures_acceptance).resolve()
         validate_managed_futures_refresh_acceptance(
-            managed_path, repo_root=repo_root, owner_profile_id=profile.profile_id
+            managed_path, repo_root=repo_root, owner_profile_id=profile.profile_id,
+            market_data_rebind_authorization=rebind_authorization,
         )
         managed_acceptance_hash = _sha256(managed_path)
 

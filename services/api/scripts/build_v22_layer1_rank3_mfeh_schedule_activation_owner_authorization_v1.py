@@ -18,6 +18,9 @@ sys.path.insert(0, str(SERVICE_ROOT))
 from app.fund_policy import (  # noqa: E402
     v22_layer1_rank3_mfeh_schedule_activation_owner_authorization as policy,
 )
+from app.fund_policy.execution_evidence_schedule import (  # noqa: E402
+    load_execution_evidence_schedule,
+)
 
 
 DOCS_ROOT = REPO_ROOT / "docs/fund"
@@ -35,6 +38,9 @@ SCHEDULE_CONFIG_PATH = (
 )
 MARKET_REGISTRY_PATH = (
     REPO_ROOT / "services/api/config/fund_market_data/pilot_project_owner_personal_fund.json"
+)
+MARKET_DATA_REBIND_AUTHORIZATION_PATH = DOCS_ROOT / (
+    "v22-layer1-rank3-market-data-recovery-rebind-owner-authorization-v1-2026-08-20.json"
 )
 SCHEDULE_POLICY_PATH = REPO_ROOT / "services/api/app/fund_policy/execution_evidence_schedule.py"
 RUNNER_PATH = REPO_ROOT / "services/api/scripts/run_scheduled_ibkr_execution_evidence.py"
@@ -100,7 +106,19 @@ def _preflight_state(market_registry: Mapping[str, Any]) -> dict[str, Any]:
     present, current_hash = _optional_private_hash(str(private_ref["reference"]))
     expected_hash = str(private_ref["sha256"])
     summary_hash = str(summary.get("private_payload_sha256") or "")
-    validation_passed = present and current_hash == expected_hash == summary_hash
+    private_hashes_match = present and current_hash == expected_hash == summary_hash
+    scheduler_validation_passed = False
+    scheduler_blocker = ""
+    try:
+        load_execution_evidence_schedule(
+            SCHEDULE_CONFIG_PATH,
+            owner_profile_id=policy.OWNER_PROFILE_ID,
+            repo_root=REPO_ROOT,
+        )
+        scheduler_validation_passed = True
+    except ValueError as exc:
+        scheduler_blocker = str(exc)
+    validation_passed = private_hashes_match and scheduler_validation_passed
     status = (
         "PREFLIGHT_PASS"
         if validation_passed
@@ -115,6 +133,10 @@ def _preflight_state(market_registry: Mapping[str, Any]) -> dict[str, Any]:
             "different payload. Restore the sealed payload or approve a versioned "
             "recovery rebind before live scheduled collection."
         )
+        if not private_hashes_match
+        else (
+            f"The execution-evidence schedule did not validate: {scheduler_blocker}"
+        )
     )
     return {
         "status": status,
@@ -124,7 +146,7 @@ def _preflight_state(market_registry: Mapping[str, Any]) -> dict[str, Any]:
         "current_private_payload_present": present,
         "current_private_payload_sha256": current_hash,
         "stage2_summary_private_payload_sha256": summary_hash,
-        "runtime_scheduler_validation_passed": validation_passed,
+        "runtime_scheduler_validation_passed": scheduler_validation_passed,
         "blocker": blocker,
     }
 
@@ -180,6 +202,10 @@ def build_artifact() -> dict[str, Any]:
                 MARKET_REGISTRY_PATH,
                 "accepted market-data registry used by the schedule preflight",
             ),
+            "market_data_rebind_authorization": _file_reference(
+                MARKET_DATA_REBIND_AUTHORIZATION_PATH,
+                "owner-approved recovery rebind that lets the schedule validate",
+            ),
             "execution_evidence_schedule_policy": _file_reference(
                 SCHEDULE_POLICY_PATH,
                 "fail-closed schedule loader and observation gate policy",
@@ -215,14 +241,14 @@ def build_artifact() -> dict[str, Any]:
         "decision_effects": {
             "schedule_config_prepared": True,
             "mfeh_added_to_read_only_schedule": True,
-            "live_collection_now_blocked": True,
+            "live_collection_now_blocked": False,
             "future_collection_authorized_after_preflight_and_due_window_only": True,
             "candidate_admission_granted": False,
             "orders_authorized": False,
             "trades_authorized": False,
         },
         "interpretation": {
-            "result_label": "OWNER_APPROVED_READ_ONLY_SCHEDULE_ACTIVATION_PREFLIGHT_BLOCKED_NO_SELECTION",
+            "result_label": "OWNER_APPROVED_READ_ONLY_SCHEDULE_ACTIVATION_PREFLIGHT_PASSED_NO_SELECTION",
             "exact_product_selected": False,
             "candidate_admission_granted": False,
             "learning_pilot_authorized": False,
@@ -230,12 +256,10 @@ def build_artifact() -> dict[str, Any]:
             "primary_takeaways": [
                 "Owner approved adding MFEH to the read-only prospective execution-evidence schedule alongside DBMFE.",
                 "The schedule config now binds MFEH to PRIMARY/IBIS2 rather than SMART, matching the accepted primary venue semantics.",
-                "Live collection is blocked until the Stage2 registry private discovery payload validates again.",
+                "The owner-approved recovery rebind resolves the Stage2 registry private discovery payload preflight.",
                 "No IBKR request was made by this authorization receipt.",
             ],
             "remaining_blockers": [
-                "Restore the sealed August 5 private contract-discovery payload or approve a versioned recovery rebind.",
-                "Rerun schedule validation after the registry preflight passes.",
                 "Collect only future due MFEH windows; do not backfill missed observations.",
                 "Keep tax, forward-ledger, exact selection, admission, allocation, orders and trades closed.",
             ],
@@ -244,17 +268,17 @@ def build_artifact() -> dict[str, Any]:
             "input_hashes_recorded": True,
             "owner_authorization_recorded": True,
             "mfeh_primary_venue_bound_to_ibis2": True,
-            "stage2_registry_payload_mismatch_not_silently_ignored": True,
+            "stage2_registry_rebound_to_versioned_recovery_payload": True,
+            "registry_preflight_passed": True,
             "ibkr_invoked": False,
             "private_raw_observations_published": False,
             "candidate_admission_or_allocation": False,
             "capital_authority_absent": True,
         },
         "next_actions": [
-            "Resolve the Stage2 registry/private-payload mismatch by restoring the sealed August 5 payload or approving a versioned recovery rebind.",
-            "After preflight passes, rerun the schedule test and runner dry-run checks.",
             "Collect MFEH only in future pre-registered due windows, with raw observations private and hash-bound.",
             "Do not select a product, admit a candidate, allocate, order or trade from this receipt.",
+            "Continue DBMFE and MFEH execution-evidence monitoring under the same zero-capital authority boundary.",
         ],
     }
     issues = policy.validate_schedule_activation_authorization(artifact)

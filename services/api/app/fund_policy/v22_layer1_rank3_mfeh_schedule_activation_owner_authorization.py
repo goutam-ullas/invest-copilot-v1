@@ -23,7 +23,7 @@ DEFAULT_RECEIPT_PATH = (
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_mfeh_schedule_activation_owner_authorization"
 OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
-STATUS = "mfeh_schedule_activation_approved_preflight_blocked_no_selection"
+STATUS = "mfeh_schedule_activation_approved_preflight_passed_no_selection"
 
 AUTHORITY = {
     "owner_authorization_recording": True,
@@ -77,6 +77,7 @@ REQUIRED_INPUT_REFERENCES = {
     "mfeh_execution_nav_deviation_plan",
     "execution_evidence_schedule_config",
     "fund_market_data_registry",
+    "market_data_rebind_authorization",
     "execution_evidence_schedule_policy",
     "execution_evidence_runner",
 }
@@ -128,7 +129,8 @@ QUALITY_CONTROL_KEYS = {
     "input_hashes_recorded",
     "owner_authorization_recorded",
     "mfeh_primary_venue_bound_to_ibis2",
-    "stage2_registry_payload_mismatch_not_silently_ignored",
+    "stage2_registry_rebound_to_versioned_recovery_payload",
+    "registry_preflight_passed",
     "ibkr_invoked",
     "private_raw_observations_published",
     "candidate_admission_or_allocation",
@@ -246,7 +248,7 @@ def _validate_preflight(issues: list[str], value: Any) -> None:
         issues.append("registry_preflight_state_object_required")
         return
     _schema_issues(issues, label="registry_preflight_state", actual=set(value), required=PREFLIGHT_STATE_KEYS)
-    if value.get("status") != "BLOCKED_STAGE2_PRIVATE_DISCOVERY_PAYLOAD_MISMATCH":
+    if value.get("status") != "PREFLIGHT_PASS":
         issues.append("registry_preflight_status_invalid")
     for key in (
         "accepted_registry_sha256",
@@ -256,16 +258,21 @@ def _validate_preflight(issues: list[str], value: Any) -> None:
         if not _sha(value.get(key)):
             issues.append(f"registry_preflight_{key}_invalid")
     current_hash = value.get("current_private_payload_sha256")
-    if current_hash is not None and not _sha(current_hash):
+    if not _sha(current_hash):
         issues.append("registry_preflight_current_private_payload_sha256_invalid")
     if value.get("current_private_payload_present") is not True:
         issues.append("registry_preflight_current_private_payload_present_invalid")
-    if value.get("runtime_scheduler_validation_passed") is not False:
-        issues.append("registry_preflight_runtime_validation_must_be_false")
+    if (
+        current_hash != value.get("expected_private_payload_sha256")
+        or current_hash != value.get("stage2_summary_private_payload_sha256")
+    ):
+        issues.append("registry_preflight_private_hashes_must_match")
+    if value.get("runtime_scheduler_validation_passed") is not True:
+        issues.append("registry_preflight_runtime_validation_must_be_true")
     if not _safe_relative_path(value.get("expected_private_payload_path")):
         issues.append("registry_preflight_expected_private_payload_path_invalid")
-    if not _text(value.get("blocker")):
-        issues.append("registry_preflight_blocker_required")
+    if value.get("blocker") != "none":
+        issues.append("registry_preflight_blocker_must_be_none")
 
 
 def _validate_decision_effects(issues: list[str], value: Any) -> None:
@@ -276,7 +283,7 @@ def _validate_decision_effects(issues: list[str], value: Any) -> None:
     expected = {
         "schedule_config_prepared": True,
         "mfeh_added_to_read_only_schedule": True,
-        "live_collection_now_blocked": True,
+        "live_collection_now_blocked": False,
         "future_collection_authorized_after_preflight_and_due_window_only": True,
         "candidate_admission_granted": False,
         "orders_authorized": False,
@@ -292,7 +299,7 @@ def _validate_interpretation(issues: list[str], value: Any) -> None:
         issues.append("interpretation_object_required")
         return
     _schema_issues(issues, label="interpretation", actual=set(value), required=INTERPRETATION_KEYS)
-    if value.get("result_label") != "OWNER_APPROVED_READ_ONLY_SCHEDULE_ACTIVATION_PREFLIGHT_BLOCKED_NO_SELECTION":
+    if value.get("result_label") != "OWNER_APPROVED_READ_ONLY_SCHEDULE_ACTIVATION_PREFLIGHT_PASSED_NO_SELECTION":
         issues.append("interpretation_result_label_invalid")
     for key in ("exact_product_selected", "candidate_admission_granted", "learning_pilot_authorized", "capital_authority_present"):
         if value.get(key) is not False:
@@ -311,7 +318,8 @@ def _validate_quality(issues: list[str], value: Any) -> None:
         "input_hashes_recorded",
         "owner_authorization_recorded",
         "mfeh_primary_venue_bound_to_ibis2",
-        "stage2_registry_payload_mismatch_not_silently_ignored",
+        "stage2_registry_rebound_to_versioned_recovery_payload",
+        "registry_preflight_passed",
         "capital_authority_absent",
     }
     expected_false = {

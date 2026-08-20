@@ -12,6 +12,9 @@ from app.fund_policy.reconciliation_governance import (
     validate_managed_futures_refresh_proposal,
     validate_reconciliation_protocol_proposal,
 )
+from app.fund_policy.market_data_rebind import (
+    validate_market_data_rebind_authorization,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -19,14 +22,25 @@ OWNER_ID = "pilot_project_owner_personal_fund"
 MANAGED_PROPOSAL = (
     REPO_ROOT / "docs/fund/stage2-managed-futures-paper-only-evidence-refresh-proposal-2026-08-05.json"
 )
+REBIND_AUTHORIZATION = REPO_ROOT / (
+    "docs/fund/"
+    "v22-layer1-rank3-market-data-recovery-rebind-owner-authorization-v1-2026-08-20.json"
+)
 PROTOCOL_PROPOSAL = (
     REPO_ROOT / "docs/fund/stage2-reconciliation-forward-validation-proposal-2026-08-05.json"
 )
 
 
+def _rebind_authorization():
+    return validate_market_data_rebind_authorization(
+        REBIND_AUTHORIZATION, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+    )
+
+
 def test_current_governance_proposals_are_hash_bound_and_nonoperative():
     managed = validate_managed_futures_refresh_proposal(
-        MANAGED_PROPOSAL, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+        MANAGED_PROPOSAL, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+        market_data_rebind_authorization=_rebind_authorization(),
     )
     protocol = validate_reconciliation_protocol_proposal(
         PROTOCOL_PROPOSAL, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
@@ -47,28 +61,32 @@ def test_managed_refresh_rejects_weight_or_evidence_tampering(tmp_path):
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="zero-weight"):
         validate_managed_futures_refresh_proposal(
-            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+            market_data_rebind_authorization=_rebind_authorization(),
         )
     payload = json.loads(MANAGED_PROPOSAL.read_text())
     payload["current_evidence"][0]["sha256"] = "0" * 64
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="hash mismatch"):
         validate_managed_futures_refresh_proposal(
-            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+            market_data_rebind_authorization=_rebind_authorization(),
         )
     payload = json.loads(MANAGED_PROPOSAL.read_text())
     payload["current_evidence"].pop()
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="complete and unique"):
         validate_managed_futures_refresh_proposal(
-            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+            market_data_rebind_authorization=_rebind_authorization(),
         )
     payload = json.loads(MANAGED_PROPOSAL.read_text())
     payload["candidate_disposition"][0]["instrument_id"] = "fake-managed-futures"
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="exactly and uniquely"):
         validate_managed_futures_refresh_proposal(
-            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+            market_data_rebind_authorization=_rebind_authorization(),
         )
     payload = json.loads(MANAGED_PROPOSAL.read_text())
     listing = next(
@@ -79,14 +97,16 @@ def test_managed_refresh_rejects_weight_or_evidence_tampering(tmp_path):
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="owner mismatch|artifact mismatch"):
         validate_managed_futures_refresh_proposal(
-            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+            market_data_rebind_authorization=_rebind_authorization(),
         )
     payload = json.loads(MANAGED_PROPOSAL.read_text())
     payload["proposed_decision"] = "admit_and_deploy"
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="controls are unsafe"):
         validate_managed_futures_refresh_proposal(
-            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+            market_data_rebind_authorization=_rebind_authorization(),
         )
 
 

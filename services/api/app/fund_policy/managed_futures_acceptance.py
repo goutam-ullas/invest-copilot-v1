@@ -48,7 +48,8 @@ def _require_exact_keys(payload: dict[str, Any], expected: set[str], label: str)
 
 
 def validate_managed_futures_refresh_acceptance(
-    path: Path, *, repo_root: Path, owner_profile_id: str
+    path: Path, *, repo_root: Path, owner_profile_id: str,
+    market_data_rebind_authorization: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     acceptance = _load(path)
     expected_keys = {
@@ -143,7 +144,8 @@ def validate_managed_futures_refresh_acceptance(
 
     proposal_path = _bound_path(repo_root, str(proposal_evidence["reference"]))
     proposal = validate_managed_futures_refresh_proposal(
-        proposal_path, repo_root=repo_root, owner_profile_id=owner_profile_id
+        proposal_path, repo_root=repo_root, owner_profile_id=owner_profile_id,
+        market_data_rebind_authorization=market_data_rebind_authorization,
     )
     _require_exact_keys(proposal, {
         "schema_version", "artifact", "as_of_date", "owner_profile_id", "status",
