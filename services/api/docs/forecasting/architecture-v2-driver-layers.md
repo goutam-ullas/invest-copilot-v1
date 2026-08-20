@@ -37,12 +37,13 @@ were never about the drivers — they were about the slot.
 
 `result-af-sector-confound-2026-08-20.md`, run before writing this:
 
-| signal | QV only (as built) | QV + sector |
-|---|---:|---:|
-| `sig_ev_div` (af) | 0.1061 | **0.0055** |
-| `sig_base` (holistic) | 0.0678 | **0.0674** |
+| signal | raw | SIC-neutral | FMP-neutral (the kernel's own partition) |
+|---|---:|---:|---:|
+| `sig_ev_div` (af) | 0.0924 | 0.0597 | **−0.0055** |
+| `sig_base` (holistic) | 0.0550 | 0.0526 | 0.0604 |
 
-The one measured orthogonal alpha in the program is ~95% a sector bet. The mechanism is the
+The one measured orthogonal alpha in the program is substantially an artifact of the kernel's
+sector bookkeeping — confirmed at adequate power under a preregistered gate. The mechanism is the
 kernel's missing discount-rate channel: it can place a valuation premium only in revenue `g0`,
 so Tier-1 effects are misattributed into Tier-2 growth, and because sectors differ in duration
 the misattribution is sector-shaped. af is that bar minus an LLM forecast, repriced through the
@@ -76,8 +77,13 @@ null. Both halves of that bar are new and both are load-bearing.
 **Reuses:** `expectations_inversion` as the "what is priced" bar (after repair),
 `assumption_formation` as the forecast, `qv_pod` **demoted** from return engine to prior and
 control.
-**Status after the gate:** af is out; `sig_base` is the candidate; neither ships until the
-kernel is repaired and a sector-neutral bar is cleared on a second cohort.
+**Status after the gate (updated post-G0, `result-af-sector-confound-confirm-v1.md`):** the
+confound is confirmed at adequate power, but is **narrower than the pilot claimed** — af's edge
+is aligned with the *kernel's own sector partition*, not with economic sector. Demeaning by the
+taxonomy the kernel branches on destroys it (−0.0055); demeaning by an independent one takes
+about a third (0.0597). af is therefore not clean orthogonal alpha, but neither is it dead.
+`sig_base` is unmoved by either treatment and is the better-supported candidate. Neither ships
+until the kernel is repaired and a sector-neutral bar is cleared on a second cohort.
 
 ### Layer 3 — CLAIM. *What we say, and when it gets scored.*
 **Output:** every published number carries a horizon, a band scaled to that name's vol and that
