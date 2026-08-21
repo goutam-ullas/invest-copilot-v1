@@ -89,6 +89,7 @@ CHANNELS = {
     "exit_multiple": "XE_INVERSION_EXIT_MULTIPLE_ENABLED",
     "quality_wacc": "XE_INVERSION_QUALITY_WACC_ENABLED",
     "quality_exit_premium": "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED",
+    "margin_headroom": "XE_INVERSION_MARGIN_HEADROOM_ENABLED",
 }
 # Production runs #1+#2 only; #3 and #2b are built but deliberately unset.
 BASELINE_CHANNELS = ("buyback", "exit_multiple")
@@ -99,20 +100,28 @@ BASELINE_CHANNELS = ("buyback", "exit_multiple")
 # the first version of this harness did exactly that and the sabotage test caught it:
 # key 2 read "0 names moved" not because the flags were inert but because they had
 # been baked at import, and on prod they are already set to 1. Patch the constants.
-_CONSTS = {
-    "buyback": "XE_INVERSION_BUYBACK_ENABLED",
-    "exit_multiple": "XE_INVERSION_EXIT_MULTIPLE_ENABLED",
-    "quality_wacc": "XE_INVERSION_QUALITY_WACC_ENABLED",
-    "quality_exit_premium": "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED",
-}
+# (was a second copy of CHANNELS; it drifted the moment a channel was added —
+#  margin_headroom reached os.environ but never the module constant, so the
+#  channel measured as inert. One mapping now, no second place to forget.)
 
 
 def set_channels(names) -> None:
     wanted = set(names)
-    for key, const in _CONSTS.items():
-        if hasattr(xe, const):
-            setattr(xe, const, key in wanted)
-        os.environ[CHANNELS[key]] = "1" if key in wanted else "0"
+    for key, const in CHANNELS.items():
+        # FAIL LOUD. An earlier version guarded this with hasattr and skipped
+        # silently when the constant was absent -- which is exactly what happens
+        # when the running image predates the channel. The measurement then
+        # returned a perfectly clean "no effect" for a channel that was never
+        # switched on, and the zero looked like a result. A channel under test
+        # that does not exist is an error, not a null.
+        if not hasattr(xe, const):
+            raise RuntimeError(
+                f"channel {key!r} ({const}) is absent from the loaded "
+                f"expectations_inversion at {getattr(xe, '__file__', '?')}. "
+                "The running image predates it -- shadow-load the modified module "
+                "before measuring, or the result is meaningless.")
+        setattr(xe, const, key in wanted)
+        os.environ[const] = "1" if key in wanted else "0"
 
 
 def collect(conn, symbols, *, apply_fix: bool = True) -> list[dict]:
@@ -161,13 +170,20 @@ def decompose(rows) -> dict:
     }
 
 
-def sabotage(conn, symbols) -> dict:
-    """Prove BOTH keys move the number. A key that cannot be shown to change the
-    output has not been shown to be connected."""
+def sabotage(conn, symbols, under_test=None) -> dict:
+    """Prove BOTH keys move the number, FOR THE CHANNEL UNDER TEST.
+
+    `under_test` defaults to the baseline channels, which is what the first
+    version silently did — and it reported "BOTH KEYS CONNECTED" while the
+    channel actually being measured was never switched on. Always pass the
+    channel you are about to measure.
+    """
+    chans = tuple(under_test) if under_test else BASELINE_CHANNELS
+    set_channels(chans)
     base = collect(conn, symbols, apply_fix=True)
-    set_channels(())
+    set_channels(tuple(c for c in chans if c not in (under_test or ())) if under_test else ())
     off = collect(conn, symbols, apply_fix=True)
-    set_channels(BASELINE_CHANNELS)
+    set_channels(chans)
     on = collect(conn, symbols, apply_fix=True)
     fix_off = collect(conn, symbols, apply_fix=False)
 
