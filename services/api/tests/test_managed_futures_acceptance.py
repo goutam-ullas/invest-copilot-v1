@@ -9,6 +9,9 @@ import pytest
 from app.fund_policy.managed_futures_acceptance import (
     validate_managed_futures_refresh_acceptance,
 )
+from app.fund_policy.market_data_rebind import (
+    validate_market_data_rebind_authorization,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -17,11 +20,22 @@ ACCEPTANCE = REPO_ROOT / (
     "docs/fund/"
     "stage2-managed-futures-paper-only-evidence-refresh-owner-acceptance-2026-08-05.json"
 )
+REBIND_AUTHORIZATION = REPO_ROOT / (
+    "docs/fund/"
+    "v22-layer1-rank3-market-data-recovery-rebind-owner-authorization-v1-2026-08-20.json"
+)
+
+
+def _rebind_authorization():
+    return validate_market_data_rebind_authorization(
+        REBIND_AUTHORIZATION, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+    )
 
 
 def test_current_managed_futures_refresh_acceptance_is_bound_and_zero_weight():
     acceptance = validate_managed_futures_refresh_acceptance(
-        ACCEPTANCE, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+        ACCEPTANCE, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+        market_data_rebind_authorization=_rebind_authorization(),
     )
     assert all(item["deployable_weight"] == 0 for item in acceptance["candidate_disposition"])
     assert acceptance["controls"]["candidate_admission_granted"] is False
@@ -54,7 +68,8 @@ def test_managed_futures_refresh_acceptance_rejects_tampering(
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match=message):
         validate_managed_futures_refresh_acceptance(
-            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+            market_data_rebind_authorization=_rebind_authorization(),
         )
 
 
@@ -71,5 +86,6 @@ def test_managed_futures_refresh_acceptance_rejects_unknown_authority(
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="controls|provenance|unknown fields"):
         validate_managed_futures_refresh_acceptance(
-            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID
+            path, repo_root=REPO_ROOT, owner_profile_id=OWNER_ID,
+            market_data_rebind_authorization=_rebind_authorization(),
         )
