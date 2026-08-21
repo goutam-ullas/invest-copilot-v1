@@ -38,7 +38,7 @@ def _ssga_workbook(isin: str = "IE00B3YLTY66") -> bytes:
     return output.getvalue()
 
 
-def _blackrock_xml(isin: str = "IE00B0M62X26") -> bytes:
+def _blackrock_xml(isin: str = "IE00B0M62X26", currency_label: str = "Base Currency") -> bytes:
     name = SOURCES["inflation-bonds-ishares-eur-linked"].expected_name
     return f'''<?xml version="1.0"?>
     <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
@@ -54,7 +54,7 @@ def _blackrock_xml(isin: str = "IE00B0M62X26") -> bytes:
         <Row><Cell><Data ss:Type="String">Fri, 31 Jul 2026</Data></Cell><Cell><Data ss:Type="String">10,000.00</Data></Cell></Row>
       </Table></Worksheet>
       <Worksheet ss:Name="Key Facts"><Table>
-        <Row><Cell><Data ss:Type="String">Base Currency</Data></Cell><Cell><Data ss:Type="String">EUR</Data></Cell></Row>
+        <Row><Cell><Data ss:Type="String">{currency_label}</Data></Cell><Cell><Data ss:Type="String">EUR</Data></Cell></Row>
         <Row><Cell><Data ss:Type="String">ISIN</Data></Cell><Cell><Data ss:Type="String">{isin}</Data></Cell></Row>
         <Row><Cell><Data ss:Type="String">Use of Income</Data></Cell><Cell><Data ss:Type="String">Accumulating</Data></Cell></Row>
       </Table></Worksheet>
@@ -113,6 +113,39 @@ def test_blackrock_parser_verifies_identity_and_total_return_series():
     assert rows[0] == {"date": "2026-07-31", "value": "10000"}
     with pytest.raises(ValueError, match="ISIN mismatch"):
         parse_official_history(source, _blackrock_xml("IE00B4ND3602"))
+
+
+def test_blackrock_parser_accepts_unambiguous_fund_base_currency_label():
+    source = replace(
+        SOURCES["inflation-bonds-ishares-eur-linked"],
+        inception_date="2026-07-31",
+        minimum_observations=2,
+    )
+    assert len(parse_official_history(source, _blackrock_xml(currency_label="Fund Base Currency"))) == 2
+
+
+def test_blackrock_parser_accepts_localized_growth_value():
+    source = replace(
+        SOURCES["inflation-bonds-ishares-eur-linked"],
+        inception_date="2026-07-31",
+        minimum_observations=2,
+    )
+    raw = _blackrock_xml().replace(b"10,100.00", "10\u00a0100,00".encode(), 1)
+    rows = parse_official_history(source, raw)
+    assert rows[-1]["value"] == "10100"
+
+
+def test_coverage_allows_official_prelaunch_seed_within_one_week():
+    source = replace(
+        SOURCES["inflation-bonds-ishares-eur-linked"],
+        inception_date="2026-08-03",
+        minimum_observations=2,
+    )
+    observations = [
+        {"date": "2026-07-31", "value": "10000"},
+        {"date": "2026-08-03", "value": "10001"},
+    ]
+    _validate_coverage(source, observations, datetime.fromisoformat("2026-08-03").date())
 
 
 def test_dws_parser_verifies_identity_and_uses_nav_column():

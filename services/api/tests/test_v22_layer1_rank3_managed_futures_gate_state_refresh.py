@@ -15,7 +15,7 @@ def test_gate_state_refresh_is_valid_and_non_admitting():
 
     assert refresh.validate_gate_state_refresh(payload) == ()
     assert summary["status"] == refresh.STATUS
-    assert summary["next_workstream_priority"] == "DBMFE_EXECUTION_EVIDENCE_AND_MFEH_IDENTITY_RECONCILIATION"
+    assert summary["next_workstream_priority"] == "MANAGED_FUTURES_EXECUTION_EVIDENCE_AND_TAX_RESPONSE"
     assert summary["exact_product_selected"] is False
     assert summary["candidate_admission_granted"] is False
     assert summary["capital_authority_present"] is False
@@ -31,10 +31,17 @@ def test_owner_decisions_are_integrated_without_selection():
 
     assert dbmfe_gates["currency_hedge_fit"]["status"] == "PASS"
     assert mfeh_gates["document_availability"]["status"] == "PASS_FOR_RESEARCH_ONLY"
+    assert mfeh_gates["identity_reconciliation"]["status"] == "PASS"
+    assert mfeh_gates["execution_liquidity_fit"]["status"] == "DEFER_BLOCKING"
+    assert "identity_reconciliation" not in mfeh["blocking_open_gates"]
+    assert "execution_liquidity_fit" in mfeh["blocking_open_gates"]
     assert dbmfe["exact_product_selected"] is False
     assert mfeh["exact_product_selected"] is False
     assert payload["quality_controls"]["dbmfe_currency_gate_cleared"] is True
     assert payload["quality_controls"]["mfeh_document_hard_block_reduced_for_research"] is True
+    assert payload["quality_controls"]["mfeh_identity_gate_cleared"] is True
+    assert payload["quality_controls"]["mfeh_execution_nav_plan_bound"] is True
+    assert payload["quality_controls"]["mfeh_schedule_activation_required"] is True
 
 
 def test_tax_and_execution_remain_blocking():

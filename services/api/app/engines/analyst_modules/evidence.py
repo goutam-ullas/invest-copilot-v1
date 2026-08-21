@@ -426,7 +426,8 @@ def blend_analyst_verdict(
         quant_score, quant_view = 50.0, "NEUTRAL"
 
     # ── LLM conviction from verdict ─────────────────────────────────────
-    llm_conviction = float(verdict.get("conviction_score") or 50)
+    _conviction_raw = verdict.get("conviction_score")
+    llm_conviction = float(50 if _conviction_raw is None else _conviction_raw)
     llm_view = str(verdict.get("analyst_view") or "NEUTRAL")
     quality_adj = _clamp(float(verdict.get("quality_adjustment") or 0),
                          -ANALYST_QUALITY_ADJ_CAP, ANALYST_QUALITY_ADJ_CAP)
@@ -550,6 +551,16 @@ def blend_analyst_verdict(
     checklist["quality_narrative"] = verdict.get("quality_narrative")
     if verdict.get("catalysts") is not None:
         checklist["catalysts"] = json_safe(verdict["catalysts"])
+    for _field in (
+        "bull_champion", "adversarial_challenge", "_run_price_context",
+        "_bull_cases_source", "_bear_cases_source", "_risks_source",
+        "_catalyst_disposition", "_citation_disposition",
+        "_engine_anchor_stage", "_canonical_source",
+        "_engine_anchor_error",
+        "available_sources",
+    ):
+        if verdict.get(_field) is not None:
+            checklist[_field] = json_safe(verdict[_field])
 
     # Phase 7.2: verdict reconciliation artifacts. `expected_price` is the
     # probability-weighted headline target (preferred over `target_base` in
@@ -639,6 +650,7 @@ def blend_analyst_verdict(
         # rows where the composer didn't produce citations the field is
         # absent and prose renders without superscripts (no regression).
         "citations",
+        "available_sources",
     ):
         _val = verdict.get(_fld)
         if _val is not None:

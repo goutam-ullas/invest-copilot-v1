@@ -125,9 +125,10 @@ _BUILD_DIST_CALLS: list[dict] = []
 
 def _mock_build_distribution(symbol, region="us", conn=None, n=None, seed=12345,
                              anchor_date=None, anchor_pit=False, apply_fix=False,
-                             exit_mult_scale=None):
+                             exit_mult_scale=None, spot_override=None):
     _BUILD_DIST_CALLS.append({"symbol": symbol, "apply_fix": apply_fix,
-                              "exit_mult_scale": exit_mult_scale})
+                              "exit_mult_scale": exit_mult_scale,
+                              "spot_override": spot_override})
     prior = _prior()
     # a plausible prior-only fair-value (p50 ABOVE spot → variant = undervalued)
     return {"ok": True, "invertible": True, "symbol": symbol, "region": region,
@@ -180,6 +181,14 @@ def test_run_symbol_produces_compat(db_engine, monkeypatch):
     assert abs(compat["upside_pct"] - (dist_q["p50"] / 100.0 - 1.0)) < 1e-4
     # variant perception is present
     assert compat["variant_perception"]
+
+
+def test_run_symbol_threads_caller_bound_spot_only_when_supplied(db_engine, monkeypatch):
+    monkeypatch.setattr(P, "get_engine", lambda: db_engine)
+    _install_mocks(monkeypatch)
+    with db_engine.connect() as conn:
+        P.run_symbol("NVDA", "us", conn=conn, run_llm=False, spot_override=123.45)
+    assert _BUILD_DIST_CALLS[-1]["spot_override"] == 123.45
 
 
 def test_run_symbol_view_band_positive(db_engine, monkeypatch):

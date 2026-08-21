@@ -366,6 +366,15 @@ def _build_source_pool(verdict: dict[str, Any], symbol: str) -> list[dict[str, A
     specifically (e.g. "regulatory_risk" vs "filing_excerpt") and enough
     for the UI bibliography (Phase 7.26/D5) to render a clickable pill."""
     pool: list[dict[str, Any]] = []
+    tool_derived = (
+        verdict.get("_tool_derived")
+        if isinstance(verdict.get("_tool_derived"), dict)
+        else {}
+    )
+
+    def _get(key: str) -> Any:
+        value = verdict.get(key)
+        return value if value is not None else tool_derived.get(key)
 
     def _append(entry: dict[str, Any]) -> None:
         if len(pool) >= _MAX_POOL_SIZE:
@@ -380,7 +389,7 @@ def _build_source_pool(verdict: dict[str, Any], symbol: str) -> list[dict[str, A
         ("bull_champion", "bull", "10-K Item 7 MD&A"),
         ("adversarial_challenge", "bear", "10-K Item 1A Risk Factors"),
     ):
-        block = verdict.get(side_key)
+        block = _get(side_key)
         if not isinstance(block, dict):
             continue
         items = block.get("items") or []
@@ -1376,6 +1385,12 @@ def _validate_narrative(
                 "narrative(%s): inline cites %s missing from citations[] — "
                 "pool enrichment will backfill",
                 symbol, sorted(missing_declaration),
+            )
+        declared_but_unused = declared_ids - inline_all
+        if declared_but_unused:
+            raise NarrativeValidationError(
+                f"citations[] declares ids {sorted(declared_but_unused)} that are "
+                "not referenced by any [^N] marker in the published prose"
             )
 
 

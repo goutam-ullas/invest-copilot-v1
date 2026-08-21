@@ -849,6 +849,33 @@ def test_validator_passes_well_formed_citations(verdict_with_evidence):
     )
 
 
+def test_validator_rejects_declared_but_unused_citation(verdict_with_evidence):
+    pool = _build_source_pool(verdict_with_evidence, symbol="NVDA")
+    a, b = pool[0]["id"], pool[1]["id"]
+    narrative = {
+        "thesis": (
+            f"Our POSITIVE view anchors on $125 expected vs $120 base (+4%)[^{a}]. "
+            "The scenario distribution remains balanced."
+        ),
+        "explanation_short": "Short",
+        "why_now": "Upcoming catalysts",
+        "primary_risk": "Customer concentration",
+        "variant_perception": (
+            f"Street undershoots the secular AI-compute runway[^{a}] while "
+            "overweighting near-term cyclicality in the base case."
+        ),
+        "citations": [{"id": a}, {"id": b}],
+    }
+    with pytest.raises(NarrativeValidationError, match="not referenced"):
+        _validate_narrative(
+            narrative,
+            verdict_with_evidence,
+            symbol="NVDA",
+            current_price=120.0,
+            source_pool=pool,
+        )
+
+
 def test_normalize_enriches_citations_with_pool_metadata(verdict_with_evidence):
     pool = _build_source_pool(verdict_with_evidence, symbol="NVDA")
     raw = {
@@ -1259,4 +1286,3 @@ def test_generate_final_narrative_falls_back_on_first_line_drift(
     assert result["_narrative_ok"] is False
     assert "validation_failed" in result["_fallback_reason"]
     assert "expected" in result["_fallback_reason"]
-

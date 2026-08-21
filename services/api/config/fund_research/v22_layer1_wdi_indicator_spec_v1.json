@@ -1,0 +1,151 @@
+{
+  "schema_version": "1.0",
+  "artifact": "v22_layer1_wdi_indicator_spec",
+  "as_of_date": "2026-08-19",
+  "owner_profile_id": "pilot_project_owner_personal_fund",
+  "source_id": "world_bank_wdi",
+  "provider": "World Bank",
+  "source_api_base": "https://api.worldbank.org/v2/",
+  "source_api_documentation": "https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api-documentation",
+  "years": {
+    "start": 1960,
+    "end": 2025
+  },
+  "country_filter": "world_bank_country_metadata_region_not_aggregates",
+  "data_vintage_classification": "current_vintage_history_only_not_point_in_time",
+  "authority": {
+    "source_census": true,
+    "network_acquisition": true,
+    "research_data_materialization": true,
+    "mechanism_prior_input": true,
+    "forecast_skill_claim": false,
+    "candidate_admission": false,
+    "learning_pilot_authorization": false,
+    "production_admission": false,
+    "risk_point_selection": false,
+    "allocation": false,
+    "deployment": false,
+    "orders": false,
+    "trades": false
+  },
+  "prohibited_use": [
+    "forecast skill",
+    "point-in-time simulation",
+    "candidate admission",
+    "risk-point selection",
+    "allocation",
+    "deployment",
+    "orders",
+    "trades"
+  ],
+  "indicators": [
+    {
+      "indicator_id": "NY.GDP.MKTP.KD.ZG",
+      "data_family": "macro_growth",
+      "expected_name": "GDP growth (annual %)",
+      "role": "real output growth and business-cycle covariate"
+    },
+    {
+      "indicator_id": "NY.GDP.PCAP.KD.ZG",
+      "data_family": "macro_growth",
+      "expected_name": "GDP per capita growth (annual %)",
+      "role": "living-standard growth and productivity-adjacent covariate"
+    },
+    {
+      "indicator_id": "SL.UEM.TOTL.ZS",
+      "data_family": "macro_growth",
+      "expected_name": "Unemployment, total (% of total labor force) (modeled ILO estimate)",
+      "role": "labor-market stress and cycle covariate"
+    },
+    {
+      "indicator_id": "FP.CPI.TOTL.ZG",
+      "data_family": "inflation",
+      "expected_name": "Inflation, consumer prices (annual %)",
+      "role": "annual inflation shock and disinflation covariate"
+    },
+    {
+      "indicator_id": "FP.CPI.TOTL",
+      "data_family": "inflation",
+      "expected_name": "Consumer price index (2010 = 100)",
+      "role": "price-level and inflation-regime cross-check"
+    },
+    {
+      "indicator_id": "FR.INR.RINR",
+      "data_family": "rates",
+      "expected_name": "Real interest rate (%)",
+      "role": "real-rate pressure and duration-regime covariate"
+    },
+    {
+      "indicator_id": "FR.INR.LEND",
+      "data_family": "rates",
+      "expected_name": "Lending interest rate (%)",
+      "role": "private borrowing cost and credit-cycle covariate"
+    },
+    {
+      "indicator_id": "FS.AST.PRVT.GD.ZS",
+      "data_family": "credit_and_leverage",
+      "expected_name": "Domestic credit to private sector (% of GDP)",
+      "role": "private credit depth and leverage-cycle covariate"
+    },
+    {
+      "indicator_id": "GC.DOD.TOTL.GD.ZS",
+      "data_family": "fiscal",
+      "expected_name": "Central government debt, total (% of GDP)",
+      "role": "public debt and fiscal-stress covariate"
+    },
+    {
+      "indicator_id": "GC.NLD.TOTL.GD.ZS",
+      "data_family": "fiscal",
+      "expected_name": "Net lending (+) / net borrowing (-) (% of GDP)",
+      "role": "fiscal balance and impulse covariate"
+    },
+    {
+      "indicator_id": "BN.CAB.XOKA.GD.ZS",
+      "data_family": "external_balance",
+      "expected_name": "Current account balance (% of GDP)",
+      "role": "external balance and currency-stress covariate"
+    },
+    {
+      "indicator_id": "PA.NUS.FCRF",
+      "data_family": "external_balance",
+      "expected_name": "Official exchange rate (LCU per US$, period average)",
+      "role": "currency level and devaluation-context covariate"
+    },
+    {
+      "indicator_id": "FI.RES.TOTL.CD",
+      "data_family": "external_balance",
+      "expected_name": "Total reserves (includes gold, current US$)",
+      "role": "reserve adequacy and external-stress covariate"
+    },
+    {
+      "indicator_id": "SP.POP.GROW",
+      "data_family": "demographics_productivity",
+      "expected_name": "Population growth (annual %)",
+      "role": "demographic tailwind or drag covariate"
+    },
+    {
+      "indicator_id": "SP.POP.DPND",
+      "data_family": "demographics_productivity",
+      "expected_name": "Age dependency ratio (% of working-age population)",
+      "role": "dependency burden and secular-growth covariate"
+    },
+    {
+      "indicator_id": "SL.TLF.TOTL.IN",
+      "data_family": "demographics_productivity",
+      "expected_name": "Labor force, total",
+      "role": "labor-supply scale covariate"
+    },
+    {
+      "indicator_id": "CM.MKT.LCAP.GD.ZS",
+      "data_family": "liquidity_and_structure",
+      "expected_name": "Market capitalization of listed domestic companies (% of GDP)",
+      "role": "public-market depth and market-structure covariate"
+    },
+    {
+      "indicator_id": "CM.MKT.TRAD.GD.ZS",
+      "data_family": "liquidity_and_structure",
+      "expected_name": "Stocks traded, total value (% of GDP)",
+      "role": "market turnover and liquidity covariate"
+    }
+  ]
+}

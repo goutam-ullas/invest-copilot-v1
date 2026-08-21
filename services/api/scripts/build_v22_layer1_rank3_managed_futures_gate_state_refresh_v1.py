@@ -27,6 +27,8 @@ OWNER_DECISION_RECEIPT_PATH = DOCS_ROOT / "v22-layer1-rank3-owner-decision-recei
 DBMFE_CURRENCY_GATE_PATH = DOCS_ROOT / "v22-layer1-rank3-dbmfe-currency-gate-update-v1-2026-08-20.json"
 DBMFE_EXECUTION_PLAN_PATH = DOCS_ROOT / "v22-layer1-rank3-dbmfe-execution-nav-deviation-plan-v1-2026-08-20.json"
 MFEH_TRANSLATION_REVIEW_PATH = DOCS_ROOT / "v22-layer1-rank3-mfeh-controlled-translation-review-v1-2026-08-20.json"
+MFEH_IDENTITY_RECONCILIATION_PATH = DOCS_ROOT / "v22-layer1-rank3-mfeh-identity-reconciliation-v1-2026-08-20.json"
+MFEH_EXECUTION_PLAN_PATH = DOCS_ROOT / "v22-layer1-rank3-mfeh-execution-nav-deviation-plan-v1-2026-08-20.json"
 TAX_EVIDENCE_REQUEST_PATH = DOCS_ROOT / "v22-layer1-rank3-managed-futures-tax-evidence-request-v1-2026-08-20.json"
 
 
@@ -84,15 +86,28 @@ def _dbmfe_application(execution: Mapping[str, Any], tax: Mapping[str, Any]) -> 
     }
 
 
-def _mfeh_application(tax: Mapping[str, Any]) -> dict[str, Any]:
+def _mfeh_application(identity: Mapping[str, Any], execution: Mapping[str, Any], tax: Mapping[str, Any]) -> dict[str, Any]:
     tax_confirmed = tax["tax_gate_status"]["specialist_confirmed"]
+    identity_result = identity["identity_gate_result"]
+    schedule_status = execution["current_schedule_status"]
+    if identity_result["core_identity_matched"] is not True:
+        raise ValueError("MFEH identity reconciliation not matched")
+    if identity_result["exact_product_selected"] is not False:
+        raise ValueError("MFEH identity reconciliation selected a product")
+    if schedule_status["schedule_activation_required"] is not True:
+        raise ValueError("MFEH schedule activation gate unexpectedly cleared")
     gates = [
         _gate("document_availability", "PASS_FOR_RESEARCH_ONLY", "Owner-approved controlled German-KID translation review reduces the English-KID hard blocker for research only.", blocking=False),
-        _gate("identity_reconciliation", "DEFER_BLOCKING", "MFEH issuer, Deutsche Boerse/Xetra and IBKR identity reconciliation is still needed.", blocking=True),
-        _gate("currency_hedge_fit", "PASS_FOR_RESEARCH_ONLY", "German KID and issuer semantics indicate EUR HP/passive hedged share-class behavior; identity still pending.", blocking=False),
+        _gate("identity_reconciliation", "PASS", "MFEH issuer, Deutsche Boerse/Xetra, registry and IBKR lineage match by ISIN, symbol, currency and broker contract, with translation and venue caveats retained.", blocking=False),
+        _gate("currency_hedge_fit", "PASS_FOR_RESEARCH_ONLY", "German KID, issuer fields and identity reconciliation support EUR HP/passive hedged share-class behavior for research only.", blocking=False),
         _gate("risk_disclosure_fit", "PASS", "German KID risk indicator 4/7 and four-year holding period are translated and bound.", blocking=False),
         _gate("cost_tax_fit", "DEFER_BLOCKING", "Vehicle-specific Dutch tax and withholding response is not yet authenticated.", blocking=True),
-        _gate("execution_liquidity_fit", "DEFER_BLOCKING", "Prospective MFEH quote/depth and NAV-deviation evidence is not yet collected.", blocking=True),
+        _gate(
+            "execution_liquidity_fit",
+            "DEFER_BLOCKING",
+            f"MFEH execution/NAV plan is drafted with status {schedule_status['execution_gate_status']}; schedule activation and future observations are still required.",
+            blocking=True,
+        ),
         _gate("history_evidence_fit", "DEFER_NONBLOCKING", "Short history remains a confidence constraint, not a standalone rejection.", blocking=False),
         _gate("forward_ledger_readiness", "DEFER_BLOCKING", "Benchmark, funding, cost and course-correction rules are not sealed.", blocking=True),
     ]
@@ -104,7 +119,7 @@ def _mfeh_application(tax: Mapping[str, Any]) -> dict[str, Any]:
         "isin": "LU3359622902",
         "gate_results": gates,
         "blocking_open_gates": [gate["gate_id"] for gate in gates if gate["selection_blocking"]],
-        "overall_status": "REOPENED_FOR_RESEARCH_NOT_SELECTED",
+        "overall_status": "ACTIVE_RESEARCH_NOT_SELECTED",
         "exact_product_selected": False,
     }
 
@@ -114,6 +129,8 @@ def build_artifact() -> dict[str, Any]:
     currency = _load_json(DBMFE_CURRENCY_GATE_PATH)
     execution = _load_json(DBMFE_EXECUTION_PLAN_PATH)
     translation = _load_json(MFEH_TRANSLATION_REVIEW_PATH)
+    mfeh_identity = _load_json(MFEH_IDENTITY_RECONCILIATION_PATH)
+    mfeh_execution = _load_json(MFEH_EXECUTION_PLAN_PATH)
     tax = _load_json(TAX_EVIDENCE_REQUEST_PATH)
     if owner["owner_responses"]["dbmfe_currency_policy_response"] != "C_ACCEPT_UNHEDGED_FIT_FOR_FUTURE_SELECTION_GATE":
         raise ValueError("DBMFE owner response missing")
@@ -121,6 +138,10 @@ def build_artifact() -> dict[str, Any]:
         raise ValueError("DBMFE currency gate not passed")
     if translation["translation_review_result"]["translation_completed"] is not True:
         raise ValueError("MFEH translation review not complete")
+    if mfeh_identity["identity_gate_result"]["core_identity_matched"] is not True:
+        raise ValueError("MFEH identity reconciliation not complete")
+    if mfeh_execution["current_schedule_status"]["schedule_activation_required"] is not True:
+        raise ValueError("MFEH execution plan unexpectedly active")
     if execution["current_evidence_status"]["all_enabled_slots_gate_satisfied"] is not False:
         raise ValueError("DBMFE execution gate unexpectedly satisfied")
     artifact = {
@@ -136,16 +157,18 @@ def build_artifact() -> dict[str, Any]:
             "dbmfe_currency_gate_update": _file_reference(DBMFE_CURRENCY_GATE_PATH, "DBMFE currency gate update"),
             "dbmfe_execution_nav_deviation_plan": _file_reference(DBMFE_EXECUTION_PLAN_PATH, "DBMFE execution/NAV-deviation evidence state"),
             "mfeh_controlled_translation_review": _file_reference(MFEH_TRANSLATION_REVIEW_PATH, "MFEH controlled translation review"),
+            "mfeh_identity_reconciliation": _file_reference(MFEH_IDENTITY_RECONCILIATION_PATH, "MFEH issuer/exchange/IBKR identity reconciliation"),
+            "mfeh_execution_nav_deviation_plan": _file_reference(MFEH_EXECUTION_PLAN_PATH, "MFEH execution/NAV-deviation schedule draft and NAV probe"),
             "managed_futures_tax_evidence_request": _file_reference(TAX_EVIDENCE_REQUEST_PATH, "managed-futures tax evidence request"),
         },
         "applications": [
             _dbmfe_application(execution, tax),
-            _mfeh_application(tax),
+            _mfeh_application(mfeh_identity, mfeh_execution, tax),
         ],
         "queue_decision": {
             "rank3_lane_status": "CONTINUE_DUE_DILIGENCE_NO_EXACT_PRODUCT_SELECTED",
-            "next_workstream_priority": "DBMFE_EXECUTION_EVIDENCE_AND_MFEH_IDENTITY_RECONCILIATION",
-            "reason": "Owner decisions reduce DBMFE currency and MFEH document blockers, but tax, execution and forward-ledger gates still block selection.",
+            "next_workstream_priority": "MANAGED_FUTURES_EXECUTION_EVIDENCE_AND_TAX_RESPONSE",
+            "reason": "DBMFE currency and MFEH document/identity blockers are reduced, but tax, execution and forward-ledger gates still block selection.",
             "capital_authority_present": False,
         },
         "interpretation": {
@@ -156,12 +179,14 @@ def build_artifact() -> dict[str, Any]:
             "capital_authority_present": False,
             "primary_takeaways": [
                 "DBMFE is now past the currency-fit blocker but still blocked by tax, execution evidence and forward-ledger readiness.",
-                "MFEH is no longer hard-blocked solely by the missing English KID for research purposes, but still needs identity, tax and execution gates.",
+                "MFEH is past document and identity blockers for research only, with translation and venue caveats retained.",
+                "MFEH execution/NAV collection is designed but not schedule-activated; no MFEH observations exist.",
+                "Both routes remain blocked by tax, execution evidence and forward-ledger readiness.",
                 "No return ranking, backtest, after-tax ranking or product performance evidence was used.",
             ],
             "remaining_blockers": [
                 "Collect DBMFE execution/NAV-deviation evidence over future pre-registered windows.",
-                "Build MFEH issuer/exchange/IBKR identity reconciliation if the hedged route remains active.",
+                "Owner must decide whether to activate the MFEH read-only execution-evidence schedule.",
                 "Obtain authenticated Dutch tax and withholding response.",
                 "Seal forward ledger benchmark, funding, cost and course-correction rules before any pilot.",
             ],
@@ -172,6 +197,9 @@ def build_artifact() -> dict[str, Any]:
             "performance_or_return_inputs_used": False,
             "dbmfe_currency_gate_cleared": True,
             "mfeh_document_hard_block_reduced_for_research": True,
+            "mfeh_identity_gate_cleared": True,
+            "mfeh_execution_nav_plan_bound": True,
+            "mfeh_schedule_activation_required": True,
             "tax_gate_still_blocked": True,
             "execution_gate_still_blocked": True,
             "both_subjects_unselected": True,
@@ -179,7 +207,7 @@ def build_artifact() -> dict[str, Any]:
         },
         "next_actions": [
             "Schedule or run the next valid DBMFE read-only evidence collection window; do not backfill missed windows.",
-            "Build MFEH identity reconciliation from issuer, Deutsche Boerse/Xetra and IBKR read-only contract details.",
+            "Ask owner whether to activate MFEH read-only schedule collection alongside DBMFE.",
             "Wait for authenticated Dutch tax specialist response before after-tax ranking or vehicle-specific admission.",
             "Keep exact selection, admission, pilot, allocation, orders and trades closed.",
         ],
