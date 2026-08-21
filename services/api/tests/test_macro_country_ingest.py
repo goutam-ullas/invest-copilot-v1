@@ -130,37 +130,95 @@ class _FakeResp:
         return self._payload
 
 
-def test_auction_aggregates_parsing(monkeypatch):
-    from app.engines.macro_sources import fiscal_client
+_JULY_AUCTIONS = [
+    {
+        "auctionDate": "2026-07-28T00:00:00",
+        "bidToCoverRatio": "2.5",
+        "indirectBidderAccepted": "60",
+        "directBidderAccepted": "20",
+        "primaryDealerAccepted": "20",
+    },
+    {
+        "auctionDate": "2026-07-14T00:00:00",
+        "bidToCoverRatio": "2.1",
+        "indirectBidderAccepted": "30",
+        "directBidderAccepted": "30",
+        "primaryDealerAccepted": "40",
+    },
+]
 
-    auctions = [
-        {
-            "auctionDate": "2026-07-28T00:00:00",
-            "bidToCoverRatio": "2.5",
-            "indirectBidderAccepted": "60",
-            "directBidderAccepted": "20",
-            "primaryDealerAccepted": "20",
-        },
-        {
-            "auctionDate": "2026-07-14T00:00:00",
-            "bidToCoverRatio": "2.1",
-            "indirectBidderAccepted": "30",
-            "directBidderAccepted": "30",
-            "primaryDealerAccepted": "40",
-        },
-    ]
+
+def _patch_treasurydirect(monkeypatch, fiscal_client, auctions=None):
+    payload = _JULY_AUCTIONS if auctions is None else auctions
 
     def fake_get(url, params=None, timeout=None, **kw):
         if "treasurydirect" in url and (params or {}).get("type") == "Note":
-            return _FakeResp(payload=auctions)
+            return _FakeResp(payload=payload)
         return _FakeResp(payload=[])
 
     monkeypatch.setattr(fiscal_client.requests, "get", fake_get)
-    out = fiscal_client.collect_auction_aggregates(lookback_days=30)
+
+
+def _freeze_clock(monkeypatch, fiscal_client, today: str):
+    """collect_auction_aggregates trims against WALL-CLOCK now. Any test that
+    leaves the clock free and uses fixed fixture dates is a time bomb."""
+    from datetime import datetime as _dt
+
+    frozen = _dt.fromisoformat(f"{today}T12:00:00")
+
+    class _FrozenDatetime(_dt):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen
+
+    monkeypatch.setattr(fiscal_client, "datetime", _FrozenDatetime)
+
+
+def test_auction_aggregates_parsing(monkeypatch):
+    """Aggregation only: lookback_days=0 disables the trim entirely.
+
+    This used to pass lookback_days=30 against hardcoded July-2026 fixture
+    dates, so it silently depended on the calendar and went red for good on
+    2026-08-14 when the 07-14 auction aged out of a 30-day window, leaving a
+    one-element mean of 2.5. It read like a parsing regression and was not one.
+    NB: only 0 disables the trim -- None falls back to AUCTION_LOOKBACK_DAYS
+    (~25y), which is still clock-relative, just a slower bomb.
+    """
+    from app.engines.macro_sources import fiscal_client
+
+    _patch_treasurydirect(monkeypatch, fiscal_client)
+    out = fiscal_client.collect_auction_aggregates(lookback_days=0)
 
     assert out["auction_btc_notes"] == {"2026-07-31": pytest.approx(2.3)}
     assert out["auction_indirect_share_notes"]["2026-07-31"] == pytest.approx((0.6 + 0.3) / 2)
     assert out["auction_dealer_share_notes"]["2026-07-31"] == pytest.approx((0.2 + 0.4) / 2)
+
+
+def test_auction_lookback_trims_against_the_clock(monkeypatch):
+    """The trim itself, with the clock frozen so the calendar cannot decide.
+
+    Worth covering explicitly: these are the T3 auction series the Layer-1
+    reader consumes, and "the collector silently drops rows older than
+    lookback_days" is easy to mis-assume as server-side filtering.
+    """
+    from app.engines.macro_sources import fiscal_client
+
+    _patch_treasurydirect(monkeypatch, fiscal_client)
+
+    # 2026-08-13: window opens 07-14, both auctions in -> mean of 2.5 and 2.1.
+    _freeze_clock(monkeypatch, fiscal_client, "2026-08-13")
+    both = fiscal_client.collect_auction_aggregates(lookback_days=30)
+    assert both["auction_btc_notes"]["2026-07-31"] == pytest.approx(2.3)
+
+    # 2026-08-14: window opens 07-15, the 07-14 auction is trimmed -> only 2.5.
+    _freeze_clock(monkeypatch, fiscal_client, "2026-08-14")
+    one = fiscal_client.collect_auction_aggregates(lookback_days=30)
+    assert one["auction_btc_notes"]["2026-07-31"] == pytest.approx(2.5)
+
+    # And 0 is the only value that ignores the clock outright.
+    _freeze_clock(monkeypatch, fiscal_client, "2099-01-01")
+    assert fiscal_client.collect_auction_aggregates(
+        lookback_days=0)["auction_btc_notes"]["2026-07-31"] == pytest.approx(2.3)
 
 
 def test_cofer_parse(monkeypatch):
