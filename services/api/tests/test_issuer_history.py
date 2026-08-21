@@ -115,6 +115,14 @@ def test_blackrock_parser_verifies_identity_and_total_return_series():
         parse_official_history(source, _blackrock_xml("IE00B4ND3602"))
 
 
+def test_exact_eur_long_duration_source_is_bound_to_official_total_return():
+    source = SOURCES["long-nominal-government-bonds-ishares-eur-15-30"]
+    assert source.isin == "IE00B1FZS913"
+    assert source.currency == "EUR"
+    assert source.series_semantics == "official_growth_of_hypothetical_10000_total_return"
+    assert "portfolioId=251735" in source.source_url
+
+
 def test_blackrock_parser_accepts_unambiguous_fund_base_currency_label():
     source = replace(
         SOURCES["inflation-bonds-ishares-eur-linked"],
