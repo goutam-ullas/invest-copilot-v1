@@ -59,7 +59,10 @@ REQUIRED_INPUT_REFERENCES = {
     "mfeh_controlled_translation_review",
     "mfeh_identity_reconciliation",
     "mfeh_execution_nav_deviation_plan",
+    "mfeh_schedule_activation_owner_authorization",
     "managed_futures_tax_evidence_request",
+    "managed_futures_tax_deferral_owner_direction",
+    "managed_futures_forward_ledger_preregistration",
 }
 APPLICATION_KEYS = {
     "subject_id",
@@ -94,9 +97,12 @@ QUALITY_CONTROL_KEYS = {
     "mfeh_document_hard_block_reduced_for_research",
     "mfeh_identity_gate_cleared",
     "mfeh_execution_nav_plan_bound",
-    "mfeh_schedule_activation_required",
+    "mfeh_schedule_activation_approved",
+    "mfeh_registry_preflight_passed",
     "tax_gate_still_blocked",
+    "tax_specialist_review_deferred_by_owner",
     "execution_gate_still_blocked",
+    "forward_ledger_rules_sealed",
     "both_subjects_unselected",
     "capital_authority_absent",
 }
@@ -181,15 +187,27 @@ def _validate_applications(issues: list[str], value: Any) -> None:
         if not isinstance(gates, list) or len(gates) < 7:
             issues.append(f"application_{index}_gate_count_invalid")
         else:
+            gate_map: dict[Any, Mapping[str, Any]] = {}
             for gate_index, gate in enumerate(gates):
                 if not isinstance(gate, Mapping):
                     issues.append(f"application_{index}_gate_{gate_index}_object_required")
                     continue
                 _schema_issues(issues, label=f"application_{index}_gate_{gate_index}", actual=set(gate), required=GATE_KEYS)
+                gate_map[gate.get("gate_id")] = gate
                 if gate.get("status") not in ALLOWED_GATE_STATUSES:
                     issues.append(f"application_{index}_gate_{gate_index}_status_invalid")
+            forward_gate = gate_map.get("forward_ledger_readiness")
+            if not isinstance(forward_gate, Mapping):
+                issues.append(f"application_{index}_forward_ledger_gate_missing")
+            else:
+                if forward_gate.get("status") != "PASS_FOR_RESEARCH_ONLY":
+                    issues.append(f"application_{index}_forward_ledger_gate_status_invalid")
+                if forward_gate.get("selection_blocking") is not False:
+                    issues.append(f"application_{index}_forward_ledger_gate_must_not_block")
         if not isinstance(app.get("blocking_open_gates"), list) or not app["blocking_open_gates"]:
             issues.append(f"application_{index}_blocking_open_gates_invalid")
+        elif "forward_ledger_readiness" in app["blocking_open_gates"]:
+            issues.append(f"application_{index}_forward_ledger_blocker_should_be_cleared")
         if not _text(app.get("overall_status")):
             issues.append(f"application_{index}_overall_status_required")
     if subject_ids != {"managed-futures-imgp-r-eur", "managed-futures-imgp-mfeh"}:
@@ -203,7 +221,7 @@ def _validate_queue(issues: list[str], value: Any) -> None:
     _schema_issues(issues, label="queue_decision", actual=set(value), required=QUEUE_DECISION_KEYS)
     if value.get("rank3_lane_status") != "CONTINUE_DUE_DILIGENCE_NO_EXACT_PRODUCT_SELECTED":
         issues.append("queue_rank3_lane_status_invalid")
-    if value.get("next_workstream_priority") != "MANAGED_FUTURES_EXECUTION_EVIDENCE_AND_TAX_RESPONSE":
+    if value.get("next_workstream_priority") != "MANAGED_FUTURES_EXECUTION_EVIDENCE_TAX_REVIEW_DEFERRED":
         issues.append("queue_next_workstream_priority_invalid")
     if value.get("capital_authority_present") is not False:
         issues.append("queue_capital_authority_present_invalid")
@@ -238,9 +256,12 @@ def _validate_quality(issues: list[str], value: Any) -> None:
         "mfeh_document_hard_block_reduced_for_research",
         "mfeh_identity_gate_cleared",
         "mfeh_execution_nav_plan_bound",
-        "mfeh_schedule_activation_required",
+        "mfeh_schedule_activation_approved",
+        "mfeh_registry_preflight_passed",
         "tax_gate_still_blocked",
+        "tax_specialist_review_deferred_by_owner",
         "execution_gate_still_blocked",
+        "forward_ledger_rules_sealed",
         "both_subjects_unselected",
         "capital_authority_absent",
     }

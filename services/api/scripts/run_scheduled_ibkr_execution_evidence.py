@@ -159,7 +159,7 @@ def _discover_ibkr_sessions(
 
 
 def _collector_command(repo_root: pathlib.Path, config, entry, sample_label: str) -> list[str]:
-    return [
+    command = [
         sys.executable,
         str(repo_root / "services/api/scripts/collect_ibkr_execution_evidence.py"),
         "--owner-config", config.owner_config_reference,
@@ -171,6 +171,12 @@ def _collector_command(repo_root: pathlib.Path, config, entry, sample_label: str
         "--methodology-acceptance", config.methodology_acceptance_reference,
         "--managed-futures-acceptance", config.managed_futures_acceptance_reference,
     ]
+    if config.market_data_rebind_authorization_reference:
+        command.extend([
+            "--market-data-rebind-authorization",
+            config.market_data_rebind_authorization_reference,
+        ])
+    return command
 
 
 def _revalidate_governance_bindings(repo_root: pathlib.Path, config) -> None:
@@ -180,6 +186,11 @@ def _revalidate_governance_bindings(repo_root: pathlib.Path, config) -> None:
         (config.methodology_acceptance_reference, config.methodology_acceptance_sha256),
         (config.managed_futures_acceptance_reference, config.managed_futures_acceptance_sha256),
     )
+    if config.market_data_rebind_authorization_reference:
+        bindings = (*bindings, (
+            config.market_data_rebind_authorization_reference,
+            config.market_data_rebind_authorization_sha256,
+        ))
     for reference, expected in bindings:
         path = (repo_root / reference).resolve()
         if (

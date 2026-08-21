@@ -111,12 +111,25 @@ from the cross-sectional one.
 
 ## 2. Coverage map
 
+> **CORRECTION (2026-08-20, after building `driver_map` and running it on the real pod
+> correlation matrix).** Claims in this document that T1 was "one bet" / "four occupants at
+> pairwise 0.35-0.47" were **WRONG**. Measured on the real pod return series, the five T1
+> books run within-tier mean |rho| **0.083** (max pairwise 0.152) - genuinely decorrelated.
+> The 0.35-0.47 figures are `corr_book` for the *rejected* Sprint-1 candidates against the
+> whole combined book, a different quantity; conflating the two produced a crowding claim
+> the data does not support. Caught by the instrument on its first real run.
+>
+> **Survives:** T3/T5/T7 empty (the actual coverage finding); the
+> same-driver-different-slot argument; and re-slotting the rejected rates books - but
+> because a Layer-1 *state* feeding sizing is not judged on `corr_book` at all, not
+> because T1 is crowded.
+
 The central artifact of this review. "Occupied by" lists what actually bets on that driver
 today; standing is as of this branch.
 
 | Tier | Occupied by | Standing |
 |---|---|---|
-| **T1 discount rate** | `forward_model` WACC (live 10y rf + `equity_risk_premium` implied ERP); `wacc_risk_premium_curve`; `carry_curve`, `credit_carry` pods; `mvf_mo` overlay | **Valuation only, plus sizing. Nothing in selection.** The four rates-family books measured `corr_book` 0.35–0.47 to each other — one bet, four views |
+| **T1 discount rate** | `forward_model` WACC (live 10y rf + `equity_risk_premium` implied ERP); `wacc_risk_premium_curve`; `carry_curve`, `credit_carry`, `fx_carry`, `macro_rotation`, `country_rotation`; `mvf_mo` overlay | **Valuation only, plus sizing. Nothing in selection.** Five occupants, measured mean \|rho\| **0.083** — decorrelated, NOT one bet (see correction) |
 | **T2 cash flows** | QV factor leg, XE reverse-DCF, LA pipeline, consensus/segments/transcripts, S1, `industry_outlook`, assumption-formation seat, `revision_pod`, PEAD | **Thick — and the only column that is.** Almost all of it is built on levels; the one surprise-shaped construct is the assumption value gap |
 | **T3 liquidity / flows** | NSI factor seat (buyback, cross-sectional only); `fund_flow_engine`, `regional_flow`, `dealer_gamma`, `options_flow_sentiment` (options pod de-admitted for lookahead); `ftd_pod` | **Nearly empty.** Index-level liquidity is entirely absent. Dalio Phase 0 ingested the inputs and nothing reads them |
 | **T4 positioning** | `cot_positioning` (admitted book #8); `consensus_independence` telemetry; P1 priced-in gap | **One pod, one telemetry, one blocked engine.** P1 is the most framework-aligned thing in the program and is blocked at its precondition |
@@ -124,9 +137,8 @@ today; standing is as of this branch.
 | **T6 shocks** | `long_vol_tail_mt`, `mvf_mo` crisis gate, pod crisis-stress panels | **Best-covered non-T2 column.** VIXM mean crisis +22.1%; overlay cut vol −23% and maxDD −5.4pp |
 | **T7 structural** | T1 theme branches (AI H1/H2), hype-state records | Frozen, forward-only, resolutions 2027–29. Correctly scoped |
 
-**The shape of the map is the finding.** One thick column, one column occupied four times by
-the same bet, one empty column whose data is already paid for, and a positioning column with
-a single occupant.
+**The shape of the map is the finding.** One thick column, one empty column whose data is
+already paid for, and a positioning column with a single clean occupant.
 
 ---
 
@@ -236,7 +248,8 @@ recorded alongside `role`. Two immediate uses:
 
 - A coverage readout — which tiers are occupied, by how many books, and (the block-structure
   test) what the within-tier correlation is. On today's book that readout would show T1 with
-  four occupants at pairwise 0.35–0.47, which is one bet, and T3 with zero.
+  five occupants — which measurement showed are decorrelated (mean |rho| 0.083), refuting the
+  crowding claim this review originally made — and T3 with zero.
 - A candidate filter *before* build. Sprint 1's three rejects were all T1; the map would have
   predicted the crowding before the work was done.
 

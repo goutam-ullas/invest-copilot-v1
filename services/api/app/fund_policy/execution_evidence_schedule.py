@@ -20,6 +20,10 @@ from app.fund_policy.execution_evidence import (
     session_target,
     validate_private_observation,
 )
+from app.fund_policy.market_data_rebind import (
+    rebind_input_reference,
+    validate_market_data_rebind_authorization,
+)
 from app.fund_policy.managed_futures_acceptance import (
     validate_managed_futures_refresh_acceptance,
 )
@@ -53,6 +57,7 @@ _TOP_LEVEL_KEYS = {
     "managed_futures_acceptance", "private_observation_root", "schedule",
     "roster", "controls",
 }
+_OPTIONAL_TOP_LEVEL_KEYS = {"market_data_rebind_authorization"}
 _REFERENCE_KEYS = {"reference", "sha256"}
 _SCHEDULE_KEYS = {
     "sample_fractions", "maximum_target_deviation_seconds",
@@ -166,6 +171,9 @@ class ExecutionEvidenceSchedule:
     methodology_not_before_date: str
     managed_futures_acceptance_reference: str
     managed_futures_acceptance_sha256: str
+    market_data_rebind_authorization_reference: str | None
+    market_data_rebind_authorization_sha256: str | None
+    superseded_registry_sha256: str | None
     private_observation_root: Path
     collector_timeout_seconds: int
     roster: tuple[RosterEntry, ...]
@@ -263,9 +271,16 @@ def load_execution_evidence_schedule(
     path: Path, *, owner_profile_id: str, repo_root: Path,
 ) -> ExecutionEvidenceSchedule:
     """Load and semantically validate an owner-bound evidence schedule."""
-    payload = _exact_keys(
-        json.loads(path.read_text(encoding="utf-8")), _TOP_LEVEL_KEYS, "schedule",
-    )
+    raw_payload = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(raw_payload, dict)
+        or set(raw_payload) not in (
+            _TOP_LEVEL_KEYS,
+            _TOP_LEVEL_KEYS | _OPTIONAL_TOP_LEVEL_KEYS,
+        )
+    ):
+        raise ValueError("schedule schema is invalid")
+    payload = raw_payload
     if (
         payload["schema_version"] != SCHEMA_VERSION
         or payload["artifact"] != "fund_execution_evidence_schedule"
@@ -289,6 +304,27 @@ def load_execution_evidence_schedule(
     if registry_lineage.get("registry_sha256") != registry_hash:
         raise ValueError("accepted registry lineage hash mismatch")
 
+    rebind_ref: str | None = None
+    rebind_hash: str | None = None
+    rebind_authorization: dict[str, Any] | None = None
+    superseded_registry_sha256: str | None = None
+    if "market_data_rebind_authorization" in payload:
+        rebind_ref, rebind_hash, rebind_path = _bound_reference(
+            repo_root,
+            payload["market_data_rebind_authorization"],
+            "market-data rebind authorization",
+        )
+        rebind_authorization = validate_market_data_rebind_authorization(
+            rebind_path,
+            repo_root=repo_root,
+            owner_profile_id=owner_profile_id,
+            accepted_registry_reference=registry_ref,
+            accepted_registry_sha256=registry_hash,
+        )
+        _, superseded_registry_sha256 = rebind_input_reference(
+            rebind_authorization, "superseded_stage2_market_data_registry",
+        )
+
     methodology_ref, methodology_hash, methodology_path = _bound_reference(
         repo_root, payload["methodology_acceptance"], "methodology acceptance",
     )
@@ -309,6 +345,7 @@ def load_execution_evidence_schedule(
     )
     validate_managed_futures_refresh_acceptance(
         managed_path, repo_root=repo_root, owner_profile_id=owner_profile_id,
+        market_data_rebind_authorization=rebind_authorization,
     )
 
     schedule = _exact_keys(payload["schedule"], _SCHEDULE_KEYS, "sampling schedule")
@@ -391,6 +428,9 @@ def load_execution_evidence_schedule(
         methodology_not_before_date=not_before,
         managed_futures_acceptance_reference=managed_ref,
         managed_futures_acceptance_sha256=managed_hash,
+        market_data_rebind_authorization_reference=rebind_ref,
+        market_data_rebind_authorization_sha256=rebind_hash,
+        superseded_registry_sha256=superseded_registry_sha256,
         private_observation_root=_safe_private_root(
             repo_root, owner_profile_id, payload["private_observation_root"],
         ),
@@ -455,6 +495,19 @@ def _expected_lineage(
     return values
 
 
+def _candidate_expected_lineages(
+    config: ExecutionEvidenceSchedule,
+    gateway_attestation: Mapping[str, Any],
+    entry: RosterEntry,
+) -> list[dict[str, Any]]:
+    current = _expected_lineage(config, gateway_attestation, entry)
+    if not config.superseded_registry_sha256:
+        return [current]
+    superseded = dict(current)
+    superseded["registry_sha256"] = config.superseded_registry_sha256
+    return [current, superseded]
+
+
 def _validate_gateway_attestation(
     config: ExecutionEvidenceSchedule, raw: Any,
 ) -> dict[str, Any]:
@@ -506,10 +559,21 @@ def validate_retained_observation(
             config, (raw.get("lineage") or {}).get("gateway_attestation"),
         )
         entry = _entry_for_payload(config, raw)
-        payload = validate_private_observation(
-            resolved, expected_owner_profile_id=config.owner_profile_id,
-            expected_lineage=_expected_lineage(config, gateway, entry),
-        )
+        payload: Mapping[str, Any] | None = None
+        first_error: ValueError | None = None
+        for expected_lineage in _candidate_expected_lineages(config, gateway, entry):
+            try:
+                payload = validate_private_observation(
+                    resolved,
+                    expected_owner_profile_id=config.owner_profile_id,
+                    expected_lineage=expected_lineage,
+                )
+                break
+            except ValueError as exc:
+                if first_error is None:
+                    first_error = exc
+        if payload is None:
+            raise first_error or ValueError("private execution observation lineage invalid")
         if payload["instrument"] != _expected_instrument(config, entry):
             raise ValueError("retained observation instrument identity mismatch")
         sample = payload["sample"]

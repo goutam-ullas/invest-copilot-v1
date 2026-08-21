@@ -28,6 +28,7 @@ from app.fund_policy.execution_evidence_schedule import (  # noqa: E402
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 DOCS_ROOT = REPO_ROOT / "docs/fund"
 OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+DBMFE_SLOT_ID = "managed-futures-imgp-r-eur|PRIMARY"
 
 CURRENCY_POLICY_MEMO_PATH = DOCS_ROOT / (
     "v22-layer1-rank3-dbmfe-currency-policy-decision-memo-v1-2026-08-20.json"
@@ -111,46 +112,55 @@ def _current_status(config_path: pathlib.Path) -> dict[str, Any]:
         config_path, owner_profile_id=OWNER_PROFILE_ID, repo_root=REPO_ROOT,
     )
     status = execution_evidence_gate_status(config)
+    dbmfe_slot = next(
+        item for item in status["slots"] if item["slot_id"] == DBMFE_SLOT_ID
+    )
+    dbmfe_records = [
+        item for item in retained_observations(config)
+        if item.slot_id == DBMFE_SLOT_ID
+    ]
     reason_counts = Counter(
         _public_reason(reason)
-        for item in retained_observations(config)
+        for item in dbmfe_records
         if item.status == "invalid"
         for reason in item.reasons
     )
-    if status["all_enabled_slots_gate_satisfied"]:
+    if dbmfe_slot["gate_satisfied"]:
         gate_status = "FULL_GATE_SATISFIED"
-    elif status["all_enabled_slots_provisional_research_sufficiency_satisfied"]:
+    elif dbmfe_slot["provisional_research_sufficiency_satisfied"]:
         gate_status = "PROVISIONAL_RESEARCH_SUFFICIENCY_SATISFIED_ONLY"
     else:
         gate_status = "NOT_SATISFIED"
-    slots = []
-    for slot in status["slots"]:
-        slots.append({
-            "slot_id": slot["slot_id"],
-            "eligible_observations": slot["eligible_observations"],
-            "complete_regular_sessions": slot["complete_regular_sessions"],
-            "calendar_day_span": slot["calendar_day_span"],
-            "remaining_provisional_research_regular_sessions": (
-                slot["remaining_provisional_research_regular_sessions"]
-            ),
-            "remaining_provisional_research_calendar_days": (
-                slot["remaining_provisional_research_calendar_days"]
-            ),
-            "remaining_regular_sessions": slot["remaining_regular_sessions"],
-            "remaining_calendar_days": slot["remaining_calendar_days"],
-            "provisional_research_sufficiency_satisfied": (
-                slot["provisional_research_sufficiency_satisfied"]
-            ),
-            "gate_satisfied": slot["gate_satisfied"],
-        })
+    slots = [{
+        "slot_id": dbmfe_slot["slot_id"],
+        "eligible_observations": dbmfe_slot["eligible_observations"],
+        "complete_regular_sessions": dbmfe_slot["complete_regular_sessions"],
+        "calendar_day_span": dbmfe_slot["calendar_day_span"],
+        "remaining_provisional_research_regular_sessions": (
+            dbmfe_slot["remaining_provisional_research_regular_sessions"]
+        ),
+        "remaining_provisional_research_calendar_days": (
+            dbmfe_slot["remaining_provisional_research_calendar_days"]
+        ),
+        "remaining_regular_sessions": dbmfe_slot["remaining_regular_sessions"],
+        "remaining_calendar_days": dbmfe_slot["remaining_calendar_days"],
+        "provisional_research_sufficiency_satisfied": (
+            dbmfe_slot["provisional_research_sufficiency_satisfied"]
+        ),
+        "gate_satisfied": dbmfe_slot["gate_satisfied"],
+    }]
     return {
         "execution_gate_status": gate_status,
-        "eligible_observations": status["eligible_observations"],
-        "invalid_observations": status["invalid_observations"],
-        "all_enabled_slots_provisional_research_sufficiency_satisfied": (
-            status["all_enabled_slots_provisional_research_sufficiency_satisfied"]
+        "eligible_observations": sum(
+            item.status == "eligible" for item in dbmfe_records
         ),
-        "all_enabled_slots_gate_satisfied": status["all_enabled_slots_gate_satisfied"],
+        "invalid_observations": sum(
+            item.status == "invalid" for item in dbmfe_records
+        ),
+        "all_enabled_slots_provisional_research_sufficiency_satisfied": (
+            dbmfe_slot["provisional_research_sufficiency_satisfied"]
+        ),
+        "all_enabled_slots_gate_satisfied": dbmfe_slot["gate_satisfied"],
         "slot_statuses": slots,
         "invalid_reason_counts_public": dict(sorted(reason_counts.items())),
     }

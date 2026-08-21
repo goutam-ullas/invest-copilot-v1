@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Mapping
 
+from app.fund_policy.market_data_rebind import rebind_input_reference
 from app.integrations.ibkr.market_data import load_market_data_registry
 
 
@@ -97,8 +98,36 @@ def _require_role_binding(
         raise ValueError("governance cross-role evidence binding mismatch")
 
 
+def _matches_rebind_input(
+    authorization: Mapping[str, Any] | None,
+    key: str,
+    item: Mapping[str, Any],
+) -> bool:
+    if authorization is None:
+        return False
+    reference, digest = rebind_input_reference(authorization, key)
+    return item.get("reference") == reference and item.get("sha256") == digest
+
+
+def _verify_evidence_or_rebind(
+    repo_root: Path,
+    role: str,
+    item: Mapping[str, Any],
+    authorization: Mapping[str, Any] | None,
+) -> None:
+    if (
+        role == "market_data_registry"
+        and _matches_rebind_input(
+            authorization, "superseded_stage2_market_data_registry", item,
+        )
+    ):
+        return
+    _verify_evidence(repo_root, item)
+
+
 def validate_managed_futures_refresh_proposal(
-    path: Path, *, repo_root: Path, owner_profile_id: str
+    path: Path, *, repo_root: Path, owner_profile_id: str,
+    market_data_rebind_authorization: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     proposal = _load(path)
     if (
@@ -116,7 +145,9 @@ def validate_managed_futures_refresh_proposal(
     if roles != EXPECTED_MANAGED_EVIDENCE_ROLES or len(roles) != len(evidence):
         raise ValueError("managed-futures refresh evidence must be complete and unique")
     for item in evidence:
-        _verify_evidence(repo_root, item)
+        _verify_evidence_or_rebind(
+            repo_root, str(item["role"]), item, market_data_rebind_authorization,
+        )
         _validate_role_identity(
             str(item["role"]), _load(_bound_path(repo_root, str(item["reference"]))),
             owner_profile_id,
@@ -132,6 +163,18 @@ def validate_managed_futures_refresh_proposal(
         ("listing_proposal", "listing_proposal"),
         ("owner_listing_acceptance", "listing_owner_acceptance"),
     ):
+        if market_data_rebind_authorization is not None and proposal_role in {
+            "listing_proposal", "listing_owner_acceptance",
+        }:
+            rebind_key = {
+                "listing_proposal": "superseded_stage2_listing_proposal",
+                "listing_owner_acceptance": "superseded_stage2_listing_owner_acceptance",
+            }[proposal_role]
+            if not _matches_rebind_input(
+                market_data_rebind_authorization, rebind_key, by_role[proposal_role],
+            ):
+                raise ValueError("governance rebind legacy listing evidence mismatch")
+            continue
         _require_role_binding(
             market_registry.get("evidence", []), embedded_role, by_role[proposal_role]
         )
@@ -187,7 +230,12 @@ def validate_managed_futures_refresh_proposal(
         raise ValueError("market-data listing acceptance is not owner-bound")
     acquisition_path = _bound_path(repo_root, by_role["market_data_acquisition"]["reference"])
     acquisition = _load(acquisition_path)
-    if acquisition.get("accepted_registry_sha256") != _sha256(market_registry_path):
+    expected_acquisition_registry_hash = (
+        by_role["market_data_registry"]["sha256"]
+        if market_data_rebind_authorization is not None
+        else _sha256(market_registry_path)
+    )
+    if acquisition.get("accepted_registry_sha256") != expected_acquisition_registry_hash:
         raise ValueError("acquisition is not bound to accepted market-data registry")
     post_review = _load(_bound_path(repo_root, by_role["post_acquisition_review"]["reference"]))
     if not any(
