@@ -13,7 +13,6 @@ Verifies that post-reconciliation narrative regeneration:
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -543,7 +542,7 @@ def test_generate_final_narrative_success(
     with patch(
         "app.engines.narrative_composer._call_claude",
         return_value=llm_success_output,
-    ), patch.object(narrative_composer, "settings", SimpleNamespace(ANTHROPIC_API_KEY="test-key", OPENAI_API_KEY=None)):
+    ):
         result = generate_final_narrative(
             verdict=reconciled_pypl_verdict,
             symbol="PYPL",
@@ -571,7 +570,7 @@ def test_generate_final_narrative_falls_back_on_llm_error(
     with patch(
         "app.engines.narrative_composer._call_claude",
         side_effect=LLMError("simulated API outage"),
-    ), patch.object(narrative_composer, "settings", SimpleNamespace(ANTHROPIC_API_KEY="test-key", OPENAI_API_KEY=None)):
+    ):
         result = generate_final_narrative(
             verdict=reconciled_pypl_verdict,
             symbol="PYPL",
@@ -603,7 +602,7 @@ def test_generate_final_narrative_falls_back_on_stale_dollar_figure(
     with patch(
         "app.engines.narrative_composer._call_claude",
         return_value=stale_output,
-    ), patch.object(narrative_composer, "settings", SimpleNamespace(ANTHROPIC_API_KEY="test-key", OPENAI_API_KEY=None)):
+    ):
         result = generate_final_narrative(
             verdict=reconciled_pypl_verdict,
             symbol="PYPL",
@@ -623,7 +622,7 @@ def test_generate_final_narrative_falls_back_on_forbidden_keyword(
     with patch(
         "app.engines.narrative_composer._call_claude",
         return_value=bad_output,
-    ), patch.object(narrative_composer, "settings", SimpleNamespace(ANTHROPIC_API_KEY="test-key", OPENAI_API_KEY=None)):
+    ):
         result = generate_final_narrative(
             verdict=reconciled_pypl_verdict,
             symbol="PYPL",
@@ -657,7 +656,7 @@ def test_generate_final_narrative_pinned_pypl_regression(
     with patch(
         "app.engines.narrative_composer._call_claude",
         return_value=llm_success_output,
-    ), patch.object(narrative_composer, "settings", SimpleNamespace(ANTHROPIC_API_KEY="test-key", OPENAI_API_KEY=None)):
+    ):
         result = generate_final_narrative(
             verdict=reconciled_pypl_verdict,
             symbol="PYPL",
@@ -1053,10 +1052,7 @@ def test_generate_final_narrative_retries_then_succeeds(
     with patch(
         "app.engines.narrative_composer._call_claude",
         side_effect=[stale_output, llm_success_output],
-    ) as m, patch.object(
-        narrative_composer, "settings",
-        SimpleNamespace(ANTHROPIC_API_KEY="test-key", OPENAI_API_KEY=None),
-    ):
+    ) as m:
         result = generate_final_narrative(
             verdict=reconciled_pypl_verdict,
             symbol="PYPL",
@@ -1272,9 +1268,6 @@ def test_generate_final_narrative_falls_back_on_first_line_drift(
     with patch(
         "app.engines.narrative_composer._call_claude",
         return_value=drifted,
-    ), patch.object(
-        narrative_composer, "settings",
-        SimpleNamespace(ANTHROPIC_API_KEY="test-key", OPENAI_API_KEY=None),
     ):
         result = generate_final_narrative(
             verdict=reconciled_bsx_verdict,
