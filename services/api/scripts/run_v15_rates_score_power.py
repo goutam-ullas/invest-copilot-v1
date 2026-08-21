@@ -84,6 +84,11 @@ def main() -> int:
     status = power_disposition(
         moderate_power=moderate_power, large_edge_power=large_edge_power
     )
+    next_decision = (
+        "Choose between a separately frozen cross-market rates evidence extension and prospective-only evidence; euro-only historical V3.1 is retired."
+        if status == "HISTORICAL_V3_1_UNDERPOWERED_PROSPECTIVE_ONLY"
+        else "After review, choose between the historically testable edge tier, a separately frozen cross-market rates evidence extension, or prospective-only evidence."
+    )
     payload = {
         "schema_version": "1.0",
         "artifact": "v15_program_a_v3_rates_score_power_result_v1",
@@ -126,7 +131,7 @@ def main() -> int:
             "large_standardized_effect_1_00_adequately_powered": large_edge_power >= 0.80,
             "absolute_log_loss_improvement_inferred": False,
             "generally_feasible_claim": False,
-            "next_decision": "After review, choose among one frozen large-edge historical falsification, a separately frozen cross-market rates evidence extension, or prospective-only evidence.",
+            "next_decision": next_decision,
         },
         "runtime": {
             "python": sys.version.split()[0],
