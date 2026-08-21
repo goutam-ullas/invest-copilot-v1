@@ -1407,9 +1407,8 @@ def test_reconciler_rejects_finalize_without_bear_evidence():
     ), f"Expected Stage 4 bear error in: {errors}"
 
 
-def test_reconciler_accepts_finalize_when_both_tools_called():
-    """Tools-only path: both bull_champion and adversarial_challenge were
-    invoked → Stage 4 passes even with empty bull_cases / bear_cases echo."""
+def test_reconciler_rejects_tool_flags_without_usable_content():
+    """A tool-call flag is not evidence that symmetric coverage exists."""
     from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
 
     run_overrides = {
@@ -1431,14 +1430,42 @@ def test_reconciler_accepts_finalize_when_both_tools_called():
     errors = _reconcile_scenario_pipeline_checks(
         params, run_overrides, current_price=100.0,
     )
-    assert not any("Stage 4" in e for e in errors), (
-        f"Stage 4 should pass when both tools called: {errors}"
+    assert sum("Stage 4" in e for e in errors) == 2
+
+
+def test_reconciler_accepts_two_usable_cases_from_each_tool():
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "moated_cashflow_compounder"},
+        "scenario_bear": {"catalyst": "Bear scenario continuation"},
+        "scenario_base": {"catalyst": "Base scenario continuation"},
+        "scenario_bull": {"catalyst": "Bull scenario buyback acceleration"},
+        "_stress_called": True,
+        "_bull_champion_result": {"items": [
+            {"title": "Attach", "body": "Copilot attach expands."},
+            {"title": "Mix", "body": "Azure AI mix lifts margins."},
+        ]},
+        "_adversarial_result": {"items": [
+            {"title": "Capex", "body": "AI capex remains elevated."},
+            {"title": "Competition", "body": "Open models compress pricing."},
+        ]},
+    }
+    params = {
+        "target_base": 100.0,
+        "caveats": [{"description": "x" * 50}, {"description": "y" * 50}],
+        "variant_perception": "Consensus prices bear and bull scenarios uniformly.",
+        "bull_cases": [],
+        "bear_cases": [],
+    }
+    errors = _reconcile_scenario_pipeline_checks(
+        params, run_overrides, current_price=100.0,
     )
+    assert not any("Stage 4" in e for e in errors), errors
 
 
 def test_reconciler_accepts_finalize_when_cases_echoed():
-    """Echo path: agent skipped both tools but echoed >=1 bull and bear
-    bullet → Stage 4 passes (flexibility for thin-filing names)."""
+    """Echo path accepts two substantive cases on each side."""
     from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
 
     run_overrides = {
@@ -1453,8 +1480,14 @@ def test_reconciler_accepts_finalize_when_cases_echoed():
         "target_base": 100.0,
         "caveats": [{"description": "x" * 50}, {"description": "y" * 50}],
         "variant_perception": "Consensus prices bear and bull scenarios uniformly.",
-        "bull_cases": [{"title": "Platform expansion", "body": "Networking attach …"}],
-        "bear_cases": [{"title": "ASIC threat", "body": "Hyperscaler custom silicon …"}],
+        "bull_cases": [
+            {"title": "Platform expansion", "body": "Networking attach expands."},
+            {"title": "Pricing", "body": "Premium mix supports pricing."},
+        ],
+        "bear_cases": [
+            {"title": "ASIC threat", "body": "Custom silicon displaces demand."},
+            {"title": "Capex", "body": "Customer capex growth decelerates."},
+        ],
     }
     errors = _reconcile_scenario_pipeline_checks(
         params, run_overrides, current_price=100.0,

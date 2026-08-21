@@ -567,7 +567,8 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
                run_llm: bool = True, seed: int = 12345,
                n: int | None = None,
                exit_mult_scale: float | None = None,
-               seats: list | None = None) -> dict:
+               seats: list | None = None,
+               spot_override: float | None = None) -> dict:
     """Run the whole engine for one symbol and RETURN the assembled object
     (the pipeline does NOT persist here — the batch runner persists). Steps:
 
@@ -657,13 +658,17 @@ def run_symbol(symbol: str, region: str = "us", *, conn=None,
         # build_distribution keep the default False so their recorded baselines
         # stay byte-identical, and the sealed forward-ledger seat never reaches
         # this path at all (it goes through assumption_formation.build_pit_kernel).
-        prior_dist = prior_assembler.build_distribution(
-            sym, region, conn=conn, n=n or _n_draws(), seed=seed, apply_fix=True,
-            exit_mult_scale=exit_mult_scale)
+        _prior_kwargs = {
+            "conn": conn, "n": n or _n_draws(), "seed": seed,
+            "apply_fix": True, "exit_mult_scale": exit_mult_scale,
+        }
+        if spot_override is not None:
+            _prior_kwargs["spot_override"] = spot_override
+        prior_dist = prior_assembler.build_distribution(sym, region, **_prior_kwargs)
         prior = prior_dist.get("prior") if isinstance(prior_dist, dict) else None
         result["prior_distribution"] = {
             k: prior_dist.get(k) for k in
-            ("invertible", "reason", "sector", "spot", "fair_value",
+            ("invertible", "reason", "sector", "spot", "spot_source", "fair_value",
              "expected_return", "min_spread_frac", "spread_floored")
         } if isinstance(prior_dist, dict) else None
 

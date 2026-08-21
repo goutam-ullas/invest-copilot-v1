@@ -819,7 +819,8 @@ def _carry(conn, symbol: str, as_of: Any = None,
 def assemble_prior(symbol: str, region: str = "us", conn=None,
                    anchor_date: str | None = None,
                    anchor_pit: bool = False,
-                   apply_fix: bool = False) -> dict:
+                   apply_fix: bool = False,
+                   spot_override: float | None = None) -> dict:
     """Assemble the full per-parameter prior object for `symbol`. Zero LLM.
 
     Returns a dict ready for forward_model.run_dcf_distribution /
@@ -844,8 +845,11 @@ def assemble_prior(symbol: str, region: str = "us", conn=None,
         except Exception as e:
             return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
     try:
-        return _assemble(symbol.upper(), region, conn, anchor_date,
-                         anchor_pit=anchor_pit, apply_fix=apply_fix)
+        return _assemble(
+            symbol.upper(), region, conn, anchor_date,
+            anchor_pit=anchor_pit, apply_fix=apply_fix,
+            spot_override=spot_override,
+        )
     except Exception as e:
         log.exception("assemble_prior(%s) failed: %s", symbol, e)
         return {"ok": False, "error": str(e), "symbol": symbol.upper()}
@@ -858,7 +862,8 @@ def assemble_prior(symbol: str, region: str = "us", conn=None,
 
 
 def _assemble(sym: str, region: str, conn, anchor_date: str | None,
-              anchor_pit: bool = False, apply_fix: bool = False) -> dict:
+              anchor_pit: bool = False, apply_fix: bool = False,
+              spot_override: float | None = None) -> dict:
     from ..forward_model import (
         _extract_historical, _compute_wacc, WACC_TERMINAL_GROWTH_BASE,
         _DEFAULT_TAX_RATE, DCF_MIDYEAR_DISCOUNTING_ENABLED, WACC_RISK_FREE,
@@ -935,7 +940,10 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
                 "reason": "sector_not_fcf_invertible", "sector": sector,
                 "sector_methods": methods, "run_ts": now.isoformat()}
 
-    spot = inv._fetch_spot(conn, sym, region, anchor_date=as_of)
+    spot = inv._clean_live_spot_override(spot_override, pit=anchor_pit)
+    spot_override_used = spot is not None
+    if spot is None:
+        spot = inv._fetch_spot(conn, sym, region, anchor_date=as_of)
     shares = historical.get("shares_outstanding")
     rev0 = historical.get("latest_revenue")
     if not spot or not shares or shares <= 0 or not rev0 or rev0 <= 0:
@@ -964,8 +972,15 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
     # block mutates state it consumes.
     imp_res: dict[str, Any] = {}
     try:
-        imp_res = inv.invert_expectations(sym, region, conn, anchor_date=as_of,
-                                          apply_fix=apply_fix)
+        if spot_override is not None and not anchor_pit:
+            imp_res = inv.invert_expectations(
+                sym, region, conn, anchor_date=as_of,
+                apply_fix=apply_fix, spot_override=spot_override,
+            )
+        else:
+            imp_res = inv.invert_expectations(
+                sym, region, conn, anchor_date=as_of, apply_fix=apply_fix,
+            )
     except TypeError as e:
         # A TypeError here is SIGNATURE DRIFT, not a data problem: invert_expectations never raises,
         # so the only way to land in this branch with a TypeError is a caller/callee mismatch. It
@@ -1290,6 +1305,7 @@ def _assemble(sym: str, region: str, conn, anchor_date: str | None,
         "cohort_key": cohort_key,
         "fv_anchored": anchored,
         "spot": spot,
+        "spot_source": "caller_bound_override" if spot_override_used else "stored_market_data",
         "wacc": wacc,
         "ctx": {
             "rev0": rev0,
@@ -1410,7 +1426,8 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
                        anchor_date: str | None = None,
                        anchor_pit: bool = False,
                        apply_fix: bool = False,
-                       exit_mult_scale: float | None = None) -> dict:
+                       exit_mult_scale: float | None = None,
+                       spot_override: float | None = None) -> dict:
     """The full prior-only spine for one symbol: assemble the prior, Monte-Carlo
     the fair-value distribution (seeded), enforce the idio-vol min-spread floor,
     and decompose the expected return. Returns a rich dict; never raises.
@@ -1448,8 +1465,11 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
             return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
     try:
         n = n or _n_draws()
-        prior = _assemble(symbol.upper(), region, conn, anchor_date,
-                          anchor_pit=anchor_pit, apply_fix=apply_fix)
+        prior = _assemble(
+            symbol.upper(), region, conn, anchor_date,
+            anchor_pit=anchor_pit, apply_fix=apply_fix,
+            spot_override=spot_override,
+        )
         if not prior.get("invertible", False):
             return {"ok": True, "invertible": False,
                     "reason": prior.get("reason", "not_invertible"),
@@ -1539,6 +1559,7 @@ def build_distribution(symbol: str, region: str = "us", conn=None,
             "sector": prior.get("sector"),
             "cohort_key": prior.get("cohort_key"),
             "spot": prior.get("spot"),
+            "spot_source": prior.get("spot_source"),
             "wacc": prior.get("wacc"),
             "n_draws": dist.get("n_draws"),
             "seed": seed,

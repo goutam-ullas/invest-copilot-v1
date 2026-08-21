@@ -569,10 +569,13 @@ def _hash_fact(
     value: Any,
     target_run_ts: datetime,
     ingest_version: str,
+    context_identity: str | None = None,
 ) -> str:
     # Net-new fact identity across all historical runs.
     # Keep target_run_ts/ingest_version as stored attributes, but exclude from dedupe hash.
     base = f"{symbol}|{concept}|{unit}|{period_end}|{accn or ''}|{value}"
+    if context_identity is not None:
+        base += f"|{context_identity}"
     return hashlib.sha256(base.encode("utf-8", "ignore")).hexdigest()
 
 
@@ -585,8 +588,11 @@ def _hash_fact_canonical(
     fp: str | None,
     form: str | None,
     target_run_ts: datetime,
+    context_identity: str | None = None,
 ) -> str:
     base = f"{symbol}|{concept}|{unit}|{period_end}|{fy or ''}|{fp or ''}|{form or ''}|{target_run_ts.isoformat()}"
+    if context_identity is not None:
+        base += f"|{context_identity}"
     return hashlib.sha256(base.encode("utf-8", "ignore")).hexdigest()
 
 
@@ -1582,7 +1588,8 @@ def _fetch_companyfacts(symbol: str) -> Any:
 def _iter_companyfacts_rows(cf: Any) -> list[dict[str, Any]]:
     """
     Flatten SEC companyfacts JSON into dict rows:
-    {taxonomy, concept, label, unit, val, end, fy, fp, form, filed, accn, frame}
+    {taxonomy, concept, label, unit, val, start, end, fy, fp, form, filed,
+     accn, frame, dimensions}
     """
     if not isinstance(cf, dict):
         return []
@@ -1614,6 +1621,7 @@ def _iter_companyfacts_rows(cf: Any) -> list[dict[str, Any]]:
                             "label": str(label) if label is not None else None,
                             "unit": str(unit),
                             "val": r.get("val"),
+                            "start": r.get("start"),
                             "end": r.get("end"),
                             "fy": r.get("fy"),
                             "fp": r.get("fp"),
@@ -1621,6 +1629,11 @@ def _iter_companyfacts_rows(cf: Any) -> list[dict[str, Any]]:
                             "filed": r.get("filed"),
                             "accn": r.get("accn"),
                             "frame": r.get("frame"),
+                            # Company Facts normally omits dimensions. Preserve
+                            # them when a compatible archive/provider supplies
+                            # either common representation; absence remains
+                            # explicit rather than inferred from frame.
+                            "dimensions": r.get("dimensions", r.get("segment")),
                         }
                     )
     return out
@@ -1644,11 +1657,24 @@ def _extract_fact_rows_from_companyfacts_payload(
     target_run_ts: datetime,
     source: str,
     source_url: str,
+    years_back: int | None = None,
+    max_rows_per_symbol: int | None = None,
+    concepts_allow: set[str] | None = None,
+    forms_allow: set[str] | None = None,
+    require_accession: bool | None = None,
+    as_of: datetime | None = None,
+    preserve_context_identity: bool = False,
 ) -> list[FactRow]:
     if not isinstance(cf, dict):
         return []
 
-    cutoff = _now_utc() - timedelta(days=365 * max(1, FACTS_YEARS_BACK))
+    effective_years_back = FACTS_YEARS_BACK if years_back is None else int(years_back)
+    effective_max_rows = FACTS_MAX_ROWS_PER_SYMBOL if max_rows_per_symbol is None else int(max_rows_per_symbol)
+    effective_concepts = FACTS_CONCEPTS_ALLOW if concepts_allow is None else set(concepts_allow)
+    effective_forms = FACTS_FORMS if forms_allow is None else {str(value).upper() for value in forms_allow}
+    effective_require_accession = FACTS_REQUIRE_ACCN if require_accession is None else bool(require_accession)
+    effective_as_of = as_of or _now_utc()
+    cutoff = effective_as_of - timedelta(days=365 * max(1, effective_years_back))
     rows = _iter_companyfacts_rows(cf)
 
     filtered: list[dict[str, Any]] = []
@@ -1656,19 +1682,24 @@ def _extract_fact_rows_from_companyfacts_payload(
         concept = r.get("concept")
         if not concept:
             continue
-        if FACTS_CONCEPTS_ALLOW and str(concept) not in FACTS_CONCEPTS_ALLOW:
+        if effective_concepts and str(concept) not in effective_concepts:
             continue
 
         accn = r.get("accn")
-        if FACTS_REQUIRE_ACCN and not accn:
+        if effective_require_accession and not accn:
             continue
 
         form = (r.get("form") or None)
-        if FACTS_FORMS and form and str(form).upper() not in FACTS_FORMS:
+        if effective_forms and form and str(form).upper() not in effective_forms:
             continue
 
+        filed_dt = _safe_date(r.get("filed"))
         end_dt = _safe_date(r.get("end"))
         if end_dt and end_dt < cutoff:
+            continue
+        if end_dt and end_dt > effective_as_of:
+            continue
+        if filed_dt and filed_dt > effective_as_of:
             continue
         filtered.append(r)
 
@@ -1684,7 +1715,8 @@ def _extract_fact_rows_from_companyfacts_payload(
 
     sym = (symbol or "").upper().strip()
     out: list[FactRow] = []
-    for r in filtered[: max(0, FACTS_MAX_ROWS_PER_SYMBOL)]:
+    for r in filtered[: max(0, effective_max_rows)]:
+        start_dt = _safe_date(r.get("start"))
         end_dt = _safe_date(r.get("end"))
         filed_dt = _safe_date(r.get("filed"))
         concept = str(r.get("concept"))
@@ -1700,6 +1732,22 @@ def _extract_fact_rows_from_companyfacts_payload(
         form = str(r.get("form")) if r.get("form") is not None else None
         taxonomy = str(r.get("taxonomy") or "")
         label = r.get("label")
+        context_payload = {
+            "start": start_dt.date().isoformat() if start_dt else None,
+            "end": end_dt.date().isoformat() if end_dt else None,
+            "fp": fp,
+            "frame": r.get("frame"),
+            "dimensions": r.get("dimensions"),
+            "accession": accn,
+            "filed": filed_dt.date().isoformat() if filed_dt else None,
+            "form": form,
+        }
+        context_identity = (
+            hashlib.sha256(
+                json.dumps(context_payload, sort_keys=True, separators=(",", ":"), default=str).encode()
+            ).hexdigest()
+            if preserve_context_identity else None
+        )
 
         fact_hash = _hash_fact(
             sym,
@@ -1710,15 +1758,20 @@ def _extract_fact_rows_from_companyfacts_payload(
             val,
             target_run_ts,
             DOCLOADER_INGEST_VERSION,
+            context_identity,
         )
 
         md = {
             "embedding_status": "na",
             "ingest_version": DOCLOADER_INGEST_VERSION,
             "ingested_by": "docloader_facts_bulk_v1" if source == "SEC_BULK" else "docloader_facts_v2",
-            "raw": {
-                "fp": fp,
-                "frame": r.get("frame"),
+            "raw": context_payload,
+            "context_identity_sha256": context_identity,
+            "context_completeness": {
+                "duration_start_preserved": start_dt is not None,
+                "duration_end_preserved": end_dt is not None,
+                "dimensions_preserved": r.get("dimensions") is not None,
+                "amendment_identity_preserved": bool(accn and filed_dt and form),
             },
         }
 
@@ -1885,6 +1938,7 @@ def _upsert_company_facts_canonical(batch: list[FactRow]) -> None:
             f.fp,
             f.form,
             f.target_run_ts,
+            f.metadata_json.get("context_identity_sha256") if isinstance(f.metadata_json, dict) else None,
         )
         params_list.append(
             {
