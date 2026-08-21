@@ -39,6 +39,51 @@ from sqlalchemy import text
 from app.db import get_engine
 from app.engines.expectations import expectations_inversion as xe
 
+# --------------------------------------------------------------------------
+# THE PINNED UNIVERSE — declared 2026-08-21, before the repair is written.
+# --------------------------------------------------------------------------
+# ru:v2 xe_coverable() = the frozen research CORE minus the names the FCF
+# inversion structurally cannot price. 103 names, sha recorded below.
+#
+# Why this one, and why it is not a choice made to flatter a result:
+#   * FROZEN IN CODE with a membership hash (research_universe.universe_sha()),
+#     so a silent change is detectable. Its own docstring says git history is the
+#     pre-registration, precisely because a table row can be edited quietly.
+#   * REPRESENTATIVE BY CONSTRUCTION — stratified on sector, size and style, which
+#     is exactly what a between/within-SECTOR decomposition requires. A
+#     holdings-weighted universe (ru:v1) would have weighted the sector means by
+#     one seeded portfolio.
+#   * DERIVED 2026-07-30 FOR AN UNRELATED PURPOSE, three weeks before this repair.
+#   * CORE ONLY, never the tail. research_universe is explicit that the tail is
+#     deliberately unfrozen because "nothing is scored cross-sectionally on the
+#     tail" — and this is a cross-sectional score.
+#   * xe_coverable() rather than CORE, so structurally non-invertible names are out
+#     of the denominator from the start and a config cannot move `n` by changing
+#     invertibility on names that were never invertible anyway.
+#
+# The recorded 94-symbol baseline in the prereg cannot be reproduced: which 94 was
+# never written down. That is why this is pinned now.
+UNIVERSE_ID = "ru:v2/xe_coverable"
+UNIVERSE_SHA = "20375c1a71c06a1f7db3ed3660b8232f289f5a89e462a7ef5a53796550db8118"
+
+
+def pinned_universe() -> tuple:
+    """The declared measurement universe, with its hash verified.
+
+    Raises if the frozen membership has drifted — a moved universe silently
+    invalidates every comparison against the baseline, which is the whole reason
+    criterion (b) was unfalsifiable before this was pinned.
+    """
+    from app.evals import research_universe as ru
+    sha = ru.universe_sha()
+    if sha != UNIVERSE_SHA:
+        raise RuntimeError(
+            f"ru:v2 membership has changed: {sha} != declared {UNIVERSE_SHA}. "
+            "Every comparison against the frozen baseline is invalid until this "
+            "is reconciled deliberately.")
+    return ru.xe_coverable()
+
+
 CHANNELS = {
     "buyback": "XE_INVERSION_BUYBACK_ENABLED",
     "exit_multiple": "XE_INVERSION_EXIT_MULTIPLE_ENABLED",
@@ -154,9 +199,7 @@ def main() -> None:
         if a.symbols:
             syms = [s.strip().upper() for s in a.symbols.split(",") if s.strip()]
         else:
-            syms = [r[0] for r in conn.execute(text(
-                "SELECT DISTINCT symbol FROM analyst_rankings "
-                "WHERE region='us' ORDER BY symbol LIMIT :n"), {"n": a.limit})]
+            syms = list(pinned_universe())
         if a.sabotage:
             print(json.dumps(sabotage(conn, syms), indent=2))
             return
