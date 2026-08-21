@@ -64,13 +64,14 @@ def _innovations(
         values = rng.normal(0.0, 0.5, size=(trials, blocks))
         values[contaminated] = rng.normal(-3.0, 1.0, size=int(contaminated.sum()))
         return (values + 0.3) / sqrt(1.135)
-    if distribution == "ar1_rho_0_5":
+    if distribution in {"ar1_rho_0_5", "ar1_rho_0_75"}:
+        rho = 0.5 if distribution == "ar1_rho_0_5" else 0.75
         innovations = rng.standard_normal((trials, blocks))
         values = np.empty_like(innovations)
         values[:, 0] = innovations[:, 0]
-        scale = sqrt(1.0 - 0.5**2)
+        scale = sqrt(1.0 - rho**2)
         for index in range(1, blocks):
-            values[:, index] = 0.5 * values[:, index - 1] + scale * innovations[:, index]
+            values[:, index] = rho * values[:, index - 1] + scale * innovations[:, index]
         return values
     raise ValueError("unsupported innovation distribution")
 

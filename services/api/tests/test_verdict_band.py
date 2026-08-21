@@ -171,3 +171,35 @@ def test_missing_horizon_falls_back_rather_than_inventing_one():
     from app.engines.analyst_tools import _VIEW_BAND_PCT, view_band
     ann = 252 ** 0.5
     assert view_band(0.70 / ann, None) == (_VIEW_BAND_PCT, "fixed_legacy")
+
+
+# ---------------------------------------------------------------------------
+# XE verdicts must record the horizon their claim is made over
+# ---------------------------------------------------------------------------
+
+def test_xe_publishes_its_claim_horizon_and_it_matches_the_engine_constant():
+    """XE's view is P(beat sector) banded, computed from a distribution built at
+    _LEDGER_HORIZON_DAYS. The claim was always dated; the horizon was just never
+    written down, so all 449 stored rows looked unscoreable. This pins the two
+    together so they cannot drift."""
+    import app.engines.expectations.expectations_pipeline as xp
+    import inspect
+    src = inspect.getsource(xp)
+    assert '"claim_horizon_days": _LEDGER_HORIZON_DAYS' in src, \
+        "the published horizon must be the constant the aggregator actually uses"
+    assert xp._LEDGER_HORIZON_DAYS == 365
+
+
+def test_xe_claim_horizon_is_not_overloaded_onto_time_to_catalyst():
+    """time_to_catalyst_days is the LA's per-name judgement about WHEN a catalyst
+    lands. claim_horizon_days is the period the claim is EVALUATED over. Fusing
+    them would make two engines answering different questions look comparable."""
+    import inspect
+    import app.engines.expectations.expectations_pipeline as xp
+    src = inspect.getsource(xp)
+    # Search for the KEY ASSIGNMENT, not the bare name -- the first version of this
+    # test searched the raw source and failed on the explanatory comment directly
+    # above the code it was checking. A test that cannot tell code from prose is
+    # testing prose.
+    assert '"time_to_catalyst_days":' not in src
+    assert '"claim_horizon_days":' in src

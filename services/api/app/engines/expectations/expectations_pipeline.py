@@ -1183,6 +1183,22 @@ def _build_compat_row(symbol, region, now, spot, sector, distribution, cal,
         }
 
     checklist = {
+        # THE HORIZON THIS VERDICT'S CLAIM IS MADE OVER.
+        #
+        # The view is P(beat sector) banded (>=60 POSITIVE / <=40 NEGATIVE), and that
+        # probability is computed from the aggregator's distribution built at
+        # `_LEDGER_HORIZON_DAYS`. So the claim has always been a dated, benchmark-
+        # relative one — it was simply never written down, which made all 449 stored
+        # XE verdicts look undated and therefore unscoreable. (Measured 2026-08-22:
+        # 0/449 carried any horizon, against lead_analyst:v1 at 62/69.)
+        #
+        # NOT `time_to_catalyst_days`. That is the Lead Analyst's per-name judgement
+        # about WHEN a catalyst lands; this is the horizon the claim is EVALUATED
+        # over. Overloading one key with both would make the two engines' rows look
+        # comparable when they are answering different questions.
+        "claim_horizon_days": _LEDGER_HORIZON_DAYS,
+        "claim_horizon_basis": "xe_ledger_horizon",
+        "claim_reference": "sector",
         # the renderable diagnostics the frontend already reads
         "variant_perception": distribution.get("variant_perception"),
         "expected_return": distribution.get("expected_return"),

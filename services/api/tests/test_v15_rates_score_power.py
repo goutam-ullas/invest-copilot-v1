@@ -46,6 +46,18 @@ def test_heavy_tail_and_dependence_sensitivities_are_supported():
         distribution="ar1_rho_0_5",
     )
     assert 0.0 < dependent.power_by_standardized_effect["0.50"] < 1.0
+    highly_dependent = estimate_power_curve(
+        blocks=10,
+        standardized_effects=(0.5,),
+        trials=5_000,
+        seed=11,
+        distribution="ar1_rho_0_75",
+    )
+    assert 0.0 < highly_dependent.power_by_standardized_effect["0.50"] < 1.0
+    assert (
+        highly_dependent.power_by_standardized_effect["0.50"]
+        < dependent.power_by_standardized_effect["0.50"]
+    )
 
 
 def test_block_grid_reports_declared_seeds_and_uncertainty():
