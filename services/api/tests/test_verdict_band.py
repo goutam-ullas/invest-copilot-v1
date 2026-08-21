@@ -120,3 +120,54 @@ def test_effective_config_check_still_CATCHES_a_real_divergence(monkeypatch):
     r = _check_la_view_derivation()
     assert r["ok"] is False
     assert "DERIVED server-side" in r["detail"]
+
+
+# ---------------------------------------------------------------------------
+# view derivation uses the same band as the scorer
+# ---------------------------------------------------------------------------
+
+def test_derive_view_without_vol_is_byte_identical_to_legacy():
+    """Callers that supply neither vol nor horizon must be unchanged. The flag is
+    off and this must not alter a single live verdict."""
+    from app.engines.analyst_tools import _VIEW_BAND_PCT, _derive_view, view_band
+    assert view_band() == (_VIEW_BAND_PCT, "fixed_legacy")
+    assert _derive_view(111, 100) == "POSITIVE"
+    assert _derive_view(105, 100) == "NEUTRAL"
+    assert _derive_view(89, 100) == "NEGATIVE"
+
+
+def test_derive_view_band_scales_with_the_name():
+    from app.engines.analyst_tools import view_band
+    ann = 252 ** 0.5
+    calm, _ = view_band(0.12 / ann, 63)
+    wild, _ = view_band(0.70 / ann, 63)
+    assert wild / calm == pytest.approx(70 / 12, rel=0.05)
+
+
+def test_same_move_gives_DIFFERENT_verdicts_at_different_volatility():
+    """The point of the change. An +8% expected move is ~1.7 sigma for a 12%-vol
+    name and ~0.3 sigma for a 70%-vol name. The fixed band called both NEUTRAL,
+    discarding a real signal on the calm name."""
+    from app.engines.analyst_tools import _derive_view
+    ann = 252 ** 0.5
+    assert _derive_view(108, 100, 0.12 / ann, 63) == "POSITIVE"
+    assert _derive_view(108, 100, 0.70 / ann, 63) == "NEUTRAL"
+    assert _derive_view(108, 100) == "NEUTRAL"          # legacy: signal lost
+
+
+def test_basis_is_recorded_so_rows_are_comparable():
+    """A hit rate is meaningless without knowing which band produced it, and rows
+    scored under different bands are not comparable."""
+    from app.engines.analyst_tools import view_band
+    ann = 252 ** 0.5
+    assert view_band(0.35 / ann, 63)[1] == "vol_scaled"
+    assert view_band(None, 63)[1] == "fixed_legacy"
+    assert view_band(0.35 / ann, None)[1] == "fixed_legacy"   # no horizon -> not invented
+
+
+def test_missing_horizon_falls_back_rather_than_inventing_one():
+    """Targets are undated blends of a 5y DCF, NTM multiples and 12m street PTs, so
+    a horizon is often absent. Fall back and LABEL it; do not invent a horizon."""
+    from app.engines.analyst_tools import _VIEW_BAND_PCT, view_band
+    ann = 252 ** 0.5
+    assert view_band(0.70 / ann, None) == (_VIEW_BAND_PCT, "fixed_legacy")
