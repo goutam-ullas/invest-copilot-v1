@@ -534,3 +534,45 @@ def test_unsealed_fiscal_row_cannot_change_assembled_state(db_engine):
         after = mcs.compute_cycle_state("gb", as_of=ASOF, conn=conn)
     assert before["content_hash"] == after["content_hash"]
     assert after["fiscal_json"]["withheld"] == "source_ingest_manifest_seal_required"
+
+
+# --- staleness must survive release-dated projection rows ------------------
+
+def _mk_series_db(tmp_path, rows):
+    from sqlalchemy import create_engine
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path / 'cs.db'}")
+    run_migrations(engine=eng)
+    with eng.connect() as c:
+        for d, v, pub in rows:
+            c.execute(text(
+                "INSERT INTO macro_country_series (region, source, series_id, date, value, published_at) "
+                "VALUES ('us','fred','gdp_potential',:d,:v,:p)"), {"d": d, "v": v, "p": pub})
+        c.commit()
+    return eng
+
+
+def test_projection_rows_do_not_make_the_staleness_guard_inert(tmp_path):
+    """SABOTAGE: a dead ingest whose last CBO vintage is from 2015 still ships
+    projections dated 2036. Ageing off the newest ROW would read those as fresh
+    forever; the guard must age off the newest REALIZED observation."""
+    from app.engines.macro_cycle_state import _country_series
+
+    eng = _mk_series_db(tmp_path, [
+        ("2015-03-31", 100.0, "2015-08-25"),      # realized, 11 years stale
+        ("2036-12-31", 200.0, "2015-08-25"),      # projection from the same vintage
+    ])
+    with eng.connect() as c:
+        assert _country_series(c, "us", "gdp_potential", "2026-08-21") == []
+
+
+def test_fresh_projection_series_is_still_returned_with_its_future_rows(tmp_path):
+    from app.engines.macro_cycle_state import _country_series
+
+    eng = _mk_series_db(tmp_path, [
+        ("2026-06-30", 100.0, "2026-02-27"),      # realized and recent
+        ("2036-12-31", 200.0, "2026-02-27"),      # projection stays visible
+    ])
+    with eng.connect() as c:
+        got = _country_series(c, "us", "gdp_potential", "2026-08-21")
+    assert got == [("2026-06-30", 100.0), ("2036-12-31", 200.0)]

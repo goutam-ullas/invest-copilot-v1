@@ -9,7 +9,9 @@ CURRENCY — many FRED OECD-MEI mirrors are frozen (EA unemployment ended
 bis_client, and EA slack degrades to the Hamilton GDP gap).
 
 Persists to `macro_country_series` (source='fred') via the shared scoped
-upsert with documented publication lags.
+upsert with documented publication lags — except for the projection series in
+RELEASE_DATED_MIRRORS, which are stamped with real ALFRED release dates because
+a lag cannot describe when a forecast was published.
 """
 from __future__ import annotations
 
@@ -26,9 +28,16 @@ from .fiscal_client import _fetch_fredgraph
 log = logging.getLogger(__name__)
 
 # (fred_id, region, series_id, lag_days, observation_frequency)
-# Lags = documented release schedules, conservative. GDPPOT is a CBO projection
-# published ahead of time (lag 0) — but it REVISES twice a year; treated as an
-# accepted PIT approximation for gap computation (flagged in provenance).
+# Lags = documented release schedules, conservative.
+#
+# GDPPOT carries lag_days=0 but that value is NEVER USED: it is listed in
+# RELEASE_DATED_MIRRORS below and stamped from real ALFRED vintage dates instead.
+# Until 2026-08-21 the lag WAS used, which stamped published_at == date for all
+# 352 rows and made a PIT read at any historical anchor return today's revised
+# CBO estimate as though it had been available in real time. A lag is the wrong
+# instrument for a projection: CBO publishes a ten-year forward path in every
+# release, so the honest publication date is the release date, which for many
+# rows is YEARS BEFORE the observation date.
 COUNTRY_MIRRORS: tuple[tuple[str, str, str, int, str], ...] = (
     # US
     ("GDPPOT", "us", "gdp_potential", 0, "quarterly"),
@@ -57,6 +66,36 @@ COUNTRY_MIRRORS: tuple[tuple[str, str, str, int, str], ...] = (
 )
 
 
+# Series whose published_at comes from real ALFRED vintage dates, not a lag.
+# Keyed by fred_id. A series listed here is a PROJECTION: it describes periods
+# that have not happened yet, so "observation date + lag" is not an approximation
+# of its release date, it is a different quantity entirely.
+RELEASE_DATED_MIRRORS: frozenset[str] = frozenset({"GDPPOT"})
+
+
+def _release_dates_by_period_end(fred_id: str, frequency: str) -> dict[str, str] | None:
+    """First-release date per observation, re-keyed to the period-end dates the
+    spine stores. None if the release dates could not be established."""
+    from .fred_release_dates import first_release_dates
+
+    resolved = first_release_dates(fred_id)
+    if not resolved:
+        return None
+    out: dict[str, str] = {}
+    for obs_date, release_date in resolved["released"].items():
+        try:
+            out[_period_end(obs_date, frequency)] = release_date
+        except ValueError:
+            continue
+    if not out:
+        return None
+    log.info(
+        "country_indicators: %s dated from %d ALFRED vintages (floor %s, %d observations on it)",
+        fred_id, resolved["vintage_count"], resolved["archive_floor"], resolved["floor_count"],
+    )
+    return out
+
+
 def _period_end(observed_at: str, frequency: str) -> str:
     parsed = date.fromisoformat(observed_at)
     if frequency == "daily":
@@ -76,16 +115,24 @@ def run_country_indicator_ingest() -> dict:
     written: dict[str, int] = {}
     try:
         batches = []
+        undatable: list[str] = []
         for fred_id, region, series_id, lag_days, frequency in COUNTRY_MIRRORS:
             dated = dict(_fetch_fredgraph(fred_id))
             obs = [
                 {"ref_area": region.upper(), "period": _period_end(d, frequency), "value": v}
                 for d, v in dated.items()
             ]
-            batches.append((fred_id, region, series_id, lag_days, frequency, obs))
+            published_at_by_date = None
+            if fred_id in RELEASE_DATED_MIRRORS:
+                published_at_by_date = _release_dates_by_period_end(fred_id, frequency)
+                if published_at_by_date is None:
+                    undatable.append(f"{region}:{series_id}")
+            batches.append(
+                (fred_id, region, series_id, lag_days, frequency, obs, published_at_by_date)
+            )
         failed_series = sorted(
             f"{region}:{series_id}"
-            for _, region, series_id, _, _, obs in batches
+            for _, region, series_id, _, _, obs, _ in batches
             if not obs
         )
         if failed_series:
@@ -98,16 +145,37 @@ def run_country_indicator_ingest() -> dict:
                 "reason": "required_series_refresh_incomplete",
                 "historical_pit_authorized": False,
             }
+        if undatable:
+            # Deliberately fatal for the whole batch. The only alternatives are to
+            # stamp a projection with a lag — which is the exact defect this path
+            # was built to remove — or to write it with no published_at, which
+            # every consumer silently drops. Failing loudly leaves the existing
+            # rows untouched and makes the missing FRED_API_KEY visible.
+            return {
+                "ok": False,
+                "rows_written": 0,
+                "series": {},
+                "undatable_series": sorted(undatable),
+                "committed": False,
+                "reason": "release_dates_unavailable",
+                "historical_pit_authorized": False,
+            }
         eng = get_engine()
         with eng.connect() as conn:
-            for fred_id, region, series_id, lag_days, frequency, obs in batches:
+            for fred_id, region, series_id, lag_days, frequency, obs, pub_by_date in batches:
+                ref = (
+                    f"fred_alfred_release_dated:{fred_id}:{frequency}"
+                    if pub_by_date is not None
+                    else f"fred_current_snapshot:{fred_id}:{frequency}"
+                )
                 written[f"{region}:{series_id}"] = _persist_series(
                     conn,
                     source="fred",
                     series_id=series_id,
                     lag_days=lag_days,
                     obs=obs,
-                    source_ref=f"fred_current_snapshot:{fred_id}:{frequency}",
+                    source_ref=ref,
+                    published_at_by_date=pub_by_date,
                 )
             if any(count == 0 for count in written.values()):
                 conn.rollback()
@@ -116,7 +184,7 @@ def run_country_indicator_ingest() -> dict:
                     "committed": False, "reason": "normalized_persistence_incomplete",
                     "historical_pit_authorized": False,
                 }
-            governed_pairs = {(region, series_id) for _, region, series_id, _, _, _ in batches}
+            governed_pairs = {(region, series_id) for _, region, series_id, _, _, _, _ in batches}
             persisted_rows = [
                 dict(row) for row in conn.execute(
                     text(
@@ -130,7 +198,7 @@ def run_country_indicator_ingest() -> dict:
             seal_hash = _write_ingest_seal(
                 conn,
                 "country_indicators",
-                covered_regions=sorted({region for _, region, _, _, _, _ in batches}),
+                covered_regions=sorted({region for _, region, _, _, _, _, _ in batches}),
                 rows=persisted_rows,
             )
             conn.commit()

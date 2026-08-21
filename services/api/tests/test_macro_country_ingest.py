@@ -320,3 +320,111 @@ def test_bis_refresh_clears_omitted_optional_regional_rows(db_engine, monkeypatc
                 "WHERE region='ea' AND source='bis' AND series_id='dsr_private'"
             )
         ).scalar() == 0
+
+
+# --- projection series: real release dates, never a lag -------------------
+# The prod defect (audited 2026-08-20): all 352 gdp_potential rows were stamped
+# published_at == date, because the ingest applied a zero publication lag to a
+# CBO PROJECTION as though it were a measurement.
+
+def test_release_dated_series_uses_vintage_dates_not_the_lag(db_engine, monkeypatch):
+    from app.engines.macro_sources import country_indicators
+
+    monkeypatch.setattr(country_indicators, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(
+        country_indicators, "COUNTRY_MIRRORS",
+        (("GDPPOT", "us", "gdp_potential", 0, "quarterly"),),
+    )
+    monkeypatch.setattr(
+        country_indicators, "_fetch_fredgraph",
+        lambda sid: [("2020-01-01", 100.0), ("2030-01-01", 200.0)],
+    )
+    monkeypatch.setattr(
+        "app.engines.macro_sources.fred_release_dates.first_release_dates",
+        lambda fid: {
+            "fred_id": fid,
+            # CBO projected 2020Q1 in its 2010 release and 2030Q1 in its 2019 one.
+            "released": {"2020-01-01": "2010-01-26", "2030-01-01": "2019-08-21"},
+            "archive_floor": "1991-01-30", "floor_count": 0, "vintage_count": 60,
+        },
+    )
+    result = country_indicators.run_country_indicator_ingest()
+    assert result["ok"] is True, result
+
+    with db_engine.connect() as conn:
+        rows = dict(conn.execute(text(
+            "SELECT date, published_at FROM macro_country_series "
+            "WHERE series_id='gdp_potential' ORDER BY date"
+        )).fetchall())
+    # Period-end keyed, stamped with the release date — NOT date + 0.
+    assert rows == {"2020-03-31": "2010-01-26", "2030-03-31": "2019-08-21"}
+    for d, pub in rows.items():
+        assert pub != d, "published_at == date is the exact prod defect"
+
+
+def test_release_dates_unavailable_writes_nothing(db_engine, monkeypatch):
+    """SABOTAGE: with no FRED_API_KEY the resolver returns None. The ingest must
+    fail the whole batch rather than silently fall back to the zero lag."""
+    from app.engines.macro_sources import country_indicators
+
+    monkeypatch.setattr(country_indicators, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(
+        country_indicators, "COUNTRY_MIRRORS",
+        (
+            ("GDPPOT", "us", "gdp_potential", 0, "quarterly"),
+            ("UNRATE", "us", "unemployment", 7, "monthly"),
+        ),
+    )
+    monkeypatch.setattr(
+        country_indicators, "_fetch_fredgraph", lambda sid: [("2026-07-01", 4.0)]
+    )
+    monkeypatch.setattr(
+        "app.engines.macro_sources.fred_release_dates.first_release_dates",
+        lambda fid: None,
+    )
+    result = country_indicators.run_country_indicator_ingest()
+    assert result["ok"] is False
+    assert result["reason"] == "release_dates_unavailable"
+    assert result["undatable_series"] == ["us:gdp_potential"]
+    with db_engine.connect() as conn:
+        # The healthy sibling series is not written either — no partial state.
+        assert conn.execute(text("SELECT count(*) FROM macro_country_series")).scalar() == 0
+
+
+def test_persist_series_skips_dates_absent_from_the_release_map(db_engine):
+    """An undatable observation must be dropped, not lag-stamped."""
+    from app.engines.macro_sources import bis_client
+
+    with db_engine.connect() as conn:
+        n = bis_client._persist_series(
+            conn, source="fred", series_id="gdp_potential", lag_days=0,
+            obs=[
+                {"ref_area": "US", "period": "2020-03-31", "value": 1.0},
+                {"ref_area": "US", "period": "2021-03-31", "value": 2.0},
+            ],
+            source_ref="test",
+            published_at_by_date={"2020-03-31": "2010-01-26"},
+        )
+        conn.commit()
+        rows = conn.execute(text(
+            "SELECT date, published_at FROM macro_country_series ORDER BY date"
+        )).fetchall()
+    assert n == 1
+    assert rows == [("2020-03-31", "2010-01-26")]
+
+
+def test_persist_series_without_release_map_still_uses_the_lag(db_engine):
+    """The release-date path is additive: every other series is unchanged."""
+    from app.engines.macro_sources import bis_client
+
+    with db_engine.connect() as conn:
+        bis_client._persist_series(
+            conn, source="fred", series_id="unemployment", lag_days=7,
+            obs=[{"ref_area": "US", "period": "2020-03-31", "value": 1.0}],
+            source_ref="test",
+        )
+        conn.commit()
+        row = conn.execute(text(
+            "SELECT date, published_at FROM macro_country_series"
+        )).first()
+    assert row == ("2020-03-31", "2020-04-07")

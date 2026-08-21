@@ -167,7 +167,17 @@ def _country_series(conn, region: str, series_id: str, as_of: str, source: str |
         series = [(str(r[0])[:10], float(r[1])) for r in rows]
         if series:
             maximum_age = 300 if series_id.startswith("cofer_share_") else _SERIES_MAX_AGE_DAYS[series_id]
-            if (date_cls.fromisoformat(as_of) - date_cls.fromisoformat(series[-1][0])).days > maximum_age:
+            # Age off the newest REALIZED observation, not the newest row. A
+            # projection series (gdp_potential, release-dated from ALFRED since
+            # 2026-08-21) legitimately carries rows dated years into the future,
+            # and measuring staleness against those would peg the age at a
+            # negative number forever — the guard would never fire again even if
+            # the ingest died. For a backward-looking series every row already
+            # satisfies date <= as_of, so this is a no-op there.
+            realized = [d for d, _ in series if d <= as_of[:10]]
+            if not realized:
+                return []
+            if (date_cls.fromisoformat(as_of) - date_cls.fromisoformat(realized[-1])).days > maximum_age:
                 return []
         return series
     except Exception as e:

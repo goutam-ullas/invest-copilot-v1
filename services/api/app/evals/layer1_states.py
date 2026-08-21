@@ -31,10 +31,18 @@ PIT DISCIPLINE IS THE WHOLE VALUE
     failed its own first test. Score T3 states on COVERED windows only.
 
     Audited against prod 2026-08-20: bis / nyfed / treasurydirect / imf_cofer /
-    fiscaldata have ZERO rows with non-positive lag. `fred` has 352, and all 352
-    are `gdp_potential` — a revised CBO projection whose entire history is
-    stamped `published_at = date`, so a PIT read would pick up today's revised
-    estimate as if it had been available in real time. It is QUARANTINED below.
+    fiscaldata have ZERO rows with non-positive lag. `fred` had 352, and all 352
+    were `gdp_potential` — a revised CBO projection whose entire history was
+    stamped `published_at = date`, so a PIT read picked up today's revised
+    estimate as if it had been available in real time.
+
+    FIXED 2026-08-21. That series is a PROJECTION, and the ingest was applying a
+    (zero) publication lag to it as though it were a measurement. It is now
+    stamped from real ALFRED vintage dates — see
+    `macro_sources.fred_release_dates` for the retrieval and
+    `PROJECTION_SERIES` below for what is and is not fixed. The quarantine is
+    empty; the audit now applies the projection rule to that series rather than
+    excusing it.
 """
 from __future__ import annotations
 
@@ -51,11 +59,40 @@ LAYER1_STATES_VERSION = "layer1-states:v1"
 # Quarantine. A series lands here when its published_at cannot be trusted.
 # Quarantine is enforced in load_series, not left to callers to remember.
 # --------------------------------------------------------------------------
-PIT_QUARANTINE: dict[str, str] = {
+PIT_QUARANTINE: dict[str, str] = {}
+
+# --------------------------------------------------------------------------
+# Projection series. These describe periods that HAVE NOT HAPPENED YET, so
+# published_at < date is correct and expected, not a missing lag.
+# --------------------------------------------------------------------------
+# The default audit rule — "published_at <= date is a violation" — is a proxy for
+# "did someone forget the publication lag". It is only valid for a BACKWARD-LOOKING
+# measurement. CBO publishes a ten-year forward path of potential GDP in every
+# release, so most of its rows are legitimately stamped years before the period
+# they describe. Applying the default rule to a projection would flag correct data
+# forever, which is how a guard gets disabled and stops catching anything.
+#
+# For a projection the defect signature is exact: published_at == date means the
+# stamp is the observation date, i.e. the lag was applied (as zero) instead of a
+# real release date. That is the rule enforced below, and the sabotage test in
+# tests/test_layer1_states.py proves it still fires.
+PROJECTION_SERIES: dict[str, str] = {
     "gdp_potential": (
-        "published_at == date for all 352 rows (1949-2036). A revised CBO projection "
-        "series, so a PIT read returns today's vintage stamped as real-time. Audited "
-        "against prod 2026-08-20. Re-admit only once stamped with actual CBO release dates."
+        "CBO potential GDP (FRED GDPPOT). Stamped from real ALFRED vintage dates as of "
+        "2026-08-21 — 60 vintages, archive floor 1991-01-30, 172 of 352 observations sit "
+        "on that floor because they already existed in the first archived vintage. "
+        "183 rows are legitimately published BEFORE the period they describe. "
+        "RESIDUAL APPROXIMATION: only the DATE is point-in-time; the VALUE is the current "
+        "vintage, so a historical read gets today's estimate of a past quarter's potential. "
+        "Measured against the full ALFRED matrix, that residual is median 0.2-0.5% and p90 "
+        "1-2% once base-year rebasing is removed (max 12.6% at the 1999 vintage). "
+        "Storing true vintage VALUES for this series alone would be WORSE, not better: "
+        "GDPPOT is rebased (1990Q1 potential reads 4,146.6 in the 1991 vintage and 9,885.5 "
+        "in the 2026 one, a 2.4x level shift), and its only consumer divides it into a "
+        "current-vintage gdp_real to get an output gap. Mixing vintages across the "
+        "numerator and denominator would corrupt the gap by ~40%, versus ~0.3% from the "
+        "revision alone. Fixing the value properly means giving the whole FRED spine a "
+        "vintage dimension, which is a schema change and a separate piece of work."
     ),
 }
 
@@ -147,13 +184,20 @@ def load_series(conn, series_id: str, anchor: str, *, region: str = "us",
 def audit_pit(conn, *, region: str = "us") -> dict[str, Any]:
     """Per-series publication-lag audit. The guard that must be able to FAIL.
 
-    Returns violations (rows stamped published_at <= date) per series. A series
-    appearing here and NOT in PIT_QUARANTINE is an unguarded PIT leak.
+    Two rules, because two kinds of series:
+      - a MEASUREMENT is published after the period it describes, so any row with
+        published_at <= date is missing its lag;
+      - a PROJECTION is published before it, so only published_at == date — the
+        stamp being the observation date itself — is a defect.
+
+    A series with violations that is neither in PROJECTION_SERIES nor in
+    PIT_QUARANTINE is an unguarded PIT leak, and `ok` goes False.
     """
     try:
         rows = conn.execute(text("""
             SELECT source, series_id, COUNT(*) AS n,
-                   SUM(CASE WHEN published_at <= date THEN 1 ELSE 0 END) AS bad
+                   SUM(CASE WHEN published_at <= date THEN 1 ELSE 0 END) AS bad_le,
+                   SUM(CASE WHEN published_at = date THEN 1 ELSE 0 END) AS bad_eq
             FROM macro_country_series
             WHERE region = :rg AND published_at IS NOT NULL
             GROUP BY source, series_id
@@ -161,8 +205,15 @@ def audit_pit(conn, *, region: str = "us") -> dict[str, Any]:
     except Exception as e:
         return {"ok": False, "error": str(e)[:200]}
 
-    viol = {r[1]: {"source": r[0], "n": int(r[2]), "violations": int(r[3])}
-            for r in rows if int(r[3]) > 0}
+    viol: dict[str, dict[str, Any]] = {}
+    for source, series_id, n, bad_le, bad_eq in rows:
+        projection = series_id in PROJECTION_SERIES
+        bad = int(bad_eq) if projection else int(bad_le)
+        if bad > 0:
+            viol[series_id] = {
+                "source": source, "n": int(n), "violations": bad,
+                "rule": "published_at == date" if projection else "published_at <= date",
+            }
     unguarded = sorted(set(viol) - set(PIT_QUARANTINE))
     return {
         "ok": not unguarded,
@@ -170,6 +221,7 @@ def audit_pit(conn, *, region: str = "us") -> dict[str, Any]:
         "series_checked": len(rows),
         "series_with_violations": viol,
         "quarantined": sorted(PIT_QUARANTINE),
+        "projection_series": sorted(PROJECTION_SERIES),
         "unguarded_violations": unguarded,
     }
 

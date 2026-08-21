@@ -148,8 +148,26 @@ def fetch_bis_flow(flow: str, version: str, key: str) -> list[dict]:
         return []
 
 
-def _persist_series(conn, *, source: str, series_id: str, lag_days: int, obs: list[dict], source_ref: str) -> int:
-    """Scoped delete+reinsert per (region, source, series_id). Returns rows written."""
+def _persist_series(
+    conn,
+    *,
+    source: str,
+    series_id: str,
+    lag_days: int,
+    obs: list[dict],
+    source_ref: str,
+    published_at_by_date: dict[str, str] | None = None,
+) -> int:
+    """Scoped delete+reinsert per (region, source, series_id). Returns rows written.
+
+    `published_at` is normally observation date + `lag_days`, the documented-lag
+    approximation that is correct for a backward-looking measurement. Pass
+    `published_at_by_date` for a series with REAL release dates (a projection such
+    as CBO potential GDP, where a lag is not merely imprecise but wrong — see
+    `fred_release_dates`). A date absent from that map is SKIPPED rather than
+    falling back to the lag: an undatable row must not enter the spine, because
+    every consumer treats `published_at` as a knowledge date it can trust.
+    """
     by_region: dict[str, dict[str, float]] = {}
     for o in obs:
         d = _obs_date(o["period"])
@@ -162,7 +180,12 @@ def _persist_series(conn, *, source: str, series_id: str, lag_days: int, obs: li
     for region, dated in by_region.items():
         params = []
         for d, v in sorted(dated.items()):
-            pub = (datetime.fromisoformat(d) + timedelta(days=lag_days)).date().isoformat()
+            if published_at_by_date is not None:
+                pub = published_at_by_date.get(d)
+                if not pub:
+                    continue
+            else:
+                pub = (datetime.fromisoformat(d) + timedelta(days=lag_days)).date().isoformat()
             params.append(
                 {
                     "region": region,
