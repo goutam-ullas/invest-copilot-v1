@@ -283,18 +283,7 @@ STILL_OPERATIVE (or untagged — default weight 1.0) is unaffected; the
 overlay layers ON TOP of the V1 age signal, it never strengthens stale
 items beyond their freshness_score.
 
-## Assessment Decision Rules — view is derived, not chosen
-
-The view is NOT an agent parameter. finalize_report derives it server-side from
-the probability-weighted expected price:
-
-    expected_price = p_bull × target_high + p_base × target_base + p_bear × target_low
-    if expected_price > current * 1.10 → POSITIVE
-    if expected_price < current * 0.90 → NEGATIVE
-    else                                → NEUTRAL
-
-You DO NOT compute expected_price — the server does. Your job is to build the
-best scenario tree: three prices, three probabilities. The view falls out.
+{view_derivation_section}
 
 Three levers to express a bearish call (and symmetrically for bullish):
   1. Lower growth / margin in run_custom_dcf → moves target_base down
@@ -1080,6 +1069,60 @@ def _build_system_prompt(
     # import, so each run picks up the actual current date.
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
+# ---------------------------------------------------------------------------
+# View-derivation prompt section — MUST describe the behaviour that actually runs.
+#
+# This paragraph used to assert unconditionally that the view is derived
+# server-side. `LA_RECONCILE_VERDICT` defaults OFF, so it was not: the model was
+# told its view would be overridden and it was accepted instead. `effective_config`
+# flagged it CRITICAL (`la_view_derivation`) and it was still live.
+#
+# The fix is structural rather than a text edit — the section is SELECTED from the
+# live flag, so prompt and behaviour cannot diverge again whichever way the flag
+# goes. Editing the text alone would have closed today's gap and left the trap.
+# ---------------------------------------------------------------------------
+
+_VIEW_DERIVED_SECTION = """## Assessment Decision Rules — view is derived, not chosen
+
+The view is NOT an agent parameter. finalize_report derives it server-side from
+the probability-weighted expected price:
+
+    expected_price = p_bull × target_high + p_base × target_base + p_bear × target_low
+    if expected_price > current * 1.10 → POSITIVE
+    if expected_price < current * 0.90 → NEGATIVE
+    else                                → NEUTRAL
+
+You DO NOT compute expected_price — the server does. Your job is to build the
+best scenario tree: three prices, three probabilities. The view falls out.
+"""
+
+_VIEW_AGENT_CHOSEN_SECTION = """## Assessment Decision Rules — you choose the view, and it is kept
+
+Your `view` IS used as submitted. Nothing downstream overrides it, so it must be
+consistent with the scenario tree you built — a NEGATIVE alongside a target_base
+well above the current price is a contradiction that will be published as-is.
+
+Before you finalize, compute the check yourself:
+
+    expected_price = p_bull × target_high + p_base × target_base + p_bear × target_low
+    expected_price > current * 1.10 → your view should be POSITIVE
+    expected_price < current * 0.90 → your view should be NEGATIVE
+    else                            → your view should be NEUTRAL
+
+If your view disagrees with that arithmetic, either fix the scenario tree or say
+plainly in `caveats` why the headline differs from the probability-weighted price.
+"""
+
+
+def _view_derivation_section() -> str:
+    """The section matching the LIVE flag, so the prompt never lies about it."""
+    try:
+        from .analyst_tools import _reconcile_enabled
+        return _VIEW_DERIVED_SECTION if _reconcile_enabled() else _VIEW_AGENT_CHOSEN_SECTION
+    except Exception:  # never break prompt assembly over this
+        return _VIEW_AGENT_CHOSEN_SECTION
+
+
     return _SYSTEM_PROMPT_TEMPLATE.format(
         today=today_str,
         sector=sector or "Unknown",
@@ -1087,6 +1130,7 @@ def _build_system_prompt(
         market_cap=f"{market_cap / 1e9:,.1f}B" if market_cap else "N/A",
         calibration_section=cal_section,
         tool_sequence_section=tool_sequence_section,
+        view_derivation_section=_view_derivation_section(),
     )
 
 

@@ -71,3 +71,52 @@ def test_describe_carries_the_band_id_and_the_comparability_warning():
     assert d["band_id"] == BAND_ID
     assert "NOT" in d["comparability_warning"]
     assert d["k_sigma"] == NEUTRAL_BAND_K
+
+
+# ---------------------------------------------------------------------------
+# la_view_derivation — the prompt must describe the behaviour that runs
+# ---------------------------------------------------------------------------
+
+def test_prompt_view_section_tracks_the_live_flag(monkeypatch):
+    """The prompt asserted server-side view derivation unconditionally while
+    LA_RECONCILE_VERDICT defaulted OFF, so the model was told its view would be
+    overridden and it was accepted instead. The section is now SELECTED from the
+    flag, so the two cannot diverge whichever way it goes."""
+    import app.engines.analyst_tools as at
+    import app.engines.lead_analyst as la
+
+    monkeypatch.setattr(at, "_reconcile_enabled", lambda: True)
+    assert "view is derived, not chosen" in la._view_derivation_section()
+
+    monkeypatch.setattr(at, "_reconcile_enabled", lambda: False)
+    off = la._view_derivation_section()
+    assert "view is derived, not chosen" not in off
+    assert "you choose the view, and it is kept" in off
+
+
+def test_effective_config_check_is_coherent_in_BOTH_flag_states(monkeypatch):
+    """SABOTAGE both ways. The check previously string-searched the module source;
+    with both variants now living there it would have reported the claim asserted
+    forever and failed permanently — a false alarm is worse than the hole."""
+    import app.engines.analyst_tools as at
+    from app.evals.effective_config import _check_la_view_derivation
+
+    for enabled in (True, False):
+        monkeypatch.setattr(at, "_reconcile_enabled", lambda e=enabled: e)
+        r = _check_la_view_derivation()
+        assert r["ok"] is True, f"incoherent with flag={enabled}: {r['detail']}"
+        assert r["claim_asserted_in_prompt"] is enabled
+
+
+def test_effective_config_check_still_CATCHES_a_real_divergence(monkeypatch):
+    """And it must still fail when the prompt really does assert derivation with
+    the flag off — the original defect."""
+    import app.engines.analyst_tools as at
+    import app.engines.lead_analyst as la
+    from app.evals.effective_config import _check_la_view_derivation
+
+    monkeypatch.setattr(at, "_reconcile_enabled", lambda: False)
+    monkeypatch.setattr(la, "_view_derivation_section", lambda: la._VIEW_DERIVED_SECTION)
+    r = _check_la_view_derivation()
+    assert r["ok"] is False
+    assert "DERIVED server-side" in r["detail"]
