@@ -1,0 +1,7 @@
+# Regenerable from `python run.py` — 12MB of charts, HTML and multi-MB return
+# panels. The compact record (meta.json, oos_benchmarks.txt) is committed.
+out/*
+!out/meta.json
+!out/oos_benchmarks.txt
+# Fetched FRED/FMP series. Reproducible via data.py; not ours to redistribute.
+cache/
