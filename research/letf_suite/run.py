@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 import backtest as B
+import benchmarks as BM
 import indicators as I
 import strategies as S
 import synth
@@ -48,6 +49,15 @@ def run_all(panel, rf_d, feats, start=None, end=None, cost_bps=B.COST_BPS):
     m["kind"] = "benchmark"
     rows.append(m)
     curves["BH Nasdaq index (1x)"] = idx_eq
+
+    # The null that isolates SIGNAL from SIZING. Every other reference here runs at
+    # a different volatility from the book (BH TQQQ ~69%, index ~23%, book ~16%), so
+    # comparing against them alone credits the strategy with a vol reduction that
+    # targeting delivers on its own. See benchmarks.py.
+    # p/r, not panel/rf_d: run_all slices to [start:end], and a benchmark computed
+    # over a different window than the strategies is not a benchmark.
+    for _b in BM.rows(p, r, cost_bps=cost_bps):
+        rows.append(_b)
     return pd.DataFrame(rows), curves
 
 
