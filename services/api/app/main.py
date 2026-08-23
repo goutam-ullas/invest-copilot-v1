@@ -78,6 +78,7 @@ from .routes.health import router as health_router
 from .routes.engines import router as engines_router, public_router
 from .routes.pfic_public import router as pfic_public_router
 from .routes.workbench_public import router as workbench_public_router
+from .routes.diagnostic_public import router as diagnostic_public_router
 from .routes.symbol_extras import router as symbol_extras_router
 from .routes.macro import router as macro_router
 from .routes.news import router as news_router
@@ -145,6 +146,7 @@ app.include_router(health_router)
 app.include_router(public_router)   # public (no auth) — must come before engines_router
 app.include_router(pfic_public_router)  # public (no auth) — PFIC calculator
 app.include_router(workbench_public_router)  # public (no auth) — backtest workbench
+app.include_router(diagnostic_public_router)  # cross-border diagnostic
 app.include_router(engines_router)
 app.include_router(symbol_extras_router)
 app.include_router(macro_router)

@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from ..compliance import reviews
 from ..compliance.perimeter import with_authority
 from ..db import get_engine
 from ..engines.workbench import (
@@ -102,10 +103,13 @@ def workbench_universe():
     response is that there is nothing to backtest.
     """
     _require_enabled()
-    universe = admitted_universe()
+    # Instruments are admitted individually with a cited source; this review
+    # records whether that verification process has been signed off at all.
+    universe = admitted_universe() if reviews.is_cleared("share_class") else []
     return with_authority(
         {
             "instruments": universe,
+            "basis": reviews.basis("share_class"),
             "count": len(universe),
             "note": (
                 "Accumulating share classes only. Our price history is close-only, "

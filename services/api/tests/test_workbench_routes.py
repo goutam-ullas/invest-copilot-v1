@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
+from app.compliance import reviews
 from app.engines.workbench import backtest, preregistration
 from app.migrations.runner import run_migrations
 from app.routes import workbench_public
@@ -220,3 +221,24 @@ def test_runs_are_rate_limited(client, db_engine) -> None:
         for _ in range(limit + 2)
     ]
     assert 429 in codes
+
+
+def _clear_review(monkeypatch, key, state):
+    original = reviews.REGISTER[key]
+    monkeypatch.setitem(reviews.REGISTER, key, reviews.Review(**{**original.__dict__, "state": state}))
+
+
+def test_universe_is_empty_until_share_class_review_clears(client, db_engine) -> None:
+    """An admitted instrument is still withheld while the review is pending."""
+    body = client.get("/public/workbench/universe").json()
+    assert body["count"] == 0
+    assert body["basis"]["reviews"]["share_class"]["state"] == reviews.PENDING
+
+
+def test_universe_appears_once_the_review_clears(client, db_engine, monkeypatch) -> None:
+    _clear_review(monkeypatch, "share_class", reviews.ASSUMED)
+    body = client.get("/public/workbench/universe").json()
+    assert [i["symbol"] for i in body["instruments"]] == ["ACC"]
+    # Cleared by assumption, so the response still says so.
+    assert body["basis"]["fully_signed"] is False
+    assert body["basis"]["disclosures"]

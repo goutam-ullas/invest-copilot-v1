@@ -36,6 +36,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from ..compliance import reviews
 from ..compliance.perimeter import PerimeterViolation, with_authority
 from ..db import get_engine
 from ..engines.amfi_nav import fetch_scheme_by_slug, list_scheme_slugs, search_schemes
@@ -118,7 +119,9 @@ def _serving_state() -> tuple[bool, str]:
     """Whether results may be served, and why not when they may not."""
     if not PFIC_CALCULATOR_ENABLED:
         return False, "calculator_disabled"
-    if not rates.is_reviewed() and not PFIC_ALLOW_UNREVIEWED:
+    # The register is the authority; the local override remains for a dev
+    # environment that wants the surface without touching the register.
+    if not (rates.is_reviewed() or reviews.is_cleared("pfic_tax") or PFIC_ALLOW_UNREVIEWED):
         return False, "awaiting_tax_review"
     return True, ""
 
@@ -206,6 +209,7 @@ def pfic_status():
             "reason": reason or None,
             "review_status": rates.REVIEW_STATUS,
             "rates_version": rates.RATES_VERSION,
+            "basis": reviews.basis("pfic_tax"),
         }
     )
 
@@ -322,6 +326,7 @@ def pfic_calculate(payload: CalculateIn = Body(...)):
         )
 
     _record_funnel(payload, result)
+    result["basis"] = reviews.basis("pfic_tax")
 
     try:
         return with_authority(result)
