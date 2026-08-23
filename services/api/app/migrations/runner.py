@@ -1391,6 +1391,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260806_0250",
         module="app.migrations.versions.v20260822_0251_prediction_band_provenance",
     ),
+    Migration(
+        revision="20260823_0252",
+        down_revision="20260822_0251",
+        module="app.migrations.versions.v20260823_0252_pfic_foundation",
+    ),
 ]
 
 

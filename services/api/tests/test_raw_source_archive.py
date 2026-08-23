@@ -78,8 +78,12 @@ def sqlite_engine():
 
 
 def test_migration_is_registered_and_uses_native_binary_types() -> None:
-    migration = MIGRATIONS[-1]
-    assert migration.revision == "20260806_0250"
+    # Look the migration up by revision rather than taking MIGRATIONS[-1]:
+    # position in the list is not the invariant under test, and asserting on it
+    # makes this fail every time any unrelated migration is appended.
+    by_revision = {m.revision: m for m in MIGRATIONS}
+    migration = by_revision.get("20260806_0250")
+    assert migration is not None, "fund_raw_source_archives migration is not registered"
     assert migration.down_revision == "20260806_0249"
     assert migration.module.endswith("v20260806_0250_fund_raw_source_archives")
     assert dialect_types("sqlite")["bytes"] == "BLOB"
