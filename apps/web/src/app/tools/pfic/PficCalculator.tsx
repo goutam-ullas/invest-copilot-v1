@@ -23,6 +23,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 type Lot = { id: number; acquired: string; units: string; cost: string };
 
@@ -296,6 +297,11 @@ export default function PficCalculator({
             </p>
           )}
           <p>Talk to a qualified tax professional before acting on anything you see here.</p>
+          <p style={{ marginTop: 10 }}>
+            <Link href="/tools/diagnostic" style={{ color: "var(--accent)" }}>
+              See everything you hold measured together →
+            </Link>
+          </p>
         </footer>
       </div>
     </main>
