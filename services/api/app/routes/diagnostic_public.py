@@ -77,6 +77,9 @@ class DiagnosticIn(BaseModel):
     foreign_account_peak_value: float = Field(default=0.0, ge=0)
     foreign_tax_paid: float = Field(default=0.0, ge=0)
     holds_pfic: bool = False
+    holds_non_reporting_offshore_fund: bool = False
+    recently_arrived: bool = False
+    disposals_in_year: float = Field(default=0.0, ge=0)
 
 
 @router.get("/diagnostic/status")
@@ -91,8 +94,14 @@ def diagnostic_status():
         raise HTTPException(status_code=404, detail="Not available.")
     return with_authority(
         {
-            "available": reviews.is_cleared("us_securities"),
-            "basis": reviews.basis("us_securities", "india_securities"),
+            "corridors": {
+                "us": reviews.is_cleared("us_securities"),
+                "uk": reviews.is_cleared("uk_counsel"),
+                "nl": reviews.is_cleared("nl_counsel"),
+            },
+            "basis": reviews.basis(
+                "us_securities", "uk_counsel", "nl_counsel", "india_securities"
+            ),
             "register": reviews.summary(),
         }
     )
@@ -129,6 +138,9 @@ def diagnostic_report(payload: DiagnosticIn = Body(...)):
         foreign_tax_paid=payload.foreign_tax_paid,
         expense_ratios=expense_ratios,
         holds_pfic=payload.holds_pfic,
+        holds_non_reporting_offshore_fund=payload.holds_non_reporting_offshore_fund,
+        recently_arrived=payload.recently_arrived,
+        disposals_in_year=payload.disposals_in_year,
     )
 
     if not result.get("ok"):

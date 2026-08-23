@@ -258,3 +258,97 @@ def test_never_raises(cleared, monkeypatch) -> None:
         holdings=HOLDINGS, residence_country="us", spending_currency="USD", tax_year=2026
     )
     assert result["ok"] is False and "boom" in result["error"]
+
+
+# ------------------------------------------------------- three corridors
+
+
+def _all_corridors(monkeypatch):
+    for key in ("us_securities", "uk_counsel", "nl_counsel", "india_securities"):
+        _clear(monkeypatch, key, reviews.ASSUMED)
+
+
+def test_the_gate_fails_closed_for_every_residence(monkeypatch) -> None:
+    """Regression: an absent review must not mean an absent gate.
+
+    An earlier version looked up US only, so UK and NL residents received a full
+    personalised report with no clearance check at all.
+    """
+    for country in ("us", "uk", "nl"):
+        result = build_report(
+            holdings=HOLDINGS, residence_country=country,
+            spending_currency="USD", tax_year=2026,
+        )
+        assert result["ok"] is False, f"{country} served without clearance"
+        assert result["error"] == "awaiting_legal_review"
+
+
+def test_an_unmapped_residence_is_refused_not_served() -> None:
+    result = build_report(
+        holdings=HOLDINGS, residence_country="sg",
+        spending_currency="USD", tax_year=2026,
+    )
+    assert result["ok"] is False
+    assert result["error"] == "residence_country_not_supported"
+    assert set(result["supported"]) == {"us", "uk", "gb", "nl"}
+
+
+def test_each_corridor_is_gated_by_its_own_counsel(monkeypatch) -> None:
+    """Clearing one corridor must not clear the others."""
+    _clear(monkeypatch, "uk_counsel", reviews.ASSUMED)
+    uk = build_report(holdings=HOLDINGS, residence_country="uk",
+                      spending_currency="GBP", tax_year=2026)
+    nl = build_report(holdings=HOLDINGS, residence_country="nl",
+                      spending_currency="EUR", tax_year=2026)
+    assert uk["ok"] is True
+    assert nl["ok"] is False and nl["review"] == "nl_counsel"
+
+
+def test_all_three_corridors_serve_when_cleared(monkeypatch) -> None:
+    _all_corridors(monkeypatch)
+    for country, currency in (("us", "USD"), ("uk", "GBP"), ("nl", "EUR")):
+        result = build_report(
+            holdings=HOLDINGS, residence_country=country,
+            spending_currency=currency, tax_year=2026,
+        )
+        assert result["ok"] is True, f"{country} failed"
+        assert result["obligations"]["triggered_count"] > 0
+        assert result["basis"]["fully_signed"] is False
+
+
+def test_corridors_produce_different_obligations(monkeypatch) -> None:
+    """A UK report that looked like a US one would be worthless."""
+    _all_corridors(monkeypatch)
+    codes = {}
+    for country in ("us", "uk", "nl"):
+        result = build_report(
+            holdings=HOLDINGS, residence_country=country,
+            spending_currency="USD", tax_year=2026, holds_pfic=True,
+            holds_non_reporting_offshore_fund=True, disposals_in_year=5000,
+        )
+        codes[country] = {o["code"] for o in result["obligations"]["triggered"]}
+    assert codes["us"] & codes["uk"] == set()
+    assert codes["us"] & codes["nl"] == set()
+    assert "form_8621" in codes["us"]
+    assert "uk_non_reporting_fund" in codes["uk"]
+    assert "nl_box3_2028" in codes["nl"]
+
+
+def test_uk_non_reporting_fund_is_conditional_not_automatic(monkeypatch) -> None:
+    """The UK analogue of the PFIC trap only fires when the holding warrants it."""
+    _all_corridors(monkeypatch)
+    without = build_report(
+        holdings=HOLDINGS, residence_country="uk", spending_currency="GBP",
+        tax_year=2026, holds_non_reporting_offshore_fund=False,
+    )
+    codes = {o["code"] for o in without["obligations"]["triggered"]}
+    assert "uk_non_reporting_fund" not in codes
+    not_codes = {o["code"] for o in without["obligations"]["not_triggered"]}
+    assert "uk_non_reporting_fund" in not_codes
+
+
+def test_gb_is_accepted_as_uk(monkeypatch) -> None:
+    _clear(monkeypatch, "uk_counsel", reviews.ASSUMED)
+    result = build_report(holdings=HOLDINGS, residence_country="gb",
+                          spending_currency="GBP", tax_year=2026)
+    assert result["ok"] is True

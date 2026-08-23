@@ -79,8 +79,15 @@ _US: tuple[Obligation, ...] = (
     ),
 )
 
-# Residence-country obligations, kept deliberately high level: these are
-# jurisdiction-specific and their detail belongs with local counsel.
+# Residence-country obligations.
+#
+# The UK entry that matters most is the non-reporting offshore fund rule. It is
+# the UK's analogue of the PFIC trap and catches the same people for the same
+# reason: an Indian mutual fund will almost never have applied for UK reporting
+# fund status, so a gain on disposal is an "offshore income gain" taxed at
+# income tax rates rather than the lower capital gains rates, with no annual
+# exempt amount. Holders discover this at disposal, exactly as US holders
+# discover PFIC.
 _RESIDENCE: dict[str, tuple[Obligation, ...]] = {
     "nl": (
         Obligation(
@@ -88,22 +95,75 @@ _RESIDENCE: dict[str, tuple[Obligation, ...]] = {
             title="Netherlands Box 3 declaration",
             corridor="nl",
             trigger="holds_investment_assets_as_nl_resident",
-            threshold_note="Worldwide investment assets are declarable. The basis "
-                           "changes from a deemed return to actual return from "
-                           "1 January 2028, which alters what must be tracked.",
-            source="Wet inkomstenbelasting 2001; Wet werkelijk rendement box 3",
+            threshold_note="Worldwide investment assets are declarable above the "
+                           "tax-free allowance. Assets are reported at their value "
+                           "on 1 January of the tax year.",
+            source="Wet inkomstenbelasting 2001, hoofdstuk 5",
+        ),
+        Obligation(
+            code="nl_box3_2028",
+            title="Box 3 transition to actual return (from 2028)",
+            corridor="nl",
+            trigger="holds_investment_assets_as_nl_resident",
+            threshold_note="From 1 January 2028 the deemed-return basis is replaced "
+                           "by tax on actual return. Records sufficient to compute "
+                           "real gains, income and costs become necessary in a way "
+                           "they are not under the current regime.",
+            source="Wet werkelijk rendement box 3 (passed Tweede Kamer 12 Feb 2026; "
+                   "Eerste Kamer passage and final parameters outstanding)",
+        ),
+        Obligation(
+            code="nl_foreign_assets",
+            title="Foreign assets within the Dutch return",
+            corridor="nl",
+            trigger="holds_assets_outside_nl",
+            threshold_note="Non-Dutch holdings are declared within Box 3; double "
+                           "taxation relief may apply under the relevant treaty.",
+            source="Belastingdienst guidance on buitenlands vermogen",
         ),
     ),
     "uk": (
         Obligation(
+            code="uk_non_reporting_fund",
+            title="Non-reporting offshore fund (offshore income gain)",
+            corridor="uk",
+            trigger="holds_offshore_fund_without_uk_reporting_status",
+            threshold_note="A gain on disposing of a fund without UK reporting fund "
+                           "status is charged to income tax rather than capital "
+                           "gains tax, and the capital gains annual exempt amount "
+                           "does not apply. Indian mutual funds rarely hold this "
+                           "status.",
+            source="Offshore Funds (Tax) Regulations 2009; HMRC IFM12000",
+        ),
+        Obligation(
             code="uk_sa106",
-            title="UK Self Assessment foreign pages (SA106)",
+            title="Self Assessment foreign pages (SA106)",
             corridor="uk",
             trigger="holds_foreign_income_or_gains_as_uk_resident",
-            threshold_note="Foreign income and gains are reportable; the treatment "
-                           "of pre-arrival wealth changed with the abolition of the "
-                           "remittance basis.",
+            threshold_note="Foreign income and gains are reportable, with foreign "
+                           "tax credit relief claimed on the same pages.",
             source="HMRC SA106 notes",
+        ),
+        Obligation(
+            code="uk_sa108",
+            title="Self Assessment capital gains pages (SA108)",
+            corridor="uk",
+            trigger="disposals_above_reporting_threshold",
+            threshold_note="Required where chargeable gains exceed the annual exempt "
+                           "amount, or where disposal proceeds exceed the reporting "
+                           "threshold even if no tax is due.",
+            source="HMRC SA108 notes",
+        ),
+        Obligation(
+            code="uk_fig",
+            title="Foreign income and gains regime for new arrivals",
+            corridor="uk",
+            trigger="recently_uk_resident_after_period_abroad",
+            threshold_note="The remittance basis was abolished from 6 April 2025 and "
+                           "replaced by a four-year regime for qualifying new "
+                           "arrivals. Whether it applies depends on the preceding "
+                           "years of non-residence.",
+            source="Finance Act 2025; HMRC guidance on the FIG regime",
         ),
     ),
 }
@@ -117,6 +177,9 @@ def assess(
     foreign_assets_year_end_value: float,
     holds_pfic: bool,
     foreign_tax_paid: float,
+    holds_non_reporting_offshore_fund: bool = False,
+    recently_arrived: bool = False,
+    disposals_in_year: float = 0.0,
 ) -> dict:
     """Which reporting obligations a position of this shape triggers.
 
@@ -170,8 +233,36 @@ def assess(
                 f"Foreign tax of {foreign_tax_paid:,.0f} was recorded as paid or withheld.",
             )
 
-        for obligation in _RESIDENCE.get(residence, ()):  # residence-country side
-            record(obligation, True, f"Resident in {residence.upper()} holding investment assets.")
+        # Residence-country side. Most entries fire on residence alone; the UK
+        # ones that depend on facts about the holdings are keyed individually,
+        # because reporting everything as triggered would make the list useless.
+        conditional = {
+            "uk_non_reporting_fund": (
+                holds_non_reporting_offshore_fund,
+                "One or more holdings appear to be offshore funds without UK "
+                "reporting status."
+                if holds_non_reporting_offshore_fund
+                else "No non-reporting offshore fund was identified.",
+            ),
+            "uk_fig": (
+                recently_arrived,
+                "Recently UK resident after a period abroad."
+                if recently_arrived
+                else "Not flagged as a recent arrival.",
+            ),
+            "uk_sa108": (
+                disposals_in_year > 0,
+                f"Disposals of {disposals_in_year:,.0f} were recorded in the year."
+                if disposals_in_year > 0
+                else "No disposals were recorded in the year.",
+            ),
+        }
+        for obligation in _RESIDENCE.get(residence, ()):
+            fires, because = conditional.get(
+                obligation.code,
+                (True, f"Resident in {residence.upper()} holding investment assets."),
+            )
+            record(obligation, fires, because)
 
         if residence != "us" and residence not in _RESIDENCE:
             return {

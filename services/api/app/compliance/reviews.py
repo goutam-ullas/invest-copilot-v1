@@ -118,6 +118,31 @@ REGISTER: dict[str, Review] = {
             "whether it falls outside 'investment advice'."
         ),
     ),
+    "uk_counsel": Review(
+        key="uk_counsel",
+        title="UK counsel opinion on the diagnostic",
+        reviewer_type="UK financial services lawyer",
+        unblocks=("diagnostic_uk",),
+        state=_state_from_env("uk_counsel", PENDING),
+        notes=(
+            "Two questions, not one: whether the diagnostic stays outside advising "
+            "on investments under RAO Article 53, and separately whether anything "
+            "in it is a financial promotion under s.21 FSMA, which bites even when "
+            "something is not advice."
+        ),
+    ),
+    "nl_counsel": Review(
+        key="nl_counsel",
+        title="Dutch counsel opinion on the diagnostic",
+        reviewer_type="Dutch financial services lawyer (AFM perimeter)",
+        unblocks=("diagnostic_nl",),
+        state=_state_from_env("nl_counsel", PENDING),
+        notes=(
+            "MiFID II's trigger is a personal recommendation on a specific "
+            "financial instrument. The diagnostic names no instrument, which is "
+            "the narrowest of the four perimeters -- but narrowest is not none."
+        ),
+    ),
     "share_class": Review(
         key="share_class",
         title="Share-class verification for the workbench universe",

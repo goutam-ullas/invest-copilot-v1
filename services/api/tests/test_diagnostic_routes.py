@@ -71,8 +71,14 @@ def test_report_is_503_while_counsel_is_outstanding(client) -> None:
 
 def test_status_is_candid_about_the_register(client) -> None:
     body = client.get("/diagnostic/status").json()
-    assert body["available"] is False
+    assert body["corridors"] == {"us": False, "uk": False, "nl": False}
     assert "us_securities" in body["register"]["pending"]
+
+
+def test_status_reports_each_corridor_independently(client, monkeypatch) -> None:
+    _clear(monkeypatch, "uk_counsel", reviews.ASSUMED)
+    body = client.get("/diagnostic/status").json()
+    assert body["corridors"] == {"us": False, "uk": True, "nl": False}
 
 
 # ------------------------------------------------------- serving
@@ -137,13 +143,16 @@ def test_a_bad_currency_is_rejected(client, cleared) -> None:
     assert client.post("/diagnostic/report", json=payload).status_code == 422
 
 
-def test_an_unsupported_residence_is_a_422(client, cleared) -> None:
+def test_an_unsupported_residence_is_refused(client, cleared) -> None:
+    """Regression: a residence with no counsel review must be refused, not served.
+
+    This previously returned a full personalised report, because the gate looked
+    up the US review only and treated a missing one as no gate at all.
+    """
     payload = {**BODY, "residence_country": "SG"}
     response = client.post("/diagnostic/report", json=payload)
-    # No corridor clearance exists for SG, so the report itself still builds but
-    # obligations are unavailable rather than invented.
-    assert response.status_code == 200
-    assert "obligations_unavailable" in response.json()
+    assert response.status_code == 422
+    assert response.json()["error"] == "residence_country_not_supported"
 
 
 def test_holdings_are_not_persisted(client, cleared) -> None:

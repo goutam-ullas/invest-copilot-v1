@@ -33,6 +33,21 @@ ENGINE_VERSION = "diagnostic_report:v1"
 
 _INDIA_MARKERS = {"IN", "IND", "INDIA"}
 
+# Residence country -> the counsel review that must clear before we will produce
+# a personalised report for someone living there.
+#
+# Fail closed. An earlier version looked up US only and left everything else
+# ungated, so a UK or Dutch resident received a full personalised diagnostic
+# with no clearance check at all -- an absent review silently became an absent
+# gate, which is the exact inverse of every other decision in this product. A
+# residence not in this map is now refused rather than served.
+_RESIDENCE_REVIEW: dict[str, str] = {
+    "us": "us_securities",
+    "uk": "uk_counsel",
+    "gb": "uk_counsel",
+    "nl": "nl_counsel",
+}
+
 
 def _touches_indian_assets(holdings: list[Holding]) -> bool:
     return any((h.country or "").upper() in _INDIA_MARKERS for h in holdings)
@@ -48,6 +63,9 @@ def build_report(
     foreign_tax_paid: float = 0.0,
     expense_ratios: dict[str, float] | None = None,
     holds_pfic: bool = False,
+    holds_non_reporting_offshore_fund: bool = False,
+    recently_arrived: bool = False,
+    disposals_in_year: float = 0.0,
 ) -> dict:
     """Produce the diagnostic. Always returns ``{"ok": bool, ...}``; never raises."""
     try:
@@ -62,8 +80,18 @@ def build_report(
 
         # Corridor clearance. The residence-country side gates the report as a
         # whole; the Indian side gates only the section that touches it.
-        residence_review = "us_securities" if residence == "us" else None
-        if residence_review and not reviews.is_cleared(residence_review):
+        residence_review = _RESIDENCE_REVIEW.get(residence)
+        if residence_review is None:
+            return {
+                "ok": False,
+                "error": "residence_country_not_supported",
+                "supported": sorted(set(_RESIDENCE_REVIEW)),
+                "detail": (
+                    "We produce diagnostics only for residences where counsel has "
+                    "considered the perimeter. Yours is not one of them yet."
+                ),
+            }
+        if not reviews.is_cleared(residence_review):
             return {
                 "ok": False,
                 "error": "awaiting_legal_review",
@@ -100,6 +128,9 @@ def build_report(
             foreign_assets_year_end_value=foreign_year_end,
             holds_pfic=holds_pfic,
             foreign_tax_paid=foreign_tax_paid,
+            holds_non_reporting_offshore_fund=holds_non_reporting_offshore_fund,
+            recently_arrived=recently_arrived,
+            disposals_in_year=disposals_in_year,
         )
         if assessment.get("ok"):
             report["obligations"] = assessment
@@ -134,7 +165,7 @@ def build_report(
             report["withheld_sections"] = withheld
 
         relied_on = [k for k in (residence_review, "india_securities" if india_relevant else None) if k]
-        report["basis"] = reviews.basis(*relied_on) if relied_on else {"reviews": {}, "fully_signed": True, "disclosures": []}
+        report["basis"] = reviews.basis(*relied_on)
         report["scope"] = _SCOPE
 
         # The report is measurement only; prove it before returning.
