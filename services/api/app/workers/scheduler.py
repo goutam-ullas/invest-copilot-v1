@@ -3292,6 +3292,22 @@ def job_options_archive():
         log.exception("scheduler: options_archive failed: %s", e)
 
 
+def job_amfi_nav_refresh():
+    """Ingest AMFI's daily NAV dump for the Indian mutual fund universe.
+
+    Feeds the PFIC calculator. AMFI publishes end-of-day, so this runs after the
+    Indian market close with margin (14:00 UTC ~= 19:30 IST). History backfill
+    stays a manual script — it walks years of windows and should not be on a
+    timer."""
+    log.info("scheduler: starting amfi_nav_refresh")
+    try:
+        from app.engines.amfi_nav import refresh_scheme_list
+        result = refresh_scheme_list()
+        log.info("scheduler: amfi_nav_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: amfi_nav_refresh failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -4670,6 +4686,15 @@ def start_scheduler():
         job_s1_scanner,
         CronTrigger(hour=5, minute=30),
         id="s1_scanner",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
+    sched.add_job(
+        job_amfi_nav_refresh,
+        CronTrigger(hour=14, minute=15),
+        id="amfi_nav_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
