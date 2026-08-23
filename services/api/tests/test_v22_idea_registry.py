@@ -21,16 +21,24 @@ def test_initial_registry_is_valid_owner_approved_governance_only():
 
     assert registry.validate_idea_registry(payload) == ()
     assert summary["valid"] is True
-    assert summary["entry_count"] == 13
+    assert summary["entry_count"] == 14
     assert summary["capital_authority_present"] is False
     assert summary["state_counts"]["BASELINE_SPINE_INPUT"] == 1
     assert summary["state_counts"]["HISTORICALLY_SURVIVED"] == 1
     assert summary["state_counts"]["FORWARD_EVIDENCE"] == 1
-    assert summary["state_counts"]["RETIRED"] == 4
+    assert summary["state_counts"]["RETIRED"] == 5
     assert summary["state_counts"]["UNRESOLVED"] == 3
     assert payload["status"] == registry.REGISTRY_STATUS
     assert payload["authority"] == registry.REGISTRY_AUTHORITY
     assert payload["state_policy"] == registry.STATE_POLICY
+    tactical = next(
+        entry for entry in payload["entries"]
+        if entry["idea_id"] == "v22-daily-tactical-overlay"
+    )
+    assert tactical["evidence_state"] == "RETIRED"
+    assert tactical["pilot_authority"] is False
+    assert tactical["production_authority"] is False
+    assert tactical["allocation_authority"] is False
 
 
 def test_registry_authority_cannot_be_widened():

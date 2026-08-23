@@ -67,12 +67,16 @@ def _check_la_view_derivation() -> dict:
     from ..engines import analyst_tools as at
     from ..engines import lead_analyst as la
 
+    # Test the ASSEMBLED section, not the module source. Both variants now exist
+    # as constants in that source, so a source-level string search would report the
+    # claim asserted forever and fail whenever the flag is off — the check would
+    # have become a permanent false alarm, which is worse than the hole it closes.
     claim_marker = "view is derived, not chosen"
     try:
-        src = inspect.getsource(la)
+        section = la._view_derivation_section()
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "detail": f"could not read lead_analyst source: {e}"}
-    asserted = claim_marker in src
+        return {"ok": False, "detail": f"could not assemble the prompt section: {e}"}
+    asserted = claim_marker in section
     enabled = bool(at._reconcile_enabled())
     return {
         "ok": (not asserted) or enabled,
@@ -81,7 +85,10 @@ def _check_la_view_derivation() -> dict:
         "detail": ("prompt tells the model its view is DERIVED server-side while "
                    "LA_RECONCILE_VERDICT is off — the model's own view is accepted and "
                    "treated as authoritative"
-                   if (asserted and not enabled) else "coherent"),
+                   if (asserted and not enabled)
+                   else ("coherent — prompt says the view is agent-chosen and the flag "
+                         "is off" if not asserted and not enabled
+                         else "coherent — prompt says derived and the flag is on")),
     }
 
 

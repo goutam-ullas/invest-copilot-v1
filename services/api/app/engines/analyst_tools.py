@@ -7526,10 +7526,44 @@ def _build_canonical_thesis(
     return "\n".join(lines)
 
 
-def _derive_view(expected_price: float, current_price: float) -> str:
+def view_band(daily_vol: float | None = None,
+              horizon_days: float | None = None) -> tuple[float, str]:
+    """The half-width separating NEUTRAL from directional, and which rule produced it.
+
+    Returns `(band, basis)`. `basis` is recorded on the verdict so a scored row can
+    say which band produced it — a hit rate is meaningless without that, and two
+    rows scored under different bands are not comparable.
+
+    WHY THIS IS NOT A CONSTANT
+        `_VIEW_BAND_PCT = 0.10` called anything within ±10% NEUTRAL for every name
+        at every horizon. Measured on the 1,659-prediction scored cohort, per-name
+        mean |excess 3m move| runs 2.4% (p10) to 34.8% (p90) — a **14.4× spread**.
+        One constant cannot fit both ends, so a fixed band makes NEUTRAL a
+        *different claim for every name*. See
+        `docs/forecasting/result-ws5-neutral-band-2026-08-21.md`.
+
+    WHY IT STILL FALLS BACK
+        A vol-scaled band needs BOTH a volatility and a horizon. The targets this
+        derivation consumes are undated blends of a 5y DCF, NTM multiples and 12m
+        street PTs, so a horizon is often absent. Rather than invent one, the fixed
+        band is used and *labelled* `fixed_legacy`, so rows that could not be scaled
+        are identifiable instead of silently mixed in with rows that could.
+    """
+    from .verdict_band import neutral_band
+    if daily_vol is not None and horizon_days:
+        b = neutral_band(daily_vol, horizon_days)
+        if b is not None:
+            return b, "vol_scaled"
+    return _VIEW_BAND_PCT, "fixed_legacy"
+
+
+def _derive_view(expected_price: float, current_price: float,
+                 daily_vol: float | None = None,
+                 horizon_days: float | None = None) -> str:
     """Derive POSITIVE/NEUTRAL/NEGATIVE from expected vs current price.
 
-    The ±10% band matches the Assessment Decision Rules in the LA prompt.
+    Band is vol-scaled when a volatility and horizon are supplied, else the legacy
+    ±10%. Callers that pass neither get byte-identical behaviour to before.
     Guards against divide-by-zero and nonsense inputs; defaults NEUTRAL.
     """
     try:
@@ -7538,9 +7572,10 @@ def _derive_view(expected_price: float, current_price: float) -> str:
         pct = (float(expected_price) - float(current_price)) / float(current_price)
     except (TypeError, ValueError):
         return "NEUTRAL"
-    if pct >= _VIEW_BAND_PCT:
+    band, _basis = view_band(daily_vol, horizon_days)
+    if pct >= band:
         return "POSITIVE"
-    if pct <= -_VIEW_BAND_PCT:
+    if pct <= -band:
         return "NEGATIVE"
     return "NEUTRAL"
 

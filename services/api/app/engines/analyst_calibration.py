@@ -370,16 +370,48 @@ def _benchmark_return(
     return result
 
 
-def _is_hit(view: str | None, move: float) -> bool:
+# The band a row was scored under. `fixed:v0` is the historical +/-5% constant;
+# `neutral-band:v1` is scaled to the name's excess-return sigma and the claim's
+# horizon. Rows scored under different bands are NOT comparable, and mixing them
+# in one aggregate produces a number that means nothing — see `assert_single_band`.
+BAND_FIXED_V0 = "fixed:v0"
+
+
+def _is_hit(view: str | None, move: float, band: float | None = None) -> bool:
     """Directional hit for a realized move. `move` is absolute (vs entry) for the
     absolute scorer and excess (vs benchmark) for the relative one — the
-    predicate is identical, only the input changes."""
+    predicate is identical, only the input changes.
+
+    `band` is the NEUTRAL half-width. None keeps the legacy fixed constant, so
+    every existing caller is byte-identical.
+    """
     pred_dir = _DIRECTION_MAP.get(view, 0)
     if pred_dir == 0:            # HOLD / NEUTRAL — "no material divergence"
-        return abs(move) < _HOLD_HIT_BAND
+        return abs(move) < (_HOLD_HIT_BAND if band is None else band)
     if pred_dir > 0:
         return move > 0
     return move < 0
+
+
+def assert_single_band(band_ids) -> str:
+    """Guard for any aggregate over scored rows. Raises when the set spans more
+    than one band.
+
+    A NEUTRAL hit rate is a function of the band as much as of the analyst:
+    the fixed +/-5% band captured 24.0% of realised moves, and a band at each
+    name's own median move captures ~50% BY CONSTRUCTION. Averaging rows from
+    both produces a number that describes neither population.
+
+    This is a hard failure rather than a warning because the resulting number
+    looks entirely reasonable — there is nothing in it to notice.
+    """
+    seen = {b for b in band_ids if b is not None}
+    if len(seen) > 1:
+        raise ValueError(
+            f"refusing to aggregate across {len(seen)} bands: {sorted(seen)}. "
+            "Hit rates are only comparable within one band — group by band_id, "
+            "or score the cohort forward under a single band.")
+    return next(iter(seen)) if seen else BAND_FIXED_V0
 
 
 def _brier(conviction: Any, hit: bool) -> float | None:

@@ -388,6 +388,10 @@ PRE_REGISTRATION: dict[str, Any] = {
             # Omitting them would have left every cell unable to say whether it
             # was priced before or after the repair -- exactly the hole this
             # fingerprint exists to close.
+            # Fix D, added 2026-08-21 with the channel itself, not when enabled.
+            # Adding it at enable-time would leave every cell accrued in between
+            # unable to say which kernel priced it.
+            "margin_headroom": "XE_INVERSION_MARGIN_HEADROOM_ENABLED",
             "margin_start_latest": "XE_INVERSION_MARGIN_START_LATEST",
             "nwc_operating_only": "XE_NWC_OPERATING_ONLY",
             "growth_reinvestment": "XE_INVERSION_GROWTH_REINVESTMENT",

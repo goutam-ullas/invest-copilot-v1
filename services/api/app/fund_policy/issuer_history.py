@@ -144,6 +144,25 @@ SOURCES = {
         minimum_observations=2500,
         expected_use_of_income="Distributing",
     ),
+    "long-nominal-government-bonds-ishares-eur-15-30": IssuerSource(
+        instrument_id="long-nominal-government-bonds-ishares-eur-15-30",
+        sleeve="nominal_government_bonds_candidate",
+        isin="IE00B1FZS913",
+        provider="BlackRock iShares",
+        source_url=(
+            "https://www.blackrock.com/varnish-api/uk-retail01-product-data/"
+            "product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&"
+            "appSubType=ISHARES&targetSite=ishares-uk&locale=en_GB&portfolioId=251735&"
+            "component=fundDownloadV2&userType=institutional"
+        ),
+        source_format="blackrock_spreadsheetml_growth",
+        currency="EUR",
+        series_semantics="official_growth_of_hypothetical_10000_total_return",
+        expected_name="iShares € Govt Bond 15-30yr UCITS ETF",
+        inception_date="2006-12-08",
+        minimum_observations=2500,
+        expected_use_of_income="Distributing",
+    ),
     "gold-ishares-physical-gold-etc": IssuerSource(
         instrument_id="gold-ishares-physical-gold-etc",
         sleeve="gold",

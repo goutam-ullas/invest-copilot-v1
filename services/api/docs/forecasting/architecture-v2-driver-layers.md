@@ -155,7 +155,13 @@ The original grading was right.
 **So S3 is not a flag flip.** The discount-rate channel has to be built for exactly the
 growth and cyclical population the existing channels exclude.
 
-**Gate:** criterion (b), the between-sector component of implied-CAGR dispersion — with a
+**Gate:** criterion (b) is **RETIRED** as of 2026-08-21 — the statistic is not
+distinguishable from its own permutation null at n=85/9 sectors (observed 0.141, null p95
+0.181, p=0.161), so it cannot adjudicate a channel. See
+`result-b41-criterion-b-retired-2026-08-21.md`. A replacement must be a per-name
+attribution observable with power computed before the bar is set. The underlying defect is
+unaffected: it rests on the code structure and on the af orth-IC measurement, not on this
+statistic. Superseded text: criterion (b), the between-sector component of implied-CAGR dispersion — with a
 floor, because dispersion alone is gameable by flattening the bar. See
 `note-gate-a-not-evaluable-2026-08-20.md`. Gate (a) is deferred to a forward cohort: the LLM
 driver packets were never persisted, so no stored af signal can be recomputed under a repaired

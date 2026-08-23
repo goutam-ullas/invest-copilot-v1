@@ -39,7 +39,7 @@ def db_engine(tmp_path, monkeypatch):
 
 
 def _facts(conn, sym, *, rev_latest, g, margin, shares, years=range(2016, 2024),
-           debt=0.0, cash=0.0, share_growth=0.0):
+           debt=0.0, cash=0.0, share_growth=0.0, margin_end=None):
     """Seed an annual FY history whose MOST-RECENT year equals `rev_latest`
     (built backward at growth `g`), so the spot / market-cap fed to the
     inversion sets a controlled sales multiple. `share_growth` drifts the
@@ -48,7 +48,14 @@ def _facts(conn, sym, *, rev_latest, g, margin, shares, years=range(2016, 2024),
     for k, yr in enumerate(yrs):
         # oldest year is rev_latest / (1+g)^(n-1); newest == rev_latest
         rev = rev_latest / ((1.0 + g) ** (len(yrs) - 1 - k))
-        oi = rev * margin
+        # `margin_end` ramps the operating margin linearly from `margin` (oldest)
+        # to `margin_end` (newest), so `ebitda_margin_latest` sits above
+        # `ebitda_margin_avg` — the DEMONSTRATED expansion the Fix D headroom
+        # channel keys on. Default None keeps the margin constant, so every
+        # pre-existing caller is byte-identical.
+        m = margin if margin_end is None else (
+            margin + (margin_end - margin) * (k / max(1, len(yrs) - 1)))
+        oi = rev * m
         # diluted shares drift so the NEWEST year == `shares` (matching the
         # backward-built revenue), older years scaled up/down by share_growth.
         diluted = shares / ((1.0 + share_growth) ** (len(yrs) - 1 - k))
@@ -323,7 +330,7 @@ def test_quality_wacc_flag_gates_invert(db_engine, monkeypatch):
 
 
 def test_apply_fix_default_off_protects_seat(db_engine, monkeypatch):
-    """SEAT-SAFETY INVARIANT: with ALL four channel env flags ON, the DEFAULT
+    """SEAT-SAFETY INVARIANT: with ALL channel env flags ON, the DEFAULT
     call (apply_fix omitted → False, as every seat/eval caller uses) is
     byte-identical to a fully-disabled run — so a globally-set env flag cannot
     reach the sealed R1 forward-ledger seat. Only apply_fix=True opts in."""
@@ -334,7 +341,8 @@ def test_apply_fix_default_off_protects_seat(db_engine, monkeypatch):
         _price(conn, "SEAT", "Consumer Staples", 120.0, 120.0 * 1.5e9)
     for f in ("XE_INVERSION_BUYBACK_ENABLED", "XE_INVERSION_EXIT_MULTIPLE_ENABLED",
               "XE_INVERSION_QUALITY_WACC_ENABLED",
-              "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED"):
+              "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED",
+              "XE_INVERSION_MARGIN_HEADROOM_ENABLED"):
         monkeypatch.setattr(inv, f, True)
     r_default = inv.invert_expectations("SEAT")               # seat/eval default
     r_optin = inv.invert_expectations("SEAT", apply_fix=True)  # read-path opt-in
@@ -619,3 +627,87 @@ def test_pit_never_accepts_live_spot_override():
     from app.engines.expectations.expectations_inversion import _clean_live_spot_override
     assert _clean_live_spot_override(123.45, pit=True) is None
     assert _clean_live_spot_override(123.45, pit=False) == 123.45
+
+
+# ---------------------------------------------------------------------------
+# Fix D — terminal-margin headroom (B.4.1)
+# ---------------------------------------------------------------------------
+
+def test_margin_headroom_needs_BOTH_legs():
+    """Demonstrated trend AND growth. Either alone changes nothing — that is what
+    stops it becoming a blanket loosening of the terminal-margin prior."""
+    f = inv.margin_expansion_headroom
+    assert f({}) == 1.0                                                   # no data
+    assert f({"ebitda_margin_latest": 0.20, "ebitda_margin_avg": 0.22,
+              "rev_cagr_5y": 0.15}) == 1.0                                # margin falling
+    assert f({"ebitda_margin_latest": 0.22, "ebitda_margin_avg": 0.20,
+              "rev_cagr_5y": 0.01}) == 1.0                                # not growing
+    assert f({"ebitda_margin_latest": 0.22, "ebitda_margin_avg": 0.20,
+              "rev_cagr_5y": 0.10}) > 1.0                                 # both fire
+
+
+def test_margin_headroom_is_capped():
+    """A widened prior must not become NO prior."""
+    extreme = {"ebitda_margin_latest": 0.90, "ebitda_margin_avg": 0.05, "rev_cagr_5y": 5.0}
+    assert inv.margin_expansion_headroom(extreme) == inv._MHEAD_MAX_MULT
+
+
+def test_margin_headroom_survives_bad_input():
+    assert inv.margin_expansion_headroom(
+        {"ebitda_margin_latest": "x", "ebitda_margin_avg": 0.2, "rev_cagr_5y": 0.1}) == 1.0
+
+
+def test_margin_headroom_is_NOT_sector_gated():
+    """#2b was gated to {Consumer Staples, Consumer Defensive, Utilities} and #3's
+    beta leg is zero for beta >= 1, so neither could reach Industrials, Healthcare
+    or Technology — where the dispersion sits. This must reach them, and the
+    function must not consult sector at all."""
+    ev = {"ebitda_margin_latest": 0.26, "ebitda_margin_avg": 0.20, "rev_cagr_5y": 0.12}
+    base = inv.margin_expansion_headroom(ev)
+    assert base > 1.0
+    for sector in ("Technology", "Healthcare", "Industrials", "Energy", "Utilities"):
+        assert inv.margin_expansion_headroom({**ev, "sector": sector}) == base
+
+
+def test_margin_headroom_two_key_env_flag_alone_does_nothing(db_engine, monkeypatch):
+    """SABOTAGE (key 1): env flag ON but apply_fix omitted — the seat/eval default —
+    must be byte-identical to the flag being off."""
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        _facts(conn, "MH1", rev_latest=20e9, g=0.14, margin=0.20, shares=1e9,
+               margin_end=0.30)
+        _price(conn, "MH1", "Technology", 200.0, 200.0 * 1e9)
+    monkeypatch.setattr(inv, "XE_INVERSION_MARGIN_HEADROOM_ENABLED", False)
+    off = inv.invert_expectations("MH1")
+    monkeypatch.setattr(inv, "XE_INVERSION_MARGIN_HEADROOM_ENABLED", True)
+    on_no_optin = inv.invert_expectations("MH1")
+    assert (off["implied"]["implied_5y_cagr"]
+            == on_no_optin["implied"]["implied_5y_cagr"])
+
+
+def test_margin_headroom_two_key_both_on_LOWERS_the_implied_bar(db_engine, monkeypatch):
+    """SABOTAGE (key 2): with both keys turned, the channel must actually move the
+    number — and in the right direction. Raising the terminal margin a premium can
+    justify means less revenue growth is required to reprice the same spot, so the
+    implied bar falls. Fix C failed criterion (b) by moving it the other way."""
+    with db_engine.begin() as conn:
+        _seed_min_baserates(conn)
+        _facts(conn, "MH2", rev_latest=20e9, g=0.14, margin=0.20, shares=1e9,
+               margin_end=0.30)
+        _price(conn, "MH2", "Technology", 200.0, 200.0 * 1e9)
+    monkeypatch.setattr(inv, "XE_INVERSION_MARGIN_HEADROOM_ENABLED", False)
+    off = inv.invert_expectations("MH2", apply_fix=True)
+    monkeypatch.setattr(inv, "XE_INVERSION_MARGIN_HEADROOM_ENABLED", True)
+    on = inv.invert_expectations("MH2", apply_fix=True)
+    assert off["invertible"] and on["invertible"]
+    assert on["implied"]["implied_5y_cagr"] != off["implied"]["implied_5y_cagr"], \
+        "channel is inert with both keys turned — it is not connected"
+    assert on["implied"]["implied_5y_cagr"] < off["implied"]["implied_5y_cagr"]
+
+
+def test_margin_headroom_is_enumerated_in_the_kernel_fingerprint():
+    """A channel absent from the fingerprint makes pre- and post-repair cells
+    silently incomparable — the QV2_MODEL_VERSION class of hole."""
+    from app.evals.arm_registry import PRE_REGISTRATION
+    chans = PRE_REGISTRATION["signal_derivation"]["kernel_channels"]
+    assert chans.get("margin_headroom") == "XE_INVERSION_MARGIN_HEADROOM_ENABLED"

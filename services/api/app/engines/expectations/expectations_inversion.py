@@ -115,6 +115,72 @@ _TV_GORDON_WEIGHT_MATURE = float(os.getenv("XE_INVERSION_TV_GORDON_W_MATURE", "0
 # byte-identical.
 XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED = os.getenv(
     "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", "0").lower() in ("1", "true", "yes")
+
+# --- Fix D: terminal-margin headroom -----------------------------------------
+# The last structural place a valuation premium cannot go.
+#
+# `mstar` (terminal margin) is priored on the CURRENT margin with sd 0.05-0.06, so
+# a company credibly expected to expand margins has no channel to express it and
+# the premium is forced into revenue `g0`. Since sectors differ systematically in
+# margin trajectory, that misattribution is sector-shaped — which is what
+# criterion (b) measures.
+#
+# WHY THIS WIDENS THE PRIOR RATHER THAN SHIFTING IT. Shifting `mstar_mu` would
+# assert "this company will expand margins by X pp" — a forecast this kernel has
+# no business making. The defect is an over-TIGHT prior, so the fix is to loosen
+# it where tightness is unwarranted and let the price decide. Widening is the
+# weaker claim and it is symmetric: it lets the solver move margin down as easily
+# as up.
+#
+# WHAT THE THREE FAILED CHANNELS TAUGHT, encoded as constraints:
+#   #2b was gated to {Consumer Staples, Consumer Defensive, Utilities} -> this is
+#       NOT sector-gated.
+#   #3  had a beta leg that is zero for any beta >= 1 -> this has NO beta leg and
+#       does not exclude growth or high-vol names.
+#   C   was not gated, but RAISED the bar most where it was already highest.
+#       Raising terminal margin lowers required growth, so this moves the bar DOWN,
+#       and it moves it most where the evidence is strongest — the growth and
+#       quality names carrying the top of the dispersion.
+#
+# Both legs must fire: a DEMONSTRATED margin trend (latest vs average, not a
+# forecast) AND revenue growth. Neither alone widens anything.
+XE_INVERSION_MARGIN_HEADROOM_ENABLED = os.getenv(
+    "XE_INVERSION_MARGIN_HEADROOM_ENABLED", "0").lower() in ("1", "true", "yes")
+# 2pp of demonstrated expansion counts as one unit of headroom.
+_MHEAD_TREND_REF = float(os.getenv("XE_INVERSION_MHEAD_TREND_REF", "0.02"))
+# Growth weight saturates at 10% trailing revenue CAGR.
+_MHEAD_GROWTH_REF = float(os.getenv("XE_INVERSION_MHEAD_GROWTH_REF", "0.10"))
+_MHEAD_MIN_GROWTH = float(os.getenv("XE_INVERSION_MHEAD_MIN_GROWTH", "0.03"))
+# A widened prior must not become NO prior.
+_MHEAD_MAX_MULT = float(os.getenv("XE_INVERSION_MHEAD_MAX_MULT", "2.5"))
+
+
+def margin_expansion_headroom(historical: dict) -> float:
+    """Multiplier on the terminal-margin prior SD. 1.0 = unchanged.
+
+    Returns > 1.0 only when a company has BOTH demonstrated margin expansion
+    (latest EBITDA margin above its own multi-year average) AND revenue growth
+    above `_MHEAD_MIN_GROWTH`. Deliberately sector-blind and beta-blind.
+
+    Never raises; missing inputs return 1.0, so absence of evidence leaves the
+    prior exactly as it was.
+    """
+    try:
+        lat = historical.get("ebitda_margin_latest")
+        avg = historical.get("ebitda_margin_avg")
+        g = historical.get("rev_cagr_5y")
+        if lat is None or avg is None or g is None:
+            return 1.0
+        trend = float(lat) - float(avg)
+        growth = float(g)
+        if trend <= 0.0 or growth <= _MHEAD_MIN_GROWTH:
+            return 1.0
+        headroom = trend / _MHEAD_TREND_REF
+        growth_w = min(1.0, growth / _MHEAD_GROWTH_REF)
+        return 1.0 + min(_MHEAD_MAX_MULT - 1.0, headroom * growth_w)
+    except (TypeError, ValueError):
+        return 1.0
+
 _QEXIT_MAX_PREMIUM = float(os.getenv("XE_INVERSION_QEXIT_MAX_PREMIUM", "0.45"))
 _QEXIT_BASE_PREMIUM = float(os.getenv("XE_INVERSION_QEXIT_BASE_PREMIUM", "0.25"))
 _QEXIT_HIGH_ROIC_BONUS = float(os.getenv("XE_INVERSION_QEXIT_HIGH_ROIC_BONUS", "0.15"))
@@ -614,7 +680,8 @@ def _dual_implied_wacc(ctx: _Ctx, spot: float, base: dict[str, float],
 # Priors from the base-rate cohort
 # ---------------------------------------------------------------------------
 
-def _driver_priors(historical: dict, cohort: dict | None, conn) -> tuple[dict, dict]:
+def _driver_priors(historical: dict, cohort: dict | None, conn,
+                   apply_fix: bool = False) -> tuple[dict, dict]:
     """Prior mean μ and SD σ for each driver from the base-rate cohort, with
     conservative historical / default fallbacks. Weakly-identified shape
     drivers (λ, T) get wide priors so the regularizer moves them first."""
@@ -640,6 +707,15 @@ def _driver_priors(historical: dict, cohort: dict | None, conn) -> tuple[dict, d
         mstar_mu = float(margin_now)
         mstar_sd = 0.06
     mstar_mu = _clampd("mstar", mstar_mu)
+
+    # Fix D: loosen the terminal-margin prior where expansion is DEMONSTRATED, so
+    # a premium can land in margin instead of being forced into g0. Default OFF →
+    # multiplier is exactly 1.0 and this line is a no-op.
+    # TWO-KEY, like every other channel: apply_fix AND the env flag. Gating on the
+    # env flag alone would make this a one-key channel that a globally-set flag
+    # could push into the sealed R1 seat, which is hazard 1 in the prereg.
+    if apply_fix and XE_INVERSION_MARGIN_HEADROOM_ENABLED:
+        mstar_sd = mstar_sd * margin_expansion_headroom(historical)
 
     mu = {"g0": g0_mu, "lam": 0.25, "mstar": mstar_mu, "T": 5.0}
     sigma = {"g0": max(0.02, g0_sd), "lam": 0.25, "mstar": max(0.02, mstar_sd), "T": 3.0}
@@ -888,7 +964,7 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         cohort_key = bre.build_cohort_key(
             cohort.get("sector"), cohort.get("size_decile"),
             cohort.get("growth_quintile"))
-    mu, sigma = _driver_priors(historical, cohort, conn)
+    mu, sigma = _driver_priors(historical, cohort, conn, apply_fix=apply_fix)
 
     # FCF-invertibility guard: the inversion assumes implied_price is
     # monotonically INCREASING in g0. For pre-profit / structurally-negative-FCF
