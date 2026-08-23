@@ -52,6 +52,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/contact`, lastModified: now, changeFrequency: "monthly", priority: 0.4 },
     { url: `${SITE_URL}/blog`, lastModified: now, changeFrequency: "weekly", priority: 0.7 },
     { url: `${SITE_URL}/tools/pfic`, lastModified: now, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${SITE_URL}/library`, lastModified: now, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/library/what-failed`, lastModified: now, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/library/how-we-test`, lastModified: now, changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/library/the-risk-ladder`, lastModified: now, changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/blog/nvidia-valuation-decomposition`, lastModified: "2026-06-15T00:00:00.000Z", changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/blog/hims-hers-regulatory-bet`, lastModified: "2026-06-29T00:00:00.000Z", changeFrequency: "monthly", priority: 0.8 },
   ];
