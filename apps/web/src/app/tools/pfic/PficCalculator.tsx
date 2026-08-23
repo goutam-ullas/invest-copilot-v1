@@ -59,10 +59,21 @@ const usd = (value: number) =>
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
 
+// The exact wording shown to the user, sent with the opt-in and stored beside
+// it. If this string changes, what a past subscriber agreed to does not.
+const CONSENT_TEXT =
+  "Email me when the PFIC rules, these rates, or this calculator change. No marketing, unsubscribe any time.";
+
 let nextLotId = 1;
 const emptyLot = (): Lot => ({ id: nextLotId++, acquired: "", units: "", cost: "" });
 
-export default function PficCalculator({ schemeName }: { schemeName?: string }) {
+export default function PficCalculator({
+  schemeName,
+  schemeCode,
+}: {
+  schemeName?: string;
+  schemeCode?: string;
+}) {
   const [status, setStatus] = useState<Status | null>(null);
   const [lots, setLots] = useState<Lot[]>([emptyLot()]);
   const [unitsSold, setUnitsSold] = useState("");
@@ -270,6 +281,8 @@ export default function PficCalculator({ schemeName }: { schemeName?: string }) 
 
         {result?.ok && <ResultView result={result} />}
 
+        {result?.ok && <EmailCapture schemeCode={schemeCode} />}
+
         <footer style={S.footer}>
           <p>
             This is a computation, not advice. It tells you what the rules do to a holding you
@@ -286,6 +299,77 @@ export default function PficCalculator({ schemeName }: { schemeName?: string }) 
         </footer>
       </div>
     </main>
+  );
+}
+
+function EmailCapture({ schemeCode }: { schemeCode?: string }) {
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
+
+  // Deliberately placed AFTER the result, never before it. The number is the
+  // thing of value and it is given away unconditionally; asking first would
+  // make it a toll, which is the opposite of how this earns trust.
+  const submit = async () => {
+    setState("sending");
+    try {
+      const response = await fetch("/api/public/pfic/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          consent_text: CONSENT_TEXT,
+          source_path: typeof window !== "undefined" ? window.location.pathname : null,
+          scheme_code: schemeCode ?? null,
+        }),
+      });
+      setState(response.ok ? "done" : "error");
+    } catch {
+      setState("error");
+    }
+  };
+
+  if (state === "done") {
+    return (
+      <section style={S.capture}>
+        <p style={{ ...S.captureBody, margin: 0 }}>
+          Thank you — we&rsquo;ll write when the rules or the rates change, and not otherwise.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section style={S.capture} aria-label="Stay informed">
+      <h2 style={{ ...S.h2, marginBottom: 4 }}>These rules keep moving</h2>
+      <p style={S.captureBody}>
+        Interest rates reset quarterly and the tax treatment is under active change on both
+        sides. Leave an address and we&rsquo;ll tell you when something here stops being true.
+      </p>
+      <div style={S.captureRow}>
+        <input
+          type="email"
+          value={email}
+          placeholder="contact@example.com"
+          aria-label="Email address"
+          onChange={(e) => setEmail(e.target.value)}
+          style={{ ...S.input, flex: 1, minWidth: 200 }}
+        />
+        <button
+          type="button"
+          onClick={submit}
+          disabled={!email.includes("@") || state === "sending"}
+          style={{ ...S.primary, opacity: !email.includes("@") || state === "sending" ? 0.5 : 1 }}
+        >
+          {state === "sending" ? "…" : "Keep me posted"}
+        </button>
+      </div>
+      <p style={S.consent}>{CONSENT_TEXT}</p>
+      {state === "error" && (
+        <p style={{ ...S.consent, color: "var(--tone-bad)" }}>
+          That didn&rsquo;t go through. Please try again.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -467,6 +551,13 @@ const S: Record<string, React.CSSProperties> = {
   td: { padding: "10px 12px", borderBottom: "1px solid var(--border-soft)" },
   num: { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
   provisional: { fontSize: "var(--fs-caption)", color: "var(--tone-warn)", marginTop: 12 },
+  capture: {
+    background: "var(--accent-bg)", border: "1px solid var(--accent-border)",
+    borderRadius: 12, padding: 24, marginBottom: 20,
+  },
+  captureBody: { fontSize: "var(--fs-small)", color: "var(--text-2)", lineHeight: 1.55, margin: "0 0 14px", maxWidth: "60ch" },
+  captureRow: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" },
+  consent: { fontSize: "var(--fs-caption)", color: "var(--muted)", margin: "10px 0 0", lineHeight: 1.5, maxWidth: "62ch" },
   footer: {
     fontSize: "var(--fs-caption)", color: "var(--muted)", lineHeight: 1.6,
     borderTop: "1px solid var(--border-soft)", paddingTop: 18, marginTop: 8,

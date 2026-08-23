@@ -1396,6 +1396,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260822_0251",
         module="app.migrations.versions.v20260823_0252_pfic_foundation",
     ),
+    Migration(
+        revision="20260823_0253",
+        down_revision="20260823_0252",
+        module="app.migrations.versions.v20260823_0253_pfic_lead",
+    ),
 ]
 
 

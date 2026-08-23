@@ -38,7 +38,8 @@ from sqlalchemy import text
 
 from ..compliance.perimeter import PerimeterViolation, with_authority
 from ..db import get_engine
-from ..engines.amfi_nav import fetch_scheme_by_slug, search_schemes
+from ..engines.amfi_nav import fetch_scheme_by_slug, list_scheme_slugs, search_schemes
+from ..engines.pfic_leads import capture_lead, is_plausible_email
 from ..engines.pfic import Lot, compute_disposition, rates
 
 log = logging.getLogger(__name__)
@@ -90,6 +91,12 @@ PFIC_CALCULATOR_ENABLED = os.getenv("PFIC_CALCULATOR_ENABLED", "0").lower() in (
 PFIC_ALLOW_UNREVIEWED = os.getenv("PFIC_ALLOW_UNREVIEWED", "0").lower() in ("1", "true", "yes")
 
 _MAX_LOTS = 240  # twenty years of monthly SIP instalments
+
+# Sitemaps cap at 50,000 URLs per file; stay under with headroom. The full AMFI
+# universe is ~38,000 schemes so one file suffices today, but if it ever exceeds
+# this the sitemap must be split rather than silently truncated -- which is why
+# the response reports whether it was capped.
+_MAX_SITEMAP_SLUGS = 45_000
 
 
 class LotIn(BaseModel):
@@ -209,6 +216,57 @@ def pfic_schemes(q: str = Query(min_length=2, max_length=120)):
     if not PFIC_CALCULATOR_ENABLED:
         raise HTTPException(status_code=404, detail="Not available.")
     return with_authority({"query": q, "results": search_schemes(q, limit=20)})
+
+
+class SubscribeIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    consent_text: str = Field(min_length=1, max_length=500)
+    source_path: str | None = Field(default=None, max_length=300)
+    scheme_code: str | None = Field(default=None, max_length=32)
+
+
+@router.post("/public/pfic/subscribe", dependencies=[Depends(_search_limit)])
+def pfic_subscribe(payload: SubscribeIn = Body(...)):
+    """Record an opt-in from the calculator.
+
+    Never reveals whether an address is already known or previously
+    unsubscribed: a public form that distinguishes those cases is an address
+    oracle. Every well-formed submission gets the same answer.
+    """
+    if not PFIC_CALCULATOR_ENABLED:
+        raise HTTPException(status_code=404, detail="Not available.")
+    if not is_plausible_email(payload.email):
+        return JSONResponse(
+            status_code=422,
+            content=with_authority({"ok": False, "error": "invalid_email"}),
+        )
+
+    result = capture_lead(
+        email=payload.email,
+        consent_text=payload.consent_text,
+        source_path=payload.source_path,
+        scheme_code=payload.scheme_code,
+    )
+    if not result.get("ok"):
+        log.warning("pfic subscribe failed: %s", result.get("error"))
+        raise HTTPException(status_code=500, detail="Could not record that just now.")
+    return with_authority({"ok": True})
+
+
+@router.get("/public/pfic/scheme-slugs")
+def pfic_scheme_slugs():
+    """Every indexable scheme slug, for the sitemap.
+
+    Reports ``capped`` so a universe that outgrows a single sitemap file
+    surfaces as a fact to act on, rather than as pages quietly missing from the
+    index.
+    """
+    if not PFIC_CALCULATOR_ENABLED:
+        raise HTTPException(status_code=404, detail="Not available.")
+    slugs = list_scheme_slugs(limit=_MAX_SITEMAP_SLUGS)
+    return with_authority(
+        {"slugs": slugs, "count": len(slugs), "capped": len(slugs) >= _MAX_SITEMAP_SLUGS}
+    )
 
 
 @router.get("/public/pfic/scheme/{slug}", dependencies=[Depends(_search_limit)])

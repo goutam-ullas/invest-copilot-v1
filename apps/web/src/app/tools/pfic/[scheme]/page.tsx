@@ -23,14 +23,16 @@ type Params = { scheme: string };
 
 const API_ORIGIN = process.env.BACKEND_URL || "https://api-morning-silence-6501.fly.dev";
 
-async function lookupSchemeName(slug: string): Promise<string | null> {
+async function lookupScheme(slug: string): Promise<{ name: string; code: string } | null> {
   try {
     const response = await fetch(`${API_ORIGIN}/public/pfic/scheme/${encodeURIComponent(slug)}`, {
       next: { revalidate: 86400 },
     });
     if (!response.ok) return null;
     const body = await response.json();
-    return body?.scheme?.scheme_name ?? null;
+    const name = body?.scheme?.scheme_name;
+    const code = body?.scheme?.scheme_code;
+    return name ? { name, code } : null;
   } catch {
     return null;
   }
@@ -42,9 +44,9 @@ export async function generateMetadata({
   params: Promise<Params>;
 }): Promise<Metadata> {
   const { scheme } = await params;
-  const name = await lookupSchemeName(scheme);
+  const found = await lookupScheme(scheme);
 
-  if (!name) {
+  if (!found) {
     return {
       title: "PFIC tax cost for Indian mutual funds",
       description:
@@ -54,11 +56,11 @@ export async function generateMetadata({
   }
 
   return {
-    title: `${name} — PFIC tax cost for US residents`,
-    description: `${name} is a PFIC for US tax purposes. Estimate what the excess-distribution rules cost you on a sale, with the full year-by-year derivation.`,
+    title: `${found.name} — PFIC tax cost for US residents`,
+    description: `${found.name} is a PFIC for US tax purposes. Estimate what the excess-distribution rules cost you on a sale, with the full year-by-year derivation.`,
     alternates: { canonical: `/tools/pfic/${scheme}` },
     openGraph: {
-      title: `${name} — PFIC tax cost for US residents`,
+      title: `${found.name} — PFIC tax cost for US residents`,
       description:
         "US residents holding this fund are taxed under the excess-distribution regime. See what it costs, year by year.",
       type: "article",
@@ -68,6 +70,6 @@ export async function generateMetadata({
 
 export default async function SchemePficPage({ params }: { params: Promise<Params> }) {
   const { scheme } = await params;
-  const name = await lookupSchemeName(scheme);
-  return <PficCalculator schemeName={name ?? undefined} />;
+  const found = await lookupScheme(scheme);
+  return <PficCalculator schemeName={found?.name} schemeCode={found?.code} />;
 }

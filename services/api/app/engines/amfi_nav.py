@@ -402,6 +402,29 @@ def fetch_nav_series(
         return []
 
 
+def list_scheme_slugs(limit: int = 45_000) -> list[str]:
+    """Indexable scheme slugs, alphabetical. Returns [] on failure.
+
+    Only schemes that actually have a NAV are listed: a page for a scheme we
+    cannot price wastes a crawl and disappoints a visitor.
+    """
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT slug FROM amfi_scheme "
+                    "WHERE slug IS NOT NULL AND last_nav_date IS NOT NULL "
+                    "ORDER BY scheme_name ASC LIMIT :limit"
+                ),
+                {"limit": max(1, int(limit))},
+            ).fetchall()
+        return [r[0] for r in rows]
+    except Exception as exc:
+        log.warning("list_scheme_slugs failed: %s", exc)
+        return []
+
+
 def fetch_scheme_by_slug(slug: str) -> dict | None:
     """One scheme by its URL slug. Returns None on failure or absence.
 
