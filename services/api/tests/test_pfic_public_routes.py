@@ -233,3 +233,21 @@ def test_limiter_is_per_ip() -> None:
 
     limiter(req("1.1.1.1"))
     limiter(req("2.2.2.2"))  # a different caller has its own window
+
+
+def test_scheme_lookup_404s_rather_than_guessing(client, monkeypatch, db_engine) -> None:
+    """A wrong fund name on an SEO page is worse than a generic one."""
+    monkeypatch.setattr(pfic_public, "PFIC_CALCULATOR_ENABLED", True)
+    monkeypatch.setattr(pfic_public, "fetch_scheme_by_slug", lambda slug: None)
+    assert client.get("/public/pfic/scheme/unknown-fund-1").status_code == 404
+
+
+def test_scheme_lookup_returns_the_scheme(client, monkeypatch, db_engine) -> None:
+    monkeypatch.setattr(pfic_public, "PFIC_CALCULATOR_ENABLED", True)
+    monkeypatch.setattr(
+        pfic_public, "fetch_scheme_by_slug",
+        lambda slug: {"scheme_code": "118989", "scheme_name": "HDFC Top 100 Fund - Growth"},
+    )
+    body = client.get("/public/pfic/scheme/hdfc-top-100-fund-growth-118989").json()
+    assert body["scheme"]["scheme_name"] == "HDFC Top 100 Fund - Growth"
+    assert body["authority"]["recommendation"] is False

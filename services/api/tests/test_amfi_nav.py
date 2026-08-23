@@ -18,6 +18,7 @@ from app.engines.amfi_nav import (
     backfill_nav_history,
     fetch_nav_series,
     fetch_scheme,
+    fetch_scheme_by_slug,
     parse_nav_dump,
     refresh_scheme_list,
     search_schemes,
@@ -245,3 +246,20 @@ def test_reads_return_empty_not_raise_on_failure(monkeypatch) -> None:
     assert fetch_scheme("118989") is None
     assert fetch_nav_series("118989") == []
     assert search_schemes("hdfc") == []
+
+
+def test_fetch_scheme_by_slug_returns_the_real_name(db_engine) -> None:
+    """The per-scheme page titles depend on this, so the name must be exact."""
+    refresh_scheme_list(payload=DUMP)
+    scheme = fetch_scheme_by_slug("hdfc-top-100-fund-growth-118989")
+    assert scheme is not None
+    assert scheme["scheme_name"] == "HDFC Top 100 Fund - Growth"
+
+
+def test_fetch_scheme_by_slug_is_case_insensitive(db_engine) -> None:
+    refresh_scheme_list(payload=DUMP)
+    assert fetch_scheme_by_slug("HDFC-Top-100-Fund-Growth-118989") is not None
+
+
+def test_fetch_scheme_by_slug_missing_returns_none(db_engine) -> None:
+    assert fetch_scheme_by_slug("no-such-fund-1") is None

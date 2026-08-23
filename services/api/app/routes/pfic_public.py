@@ -38,7 +38,7 @@ from sqlalchemy import text
 
 from ..compliance.perimeter import PerimeterViolation, with_authority
 from ..db import get_engine
-from ..engines.amfi_nav import search_schemes
+from ..engines.amfi_nav import fetch_scheme_by_slug, search_schemes
 from ..engines.pfic import Lot, compute_disposition, rates
 
 log = logging.getLogger(__name__)
@@ -209,6 +209,21 @@ def pfic_schemes(q: str = Query(min_length=2, max_length=120)):
     if not PFIC_CALCULATOR_ENABLED:
         raise HTTPException(status_code=404, detail="Not available.")
     return with_authority({"query": q, "results": search_schemes(q, limit=20)})
+
+
+@router.get("/public/pfic/scheme/{slug}", dependencies=[Depends(_search_limit)])
+def pfic_scheme(slug: str):
+    """One scheme by slug, for the per-scheme public pages.
+
+    404 rather than a guessed name: those page titles are the acquisition
+    surface, and a wrong fund name is worse than a generic one.
+    """
+    if not PFIC_CALCULATOR_ENABLED:
+        raise HTTPException(status_code=404, detail="Not available.")
+    scheme = fetch_scheme_by_slug(slug)
+    if scheme is None:
+        raise HTTPException(status_code=404, detail="Unknown scheme.")
+    return with_authority({"scheme": scheme})
 
 
 @router.post(

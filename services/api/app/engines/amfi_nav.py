@@ -402,6 +402,30 @@ def fetch_nav_series(
         return []
 
 
+def fetch_scheme_by_slug(slug: str) -> dict | None:
+    """One scheme by its URL slug. Returns None on failure or absence.
+
+    Backs the per-scheme public pages. Their titles are the acquisition
+    surface, so the displayed name must be the real one from AMFI rather than
+    a reconstruction from the slug: a slug cannot tell you that "hdfc" is an
+    acronym and "top" is not.
+    """
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT scheme_code, scheme_name, slug, amc_name, scheme_category "
+                    "FROM amfi_scheme WHERE slug = :slug"
+                ),
+                {"slug": (slug or "").strip().lower()},
+            ).fetchone()
+        return dict(row._mapping) if row else None
+    except Exception as exc:
+        log.warning("fetch_scheme_by_slug(%r) failed: %s", slug, exc)
+        return None
+
+
 def search_schemes(query: str, limit: int = 20) -> list[dict]:
     """Scheme search for the public calculator. Returns [] on failure."""
     term = (query or "").strip()
