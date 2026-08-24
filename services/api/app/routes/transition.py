@@ -28,6 +28,8 @@ from ..engines.frontier import spine as frontier_spine
 from ..engines.lab import backtest as lab_backtest
 from ..engines.lab import presets as lab_presets
 from ..engines.lab import horizon as lab_horizon
+from ..engines.lab import analogue as lab_analogue
+from ..engines.lab import dispersion as lab_dispersion
 from ..engines.lab import scenario as lab_scenario
 from ..engines.lab import shelf as lab_shelf
 from ..engines.lab import stress as lab_stress
@@ -277,6 +279,51 @@ async def lab_scenario_run(payload: ScenarioRequest = Body(...)) -> dict:
             payload.weights, months=max(1, round(payload.horizon_years * 12))
         )
     return _served(result)
+
+
+class DispersionRequest(BaseModel):
+    weights: dict[str, float]
+    assumed_annual_return: float = Field(..., ge=-0.5, le=0.5)
+    horizon_years: int = Field(10, ge=1, le=30)
+    paths: int = Field(2000, ge=200, le=10000)
+
+
+@router.post("/lab/dispersion")
+async def lab_dispersion_run(payload: DispersionRequest = Body(...)) -> dict:
+    """The spread of outcomes around a return level the caller supplies.
+
+    The engine contributes only the shape. The historical level is removed
+    before resampling, so this is dispersion rather than a forecast.
+    """
+    return _or_400(lab_dispersion.run_dispersion(
+        payload.weights, payload.assumed_annual_return,
+        horizon_years=payload.horizon_years, paths=payload.paths,
+    ))
+
+
+class AnalogueRequest(BaseModel):
+    weights: dict[str, float]
+    field: str = Field("inflation", max_length=24)
+    operator: str = Field(">=", max_length=2)
+    threshold: float = Field(0.05, ge=-1.0, le=10.0)
+    window_years: int = Field(10, ge=1, le=40)
+    country: str = Field("USA", max_length=3)
+
+
+@router.post("/lab/analogue")
+async def lab_analogue_run(payload: AnalogueRequest = Body(...)) -> dict:
+    """Every stretch in the record that met a condition, and what happened."""
+    return _or_400(lab_analogue.find_analogues(
+        payload.weights, field=payload.field, operator=payload.operator,
+        threshold=payload.threshold, window_years=payload.window_years,
+        country=payload.country,
+    ))
+
+
+@router.get("/lab/conditions")
+async def lab_conditions() -> dict:
+    """Conditions worth searching for, offered so the field is not free-text."""
+    return _served({"ok": True, "conditions": lab_analogue.CONDITIONS})
 
 
 @router.get("/lab/shelf")

@@ -26,6 +26,8 @@ import logging
 
 from .lab import backtest as lab_backtest
 from .lab import horizon as lab_horizon
+from .lab import analogue as lab_analogue
+from .lab import dispersion as lab_dispersion
 from .lab import scenario as lab_scenario
 from .lab import shelf as lab_shelf
 from .lab import stress as lab_stress
@@ -273,3 +275,35 @@ def lab_run_scenario(params: dict | None = None, user_id: str | None = None) -> 
 def lab_scenario_templates(params: dict | None = None, user_id: str | None = None) -> dict:
     """Starting shapes for a scenario. None is a forecast."""
     return {"ok": True, "templates": lab_scenario.TEMPLATES, "refusals": lab_scenario.REFUSALS}
+
+
+def lab_dispersion_range(params: dict | None = None, user_id: str | None = None) -> dict:
+    """Spread of outcomes around a return the user assumed."""
+    p = params or {}
+    assumed = p.get("assumed_annual_return")
+    if assumed is None:
+        return {
+            "ok": False, "error": "assumed_return_required",
+            "detail": (
+                "This engine supplies the shape, not the level. Ask the user what "
+                "annual return they are assuming before running it."
+            ),
+        }
+    return lab_dispersion.run_dispersion(
+        _normalise(p.get("weights") or {}), float(assumed),
+        horizon_years=int(p.get("horizon_years") or 10),
+        paths=int(p.get("paths") or 2000),
+    )
+
+
+def lab_find_analogues(params: dict | None = None, user_id: str | None = None) -> dict:
+    """Periods in the record that met a stated condition."""
+    p = params or {}
+    return lab_analogue.find_analogues(
+        _normalise(p.get("weights") or {}),
+        field=p.get("field") or "inflation",
+        operator=p.get("operator") or ">=",
+        threshold=float(p.get("threshold", 0.05)),
+        window_years=int(p.get("window_years") or 10),
+        country=p.get("country") or "USA",
+    )

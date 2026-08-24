@@ -7858,10 +7858,56 @@ def _register_lab_tools() -> None:
         handler=lab_tools.lab_scenario_templates,
     )
 
+    _register(
+        name="lab_dispersion_range",
+        description=(
+            "Show how WIDE the range of outcomes is around a return level the user "
+            "assumes — not where the middle lands. Requires the user's own assumed "
+            "annual return: the engine removes the historical level before "
+            "resampling and has no view on it. Percentiles here describe the "
+            "resampled distribution, NOT the likelihood of anything happening, and "
+            "must never be presented as a probability or a chance of success."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "weights": _MIX,
+                "assumed_annual_return": {"type": "number", "description": "The user's assumption, as a fraction."},
+                "horizon_years": {"type": "integer"},
+            },
+            "required": ["weights", "assumed_annual_return"],
+        },
+        handler=lab_tools.lab_dispersion_range,
+    )
+
+    _register(
+        name="lab_find_analogues",
+        description=(
+            "Find every stretch in the century record that met a condition — 'ten-year "
+            "periods where inflation averaged above 5%' — and report what a mix did "
+            "across each. Measurement, not modelling. ALWAYS mention the distinct "
+            "episode count alongside the window count: overlapping windows are not "
+            "independent observations, and ten views of the 1970s is one decade."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "weights": _MIX,
+                "field": {"type": "string", "enum": ["inflation", "equity"]},
+                "operator": {"type": "string", "enum": [">=", "<="]},
+                "threshold": {"type": "number"},
+                "window_years": {"type": "integer"},
+            },
+            "required": ["weights"],
+        },
+        handler=lab_tools.lab_find_analogues,
+    )
+
     for name in (
         "lab_asset_catalog", "lab_backtest_mix", "lab_century_mix", "lab_stress_mix",
         "lab_adjust_mix", "lab_explain_window", "lab_save_mix", "lab_list_shelf",
         "lab_compare_mixes", "lab_run_scenario", "lab_scenario_templates",
+        "lab_dispersion_range", "lab_find_analogues",
     ):
         _TOOL_STAGE.setdefault(name, "strategy")
 

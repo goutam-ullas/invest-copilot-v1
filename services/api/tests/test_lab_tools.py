@@ -175,6 +175,7 @@ def test_every_lab_tool_is_registered():
         "lab_explain_window",
         # forward
         "lab_run_scenario", "lab_scenario_templates",
+        "lab_dispersion_range", "lab_find_analogues",
     }
 
 
