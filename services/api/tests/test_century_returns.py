@@ -242,3 +242,77 @@ def test_too_many_candidates_is_refused(db_engine):
     )
     assert result["ok"] is False
     assert result["error"] == "too_many_candidates"
+
+
+# --- The extended legs --------------------------------------------------------
+
+def test_gold_starts_in_1971_not_1960(db_engine):
+    """The pegged decade is a policy setting, not an investable return.
+
+    The World Bank price runs from 1960, but the dollar was defined as a weight
+    of gold until 1971 and Americans could not legally hold it from 1933 to
+    1974. Ingesting the earlier years would put a near-zero-volatility asset in
+    the table that nobody could have owned.
+    """
+    from app.engines.century import extend
+
+    assert extend.GOLD_FIRST_YEAR == 1971
+    assert "policy setting" in extend.GOLD_PEG_NOTE
+
+
+def test_commodity_excess_returns_are_rebased_onto_bills(db_engine, monkeypatch):
+    """Excess returns in a total-return column understate the sleeve by the
+    entire short rate, which compounds to a great deal across the 1980s."""
+    from app.engines.century import extend
+
+    monkeypatch.setattr(extend, "parse_commodities", lambda: ({2000: 0.10}, None))
+    monkeypatch.setattr(extend, "parse_gold", lambda: ({}, None))
+    monkeypatch.setattr(extend, "get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        for asset_class, value in (("bill", 0.05), ("inflation", 0.02)):
+            conn.execute(text(
+                "INSERT INTO asset_return_annual (country_iso, year, asset_class, "
+                "nominal_return, real_return, source, source_vintage) "
+                "VALUES ('USA', 2000, :ac, :v, :v, 't', 'v0')"
+            ), {"ac": asset_class, "v": value})
+        conn.commit()
+
+    assert extend.run_extend()["ok"] is True
+    with db_engine.connect() as conn:
+        stored = conn.execute(text(
+            "SELECT nominal_return FROM asset_return_annual "
+            "WHERE country_iso = 'WLD' AND asset_class = 'commodities' AND year = 2000"
+        )).scalar()
+    # 10% excess over a 5% bill is 15.5% total, not 10%.
+    assert stored == pytest.approx(1.10 * 1.05 - 1.0)
+
+
+def test_a_commodity_year_without_a_bill_rate_is_skipped(db_engine, monkeypatch):
+    """Without the short rate it cannot become a total return, and an excess
+    return sitting in a total-return column is a silent understatement."""
+    from app.engines.century import extend
+
+    monkeypatch.setattr(extend, "parse_commodities", lambda: ({1850: 0.10}, None))
+    monkeypatch.setattr(extend, "parse_gold", lambda: ({}, None))
+    monkeypatch.setattr(extend, "get_engine", lambda: db_engine)
+    result = extend.run_extend()
+    assert result["written"]["commodities"] == 0
+    assert result["skipped_commodity_years_without_bill_rate"] == 1
+
+
+def test_regional_blends_need_enough_countries_to_be_blends(db_engine, monkeypatch):
+    from app.engines.century import extend
+
+    monkeypatch.setattr(extend, "get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        for country in ("USA", "GBR", "FRA"):
+            conn.execute(text(
+                "INSERT INTO asset_return_annual (country_iso, year, asset_class, "
+                "nominal_return, real_return, source, source_vintage) "
+                "VALUES (:c, 1900, 'equity', 0.05, 0.03, 't', 'v0')"
+            ), {"c": country})
+        conn.commit()
+    result = extend.build_regional_equity()
+    # Three countries is not a developed-market blend.
+    assert result["written"] == {"EXUS": 0, "GLB": 0}
+    assert result["years_too_thin_to_blend"] > 0

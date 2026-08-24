@@ -206,6 +206,34 @@ def evaluate_allocation(
             for y in years
         ]
 
+        stats = evaluate_from_path(annual, basis=basis)
+        if not stats.get("ok"):
+            return stats
+        return {
+            **stats,
+            "country": country.upper(),
+            "weights": {k: round(v, 6) for k, v in weights.items() if v > WEIGHT_TOLERANCE},
+            "rebalancing": "annual",
+            "period": {**stats["period"], "gaps": cov.get("gaps", [])},
+        }
+    except Exception as exc:
+        log.exception("evaluate_allocation failed: %s", exc)
+        return {"ok": False, "error": str(exc)}
+
+
+def evaluate_from_path(annual: list[tuple[int, float]], basis: str = "real") -> dict:
+    """The statistics, given a year-by-year return path.
+
+    Split out from `evaluate_allocation` because the lab's century view builds
+    its path from several differently-scoped series — global commodities, a
+    regional equity blend, one country's bonds — and duplicating this
+    arithmetic in a second place is how two views of the same portfolio start
+    disagreeing.
+    """
+    try:
+        if len(annual) < 2:
+            return {"ok": False, "error": "insufficient_years", "observations": len(annual)}
+        years = [y for y, _ in annual]
         rets = [r for _, r in annual]
         n = len(rets)
         growth = 1.0
@@ -229,13 +257,9 @@ def evaluate_allocation(
         return {
             "ok": True,
             "engine_version": ENGINE_VERSION,
-            "country": country.upper(),
             "basis": basis,
-            "weights": {k: round(v, 6) for k, v in weights.items() if v > WEIGHT_TOLERANCE},
-            "rebalancing": "annual",
             "period": {
-                "year_min": years[0], "year_max": years[-1],
-                "observations": n, "gaps": cov.get("gaps", []),
+                "year_min": years[0], "year_max": years[-1], "observations": n,
             },
             "annualised_return": round(cagr, 6),
             "arithmetic_mean": round(mean, 6),
@@ -256,7 +280,7 @@ def evaluate_allocation(
             ],
         }
     except Exception as exc:
-        log.exception("evaluate_allocation failed: %s", exc)
+        log.exception("evaluate_from_path failed: %s", exc)
         return {"ok": False, "error": str(exc)}
 
 

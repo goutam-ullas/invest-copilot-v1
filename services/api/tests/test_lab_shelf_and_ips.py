@@ -80,10 +80,17 @@ def test_the_proxy_collapses_every_equity_flavour_into_one_leg():
     assert proxy["legs"] == {"equity": pytest.approx(0.6), "bill": pytest.approx(0.4)}
 
 
-def test_gold_commodities_and_cash_share_the_bill_leg():
-    """No gold or commodity series reaches back to 1870."""
+def test_gold_and_commodities_no_longer_hide_inside_the_bill_leg():
+    """They used to, on the mistaken grounds that no series reached back.
+
+    AQR's commodity series runs from 1877 and gold is investable from 1971, so
+    folding them into bills erased two real assets — and made a mix that was a
+    fifth gold read identically to one that was a fifth cash.
+    """
     proxy = horizon.to_century_proxy({"global_equity": 0.5, "gold": 0.2, "commodities": 0.1, "cash": 0.2})
-    assert proxy["legs"]["bill"] == pytest.approx(0.5)
+    assert proxy["legs"]["gold"] == pytest.approx(0.2)
+    assert proxy["legs"]["commodities"] == pytest.approx(0.1)
+    assert proxy["legs"]["bill"] == pytest.approx(0.2)
 
 
 def test_an_unmapped_asset_stops_the_proxy_rather_than_being_dropped():
@@ -93,28 +100,35 @@ def test_an_unmapped_asset_stops_the_proxy_rather_than_being_dropped():
 
 
 def test_the_collapse_is_named_when_it_actually_erases_something(monkeypatch, tmp_path):
-    """Silently flattening the distinctions someone came to explore is the trap."""
+    """Silently flattening the distinctions someone came to explore is the trap.
+
+    Fewer things collapse now that gold and commodities have their own legs —
+    but cash and managed futures still share bills, and that still has to say
+    so.
+    """
     eng = create_engine(f"sqlite:///{tmp_path / 'century.db'}")
     run_migrations(engine=eng)
     import app.engines.century.returns as century_returns
     with eng.connect() as conn:
         for year in range(1900, 1960):
-            for cls, value in (("equity", 0.07), ("bond_long", 0.03), ("bill", 0.01)):
+            for country, cls, value in (
+                ("USA", "equity", 0.07), ("USA", "bond_long", 0.03), ("USA", "bill", 0.01),
+            ):
                 conn.execute(text(
                     "INSERT INTO asset_return_annual (country_iso, year, asset_class, "
                     "nominal_return, real_return, source, source_vintage) "
-                    "VALUES ('USA', :y, :c, :v, :v, 't', 'v0')"
-                ), {"y": year, "c": cls, "v": value})
+                    "VALUES (:co, :y, :c, :v, :v, 't', 'v0')"
+                ), {"co": country, "y": year, "c": cls, "v": value})
         conn.commit()
     monkeypatch.setattr(century_returns, "get_engine", lambda: eng)
 
     result = horizon.century_view({
-        "global_equity": 0.3, "us_equity": 0.2, "gold": 0.2, "cash": 0.3,
+        "us_equity": 0.5, "managed_futures": 0.2, "cash": 0.3,
     })
     assert result["ok"] is True
-    legs = {c["leg"] for c in result["collapsed"]}
-    assert legs == {"equity", "bill"}
-    assert any("Gold" in c["collapsed"] for c in result["collapsed"])
+    assert {c["leg"] for c in result["collapsed"]} == {"bill"}
+    collapsed = result["collapsed"][0]["collapsed"]
+    assert "Managed futures" in collapsed and "Cash" in collapsed
 
 
 # --- The policy statement -----------------------------------------------------
@@ -222,3 +236,63 @@ def test_the_lab_compare_route_uses_its_own_schema():
         if line.startswith("class ")
     ]
     assert len(names) == len(set(names)), f"duplicate request models: {names}"
+
+
+# --- The extended century horizon ---------------------------------------------
+
+def test_the_limiting_leg_is_the_one_that_starts_latest(monkeypatch, tmp_path):
+    """It is the late starter that truncates everything, not the early one.
+
+    A mix holding gold ran from 1971 while reporting equity — which starts in
+    1870 — as the constraint. The wrong culprit named is worse than none: it
+    points at the holding you cannot drop instead of the one you can.
+    """
+    eng = create_engine(f"sqlite:///{tmp_path / 'legs.db'}")
+    run_migrations(engine=eng)
+    import app.engines.century.returns as century_returns
+
+    with eng.connect() as conn:
+        for year in range(1900, 1990):
+            for country, cls in (("GLB", "equity"), ("USA", "bond_long"), ("USA", "bill")):
+                conn.execute(text(
+                    "INSERT INTO asset_return_annual (country_iso, year, asset_class, "
+                    "nominal_return, real_return, source, source_vintage) "
+                    "VALUES (:c, :y, :ac, 0.04, 0.02, 't', 'v0')"
+                ), {"c": country, "y": year, "ac": cls})
+        # Gold arrives late, as it does in reality.
+        for year in range(1971, 1990):
+            conn.execute(text(
+                "INSERT INTO asset_return_annual (country_iso, year, asset_class, "
+                "nominal_return, real_return, source, source_vintage) "
+                "VALUES ('WLD', :y, 'gold', 0.06, 0.04, 't', 'v0')"
+            ), {"y": year})
+        conn.commit()
+    monkeypatch.setattr(century_returns, "get_engine", lambda: eng)
+
+    without = horizon.century_view({"global_equity": 0.6, "nominal_bonds": 0.4})
+    assert without["window"]["observations"] == 90
+
+    with_gold = horizon.century_view({"global_equity": 0.5, "gold": 0.2, "nominal_bonds": 0.3})
+    assert with_gold["window"]["first_year"] == 1971
+    assert with_gold["window"]["limited_by"] == "Gold"
+    assert with_gold["window"]["limited_by_start"] == 1971
+
+
+def test_an_approximated_leg_says_what_it_is_standing_in_for():
+    """Silently folding emerging markets into developed equity is the trap."""
+    for asset in ("em_equity", "us_small_cap", "inflation_linked", "managed_futures"):
+        assert asset in horizon.APPROXIMATIONS
+        assert len(horizon.APPROXIMATIONS[asset]) > 40
+
+
+def test_regional_equity_maps_to_its_own_series():
+    """US, ex-US and global are separate century series, not one leg."""
+    assert horizon.PROXY_SERIES["us_equity"][0] == "USA"
+    assert horizon.PROXY_SERIES["exus_equity"][0] == "EXUS"
+    assert horizon.PROXY_SERIES["global_equity"][0] == "GLB"
+
+
+def test_gold_and_commodities_are_their_own_legs_now():
+    """They used to be folded into bills, which erased them entirely."""
+    assert horizon.PROXY_SERIES["gold"] == ("WLD", "gold")
+    assert horizon.PROXY_SERIES["commodities"] == ("WLD", "commodities")
