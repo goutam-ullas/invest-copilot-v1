@@ -159,14 +159,22 @@ def test_comparison_is_unranked_and_flags_mismatched_windows(db_engine):
 
 # --- Registration and perimeter -----------------------------------------------
 
-def test_all_nine_tools_are_registered():
+def test_every_lab_tool_is_registered():
+    """The whole surface, so a tool added without registration is caught."""
     from app.engines.copilot_tools import TOOLS
 
     names = {t["name"] for t in TOOLS if t["name"].startswith("lab_")}
     assert names == {
-        "lab_asset_catalog", "lab_backtest_mix", "lab_century_mix", "lab_stress_mix",
-        "lab_adjust_mix", "lab_explain_window", "lab_save_mix", "lab_list_shelf",
-        "lab_compare_mixes",
+        # read
+        "lab_asset_catalog", "lab_list_shelf",
+        # measure
+        "lab_backtest_mix", "lab_century_mix", "lab_stress_mix", "lab_compare_mixes",
+        # change
+        "lab_adjust_mix", "lab_save_mix",
+        # explain
+        "lab_explain_window",
+        # forward
+        "lab_run_scenario", "lab_scenario_templates",
     }
 
 
