@@ -201,3 +201,89 @@ def test_spine_and_translation_pass_the_advice_perimeter():
     assert_no_recommendation(
         translation.translate_point(spine.get_point("R10")["point"], "us")
     )
+
+
+# --- Custom mixes -------------------------------------------------------------
+
+def test_the_six_to_three_collapse_is_exact_at_every_published_point():
+    """The property that makes evaluating an unpublished mix rigorous.
+
+    If the collapse were approximate, a custom mix run through it would be an
+    estimate dressed as a measurement. It is exact, so the number that comes
+    back is the same kind of number the published points carry.
+    """
+    from app.engines.frontier import custom
+
+    for point in spine.get_spine()["points"]:
+        derived = custom.to_deep_proxy(point["sleeves"])
+        published = point["deep_proxy"]
+        for leg in ("equity", "bond", "bill"):
+            assert derived[leg] == pytest.approx(published[leg], abs=1e-9), point["point"]
+
+
+def test_a_custom_mix_is_evaluated_on_the_century_series():
+    from app.engines.frontier import custom
+
+    result = custom.evaluate_custom({
+        "global_equity": 0.55, "nominal_bonds": 0.15, "inflation_linked_bonds": 0.10,
+        "gold": 0.10, "broad_commodities": 0.05, "cash": 0.05,
+    })
+    assert result["ok"] is True
+    assert result["deep_proxy"] == {"equity": 0.55, "bond": 0.25, "bill": 0.20}
+    assert result["deep_history"]["ok"] is True
+
+
+def test_the_modern_layer_is_refused_for_a_mix_nobody_ran():
+    """Interpolating would put an unmeasured number beside measured ones."""
+    from app.engines.frontier import custom
+
+    result = custom.evaluate_custom({"global_equity": 0.5, "cash": 0.5})
+    assert result["modern"] is None
+    assert "measured" in result["modern_absence_reason"]
+    # The neighbours carry their real modern figures, so the gap is visible.
+    assert any(n["modern"] for n in result["nearest_points"])
+
+
+def test_the_proxy_blind_spot_is_stated_not_left_to_be_inferred():
+    """Gold, commodities and cash are one leg in the century data."""
+    from app.engines.frontier import custom
+
+    all_gold = custom.evaluate_custom({"global_equity": 0.5, "gold": 0.5})
+    all_cash = custom.evaluate_custom({"global_equity": 0.5, "cash": 0.5})
+    assert all_gold["deep_history"]["annualised_return"] == pytest.approx(
+        all_cash["deep_history"]["annualised_return"]
+    )
+    assert "gold, commodities and cash are one leg" in all_gold["proxy_note"]
+
+
+@pytest.mark.parametrize(
+    "sleeves,expected",
+    [
+        ({}, "no_sleeves"),
+        ({"global_equity": 0.5}, "weights_do_not_sum_to_one"),
+        ({"global_equity": 1.2, "cash": -0.2}, "negative_weight"),
+        ({"crypto": 1.0}, "unknown_sleeve"),
+    ],
+)
+def test_a_custom_mix_is_validated_not_normalised(sleeves, expected):
+    from app.engines.frontier import custom
+
+    assert custom.evaluate_custom(sleeves)["error"] == expected
+
+
+def test_the_scatter_keeps_the_two_layers_apart():
+    """Shared axes would assert a comparability that is not there."""
+    from app.engines.frontier import custom
+
+    result = custom.frontier_scatter()
+    assert result["ok"] is True
+    assert {p["point"] for p in result["modern"]} == set(spine.RISK_POINTS)
+    assert {p["point"] for p in result["deep"]} == set(spine.RISK_POINTS)
+    assert "comparability" in result["axes"]["note"]
+
+
+def test_custom_output_passes_the_advice_perimeter():
+    from app.engines.frontier import custom
+
+    assert_no_recommendation(custom.evaluate_custom({"global_equity": 0.6, "cash": 0.4}))
+    assert_no_recommendation(custom.frontier_scatter())

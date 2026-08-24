@@ -9,6 +9,8 @@ import { TopNav } from "./TopNav";
 import { AppRail } from "./AppRail";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PlanScreen } from "@/components/screens/PlanScreen";
+import { OpportunitiesScreen, type OppView } from "@/components/screens/OpportunitiesScreen";
+import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 // 2026-06-14 — UpdatesScreen re-mounted as the de-gamified "Today" surface.
 import { TrackAlongDashboard } from "@/components/track-along/TrackAlongDashboard";
@@ -1133,6 +1135,20 @@ export function AppLayout() {
             {/* Idea Studio (Flow A) — one steerable field replacing the
                 Ideas/Saved/Sectors segments under the flag. Reversible: drop
                 the `rd &&` guard here and the `!rd &&` guards below to restore. */}
+            {rightView === "updates" && (
+              <UpdatesScreen onOpenResearch={openBoard} />
+            )}
+            {/* Ideas — one surface with its own segment row: stocks, themes,
+                saved, sectors, macro, IPOs. Themes lives inside it rather than
+                beside it, because "what themes are running" and "what names
+                are interesting" are the same question asked two ways. */}
+            {(rightView === "ideas" || rightView === "themes" || rightView === "saved"
+              || rightView === "sectors" || rightView === "ipo") && (
+              <OpportunitiesScreen
+                onOpenResearch={openBoard}
+                initialView={rightView as OppView}
+              />
+            )}
             {rightView === "plan" && (
               <PlanScreen
                 onOpenResearch={openBoard}

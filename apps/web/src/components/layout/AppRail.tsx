@@ -66,10 +66,15 @@ const ICON = {
 
 // Labels from the canonical VIEW_TITLES map (rail owns the icons + screen wiring).
 const NAV_ITEMS: NavItem[] = [
-  // The transition flow is the product, so it leads the rail.
-  { label: VIEW_TITLES.plan, view: "plan", screen: "plan", icon: ICON.plan },
+  { label: VIEW_TITLES.updates, view: "updates", screen: "updates", icon: ICON.today },
   { label: VIEW_TITLES.portfolio, view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
   { label: VIEW_TITLES.positions, view: "positions", icon: ICON.positions },
+  // Transition is the research surface: frontiers, what each has lived
+  // through, and the path to one you choose.
+  { label: VIEW_TITLES.plan, view: "plan", screen: "plan", icon: ICON.plan },
+  // Ideas carries themes inside it rather than beside it — "what themes are
+  // running" and "what names are interesting" are one question asked twice.
+  { label: VIEW_TITLES.ideas, view: "ideas", screen: "opportunities", icon: ICON.ideas },
 ];
 
 // Track-Along — the quant-book verifiability + replication surface (research-not-advice). Its own
@@ -87,13 +92,11 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
-  // Rail order: Transition · Portfolio · Positions · Track-Along.
-  //
-  // Everything else this rail used to carry — Ideas, IPOs, Sectors, Themes,
-  // Markets, Deploy — pointed at idea-generation surfaces the cut removed, and
-  // a nav item that navigates to a blank column is worse than no item at all.
-  // Track-Along stays because it still renders and it is the evidence that the
-  // research behind the transition flow is real.
+  // Rail order: Today · Portfolio · Positions · Transition · Ideas ·
+  // Track-Along. Grouped by job — what changed, what you hold, what you are
+  // moving toward, what to look at next, and the evidence the research is
+  // real. Sectors, Themes, Saved, IPOs and Macro are segments inside Ideas
+  // rather than rail items of their own.
   const railItems: NavItem[] = [...NAV_ITEMS, TRACKALONG_NAV];
   const moreItems: NavItem[] = [];
 

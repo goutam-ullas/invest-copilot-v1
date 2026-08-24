@@ -23,6 +23,7 @@ from ..compliance.perimeter import with_authority
 from ..core.user_scope import get_authenticated_user_id
 from ..engines.century import allocation as century_allocation
 from ..engines.century import returns as century_returns
+from ..engines.frontier import custom as frontier_custom
 from ..engines.frontier import spine as frontier_spine
 from ..engines.frontier import translation as frontier_translation
 from ..engines.transition import path as path_engine
@@ -88,6 +89,34 @@ async def frontier_point(
         result["translation"] = frontier_translation.translate_point(result["point"], None)
         result["translation_error"] = translated
     return _served(result)
+
+
+@router.get("/frontier-scatter")
+async def frontier_scatter(
+    country: str = Query("USA", max_length=3),
+    basis: str = Query("real"),
+) -> dict:
+    """Risk/return coordinates for every published point, in both layers."""
+    return _or_400(frontier_custom.frontier_scatter(country=country, basis=basis))
+
+
+class CustomMixRequest(BaseModel):
+    sleeves: dict[str, float] = Field(..., description="Six sleeves; must sum to 1")
+    country: str = Field("USA", max_length=3)
+    basis: str = Field("real")
+    label: str = Field("Your mix", max_length=60)
+
+
+@router.post("/frontier-custom")
+async def frontier_custom_mix(payload: CustomMixRequest = Body(...)) -> dict:
+    """A mix the research never ran, on the century series it can be run on.
+
+    The modern layer comes back null by design — it is measured, not modelled,
+    and this mix has no measurement.
+    """
+    return _or_400(frontier_custom.evaluate_custom(
+        payload.sleeves, country=payload.country, basis=payload.basis, label=payload.label
+    ))
 
 
 class EvaluateRequest(BaseModel):
