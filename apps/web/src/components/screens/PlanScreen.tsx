@@ -26,7 +26,7 @@ import {
 } from "@/lib/client";
 import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
 import { LabStage } from "@/components/plan/LabStage";
-import { TargetStage } from "@/components/plan/TargetStage";
+import { PolicyStage } from "@/components/plan/PolicyStage";
 import { PathStage } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
 import { ErrorNote } from "@/components/plan/shared";
@@ -48,7 +48,7 @@ export function PlanScreen({
   // sliders open where they were looking rather than at a default.
   const [seedPoint, setSeedPoint] = React.useState<string | null>(null);
   // A mix built by hand, carried into Target so it can be committed as one.
-  const [customMix, setCustomMix] = React.useState<Record<string, number> | null>(null);
+  const [pendingMix, setPendingMix] = React.useState<{ weights: Record<string, number>; label?: string } | null>(null);
   const [error, setError] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
 
@@ -136,16 +136,19 @@ export function PlanScreen({
 
       <div style={{ paddingTop: 28, paddingBottom: 64 }}>
         {stage === "lab" && (
-          <LabStage seedPoint={seedPoint} planId={plan.id} onNext={() => goTo("target")} />
+          <LabStage
+            seedPoint={seedPoint}
+            planId={plan.id}
+            onFreeze={setPendingMix}
+            onNext={() => goTo("target")}
+          />
         )}
         {stage === "target" && (
-          <TargetStage
+          <PolicyStage
             plan={plan}
-            initialPoint={seedPoint}
-            onSaved={(saved) => {
-              setPlan(saved);
-              setStage("path");
-            }}
+            pendingMix={pendingMix}
+            onSaved={setPlan}
+            onNext={() => goTo("path")}
           />
         )}
         {stage === "path" && (

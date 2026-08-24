@@ -240,3 +240,97 @@ export function StressBars({
     </Card>
   );
 }
+
+
+/** The dispersion band.
+ *
+ *  Drawn as nested bands and *never* as a central line, because a line is the
+ *  thing a reader remembers and a central path is precisely what this cannot
+ *  give them. The median band is shown as a band too — a p25–p75 range rather
+ *  than a p50 stroke — so there is no single number to mistake for a forecast.
+ *
+ *  The x axis is years and the y axis is a multiple of what you started with,
+ *  which is the unit people actually think in.
+ */
+export function DispersionBand({ result }: { result: any }) {
+  const grid = getGridColors();
+  const axis = getAxisStyle();
+
+  const horizon = result.horizon_years as number;
+  const terminal = result.terminal_multiple as Record<string, number>;
+
+  // Grow each percentile at its own constant rate to the terminal multiple.
+  // The bands are terminal statistics, so anything in between is drawn as a
+  // smooth path rather than claimed as the shape of a real one.
+  const data = React.useMemo(() => {
+    const rows: any[] = [];
+    for (let year = 0; year <= horizon; year += 1) {
+      const t = year / horizon;
+      const at = (key: string) => Number((terminal[key] ** t).toFixed(4));
+      rows.push({
+        year,
+        p05: at("p05"), p25: at("p25"), p75: at("p75"), p95: at("p95"),
+        outerLow: at("p05"), outerSpan: at("p95") - at("p05"),
+        innerLow: at("p25"), innerSpan: at("p75") - at("p25"),
+      });
+    }
+    return rows;
+  }, [horizon, terminal]);
+
+  return (
+    <Card padding="16px">
+      <div style={{ display: "grid", gap: SPACE.md }}>
+        <div style={{ display: "grid", gap: 2 }}>
+          <div style={TYPE.cardTitle}>
+            The spread around {(result.assumed_annual_return * 100).toFixed(1)}% a year
+          </div>
+          <div style={TYPE.caption}>
+            {result.paths.toLocaleString()} resampled paths over {horizon} years. Bands, not a
+            line — there is no central path here, and the middle band is a range for
+            the same reason.
+          </div>
+        </div>
+        <div style={{ height: 260 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={data} margin={{ top: 10, right: 14, bottom: 18, left: 4 }}>
+              <CartesianGrid stroke={grid.grid} strokeDasharray="2 4" vertical={false} />
+              <XAxis
+                dataKey="year" tick={axis as any} tickLine={false}
+                axisLine={{ stroke: grid.gridStrong }}
+                label={{ value: "Years", position: "insideBottom", offset: -10, style: axis as any }}
+              />
+              <YAxis
+                tick={axis as any} tickLine={false} axisLine={false} width={46}
+                tickFormatter={(v: number) => `${v.toFixed(1)}×`}
+                domain={["auto", "auto"]}
+              />
+              <Tooltip
+                contentStyle={getTooltipStyle() as any}
+                cursor={{ stroke: grid.cursor, strokeWidth: 1 }}
+                formatter={(v: any, name: any) => [
+                  `${Number(v).toFixed(2)}×`,
+                  ({ p05: "1 in 20 worse", p25: "1 in 4 worse", p75: "1 in 4 better", p95: "1 in 20 better" } as any)[name] ?? name,
+                ]}
+                labelFormatter={(y: any) => `Year ${y}`}
+              />
+              <ReferenceLine y={1} stroke={grid.referenceLine} strokeDasharray="3 3" />
+              {/* Stacked transparent base + span is how Recharts draws a band. */}
+              <Area dataKey="outerLow" stackId="outer" stroke="none" fill="transparent" isAnimationActive={false} />
+              <Area dataKey="outerSpan" stackId="outer" stroke="none" fill={WEALTH} fillOpacity={0.12} isAnimationActive={false} />
+              <Area dataKey="innerLow" stackId="inner" stroke="none" fill="transparent" isAnimationActive={false} />
+              <Area dataKey="innerSpan" stackId="inner" stroke="none" fill={WEALTH} fillOpacity={0.24} isAnimationActive={false} />
+              <Line dataKey="p05" stroke={WEALTH} strokeWidth={1} strokeOpacity={0.5} dot={false} isAnimationActive={false} />
+              <Line dataKey="p95" stroke={WEALTH} strokeWidth={1} strokeOpacity={0.5} dot={false} isAnimationActive={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+        <div style={{ display: "flex", gap: SPACE.xl, flexWrap: "wrap", ...TYPE.caption }}>
+          <span>
+            After {horizon} years: {terminal.p05.toFixed(2)}× to {terminal.p95.toFixed(2)}×,
+            with half the paths between {terminal.p25.toFixed(2)}× and {terminal.p75.toFixed(2)}×.
+          </span>
+        </div>
+      </div>
+    </Card>
+  );
+}

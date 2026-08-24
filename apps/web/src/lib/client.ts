@@ -5517,6 +5517,134 @@ export async function commitIps(
   });
 }
 
+export type ScenarioLeg = {
+  asset_id: string; label: string; weight: number;
+  stated_rate: number; period_return: number; contribution: number; assumed_flat: boolean;
+};
+
+export type ScenarioResult = {
+  ok: boolean;
+  label: string;
+  horizon_years: number;
+  legs: ScenarioLeg[];
+  assumed_flat: string[];
+  nominal_return: number;
+  annualised_nominal: number;
+  inflation: number | null;
+  real_return: number | null;
+  is_forecast: false;
+  what_this_is: string;
+  refusals: string[];
+  historical_analogue?: {
+    ok: boolean; months?: number; windows?: number;
+    worst?: { first_month: string; last_month: string; return: number };
+    best?: { first_month: string; last_month: string; return: number };
+    note?: string; error?: string; detail?: string;
+  };
+};
+
+export type ScenarioTemplate = {
+  key: string; label: string; gist: string;
+  horizon_years: number; shocks: Record<string, number>; inflation: number;
+};
+
+export type DispersionResult = {
+  ok: boolean;
+  assumed_annual_return: number;
+  horizon_years: number;
+  paths: number;
+  method: {
+    block_length_months: number;
+    shared_cross_sleeve_blocks: boolean;
+    historical_return_level_removed: boolean;
+    resampled_from: { first_month: string; last_month: string; months: number; blocks: number };
+  };
+  terminal_multiple: Record<string, number>;
+  annualised: Record<string, number>;
+  worst_drawdown: Record<string, number>;
+  share_below_start: number;
+  is_forecast: false;
+  cannot_draw: string;
+  refusals: string[];
+};
+
+export type AnalogueResult = {
+  ok: boolean;
+  condition: { field: string; operator: string; threshold: number; window_years: number };
+  searched: { first_year: number; last_year: number; years: number };
+  matches: { first_year: number; last_year: number; condition_average: number; annualised: number }[];
+  match_count: number;
+  distinct_episodes: number;
+  summary: {
+    worst_annualised: number; median_annualised: number;
+    best_annualised: number; share_negative: number;
+  } | null;
+  independence_note: string;
+  what_this_is: string;
+};
+
+export async function getScenarioTemplates(): Promise<{
+  templates: ScenarioTemplate[]; refusals: string[]; note: string;
+}> {
+  return fetchJson("/transition/lab/scenario-templates");
+}
+
+export async function runScenario(body: {
+  weights: Record<string, number>;
+  shocks: Record<string, number>;
+  horizon_years?: number;
+  inflation?: number | null;
+  label?: string;
+  rates_are_annualised?: boolean;
+}): Promise<ScenarioResult> {
+  return fetchJson("/transition/lab/scenario", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function runDispersion(body: {
+  weights: Record<string, number>;
+  assumed_annual_return: number;
+  horizon_years?: number;
+  paths?: number;
+}): Promise<DispersionResult> {
+  return fetchJson("/transition/lab/dispersion", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function findAnalogues(body: {
+  weights: Record<string, number>;
+  field?: string;
+  operator?: string;
+  threshold?: number;
+  window_years?: number;
+}): Promise<AnalogueResult> {
+  return fetchJson("/transition/lab/analogue", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function getLabConditions(): Promise<{
+  conditions: { key: string; label: string; field: string; operator: string; threshold: number }[];
+}> {
+  return fetchJson("/transition/lab/conditions");
+}
+
+export async function getIpsDraft(planId: number): Promise<{
+  target: any;
+  rationale: string | null;
+  sections: { key: string; title: string; filled: boolean; prompt: string }[];
+}> {
+  return fetchJson(`/transition/plans/${planId}/ips/draft`);
+}
+
 export async function getEvidenceCoverage(): Promise<{
   countries: { country_iso: string; year_min: number; year_max: number; observations: number }[];
   series: { asset_class: string; display_name: string; definition: string; is_total_return: number; caveat: string | null }[];

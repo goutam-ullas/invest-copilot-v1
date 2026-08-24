@@ -37,6 +37,7 @@ import {
 import { TYPE, SPACE } from "@/components/ds/tokens";
 import { Card, Caveat, ErrorNote, SectionHeading, Stat, pct, signedPct } from "./shared";
 import { GrowthCurve, StressBars } from "./LabCharts";
+import { ForwardPanel } from "./ForwardPanel";
 import { LabShelf } from "./LabShelf";
 import { primaryButton } from "./PositionStage";
 
@@ -77,16 +78,19 @@ function toWholePercents(weights: Record<string, number>): Record<string, number
   return Object.fromEntries(scaled.map((e) => [e.key, e.floor]));
 }
 
-type Horizon = "instruments" | "century";
+type Horizon = "instruments" | "century" | "forward";
 
 export function LabStage({
   seedPoint,
   planId,
   onNext,
+  onFreeze,
 }: {
   seedPoint?: string | null;
   planId?: number | null;
   onNext: () => void;
+  /** Hands the current mix forward so freezing does not mean re-entering it. */
+  onFreeze?: (mix: { weights: Record<string, number>; label?: string }) => void;
 }) {
   const [assets, setAssets] = React.useState<LabAsset[]>([]);
   const [families, setFamilies] = React.useState<string[]>([]);
@@ -165,7 +169,8 @@ export function LabStage({
       <div style={{ display: "flex", gap: SPACE.sm, alignItems: "center", flexWrap: "wrap" }}>
         {([
           ["instruments", "Last decade", "The actual holdings, after cost"],
-          ["century", "Century", "A three-leg proxy, 1870–2020"],
+          ["century", "Century", "The legs that reach back to 1870"],
+          ["forward", "Forward", "Scenarios you define, and the spread around them"],
         ] as [Horizon, string, string][]).map(([key, label, gist]) => (
           <button
             key={key}
@@ -187,7 +192,9 @@ export function LabStage({
         <span style={TYPE.caption}>
           {horizon === "instruments"
             ? "Eleven asset classes, measured on the funds themselves."
-            : "Your mix collapsed onto the three legs that reach back that far."}
+            : horizon === "century"
+              ? "Your mix on the legs that reach back that far, with what they cannot see named."
+              : "Nothing here forecasts. You supply the assumption; the lab supplies the consequence."}
         </span>
       </div>
 
@@ -302,7 +309,9 @@ export function LabStage({
         </div>
 
         <div style={{ display: "grid", gap: SPACE.xl, alignContent: "start" }}>
-          {horizon === "century" ? (
+          {horizon === "forward" ? (
+            <ForwardPanel weights={weights} assets={assets} balanced={balanced} />
+          ) : horizon === "century" ? (
             !balanced ? (
               <Card><div style={TYPE.caption}>Set the weights to 100% to see the century view.</div></Card>
             ) : century?.ok ? (
@@ -483,7 +492,21 @@ export function LabStage({
       </div>
 
       <div style={{ display: "flex", gap: SPACE.md, alignItems: "center", flexWrap: "wrap" }}>
-        <button type="button" onClick={onNext} style={primaryButton}>
+        <button
+          type="button"
+          disabled={!balanced}
+          onClick={() => {
+            if (!balanced) return;
+            onFreeze?.({
+              weights: Object.fromEntries(
+                Object.entries(weights).filter(([, v]) => v > 0).map(([k, v]) => [k, v / 100])
+              ),
+              label: "My mix",
+            });
+            onNext();
+          }}
+          style={{ ...primaryButton, opacity: balanced ? 1 : 0.5, cursor: balanced ? "pointer" : "not-allowed" }}
+        >
           Freeze this as my policy →
         </button>
       </div>
