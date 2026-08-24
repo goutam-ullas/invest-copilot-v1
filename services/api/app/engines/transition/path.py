@@ -199,7 +199,14 @@ def _open_lots(user_id: str, account_id: str | None, symbols: list[str]) -> list
             rows = conn.execute(
                 text(
                     "SELECT l.lot_id, l.account_id, l.symbol, l.price, l.trade_date, "
-                    "COALESCE(l.remaining_qty, l.qty) AS open_qty, p.mkt_price "
+                    "COALESCE(l.remaining_qty, l.qty) AS open_qty, "
+                    # Not every source fills mkt_price — CSV imports and the
+                    # demo seeder carry value and quantity but no unit price.
+                    # Deriving it is exact rather than approximate, and
+                    # requiring the column instead would silently drop every
+                    # lot for those users and report it as missing history.
+                    "COALESCE(p.mkt_price, CASE WHEN p.qty > 0 "
+                    "THEN p.mkt_value / p.qty ELSE NULL END) AS mkt_price "
                     "FROM portfolio_lots l "
                     f"LEFT JOIN portfolio_positions p ON {uid_cast} = l.user_id "
                     "AND p.symbol = l.symbol AND p.account_id = l.account_id "

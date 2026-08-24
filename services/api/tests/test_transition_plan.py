@@ -242,6 +242,26 @@ def test_a_lot_cannot_be_sold_twice(db_engine):
     assert first["realised_gain"] + second["realised_gain"] == pytest.approx(9_000.0)
 
 
+def test_a_position_without_a_unit_price_still_yields_lots(db_engine):
+    """CSV imports and the demo seeder carry value and quantity, not price.
+
+    Requiring `mkt_price` silently dropped every lot for those users and then
+    reported it as missing purchase history — a wrong diagnosis pointing at a
+    fix that would not have helped.
+    """
+    with db_engine.connect() as conn:
+        conn.execute(text(
+            "UPDATE portfolio_positions SET mkt_price = NULL WHERE symbol = 'EMPLOYER'"
+        ))
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    lots = path_engine._open_lots(USER, ACCOUNT, ["EMPLOYER"])
+    assert len(lots) == 1
+    # 100_000 of value over 1000 shares is exactly 100 a share.
+    assert lots[0]["market_price"] == pytest.approx(100.0)
+    assert lots[0]["unrealised_gain"] == pytest.approx(80_000.0)
+
+
 def test_lots_are_ordered_so_each_dollar_carries_the_least_gain(db_engine):
     lots = [
         {"lot_id": "big-gain", "symbol": "X", "account_id": ACCOUNT, "quantity": 100,

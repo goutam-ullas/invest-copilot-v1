@@ -590,6 +590,51 @@ _DEMO_NOTE: dict = {
 }
 
 
+# Lot tranches as (share of the position, cost multiple vs average, days held).
+# The cost multiples are chosen so the weighted average lands back on the
+# position's stated avg_cost — a demo whose lots contradict its own cost basis
+# would be visibly wrong on the first screen that adds them up.
+_DEMO_LOT_TRANCHES = (
+    (0.70, 0.70, 2100),   # long-held, well below average cost
+    (0.30, 1.70, 300),    # recent, above average, ~2 months from long-term
+)
+
+
+def _seed_demo_lots(conn, user_id: str, account_id: str, holdings: list[dict], now_iso: str) -> None:
+    """Give the demo portfolio a purchase history. Never raises."""
+    from datetime import timedelta
+
+    today = datetime.now(timezone.utc).date()
+    for h in holdings:
+        for index, (share, cost_multiple, days_held) in enumerate(_DEMO_LOT_TRANCHES):
+            qty = round(h["qty"] * share, 4)
+            if qty <= 0:
+                continue
+            try:
+                with conn.begin_nested():
+                    conn.execute(
+                        text("""
+                            INSERT INTO portfolio_lots
+                                (lot_id, user_id, account_id, symbol, action, qty,
+                                 price, trade_date, remaining_qty)
+                            VALUES
+                                (:lot_id, :uid, :acct, :sym, 'buy', :qty,
+                                 :price, :trade_date, :qty)
+                        """),
+                        {
+                            "lot_id": f"demo-{user_id[:8]}-{h['symbol']}-{index}",
+                            "uid": user_id,
+                            "acct": account_id,
+                            "sym": h["symbol"],
+                            "qty": qty,
+                            "price": round(h["avg_cost"] * cost_multiple, 4),
+                            "trade_date": (today - timedelta(days=days_held)).isoformat(),
+                        },
+                    )
+            except Exception as exc:
+                log.warning("demo lot seed failed for %s: %s", h["symbol"], exc)
+
+
 def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
     """
     Seed a demo user with sample portfolio positions, thesis data, and
@@ -658,6 +703,21 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
                         "source": "demo",
                     },
                 )
+
+            # ── 1b. Lot history ───────────────────────────────────────────
+            # Positions alone say what someone holds; they do not say when it
+            # was bought or at what price, and without that there is no
+            # holding period, no cost basis per tranche, and therefore no
+            # tax-aware transition path — which is the part of the product
+            # worth looking at. A demo that stops one screen short of it is
+            # not a demo of this product.
+            #
+            # Two tranches per holding, deliberately: one bought years ago and
+            # deep in gain, one recent and still short-term. That is the shape
+            # that makes the trade-off visible — the old lot is cheap to sell
+            # in rate terms and expensive in gain, the new one the reverse,
+            # and one of them is about to cross into long-term treatment.
+            _seed_demo_lots(conn, user_id, demo_account_id, holdings, now_iso)
 
             # ── 2. Thesis versions (user-scoped) ────────────────────────
             for sym, thesis in _DEMO_THESES.items():
