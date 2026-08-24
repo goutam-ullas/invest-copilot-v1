@@ -45,6 +45,11 @@ That linearity is the answer to "disjointed surfaces". The current product is a
 set of tools behind tabs; this one is a single progression that a user re-enters
 where they left off.
 
+Stock research hangs off the first step rather than sitting beside the flow: any
+holding in your position can be opened for the full Lead Analyst read. Depth is
+available everywhere it is relevant, without becoming a destination that competes
+with the path.
+
 ---
 
 ## 3. The cut
@@ -67,10 +72,38 @@ Measured before deciding. Backend engines total **259 files / 175,520 LOC**;
 
 | What | Weight | New role |
 |---|---|---|
-| Lead Analyst + `analyst_tools` | ~25,100 LOC | **The hardest call.** Per-symbol DCF is irrelevant to an equity/bond split — but someone with 45% in one stock genuinely wants to know whether that stock is any good. Keep it, reachable *only* from a concentrated holding. Delete it from navigation. |
-| `symbol/` frontend | 37,545 LOC | Reduce to a single slim view for a concentrated position. This is the largest single cut in the codebase. |
 | Track-Along | ~1,350 LOC web | Evidence that the research is real. Moves into the library rather than being its own destination. |
-| Copilot | ~14,200 LOC | Kept, but re-scoped: answers questions about *your position and the allocation evidence*, not "should I buy NVDA". Tool list shrinks with the cuts above. |
+| Copilot | ~14,200 LOC | Kept, re-scoped to your position, your holdings and the allocation evidence. Per-symbol depth stays available; what goes is the tooling that served browsing and idea-generation. |
+
+### 3b-bis. Stock research stays — as depth on a holding, not a separate destination
+
+The Lead Analyst (~25,100 LOC with `analyst_tools`) is the most differentiated
+thing in the existing product and it **stays a live path**. What changes is where
+it hangs.
+
+Today it is a research tool with a search box: point it at any ticker. In the new
+product it is **depth on a position you already hold** — the plan has holdings,
+any holding can be examined, and the research is a view of that holding rather
+than a separate tab.
+
+That is coherent rather than bolted on, because it serves the actual decision.
+*"Should I sell down this employer stock"* is informed by *"is this company
+any good"*, and refusing to answer the second question while asking someone to
+act on the first would be a strange product.
+
+It also **improves the perimeter position**. Researching something a user already
+owns is materially safer than surfacing candidates to buy: the ideas feed is cut
+precisely because it pushes securities at a person, while a verdict on a holding
+they came in with does not. The search box is the part to reconsider — scoped to
+holdings and watchlist, this stays clean; opened to the whole universe, it drifts
+back toward the thing we just removed.
+
+| What | Disposition |
+|---|---|
+| `lead_analyst.py`, `analyst_tools.py` | Keep whole. No changes to the engine. |
+| `symbol/` frontend (37,545 LOC) | Keep the research view; cut the surrounding surfaces that served browsing and idea-generation. Still the largest cut in the codebase, but far from all of it. |
+| Entry point | From a holding in the plan. Not a top-level tab, not a global search box. |
+| Verdict framing | Unchanged — a valuation assessment, identical for anyone asking about that ticker. |
 
 ### 3c. Keep unchanged
 
