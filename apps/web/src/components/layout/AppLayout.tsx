@@ -639,12 +639,6 @@ export function AppLayout() {
       panelDispatch({ action: "clear_focus" });
       setRightView("deploy");
     }
-    // Macro Desk — mirror `#markets` (the READ front page) into the desktop
-    // right-panel view too. rd-gated → flag-off never moves the desktop view.
-    if (screen === "markets" && rd) {
-      panelDispatch({ action: "clear_focus" });
-      setRightView("markets");
-    }
     // #portfolio deep-links / browser-nav (and initial load): mirror into the
     // desktop right-panel view too. Previously the mirror handled only
     // updates/deploy, so a hash nav from Today to #portfolio left the desktop
@@ -886,7 +880,7 @@ export function AppLayout() {
       s === "plan" ? "plan"
         : s === "updates" ? "updates" : s === "portfolio" ? "portfolio"
         : s === "opportunities" ? "ideas" : s === "deploy" ? "deploy"
-        : s === "markets" ? "markets" : undefined;
+        : undefined;
     if (v) changeView(v);
   }, [navigate, changeView]);
 
@@ -1534,7 +1528,7 @@ export function AppLayout() {
               : screen === "portfolio" ? (rightView === "positions" ? "Ask about your positions…" : "Ask about your portfolio…")
               : screen === "opportunities" ? "Ask about ideas…"
               : screen === "deploy" ? "Ask about deploying…"
-              : screen === "markets" ? "Ask about the market…"
+              : screen === "plan" ? "Ask about this mix…"
               : "Ask Dawo…"}
           </span>
           <span className="mobileAskDockSend" aria-hidden>

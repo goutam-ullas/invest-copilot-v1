@@ -58,7 +58,6 @@ const ICON = {
   themes: "themes",
   plan: "goal",
   ipo: "ipo",
-  markets: "markets",
   saved: "saved",
   deploy: "deploy",
 } satisfies Record<string, IconName>;
