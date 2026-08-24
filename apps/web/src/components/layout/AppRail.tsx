@@ -68,9 +68,6 @@ const NAV_ITEMS: NavItem[] = [
   { label: VIEW_TITLES.updates, view: "updates", screen: "updates", icon: ICON.today },
   { label: VIEW_TITLES.portfolio, view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
   { label: VIEW_TITLES.positions, view: "positions", icon: ICON.positions },
-  { label: VIEW_TITLES.ideas, view: "ideas", screen: "opportunities", icon: ICON.ideas },
-  { label: VIEW_TITLES.ipo, view: "ipo", icon: ICON.ipo },
-  { label: VIEW_TITLES.sectors, view: "sectors", icon: ICON.markets },
 ];
 
 // IA simplification (2026-06-18): the tech-professional persona thinks

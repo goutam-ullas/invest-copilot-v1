@@ -833,7 +833,11 @@ export function AppLayout() {
     c1LandingDoneRef.current = true;
     const hasReal =
       (analysisData.positions?.length ?? 0) > 0 && !isSampleHoldings(enrichedHoldings);
-    if (!hasReal) navigate("opportunities");
+    // Landing surface is the plan. Someone arriving without a real portfolio
+    // used to be sent to the ideas feed, which no longer exists and was the
+    // wrong destination anyway — the product starts from what you hold, and
+    // the demo portfolio is enough to start from.
+    if (!hasReal) window.location.href = "/plan";
   }, [actionsDataLoaded, analysisData.positions, enrichedHoldings, screen, boardSymbol, navigate]);
 
   // Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME): open the conversation
