@@ -1406,6 +1406,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260823_0253",
         module="app.migrations.versions.v20260823_0254_workbench",
     ),
+    Migration(
+        revision="20260824_0255",
+        down_revision="20260823_0254",
+        module="app.migrations.versions.v20260824_0255_century_returns",
+    ),
+    Migration(
+        revision="20260824_0256",
+        down_revision="20260824_0255",
+        module="app.migrations.versions.v20260824_0256_transition_plan",
+    ),
 ]
 
 
