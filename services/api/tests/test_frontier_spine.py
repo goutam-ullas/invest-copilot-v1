@@ -9,6 +9,8 @@ which risk point someone should hold.
 
 from __future__ import annotations
 
+import pathlib
+
 import pytest
 
 from app.compliance.perimeter import assert_no_recommendation
@@ -296,3 +298,34 @@ def test_custom_output_passes_the_advice_perimeter():
 
     assert_no_recommendation(custom.evaluate_custom({"global_equity": 0.6, "cash": 0.4}))
     assert_no_recommendation(custom.frontier_scatter())
+
+
+# --- Deployability ------------------------------------------------------------
+
+def test_the_vendored_artifacts_match_the_originals():
+    """A stale copy would serve figures that no longer match their source.
+
+    `docs/fund/` is the truth and the vendored copies exist only because the
+    deployed image is built from `services/api/` and cannot reach the repo
+    root. Nothing would fail if a copy drifted, so this compares them.
+    """
+    import hashlib
+
+    root = spine._repo_root()
+    for relative in spine._ARTIFACTS.values():
+        original = root / relative
+        vendored = spine.VENDORED_DIR / pathlib.Path(relative).name
+        assert vendored.exists(), f"not vendored: {vendored.name}"
+        if not original.exists():
+            continue  # a deployed tree has only the copy, which is the point
+        assert hashlib.sha256(original.read_bytes()).hexdigest() == \
+               hashlib.sha256(vendored.read_bytes()).hexdigest(), \
+               f"vendored copy has drifted from docs/fund: {vendored.name}"
+
+
+def test_the_frontier_loads_without_the_repository_root(monkeypatch, tmp_path):
+    """What production actually does: no docs/fund, only the vendored copies."""
+    monkeypatch.setattr(spine, "_repo_root", lambda: tmp_path)
+    result = spine.get_spine(refresh=True)
+    assert result["ok"] is True, result
+    assert [p["point"] for p in result["points"]] == list(spine.RISK_POINTS)

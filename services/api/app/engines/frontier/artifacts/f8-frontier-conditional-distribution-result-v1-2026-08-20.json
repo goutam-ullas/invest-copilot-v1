@@ -1,0 +1,207 @@
+{
+  "artifact": "f8-frontier-conditional-distribution-result-v1",
+  "as_of": "2026-08-20",
+  "authority": {
+    "allocation": false,
+    "deployment": false,
+    "orders_or_trades": false,
+    "portfolio_use": false
+  },
+  "consequence": "conditional_simulation_only_for_passed_points; all others use unconditional structural model plus named stresses",
+  "passed_points": [],
+  "points": {
+    "R04": {
+      "mean_nll_improvement": -0.04019632061804615,
+      "models": {
+        "conditional": {
+          "coverage_80": 0.8333333333333334,
+          "lower_10_exceedance": 0.08333333333333333,
+          "mean_negative_log_likelihood": -2.7378615214900566
+        },
+        "unconditional": {
+          "coverage_80": 0.8333333333333334,
+          "lower_10_exceedance": 0.08333333333333333,
+          "mean_negative_log_likelihood": -2.778057842108103
+        }
+      },
+      "moving_block_lower_90": -0.08229737202785471,
+      "verdict": "REJECTED",
+      "weights": {
+        "broad_commodities": 0.03076923076923077,
+        "cash": 0.47692307692307695,
+        "global_equity": 0.15384615384615385,
+        "gold": 0.06153846153846154,
+        "inflation_linked_bonds": 0.09230769230769231,
+        "nominal_bonds": 0.18461538461538463
+      }
+    },
+    "R06": {
+      "mean_nll_improvement": -0.04540437840976955,
+      "models": {
+        "conditional": {
+          "coverage_80": 0.8333333333333334,
+          "lower_10_exceedance": 0.1111111111111111,
+          "mean_negative_log_likelihood": -2.3588253519065563
+        },
+        "unconditional": {
+          "coverage_80": 0.8611111111111112,
+          "lower_10_exceedance": 0.08333333333333333,
+          "mean_negative_log_likelihood": -2.4042297303163256
+        }
+      },
+      "moving_block_lower_90": -0.0896004490641818,
+      "verdict": "REJECTED",
+      "weights": {
+        "broad_commodities": 0.046153846153846156,
+        "cash": 0.2153846153846154,
+        "global_equity": 0.23076923076923078,
+        "gold": 0.09230769230769231,
+        "inflation_linked_bonds": 0.13846153846153847,
+        "nominal_bonds": 0.27692307692307694
+      }
+    },
+    "R08": {
+      "mean_nll_improvement": -0.04812114896672975,
+      "models": {
+        "conditional": {
+          "coverage_80": 0.7777777777777778,
+          "lower_10_exceedance": 0.1111111111111111,
+          "mean_negative_log_likelihood": -2.073336023256418
+        },
+        "unconditional": {
+          "coverage_80": 0.7777777777777778,
+          "lower_10_exceedance": 0.1111111111111111,
+          "mean_negative_log_likelihood": -2.1214571722231472
+        }
+      },
+      "moving_block_lower_90": -0.10163661133636838,
+      "verdict": "REJECTED",
+      "weights": {
+        "broad_commodities": 0.05,
+        "cash": 0.11666666666666667,
+        "global_equity": 0.38333333333333336,
+        "gold": 0.1,
+        "inflation_linked_bonds": 0.11666666666666667,
+        "nominal_bonds": 0.23333333333333334
+      }
+    },
+    "R10": {
+      "mean_nll_improvement": -0.040391484035409715,
+      "models": {
+        "conditional": {
+          "coverage_80": 0.7222222222222222,
+          "lower_10_exceedance": 0.1111111111111111,
+          "mean_negative_log_likelihood": -1.8340169846090228
+        },
+        "unconditional": {
+          "coverage_80": 0.6944444444444444,
+          "lower_10_exceedance": 0.1388888888888889,
+          "mean_negative_log_likelihood": -1.8744084686444324
+        }
+      },
+      "moving_block_lower_90": -0.1137228370816013,
+      "verdict": "REJECTED",
+      "weights": {
+        "broad_commodities": 0.05,
+        "cash": 0.07727272727272727,
+        "global_equity": 0.5409090909090909,
+        "gold": 0.07727272727272727,
+        "inflation_linked_bonds": 0.07727272727272727,
+        "nominal_bonds": 0.17727272727272728
+      }
+    },
+    "R12": {
+      "mean_nll_improvement": -0.030717873069535932,
+      "models": {
+        "conditional": {
+          "coverage_80": 0.75,
+          "lower_10_exceedance": 0.1111111111111111,
+          "mean_negative_log_likelihood": -1.6564399858644971
+        },
+        "unconditional": {
+          "coverage_80": 0.6944444444444444,
+          "lower_10_exceedance": 0.1388888888888889,
+          "mean_negative_log_likelihood": -1.6871578589340332
+        }
+      },
+      "moving_block_lower_90": -0.1160994322844624,
+      "verdict": "REJECTED",
+      "weights": {
+        "broad_commodities": 0.041666666666666664,
+        "cash": 0.05,
+        "global_equity": 0.675,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.041666666666666664,
+        "nominal_bonds": 0.14166666666666666
+      }
+    },
+    "R14": {
+      "mean_nll_improvement": -0.02271885932705228,
+      "models": {
+        "conditional": {
+          "coverage_80": 0.75,
+          "lower_10_exceedance": 0.1111111111111111,
+          "mean_negative_log_likelihood": -1.5698652443323444
+        },
+        "unconditional": {
+          "coverage_80": 0.7222222222222222,
+          "lower_10_exceedance": 0.1388888888888889,
+          "mean_negative_log_likelihood": -1.5925841036593968
+        }
+      },
+      "moving_block_lower_90": -0.10459062694165736,
+      "verdict": "REJECTED",
+      "weights": {
+        "broad_commodities": 0.008333333333333333,
+        "cash": 0.05,
+        "global_equity": 0.775,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.008333333333333333,
+        "nominal_bonds": 0.10833333333333334
+      }
+    },
+    "R16": {
+      "mean_nll_improvement": -0.018136246887422287,
+      "models": {
+        "conditional": {
+          "coverage_80": 0.7222222222222222,
+          "lower_10_exceedance": 0.1388888888888889,
+          "mean_negative_log_likelihood": -1.4678313696911933
+        },
+        "unconditional": {
+          "coverage_80": 0.7222222222222222,
+          "lower_10_exceedance": 0.1388888888888889,
+          "mean_negative_log_likelihood": -1.4859676165786158
+        }
+      },
+      "moving_block_lower_90": -0.1036190153410452,
+      "verdict": "REJECTED",
+      "weights": {
+        "broad_commodities": 0.0,
+        "cash": 0.03333333333333333,
+        "global_equity": 0.8666666666666667,
+        "gold": 0.03333333333333333,
+        "inflation_linked_bonds": 0.0,
+        "nominal_bonds": 0.06666666666666667
+      }
+    }
+  },
+  "result_sha256": "680a3cbc88ab2864141cb95f38c2d4cbfd4bb8cbb292bc9bdb7a5072bba390d0",
+  "sample": {
+    "block_equivalent_count": 9,
+    "complete_outcomes": 60,
+    "evaluation_quarters": 36,
+    "evaluation_state_counts": {
+      "deflationary_contraction": 6,
+      "inflationary_growth": 6,
+      "ordinary_normalization": 20,
+      "productivity_disinflationary_growth": 1,
+      "stagflation": 3
+    }
+  },
+  "sources": {
+    "frontier_sha256": "ac8b515ce92d7c5582936016add77c89503d783801d0dd665e090537b1f501f2",
+    "labels_sha256": "52ea3e5a1a440e0a7c84029741328cde052a3c57c5bde9b6d0b04ab52b75a934",
+    "returns_sha256": "31d6261b5e949fa2fe198773a7cef4dda5f28ab23be4a4fb1914433e0fecf770"
+  }
+}

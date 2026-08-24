@@ -110,14 +110,32 @@ def _repo_root() -> Path:
     return here.parents[4]
 
 
+# Copies of the same artifacts, kept inside the deployable tree. The image is
+# built from `services/api/`, so the repository's `docs/fund/` never ships —
+# which is exactly how the first production deploy came up with the frontier
+# reporting `artifacts_unavailable`. The loader refused rather than serving
+# something wrong, which was right, and the feature was still dead.
+VENDORED_DIR = Path(__file__).resolve().parent / "artifacts"
+
+
 def _load_artifact(relative: str) -> dict | None:
-    path = _repo_root() / relative
-    try:
-        with path.open() as fh:
-            return json.load(fh)
-    except Exception as exc:
-        log.warning("frontier: cannot read %s: %s", relative, exc)
-        return None
+    """Read an artifact, preferring the repository copy over the vendored one.
+
+    `docs/fund/` stays the source of truth so development always reads the
+    original; only a deployed image falls through to the copy beside this file.
+    """
+    candidates = [_repo_root() / relative, VENDORED_DIR / Path(relative).name]
+    for path in candidates:
+        try:
+            with path.open() as fh:
+                return json.load(fh)
+        except FileNotFoundError:
+            continue
+        except Exception as exc:
+            log.warning("frontier: cannot read %s: %s", path, exc)
+            return None
+    log.warning("frontier: %s not found in %s", relative, [str(c) for c in candidates])
+    return None
 
 
 def _stat(block: dict | None, *keys: str) -> float | None:
