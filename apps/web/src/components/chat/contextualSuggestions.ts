@@ -228,9 +228,10 @@ function researchChips(holdings: Holding[]): SuggestionChip[] {
 function planChips(holdings: Holding[]): SuggestionChip[] {
   const largest = holdings[0]?.symbol;
   const chips: SuggestionChip[] = [
-    { label: "What happened in 1973?", message: "What did this mix do through the 1973-74 stagflation?" },
-    { label: "Why so much worse?", message: "Why is the century drawdown so much deeper than the modern one?" },
-    { label: "Cost of one step", message: "What does stepping down one risk point cost me?" },
+    { label: "Add 10% gold", message: "In the strategy lab, add 10% gold to the current mix and take it from equity. What changes?" },
+    { label: "Swap global for US", message: "Replace global equity with US large cap in the lab mix and show me what moves." },
+    { label: "Why is my window short?", message: "Why is the backtest window shorter than the histories of most of my holdings?" },
+    { label: "What happened in 2022?", message: "What did this mix do through the 2022 inflation and rate shock, and why?" },
   ];
   if (largest) {
     chips.push({

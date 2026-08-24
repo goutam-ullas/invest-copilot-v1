@@ -26,7 +26,7 @@ import {
 } from "@/lib/client";
 import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
 import { FrontierStage } from "@/components/plan/FrontierStage";
-import { BuildStage } from "@/components/plan/BuildStage";
+import { LabStage } from "@/components/plan/LabStage";
 import { CompareStage } from "@/components/plan/CompareStage";
 import { TargetStage } from "@/components/plan/TargetStage";
 import { PathStage } from "@/components/plan/PathStage";
@@ -148,11 +148,7 @@ export function PlanScreen({
         )}
         {stage === "compare" && <CompareStage onNext={() => goTo("build")} />}
         {stage === "build" && (
-          <BuildStage
-            seedPoint={seedPoint}
-            onUseMix={setCustomMix}
-            onNext={() => goTo("target")}
-          />
+          <LabStage seedPoint={seedPoint} onNext={() => goTo("target")} />
         )}
         {stage === "target" && (
           <TargetStage

@@ -1,0 +1,409 @@
+"use client";
+
+/**
+ * The strategy lab.
+ *
+ * Eleven asset classes, any weights, and the measurements a portfolio
+ * decision actually turns on: compound return, volatility, Sharpe, the
+ * deepest fall and how long it took to come back — plus what the mix did
+ * through named stretches that really happened.
+ *
+ * The most important element on this screen is the window banner, and it sits
+ * at the top rather than in a footnote. Every backtesting tool will happily
+ * measure a mix over whatever period its holdings happen to share and print
+ * the result to two decimals. Adding one short series silently truncates
+ * everything: put managed futures into a portfolio of decade-long holdings and
+ * the whole thing is measured over about a year, which produces a Sharpe near
+ * 1.6 that means nothing at all. So the banner says how long the window is,
+ * what is limiting it, and whether the numbers below can carry weight — and
+ * under a year the annualised figures are not shown at all.
+ *
+ * Nothing here optimises, scores or ranks. The presets are researched starting
+ * points; what happens after you move a slider is yours.
+ */
+
+import React from "react";
+import {
+  getLabAssets,
+  getLabPresets,
+  runLabBacktest,
+  type LabAsset,
+  type LabBacktest,
+} from "@/lib/client";
+import { TYPE, SPACE } from "@/components/ds/tokens";
+import { Card, Caveat, ErrorNote, SectionHeading, Stat, pct, signedPct } from "./shared";
+import { GrowthCurve, StressBars } from "./LabCharts";
+import { primaryButton } from "./PositionStage";
+
+const FAMILY_COLOUR: Record<string, string> = {
+  Equity: "var(--accent)",
+  Bonds: "var(--tone-good)",
+  "Real assets": "var(--tone-warn)",
+  Alternatives: "#c084fc",
+  Cash: "var(--muted)",
+};
+
+const CONFIDENCE_COPY: Record<string, { tone: "good" | "warn" | "bad"; label: string }> = {
+  reportable: { tone: "good", label: "Long enough to report" },
+  thin: { tone: "warn", label: "Short window — read with care" },
+  too_short: { tone: "bad", label: "Too short to annualise" },
+};
+
+/** Round fractional weights to whole percents that still sum to 100.
+ *
+ *  Rounding each weight independently does not preserve the total — the
+ *  Balanced preset's six sleeves round to 101 — which left the lab refusing
+ *  to run its own presets. Largest-remainder distributes the rounding error
+ *  to the weights that lost the most to it.
+ */
+function toWholePercents(weights: Record<string, number>): Record<string, number> {
+  const entries = Object.entries(weights).filter(([, v]) => v > 0);
+  if (!entries.length) return {};
+  const scaled = entries.map(([key, value]) => {
+    const exact = value * 100;
+    const floor = Math.floor(exact);
+    return { key, floor, remainder: exact - floor };
+  });
+  let deficit = 100 - scaled.reduce((sum, e) => sum + e.floor, 0);
+  scaled.sort((a, b) => b.remainder - a.remainder);
+  for (let i = 0; deficit > 0 && i < scaled.length; i += 1, deficit -= 1) {
+    scaled[i].floor += 1;
+  }
+  return Object.fromEntries(scaled.map((e) => [e.key, e.floor]));
+}
+
+export function LabStage({
+  seedPoint,
+  onNext,
+}: {
+  seedPoint?: string | null;
+  onNext: () => void;
+}) {
+  const [assets, setAssets] = React.useState<LabAsset[]>([]);
+  const [families, setFamilies] = React.useState<string[]>([]);
+  const [notPriced, setNotPriced] = React.useState<Record<string, string>>({});
+  const [presets, setPresets] = React.useState<any[]>([]);
+  const [weights, setWeights] = React.useState<Record<string, number>>({});
+  const [result, setResult] = React.useState<LabBacktest | null>(null);
+  const [error, setError] = React.useState<any>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    Promise.all([getLabAssets(), getLabPresets()])
+      .then(([a, p]) => {
+        if (cancelled) return;
+        setAssets(a.assets);
+        setFamilies(a.families);
+        setNotPriced(a.not_priced);
+        setPresets(p.presets);
+        const seed = p.presets.find((x: any) => x.point === (seedPoint ?? "R10")) ?? p.presets[3];
+        if (seed) {
+          setWeights(toWholePercents(seed.weights as Record<string, number>));
+        }
+      })
+      .catch((err) => !cancelled && setError(err));
+    return () => {
+      cancelled = true;
+    };
+  }, [seedPoint]);
+
+  const total = Object.values(weights).reduce((s, v) => s + v, 0);
+  const balanced = Math.round(total) === 100;
+
+  React.useEffect(() => {
+    if (!balanced) return;
+    let cancelled = false;
+    setBusy(true);
+    const fractional = Object.fromEntries(
+      Object.entries(weights).filter(([, v]) => v > 0).map(([k, v]) => [k, v / 100])
+    );
+    runLabBacktest({ weights: fractional, label: "Your mix", include_stress: true })
+      .then((res) => !cancelled && (setResult(res), setError(null)))
+      .catch((err) => !cancelled && setError(err))
+      .finally(() => !cancelled && setBusy(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [weights, balanced]);
+
+  if (error && !assets.length) return <ErrorNote detail={error} />;
+  if (!assets.length) return <div style={{ ...TYPE.caption, padding: 40 }}>Loading the lab…</div>;
+
+  const byFamily = families
+    .map((f) => ({ family: f, items: assets.filter((a) => a.family === f) }))
+    .filter((g) => g.items.length);
+
+  const confidence = result ? CONFIDENCE_COPY[result.window.confidence] : null;
+
+  return (
+    <div style={{ display: "grid", gap: SPACE.xl }}>
+      <SectionHeading
+        eyebrow="Stage three"
+        title="Strategy lab"
+        lede="Any mix of these asset classes, measured over the window its own holdings cover. Start from a researched point or build from nothing — nothing here optimises or scores a mix."
+      />
+
+      {result && confidence && (
+        <Card
+          padding="10px 14px"
+          style={{
+            borderColor:
+              confidence.tone === "good" ? "var(--tone-good-border)"
+                : confidence.tone === "warn" ? "var(--tone-warn-border)"
+                  : "var(--tone-bad-border)",
+            background:
+              confidence.tone === "good" ? "var(--tone-good-bg-1)"
+                : confidence.tone === "warn" ? "var(--tone-warn-bg)"
+                  : "var(--tone-bad-bg)",
+          }}
+        >
+          <div style={{ display: "flex", gap: SPACE.xl, alignItems: "baseline", flexWrap: "wrap" }}>
+            <span style={{ ...TYPE.bodyStrong, ...TYPE.numeric }}>
+              {result.window.first_month} → {result.window.last_month}
+            </span>
+            <span style={{ ...TYPE.caption, ...TYPE.numeric }}>
+              {result.window.months} months ({result.window.years}y)
+            </span>
+            <span style={TYPE.caption}>
+              limited by{" "}
+              <strong style={{ color: "var(--text-2)" }}>{result.window.limited_by_label}</strong>
+            </span>
+            <span
+              style={{
+                ...TYPE.caption,
+                fontWeight: 600,
+                color:
+                  confidence.tone === "good" ? "var(--tone-good)"
+                    : confidence.tone === "warn" ? "var(--tone-warn)"
+                      : "var(--tone-bad)",
+              }}
+            >
+              {confidence.label}
+            </span>
+          </div>
+        </Card>
+      )}
+
+      <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "minmax(260px, 320px) 1fr" }}>
+        <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
+          <Card>
+            <div style={{ display: "grid", gap: SPACE.md }}>
+              <div style={TYPE.microLabel}>Start from</div>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                {presets.map((p) => (
+                  <button
+                    key={p.point}
+                    type="button"
+                    title={p.gist ?? undefined}
+                    onClick={() => setWeights(toWholePercents(p.weights))}
+                    style={chip}
+                  >
+                    {p.name}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setWeights({})}
+                  style={{ ...chip, borderStyle: "dashed", color: "var(--muted)" }}
+                >
+                  clear
+                </button>
+              </div>
+            </div>
+          </Card>
+
+          {byFamily.map((group) => (
+            <Card key={group.family}>
+              <div style={{ display: "grid", gap: SPACE.md }}>
+                <div style={{ ...TYPE.microLabel, color: FAMILY_COLOUR[group.family] ?? "var(--muted)" }}>
+                  {group.family}
+                </div>
+                {group.items.map((asset) => (
+                  <AssetSlider
+                    key={asset.asset_id}
+                    asset={asset}
+                    value={weights[asset.asset_id] ?? 0}
+                    colour={FAMILY_COLOUR[asset.family] ?? "var(--accent)"}
+                    onChange={(v) => setWeights((prev) => ({ ...prev, [asset.asset_id]: v }))}
+                  />
+                ))}
+              </div>
+            </Card>
+          ))}
+
+          <Card padding="9px 14px">
+            <div
+              style={{
+                ...TYPE.caption, ...TYPE.numeric,
+                color: balanced ? "var(--muted)" : "var(--tone-warn)",
+              }}
+            >
+              {balanced ? "Adds to 100%" : `Adds to ${Math.round(total)}% — adjust to 100%`}
+            </div>
+          </Card>
+
+          {notPriced.quality_value && <Caveat>{notPriced.quality_value}</Caveat>}
+        </div>
+
+        <div style={{ display: "grid", gap: SPACE.xl, alignContent: "start" }}>
+          {!balanced ? (
+            <Card><div style={TYPE.caption}>Set the weights to 100% to run the backtest.</div></Card>
+          ) : error ? (
+            <ErrorNote detail={error} />
+          ) : result ? (
+            <>
+              <Card>
+                <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))" }}>
+                  <Stat
+                    label="Return per year"
+                    value={result.annualised_return === null ? "not shown" : signedPct(result.annualised_return, 2)}
+                    hint={result.annualised_return === null ? "window too short" : undefined}
+                  />
+                  <Stat label="Volatility" value={result.volatility === null ? "—" : pct(result.volatility, 1)} />
+                  <Stat
+                    label="Sharpe"
+                    value={result.sharpe === null ? "—" : result.sharpe.toFixed(2)}
+                    hint="vs overnight cash"
+                  />
+                  <Stat
+                    label="Deepest fall"
+                    value={signedPct(result.drawdown.max_drawdown, 1)}
+                    tone="bad"
+                    hint={result.drawdown.recovered ? `${result.drawdown.months_to_recover} months back` : "not recovered"}
+                  />
+                  <Stat label="Total growth" value={signedPct(result.total_growth, 1)} hint="over the window" />
+                </div>
+                {busy && <div style={{ ...TYPE.caption, marginTop: 8 }}>recomputing…</div>}
+              </Card>
+
+              <GrowthCurve path={result.monthly_path} drawdown={result.drawdown} />
+
+              {result.stress?.ok && (
+                <StressBars episodes={result.stress.episodes} absent={result.stress.absent_from_window} />
+              )}
+
+              {result.rolling.length > 0 && (
+                <Card>
+                  <div style={{ display: "grid", gap: SPACE.md }}>
+                    <div style={TYPE.cardTitle}>Rolling windows</div>
+                    <div style={{ overflowX: "auto" }}>
+                      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+                        <thead>
+                          <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                            <th scope="col" style={{ ...TYPE.microLabel, textAlign: "left", padding: "6px 10px" }}>Held for</th>
+                            <th scope="col" style={rhead}>Windows</th>
+                            <th scope="col" style={rhead}>Worst</th>
+                            <th scope="col" style={rhead}>Median</th>
+                            <th scope="col" style={rhead}>Best</th>
+                            <th scope="col" style={rhead}>Ended below start</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {result.rolling.map((r) => (
+                            <tr key={r.horizon_years} style={{ borderBottom: "1px solid var(--border-soft)" }}>
+                              <th scope="row" style={{ textAlign: "left", padding: "7px 10px", ...TYPE.body, fontWeight: 500 }}>
+                                {r.horizon_years} year{r.horizon_years > 1 ? "s" : ""}
+                              </th>
+                              <td style={rcell}>{r.windows}</td>
+                              <td style={{ ...rcell, color: r.worst_annualised < 0 ? "var(--tone-bad)" : undefined }}>
+                                {signedPct(r.worst_annualised, 1)}
+                              </td>
+                              <td style={rcell}>{signedPct(r.median_annualised, 1)}</td>
+                              <td style={rcell}>{signedPct(r.best_annualised, 1)}</td>
+                              <td style={rcell}>{pct(r.share_ending_below_start, 0)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
+              <Card>
+                <div style={{ display: "grid", gap: SPACE.md }}>
+                  <div style={TYPE.microLabel}>What shapes these numbers</div>
+                  {result.notes.map((note) => (
+                    <Caveat key={note}>{note}</Caveat>
+                  ))}
+                </div>
+              </Card>
+            </>
+          ) : (
+            <Card><div style={TYPE.caption}>…</div></Card>
+          )}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: SPACE.md, alignItems: "center", flexWrap: "wrap" }}>
+        <button type="button" onClick={onNext} style={primaryButton}>
+          Choose your target →
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AssetSlider({
+  asset,
+  value,
+  colour,
+  onChange,
+}: {
+  asset: LabAsset;
+  value: number;
+  colour: string;
+  onChange: (v: number) => void;
+}) {
+  const short = asset.observations < 36;
+  return (
+    <label style={{ display: "grid", gap: 4 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+        <span style={{ ...TYPE.body, display: "flex", alignItems: "center", gap: 6 }}>
+          {asset.label}
+          {short && (
+            <span
+              title={`Only ${asset.observations} months of history (${asset.first_month} onward). Including this shortens the window for the whole mix.`}
+              style={{
+                fontSize: "0.58rem", padding: "1px 5px", borderRadius: 3,
+                background: "var(--tone-warn-bg)", border: "1px solid var(--tone-warn-border)",
+                color: "var(--tone-warn)", fontWeight: 600, cursor: "help",
+              }}
+            >
+              {asset.observations}mo
+            </span>
+          )}
+        </span>
+        <span style={{ ...TYPE.bodyStrong, ...TYPE.numeric }}>{value}%</span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        aria-label={asset.label}
+        style={{ width: "100%", accentColor: colour }}
+      />
+    </label>
+  );
+}
+
+const chip: React.CSSProperties = {
+  appearance: "none",
+  background: "transparent",
+  border: "1px solid var(--border)",
+  borderRadius: 999,
+  padding: "3px 9px",
+  fontSize: "0.68rem",
+  color: "var(--text-2)",
+  cursor: "pointer",
+};
+
+const rhead: React.CSSProperties = { ...TYPE.microLabel, textAlign: "right", padding: "6px 10px" };
+const rcell: React.CSSProperties = {
+  textAlign: "right", padding: "7px 10px",
+  fontVariantNumeric: "tabular-nums", color: "var(--text-2)",
+};

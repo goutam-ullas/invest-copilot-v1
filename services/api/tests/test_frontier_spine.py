@@ -28,6 +28,15 @@ def test_the_spine_loads_every_canonical_risk_point():
     assert [p["point"] for p in result["points"]] == list(spine.RISK_POINTS)
 
 
+def test_every_point_carries_a_name_a_reader_can_use():
+    """"R12" tells nobody what holding it would feel like."""
+    names = [p["name"] for p in spine.get_spine()["points"]]
+    assert names[0] == "Preservation" and names[-1] == "Maximum growth"
+    assert all(p["gist"] for p in spine.get_spine()["points"])
+    # The code stays alongside so a figure can be traced to its artifact.
+    assert all(p["point"].startswith("R") for p in spine.get_spine()["points"])
+
+
 def test_every_point_carries_six_sleeves_summing_to_one():
     for point in spine.get_spine()["points"]:
         assert set(point["sleeves"]) == set(spine.SLEEVES)
@@ -192,7 +201,7 @@ def test_nothing_in_the_spine_ranks_the_risk_points():
     for point in result["points"]:
         assert not any(f in key.lower() for key in point for f in forbidden)
     assert [p["point"] for p in result["points"]] == list(spine.RISK_POINTS)
-    assert "not a rank" in result["axis_note"]
+    assert "not a ranking" in result["axis_note"].lower()
 
 
 def test_spine_and_translation_pass_the_advice_perimeter():

@@ -5181,6 +5181,8 @@ export type TransitionPath = {
 
 export type RiskPoint = {
   point: string;
+  name: string;
+  gist: string | null;
   target_volatility_hint: number;
   sleeves: Record<string, number>;
   equity_share: number;
@@ -5311,6 +5313,115 @@ export async function evaluateCustomMix(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+// ── Strategy lab ────────────────────────────────────────────────────────────
+
+export type LabAsset = {
+  asset_id: string;
+  label: string;
+  family: string;
+  description: string | null;
+  instrument: string | null;
+  currency: string | null;
+  first_month: string;
+  last_month: string;
+  observations: number;
+  caveat: string | null;
+  is_cash: number;
+};
+
+export type LabWindow = {
+  first_month: string;
+  last_month: string;
+  months: number;
+  years: number;
+  limited_by: string;
+  limited_by_label: string;
+  confidence: "reportable" | "thin" | "too_short";
+};
+
+export type LabBacktest = {
+  ok: boolean;
+  label: string;
+  weights: Record<string, number>;
+  window: LabWindow;
+  annualised_return: number | null;
+  volatility: number | null;
+  sharpe: number | null;
+  total_growth: number;
+  drawdown: {
+    max_drawdown: number;
+    peak_month: string | null;
+    trough_month: string | null;
+    recovery_month: string | null;
+    months_to_recover: number | null;
+    recovered: boolean;
+  };
+  worst_month: { month: string; return: number };
+  best_month: { month: string; return: number };
+  rolling: {
+    horizon_years: number;
+    windows: number;
+    worst_annualised: number;
+    median_annualised: number;
+    best_annualised: number;
+    share_ending_below_start: number;
+  }[];
+  monthly_path: { month: string; return: number }[];
+  notes: string[];
+  stress?: {
+    ok: boolean;
+    episodes: {
+      key: string; label: string; what: string; first: string; last: string;
+      covered: boolean; return: number | null; worst_point?: number;
+      partial_note: string | null;
+    }[];
+    absent_from_window: string;
+  };
+};
+
+export async function getLabAssets(): Promise<{
+  assets: LabAsset[];
+  families: string[];
+  not_priced: Record<string, string>;
+}> {
+  return fetchJson("/transition/lab/assets");
+}
+
+export async function getLabPresets(): Promise<{
+  presets: { point: string; name: string; gist: string; weights: Record<string, number> }[];
+  mapping_note: string;
+}> {
+  return fetchJson("/transition/lab/presets");
+}
+
+export async function runLabBacktest(body: {
+  weights: Record<string, number>;
+  label?: string;
+  include_stress?: boolean;
+}): Promise<LabBacktest> {
+  return fetchJson("/transition/lab/backtest", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function compareLabMixes(
+  mixes: { weights: Record<string, number>; label: string }[]
+): Promise<{
+  comparisons: { label: string; position: number; result: LabBacktest }[];
+  common_window: boolean;
+  windows_differ_note: string | null;
+  ranking: null;
+  ranking_note: string;
+}> {
+  return fetchJson("/transition/lab/compare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mixes: mixes.map((m) => ({ ...m, include_stress: false })) }),
   });
 }
 

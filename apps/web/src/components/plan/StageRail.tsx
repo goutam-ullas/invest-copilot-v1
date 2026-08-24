@@ -14,7 +14,7 @@ import React from "react";
 export const STAGES = [
   { key: "frontier", label: "The frontier", blurb: "Seven researched mixes, and what each lived through" },
   { key: "compare", label: "Compare", blurb: "Two points, and what the step between them costs" },
-  { key: "build", label: "Build", blurb: "Move the sleeves and watch where it lands" },
+  { key: "build", label: "Strategy lab", blurb: "Any mix, backtested and stress-tested" },
   { key: "target", label: "Your target", blurb: "You choose, and say why" },
   { key: "path", label: "The path", blurb: "What getting there costs" },
   { key: "tracking", label: "Tracking", blurb: "What would change your mind" },
