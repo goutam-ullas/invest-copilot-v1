@@ -1,0 +1,66 @@
+/**
+ * Guards against the failure mode that has now bitten this file three times:
+ * a block removal takes a renderer with it, and *nothing fails*, because the
+ * thing left behind still typechecks.
+ *
+ *   - `<AppRail>` was swallowed by a brace-matched cut; it stayed imported.
+ *   - `#markets` kept its route after its screen went; the hash resolved to a
+ *     view with no renderer and showed an empty column.
+ *   - `rightView === "board" && boardSymbol` was removed; the placeholder
+ *     beside it is guarded on `!boardSymbol`, so every symbol deep-link
+ *     rendered a blank panel. `canvasDefaultScreen` was left defined and
+ *     unreferenced, and `mobileContentZone` was left an empty div — mobile
+ *     had no content at all.
+ *
+ * A render test would be better, but AppLayout pulls in most of the app. This
+ * reads the source instead, which is enough to catch a deleted branch — the
+ * one thing the compiler will never complain about.
+ */
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const SRC = readFileSync(
+  join(__dirname, "..", "components", "layout", "AppLayout.tsx"),
+  "utf8",
+);
+
+/** Right-panel views the app can actually reach (rail, hash, or navigate). */
+const REACHABLE_VIEWS = [
+  "plan", "updates", "portfolio", "positions", "ideas", "saved", "ipo", "board",
+] as const;
+
+/** Screens the mobile content zone is keyed on. */
+const MOBILE_SCREENS = ["strategy", "portfolio", "opportunities", "updates"] as const;
+
+describe("AppLayout keeps a renderer for everything it can route to", () => {
+  it.each(REACHABLE_VIEWS)("renders something for rightView %s", (view) => {
+    expect(SRC).toContain(`rightView === "${view}"`);
+  });
+
+  it("renders the brief when a board symbol is open", () => {
+    // The exact hole: the placeholder is guarded on `!boardSymbol`, so its
+    // presence alone proves nothing about the case that matters.
+    expect(SRC).toContain('rightView === "board" && boardSymbol &&');
+    const openBranch = SRC.slice(SRC.indexOf('rightView === "board" && boardSymbol &&'));
+    expect(openBranch.slice(0, 400)).toContain("<SymbolDetailScreen");
+  });
+
+  it.each(MOBILE_SCREENS)("renders something for screen %s on mobile", (screen) => {
+    expect(SRC).toContain(`screen === "${screen}" &&`);
+  });
+
+  it("does not leave the mobile content zone empty", () => {
+    const zone = SRC.match(
+      /<div className="mobileContentZone">([\s\S]*?)<\/div>/,
+    );
+    expect(zone, "mobileContentZone div not found").toBeTruthy();
+    expect(zone![1].trim().length).toBeGreaterThan(0);
+  });
+
+  it("actually renders canvasDefaultScreen, not just define it", () => {
+    // An unreferenced const is valid TypeScript and dead UI.
+    const uses = SRC.match(/canvasDefaultScreen/g) ?? [];
+    expect(uses.length).toBeGreaterThanOrEqual(2);
+  });
+});

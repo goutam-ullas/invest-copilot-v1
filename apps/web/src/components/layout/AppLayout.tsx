@@ -952,6 +952,44 @@ export function AppLayout() {
   ) : (
     <>
       <DemoWelcomeBanner isDemo={isDemoSession && !onboardingConvictionEligible} onOpenTour={() => setDemoTourOpen(true)} />
+      {/* Restored 2026-08-25 alongside the board branch. Mobile is screen-driven
+          (desktop is rightView-driven), so without this the whole mobile content
+          column was blank, not just the symbol brief. `markets` is not restored
+          — that screen was retired and its component is gone. */}
+      {screen === "strategy" && (
+        <PlanScreen
+          onOpenResearch={openBoard}
+          onUploadCSV={() => setShowCsvModal(true)}
+          onConnectBroker={handleConnectBroker}
+          onAskDawo={(prompt) => sendMessage(prompt)}
+        />
+      )}
+      {screen === "portfolio" && (
+        <PortfolioScreen
+          onOpenResearch={(sym) => openResearch(sym, { source: "holding" })}
+          onOpenHoldingDetail={openHoldingDetail}
+          onUploadCSV={() => setShowCsvModal(true)}
+          onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+          onConnectBroker={handleConnectBroker}
+          onAnalysisDataReady={handleAnalysisDataReady}
+          /* Positions = the holdings-only variant. On mobile "positions" is a
+             view rather than a screen, so it keys off rightView. */
+          holdingsOnly={rightView === "positions"}
+        />
+      )}
+      {screen === "opportunities" && (
+        <OpportunitiesScreen
+          key={refreshKey}
+          hideTabs
+          onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })}
+        />
+      )}
+      {screen === "updates" && (
+        <UpdatesScreen onOpenResearch={(sym) => openResearch(sym, { source: "holding" })} />
+      )}
+      {screen === "deploy" && rd && (
+        <DeployScreen initialAmount={deployInitialAmount} />
+      )}
     </>
   );
 
@@ -1069,6 +1107,7 @@ export function AppLayout() {
         {/* Mobile content zone — full-screen, single column.
             Hidden on desktop via CSS; shows on ≤768px. */}
         <div className="mobileContentZone">
+          {canvasDefaultScreen}
         </div>
 
         {/* Terminal (left) — CopilotPanel, adjustable width. Hidden on mobile via CSS. */}
@@ -1182,6 +1221,33 @@ export function AppLayout() {
                 Deploy is folded in — the house view's CTA navigates to #deploy. */}
             {rightView === "saved" && !rd && (
               <SavedView onOpenSymbol={openBoard} />
+            )}
+            {/* The brief itself. Restored 2026-08-25: this branch was removed
+                with the experimental surfaces and nothing failed, because the
+                placeholder below is guarded on `!boardSymbol` — so opening a
+                symbol rendered an empty column rather than an error. Same
+                class as the swallowed `<AppRail>`.
+                `ResearchChecklist` is deliberately not restored with it; that
+                one was cut on purpose and no longer exists. */}
+            {rightView === "board" && boardSymbol && (
+              <SymbolDetailScreen
+                selection={{ symbol: boardSymbol, returnTo: { screen: "portfolio", scrollY: 0 }, context: boardContext }}
+                onBack={() => {
+                  setBoardSymbol(null);
+                  setBoardContext(null);
+                  setRightView(prevView);
+                  // Clear the hash-selection too, or the deep-link bridge
+                  // considers this symbol already bridged and reopening it
+                  // from the same URL silently does nothing.
+                  setSelectedSymbol(null);
+                }}
+                onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
+                onAskDawo={(prompt) => {
+                  sendMessage(prompt);
+                  if (!copilotOpen) setCopilotOpen(true);
+                }}
+                onCompare={openCompare}
+              />
             )}
             {rightView === "board" && !boardSymbol && (
               <div style={{ padding: 20, color: "var(--muted)", fontSize: "0.82rem", textAlign: "center" }}>
