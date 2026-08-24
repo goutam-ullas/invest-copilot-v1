@@ -25,6 +25,9 @@ from ..engines.century import allocation as century_allocation
 from ..engines.century import returns as century_returns
 from ..engines.frontier import custom as frontier_custom
 from ..engines.frontier import spine as frontier_spine
+from ..engines.lab import backtest as lab_backtest
+from ..engines.lab import presets as lab_presets
+from ..engines.lab import stress as lab_stress
 from ..engines.frontier import translation as frontier_translation
 from ..engines.transition import path as path_engine
 from ..engines.transition import plan as plan_engine
@@ -98,6 +101,85 @@ async def frontier_scatter(
 ) -> dict:
     """Risk/return coordinates for every published point, in both layers."""
     return _or_400(frontier_custom.frontier_scatter(country=country, basis=basis))
+
+
+# --- The strategy lab ---------------------------------------------------------
+
+@router.get("/lab/assets")
+async def lab_assets() -> dict:
+    """Everything the lab can price, with the span each series actually has."""
+    from ..engines.lab.catalog import FAMILY_ORDER, NOT_PRICED
+
+    assets = lab_backtest.list_assets()
+    if not assets:
+        raise HTTPException(status_code=503, detail={
+            "ok": False, "error": "no_assets_ingested",
+            "detail": "Run scripts/ingest_lab_series.py to load the instrument history.",
+        })
+    return _served({
+        "ok": True,
+        "assets": assets,
+        "families": list(FAMILY_ORDER),
+        "not_priced": NOT_PRICED,
+    })
+
+
+@router.get("/lab/presets")
+async def lab_preset_list() -> dict:
+    """The researched points as lab weights — starting points, not answers."""
+    return _or_400(lab_presets.all_presets())
+
+
+class BacktestRequest(BaseModel):
+    weights: dict[str, float] = Field(..., description="Asset id to weight; must sum to 1")
+    label: str = Field("Your mix", max_length=60)
+    include_stress: bool = True
+
+
+@router.post("/lab/backtest")
+async def lab_run_backtest(payload: BacktestRequest = Body(...)) -> dict:
+    """Measure a mix over the window its own holdings cover."""
+    result = lab_backtest.run_backtest(payload.weights, label=payload.label)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result)
+    if payload.include_stress:
+        result["stress"] = lab_stress.run_stress(result.get("monthly_path") or [])
+    return _served(result)
+
+
+class CompareRequest(BaseModel):
+    mixes: list[BacktestRequest] = Field(..., min_length=1, max_length=6)
+
+
+@router.post("/lab/compare")
+async def lab_compare(payload: CompareRequest = Body(...)) -> dict:
+    """Several mixes, in the order supplied, with no score and no winner."""
+    results = []
+    for index, mix in enumerate(payload.mixes):
+        run = lab_backtest.run_backtest(mix.weights, label=mix.label)
+        results.append({"label": mix.label, "position": index, "result": run})
+
+    windows = {
+        (r["result"]["window"]["first_month"], r["result"]["window"]["last_month"])
+        for r in results if r["result"].get("ok")
+    }
+    return _served({
+        "ok": True,
+        "comparisons": results,
+        "common_window": len(windows) <= 1,
+        "windows_differ_note": (
+            None if len(windows) <= 1 else
+            "These mixes are measured over different windows, because they hold "
+            "series with different histories. Until the windows match, the "
+            "figures are not comparable — narrow to the shortest, or drop the "
+            "holding that is truncating it."
+        ),
+        "ranking": None,
+        "ranking_note": (
+            "Deliberately unranked. Which of these suits you depends on what you "
+            "would do in the month the deepest fall happened."
+        ),
+    })
 
 
 class CustomMixRequest(BaseModel):

@@ -46,6 +46,21 @@ ENGINE_VERSION = "frontier_spine:v1"
 # Canonical order. This is an axis, not a league table.
 RISK_POINTS = ("R04", "R06", "R08", "R10", "R12", "R14", "R16")
 
+# The published codes are coordinates, not names, and "R12" tells a reader
+# nothing about what it would feel like to hold. These are the research's own
+# anchor vocabulary — defensive, balanced, growth, aggressive — mapped onto the
+# axis by equity share, so the product and the research speak one language. The
+# code travels alongside so any figure here can be traced back to its artifact.
+POINT_NAMES = {
+    "R04": {"name": "Preservation", "gist": "Capital first. Growth is what is left over."},
+    "R06": {"name": "Defensive", "gist": "Mostly ballast, with a slice of growth."},
+    "R08": {"name": "Cautious", "gist": "More bonds than shares."},
+    "R10": {"name": "Balanced", "gist": "Roughly half in shares, half in everything else."},
+    "R12": {"name": "Growth", "gist": "Two-thirds shares. Meaningful falls are expected."},
+    "R14": {"name": "Aggressive", "gist": "Mostly shares, with a thin cushion."},
+    "R16": {"name": "Maximum growth", "gist": "Almost all shares. Nothing much to soften a fall."},
+}
+
 SLEEVES = (
     "global_equity",
     "nominal_bonds",
@@ -147,8 +162,11 @@ def _build() -> dict:
         observed = modern.get("observed_metric_distributions") or {}
         full = deep_full.get(code) or {}
 
+        naming = POINT_NAMES.get(code, {})
         points.append({
             "point": code,
+            "name": naming.get("name", code),
+            "gist": naming.get("gist"),
             "target_volatility_hint": int(code[1:]) / 100.0,
             "sleeves": {
                 sleeve: float(sleeve_weights.get(sleeve, 0.0)) for sleeve in SLEEVES
@@ -224,8 +242,14 @@ def _build() -> dict:
             },
         },
         "axis_note": (
-            "The number is a target volatility coordinate, not a rank. A higher "
-            "point is not a better one — it is more variance to live through."
+            "These are seven researched starting points, ordered by how much "
+            "variance each one asks you to live through. Not a ranking — the "
+            "one at the far end is not the best, it is the loudest."
+        ),
+        "code_note": (
+            "Each carries its research code (R04–R16, a target-volatility "
+            "coordinate) so any figure can be traced back to the artifact it "
+            "came from."
         ),
     }
 
