@@ -20,3 +20,11 @@ postdeploy_summary_*.json
 predeploy_quality_eval_*.json
 postdeploy_quality_eval_*.json
 .git
+
+# Private fund research data. Never used at runtime and never in the image —
+# but without these lines Docker uploads 6.5 GB of it to the remote builder on
+# every single deploy, which is why a deploy took eighteen minutes instead of
+# one. It is also licensed third-party research, and there is no reason for it
+# to touch build infrastructure at all.
+.fund-account-truth/
+.fund-runtime/
