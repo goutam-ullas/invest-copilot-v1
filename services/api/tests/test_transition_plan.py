@@ -64,7 +64,9 @@ def db_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(
         path_engine, "classify_holdings",
         lambda symbols: {
-            "classified": {s: ("bond_long" if s == "AGGH" else "equity") for s in symbols},
+            "classified": {
+                s: ("nominal_bonds" if s == "AGGH" else "global_equity") for s in symbols
+            },
             "unclassified": [],
         },
     )
@@ -118,24 +120,44 @@ def test_a_plan_is_scoped_to_its_owner(db_engine):
 
 
 @pytest.mark.parametrize(
-    "weights,expected",
+    "target,expected",
     [
-        ({}, "no_weights"),
-        ({"equity": 0.9}, "weights_do_not_sum_to_one"),
-        ({"equity": 1.2, "bill": -0.2}, "negative_weight"),
-        ({"property": 1.0}, "unknown_asset_class"),
+        ({}, "no_risk_point"),
+        ({"risk_point": "R99"}, "unknown_risk_point"),
+        ({"weights": {"equity": 1.0}}, "no_risk_point"),
     ],
 )
-def test_a_target_is_validated_not_normalised(db_engine, weights, expected):
+def test_a_target_must_be_a_point_on_the_frontier(db_engine, target, expected):
+    """Hand-tuning six sleeves is not a decision most people can make well.
+
+    The user picks the risk point; the composition comes from the research.
+    A free-form weight vector is refused rather than accepted and evaluated,
+    because accepting it would quietly turn the product into an optimiser
+    with the labour outsourced to the customer.
+    """
     plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
-    result = plan_engine.set_target(USER, plan_id, {"weights": weights}, "because reasons here")
+    result = plan_engine.set_target(USER, plan_id, target, "because reasons here")
     assert result["error"] == expected
+
+
+def test_the_sleeves_come_from_the_research_not_the_request(db_engine):
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    result = plan_engine.set_target(
+        USER, plan_id,
+        {"risk_point": "R10", "weights": {"global_equity": 1.0}},  # weights ignored
+        "Reducing single-name exposure over time.",
+    )
+    assert result["ok"] is True
+    weights = result["plan"]["target"]["weights"]
+    assert result["plan"]["target"]["risk_point"] == "R10"
+    assert weights["global_equity"] == pytest.approx(0.5409, abs=1e-3)
+    assert sum(weights.values()) == pytest.approx(1.0, abs=1e-6)
 
 
 def test_a_target_without_a_reason_is_refused(db_engine):
     """The reason is the thing being captured, not a nicety."""
     plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
-    result = plan_engine.set_target(USER, plan_id, {"weights": {"equity": 1.0}}, "  ")
+    result = plan_engine.set_target(USER, plan_id, {"risk_point": "R16"}, "  ")
     assert result["ok"] is False
     assert result["error"] == "rationale_required"
 
@@ -143,7 +165,7 @@ def test_a_target_without_a_reason_is_refused(db_engine):
 def test_an_authored_target_is_recorded_as_the_users(db_engine):
     plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
     result = plan_engine.set_target(
-        USER, plan_id, {"weights": {"equity": 0.6, "bond_long": 0.4}},
+        USER, plan_id, {"risk_point": "R10"},
         "I want to stop depending on one employer for both salary and savings.",
     )
     assert result["ok"] is True
@@ -161,12 +183,10 @@ def test_there_is_no_path_stage_without_a_target(db_engine):
 
 # --- The path -----------------------------------------------------------------
 
-def _plan_with_target(weights=None, rationale="Reducing single-name exposure over time."):
+def _plan_with_target(risk_point="R10", rationale="Reducing single-name exposure over time."):
     created = plan_engine.create_plan(USER, ACCOUNT, residence="us")
     plan_id = created["plan"]["id"]
-    plan_engine.set_target(
-        USER, plan_id, {"weights": weights or {"equity": 0.6, "bond_long": 0.4}}, rationale
-    )
+    plan_engine.set_target(USER, plan_id, {"risk_point": risk_point}, rationale)
     return plan_id
 
 
@@ -177,10 +197,11 @@ def test_the_gap_is_measured_against_the_authored_target(db_engine):
         conn.commit()
     result = path_engine.compute_path(USER, plan_id)
     assert result["ok"] is True
-    equity = next(l for l in result["gap"]["legs"] if l["asset_class"] == "equity")
+    equity = next(l for l in result["gap"]["legs"] if l["asset_class"] == "global_equity")
     assert equity["current_weight"] == pytest.approx(120_000 / 150_000)
-    assert equity["target_weight"] == pytest.approx(0.6)
-    assert equity["delta_value"] == pytest.approx(90_000 - 120_000)
+    # R10 holds 54.09% global equity — from the research, not from the request.
+    assert equity["target_weight"] == pytest.approx(0.5409, abs=1e-3)
+    assert equity["delta_value"] < 0
 
 
 def test_an_unclassified_holding_stops_the_computation(db_engine, monkeypatch):
@@ -213,7 +234,7 @@ def test_staging_does_not_change_the_total_gain_realised(db_engine):
     re-selling the cheapest lots and reported *less* total gain than selling
     everything at once — an error in the direction that flatters the product.
     """
-    plan_id = _plan_with_target(weights={"equity": 0.5, "bond_long": 0.5})
+    plan_id = _plan_with_target(risk_point="R08")
     with db_engine.connect() as conn:
         _seed_lots(conn, [
             ("cheap", "EMPLOYER", 500, 90.0, "2015-01-05"),   # small gain
@@ -322,9 +343,47 @@ def test_lots_about_to_turn_long_term_are_surfaced(db_engine):
     assert 0 < crossing[0]["days_to_long_term"] <= 20
 
 
-def test_already_at_target_says_so_rather_than_inventing_trades(db_engine):
-    plan_id = _plan_with_target(weights={"equity": 0.8, "bond_long": 0.2})
+def test_already_at_target_says_so_rather_than_inventing_trades(tmp_path, monkeypatch):
+    """A position that already matches the point needs no route.
+
+    Six sleeves make this a narrow case — a two-asset portfolio is never at
+    any point on this frontier — so the position is built to match R16 exactly
+    rather than approximately.
+    """
+    from app.engines.frontier import spine as frontier_spine
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'at-target.db'}")
+    run_migrations(engine=eng)
+    sleeves = frontier_spine.get_point("R16")["point"]["sleeves"]
+    holdings = {f"H_{sleeve.upper()}": (sleeve, weight)
+                for sleeve, weight in sleeves.items() if weight > 0}
+    with eng.connect() as conn:
+        for symbol, (_, weight) in holdings.items():
+            value = 100_000 * weight
+            conn.execute(
+                text(
+                    "INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, "
+                    "avg_cost, mkt_price, mkt_value, currency) "
+                    "VALUES (:a, :s, :u, :q, 1.0, 1.0, :v, 'USD')"
+                ),
+                {"a": ACCOUNT, "s": symbol, "u": USER, "q": value, "v": value},
+            )
+        conn.commit()
+
+    for module in (plan_engine, path_engine):
+        monkeypatch.setattr(module, "get_engine", lambda: eng)
+    monkeypatch.setattr(
+        path_engine, "classify_holdings",
+        lambda symbols: {
+            "classified": {s: holdings[s][0] for s in symbols if s in holdings},
+            "unclassified": [s for s in symbols if s not in holdings],
+        },
+    )
+
+    plan_id = plan_engine.create_plan(USER, ACCOUNT, residence="us")["plan"]["id"]
+    plan_engine.set_target(USER, plan_id, {"risk_point": "R16"}, "Already where I want to be.")
     result = path_engine.compute_path(USER, plan_id)
+
     assert result["ok"] is True
     assert result["already_at_target"] is True
     assert result["routes"] == []

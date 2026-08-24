@@ -23,6 +23,8 @@ from ..compliance.perimeter import with_authority
 from ..core.user_scope import get_authenticated_user_id
 from ..engines.century import allocation as century_allocation
 from ..engines.century import returns as century_returns
+from ..engines.frontier import spine as frontier_spine
+from ..engines.frontier import translation as frontier_translation
 from ..engines.transition import path as path_engine
 from ..engines.transition import plan as plan_engine
 
@@ -54,6 +56,30 @@ async def evidence_coverage() -> dict:
         "asset_classes": list(century_returns.INVESTABLE_CLASSES),
         "bases": list(century_returns.BASES),
     })
+
+
+@router.get("/frontier")
+async def frontier() -> dict:
+    """The whole risk axis: sleeves, both evidence layers, named episodes."""
+    return _or_400(frontier_spine.get_spine())
+
+
+@router.get("/frontier/{point}")
+async def frontier_point(
+    point: str,
+    residence: str | None = Query(None, max_length=2),
+) -> dict:
+    """One risk point, optionally translated into what someone could hold."""
+    result = frontier_spine.get_point(point)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result)
+    if residence:
+        translated = frontier_translation.translate_point(result["point"], residence)
+        # A residence we cannot speak for is reported, not silently ignored:
+        # the frictions are the reason to ask in the first place.
+        result["translation"] = translated if translated.get("ok") else None
+        result["translation_error"] = None if translated.get("ok") else translated
+    return _served(result)
 
 
 class EvaluateRequest(BaseModel):
@@ -132,7 +158,7 @@ async def get_plan(
 
 
 class TargetRequest(BaseModel):
-    weights: dict[str, float] = Field(..., description="Chosen by you, not by us")
+    risk_point: str = Field(..., max_length=4, description="A point on the frontier, chosen by you")
     rationale: str = Field(..., min_length=1, max_length=4000)
 
 
@@ -144,7 +170,7 @@ async def set_target(
 ) -> dict:
     """Record the allocation the user chose, with the reason they chose it."""
     return _or_400(plan_engine.set_target(
-        user_id, plan_id, {"weights": payload.weights}, payload.rationale
+        user_id, plan_id, {"risk_point": payload.risk_point}, payload.rationale
     ))
 
 

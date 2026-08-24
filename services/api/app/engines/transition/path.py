@@ -38,7 +38,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import text
 
 from ...db import get_engine
-from ..century import returns as century_returns
+from ..frontier import spine as frontier_spine
 from . import plan as plan_engine
 
 log = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ def classify_holdings(symbols: list[str]) -> dict:
         profiled = _profiled_companies(unclassified)
         for symbol in list(unclassified):
             if symbol in profiled:
-                classified[symbol] = "equity"
+                classified[symbol] = "global_equity"
                 unclassified.remove(symbol)
 
     return {"classified": classified, "unclassified": sorted(unclassified)}
@@ -159,22 +159,47 @@ def _class_from_security_type(record: dict) -> str | None:
     if record.get("expense_ratio") not in (None, ""):
         return None  # a pooled vehicle that did not declare what it holds
     if record.get("sector") or record.get("industry"):
-        return "equity"
+        return "global_equity"
     return None
+
+
+# The warehouse's asset-class vocabulary, mapped onto the frontier's sleeves.
+# Anything not listed stays unknown rather than being forced into the nearest
+# bucket: a target expressed in six sleeves is only as good as the mapping,
+# and a commodity fund counted as equity computes a confident wrong answer.
+_SLEEVE_SYNONYMS = {
+    "global_equity": (
+        "equity", "equities", "stock", "stocks", "us_equity",
+        "international_equity", "global_equity", "reit", "reits",
+    ),
+    "nominal_bonds": (
+        "bond", "bonds", "fixed_income", "fixed income", "government_bond",
+        "treasury", "corporate_bond", "aggregate_bond", "nominal_bonds",
+    ),
+    "inflation_linked_bonds": (
+        "tips", "inflation_protected", "inflation-linked", "inflation_linked",
+        "index_linked", "linker", "inflation_linked_bonds",
+    ),
+    "gold": ("gold", "precious_metal", "precious_metals", "bullion"),
+    "broad_commodities": ("commodity", "commodities", "broad_commodities", "natural_resources"),
+    "cash": (
+        "cash", "money_market", "bill", "bills", "cash_equivalent",
+        "short_term", "ultrashort",
+    ),
+}
+
+_SLEEVE_BY_SYNONYM = {
+    synonym: sleeve
+    for sleeve, synonyms in _SLEEVE_SYNONYMS.items()
+    for synonym in synonyms
+}
 
 
 def _map_asset_class(raw) -> str | None:
-    """Narrow the warehouse's asset-class vocabulary onto the three we price."""
+    """Narrow the warehouse's vocabulary onto the frontier's six sleeves."""
     if not raw:
         return None
-    value = str(raw).strip().lower()
-    if value in ("equity", "equities", "stock", "stocks", "us_equity", "international_equity"):
-        return "equity"
-    if value in ("bond", "bonds", "fixed_income", "fixed income", "government_bond", "treasury"):
-        return "bond_long"
-    if value in ("cash", "money_market", "bill", "bills", "cash_equivalent", "short_term"):
-        return "bill"
-    return None
+    return _SLEEVE_BY_SYNONYM.get(str(raw).strip().lower())
 
 
 # --- Lots ---------------------------------------------------------------------
@@ -492,6 +517,28 @@ def _build_route(
     }
 
 
+def _target_translation(target: dict, residence: str | None) -> dict | None:
+    """The target expressed as things a person could actually hold.
+
+    Six institutional sleeves are not an answer to "what do I buy instead".
+    The translation says what fills each sleeve and what governs it where the
+    person lives — categories, never a named fund.
+    """
+    try:
+        code = (target or {}).get("risk_point")
+        if not code:
+            return None
+        loaded = frontier_spine.get_point(code)
+        if not loaded.get("ok"):
+            return None
+        from ..frontier import translation as frontier_translation
+        result = frontier_translation.translate_point(loaded["point"], residence)
+        return result if result.get("ok") else None
+    except Exception as exc:
+        log.warning("_target_translation failed: %s", exc)
+        return None
+
+
 def compute_path(
     user_id: str,
     plan_id: int,
@@ -589,6 +636,7 @@ def compute_path(
             "plan_id": plan_id,
             "residence": plan.get("residence"),
             "target": target,
+            "target_translation": _target_translation(target, plan.get("residence")),
             "gap": gap,
             "routes": routes,
             "already_at_target": False,

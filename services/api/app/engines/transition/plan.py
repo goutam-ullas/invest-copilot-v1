@@ -30,6 +30,7 @@ from sqlalchemy import text
 
 from ...db import get_engine
 from ..century import returns as century_returns
+from ..frontier import spine as frontier_spine
 
 log = logging.getLogger(__name__)
 
@@ -274,26 +275,28 @@ def list_plans(user_id: str) -> dict:
 
 
 def set_target(user_id: str, plan_id: int, target: dict, rationale: str) -> dict:
-    """Record the allocation the *user* chose, and why.
+    """Record the risk point the *user* chose, and why.
+
+    A target is a point on the frontier — R04 through R16 — which carries its
+    own six-sleeve composition. The user picks the point; the sleeves come
+    from the research rather than from them, because hand-tuning six weights
+    is not a decision most people are equipped to make and inviting it would
+    be a worse product wearing more controls.
 
     The rationale is required. This is the conviction capture, and a target
     without one is a number the user will not recognise as theirs later.
     """
     try:
-        weights = (target or {}).get("weights") or {}
-        if not weights:
-            return {"ok": False, "error": "no_weights"}
-        unknown = [k for k in weights if k not in century_returns.INVESTABLE_CLASSES]
-        if unknown:
+        point_code = str((target or {}).get("risk_point") or "").upper()
+        if not point_code:
             return {
-                "ok": False, "error": "unknown_asset_class", "unknown": unknown,
-                "supported": list(century_returns.INVESTABLE_CLASSES),
+                "ok": False, "error": "no_risk_point",
+                "supported": list(frontier_spine.RISK_POINTS),
             }
-        if any(w < 0 for w in weights.values()):
-            return {"ok": False, "error": "negative_weight"}
-        total = sum(weights.values())
-        if abs(total - 1.0) > 1e-3:
-            return {"ok": False, "error": "weights_do_not_sum_to_one", "total": round(total, 6)}
+        loaded_point = frontier_spine.get_point(point_code)
+        if not loaded_point.get("ok"):
+            return loaded_point
+        weights = loaded_point["point"]["sleeves"]
 
         cleaned = (rationale or "").strip()
         if len(cleaned) < MIN_RATIONALE_CHARS:
@@ -318,9 +321,13 @@ def set_target(user_id: str, plan_id: int, target: dict, rationale: str) -> dict
                     "WHERE id = :pid AND user_id = :uid"
                 ),
                 {
-                    "tgt": _dumps({"weights": {k: float(v) for k, v in weights.items()},
-                                   "authored_by": "user",
-                                   "authored_at": _now()}),
+                    "tgt": _dumps({
+                        "risk_point": point_code,
+                        "weights": {k: float(v) for k, v in weights.items()},
+                        "equity_share": loaded_point["point"]["equity_share"],
+                        "authored_by": "user",
+                        "authored_at": _now(),
+                    }),
                     "why": cleaned, "now": _now(), "pid": plan_id, "uid": user_id,
                 },
             )
