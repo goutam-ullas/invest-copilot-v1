@@ -124,7 +124,7 @@ undo it.
 
 ## 4. What gets built
 
-### Phase A — The spine (weeks 1–3)
+### Phase A — The spine — **BUILT**
 
 **A1. The plan object.** Migration for `transition_plan`: user, current snapshot,
 chosen target allocation, stage, created/updated. Everything else reads from it.
@@ -137,54 +137,53 @@ screen: what you hold, how concentrated, in what currencies, at what cost.
 **A3. Strip the shell.** Remove the tab navigation and the right-hand actions
 panel. Replace with the single staged flow. This is mostly deletion.
 
-### Phase B — The evidence (weeks 3–6)
+### Phase B — The evidence — **BUILT (B-full, not B-lite)**
 
-**B1. Extract the ladder from `fund_policy`.** *(B-lite; unblocked)* The frontier results — return,
-volatility, maximum drawdown and recovery time per risk point — become a served
-dataset rather than a research artifact. `fund_policy` stays as the provenance;
-it does not get imported into the request path.
+The decision was to go straight to B-full and ingest rather than ship a fixed
+ladder. That turned out to be far cheaper than this plan feared, because the
+data was already on disk and had simply never been landed.
 
-**B2. Regime stress.** The corpus stresses *regimes* (inflation, stagflation,
-liquidity crisis, recession) and not *named episodes*. Users will ask for 2008,
-2000, 2020 and the 1970s. Either map regimes to episodes with dates, or state
-plainly that we show regimes — but do not let the UI imply episodes we do not
-model.
+**B0. The century history — done.** `jst-d4-normalized.csv`, already present in
+the fund source-data directory, carries the Jordà-Schularick-Taylor R6 series:
+equity, long government bond and bill returns plus a CPI index, 18 countries,
+1870–2020. Ingested to `asset_return_annual`: **9,557 observations**, nominal
+and real side by side. The three corridors are all well covered — USA 149
+complete years, GBR 150, NLD 121.
 
-**B3. Wire the workbench in.** *(modern era only until B0 lands)* It exists and is tested. It becomes step three of
-the flow rather than a standalone tool at `/tools/workbench`.
+Four things are computed at ingestion rather than left to callers, because
+getting any of them wrong downstream would be invisible:
 
-**B0. Acquire the asset-return series — the real blocker.**
+| Decision | Why it is a refusal, not a nicety |
+|---|---|
+| Inflation derived from the CPI **level**, chain broken across gaps | A spanned three-year hole reads as one enormous inflation year and poisons every real return built on it |
+| Real returns paired with their own country and year | Nothing downstream can deflate a Dutch return with American inflation |
+| Bills recorded as a **rate**, not a total return | Defensible as the return of a rolled portfolio; the difference is written into the series definition rather than assumed |
+| Zero parsed rows is a **failure** | `ok:True, rows_written:0` has cost this codebase before |
 
-The century data licence is assumed granted. That settles *permission*, and it
-does not settle *possession*, which is a distinction this project has now hit
-twice.
+**Not in this source, and named so:** gold, real estate, corporate credit. The
+absence is reported by the ingest rather than discovered by a caller.
 
-Verified in production on 2026-08-24: `macro_country_series` holds **99,389 rows
-back to 1914**, but its 53 series are macro indicators — CPI, policy rates,
-10-year yields, credit gaps, unemployment, auction statistics. **There is no
-equity, bond, bill or gold total-return series anywhere in the warehouse.**
-`fund_measurement_series` is empty. The frontier results exist only as computed
-JSON artifacts under `docs/fund/`, produced from series that were never landed
-in a queryable form.
+**B1. The ladder — done, and now computed rather than fixed.** Eight reference
+mixes from all-equity to 30/50/20, each evaluated over the full span with
+rolling 5/10/20/30-year windows and the share of windows that ended below where
+they started. Because it is computed, the country and the real/nominal basis are
+both live controls rather than baked into an artifact.
 
-So Phase B splits:
+**B3. Side-by-side comparison — done.** Up to eight mixes over one common
+period, returned in the order supplied, carrying no score and no concept of a
+winner. Tested as a property.
 
-| | What it needs | Status |
-|---|---|---|
-| **B-lite** — serve the ladder as a fixed table (R04–R16: return, volatility, drawdown, recovery) | The existing research artifacts | **Possible now.** No new data. |
-| **B-full** — user configures any allocation and sees century-scale results | Asset-class total returns per year, ingested and queryable | **Needs an ingestion project**, not just a licence. |
+**What the evidence immediately surfaced.** Over US real returns 1872–2020,
+all-equity's *worst* twenty-year window (+0.9%/yr) is better than 60/40's
+(−0.2%/yr). Bonds hurt in the inflationary stretches. That is counterintuitive,
+true, and precisely the kind of thing a rule of thumb cannot give you — which is
+the argument for showing the record instead of a rule.
 
-The workbench already runs user-configured backtests on *modern* data via
-Polygon, which is present and commercially licensed. So the honest shape is:
-century evidence as a fixed ladder, user-configurable backtesting over the modern
-era, and the two clearly labelled as different things rather than blurred.
+**B2. Regime stress — still open.** The corpus stresses regimes, not named
+episodes, and users will ask for 2008 and the 1970s. With annual history now
+queryable, mapping regimes to dated episodes is straightforward; it is not built.
 
-B0 is therefore: acquire and ingest annual total returns for equity, long
-government bond, short bill and gold, per country, with matching inflation —
-to the specification in the data licence census. Until that lands, B-full cannot
-ship and no amount of licence clears it.
-
-### Phase C — The path (weeks 6–10) — *the moat*
+### Phase C — The path — **BUILT** — *the moat*
 
 **C1. Make `compute_rebalance_plan` tax-aware.** Verified: it currently contains
 no lot, gain or tax logic, and `tax_engine` sits beside it unused for this. Join
@@ -202,7 +201,7 @@ is where the NRI work lands.
 misses a wash sale is worse than none. Same treatment the PFIC engine got:
 reviewed before anyone acts on it.
 
-### Phase D — Coherence (weeks 10–12)
+### Phase D — Coherence — **PARTLY BUILT**
 
 **D1. Re-scope the copilot** to the plan and the evidence. Delete tools that
 served the cut surfaces.
@@ -248,6 +247,60 @@ it. If B0 slips, build the moat and ship the fixed ladder; the product is still
 coherent.
 
 ---
+
+## 6b. Where this actually got to
+
+Executed 2026-08-24. Six commits on `claude/transition-product`.
+
+| | Status | Evidence |
+|---|---|---|
+| **B0** century ingestion | Built | 9,557 rows, 18 countries, 1870–2020 |
+| **B1/B3** ladder + comparison | Built | Computed live; country and basis are controls |
+| **B2** regime → episode mapping | Open | Unblocked by B0; not built |
+| **A1** plan object | Built | `transition_plan`, frozen snapshot, no default target |
+| **A2** position view | Built | Holdings, concentration band, currency exposure |
+| **A3** the shell | Built | `/plan`, six stages, one object |
+| **C1–C3** tax-aware path | Built | Depleting lot pool, staged routes, residence regime flags |
+| **C4** professional review | Open | The path is computed; nobody qualified has checked it |
+| **D1** copilot re-scope | Open | Chat still carries tools that served the cut surfaces |
+| **D2** conviction capture | Built | Required rationale on the target, shown back at tracking |
+| **D3** revisit triggers | Partly | Conditions are written and displayed; nothing fires them yet |
+| **The cut** | Built | 6,854 lines removed, production build green |
+
+**243 tests** across the new surface; 598 across the whole new-product suite.
+
+### Four bugs the build found that reading would not have
+
+1. **Staged routes realised less total gain than selling at once.** The lot pool
+   tracked only full consumption, so a part-sold lot returned at full size the
+   next year and staged routes kept re-selling the cheapest lots. Staging moves
+   *when* gain lands, never how much. The error flattered the product, which is
+   the direction that matters.
+2. **Every individual stock came back unclassified.** `asset_class` is only ever
+   populated for pooled vehicles, so the fail-closed gate rejected every
+   portfolio of single names — most of the portfolios this exists for. A share
+   in one company is equity by definition; a fund that has not said what it
+   holds is the genuinely unknown case.
+3. **Informative refusals rendered as raw JSON.** The client flattened error
+   bodies to strings, so actionable guidance reached the screen as a 409 blob.
+4. **The path stage was unreachable with a target saved.** The rail allowed the
+   furthest stage visited but not the next one.
+
+### What is genuinely not done
+
+- **C4, the professional review.** The path computes holding periods, lot
+  ordering and staged gains. Nobody qualified has checked it, and a transition
+  plan that miscounts a holding period or misses a wash sale is worse than none.
+  This gates any external user, not just launch.
+- **Wash sales.** `tax_engine.detect_wash_sales` exists and the path does not
+  call it. A route that sells at a loss and rebuys the exposure is exactly the
+  shape that triggers it.
+- **Section 104 for UK residents.** Flagged in the path output, not applied.
+  Pooled average cost means lot-level selection does not work the same way, so
+  a UK route is currently indicative rather than computed.
+- **Fees and costs.** Every figure is gross. All of them subtract.
+- **Currency.** Multi-currency portfolios are flagged, not converted.
+- **The copilot** still carries tools that served the surfaces just cut.
 
 ## 7. Kill criteria, pre-registered
 
