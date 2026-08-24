@@ -1,0 +1,302 @@
+"""Tests for the plan object and the tax-aware path.
+
+Most of these protect refusals rather than features. The plan must not
+invent a target, the snapshot must not drift, the path must not compute
+against an asset class it had to guess, and the routes must never acquire
+an opinion about which one someone should take.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.compliance.perimeter import assert_no_recommendation
+from app.engines.transition import path as path_engine, plan as plan_engine
+from app.migrations.runner import run_migrations
+
+USER = "user-1"
+ACCOUNT = "acct-1"
+
+
+def _seed_positions(conn, rows):
+    for symbol, qty, avg_cost, price, currency in rows:
+        conn.execute(
+            text(
+                "INSERT INTO portfolio_positions "
+                "(account_id, symbol, user_id, qty, avg_cost, mkt_price, mkt_value, currency) "
+                "VALUES (:a, :s, :u, :q, :c, :p, :v, :ccy)"
+            ),
+            {"a": ACCOUNT, "s": symbol, "u": USER, "q": qty, "c": avg_cost,
+             "p": price, "v": qty * price, "ccy": currency},
+        )
+
+
+def _seed_lots(conn, rows):
+    for lot_id, symbol, qty, price, trade_date in rows:
+        conn.execute(
+            text(
+                "INSERT INTO portfolio_lots "
+                "(lot_id, user_id, account_id, symbol, action, qty, price, "
+                " trade_date, remaining_qty) "
+                "VALUES (:l, :u, :a, :s, 'buy', :q, :p, :d, :q)"
+            ),
+            {"l": lot_id, "u": USER, "a": ACCOUNT, "s": symbol,
+             "q": qty, "p": price, "d": trade_date},
+        )
+
+
+@pytest.fixture
+def db_engine(tmp_path, monkeypatch):
+    eng = create_engine(f"sqlite:///{tmp_path / 'transition.db'}")
+    run_migrations(engine=eng)
+    with eng.connect() as conn:
+        _seed_positions(conn, [
+            ("EMPLOYER", 1000, 20.0, 100.0, "USD"),   # 100k, big gain
+            ("VWRL", 200, 90.0, 100.0, "USD"),        #  20k
+            ("AGGH", 300, 100.0, 100.0, "USD"),       #  30k, flat
+        ])
+        conn.commit()
+    for module in (plan_engine, path_engine):
+        monkeypatch.setattr(module, "get_engine", lambda: eng)
+    monkeypatch.setattr(
+        path_engine, "classify_holdings",
+        lambda symbols: {
+            "classified": {s: ("bond_long" if s == "AGGH" else "equity") for s in symbols},
+            "unclassified": [],
+        },
+    )
+    return eng
+
+
+# --- The position -------------------------------------------------------------
+
+def test_snapshot_reports_concentration_as_a_fact(db_engine):
+    snap = plan_engine.build_position_snapshot(USER)
+    assert snap["ok"] is True
+    assert snap["total_value"] == pytest.approx(150_000)
+    assert snap["concentration"]["largest_symbol"] == "EMPLOYER"
+    assert snap["concentration"]["largest_weight"] == pytest.approx(2 / 3)
+    assert snap["concentration"]["band"] == "over_half"
+
+
+def test_snapshot_refuses_an_empty_portfolio(db_engine):
+    result = plan_engine.build_position_snapshot("nobody")
+    assert result["ok"] is False
+    assert result["error"] == "no_priced_positions"
+
+
+# --- The plan -----------------------------------------------------------------
+
+def test_a_new_plan_has_no_target(db_engine):
+    """Nothing suggests an allocation. The field is empty until the user writes it."""
+    created = plan_engine.create_plan(USER, ACCOUNT, residence="us")
+    assert created["ok"] is True
+    assert created["plan"]["target"] is None
+    assert created["plan"]["rationale"] is None
+    assert created["plan"]["stage"] == "position"
+
+
+def test_the_snapshot_is_frozen_at_creation(db_engine):
+    """A plan is authored against a position; that position is part of the plan."""
+    created = plan_engine.create_plan(USER, ACCOUNT)
+    plan_id = created["plan"]["id"]
+    with db_engine.connect() as conn:
+        conn.execute(text(
+            "UPDATE portfolio_positions SET mkt_value = 1.0 WHERE symbol = 'EMPLOYER'"
+        ))
+        conn.commit()
+    reloaded = plan_engine.get_plan(USER, plan_id)
+    assert reloaded["plan"]["position"]["total_value"] == pytest.approx(150_000)
+
+
+def test_a_plan_is_scoped_to_its_owner(db_engine):
+    created = plan_engine.create_plan(USER, ACCOUNT)
+    assert plan_engine.get_plan("someone-else", created["plan"]["id"])["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "weights,expected",
+    [
+        ({}, "no_weights"),
+        ({"equity": 0.9}, "weights_do_not_sum_to_one"),
+        ({"equity": 1.2, "bill": -0.2}, "negative_weight"),
+        ({"property": 1.0}, "unknown_asset_class"),
+    ],
+)
+def test_a_target_is_validated_not_normalised(db_engine, weights, expected):
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    result = plan_engine.set_target(USER, plan_id, {"weights": weights}, "because reasons here")
+    assert result["error"] == expected
+
+
+def test_a_target_without_a_reason_is_refused(db_engine):
+    """The reason is the thing being captured, not a nicety."""
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    result = plan_engine.set_target(USER, plan_id, {"weights": {"equity": 1.0}}, "  ")
+    assert result["ok"] is False
+    assert result["error"] == "rationale_required"
+
+
+def test_an_authored_target_is_recorded_as_the_users(db_engine):
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    result = plan_engine.set_target(
+        USER, plan_id, {"weights": {"equity": 0.6, "bond_long": 0.4}},
+        "I want to stop depending on one employer for both salary and savings.",
+    )
+    assert result["ok"] is True
+    assert result["plan"]["target"]["authored_by"] == "user"
+    assert result["plan"]["stage"] == "target"
+    assert "one employer" in result["plan"]["rationale"]
+
+
+def test_there_is_no_path_stage_without_a_target(db_engine):
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    result = plan_engine.advance_stage(USER, plan_id, "path")
+    assert result["ok"] is False
+    assert result["error"] == "target_not_set"
+
+
+# --- The path -----------------------------------------------------------------
+
+def _plan_with_target(weights=None, rationale="Reducing single-name exposure over time."):
+    created = plan_engine.create_plan(USER, ACCOUNT, residence="us")
+    plan_id = created["plan"]["id"]
+    plan_engine.set_target(
+        USER, plan_id, {"weights": weights or {"equity": 0.6, "bond_long": 0.4}}, rationale
+    )
+    return plan_id
+
+
+def test_the_gap_is_measured_against_the_authored_target(db_engine):
+    plan_id = _plan_with_target()
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    result = path_engine.compute_path(USER, plan_id)
+    assert result["ok"] is True
+    equity = next(l for l in result["gap"]["legs"] if l["asset_class"] == "equity")
+    assert equity["current_weight"] == pytest.approx(120_000 / 150_000)
+    assert equity["target_weight"] == pytest.approx(0.6)
+    assert equity["delta_value"] == pytest.approx(90_000 - 120_000)
+
+
+def test_an_unclassified_holding_stops_the_computation(db_engine, monkeypatch):
+    """Guessing an asset class would compute the wrong path with full confidence."""
+    plan_id = _plan_with_target()
+    monkeypatch.setattr(
+        path_engine, "classify_holdings",
+        lambda symbols: {"classified": {}, "unclassified": sorted(symbols)},
+    )
+    result = path_engine.compute_path(USER, plan_id)
+    assert result["ok"] is False
+    assert result["error"] == "unclassified_holdings"
+    assert "EMPLOYER" in result["symbols"]
+
+
+def test_without_lot_history_the_gap_is_still_returned(db_engine):
+    """Say what is knowable, and name what is missing, rather than failing blank."""
+    plan_id = _plan_with_target()
+    result = path_engine.compute_path(USER, plan_id)
+    assert result["ok"] is False
+    assert result["error"] == "no_lot_history"
+    assert result["gap"]["ok"] is True
+
+
+def test_lots_are_ordered_so_each_dollar_carries_the_least_gain(db_engine):
+    lots = [
+        {"lot_id": "big-gain", "symbol": "X", "account_id": ACCOUNT, "quantity": 100,
+         "cost_per_share": 10.0, "market_price": 100.0, "market_value": 10_000.0,
+         "cost_basis": 1_000.0, "unrealised_gain": 9_000.0, "acquired": "2015-01-01",
+         "held_days": 3000, "term": "long", "days_to_long_term": None},
+        {"lot_id": "at-a-loss", "symbol": "X", "account_id": ACCOUNT, "quantity": 100,
+         "cost_per_share": 120.0, "market_price": 100.0, "market_value": 10_000.0,
+         "cost_basis": 12_000.0, "unrealised_gain": -2_000.0, "acquired": "2023-01-01",
+         "held_days": 600, "term": "long", "days_to_long_term": None},
+    ]
+    picked = path_engine._select_lots_for_reduction(lots, 10_000.0)
+    assert [s["lot_id"] for s in picked["selected"]] == ["at-a-loss"]
+    assert picked["realised_gain"] == pytest.approx(-2_000.0)
+
+
+def test_routes_are_offered_side_by_side_and_unranked(db_engine):
+    plan_id = _plan_with_target()
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [
+            ("l1", "EMPLOYER", 600, 20.0, "2015-01-05"),
+            ("l2", "EMPLOYER", 400, 60.0, "2024-01-05"),
+        ])
+        conn.commit()
+    result = path_engine.compute_path(USER, plan_id, stage_options=(1, 3))
+    assert result["ok"] is True
+    assert [r["years"] for r in result["routes"]] == [1, 3]
+    for route in result["routes"]:
+        assert "recommended" not in route
+        assert "score" not in route
+        assert "rank" not in route
+    # The three-year route defers gain rather than avoiding it.
+    assert len(result["routes"][1]["steps"]) == 3
+
+
+def test_staging_leaves_the_exposure_note_honest(db_engine):
+    plan_id = _plan_with_target()
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    result = path_engine.compute_path(USER, plan_id, stage_options=(1, 3))
+    assert "immediately" in result["routes"][0]["exposure_note"]
+    assert "stay above your chosen target" in result["routes"][1]["exposure_note"]
+
+
+def test_lots_about_to_turn_long_term_are_surfaced(db_engine):
+    plan_id = _plan_with_target()
+    soon = (date.today() - timedelta(days=path_engine.US_LONG_TERM_DAYS - 20)).isoformat()
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [
+            ("old", "EMPLOYER", 600, 20.0, "2015-01-05"),
+            ("nearly", "EMPLOYER", 400, 30.0, soon),
+        ])
+        conn.commit()
+    result = path_engine.compute_path(USER, plan_id)
+    crossing = result["lots_approaching_long_term"]
+    assert [c["lot_id"] for c in crossing] == ["nearly"]
+    assert 0 < crossing[0]["days_to_long_term"] <= 20
+
+
+def test_already_at_target_says_so_rather_than_inventing_trades(db_engine):
+    plan_id = _plan_with_target(weights={"equity": 0.8, "bond_long": 0.2})
+    result = path_engine.compute_path(USER, plan_id)
+    assert result["ok"] is True
+    assert result["already_at_target"] is True
+    assert result["routes"] == []
+
+
+# --- Cross-border and perimeter -----------------------------------------------
+
+@pytest.mark.parametrize(
+    "residence,expected",
+    [("us", "pfic"), ("uk", "non_reporting_offshore_fund"), ("nl", "box_3")],
+)
+def test_each_residence_gets_its_own_regime_flags(residence, expected):
+    flags = path_engine._cross_border_flags(residence, [{"currency": "USD"}])
+    assert expected in {f["regime"] for f in flags}
+
+
+def test_no_residence_asserts_no_regime(db_engine):
+    assert path_engine._cross_border_flags(None, [{"currency": "USD"}]) == []
+
+
+def test_mixed_currency_is_flagged(db_engine):
+    flags = path_engine._cross_border_flags("us", [{"currency": "USD"}, {"currency": "EUR"}])
+    assert "currency" in {f["regime"] for f in flags}
+
+
+def test_path_output_passes_the_advice_perimeter(db_engine):
+    plan_id = _plan_with_target()
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    assert_no_recommendation(path_engine.compute_path(USER, plan_id))
+    assert_no_recommendation(plan_engine.get_plan(USER, plan_id))

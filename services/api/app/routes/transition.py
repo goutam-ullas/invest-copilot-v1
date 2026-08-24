@@ -1,0 +1,197 @@
+"""Routes for the transition plan and the evidence behind it.
+
+The route layer carries one ordering that the product depends on: **the
+target comes from the request body, never from the server.** There is no
+endpoint that returns a suggested allocation, no default weights, and no
+optimise call. A client that wants a target has to have been given one by
+the person using it.
+
+Everything served here passes through ``with_authority`` so the response
+states plainly what it is — a computation, not a recommendation, with no
+discretionary authority behind it — and ``assert_no_recommendation``
+refuses to serve a payload that drifted across that line.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from ..compliance.perimeter import with_authority
+from ..core.user_scope import get_authenticated_user_id
+from ..engines.century import allocation as century_allocation
+from ..engines.century import returns as century_returns
+from ..engines.transition import path as path_engine
+from ..engines.transition import plan as plan_engine
+
+log = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/transition", tags=["transition"])
+
+
+def _served(payload: dict) -> dict:
+    """Stamp the authority envelope, refusing anything that reads as advice."""
+    return with_authority(payload)
+
+
+def _or_400(result: dict) -> dict:
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result)
+    return _served(result)
+
+
+# --- The evidence (no plan required) ------------------------------------------
+
+@router.get("/evidence/coverage")
+async def evidence_coverage() -> dict:
+    """What history exists, and what it means. Public shape, no user data."""
+    return _served({
+        "ok": True,
+        "countries": century_returns.available_countries(),
+        "series": century_returns.series_definitions(),
+        "asset_classes": list(century_returns.INVESTABLE_CLASSES),
+        "bases": list(century_returns.BASES),
+    })
+
+
+class EvaluateRequest(BaseModel):
+    weights: dict[str, float] = Field(..., description="Asset class to weight; must sum to 1")
+    country: str = Field("USA", max_length=3)
+    basis: str = Field("real", description="'real' or 'nominal'")
+    year_min: int | None = None
+    year_max: int | None = None
+
+
+@router.post("/evidence/evaluate")
+async def evidence_evaluate(payload: EvaluateRequest = Body(...)) -> dict:
+    """What one allocation experienced. The allocation comes from the caller."""
+    return _or_400(century_allocation.evaluate_allocation(
+        payload.weights, country=payload.country, basis=payload.basis,
+        year_min=payload.year_min, year_max=payload.year_max,
+    ))
+
+
+class Candidate(BaseModel):
+    label: str = Field(..., max_length=80)
+    weights: dict[str, float]
+
+
+class CompareRequest(BaseModel):
+    candidates: list[Candidate] = Field(..., min_length=1, max_length=8)
+    country: str = Field("USA", max_length=3)
+    basis: str = Field("real")
+    year_min: int | None = None
+    year_max: int | None = None
+
+
+@router.post("/evidence/compare")
+async def evidence_compare(payload: CompareRequest = Body(...)) -> dict:
+    """Several allocations side by side. Returned in the order supplied."""
+    return _or_400(century_allocation.compare_allocations(
+        [c.model_dump() for c in payload.candidates],
+        country=payload.country, basis=payload.basis,
+        year_min=payload.year_min, year_max=payload.year_max,
+    ))
+
+
+# --- The plan -----------------------------------------------------------------
+
+@router.get("/plans")
+async def list_plans(user_id: str = Depends(get_authenticated_user_id)) -> dict:
+    return _or_400(plan_engine.list_plans(user_id))
+
+
+class CreatePlanRequest(BaseModel):
+    account_id: str | None = None
+    residence: str | None = Field(None, max_length=2)
+    base_currency: str = Field("USD", max_length=3)
+    name: str = Field("My transition", max_length=120)
+
+
+@router.post("/plans")
+async def create_plan(
+    payload: CreatePlanRequest = Body(default_factory=CreatePlanRequest),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    return _or_400(plan_engine.create_plan(
+        user_id, account_id=payload.account_id, residence=payload.residence,
+        base_currency=payload.base_currency, name=payload.name,
+    ))
+
+
+@router.get("/plans/{plan_id}")
+async def get_plan(
+    plan_id: int, user_id: str = Depends(get_authenticated_user_id)
+) -> dict:
+    result = plan_engine.get_plan(user_id, plan_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result)
+    return _served(result)
+
+
+class TargetRequest(BaseModel):
+    weights: dict[str, float] = Field(..., description="Chosen by you, not by us")
+    rationale: str = Field(..., min_length=1, max_length=4000)
+
+
+@router.post("/plans/{plan_id}/target")
+async def set_target(
+    plan_id: int,
+    payload: TargetRequest = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """Record the allocation the user chose, with the reason they chose it."""
+    return _or_400(plan_engine.set_target(
+        user_id, plan_id, {"weights": payload.weights}, payload.rationale
+    ))
+
+
+class StageRequest(BaseModel):
+    stage: str
+
+
+@router.post("/plans/{plan_id}/stage")
+async def set_stage(
+    plan_id: int,
+    payload: StageRequest = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    return _or_400(plan_engine.advance_stage(user_id, plan_id, payload.stage))
+
+
+@router.delete("/plans/{plan_id}")
+async def archive_plan(
+    plan_id: int, user_id: str = Depends(get_authenticated_user_id)
+) -> dict:
+    return _or_400(plan_engine.archive_plan(user_id, plan_id))
+
+
+# --- The path -----------------------------------------------------------------
+
+@router.get("/plans/{plan_id}/path")
+async def get_path(
+    plan_id: int,
+    years: str = Query("1,2,3", description="Comma-separated staging horizons"),
+    account_type: str | None = Query(None),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """Routes from the current position to the target the user authored."""
+    try:
+        options = tuple(
+            int(part) for part in years.split(",") if part.strip().isdigit()
+        )
+    except Exception:
+        options = path_engine.DEFAULT_STAGE_OPTIONS
+    if not options:
+        options = path_engine.DEFAULT_STAGE_OPTIONS
+
+    result = path_engine.compute_path(
+        user_id, plan_id, stage_options=options, account_type=account_type
+    )
+    if not result.get("ok"):
+        # These are informative refusals — a missing target, unclassified
+        # holdings, no lot history — and the body explains what to do next.
+        raise HTTPException(status_code=409, detail=result)
+    return _served(result)

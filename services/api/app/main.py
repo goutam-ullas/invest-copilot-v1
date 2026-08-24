@@ -93,6 +93,7 @@ from .routes.feedback import router as feedback_router
 from .routes.track_record import router as track_record_router
 from .routes.track_along import router as track_along_router
 from .routes.unsubscribe import router as unsubscribe_router
+from .routes.transition import router as transition_router
 from .migrations import run_migrations
 from .workers.durable_jobs import reconcile_orphaned_running_jobs
 from .workers.runner import start_embedded_worker_if_enabled, stop_embedded_worker
@@ -164,6 +165,7 @@ app.include_router(track_record_router)
 app.include_router(track_along_router)
 # Pre-beta legal review B2 — public CAN-SPAM unsubscribe.
 app.include_router(unsubscribe_router)
+app.include_router(transition_router)  # the transition plan + century evidence
 
 
 @app.on_event("startup")
