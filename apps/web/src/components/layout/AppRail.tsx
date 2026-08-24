@@ -69,7 +69,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: VIEW_TITLES.positions, view: "positions", icon: ICON.positions },
   // Transition is the research surface: frontiers, what each has lived
   // through, and the path to one you choose.
-  { label: VIEW_TITLES.plan, view: "plan", screen: "plan", icon: ICON.plan },
+  { label: VIEW_TITLES.plan, view: "plan", screen: "strategy", icon: ICON.plan },
   // Ideas carries themes inside it rather than beside it — "what themes are
   // running" and "what names are interesting" are one question asked twice.
   { label: VIEW_TITLES.ideas, view: "ideas", screen: "opportunities", icon: ICON.ideas },

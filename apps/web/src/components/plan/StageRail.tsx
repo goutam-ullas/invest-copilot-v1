@@ -12,7 +12,7 @@
 import React from "react";
 
 export const STAGES = [
-  { key: "lab", label: "Strategy lab", blurb: "Build, backtest, stress, compare" },
+  { key: "lab", label: "The lab", blurb: "Build, backtest, stress, compare" },
   { key: "target", label: "Your policy", blurb: "Freeze a mix and say why" },
   { key: "path", label: "The path", blurb: "What getting there costs" },
   { key: "tracking", label: "Tracking", blurb: "What would change your mind" },

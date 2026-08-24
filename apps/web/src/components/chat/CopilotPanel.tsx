@@ -83,7 +83,7 @@ type Props = {
 // ("'X?' or 'Y?'") wrapped to two lines and clipped in the 1-row mobile
 // input (min-height 38px). Short, concrete examples read fine on desktop too.
 const PLACEHOLDERS: Record<Screen, string> = {
-  plan: "\u201cMore gold, less US\u201d \u2014 or ask why the window is short",
+  strategy: "\u201cMore gold, less US\u201d \u2014 or ask why the window is short",
   updates: "What changed today?",
   portfolio: "Is my portfolio too risky?",
   analysis: "What should I prioritize?",

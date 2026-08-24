@@ -473,7 +473,7 @@ class CreatePlanRequest(BaseModel):
     account_id: str | None = None
     residence: str | None = Field(None, max_length=2)
     base_currency: str = Field("USD", max_length=3)
-    name: str = Field("My transition", max_length=120)
+    name: str = Field("My strategy", max_length=120)
 
 
 @router.post("/plans")

@@ -162,7 +162,7 @@ export function LabStage({
     <div style={{ display: "grid", gap: SPACE.xl }}>
       <SectionHeading
         eyebrow="Stage one"
-        title="Strategy lab"
+        title="The lab"
         lede="Any mix of these asset classes, measured over the window its own holdings cover. Start from a researched point or build from nothing — nothing here optimises or scores a mix."
       />
 

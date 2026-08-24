@@ -25,7 +25,7 @@ function DemoLoader() {
         // first thing a new person sees is the surface this fork was created
         // to stop being the front door. It is a view inside the shell now, so
         // this is a hash rather than a route of its own.
-        router.replace("/#plan");
+        router.replace("/#strategy");
       } else {
         router.replace("/login");
       }

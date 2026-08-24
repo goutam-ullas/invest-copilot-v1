@@ -177,7 +177,7 @@ def create_plan(
     account_id: str | None = None,
     residence: str | None = None,
     base_currency: str = "USD",
-    name: str = "My transition",
+    name: str = "My strategy",
 ) -> dict:
     """Freeze the current position into a new plan."""
     try:

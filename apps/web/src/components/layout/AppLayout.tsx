@@ -115,7 +115,7 @@ export function AppLayout() {
   // A specific hash (#portfolio, #symbol/…) is still honoured; only a
   // bare/empty hash falls through to Today.
   const _noInitialHash = typeof window !== "undefined" && (!window.location.hash || window.location.hash === "#");
-  const _initialScreen: Screen = _noInitialHash ? "plan" : screenFromHash();
+  const _initialScreen: Screen = _noInitialHash ? "strategy" : screenFromHash();
   const [screen, setScreen] = useState<Screen>(_initialScreen);
 
   // "Editorial Terminal" redesign flag — gates the Idea Studio (Flow A). When
@@ -209,7 +209,7 @@ export function AppLayout() {
     // screen→view mapper only runs on navigation, so arriving straight at the
     // hash left the content column blank while the rail and chat both knew
     // which surface they were on.
-    _initialScreen === "plan" ? "plan"
+    _initialScreen === "strategy" ? "plan"
       : _noInitialHash ? "plan"
       : _initialScreen === "updates" ? "updates"
       : "portfolio"
@@ -680,8 +680,8 @@ export function AppLayout() {
           el?.scrollIntoView({ behavior: "smooth", block: "start" });
         });
       }
-    } else if (targetScreen === "plan") {
-      setScreen("plan");
+    } else if (targetScreen === "strategy") {
+      setScreen("strategy");
       setRightView("plan");
     } else if (targetScreen === "opportunities") {
       setScreen("opportunities");
@@ -836,7 +836,7 @@ export function AppLayout() {
     if (process.env.NEXT_PUBLIC_C1_RESEARCH_LANDING === "0") return;
     if (!actionsDataLoaded) return;            // wait for the portfolio load
     if (!c1BareHashRef.current) return;        // only bare-hash landings
-    if (screen !== "plan" || boardSymbol) return;  // user hasn't navigated
+    if (screen !== "strategy" || boardSymbol) return;  // user hasn't navigated
     c1LandingDoneRef.current = true;
     const hasReal =
       (analysisData.positions?.length ?? 0) > 0 && !isSampleHoldings(enrichedHoldings);
@@ -844,7 +844,7 @@ export function AppLayout() {
     // which no longer exists and was the wrong destination anyway — the
     // product starts from what you hold, and the demo portfolio is enough to
     // start from.
-    if (!hasReal) navigate("plan");
+    if (!hasReal) navigate("strategy");
   }, [actionsDataLoaded, analysisData.positions, enrichedHoldings, screen, boardSymbol, navigate]);
 
   // Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME): open the conversation
@@ -877,7 +877,7 @@ export function AppLayout() {
   const railNavigate = useCallback((s: Screen) => {
     navigate(s);
     const v: ViewId | undefined =
-      s === "plan" ? "plan"
+      s === "strategy" ? "plan"
         : s === "updates" ? "updates" : s === "portfolio" ? "portfolio"
         : s === "opportunities" ? "ideas" : s === "deploy" ? "deploy"
         : undefined;
@@ -1528,7 +1528,7 @@ export function AppLayout() {
               : screen === "portfolio" ? (rightView === "positions" ? "Ask about your positions…" : "Ask about your portfolio…")
               : screen === "opportunities" ? "Ask about ideas…"
               : screen === "deploy" ? "Ask about deploying…"
-              : screen === "plan" ? "Ask about this mix…"
+              : screen === "strategy" ? "Ask about this mix…"
               : "Ask Dawo…"}
           </span>
           <span className="mobileAskDockSend" aria-hidden>

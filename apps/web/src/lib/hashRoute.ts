@@ -13,7 +13,7 @@
  * result into React state. Symbol tickers are uppercased for canonical form.
  */
 
-export type Screen = "plan" | "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy";
+export type Screen = "strategy" | "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy";
 
 /** Sub-tab inside the Research screen. `null` = default (Stocks). */
 export type ResearchTab = "stocks" | "macro" | "watchlist";
@@ -93,10 +93,16 @@ export function parseHash(raw?: string): HashState {
   // 2026-08-24 — `#markets` retired with the Markets screen. It aliases to the
   // transition flow rather than resolving to a view with no renderer, which
   // showed an empty content column instead of failing.
-  if (h === "markets") {
-    return { screen: "plan", symbol: null, researchTab: null };
+  // 2026-08-24 — the tab is "Strategy" now. `#strategy` is canonical and
+  // `#plan` still resolves, because renaming a label is not a reason to break
+  // a URL somebody may already have open.
+  if (h === "strategy" || h === "plan") {
+    return { screen: "strategy", symbol: null, researchTab: null };
   }
-  if (h === "plan" || h === "portfolio" || h === "opportunities" || h === "updates" || h === "deploy") {
+  if (h === "markets") {
+    return { screen: "strategy", symbol: null, researchTab: null };
+  }
+  if (h === "portfolio" || h === "opportunities" || h === "updates" || h === "deploy") {
     // 2026-06-14 — `#updates` restored as a real route (the de-gamified
     // "Today" surface). It was aliased to #portfolio while the streak/
     // movers framing was being reworked.
@@ -129,9 +135,6 @@ export function parseHash(raw?: string): HashState {
     const tab: ResearchTab | null =
       sub === "macro" || sub === "watchlist" ? (sub as ResearchTab) : null;
     return { screen: "opportunities", symbol: null, researchTab: tab };
-  }
-  if (h === "strategy") {
-    return { screen: "analysis", symbol: null };
   }
   // Unknown non-empty hash — caller decides whether to fall back or
   // treat it as a no-op. AppLayout's onHash listener uses this as a

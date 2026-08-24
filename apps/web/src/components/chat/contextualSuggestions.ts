@@ -21,7 +21,7 @@ export type Holding = {
 };
 
 export type SuggestionContext = {
-  screen: "plan" | "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo" | "updates" | "deploy";
+  screen: "strategy" | "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo" | "updates" | "deploy";
   isDemoSession?: boolean;
   holdings: Holding[];
   currentSymbol?: string | null;
@@ -457,7 +457,7 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   if (ctx.screen === "ipo") return ipoChips();
   if (ctx.screen === "sectors") return sectorChips();
   if (ctx.screen === "positions") return positionsChips(holdings);
-  if (ctx.screen === "plan") return planChips(holdings);
+  if (ctx.screen === "strategy") return planChips(holdings);
   if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
   if (ctx.screen === "deploy") return deployChips(holdings);
   if (ctx.screen === "updates") return updatesChips(holdings);
