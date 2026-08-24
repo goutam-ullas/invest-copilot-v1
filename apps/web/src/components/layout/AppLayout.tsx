@@ -13,7 +13,6 @@ import { OpportunitiesScreen, type OppView } from "@/components/screens/Opportun
 import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 // 2026-06-14 — UpdatesScreen re-mounted as the de-gamified "Today" surface.
-import { TrackAlongDashboard } from "@/components/track-along/TrackAlongDashboard";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import type { ViewId } from "@/components/views/ViewSelector";
@@ -1119,19 +1118,11 @@ export function AppLayout() {
                 Under the redesign, the Idea Studio (ideas/sectors/saved) brings
                 its own market-pulse header, so suppress the plain title there —
                 IPOs keep theirs (still a separate tab in this phase). */}
-            {(rightView === "ipo" || rightView === "themes" || rightView === "trackAlong" || (!rd && (rightView === "ideas" || rightView === "sectors" || rightView === "saved"))) && (
+            {(rightView === "ipo" || rightView === "themes" || (!rd && (rightView === "ideas" || rightView === "sectors" || rightView === "saved"))) && (
               <ViewHeader title={viewTitle(rightView, boardSymbol)} />
             )}
             {/* Themes — comprehension discovery surface (research-not-advice). Its own
                 working-surface view; self-contained (catalog → value-chain drill-in). */}
-            {/* Track-Along — the quant-book verifiability + replication surface
-                (research-not-advice). Shared <TrackAlongDashboard/> also renders the
-                standalone /track-along page, so both stay identical. */}
-            {rightView === "trackAlong" && (
-              <div style={{ padding: "0 16px 16px" }}>
-                <TrackAlongDashboard />
-              </div>
-            )}
             {/* Idea Studio (Flow A) — one steerable field replacing the
                 Ideas/Saved/Sectors segments under the flag. Reversible: drop
                 the `rd &&` guard here and the `!rd &&` guards below to restore. */}

@@ -56,7 +56,6 @@ const ICON = {
   positions: "positions",
   ideas: "ideas",
   themes: "themes",
-  trackAlong: "trackAlong",
   plan: "goal",
   ipo: "ipo",
   markets: "markets",
@@ -77,11 +76,6 @@ const NAV_ITEMS: NavItem[] = [
   { label: VIEW_TITLES.ideas, view: "ideas", screen: "opportunities", icon: ICON.ideas },
 ];
 
-// Track-Along — the quant-book verifiability + replication surface (research-not-advice). Its own
-// working-surface view (no `screen`), sitting beside Themes: the model's current pod weights, monthly
-// rebalance diffs with reasoning, and the retail ETF-proxy kit. Routes via onChangeView.
-const TRACKALONG_NAV: NavItem = { label: VIEW_TITLES.trackAlong, view: "trackAlong", icon: ICON.trackAlong };
-
 function RailIcon({ name }: { name: IconName }) {
   return <Icon name={name} size={19} />;
 }
@@ -92,12 +86,11 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
-  // Rail order: Today · Portfolio · Positions · Transition · Ideas ·
-  // Track-Along. Grouped by job — what changed, what you hold, what you are
-  // moving toward, what to look at next, and the evidence the research is
-  // real. Sectors, Themes, Saved, IPOs and Macro are segments inside Ideas
-  // rather than rail items of their own.
-  const railItems: NavItem[] = [...NAV_ITEMS, TRACKALONG_NAV];
+  // Rail order: Today · Portfolio · Positions · Transition · Ideas. Grouped
+  // by job — what changed, what you hold, what you are moving toward, and what
+  // to look at next. Sectors, Themes, Saved, IPOs and Macro are segments inside
+  // Ideas rather than rail items of their own.
+  const railItems: NavItem[] = [...NAV_ITEMS];
   const moreItems: NavItem[] = [];
 
   useEffect(() => {
