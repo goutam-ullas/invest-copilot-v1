@@ -96,13 +96,71 @@ def classify_holdings(symbols: list[str]) -> dict:
         log.warning("classify_holdings: enrichment unavailable: %s", exc)
 
     for symbol in symbols:
-        raw = (enriched.get(symbol) or {}).get("asset_class")
-        mapped = _map_asset_class(raw)
+        record = enriched.get(symbol) or {}
+        mapped = _map_asset_class(record.get("asset_class"))
+        if mapped is None:
+            mapped = _class_from_security_type(record)
         if mapped:
             classified[symbol] = mapped
         else:
             unclassified.append(symbol)
+
+    # The enrichment layer is fed by the screening universe, which covers what
+    # the product researches rather than what a particular person happens to
+    # own. Employer stock is the common miss and it is the single most
+    # important holding here, so anything still unresolved gets checked
+    # against the company profiles that are fetched per-symbol on demand.
+    if unclassified:
+        profiled = _profiled_companies(unclassified)
+        for symbol in list(unclassified):
+            if symbol in profiled:
+                classified[symbol] = "equity"
+                unclassified.remove(symbol)
+
     return {"classified": classified, "unclassified": sorted(unclassified)}
+
+
+def _profiled_companies(symbols: list[str]) -> set[str]:
+    """Symbols with a company profile — i.e. known operating companies."""
+    if not symbols:
+        return set()
+    try:
+        eng = get_engine()
+        placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
+        params = {f"s{i}": s for i, s in enumerate(symbols)}
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT DISTINCT symbol FROM company_profiles "
+                    f"WHERE symbol IN ({placeholders}) AND sector IS NOT NULL"
+                ),
+                params,
+            ).fetchall()
+        return {r._mapping["symbol"] for r in rows}
+    except Exception as exc:
+        log.warning("_profiled_companies failed: %s", exc)
+        return set()
+
+
+def _class_from_security_type(record: dict) -> str | None:
+    """A share in a single company is equity. That is a definition, not a guess.
+
+    `asset_class` is only ever populated for pooled vehicles, because it comes
+    from the ETF reference data — so relying on it alone rejects every
+    portfolio of individual stocks, which is most of the portfolios this
+    product exists for.
+
+    A fund is the genuinely ambiguous case: a ticker that is a wrapper could
+    hold anything, and the wrapper is exactly what an expense ratio marks. So
+    an operating company with a sector and no expense ratio classifies as
+    equity, and anything wearing a fund's clothes without saying what it holds
+    stays unknown.
+    """
+    if record.get("expense_ratio") not in (None, ""):
+        return None  # a pooled vehicle that did not declare what it holds
+    if record.get("sector") or record.get("industry"):
+        return "equity"
+    return None
 
 
 def _map_asset_class(raw) -> str | None:
@@ -249,19 +307,34 @@ def compute_gap(position: dict, target_weights: dict, classification: dict) -> d
 
 # --- The routes ---------------------------------------------------------------
 
-def _select_lots_for_reduction(lots: list[dict], amount: float) -> dict:
-    """Which lots to sell to remove `amount` of exposure at the least gain.
+def _make_pool(lots: list[dict]) -> list[dict]:
+    """A depletable working copy of the lots.
+
+    Selling has to consume capacity. An earlier version tracked only whether a
+    lot had been fully used, which let a partly-sold lot come back at full size
+    the following year — so a staged route kept re-selling the cheapest lots and
+    never reached the expensive ones. Its total realised gain came out *lower*
+    than selling everything at once, which is not a thing staging can do. The
+    error flattered the product, which is the direction that matters.
+    """
+    return [dict(lot, remaining_value=lot["market_value"]) for lot in lots]
+
+
+def _select_lots_for_reduction(pool: list[dict], amount: float) -> dict:
+    """Draw `amount` of exposure from the pool at the least realised gain.
 
     Ordering by gain-per-dollar-of-proceeds ascending is the tax-minimising
     order by construction: each dollar raised carries as little realised gain
     as it can. Losses sort first, which is why harvesting falls out of the
     same computation rather than being a separate feature.
+
+    Mutates the pool: whatever is drawn is gone.
     """
-    if amount <= 0 or not lots:
-        return {"selected": [], "proceeds": 0.0, "realised_gain": 0.0, "shortfall": amount}
+    if amount <= 0 or not pool:
+        return {"selected": [], "proceeds": 0.0, "realised_gain": 0.0, "shortfall": max(0.0, amount)}
 
     ordered = sorted(
-        lots,
+        (lot for lot in pool if lot["remaining_value"] > 0.01),
         key=lambda lot: (
             lot["unrealised_gain"] / lot["market_value"] if lot["market_value"] else 0.0,
             # Among equals prefer the long-term lot: same gain, lower rate.
@@ -274,7 +347,9 @@ def _select_lots_for_reduction(lots: list[dict], amount: float) -> dict:
     for lot in ordered:
         if remaining <= 0.01:
             break
-        take_value = min(lot["market_value"], remaining)
+        take_value = min(lot["remaining_value"], remaining)
+        # Gain and quantity travel with value, so a part-sold lot yields its
+        # share of both rather than all of either.
         fraction = take_value / lot["market_value"] if lot["market_value"] else 0.0
         selected.append({
             "lot_id": lot["lot_id"],
@@ -289,6 +364,7 @@ def _select_lots_for_reduction(lots: list[dict], amount: float) -> dict:
             "days_to_long_term": lot["days_to_long_term"],
             "fraction_of_lot": fraction,
         })
+        lot["remaining_value"] -= take_value
         remaining -= take_value
 
     return {
@@ -358,23 +434,20 @@ def _build_route(
     remaining_by_class = {
         leg["asset_class"]: abs(leg["delta_value"]) for leg in reduce_legs
     }
-    consumed: dict[str, set] = {}
+    # One pool per class for the whole route, depleted as the years consume it.
+    pools = {
+        asset_class: _make_pool(lots_by_class.get(asset_class, []))
+        for asset_class in remaining_by_class
+    }
 
     for offset in range(years):
         year_selected = []
         for asset_class, total_to_reduce in remaining_by_class.items():
             slice_amount = total_to_reduce / years
-            available = [
-                lot for lot in lots_by_class.get(asset_class, [])
-                if lot["lot_id"] not in consumed.get(asset_class, set())
-            ]
-            picked = _select_lots_for_reduction(available, slice_amount)
+            picked = _select_lots_for_reduction(pools[asset_class], slice_amount)
             shortfall += picked["shortfall"]
             for entry in picked["selected"]:
                 entry["asset_class"] = asset_class
-                # A lot only partly used stays available next year.
-                if entry["fraction_of_lot"] >= 0.999:
-                    consumed.setdefault(asset_class, set()).add(entry["lot_id"])
             year_selected.extend(picked["selected"])
 
         tax = _tax_for_slice(user_id, year_selected, account_type)

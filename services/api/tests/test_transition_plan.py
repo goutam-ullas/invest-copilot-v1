@@ -205,6 +205,43 @@ def test_without_lot_history_the_gap_is_still_returned(db_engine):
     assert result["gap"]["ok"] is True
 
 
+def test_staging_does_not_change_the_total_gain_realised(db_engine):
+    """Spreading a sale over years changes *when* gain lands, never how much.
+
+    An earlier version tracked only whether a lot was fully consumed, so a
+    part-sold lot returned at full size the next year. Staged routes then kept
+    re-selling the cheapest lots and reported *less* total gain than selling
+    everything at once — an error in the direction that flatters the product.
+    """
+    plan_id = _plan_with_target(weights={"equity": 0.5, "bond_long": 0.5})
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [
+            ("cheap", "EMPLOYER", 500, 90.0, "2015-01-05"),   # small gain
+            ("dear", "EMPLOYER", 500, 10.0, "2015-01-05"),    # large gain
+        ])
+        conn.commit()
+    result = path_engine.compute_path(USER, plan_id, stage_options=(1, 2, 3))
+    totals = [route["total_realised_gain"] for route in result["routes"]]
+    assert totals[0] == pytest.approx(totals[1], rel=0.02), totals
+    assert totals[0] == pytest.approx(totals[2], rel=0.02), totals
+
+
+def test_a_lot_cannot_be_sold_twice(db_engine):
+    """Proceeds drawn across every year cannot exceed what the lots hold."""
+    pool = path_engine._make_pool([
+        {"lot_id": "only", "symbol": "X", "account_id": ACCOUNT, "quantity": 100,
+         "cost_per_share": 10.0, "market_price": 100.0, "market_value": 10_000.0,
+         "cost_basis": 1_000.0, "unrealised_gain": 9_000.0, "acquired": "2015-01-01",
+         "held_days": 3000, "term": "long", "days_to_long_term": None},
+    ])
+    first = path_engine._select_lots_for_reduction(pool, 6_000.0)
+    second = path_engine._select_lots_for_reduction(pool, 6_000.0)
+    assert first["proceeds"] == pytest.approx(6_000.0)
+    assert second["proceeds"] == pytest.approx(4_000.0)
+    assert second["shortfall"] == pytest.approx(2_000.0)
+    assert first["realised_gain"] + second["realised_gain"] == pytest.approx(9_000.0)
+
+
 def test_lots_are_ordered_so_each_dollar_carries_the_least_gain(db_engine):
     lots = [
         {"lot_id": "big-gain", "symbol": "X", "account_id": ACCOUNT, "quantity": 100,
@@ -216,7 +253,7 @@ def test_lots_are_ordered_so_each_dollar_carries_the_least_gain(db_engine):
          "cost_basis": 12_000.0, "unrealised_gain": -2_000.0, "acquired": "2023-01-01",
          "held_days": 600, "term": "long", "days_to_long_term": None},
     ]
-    picked = path_engine._select_lots_for_reduction(lots, 10_000.0)
+    picked = path_engine._select_lots_for_reduction(path_engine._make_pool(lots), 10_000.0)
     assert [s["lot_id"] for s in picked["selected"]] == ["at-a-loss"]
     assert picked["realised_gain"] == pytest.approx(-2_000.0)
 

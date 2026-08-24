@@ -588,7 +588,14 @@ async function _fetchJsonInner<T>(
     if (msg === "__PLAN_LIMIT__") {
       return null as T;
     }
-    throw new Error(msg);
+    // Preserve the structured body alongside the message. Several endpoints
+    // answer with an informative refusal — a missing target, an unclassified
+    // holding — where the body says what to do next. Flattening that to a
+    // string turns actionable guidance into raw JSON on screen.
+    const err = new Error(msg) as Error & { detail?: any; status?: number };
+    err.detail = _extractDetailObject(text);
+    err.status = res.status;
+    throw err;
   }
 
   return (await res.json()) as T;
@@ -5019,4 +5026,239 @@ export async function ipoWatchlistSeed() {
     "/engines/ipo/watchlist/seed",
     { method: "POST" },
   );
+}
+
+// ── Transition plan ─────────────────────────────────────────────────────────
+// The product's spine: one plan object, six stages, every screen a view of it.
+// Note there is deliberately no "suggest a target" call. The target is always
+// authored by the person and travels in the request body.
+
+export type AssetClass = "equity" | "bond_long" | "bill";
+
+export type PositionHolding = {
+  symbol: string;
+  account_id: string | null;
+  quantity: number;
+  average_cost: number;
+  market_price: number;
+  market_value: number;
+  cost_basis: number;
+  unrealised_gain: number | null;
+  currency: string;
+  weight: number;
+};
+
+export type PositionSnapshot = {
+  ok: boolean;
+  captured_at: string;
+  total_value: number;
+  holding_count: number;
+  holdings: PositionHolding[];
+  concentration: {
+    largest_symbol: string | null;
+    largest_weight: number | null;
+    top_three_weight: number;
+    band: string;
+    note: string;
+  };
+  by_currency: Record<string, { value: number; weight: number }>;
+};
+
+export type TransitionPlan = {
+  id: number;
+  name: string;
+  stage: "position" | "choices" | "compare" | "target" | "path" | "tracking";
+  account_id: string | null;
+  residence: string | null;
+  base_currency: string;
+  position: PositionSnapshot | null;
+  target: { weights: Record<string, number>; authored_by: string; authored_at: string } | null;
+  rationale: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RollingWindow = {
+  horizon_years: number;
+  windows: number;
+  worst_annualised: number;
+  p25_annualised: number;
+  median_annualised: number;
+  p75_annualised: number;
+  best_annualised: number;
+  windows_ending_below_start: number;
+  share_ending_below_start: number;
+  worst_window: { start_year: number; end_year: number };
+  best_window: { start_year: number; end_year: number };
+};
+
+export type AllocationEvidence = {
+  ok: boolean;
+  country: string;
+  basis: "real" | "nominal";
+  weights: Record<string, number>;
+  period: { year_min: number; year_max: number; observations: number; gaps: any[] };
+  annualised_return: number;
+  volatility: number;
+  worst_year: { year: number; return: number };
+  best_year: { year: number; return: number };
+  drawdown: {
+    max_drawdown: number;
+    peak_year: number | null;
+    trough_year: number | null;
+    recovery_year: number | null;
+    years_to_recover: number | null;
+    recovered: boolean;
+  };
+  rolling: RollingWindow[];
+  extreme_years: { year: number; return: number }[];
+  measurement_notes: string[];
+};
+
+export type TransitionRoute = {
+  years: number;
+  label: string;
+  steps: {
+    step_index: number;
+    tax_year: number;
+    sales: any[];
+    proceeds: number;
+    realised_gain: number;
+    gains_breakdown: Record<string, number>;
+    estimated_tax: number | null;
+    tax_note: string | null;
+  }[];
+  total_proceeds: number;
+  total_realised_gain: number;
+  total_estimated_tax: number | null;
+  tax_fully_estimated: boolean;
+  unfilled_amount: number;
+  exposure_note: string;
+};
+
+export type TransitionPath = {
+  ok: boolean;
+  plan_id: number;
+  residence: string | null;
+  gap: {
+    total_value: number;
+    legs: {
+      asset_class: string;
+      current_value: number;
+      current_weight: number;
+      target_weight: number;
+      target_value: number;
+      delta_value: number;
+    }[];
+    reduce: any[];
+    increase: any[];
+  };
+  routes: TransitionRoute[];
+  already_at_target: boolean;
+  lots_approaching_long_term: {
+    symbol: string;
+    lot_id: string;
+    market_value: number;
+    unrealised_gain: number;
+    days_to_long_term: number;
+    acquired: string | null;
+  }[];
+  cross_border_flags: {
+    regime: string;
+    applies_to: string;
+    consequence: string;
+    computed_by: string | null;
+  }[];
+  measurement_notes: string[];
+};
+
+export async function getEvidenceCoverage(): Promise<{
+  countries: { country_iso: string; year_min: number; year_max: number; observations: number }[];
+  series: { asset_class: string; display_name: string; definition: string; is_total_return: number; caveat: string | null }[];
+  asset_classes: AssetClass[];
+}> {
+  return fetchJson("/transition/evidence/coverage");
+}
+
+export async function evaluateAllocation(body: {
+  weights: Record<string, number>;
+  country?: string;
+  basis?: "real" | "nominal";
+  year_min?: number | null;
+  year_max?: number | null;
+}): Promise<AllocationEvidence> {
+  return fetchJson("/transition/evidence/evaluate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function compareAllocations(body: {
+  candidates: { label: string; weights: Record<string, number> }[];
+  country?: string;
+  basis?: "real" | "nominal";
+}): Promise<{
+  comparisons: { label: string; position: number; result: AllocationEvidence }[];
+  common_period: boolean;
+  periods_differ_note: string | null;
+  ranking: null;
+  ranking_note: string;
+}> {
+  return fetchJson("/transition/evidence/compare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listTransitionPlans(): Promise<{ plans: TransitionPlan[] }> {
+  return fetchJson("/transition/plans");
+}
+
+export async function createTransitionPlan(body: {
+  account_id?: string | null;
+  residence?: string | null;
+  base_currency?: string;
+  name?: string;
+}): Promise<{ plan: TransitionPlan }> {
+  return fetchJson("/transition/plans", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function getTransitionPlan(planId: number): Promise<{ plan: TransitionPlan }> {
+  return fetchJson(`/transition/plans/${planId}`);
+}
+
+export async function setTransitionTarget(
+  planId: number,
+  weights: Record<string, number>,
+  rationale: string
+): Promise<{ plan: TransitionPlan }> {
+  return fetchJson(`/transition/plans/${planId}/target`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ weights, rationale }),
+  });
+}
+
+export async function setTransitionStage(
+  planId: number,
+  stage: string
+): Promise<{ plan: TransitionPlan }> {
+  return fetchJson(`/transition/plans/${planId}/stage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stage }),
+  });
+}
+
+export async function getTransitionPath(
+  planId: number,
+  years = "1,2,3"
+): Promise<TransitionPath> {
+  return fetchJson(`/transition/plans/${planId}/path?years=${encodeURIComponent(years)}`);
 }
