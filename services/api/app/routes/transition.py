@@ -28,6 +28,7 @@ from ..engines.frontier import spine as frontier_spine
 from ..engines.lab import backtest as lab_backtest
 from ..engines.lab import presets as lab_presets
 from ..engines.lab import horizon as lab_horizon
+from ..engines.lab import scenario as lab_scenario
 from ..engines.lab import shelf as lab_shelf
 from ..engines.lab import stress as lab_stress
 from ..engines.frontier import translation as frontier_translation
@@ -229,6 +230,53 @@ async def lab_century(payload: HorizonRequest = Body(...)) -> dict:
         payload.weights, country=payload.country, basis=payload.basis,
         first_year=payload.first_year, last_year=payload.last_year,
     ))
+
+
+@router.get("/lab/scenario-templates")
+async def lab_scenario_templates() -> dict:
+    """Starting shapes, so the blank form is not the only way in."""
+    return _served({
+        "ok": True,
+        "templates": lab_scenario.TEMPLATES,
+        "refusals": lab_scenario.REFUSALS,
+        "note": (
+            "Each template is roughly the shape of a real episode, offered as a "
+            "starting point to edit. None of them is a forecast and none carries "
+            "a probability."
+        ),
+    })
+
+
+class ScenarioRequest(BaseModel):
+    weights: dict[str, float]
+    shocks: dict[str, float] = Field(default_factory=dict)
+    horizon_years: float = Field(1.0, gt=0, le=30)
+    inflation: float | None = Field(None, ge=-0.5, le=1.0)
+    label: str = Field("Your scenario", max_length=60)
+    rates_are_annualised: bool = True
+    include_analogue: bool = True
+
+
+@router.post("/lab/scenario")
+async def lab_scenario_run(payload: ScenarioRequest = Body(...)) -> dict:
+    """What a mix does *if* the stated returns happen.
+
+    Arithmetic on numbers the caller supplied. Not a forecast, and nothing
+    here estimates how likely the scenario is.
+    """
+    result = lab_scenario.run_scenario(
+        payload.weights, payload.shocks,
+        horizon_years=payload.horizon_years, inflation=payload.inflation,
+        label=payload.label, rates_are_annualised=payload.rates_are_annualised,
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result)
+    if payload.include_analogue:
+        # A hypothetical beside a fact, rather than alone.
+        result["historical_analogue"] = lab_scenario.historical_analogue(
+            payload.weights, months=max(1, round(payload.horizon_years * 12))
+        )
+    return _served(result)
 
 
 @router.get("/lab/shelf")

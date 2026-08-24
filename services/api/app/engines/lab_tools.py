@@ -26,6 +26,7 @@ import logging
 
 from .lab import backtest as lab_backtest
 from .lab import horizon as lab_horizon
+from .lab import scenario as lab_scenario
 from .lab import shelf as lab_shelf
 from .lab import stress as lab_stress
 from .lab.catalog import NOT_PRICED
@@ -248,3 +249,27 @@ def lab_compare(params: dict | None = None, user_id: str | None = None) -> dict:
         ),
         "ranking": None,
     }
+
+
+def lab_run_scenario(params: dict | None = None, user_id: str | None = None) -> dict:
+    """What a mix does if stated returns happen. Arithmetic, not forecast."""
+    p = params or {}
+    result = lab_scenario.run_scenario(
+        _normalise(p.get("weights") or {}),
+        {k: float(v) for k, v in (p.get("shocks") or {}).items()},
+        horizon_years=float(p.get("horizon_years") or 1.0),
+        inflation=p.get("inflation"),
+        label=p.get("label") or "Your scenario",
+        rates_are_annualised=bool(p.get("rates_are_annualised", True)),
+    )
+    if result.get("ok"):
+        result["historical_analogue"] = lab_scenario.historical_analogue(
+            _normalise(p.get("weights") or {}),
+            months=max(1, round(float(p.get("horizon_years") or 1.0) * 12)),
+        )
+    return result
+
+
+def lab_scenario_templates(params: dict | None = None, user_id: str | None = None) -> dict:
+    """Starting shapes for a scenario. None is a forecast."""
+    return {"ok": True, "templates": lab_scenario.TEMPLATES, "refusals": lab_scenario.REFUSALS}

@@ -7817,10 +7817,51 @@ def _register_lab_tools() -> None:
         handler=lab_tools.lab_compare,
     )
 
+    _register(
+        name="lab_run_scenario",
+        description=(
+            "Compute what a mix does IF stated returns happen — 'equities fall 30%, "
+            "bonds gain 5%, inflation runs at 6%'. This is arithmetic on numbers the "
+            "user supplies, not a prediction: it never estimates how likely a "
+            "scenario is and never attaches a probability to one. Always present the "
+            "result as a conditional, and mention the historical analogue it returns "
+            "so a hypothetical sits beside what these holdings actually did."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "weights": _MIX,
+                "shocks": {
+                    "type": "object",
+                    "description": "Asset id to return over the horizon, as a fraction (-0.3 = fall of 30%). Assets left out are held flat and reported as such.",
+                    "additionalProperties": {"type": "number"},
+                },
+                "horizon_years": {"type": "number"},
+                "inflation": {"type": "number", "description": "Annual inflation, as a fraction, to produce a real return."},
+                "rates_are_annualised": {"type": "boolean"},
+                "label": {"type": "string"},
+            },
+            "required": ["weights", "shocks"],
+        },
+        handler=lab_tools.lab_run_scenario,
+    )
+
+    _register(
+        name="lab_scenario_templates",
+        description=(
+            "List starting shapes for a forward scenario — equity crash, inflation "
+            "shock, sustained stagflation, quiet years. Each is roughly a real "
+            "episode's shape, offered to edit. None is a forecast and none carries a "
+            "probability."
+        ),
+        parameters={"type": "object", "properties": {}, "required": []},
+        handler=lab_tools.lab_scenario_templates,
+    )
+
     for name in (
         "lab_asset_catalog", "lab_backtest_mix", "lab_century_mix", "lab_stress_mix",
         "lab_adjust_mix", "lab_explain_window", "lab_save_mix", "lab_list_shelf",
-        "lab_compare_mixes",
+        "lab_compare_mixes", "lab_run_scenario", "lab_scenario_templates",
     ):
         _TOOL_STAGE.setdefault(name, "strategy")
 
