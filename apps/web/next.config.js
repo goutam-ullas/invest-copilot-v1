@@ -66,7 +66,19 @@ const nextConfig = {
           // never reach the dashboard. `worker-src 'self' blob:`
           // covers PostHog's session-recording worker which the SDK
           // spawns from a blob URL.
-          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com https://plausible.io https://*.i.posthog.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self'; font-src 'self' data:; connect-src 'self' https://api-morning-silence-6501.fly.dev https://*.supabase.co https://js.stripe.com https://plausible.io https://*.i.posthog.com wss:; frame-src https://js.stripe.com; object-src 'none'; base-uri 'self'" },
+          {
+            key: "Content-Security-Policy",
+            // Several calls go direct to the backend rather than through the
+            // /api proxy, to dodge the platform's 10s proxy timeout. Against a
+            // local backend those are cross-origin, so development has to
+            // admit localhost or the whole direct path fails silently — which
+            // reads as "the feature is broken" rather than "the browser
+            // refused the connection". Production is unchanged.
+            value:
+              "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com https://plausible.io https://*.i.posthog.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self'; font-src 'self' data:; connect-src 'self' https://api-morning-silence-6501.fly.dev https://*.supabase.co https://js.stripe.com https://plausible.io https://*.i.posthog.com wss:" +
+              (process.env.NODE_ENV === "development" ? " http://localhost:8080 http://127.0.0.1:8080" : "") +
+              "; frame-src https://js.stripe.com; object-src 'none'; base-uri 'self'",
+          },
         ],
       },
     ];

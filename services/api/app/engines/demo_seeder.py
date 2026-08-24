@@ -635,6 +635,37 @@ def _seed_demo_lots(conn, user_id: str, account_id: str, holdings: list[dict], n
                 log.warning("demo lot seed failed for %s: %s", h["symbol"], exc)
 
 
+def _seed_demo_rankings(conn, holdings: list[dict], now_iso: str) -> None:
+    """Mirror the demo research into the table the portfolio surface reads."""
+    for h in holdings:
+        research = _DEMO_RESEARCH.get(h["symbol"])
+        screen = _DEMO_SCREEN_DATA.get(h["symbol"]) or {}
+        if not research:
+            continue
+        try:
+            with conn.begin_nested():
+                conn.execute(
+                    text("""
+                        INSERT INTO analyst_rankings
+                            (symbol, region, run_ts, analyst_view, conviction,
+                             upside_pct, sector, model_version)
+                        VALUES
+                            (:symbol, 'us', :ts, :view, :conviction,
+                             :upside, :sector, 'lead_analyst:v1')
+                    """),
+                    {
+                        "symbol": h["symbol"],
+                        "ts": now_iso,
+                        "view": research["view"],
+                        "conviction": research["conviction"],
+                        "upside": research.get("upside_pct"),
+                        "sector": screen.get("sector"),
+                    },
+                )
+        except Exception as exc:
+            log.debug("demo ranking insert for %s: %s", h["symbol"], exc)
+
+
 def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
     """
     Seed a demo user with sample portfolio positions, thesis data, and
@@ -772,6 +803,14 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
             # in compute_portfolio_xray() when is_demo=True, bypassing
             # screen_results entirely.  This avoids schema mismatches
             # (screen_results may lack columns like roe, ebitda_margin, etc.)
+
+            # ── 4b. Analyst rankings ──────────────────────────────────────
+            # The enriched-holdings read path joins `analyst_rankings`, not
+            # `analyst_research`, so seeding only the latter left every demo
+            # verdict, conviction and sector blank on the surface that exists
+            # to show them. The two tables carry the same judgement for
+            # different readers; the demo needs both.
+            _seed_demo_rankings(conn, holdings, now_iso)
 
             # ── 5. Analyst research for demo stock symbols ──
             all_symbols = [h["symbol"] for h in holdings]

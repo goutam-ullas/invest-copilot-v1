@@ -125,6 +125,7 @@ export default function PlanPage() {
           <PositionStage
             position={plan.position}
             currency={currency}
+            accountId={plan.account_id}
             onOpenSymbol={(symbol) => {
               // Depth on a holding, not a separate destination: the full
               // research read opens for something you already own.
