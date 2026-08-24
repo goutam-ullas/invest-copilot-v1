@@ -66,6 +66,15 @@ def _term(holding_days: int) -> str:
 # Tax config
 # ---------------------------------------------------------------------------
 
+# Which rate regime a residence is taxed under. Absent means this module has
+# no model for it and falls back to the US shape, which is stated rather than
+# silent wherever the fallback is used.
+_JURISDICTION_BY_RESIDENCE = {
+    "US": "US", "USA": "US",
+    "UK": "UK", "GB": "UK", "GBR": "UK",
+}
+
+
 def get_tax_config(user_id: str) -> dict:
     """Return user's tax config, falling back to sensible defaults."""
     try:
@@ -87,6 +96,10 @@ def get_tax_config(user_id: str) -> dict:
         log.warning("get_tax_config(%s) failed: %s", user_id, e)
 
     return {
+        # Marks this as the fallback rather than something the user set. A
+        # caller that knows the residence can then use it, instead of taxing a
+        # UK gain with US brackets because nobody ever filled in a tax config.
+        "_is_default": True,
         "jurisdiction": "US",
         "filing_status": "single",
         "federal_bracket": _DEFAULT_STCG_RATE,
@@ -575,6 +588,13 @@ def estimate_tax_liability(
         cfg = get_tax_config(user_id)
         jurisdiction = cfg.get("jurisdiction", "US")
         _residence = tax_residence or cfg.get("tax_residence", "US")
+
+        # A stated residence beats a defaulted jurisdiction. Only a defaulted
+        # one — a jurisdiction the user actually chose is theirs and stands.
+        if tax_residence and cfg.get("_is_default"):
+            jurisdiction = _JURISDICTION_BY_RESIDENCE.get(
+                tax_residence.strip().upper(), jurisdiction
+            )
         _citizenship = citizenship or cfg.get("citizenship", "US")
 
         # Account-type aware: skip tax computation for tax-advantaged accounts

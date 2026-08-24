@@ -59,7 +59,8 @@ def db_engine(tmp_path, monkeypatch):
             ("AGGH", 300, 100.0, 100.0, "USD"),       #  30k, flat
         ])
         conn.commit()
-    for module in (plan_engine, path_engine):
+    from app.data import fx_history
+    for module in (plan_engine, path_engine, fx_history):
         monkeypatch.setattr(module, "get_engine", lambda: eng)
     monkeypatch.setattr(
         path_engine, "classify_holdings",
@@ -276,7 +277,7 @@ def test_a_position_without_a_unit_price_still_yields_lots(db_engine):
         ))
         _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
         conn.commit()
-    lots = path_engine._open_lots(USER, ACCOUNT, ["EMPLOYER"])
+    lots = path_engine._open_lots(USER, ACCOUNT, ["EMPLOYER"])["lots"]
     assert len(lots) == 1
     # 100_000 of value over 1000 shares is exactly 100 a share.
     assert lots[0]["market_price"] == pytest.approx(100.0)
@@ -330,7 +331,7 @@ def test_staging_leaves_the_exposure_note_honest(db_engine):
 
 def test_lots_about_to_turn_long_term_are_surfaced(db_engine):
     plan_id = _plan_with_target()
-    soon = (date.today() - timedelta(days=path_engine.US_LONG_TERM_DAYS - 20)).isoformat()
+    soon = (path_engine._today() - timedelta(days=path_engine.US_LONG_TERM_DAYS - 20)).isoformat()
     with db_engine.connect() as conn:
         _seed_lots(conn, [
             ("old", "EMPLOYER", 600, 20.0, "2015-01-05"),
@@ -370,7 +371,8 @@ def test_already_at_target_says_so_rather_than_inventing_trades(tmp_path, monkey
             )
         conn.commit()
 
-    for module in (plan_engine, path_engine):
+    from app.data import fx_history
+    for module in (plan_engine, path_engine, fx_history):
         monkeypatch.setattr(module, "get_engine", lambda: eng)
     monkeypatch.setattr(
         path_engine, "classify_holdings",
@@ -416,3 +418,254 @@ def test_path_output_passes_the_advice_perimeter(db_engine):
         conn.commit()
     assert_no_recommendation(path_engine.compute_path(USER, plan_id))
     assert_no_recommendation(plan_engine.get_plan(USER, plan_id))
+
+
+# --- Wash sales, Section 104, costs, currency ---------------------------------
+#
+# Four things the path used to know about and not do. Each test below asserts
+# the doing, and — where the fix has a limit — that the limit is stated rather
+# than papered over.
+
+def _plan_in(residence, risk_point="R10", currency=None):
+    # A resident is taxed in their own currency. Seeding the holdings that way
+    # keeps these tests on pooling and repurchase rules rather than on FX.
+    if currency:
+        with path_engine.get_engine().connect() as conn:
+            conn.execute(
+                text("UPDATE portfolio_positions SET currency = :c, local_currency = :c"),
+                {"c": currency},
+            )
+            conn.commit()
+    created = plan_engine.create_plan(USER, ACCOUNT, residence=residence)
+    plan_id = created["plan"]["id"]
+    plan_engine.set_target(
+        USER, plan_id, {"risk_point": risk_point}, "Reducing single-name exposure."
+    )
+    return plan_id
+
+
+def test_a_loss_sale_after_a_recent_buy_is_reported_as_disallowed(db_engine):
+    """The rule the old code could detect in history and not in a proposal."""
+    plan_id = _plan_in("us")
+    recent = (path_engine._today() - timedelta(days=5)).isoformat()
+    with db_engine.connect() as conn:
+        # A losing lot, plus a purchase of the same symbol five days ago.
+        _seed_lots(conn, [
+            ("l1", "EMPLOYER", 900, 20.0, "2015-01-05"),
+            ("l2", "EMPLOYER", 100, 150.0, recent),
+        ])
+        conn.commit()
+    result = path_engine.compute_path(USER, plan_id)
+    assert result["ok"] is True
+
+    wash = result["wash_sales"]
+    assert wash["applies"] is True
+    assert wash["regime"] == "wash_sale"
+    flagged = {entry["symbol"] for entry in wash["already_disallowed"]}
+    assert "EMPLOYER" in flagged, wash
+    entry = next(e for e in wash["already_disallowed"] if e["symbol"] == "EMPLOYER")
+    assert entry["purchases_in_window"], "the triggering purchase must be shown"
+    assert entry["earliest_clean_sale_date"] == recent
+
+
+def test_wash_sale_names_what_it_cannot_see(db_engine):
+    """A guard that only reports what it checked is worth less than one that
+    also reports what it did not."""
+    plan_id = _plan_in("us")
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    wash = path_engine.compute_path(USER, plan_id)["wash_sales"]
+    assert "dividend" in wash["not_checked"].lower()
+    assert "outside this plan" in wash["not_checked"]
+
+
+def test_no_repurchase_rule_is_invented_for_an_unmodelled_residence(db_engine):
+    plan_id = _plan_in("nl", currency="EUR")
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    wash = path_engine.compute_path(USER, plan_id)["wash_sales"]
+    assert wash["applies"] is False
+    assert "does not model one" in wash["reason"]
+
+
+def test_uk_pools_every_lot_of_a_security_to_one_cost(db_engine):
+    """Section 104: two lots at different prices, one averaged gain."""
+    lots = [
+        {"symbol": "X", "lot_id": "a", "account_id": ACCOUNT, "quantity": 100,
+         "cost_basis": 1000.0, "market_value": 3000.0, "unrealised_gain": 2000.0,
+         "cost_per_share": 10.0, "market_price": 30.0, "term": "long",
+         "acquired": "2015-01-01", "days_to_long_term": None, "held_days": 3000},
+        {"symbol": "X", "lot_id": "b", "account_id": ACCOUNT, "quantity": 100,
+         "cost_basis": 5000.0, "market_value": 3000.0, "unrealised_gain": -2000.0,
+         "cost_per_share": 50.0, "market_price": 30.0, "term": "short",
+         "acquired": "2026-01-01", "days_to_long_term": 100, "held_days": 200},
+    ]
+    pooled = path_engine._pool_section_104(lots)
+    assert len(pooled) == 1
+    entry = pooled[0]
+    assert entry["quantity"] == 200
+    assert entry["cost_basis"] == 6000.0
+    assert entry["market_value"] == 6000.0
+    assert entry["unrealised_gain"] == 0.0
+    assert entry["cost_per_share"] == 30.0
+    # No lot identity and no term survive the pool, because neither exists.
+    assert entry["lot_id"] is None
+    assert entry["term"] is None
+    assert entry["pooled"] is True
+
+
+def test_uk_route_cannot_cherry_pick_lots_of_one_security(db_engine):
+    """The behavioural consequence: the cheap lot cannot be sold on its own."""
+    plan_id = _plan_in("uk", currency="GBP")
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [
+            ("l1", "EMPLOYER", 500, 5.0, "2015-01-05"),    # huge gain
+            ("l2", "EMPLOYER", 500, 95.0, "2015-06-05"),   # small gain
+        ])
+        conn.commit()
+    result = path_engine.compute_path(USER, plan_id)
+    assert result["ok"] is True
+    route = result["routes"][0]
+    assert route["cost_basis_method"] == "section_104_pool"
+    sold = [s for step in route["steps"] for s in step["sales"]
+            if s["symbol"] == "EMPLOYER"]
+    assert sold, "the concentrated holding must be part of the route"
+    # Pooled cost is (500*5 + 500*95)/1000 = 50. Every pound of proceeds
+    # therefore carries the same 50% gain, whatever is sold.
+    for sale in sold:
+        assert sale["realised_gain"] == pytest.approx(sale["proceeds"] * 0.5, rel=1e-6)
+        assert sale["lot_id"] is None
+
+
+def test_uk_route_reports_a_real_tax_number(db_engine):
+    """The UK estimator answers under a different key; reading only the US one
+    reported zero tax and called it fully estimated."""
+    plan_id = _plan_in("uk", currency="GBP")
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    result = path_engine.compute_path(USER, plan_id)
+    route = next(r for r in result["routes"] if r["years"] == 1)
+    assert route["tax_fully_estimated"] is True
+
+    # Asserting "> 0" would pass on the US brackets too. The number has to be
+    # the UK one: gains less the £3,000 annual exempt amount, at 20%.
+    gains = route["total_realised_gain"]
+    assert route["total_estimated_tax"] == pytest.approx(
+        max(0.0, gains - 3000) * 0.20, abs=0.01
+    ), "a UK plan must be taxed under UK rules, not defaulted US brackets"
+
+
+def test_uk_states_the_matching_rules_it_does_not_apply(db_engine):
+    flags = path_engine._cross_border_flags("uk", [{"currency": "GBP"}])
+    s104 = next(f for f in flags if f["regime"] == "section_104_pooling")
+    assert s104["applied"] is True
+    assert "30-day matching" in s104["not_applied"] or "30 days" in s104["not_applied"]
+
+
+def test_costs_come_off_the_proceeds_and_recur_per_step(db_engine):
+    plan_id = _plan_in("us")
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    result = path_engine.compute_path(USER, plan_id, cost_bps=25.0)
+    assert result["ok"] is True
+    one_year = next(r for r in result["routes"] if r["years"] == 1)
+    three_year = next(r for r in result["routes"] if r["years"] == 3)
+
+    assert one_year["total_transaction_cost"] == pytest.approx(
+        one_year["total_proceeds"] * 0.0025, abs=0.01
+    )
+    assert one_year["total_net_proceeds"] < one_year["total_proceeds"]
+    # Staging does not make trading free: the same exposure sold over three
+    # years is sold three times.
+    assert three_year["steps"][0]["transaction_cost"] > 0
+    assert len([s for s in three_year["steps"] if s["transaction_cost"] > 0]) == 3
+    assert result["cost_assumption"]["bps"] == 25.0
+    assert "assumption" in result["cost_assumption"]["note"]
+    assert "stamp duty" in result["cost_assumption"]["excluded"]
+
+
+def test_a_route_reports_tax_and_trading_together(db_engine):
+    plan_id = _plan_in("us")
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    route = path_engine.compute_path(USER, plan_id)["routes"][0]
+    assert route["total_cost_of_route"] == pytest.approx(
+        route["total_estimated_tax"] + route["total_transaction_cost"], abs=0.01
+    )
+
+
+def test_a_foreign_lot_converts_at_both_ends(db_engine, monkeypatch):
+    """Bought at 1.20, worth 1.50 today: the currency move is inside the gain."""
+    rates = {date(2015, 1, 5): 1.20}
+
+    from app.data import fx_history
+    monkeypatch.setattr(fx_history, "ensure_pair", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(
+        fx_history, "rate_on", lambda base, quote, on: rates.get(on, 1.50)
+    )
+    with db_engine.connect() as conn:
+        conn.execute(text(
+            "UPDATE portfolio_positions SET currency = 'GBP', local_currency = 'GBP' "
+            "WHERE symbol = 'EMPLOYER'"
+        ))
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+
+    opened = path_engine._open_lots(USER, ACCOUNT, ["EMPLOYER"], "USD")
+    assert opened["unconvertible"] == []
+    lot = opened["lots"][0]
+    assert lot["fx_converted"] is True
+    assert lot["cost_basis"] == pytest.approx(1000 * 20.0 * 1.20)
+    assert lot["market_value"] == pytest.approx(1000 * 100.0 * 1.50)
+    # The native gain is 80k; the dollar gain is larger because sterling rose.
+    assert lot["native_unrealised_gain"] == pytest.approx(80_000.0)
+    assert lot["unrealised_gain"] == pytest.approx(150_000.0 - 24_000.0)
+
+
+def test_a_lot_without_a_purchase_date_rate_is_excluded_not_guessed(db_engine, monkeypatch):
+    """The failure that matters: a half-converted gain looks right and is not."""
+    from app.data import fx_history
+    monkeypatch.setattr(fx_history, "ensure_pair", lambda *a, **k: {"ok": False})
+    monkeypatch.setattr(
+        fx_history,
+        "rate_on",
+        lambda base, quote, on: None if on < date(2020, 1, 1) else 1.50,
+    )
+    with db_engine.connect() as conn:
+        conn.execute(text(
+            "UPDATE portfolio_positions SET currency = 'GBP', local_currency = 'GBP' "
+            "WHERE symbol = 'EMPLOYER'"
+        ))
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+
+    opened = path_engine._open_lots(USER, ACCOUNT, ["EMPLOYER"], "USD")
+    assert opened["lots"] == []
+    excluded = opened["unconvertible"][0]
+    assert excluded["symbol"] == "EMPLOYER"
+    assert excluded["native_currency"] == "GBP"
+    assert excluded["reason"] == "no_fx_rate_for_acquisition_date"
+
+
+def test_a_same_currency_lot_is_untouched(db_engine):
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [("l1", "EMPLOYER", 1000, 20.0, "2015-01-05")])
+        conn.commit()
+    lot = path_engine._open_lots(USER, ACCOUNT, ["EMPLOYER"], "USD")["lots"][0]
+    assert lot["fx_converted"] is False
+    assert lot["unrealised_gain"] == pytest.approx(80_000.0)
+
+
+def test_residence_picks_the_tax_currency():
+    assert path_engine._tax_currency("uk") == "GBP"
+    assert path_engine._tax_currency("nl") == "EUR"
+    assert path_engine._tax_currency("us") == "USD"
+    # An unmapped residence falls back rather than crashing, and the fallback
+    # is stated in the response so it is not silent.
+    assert path_engine._tax_currency("zz") == "USD"
+    assert path_engine._tax_currency(None) == "USD"

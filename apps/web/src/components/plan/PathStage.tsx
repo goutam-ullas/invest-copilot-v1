@@ -181,6 +181,47 @@ export function PathStage({
         </Card>
       )}
 
+      <WashSaleCard wash={path.wash_sales} currency={currency} />
+
+      {(path.currency.note || path.currency.excluded_note) && (
+        <Card>
+          <div style={{ padding: 16, display: "grid", gap: 10 }}>
+            <div style={{ fontSize: "0.8rem", fontWeight: 600 }}>
+              Everything here is in {path.currency.tax_currency}
+            </div>
+            {path.currency.note && (
+              <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.6, maxWidth: "66ch" }}>
+                {path.currency.note}
+                {path.currency.converted.length > 0 && (
+                  <> Converted from {path.currency.converted.join(", ")}.</>
+                )}
+              </p>
+            )}
+            {path.currency.excluded_note && (
+              <p style={{ margin: 0, fontSize: "0.76rem", color: "var(--tone-warn)", lineHeight: 1.6, maxWidth: "66ch" }}>
+                {path.currency.excluded_note}
+              </p>
+            )}
+            {path.currency.excluded_lots.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {path.currency.excluded_lots.slice(0, 8).map((lot) => (
+                  <span
+                    key={lot.lot_id}
+                    style={{
+                      fontSize: "0.7rem", padding: "4px 8px", borderRadius: 6,
+                      background: "var(--card2)", border: "1px solid var(--border)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {lot.symbol} · {lot.native_currency ?? "unknown currency"} · {lot.acquired ?? "no date"}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+
       {path.target_translation && (
         <Card>
           <div style={{ padding: 16, display: "grid", gap: 14 }}>
@@ -229,6 +270,16 @@ export function PathStage({
                 <div style={{ fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.6, maxWidth: "68ch" }}>
                   {flag.consequence}
                 </div>
+                {flag.how && (
+                  <div style={{ fontSize: "0.74rem", color: "var(--tone-good)", lineHeight: 1.6, maxWidth: "68ch" }}>
+                    {flag.how}
+                  </div>
+                )}
+                {flag.not_applied && (
+                  <div style={{ fontSize: "0.74rem", color: "var(--tone-warn)", lineHeight: 1.6, maxWidth: "68ch" }}>
+                    {flag.not_applied}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -239,6 +290,8 @@ export function PathStage({
         {path.measurement_notes.map((note) => (
           <Caveat key={note}>{note}</Caveat>
         ))}
+        <Caveat>{path.cost_assumption.note}</Caveat>
+        <Caveat>{path.cost_assumption.excluded}</Caveat>
       </div>
 
       <div>
@@ -250,6 +303,96 @@ export function PathStage({
   );
 }
 
+/** The 30-day repurchase rule, in the two states it can be in.
+ *
+ *  A loss that is already disallowed is a fact about something that happened,
+ *  so it is stated plainly and in full. A loss that could still be disallowed
+ *  depends on what the person does next, so it is stated as a constraint the
+ *  route creates rather than as a problem it has — the difference matters,
+ *  because the second one is still theirs to avoid.
+ */
+function WashSaleCard({
+  wash,
+  currency,
+}: {
+  wash: TransitionPath["wash_sales"];
+  currency: string;
+}) {
+  if (!wash?.applies) return null;
+  const disallowed = wash.already_disallowed ?? [];
+  const atRisk = wash.losses_to_protect ?? [];
+  if (disallowed.length === 0 && atRisk.length === 0) return null;
+
+  return (
+    <Card>
+      <div style={{ padding: 16, display: "grid", gap: 14 }}>
+        <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>
+          Losses in this route, and what would cancel them
+        </div>
+
+        {disallowed.length > 0 && (
+          <div style={{ display: "grid", gap: 10 }}>
+            {disallowed.map((entry) => (
+              <div
+                key={entry.symbol}
+                style={{
+                  display: "grid", gap: 6, padding: "12px 14px", borderRadius: 8,
+                  background: "var(--tone-warn-bg)",
+                  border: "1px solid var(--tone-warn-border)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: "0.8rem" }}>
+                  <span style={{ fontWeight: 650 }}>{entry.symbol}</span>
+                  <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--tone-warn)" }}>
+                    {money(entry.loss_at_stake, currency)} at stake
+                  </span>
+                </div>
+                <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.6, maxWidth: "66ch" }}>
+                  {entry.consequence}
+                </div>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                  Bought {entry.purchases_in_window.map((b) => b.trade_date).join(", ")}
+                  {wash.window_days ? ` · clear ${wash.window_days} days after ${entry.earliest_clean_sale_date}` : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {atRisk.length > 0 && (
+          <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ fontSize: "0.74rem", color: "var(--text-2)" }}>
+              Losses this route depends on, which you would need to protect:
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {atRisk.slice(0, 10).map((entry) => (
+                <span
+                  key={`${entry.symbol}-${entry.tax_year}`}
+                  style={{
+                    fontSize: "0.7rem", padding: "4px 8px", borderRadius: 6,
+                    background: "var(--card2)", border: "1px solid var(--border)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {entry.symbol} · {money(entry.loss_at_stake, currency)} · {entry.tax_year}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {wash.constraint && (
+          <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.6, maxWidth: "68ch" }}>
+            {wash.constraint}
+          </p>
+        )}
+        {wash.not_checked && <Caveat>{wash.not_checked}</Caveat>}
+      </div>
+    </Card>
+  );
+}
+
+
 function RouteCard({ route, currency }: { route: TransitionRoute; currency: string }) {
   return (
     <Card>
@@ -259,6 +402,11 @@ function RouteCard({ route, currency }: { route: TransitionRoute; currency: stri
           <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
             {route.exposure_note}
           </div>
+          {route.cost_basis_method === "section_104_pool" && (
+            <div style={{ fontSize: "0.7rem", color: "var(--muted)", lineHeight: 1.5 }}>
+              Costs pooled per security under Section 104.
+            </div>
+          )}
         </div>
 
         <div style={{ display: "grid", gap: 14 }}>
@@ -269,6 +417,18 @@ function RouteCard({ route, currency }: { route: TransitionRoute; currency: stri
             tone={route.total_estimated_tax === null ? undefined : "warn"}
             hint={route.tax_fully_estimated ? undefined : "some steps could not be estimated"}
           />
+          <Stat
+            label="Trading cost"
+            value={money(route.total_transaction_cost, currency)}
+            hint={`assumed ${route.cost_bps}bps per trade, paid once per step`}
+          />
+          {route.total_cost_of_route !== null && (
+            <Stat
+              label="Tax and trading together"
+              value={money(route.total_cost_of_route, currency)}
+              tone="warn"
+            />
+          )}
         </div>
 
         <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12, display: "grid", gap: 8 }}>
@@ -282,6 +442,9 @@ function RouteCard({ route, currency }: { route: TransitionRoute; currency: stri
                 {money(step.proceeds, currency)} sold
                 {step.estimated_tax !== null && (
                   <span style={{ color: "var(--muted)" }}> · {money(step.estimated_tax, currency)} tax</span>
+                )}
+                {step.transaction_cost > 0 && (
+                  <span style={{ color: "var(--muted)" }}> · {money(step.transaction_cost, currency)} cost</span>
                 )}
               </span>
             </div>

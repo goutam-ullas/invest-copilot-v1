@@ -1426,6 +1426,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260824_0257",
         module="app.migrations.versions.v20260824_0258_lab_shelf",
     ),
+    Migration(
+        revision="20260824_0259",
+        down_revision="20260824_0258",
+        module="app.migrations.versions.v20260824_0259_fx_rates_daily",
+    ),
 ]
 
 

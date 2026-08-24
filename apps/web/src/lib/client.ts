@@ -5136,10 +5136,17 @@ export type TransitionRoute = {
     gains_breakdown: Record<string, number>;
     estimated_tax: number | null;
     tax_note: string | null;
+    transaction_cost: number;
+    net_proceeds: number;
   }[];
   total_proceeds: number;
+  total_transaction_cost: number;
+  total_net_proceeds: number;
+  cost_bps: number;
+  cost_basis_method: "lot_selection" | "section_104_pool";
   total_realised_gain: number;
   total_estimated_tax: number | null;
+  total_cost_of_route: number | null;
   tax_fully_estimated: boolean;
   unfilled_amount: number;
   exposure_note: string;
@@ -5178,7 +5185,43 @@ export type TransitionPath = {
     applies_to: string;
     consequence: string;
     computed_by: string | null;
+    applied?: boolean;
+    how?: string;
+    not_applied?: string;
   }[];
+  wash_sales: {
+    applies: boolean;
+    reason?: string;
+    regime?: string;
+    rule?: string;
+    window_days?: number;
+    already_disallowed?: {
+      symbol: string;
+      loss_at_stake: number;
+      purchases_in_window: { trade_date: string; quantity: number; price: number }[];
+      consequence: string;
+      earliest_clean_sale_date: string;
+    }[];
+    losses_to_protect?: { symbol: string; loss_at_stake: number; tax_year: number }[];
+    constraint?: string | null;
+    not_checked?: string;
+  };
+  cost_assumption: { bps: number; note: string; excluded: string };
+  currency: {
+    tax_currency: string;
+    converted: string[];
+    excluded_lots: {
+      symbol: string;
+      lot_id: string;
+      native_currency: string | null;
+      acquired: string | null;
+      market_value_native: number;
+      reason: string;
+    }[];
+    note: string | null;
+    excluded_note: string | null;
+  };
+  tax_currency: string;
   measurement_notes: string[];
 };
 

@@ -33,7 +33,8 @@ to classify them.
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timezone
+import os
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import text
 
@@ -54,6 +55,39 @@ DEFAULT_STAGE_OPTIONS = (1, 2, 3)
 # whole trade-off changes if waiting a few weeks halves the rate.
 NEAR_LONG_TERM_DAYS = 90
 US_LONG_TERM_DAYS = 366
+
+
+# --- Wash sales ---------------------------------------------------------------
+#
+# `tax_engine.detect_wash_sales` scans *realised* history — sells that already
+# happened. The path deals in proposed sells, so it needs the forward-looking
+# question instead: would this disposal have its loss disallowed?
+#
+# Two ways that happens, and both are checked:
+#   * something bought the same security in the 30 days *before* the sale, so
+#     the loss is already disallowed when the sale settles; and
+#   * the route itself buys the security back within 30 days *after*, which is
+#     a trap a staged plan can walk into on its own.
+WASH_SALE_WINDOW_DAYS = 30
+
+# --- Costs --------------------------------------------------------------------
+#
+# Every figure was gross. A round-trip on a liquid ETF is small but it is not
+# zero, and a staged route pays it once per step — three years of rebalancing
+# is three sets of costs, which is exactly the trade-off staging is supposed to
+# be evaluated on.
+#
+# This is an assumption, not a measurement: a single all-in cost in basis
+# points covering commission and half-spread. It is stated in the output and
+# overridable, because the real number depends on a broker this system cannot
+# see.
+DEFAULT_COST_BPS = float(os.getenv("TRANSITION_COST_BPS", "10"))
+COST_NOTE = (
+    "Costs are an assumption, not a measurement: {bps} basis points per trade, "
+    "covering commission and half the spread. Your broker's real number is the "
+    "one that matters, and a staged route pays this once per step rather than "
+    "once in total."
+)
 
 
 def _today() -> date:
@@ -204,10 +238,131 @@ def _map_asset_class(raw) -> str | None:
 
 # --- Lots ---------------------------------------------------------------------
 
-def _open_lots(user_id: str, account_id: str | None, symbols: list[str]) -> list[dict]:
-    """Open buy lots with their current price attached. [] on failure."""
+# --- Currency -----------------------------------------------------------------
+#
+# A gain is a number in a currency, and the currency that matters is the one
+# you are taxed in. A London-listed holding bought in sterling and sold in
+# sterling still produces a dollar gain for a US taxpayer, because the two ends
+# convert at different rates. That gap is taxable, and it used to be a flag on
+# this page rather than a figure in it.
+#
+# Both ends convert or neither does. A lot whose acquisition-date rate cannot
+# be found is left out of the routes and named, because converting only the
+# disposal end produces a number that looks converted and is wrong — which is
+# the failure worth avoiding.
+TAX_CURRENCY_BY_RESIDENCE = {
+    "us": "USD", "uk": "GBP", "gb": "GBP", "nl": "EUR",
+    "de": "EUR", "fr": "EUR", "ie": "EUR", "es": "EUR", "it": "EUR",
+    "ca": "CAD", "au": "AUD", "ch": "CHF", "jp": "JPY",
+    "in": "INR", "sg": "SGD", "hk": "HKD",
+}
+DEFAULT_TAX_CURRENCY = "USD"
+
+
+def _tax_currency(residence: str | None) -> str:
+    return TAX_CURRENCY_BY_RESIDENCE.get((residence or "").lower(), DEFAULT_TAX_CURRENCY)
+
+
+def _currency_by_symbol(user_id: str, account_id: str | None, symbols: list[str]) -> dict:
+    """The currency each position is priced in. Absent means unknown, not USD."""
     if not symbols:
-        return []
+        return {}
+    try:
+        eng = get_engine()
+        is_pg = eng.dialect.name != "sqlite"
+        uid = "user_id::text = :uid" if is_pg else "user_id = :uid"
+        placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
+        params = {f"s{i}": s for i, s in enumerate(symbols)}
+        params["uid"] = user_id
+        acct = ""
+        if account_id:
+            acct = "AND account_id = :acct"
+            params["acct"] = account_id
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT symbol, COALESCE(local_currency, currency) AS ccy "
+                    f"FROM portfolio_positions WHERE {uid} "
+                    f"AND symbol IN ({placeholders}) {acct}"
+                ),
+                params,
+            ).fetchall()
+        return {
+            r._mapping["symbol"]: str(r._mapping["ccy"]).upper()
+            for r in rows if r._mapping["ccy"]
+        }
+    except Exception as exc:
+        log.warning("_currency_by_symbol failed: %s", exc)
+        return {}
+
+
+def _warm_fx_pairs(lots: list[dict], currencies: dict, tax_ccy: str) -> None:
+    """Load the history each foreign currency needs, one fetch per pair."""
+    earliest: dict[str, date] = {}
+    for lot in lots:
+        native = currencies.get(lot["symbol"], "")
+        if not native or native == tax_ccy:
+            continue
+        acquired = _parse_date(lot.get("acquired"))
+        if acquired is None:
+            continue
+        if native not in earliest or acquired < earliest[native]:
+            earliest[native] = acquired
+    if not earliest:
+        return
+    from ...data import fx_history
+    for native, since in earliest.items():
+        fx_history.ensure_pair(native, tax_ccy, since)
+
+
+def _convert_lot(lot: dict, from_ccy: str, tax_ccy: str) -> dict | None:
+    """Restate one lot in the tax currency. None when a needed rate is missing."""
+    if not from_ccy or from_ccy == tax_ccy:
+        return dict(lot, currency=tax_ccy, fx_converted=False)
+
+    acquired = _parse_date(lot.get("acquired"))
+    if acquired is None:
+        return None
+
+    from ...data import fx_history
+
+    then = fx_history.rate_on(from_ccy, tax_ccy, acquired)
+    now = fx_history.rate_on(from_ccy, tax_ccy, _today())
+    if then is None or now is None:
+        return None
+
+    cost_basis = lot["cost_basis"] * then
+    market_value = lot["market_value"] * now
+    return dict(
+        lot,
+        currency=tax_ccy,
+        native_currency=from_ccy,
+        fx_converted=True,
+        fx_rate_at_acquisition=then,
+        fx_rate_now=now,
+        cost_per_share=lot["cost_per_share"] * then,
+        market_price=lot["market_price"] * now,
+        cost_basis=cost_basis,
+        market_value=market_value,
+        unrealised_gain=market_value - cost_basis,
+        native_unrealised_gain=lot["unrealised_gain"],
+    )
+
+
+def _open_lots(
+    user_id: str,
+    account_id: str | None,
+    symbols: list[str],
+    tax_currency: str = DEFAULT_TAX_CURRENCY,
+) -> dict:
+    """Open buy lots, restated in the tax currency.
+
+    Returns {"lots": [...], "unconvertible": [...]}. A lot lands in the second
+    list when its currency is known but its acquisition-date rate is not; it is
+    left out of the routes rather than counted at the wrong rate.
+    """
+    if not symbols:
+        return {"lots": [], "unconvertible": []}
     try:
         eng = get_engine()
         is_pg = eng.dialect.name != "sqlite"
@@ -275,10 +430,35 @@ def _open_lots(user_id: str, account_id: str | None, symbols: list[str]) -> list
                     else US_LONG_TERM_DAYS - held_days
                 ),
             })
-        return lots
+
+        currencies = _currency_by_symbol(user_id, account_id, symbols)
+
+        # Warm each pair once, back to its own oldest purchase, rather than
+        # once per lot. Same result, one network call per currency.
+        _warm_fx_pairs(lots, currencies, tax_currency)
+
+        converted, unconvertible = [], []
+        for lot in lots:
+            native = currencies.get(lot["symbol"], "")
+            restated = _convert_lot(lot, native, tax_currency)
+            if restated is None:
+                unconvertible.append({
+                    "symbol": lot["symbol"],
+                    "lot_id": lot["lot_id"],
+                    "native_currency": native or None,
+                    "acquired": lot["acquired"],
+                    "market_value_native": lot["market_value"],
+                    "reason": (
+                        "no_acquisition_date" if not lot["acquired"]
+                        else "no_fx_rate_for_acquisition_date"
+                    ),
+                })
+            else:
+                converted.append(restated)
+        return {"lots": converted, "unconvertible": unconvertible}
     except Exception as exc:
         log.warning("_open_lots failed: %s", exc)
-        return []
+        return {"lots": [], "unconvertible": []}
 
 
 # --- The gap ------------------------------------------------------------------
@@ -338,6 +518,196 @@ def compute_gap(position: dict, target_weights: dict, classification: dict) -> d
 
 
 # --- The routes ---------------------------------------------------------------
+
+# --- Wash sales, looking forward ----------------------------------------------
+
+def _recent_purchases(
+    user_id: str, account_id: str | None, symbols: list[str], since: date,
+) -> dict:
+    """Buy dates on or after `since`, by symbol. {} on failure."""
+    if not symbols:
+        return {}
+    try:
+        eng = get_engine()
+        placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
+        params = {f"s{i}": sym for i, sym in enumerate(symbols)}
+        params["uid"] = user_id
+        params["since"] = since.isoformat()
+        acct = ""
+        if account_id:
+            acct = "AND account_id = :acct"
+            params["acct"] = account_id
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT symbol, trade_date, qty, price FROM portfolio_lots "
+                    "WHERE user_id = :uid AND action = 'buy' "
+                    f"AND symbol IN ({placeholders}) {acct} "
+                    "AND trade_date >= :since ORDER BY trade_date DESC"
+                ),
+                params,
+            ).fetchall()
+        out: dict[str, list[dict]] = {}
+        for row in rows:
+            m = dict(row._mapping)
+            bought = _parse_date(m.get("trade_date"))
+            if bought is None:
+                continue
+            out.setdefault(m["symbol"], []).append({
+                "trade_date": bought.isoformat(),
+                "quantity": float(m.get("qty") or 0.0),
+                "price": float(m.get("price") or 0.0),
+            })
+        return out
+    except Exception as exc:
+        log.warning("_recent_purchases failed: %s", exc)
+        return {}
+
+
+def _wash_sale_risks(
+    routes: list[dict], recent_buys: dict, residence: str | None,
+) -> dict:
+    """Which proposed loss-sales would have the loss disallowed, and why.
+
+    The US wash-sale rule and the UK bed-and-breakfasting rule are different
+    rules with the same shape: sell at a loss, reacquire inside 30 days, lose
+    the loss. Both are checked; neither is guessed at for a jurisdiction that
+    has no such rule.
+
+    Two things are knowable here and one is not. Purchases already in the lot
+    history are a fact, so a loss-sale preceded by one is reported as disallowed
+    outright. What the person does *after* the sale is not knowable, so that is
+    reported as a constraint the route creates rather than as a problem it has.
+    """
+    code = (residence or "").lower()
+    if code == "us":
+        regime, rule = "wash_sale", "US wash-sale rule (IRC §1091)"
+    elif code in ("uk", "gb"):
+        regime, rule = "bed_and_breakfasting", "UK 30-day (bed-and-breakfasting) rule"
+    else:
+        return {
+            "applies": False,
+            "reason": (
+                "No 30-day repurchase rule is applied for this residence. That is "
+                "not the same as there being none — it means this system does not "
+                "model one."
+            ),
+        }
+
+    today = _today()
+    window_opens = today - timedelta(days=WASH_SALE_WINDOW_DAYS)
+
+    disallowed, at_risk = [], []
+    seen_symbols = set()
+    for route in routes:
+        for step in route["steps"]:
+            immediate = step["step_index"] == 0
+            for sale in step["sales"]:
+                if sale["realised_gain"] >= 0:
+                    continue
+                symbol = sale["symbol"]
+                buys = [
+                    b for b in recent_buys.get(symbol, [])
+                    if _parse_date(b["trade_date"]) and
+                    _parse_date(b["trade_date"]) >= window_opens
+                ]
+                if buys and immediate and symbol not in seen_symbols:
+                    seen_symbols.add(symbol)
+                    disallowed.append({
+                        "symbol": symbol,
+                        "loss_at_stake": round(sale["realised_gain"], 2),
+                        "purchases_in_window": buys,
+                        "consequence": (
+                            f"Sold now, this loss is disallowed under the {rule}: "
+                            f"{symbol} was bought within the last "
+                            f"{WASH_SALE_WINDOW_DAYS} days. The loss is not lost — "
+                            "it moves into the cost basis of the shares you kept — "
+                            "but it does not reduce this year's tax."
+                        ),
+                        "earliest_clean_sale_date": max(
+                            _parse_date(b["trade_date"]) for b in buys
+                        ).isoformat(),
+                    })
+                elif symbol not in seen_symbols:
+                    seen_symbols.add(symbol)
+                    at_risk.append({
+                        "symbol": symbol,
+                        "loss_at_stake": round(sale["realised_gain"], 2),
+                        "tax_year": step["tax_year"],
+                    })
+
+    return {
+        "applies": True,
+        "regime": regime,
+        "rule": rule,
+        "window_days": WASH_SALE_WINDOW_DAYS,
+        "already_disallowed": disallowed,
+        "losses_to_protect": at_risk,
+        "constraint": (
+            f"Any loss above is only usable if you stay out of that security for "
+            f"{WASH_SALE_WINDOW_DAYS} days after selling — and, in the US, out of "
+            "anything substantially identical to it, which can include a different "
+            "fund tracking the same index. Automatic dividend reinvestment counts "
+            "as a purchase and is the usual way this gets tripped without anyone "
+            "deciding to trip it."
+        ) if (disallowed or at_risk) else None,
+        "not_checked": (
+            "Reinvested dividends and purchases in accounts outside this plan are "
+            "not visible here, and both can disallow a loss."
+        ),
+    }
+
+
+# --- Section 104 --------------------------------------------------------------
+
+def _pool_section_104(lots: list[dict]) -> list[dict]:
+    """Collapse lots into one averaged holding per security.
+
+    A UK disposal does not come out of a chosen lot. Every share of a class
+    sits in a single pool at one averaged cost, so which shares you sell is not
+    a question you get to answer — every share carries the same gain.
+
+    Collapsing to one entry per symbol makes that literal: the selection step
+    downstream then chooses between *securities*, which is a real choice, and
+    can no longer choose between lots of the same security, which is not.
+
+    Held-period fields are dropped rather than averaged. The UK has no
+    short/long distinction to carry, and a plausible-looking average holding
+    period would invite exactly the lot-level reasoning that does not apply.
+    """
+    by_symbol: dict[str, dict] = {}
+    for lot in lots:
+        entry = by_symbol.setdefault(lot["symbol"], {
+            "lot_id": None,
+            "symbol": lot["symbol"],
+            "account_id": lot.get("account_id"),
+            "quantity": 0.0,
+            "cost_basis": 0.0,
+            "market_value": 0.0,
+            "currency": lot.get("currency"),
+            "pooled": True,
+            "term": None,
+            "acquired": None,
+            "days_to_long_term": None,
+        })
+        entry["quantity"] += lot["quantity"]
+        entry["cost_basis"] += lot["cost_basis"]
+        entry["market_value"] += lot["market_value"]
+
+    pooled = []
+    for entry in by_symbol.values():
+        if entry["market_value"] <= 0:
+            continue
+        entry["unrealised_gain"] = entry["market_value"] - entry["cost_basis"]
+        entry["cost_per_share"] = (
+            entry["cost_basis"] / entry["quantity"] if entry["quantity"] else 0.0
+        )
+        entry["market_price"] = (
+            entry["market_value"] / entry["quantity"] if entry["quantity"] else 0.0
+        )
+        pooled.append(entry)
+    return pooled
+
 
 def _make_pool(lots: list[dict]) -> list[dict]:
     """A depletable working copy of the lots.
@@ -407,16 +777,34 @@ def _select_lots_for_reduction(pool: list[dict], amount: float) -> dict:
     }
 
 
-def _tax_for_slice(user_id: str, selected: list[dict], account_type: str | None) -> dict:
-    """Estimated tax on one year's realised gains, via the existing engine."""
-    short_gain = sum(s["realised_gain"] for s in selected
+def _tax_for_slice(
+    user_id: str,
+    selected: list[dict],
+    account_type: str | None,
+    residence: str | None = None,
+) -> dict:
+    """Estimated tax on one year's realised gains, via the existing engine.
+
+    Pooled disposals carry no term, because the jurisdiction that pools them
+    does not have one. They are summed into the long-term bucket, which is what
+    `estimate_tax_liability` adds together before applying a single UK rate — so
+    the placement is a plumbing detail, not a claim that the shares were held a
+    year. Sorting them into `short` instead would drop them out of the UK path's
+    arithmetic entirely.
+    """
+    pooled = [s for s in selected if s.get("term") is None]
+    termed = [s for s in selected if s.get("term") is not None]
+
+    short_gain = sum(s["realised_gain"] for s in termed
                      if s["term"] == "short" and s["realised_gain"] > 0)
-    short_loss = sum(s["realised_gain"] for s in selected
+    short_loss = sum(s["realised_gain"] for s in termed
                      if s["term"] == "short" and s["realised_gain"] < 0)
-    long_gain = sum(s["realised_gain"] for s in selected
+    long_gain = sum(s["realised_gain"] for s in termed
                     if s["term"] == "long" and s["realised_gain"] > 0)
-    long_loss = sum(s["realised_gain"] for s in selected
+    long_loss = sum(s["realised_gain"] for s in termed
                     if s["term"] == "long" and s["realised_gain"] < 0)
+    long_gain += sum(s["realised_gain"] for s in pooled if s["realised_gain"] > 0)
+    long_loss += sum(s["realised_gain"] for s in pooled if s["realised_gain"] < 0)
 
     summary = {
         "short_term": short_gain + short_loss,
@@ -430,18 +818,30 @@ def _tax_for_slice(user_id: str, selected: list[dict], account_type: str | None)
     try:
         from ..tax_engine import estimate_tax_liability
         estimate = estimate_tax_liability(
-            user_id, gains_summary=summary, account_type=account_type
+            user_id,
+            gains_summary=summary,
+            account_type=account_type,
+            tax_residence=(residence or "").upper() or None,
         )
     except Exception as exc:
         log.warning("_tax_for_slice: tax engine unavailable: %s", exc)
 
+    # The jurisdictions report the answer under different keys: the US
+    # estimator returns `estimated_total_tax`, the UK one `estimated_tax`.
+    # Reading only the first meant a UK route reported zero tax and marked
+    # itself fully estimated — a wrong number wearing a confident label, which
+    # is worse than the missing one it replaced.
+    liability = None
+    if estimate.get("ok") and not estimate.get("skipped"):
+        for key in ("estimated_total_tax", "estimated_tax"):
+            if estimate.get(key) is not None:
+                liability = float(estimate[key])
+                break
+
     return {
         "gains": summary,
-        "estimated_tax": (
-            float(estimate.get("estimated_total_tax") or 0.0)
-            if estimate.get("ok") else None
-        ),
-        "tax_note": estimate.get("tax_note") if estimate.get("ok") else (
+        "estimated_tax": liability,
+        "tax_note": estimate.get("tax_note") if liability is not None else (
             "Tax could not be estimated for this step. The gain figures above are "
             "still exact; only the liability on them is missing."
         ),
@@ -451,14 +851,18 @@ def _tax_for_slice(user_id: str, selected: list[dict], account_type: str | None)
 def _build_route(
     user_id: str, reduce_legs: list[dict], lots_by_class: dict,
     years: int, account_type: str | None,
+    residence: str | None = None, cost_bps: float = DEFAULT_COST_BPS,
+    pooled: bool = False,
 ) -> dict:
     """One staged route: the same total reduction spread over `years` tax years."""
     this_year = _today().year
     steps = []
     total_gain = 0.0
     total_tax = 0.0
+    total_cost = 0.0
     tax_known = True
     shortfall = 0.0
+    cost_rate = max(0.0, cost_bps) / 10_000.0
 
     # Split evenly by value across the years. Even splitting is the neutral
     # choice: any cleverer schedule optimises against a rate forecast we do
@@ -467,10 +871,13 @@ def _build_route(
         leg["asset_class"]: abs(leg["delta_value"]) for leg in reduce_legs
     }
     # One pool per class for the whole route, depleted as the years consume it.
-    pools = {
-        asset_class: _make_pool(lots_by_class.get(asset_class, []))
-        for asset_class in remaining_by_class
-    }
+    # Under Section 104 the choice is between securities, not between lots of
+    # the same security, so the lots collapse before anything selects from them.
+    def _pool_for(asset_class: str) -> list[dict]:
+        lots = lots_by_class.get(asset_class, [])
+        return _make_pool(_pool_section_104(lots) if pooled else lots)
+
+    pools = {asset_class: _pool_for(asset_class) for asset_class in remaining_by_class}
 
     for offset in range(years):
         year_selected = []
@@ -482,31 +889,53 @@ def _build_route(
                 entry["asset_class"] = asset_class
             year_selected.extend(picked["selected"])
 
-        tax = _tax_for_slice(user_id, year_selected, account_type)
+        tax = _tax_for_slice(user_id, year_selected, account_type, residence)
         if tax["estimated_tax"] is None:
             tax_known = False
         else:
             total_tax += tax["estimated_tax"]
         total_gain += tax["gains"]["total_realized"]
 
+        # Costs come off the proceeds, and a staged route pays them again each
+        # year. That is the point of showing them: the tax saved by spreading a
+        # sale is real, and so is the extra trading it takes to spread it.
+        gross_proceeds = sum(s["proceeds"] for s in year_selected)
+        step_cost = gross_proceeds * cost_rate
+        total_cost += step_cost
+        for sale in year_selected:
+            sale["transaction_cost"] = round(sale["proceeds"] * cost_rate, 2)
+            sale["net_proceeds"] = round(sale["proceeds"] - sale["transaction_cost"], 2)
+
         steps.append({
             "step_index": offset,
             "tax_year": this_year + offset,
             "sales": year_selected,
-            "proceeds": sum(s["proceeds"] for s in year_selected),
+            "proceeds": gross_proceeds,
+            "transaction_cost": round(step_cost, 2),
+            "net_proceeds": round(gross_proceeds - step_cost, 2),
             "realised_gain": tax["gains"]["total_realized"],
             "gains_breakdown": tax["gains"],
             "estimated_tax": tax["estimated_tax"],
             "tax_note": tax["tax_note"],
         })
 
+    gross = sum(s["proceeds"] for s in steps)
     return {
         "years": years,
         "label": "All at once" if years == 1 else f"Spread over {years} years",
         "steps": steps,
-        "total_proceeds": sum(s["proceeds"] for s in steps),
+        "total_proceeds": gross,
+        "total_transaction_cost": round(total_cost, 2),
+        "total_net_proceeds": round(gross - total_cost, 2),
+        "cost_bps": cost_bps,
+        "cost_basis_method": "section_104_pool" if pooled else "lot_selection",
         "total_realised_gain": round(total_gain, 2),
         "total_estimated_tax": round(total_tax, 2) if tax_known else None,
+        # What the route actually costs you: tax plus trading, together, which
+        # is the only figure that lets one route be compared against another.
+        "total_cost_of_route": (
+            round(total_tax + total_cost, 2) if tax_known else None
+        ),
         "tax_fully_estimated": tax_known,
         "unfilled_amount": round(shortfall, 2),
         "exposure_note": (
@@ -544,6 +973,7 @@ def compute_path(
     plan_id: int,
     stage_options: tuple[int, ...] = DEFAULT_STAGE_OPTIONS,
     account_type: str | None = None,
+    cost_bps: float = DEFAULT_COST_BPS,
 ) -> dict:
     """Routes from the current position to the plan's authored target.
 
@@ -581,7 +1011,13 @@ def compute_path(
                 "note": "Nothing needs to be sold to reach this target.",
             }
 
-        lots = _open_lots(user_id, plan.get("account_id"), symbols)
+        residence = plan.get("residence")
+        tax_currency = _tax_currency(residence)
+        pooled = (residence or "").lower() in ("uk", "gb")
+
+        opened = _open_lots(user_id, plan.get("account_id"), symbols, tax_currency)
+        lots = opened["lots"]
+        unconvertible = opened["unconvertible"]
         if not lots:
             return {
                 "ok": False, "error": "no_lot_history",
@@ -607,13 +1043,25 @@ def compute_path(
             return {"ok": False, "error": "no_valid_stage_options", "limit": MAX_STAGE_YEARS}
 
         routes = [
-            _build_route(user_id, gap["reduce"], lots_by_class, years, account_type)
+            _build_route(
+                user_id, gap["reduce"], lots_by_class, years, account_type,
+                residence=residence, cost_bps=cost_bps, pooled=pooled,
+            )
             for years in years_list
         ]
 
+        wash_sales = _wash_sale_risks(
+            routes,
+            _recent_purchases(
+                user_id, plan.get("account_id"), symbols,
+                _today() - timedelta(days=WASH_SALE_WINDOW_DAYS),
+            ),
+            residence,
+        )
+
         # Lots about to change treatment: the single most actionable fact here,
         # and one that is invisible in every rebalancing tool we looked at.
-        crossing = sorted(
+        crossing = [] if pooled else sorted(
             (
                 {
                     "symbol": lot["symbol"], "lot_id": lot["lot_id"],
@@ -630,26 +1078,71 @@ def compute_path(
             key=lambda entry: entry["days_to_long_term"],
         )
 
+
         return {
             "ok": True,
             "engine_version": ENGINE_VERSION,
             "plan_id": plan_id,
-            "residence": plan.get("residence"),
+            "residence": residence,
+            "tax_currency": tax_currency,
             "target": target,
-            "target_translation": _target_translation(target, plan.get("residence")),
+            "target_translation": _target_translation(target, residence),
             "gap": gap,
             "routes": routes,
             "already_at_target": False,
             "lots_approaching_long_term": crossing,
-            "cross_border_flags": _cross_border_flags(plan.get("residence"), holdings),
+            "wash_sales": wash_sales,
+            "cost_assumption": {
+                "bps": cost_bps,
+                "note": (
+                    f"Costs are an assumption, not a measurement: {cost_bps:g} basis "
+                    "points per trade, covering commission and half the spread. Your "
+                    "broker's real number is the one that matters, and a staged route "
+                    "pays this once per step rather than once in total."
+                ),
+                "excluded": (
+                    "Bid-ask spread beyond the half already assumed, market impact, "
+                    "stamp duty or transfer taxes, and FX conversion spreads are not "
+                    "in this figure."
+                ),
+            },
+            "currency": {
+                "tax_currency": tax_currency,
+                "converted": sorted({
+                    lot["native_currency"] for lot in lots if lot.get("fx_converted")
+                }),
+                "excluded_lots": unconvertible,
+                "note": (
+                    "Foreign holdings are restated in your tax currency at the rate "
+                    "on the day you bought and the rate today, so a position can be "
+                    "flat in its own currency and still carry a gain here."
+                ) if any(lot.get("fx_converted") for lot in lots) else None,
+                "excluded_note": (
+                    f"{len(unconvertible)} lot(s) are left out of every route because "
+                    "no exchange rate could be found for the day they were bought. "
+                    "Converting only the selling end would produce a gain figure that "
+                    "looks right and is not."
+                ) if unconvertible else None,
+            },
+            "cross_border_flags": _cross_border_flags(residence, holdings),
             "measurement_notes": [
                 "Tax figures are estimates from your stated residence and rates. "
                 "They are not a filing position and do not replace an accountant.",
-                "Lots are ordered so each dollar raised carries as little realised "
-                "gain as possible. That is arithmetic about your own cost basis.",
+                (
+                    "Every share of a security sits in one pooled cost under "
+                    "Section 104, so there are no lots to choose between. The "
+                    "ordering below picks between securities, which is a real "
+                    "choice, and cannot pick between shares of one, which is not."
+                ) if pooled else (
+                    "Lots are ordered so each dollar raised carries as little "
+                    "realised gain as possible. That is arithmetic about your own "
+                    "cost basis."
+                ),
                 "Routes are shown side by side and deliberately unranked. Paying "
                 "less tax and reaching your target sooner pull against each other, "
                 "and which you mind more is yours to weigh.",
+                "Proceeds are shown gross and net of an assumed trading cost. The "
+                "cost is an assumption; the gain figures are not.",
             ],
         }
     except Exception as exc:
@@ -696,7 +1189,20 @@ def _cross_border_flags(residence: str | None, holdings: list[dict]) -> list[dic
             "applies_to": "All holdings of the same share class.",
             "consequence": (
                 "Shares pool into a single averaged cost rather than identifiable "
-                "lots, so lot-level selection does not apply the same way."
+                "lots, so every share of a security carries the same gain and "
+                "there is nothing to select between."
+            ),
+            "applied": True,
+            "how": (
+                "Applied. The routes above pool each security to one averaged cost "
+                "before choosing anything, so the ordering picks between securities "
+                "rather than between lots."
+            ),
+            "not_applied": (
+                "The same-day and 30-day matching rules that run ahead of the pool "
+                "are not modelled. If you have bought the same security in the last "
+                "30 days, those shares match first and the pooled figure understates "
+                "the gain."
             ),
             "computed_by": "tax_engine.compute_section_104_pools",
         })
@@ -720,6 +1226,17 @@ def _cross_border_flags(residence: str | None, holdings: list[dict]) -> list[dic
                 "Gains are computed in your tax currency, so a position can be flat "
                 "in its own currency and still carry a taxable gain."
             ),
-            "computed_by": None,
+            "applied": True,
+            "how": (
+                "Applied. Cost converts at the rate on the day you bought and value "
+                "at the rate today, so the currency move is inside the gain figure "
+                "rather than beside it."
+            ),
+            "not_applied": (
+                "The spread your broker charges to convert is not included, and a "
+                "lot whose purchase-date rate cannot be found is excluded from the "
+                "routes rather than converted at today's."
+            ),
+            "computed_by": "data.fx_history",
         })
     return flags
