@@ -141,10 +141,44 @@ def _load_series(conn_scope: str | None, country: str, asset_class: str) -> dict
     return century_returns.get_series(conn_scope or country, asset_class, "real")
 
 
+# Century stretches worth one click. Each is a real episode rather than a round
+# number, because the round numbers are where cherry-picking hides.
+CENTURY_PRESETS = [
+    {"key": "full", "label": "Everything available", "first": None, "last": None},
+    {"key": "interwar", "label": "The interwar years", "first": 1919, "last": 1939},
+    {"key": "depression", "label": "Depression and recovery", "first": 1929, "last": 1939},
+    {"key": "postwar", "label": "Post-war inflation", "first": 1946, "last": 1951},
+    {"key": "bretton_woods", "label": "Bretton Woods", "first": 1946, "last": 1971},
+    {"key": "stagflation", "label": "The 1970s", "first": 1970, "last": 1982},
+    {"key": "great_moderation", "label": "The great moderation", "first": 1983, "last": 2007},
+    {"key": "modern", "label": "Since 1990", "first": 1990, "last": None},
+]
+
+# Stretches a chosen century window can leave out. The same counterweight the
+# instrument horizon carries: a range picked to miss the bad decades is how a
+# long-run backtest is made to lie, and it is easier to do here because there
+# are more decades to pick from.
+_CENTURY_EXCLUDABLE = [
+    ("the Depression", 1929, 1939),
+    ("the post-war inflation", 1946, 1951),
+    ("the 1970s stagflation", 1970, 1982),
+    ("the global financial crisis", 2007, 2009),
+]
+
+
+def _century_excludes(first: int, last: int) -> list[str]:
+    return [
+        name for name, start, end in _CENTURY_EXCLUDABLE
+        if end < first or start > last
+    ]
+
+
 def century_view(
     weights: dict[str, float],
     country: str = "USA",
     basis: str = "real",
+    first_year: int | None = None,
+    last_year: int | None = None,
 ) -> dict:
     """The mix's century stand-in, over the years every leg it uses covers.
 
@@ -187,6 +221,14 @@ def century_view(
         for values in series.values():
             common = set(values) if common is None else common & set(values)
         years = sorted(common or [])
+        available_first = years[0] if years else None
+        available_last = years[-1] if years else None
+        # Narrowing only, for the same reason as the instrument horizon: a
+        # requested window outside the data cannot conjure history.
+        if first_year:
+            years = [y for y in years if y >= first_year]
+        if last_year:
+            years = [y for y in years if y <= last_year]
         if len(years) < 2:
             return {"ok": False, "error": "no_overlapping_years", "observations": len(years)}
 
@@ -226,6 +268,13 @@ def century_view(
                 "observations": len(years),
                 "limited_by": LEG_LABEL.get(limiting_key[1], limiting_key[1]),
                 "limited_by_start": limiting_start,
+                "is_narrowed": bool(
+                    available_first
+                    and (years[0] > available_first or years[-1] < available_last)
+                ),
+                "available_first_year": available_first,
+                "available_last_year": available_last,
+                "excludes": _century_excludes(years[0], years[-1]),
             },
             "collapsed": _collapsed_detail(held),
             "approximations": [

@@ -289,3 +289,51 @@ def test_nothing_in_a_backtest_scores_the_mix(db_engine):
     forbidden = {"score", "rank", "recommended", "grade", "rating", "verdict"}
     assert not any(f in key.lower() for key in result for f in forbidden)
     assert set(result["best_month"]) == {"month", "return"}
+
+
+# --- Custom windows -----------------------------------------------------------
+
+def test_a_window_narrows_and_never_widens(db_engine):
+    """A requested range outside the data cannot conjure history."""
+    result = backtest.run_backtest(
+        {"long_equity": 1.0}, first_month="1990-01", last_month="2099-12"
+    )
+    assert result["window"]["first_month"] == "2016-01"
+    assert result["window"]["is_narrowed"] is False
+
+
+def test_a_narrowed_window_is_marked_as_narrowed(db_engine):
+    result = backtest.run_backtest({"long_equity": 1.0}, first_month="2020-01")
+    assert result["window"]["is_narrowed"] is True
+    assert result["window"]["first_month"] == "2020-01"
+    assert result["window"]["available_first_month"] == "2016-01"
+
+
+def test_a_trailing_window_takes_the_most_recent_months(db_engine):
+    result = backtest.run_backtest({"long_equity": 1.0}, trailing_months=24)
+    assert result["window"]["months"] == 24
+    assert result["window"]["last_month"] == "2025-12"
+
+
+def test_the_window_says_which_named_stretches_it_leaves_out(db_engine):
+    """Choosing a range that misses the bad years is how a backtest lies.
+
+    Naming the omissions is the counterweight to letting anyone pick a range,
+    and it is the reason the control is safe to offer at all.
+    """
+    result = backtest.run_backtest({"long_equity": 1.0}, first_month="2023-01")
+    assert "Covid crash" in result["window"]["excludes"]
+    assert "the 2022 inflation shock" in result["window"]["excludes"]
+    assert any("leaves out" in n for n in result["notes"])
+
+
+def test_a_full_window_excludes_nothing(db_engine):
+    result = backtest.run_backtest({"long_equity": 1.0})
+    assert result["window"]["excludes"] == []
+    assert not any("leaves out" in n for n in result["notes"])
+
+
+def test_a_window_that_empties_the_series_is_refused(db_engine):
+    result = backtest.run_backtest({"long_equity": 1.0}, first_month="2099-01")
+    assert result["ok"] is False
+    assert result["error"] == "no_overlapping_months"

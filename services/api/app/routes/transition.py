@@ -127,6 +127,26 @@ async def lab_assets() -> dict:
     })
 
 
+@router.get("/lab/windows")
+async def lab_windows() -> dict:
+    """Named stretches worth one click, on both horizons.
+
+    Offered because the interesting windows are exactly the ones a free range
+    control makes you hunt for — and because a preset built from a real episode
+    is harder to cherry-pick than a round number.
+    """
+    return _served({
+        "ok": True,
+        "instruments": lab_backtest.WINDOW_PRESETS,
+        "century": lab_horizon.CENTURY_PRESETS,
+        "note": (
+            "Narrowing a window is the most common way a backtest is made to "
+            "flatter a mix, so every result states which named stretches its "
+            "range leaves out."
+        ),
+    })
+
+
 @router.get("/lab/presets")
 async def lab_preset_list() -> dict:
     """The researched points as lab weights — starting points, not answers."""
@@ -137,12 +157,21 @@ class BacktestRequest(BaseModel):
     weights: dict[str, float] = Field(..., description="Asset id to weight; must sum to 1")
     label: str = Field("Your mix", max_length=60)
     include_stress: bool = True
+    # A window narrows, never widens: these intersect with what the holdings
+    # actually cover rather than replacing it.
+    first_month: str | None = Field(None, max_length=7)
+    last_month: str | None = Field(None, max_length=7)
+    trailing_months: int | None = Field(None, ge=6, le=600)
 
 
 @router.post("/lab/backtest")
 async def lab_run_backtest(payload: BacktestRequest = Body(...)) -> dict:
     """Measure a mix over the window its own holdings cover."""
-    result = lab_backtest.run_backtest(payload.weights, label=payload.label)
+    result = lab_backtest.run_backtest(
+        payload.weights, label=payload.label,
+        first_month=payload.first_month, last_month=payload.last_month,
+        trailing_months=payload.trailing_months,
+    )
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result)
     if payload.include_stress:
@@ -189,13 +218,16 @@ class HorizonRequest(BaseModel):
     weights: dict[str, float]
     country: str = Field("USA", max_length=3)
     basis: str = Field("real")
+    first_year: int | None = Field(None, ge=1870, le=2030)
+    last_year: int | None = Field(None, ge=1870, le=2030)
 
 
 @router.post("/lab/century")
 async def lab_century(payload: HorizonRequest = Body(...)) -> dict:
     """The same mix over 150 years, on the three legs that reach back that far."""
     return _or_400(lab_horizon.century_view(
-        payload.weights, country=payload.country, basis=payload.basis
+        payload.weights, country=payload.country, basis=payload.basis,
+        first_year=payload.first_year, last_year=payload.last_year,
     ))
 
 

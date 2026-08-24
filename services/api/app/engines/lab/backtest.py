@@ -184,12 +184,50 @@ def _rolling(path: list[tuple[str, float]], years: int) -> dict | None:
     }
 
 
+# Windows worth one click, because the interesting stretches are exactly the
+# ones a free range control makes you hunt for.
+WINDOW_PRESETS = [
+    {"key": "full", "label": "Everything available", "first": None, "last": None},
+    {"key": "since_2020", "label": "Since 2020", "first": "2020-01", "last": None},
+    {"key": "covid", "label": "Covid and after", "first": "2020-02", "last": None},
+    {"key": "hiking_cycle", "label": "The hiking cycle", "first": "2022-03", "last": "2023-07"},
+    {"key": "post_2022", "label": "Since the 2022 shock", "first": "2022-11", "last": None},
+    {"key": "last_3y", "label": "Last three years", "first": None, "last": None, "trailing_months": 36},
+    {"key": "last_5y", "label": "Last five years", "first": None, "last": None, "trailing_months": 60},
+]
+
+# Named stretches a chosen window can exclude. Stating what a range leaves out
+# is the counterweight to letting anyone pick one — a window chosen to avoid
+# the bad years is exactly how a backtest is made to lie.
+_EXCLUDABLE = [
+    ("Covid crash", "2020-02", "2020-03"),
+    ("the 2022 inflation shock", "2022-01", "2022-10"),
+    ("the hiking cycle", "2022-03", "2023-07"),
+    ("the banking stress of 2023", "2023-03", "2023-05"),
+]
+
+
+def _excluded_episodes(first: str, last: str) -> list[str]:
+    """Named stretches that fall outside the chosen window."""
+    return [
+        name for name, start, end in _EXCLUDABLE
+        if end < first or start > last
+    ]
+
+
 def run_backtest(
     weights: dict[str, float],
     label: str = "Your mix",
     rebalance: str = "monthly",
+    first_month: str | None = None,
+    last_month: str | None = None,
+    trailing_months: int | None = None,
 ) -> dict:
-    """What this mix did, over what the data covers. Never raises."""
+    """What this mix did, over what the data covers. Never raises.
+
+    A window may be narrowed, never widened: the bounds intersect with the
+    holdings' own coverage rather than replacing it.
+    """
     try:
         catalogue = {a["asset_id"]: a for a in list_assets()}
         if not catalogue:
@@ -215,6 +253,15 @@ def run_backtest(
         for asset in held[1:]:
             common &= set(series[asset])
         months = sorted(common)
+        # Narrowing only. A requested window that reaches outside the data
+        # cannot conjure history, so the bounds intersect rather than replace.
+        available_first, available_last = (months[0], months[-1]) if months else (None, None)
+        if first_month:
+            months = [m for m in months if m >= first_month]
+        if last_month:
+            months = [m for m in months if m <= last_month]
+        if trailing_months and len(months) > trailing_months:
+            months = months[-trailing_months:]
         if not months:
             return {
                 "ok": False, "error": "no_overlapping_months",
@@ -275,6 +322,12 @@ def run_backtest(
                 "limited_by": limiting,
                 "limited_by_label": catalogue[limiting]["label"],
                 "confidence": confidence,
+                "is_narrowed": bool(
+                    available_first and (months[0] > available_first or months[-1] < available_last)
+                ),
+                "available_first_month": available_first,
+                "available_last_month": available_last,
+                "excludes": _excluded_episodes(months[0], months[-1]),
             },
             "annualised_return": round(cagr, 6) if cagr is not None else None,
             "volatility": round(volatility, 6) if volatility is not None else None,
@@ -285,14 +338,30 @@ def run_backtest(
             "best_month": {"month": best[0], "return": round(best[1], 6)},
             "rolling": [r for r in (_rolling(path, y) for y in ROLLING_YEARS) if r],
             "monthly_path": [{"month": m, "return": round(r, 6)} for m, r in path],
-            "notes": _notes(confidence, n, catalogue[limiting], held, catalogue),
+            "notes": _notes(
+                confidence, n, catalogue[limiting], held, catalogue,
+                excludes=_excluded_episodes(months[0], months[-1]),
+            ),
         }
     except Exception as exc:
         log.exception("run_backtest failed: %s", exc)
         return {"ok": False, "error": str(exc)}
 
 
-def _notes(confidence: str, months: int, limiting: dict, held: list[str], catalogue: dict) -> list[str]:
+def _join(items: list[str]) -> str:
+    if len(items) == 1:
+        return items[0]
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _notes(
+    confidence: str,
+    months: int,
+    limiting: dict,
+    held: list[str],
+    catalogue: dict,
+    excludes: list[str] | None = None,
+) -> list[str]:
     notes: list[str] = []
     if confidence == "too_short":
         notes.append(
@@ -316,6 +385,13 @@ def _notes(confidence: str, months: int, limiting: dict, held: list[str], catalo
         caveat = catalogue[asset].get("caveat")
         if caveat:
             notes.append(f"{catalogue[asset]['label']}: {caveat}")
+    excludes = excludes or []
+    if excludes:
+        notes.append(
+            "This window leaves out " + _join(excludes) + ". Choosing a range that "
+            "misses the bad stretches is the most common way a backtest flatters a "
+            "mix, so it is worth knowing which ones are outside it."
+        )
     notes.append(
         "Returns are monthly and rebalanced monthly, gross of tax and of any "
         "cost beyond what is inside the funds themselves. Drawdowns measured on "

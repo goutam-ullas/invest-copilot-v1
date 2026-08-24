@@ -7643,3 +7643,186 @@ if _DIAGNOSE_PORTFOLIO_ENABLED:
     )
 
 _TOOL_STAGE.setdefault("diagnose_portfolio", "strategy")
+
+
+# ── Strategy lab ─────────────────────────────────────────────────────────────
+# Registered last so the lab surface can be removed as a block. The copilot
+# needs both halves: without a read it answers about a mix it cannot see, and
+# without a write every instruction ends in "here is what you should click".
+
+def _register_lab_tools() -> None:
+    from . import lab_tools
+
+    _MIX = {
+        "type": "object",
+        "description": "Asset id to weight. Percentages or fractions both work.",
+        "additionalProperties": {"type": "number"},
+    }
+
+    _register(
+        name="lab_asset_catalog",
+        description=(
+            "List every asset class the strategy lab can price, with how many months "
+            "of history each has and what caveat it carries. Call this FIRST when the "
+            "user asks what they can hold or why something is missing — several "
+            "series are far shorter than people assume."
+        ),
+        parameters={"type": "object", "properties": {}, "required": []},
+        handler=lab_tools.lab_asset_catalog,
+    )
+
+    _register(
+        name="lab_backtest_mix",
+        description=(
+            "Measure a mix of asset classes: compound return, volatility, Sharpe, "
+            "deepest fall and recovery, over the window its own holdings cover. "
+            "Optionally narrow the window. Research, not advice — it reports what a "
+            "mix did and never says whether to hold it."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "weights": _MIX,
+                "label": {"type": "string"},
+                "first_month": {"type": "string", "description": "YYYY-MM"},
+                "last_month": {"type": "string", "description": "YYYY-MM"},
+                "trailing_months": {"type": "integer"},
+            },
+            "required": ["weights"],
+        },
+        handler=lab_tools.lab_backtest_mix,
+    )
+
+    _register(
+        name="lab_century_mix",
+        description=(
+            "The same mix measured over the century record instead of the last "
+            "decade, using the legs that reach that far back. Answers 'what has "
+            "something shaped like this lived through' rather than 'what does this "
+            "mix do'. Says which distinctions the older data cannot see."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "weights": _MIX,
+                "first_year": {"type": "integer"},
+                "last_year": {"type": "integer"},
+            },
+            "required": ["weights"],
+        },
+        handler=lab_tools.lab_century_mix,
+    )
+
+    _register(
+        name="lab_stress_mix",
+        description=(
+            "What a mix did through each named stretch — the Covid crash, the 2022 "
+            "inflation shock, the hiking cycle, banking stress, the AI rally. Dated "
+            "windows that really happened, not a regime model."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"weights": _MIX},
+            "required": ["weights"],
+        },
+        handler=lab_tools.lab_stress_mix,
+    )
+
+    _register(
+        name="lab_adjust_mix",
+        description=(
+            "Apply a relative change to a mix — 'more gold', 'less US equity' — in "
+            "percentage points, and re-measure. The difference is taken from a named "
+            "holding, or from the largest one not being changed, and the answer says "
+            "which. ALWAYS report where the weight came from: silently rebalancing "
+            "changes a decision the user thought they were making."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "weights": _MIX,
+                "changes": {
+                    "type": "object",
+                    "description": "Asset id to change in percentage points, e.g. {\"gold\": 5}.",
+                    "additionalProperties": {"type": "number"},
+                },
+                "fund_from": {
+                    "type": "string",
+                    "description": "Asset to take the difference from. Defaults to the largest untouched holding.",
+                },
+            },
+            "required": ["weights", "changes"],
+        },
+        handler=lab_tools.lab_adjust_mix,
+    )
+
+    _register(
+        name="lab_explain_window",
+        description=(
+            "Explain why a mix's measurement window is as short as it is, which "
+            "holding is truncating it, and what the window and figures become "
+            "without that holding. Use whenever a user asks why the numbers cover "
+            "so little time, or why adding something changed everything."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"weights": _MIX},
+            "required": ["weights"],
+        },
+        handler=lab_tools.lab_explain_window,
+    )
+
+    _register(
+        name="lab_save_mix",
+        description=(
+            "Save a mix to the user's shelf so they can come back to it or compare "
+            "it later. Saving is cheap and reversible and commits them to nothing."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"label": {"type": "string"}, "weights": _MIX},
+            "required": ["label", "weights"],
+        },
+        handler=lab_tools.lab_save,
+    )
+
+    _register(
+        name="lab_list_shelf",
+        description="List the mixes the user has saved in the strategy lab.",
+        parameters={"type": "object", "properties": {}, "required": []},
+        handler=lab_tools.lab_list_shelf,
+    )
+
+    _register(
+        name="lab_compare_mixes",
+        description=(
+            "Measure several mixes side by side. Returns them in the order given "
+            "with no score and no winner, and flags when they cover different "
+            "windows — which makes the figures incomparable until narrowed."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "mixes": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"label": {"type": "string"}, "weights": _MIX},
+                        "required": ["weights"],
+                    },
+                },
+            },
+            "required": ["mixes"],
+        },
+        handler=lab_tools.lab_compare,
+    )
+
+    for name in (
+        "lab_asset_catalog", "lab_backtest_mix", "lab_century_mix", "lab_stress_mix",
+        "lab_adjust_mix", "lab_explain_window", "lab_save_mix", "lab_list_shelf",
+        "lab_compare_mixes",
+    ):
+        _TOOL_STAGE.setdefault(name, "strategy")
+
+
+_register_lab_tools()

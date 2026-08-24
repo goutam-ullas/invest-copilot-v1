@@ -296,3 +296,36 @@ def test_gold_and_commodities_are_their_own_legs_now():
     """They used to be folded into bills, which erased them entirely."""
     assert horizon.PROXY_SERIES["gold"] == ("WLD", "gold")
     assert horizon.PROXY_SERIES["commodities"] == ("WLD", "commodities")
+
+
+def test_the_century_window_narrows_and_names_what_it_excludes(monkeypatch, tmp_path):
+    """Same guard as the instrument horizon, and more necessary here.
+
+    There are more decades to pick from, so a range chosen to miss the bad ones
+    is both easier to construct and more flattering.
+    """
+    eng = create_engine(f"sqlite:///{tmp_path / 'cwin.db'}")
+    run_migrations(engine=eng)
+    import app.engines.century.returns as century_returns
+
+    with eng.connect() as conn:
+        for year in range(1900, 2021):
+            for country, cls in (("GLB", "equity"), ("USA", "bond_long")):
+                conn.execute(text(
+                    "INSERT INTO asset_return_annual (country_iso, year, asset_class, "
+                    "nominal_return, real_return, source, source_vintage) "
+                    "VALUES (:c, :y, :ac, 0.05, 0.03, 't', 'v0')"
+                ), {"c": country, "y": year, "ac": cls})
+        conn.commit()
+    monkeypatch.setattr(century_returns, "get_engine", lambda: eng)
+
+    mix = {"global_equity": 0.6, "nominal_bonds": 0.4}
+    full = horizon.century_view(mix)
+    assert full["window"]["is_narrowed"] is False
+    assert full["window"]["excludes"] == []
+
+    narrowed = horizon.century_view(mix, first_year=1983, last_year=2007)
+    assert narrowed["window"]["is_narrowed"] is True
+    assert narrowed["window"]["observations"] == 25
+    assert "the Depression" in narrowed["window"]["excludes"]
+    assert "the 1970s stagflation" in narrowed["window"]["excludes"]
