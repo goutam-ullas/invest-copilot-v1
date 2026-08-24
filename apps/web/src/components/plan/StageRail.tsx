@@ -12,9 +12,9 @@
 import React from "react";
 
 export const STAGES = [
-  { key: "position", label: "Your position", blurb: "What you actually hold" },
-  { key: "choices", label: "The choices", blurb: "What each mix has lived through" },
-  { key: "compare", label: "Compare", blurb: "Side by side, unranked" },
+  { key: "frontier", label: "The frontier", blurb: "Seven researched mixes, and what each lived through" },
+  { key: "compare", label: "Compare", blurb: "Two points, and what the step between them costs" },
+  { key: "build", label: "Build", blurb: "Move the sleeves and watch where it lands" },
   { key: "target", label: "Your target", blurb: "You choose, and say why" },
   { key: "path", label: "The path", blurb: "What getting there costs" },
   { key: "tracking", label: "Tracking", blurb: "What would change your mind" },
@@ -53,7 +53,7 @@ export function StageRail({
         // Everything already visited stays open, plus the next step. The first
         // three are always open because reading the evidence before committing
         // to anything is the point.
-        const available = !gated && index <= Math.max(reachedIndex + 1, 2);
+        const available = !gated && index <= Math.max(reachedIndex + 1, 3);
 
         return (
           <button

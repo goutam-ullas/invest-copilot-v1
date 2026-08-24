@@ -26,7 +26,7 @@ import {
   type TransitionPlan,
 } from "@/lib/client";
 import { Card, Caveat, ErrorNote, SectionHeading, Stat, pct, signedPct } from "./shared";
-import { SLEEVE_COLOURS, SleeveBar } from "./ChoicesStage";
+import { SLEEVE_COLOURS, SleeveBar } from "./FrontierStage";
 import { primaryButton } from "./PositionStage";
 
 export function TargetStage({

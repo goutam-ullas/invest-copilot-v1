@@ -13,7 +13,7 @@
 import React from "react";
 import type { TransitionPlan } from "@/lib/client";
 import { Card, Caveat, SectionHeading, money, pct } from "./shared";
-import { SLEEVE_COLOURS } from "./ChoicesStage";
+import { SLEEVE_COLOURS } from "./FrontierStage";
 
 const SLEEVE_ORDER = [
   "global_equity", "nominal_bonds", "inflation_linked_bonds",

@@ -98,7 +98,7 @@ def test_a_new_plan_has_no_target(db_engine):
     assert created["ok"] is True
     assert created["plan"]["target"] is None
     assert created["plan"]["rationale"] is None
-    assert created["plan"]["stage"] == "position"
+    assert created["plan"]["stage"] == "frontier"
 
 
 def test_the_snapshot_is_frozen_at_creation(db_engine):

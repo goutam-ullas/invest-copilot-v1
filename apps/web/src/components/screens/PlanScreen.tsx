@@ -25,8 +25,8 @@ import {
   type TransitionPlan,
 } from "@/lib/client";
 import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
-import { PositionStage } from "@/components/plan/PositionStage";
-import { ChoicesStage } from "@/components/plan/ChoicesStage";
+import { FrontierStage } from "@/components/plan/FrontierStage";
+import { BuildStage } from "@/components/plan/BuildStage";
 import { CompareStage } from "@/components/plan/CompareStage";
 import { TargetStage } from "@/components/plan/TargetStage";
 import { PathStage } from "@/components/plan/PathStage";
@@ -45,8 +45,12 @@ export function PlanScreen({
   onAskDawo?: (prompt: string) => void;
 }) {
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
-  const [stage, setStage] = React.useState<StageKey>("position");
-  const [inspecting, setInspecting] = React.useState<string | null>(null);
+  const [stage, setStage] = React.useState<StageKey>("frontier");
+  // The point a user said "start from this" on, carried into Build so the
+  // sliders open where they were looking rather than at a default.
+  const [seedPoint, setSeedPoint] = React.useState<string | null>(null);
+  // A mix built by hand, carried into Target so it can be committed as one.
+  const [customMix, setCustomMix] = React.useState<Record<string, number> | null>(null);
   const [error, setError] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
 
@@ -133,29 +137,27 @@ export function PlanScreen({
       />
 
       <div style={{ paddingTop: 28, paddingBottom: 64 }}>
-        {stage === "position" && plan.position && (
-          <PositionStage
-            position={plan.position}
-            currency={plan.base_currency}
-            accountId={plan.account_id}
-            onOpenSymbol={onOpenResearch}
-            onNext={() => goTo("choices")}
-          />
-        )}
-        {stage === "choices" && (
-          <ChoicesStage
+        {stage === "frontier" && (
+          <FrontierStage
             onNext={() => goTo("compare")}
-            onInspect={(point) => {
-              setInspecting(point);
-              goTo("target");
+            onBuildFrom={(point) => {
+              setSeedPoint(point);
+              goTo("build");
             }}
           />
         )}
-        {stage === "compare" && <CompareStage onNext={() => goTo("target")} />}
+        {stage === "compare" && <CompareStage onNext={() => goTo("build")} />}
+        {stage === "build" && (
+          <BuildStage
+            seedPoint={seedPoint}
+            onUseMix={setCustomMix}
+            onNext={() => goTo("target")}
+          />
+        )}
         {stage === "target" && (
           <TargetStage
             plan={plan}
-            initialPoint={inspecting}
+            initialPoint={seedPoint}
             onSaved={(saved) => {
               setPlan(saved);
               setStage("path");

@@ -36,7 +36,10 @@ log = logging.getLogger(__name__)
 
 ENGINE_VERSION = "transition_plan:v1"
 
-STAGES = ("position", "choices", "compare", "target", "path", "tracking")
+# "position" was dropped: it duplicated the Portfolio and Positions surfaces,
+# which do it better. The flow now starts where it is actually useful — at the
+# frontier — and "build" is where a mix off the frontier gets tried.
+STAGES = ("frontier", "compare", "build", "target", "path", "tracking")
 
 # Concentration bands. Descriptive only: a band is a fact about the
 # portfolio, not a verdict on it, and none of them carries an instruction.
@@ -183,7 +186,7 @@ def create_plan(
                     "INSERT INTO transition_plan "
                     "(user_id, account_id, name, stage, residence, base_currency, "
                     " snapshot_json, created_at, updated_at) "
-                    "VALUES (:uid, :acct, :name, 'position', :res, :ccy, :snap, :now, :now)"
+                    "VALUES (:uid, :acct, :name, 'frontier', :res, :ccy, :snap, :now, :now)"
                 ),
                 {
                     "uid": user_id, "acct": account_id, "name": name,

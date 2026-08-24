@@ -16,7 +16,7 @@
 import React from "react";
 import { getFrontier, type Frontier, type RiskPoint } from "@/lib/client";
 import { Card, Caveat, SectionHeading, pct, signedPct } from "./shared";
-import { SleeveBar } from "./ChoicesStage";
+import { SleeveBar } from "./FrontierStage";
 import { primaryButton } from "./PositionStage";
 
 export function CompareStage({ onNext }: { onNext: () => void }) {
@@ -153,7 +153,7 @@ export function CompareStage({ onNext }: { onNext: () => void }) {
 
       <div>
         <button type="button" onClick={onNext} style={primaryButton}>
-          Choose your point →
+          Build your own mix →
         </button>
       </div>
     </div>

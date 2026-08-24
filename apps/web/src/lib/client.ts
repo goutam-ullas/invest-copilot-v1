@@ -5270,6 +5270,50 @@ export async function getRiskPoint(
   return fetchJson(`/transition/frontier/${encodeURIComponent(point)}${q}`);
 }
 
+export type ScatterPoint = {
+  point: string;
+  volatility: number;
+  annualised_return: number;
+  max_drawdown: number | null;
+  equity_share: number;
+};
+
+export async function getFrontierScatter(
+  country = "USA",
+  basis: "real" | "nominal" = "real"
+): Promise<{
+  modern: ScatterPoint[];
+  deep: ScatterPoint[];
+  axes: { x: string; y: string; note: string };
+}> {
+  return fetchJson(
+    `/transition/frontier-scatter?country=${encodeURIComponent(country)}&basis=${basis}`
+  );
+}
+
+export async function evaluateCustomMix(body: {
+  sleeves: Record<string, number>;
+  country?: string;
+  basis?: "real" | "nominal";
+  label?: string;
+}): Promise<{
+  label: string;
+  sleeves: Record<string, number>;
+  equity_share: number;
+  deep_proxy: Record<string, number>;
+  deep_history: AllocationEvidence;
+  modern: null;
+  modern_absence_reason: string;
+  nearest_points: { point: string; equity_share: number; modern: any; deep_history: any }[];
+  proxy_note: string;
+}> {
+  return fetchJson("/transition/frontier-custom", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export async function getEvidenceCoverage(): Promise<{
   countries: { country_iso: string; year_min: number; year_max: number; observations: number }[];
   series: { asset_class: string; display_name: string; definition: string; is_total_return: number; caveat: string | null }[];
