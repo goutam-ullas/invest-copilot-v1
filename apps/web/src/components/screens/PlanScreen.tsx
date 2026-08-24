@@ -1,0 +1,190 @@
+"use client";
+
+/**
+ * The transition flow, as a screen inside the app shell.
+ *
+ * This used to be a standalone page with its own centred container, which is
+ * why it read as a different product bolted on beside the real one. It now
+ * lives where every other surface lives — same shell, same rail, same chat
+ * panel alongside — so the Ask Dawo rail can be pointed at the stage you are
+ * actually on, and so moving between a holding's research and the plan that
+ * holding belongs to is one continuous thing.
+ *
+ * The stage rail stays. It is the one piece of navigation this flow adds, and
+ * it is doing different work from the app rail: the app rail says which
+ * surface you are on, the stage rail says how far through a single decision
+ * you have got.
+ */
+
+import React from "react";
+import {
+  createTransitionPlan,
+  getTransitionPlan,
+  listTransitionPlans,
+  setTransitionStage,
+  type TransitionPlan,
+} from "@/lib/client";
+import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
+import { PositionStage } from "@/components/plan/PositionStage";
+import { ChoicesStage } from "@/components/plan/ChoicesStage";
+import { CompareStage } from "@/components/plan/CompareStage";
+import { TargetStage } from "@/components/plan/TargetStage";
+import { PathStage } from "@/components/plan/PathStage";
+import { TrackingStage } from "@/components/plan/TrackingStage";
+import { ErrorNote } from "@/components/plan/shared";
+
+export function PlanScreen({
+  onOpenResearch,
+  onUploadCSV,
+  onConnectBroker,
+  onAskDawo,
+}: {
+  onOpenResearch?: (symbol: string) => void;
+  onUploadCSV?: () => void;
+  onConnectBroker?: () => void;
+  onAskDawo?: (prompt: string) => void;
+}) {
+  const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
+  const [stage, setStage] = React.useState<StageKey>("position");
+  const [inspecting, setInspecting] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<any>(null);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const existing = await listTransitionPlans();
+        const first = existing.plans[0];
+        const loaded = first
+          ? await getTransitionPlan(first.id)
+          : await createTransitionPlan({ base_currency: "USD" });
+        if (cancelled) return;
+        setPlan(loaded.plan);
+        setStage(loaded.plan.stage as StageKey);
+      } catch (err) {
+        if (!cancelled) setError(err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const goTo = React.useCallback(
+    async (next: StageKey) => {
+      setStage(next);
+      if (!plan) return;
+      const current = STAGES.findIndex((s) => s.key === plan.stage);
+      const target = STAGES.findIndex((s) => s.key === next);
+      // Only forward progress is recorded: revisiting the evidence after
+      // choosing a target must not un-choose it.
+      if (target > current) {
+        try {
+          setPlan((await setTransitionStage(plan.id, next)).plan);
+        } catch {
+          /* the stage is a bookmark, not a gate — a failed write is not fatal */
+        }
+      }
+    },
+    [plan]
+  );
+
+  if (loading) {
+    return <Frame><div style={{ color: "var(--muted)", padding: 48 }}>Loading your plan…</div></Frame>;
+  }
+
+  if (error || !plan) {
+    return (
+      <Frame>
+        <div style={{ display: "grid", gap: 16, maxWidth: 620, paddingTop: 24 }}>
+          <h2 style={{ fontSize: 20, margin: 0, color: "var(--text)" }}>No portfolio yet</h2>
+          <p style={{ color: "var(--text-2)", fontSize: 14, lineHeight: 1.7, margin: 0 }}>
+            A plan starts from what you hold. Import a CSV or connect a broker, and this
+            becomes a record of the decision rather than a blank form.
+          </p>
+          {error && <ErrorNote detail={error} />}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            {onUploadCSV && (
+              <button type="button" onClick={onUploadCSV} style={cta}>Import a CSV</button>
+            )}
+            {onConnectBroker && (
+              <button type="button" onClick={onConnectBroker} style={{ ...cta, background: "transparent", color: "var(--accent)", border: "1px solid var(--border)" }}>
+                Connect a broker
+              </button>
+            )}
+          </div>
+        </div>
+      </Frame>
+    );
+  }
+
+  const hasTarget = Boolean(plan.target?.weights);
+
+  return (
+    <Frame>
+      <StageRail
+        active={stage}
+        reached={plan.stage as StageKey}
+        hasTarget={hasTarget}
+        onSelect={goTo}
+      />
+
+      <div style={{ paddingTop: 28, paddingBottom: 64 }}>
+        {stage === "position" && plan.position && (
+          <PositionStage
+            position={plan.position}
+            currency={plan.base_currency}
+            accountId={plan.account_id}
+            onOpenSymbol={onOpenResearch}
+            onNext={() => goTo("choices")}
+          />
+        )}
+        {stage === "choices" && (
+          <ChoicesStage
+            onNext={() => goTo("compare")}
+            onInspect={(point) => {
+              setInspecting(point);
+              goTo("target");
+            }}
+          />
+        )}
+        {stage === "compare" && <CompareStage onNext={() => goTo("target")} />}
+        {stage === "target" && (
+          <TargetStage
+            plan={plan}
+            initialPoint={inspecting}
+            onSaved={(saved) => {
+              setPlan(saved);
+              setStage("path");
+            }}
+          />
+        )}
+        {stage === "path" && (
+          <PathStage planId={plan.id} currency={plan.base_currency} onNext={() => goTo("tracking")} />
+        )}
+        {stage === "tracking" && <TrackingStage plan={plan} currency={plan.base_currency} />}
+      </div>
+    </Frame>
+  );
+}
+
+/** The content column already provides the scroll and the chrome; this just
+ *  sets the reading measure so long prose does not run the full width. */
+function Frame({ children }: { children: React.ReactNode }) {
+  return <div style={{ padding: "0 16px 16px", maxWidth: 1100 }}>{children}</div>;
+}
+
+const cta: React.CSSProperties = {
+  appearance: "none",
+  background: "var(--accent)",
+  color: "#fff",
+  border: "none",
+  borderRadius: 8,
+  padding: "10px 16px",
+  fontSize: 13.5,
+  fontWeight: 600,
+  cursor: "pointer",
+};

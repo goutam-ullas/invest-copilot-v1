@@ -1,14 +1,23 @@
 "use client";
 
 /**
- * Small pieces shared across the stages.
+ * Shared pieces for the transition flow, built on the app's design tokens.
  *
- * The formatting helpers matter more than they look. A percentage rendered
- * to four decimals reads as precision the underlying annual data does not
- * have, and a drawdown shown without its sign has been seen as a gain.
+ * These were originally hand-rolled with their own type scale — 24px section
+ * headings, 22px stat values — which is why the flow read like a marketing
+ * page dropped into a dense analyst tool. Everything now routes through
+ * `ds/tokens` and `ds/Card`, so the flow inherits the same rhythm as the
+ * symbol page and the portfolio screen and changes with them.
+ *
+ * The formatting helpers are the exception and stay local, because they
+ * encode judgements specific to this surface: a percentage rendered to four
+ * decimals implies precision the annual data does not have, and a drawdown
+ * shown without its sign has been read as a gain.
  */
 
 import React from "react";
+import { Card as DsCard } from "@/components/ds/Card";
+import { RADIUS, SPACE, TYPE } from "@/components/ds/tokens";
 
 export const ASSET_LABELS: Record<string, string> = {
   equity: "Equity",
@@ -39,27 +48,22 @@ export function money(value: number | null | undefined, currency = "USD"): strin
   return `${value < 0 ? "−" : ""}${symbol}${compact.replace("-", "")}`;
 }
 
+/** Thin pass-through to the app's card so the flow cannot drift from it. */
 export function Card({
   children,
-  className = "",
-  as: Tag = "section",
+  padding = "14px 16px",
+  style,
 }: {
   children: React.ReactNode;
   className?: string;
+  padding?: string;
   as?: any;
+  style?: React.CSSProperties;
 }) {
   return (
-    <Tag
-      className={className}
-      style={{
-        background: "var(--card)",
-        border: "1px solid var(--border)",
-        borderRadius: 12,
-        boxShadow: "var(--elev-1)",
-      }}
-    >
+    <DsCard padding={padding} style={style}>
       {children}
-    </Tag>
+    </DsCard>
   );
 }
 
@@ -73,34 +77,11 @@ export function SectionHeading({
   lede?: string;
 }) {
   return (
-    <header style={{ display: "grid", gap: 8, marginBottom: 20 }}>
-      {eyebrow && (
-        <div
-          style={{
-            fontSize: 11,
-            letterSpacing: "0.12em",
-            textTransform: "uppercase",
-            color: "var(--muted)",
-            fontWeight: 600,
-          }}
-        >
-          {eyebrow}
-        </div>
-      )}
-      <h2
-        style={{
-          fontSize: 24,
-          fontWeight: 650,
-          margin: 0,
-          color: "var(--text)",
-          letterSpacing: "-0.01em",
-          textWrap: "balance",
-        }}
-      >
-        {title}
-      </h2>
+    <header style={{ display: "grid", gap: SPACE.sm, marginBottom: SPACE.xl }}>
+      {eyebrow && <div style={TYPE.microLabel}>{eyebrow}</div>}
+      <h2 style={{ ...TYPE.sectionTitle, margin: 0, textWrap: "balance" }}>{title}</h2>
       {lede && (
-        <p style={{ margin: 0, color: "var(--text-2)", fontSize: 14, maxWidth: "62ch", lineHeight: 1.6 }}>
+        <p style={{ ...TYPE.body, color: "var(--text-2)", margin: 0, maxWidth: "68ch" }}>
           {lede}
         </p>
       )}
@@ -108,18 +89,16 @@ export function SectionHeading({
   );
 }
 
-/** A statement about how a number was measured. Not decoration — it changes
- *  how the number should be read, so it is placed with the number. */
+/** A statement about how a number was measured — placed with the number,
+ *  because it changes how the number should be read. */
 export function Caveat({ children }: { children: React.ReactNode }) {
   return (
     <p
       style={{
+        ...TYPE.caption,
         margin: 0,
-        fontSize: 12.5,
-        lineHeight: 1.6,
-        color: "var(--muted)",
         borderLeft: "2px solid var(--border)",
-        paddingLeft: 12,
+        paddingLeft: SPACE.md,
       }}
     >
       {children}
@@ -144,20 +123,12 @@ export function Stat({
         : tone === "warn" ? "var(--tone-warn)"
           : "var(--text)";
   return (
-    <div style={{ display: "grid", gap: 4 }}>
-      <div style={{ fontSize: 11.5, color: "var(--muted)", letterSpacing: "0.02em" }}>{label}</div>
-      <div
-        style={{
-          fontSize: 22,
-          fontWeight: 600,
-          color,
-          fontVariantNumeric: "tabular-nums",
-          letterSpacing: "-0.01em",
-        }}
-      >
+    <div style={{ display: "grid", gap: SPACE.xs }}>
+      <div style={TYPE.microLabel}>{label}</div>
+      <div style={{ fontSize: "1.05rem", fontWeight: 600, color, ...TYPE.numeric, letterSpacing: "-0.01em" }}>
         {value}
       </div>
-      {hint && <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{hint}</div>}
+      {hint && <div style={TYPE.caption}>{hint}</div>}
     </div>
   );
 }
@@ -169,13 +140,11 @@ export function ErrorNote({ detail }: { detail: any }) {
     <div
       role="alert"
       style={{
+        ...TYPE.body,
         background: "var(--tone-warn-bg)",
         border: "1px solid var(--tone-warn-border)",
-        borderRadius: 10,
-        padding: "12px 14px",
-        fontSize: 13.5,
-        lineHeight: 1.6,
-        color: "var(--text)",
+        borderRadius: RADIUS.inner,
+        padding: "10px 12px",
       }}
     >
       {message}
@@ -183,11 +152,11 @@ export function ErrorNote({ detail }: { detail: any }) {
   );
 }
 
-/** Horizontal weight bar. Used for both the current mix and the chosen one so
+/** Horizontal weight bar, used for both the current mix and the chosen one so
  *  the eye can compare them without reading two tables. */
 export function WeightBar({
   weights,
-  height = 10,
+  height = 8,
 }: {
   weights: Record<string, number>;
   height?: number;
@@ -197,13 +166,14 @@ export function WeightBar({
     bond_long: "var(--tone-good)",
     bill: "var(--muted)",
   };
-  // Canonical order, so the bar and every label list beside it agree. Object
-  // key order is alphabetical here, which would put bonds before equity in the
-  // bar and equity before bonds in the legend.
+  // Canonical order, so the bar and every legend beside it agree. Object key
+  // order is alphabetical, which would put bonds first in one and equity first
+  // in the other.
   const order = ["equity", "bond_long", "bill"];
   const entries = Object.entries(weights)
     .filter(([, w]) => w > 0.0001)
     .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
+
   return (
     <div
       style={{

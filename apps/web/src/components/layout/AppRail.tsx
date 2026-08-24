@@ -57,6 +57,7 @@ const ICON = {
   ideas: "ideas",
   themes: "themes",
   trackAlong: "trackAlong",
+  plan: "goal",
   ipo: "ipo",
   markets: "markets",
   saved: "saved",
@@ -65,42 +66,11 @@ const ICON = {
 
 // Labels from the canonical VIEW_TITLES map (rail owns the icons + screen wiring).
 const NAV_ITEMS: NavItem[] = [
-  { label: VIEW_TITLES.updates, view: "updates", screen: "updates", icon: ICON.today },
+  // The transition flow is the product, so it leads the rail.
+  { label: VIEW_TITLES.plan, view: "plan", screen: "plan", icon: ICON.plan },
   { label: VIEW_TITLES.portfolio, view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
   { label: VIEW_TITLES.positions, view: "positions", icon: ICON.positions },
 ];
-
-// IA simplification (2026-06-18): the tech-professional persona thinks
-// bottom-up (specific names), not IPO-speculation or top-down macro. Under
-// NEXT_PUBLIC_SIMPLE_NAV (default on; `=0` reverts to the full 6-tab rail), the
-// primary rail keeps Today/Portfolio/Positions/Ideas and demotes IPOs + Markets
-// into a "More" popover. All views still route — only the rail rendering changes.
-const SIMPLE_NAV = process.env.NEXT_PUBLIC_SIMPLE_NAV !== "0";
-const SECONDARY_VIEWS: ViewId[] = ["ipo", "sectors"];
-const PRIMARY_NAV = NAV_ITEMS.filter((n) => !SECONDARY_VIEWS.includes(n.view));
-const MORE_NAV = NAV_ITEMS.filter((n) => SECONDARY_VIEWS.includes(n.view));
-
-// Macro Desk — two first-class, rd-gated primary nav items: "Markets" (the READ
-// front page) and "Deploy" (the ACT surface — "I have $X to deploy" → a plan,
-// the activation wedge under test). Both flag-off-hidden (rd-gated below) so the
-// rail stays byte-identical; Markets routes via screen=#markets, Deploy via
-// screen=#deploy (both mirrored to rightView). Deploy is ALSO reachable from
-// Markets' "Ready to deploy →" CTA + the chat trigger — but a tested wedge needs
-// to be discoverable on its own, so it gets its own rail item.
-const MARKETS_NAV: NavItem = { label: VIEW_TITLES.markets, view: "markets", screen: "markets", icon: ICON.markets };
-const DEPLOY_NAV: NavItem = { label: VIEW_TITLES.deploy, view: "deploy", screen: "deploy", icon: ICON.deploy };
-
-// Under the redesign, IPOs is promoted out of "More" to sit beside Markets on
-// the primary rail. With Sectors now folded into Markets, "More" would hold
-// only IPOs — so it's emptied + hidden under `rd`. Flag-off keeps the
-// SIMPLE_NAV "More" popover (IPOs + Sectors) byte-identical.
-const IPO_NAV: NavItem = { label: VIEW_TITLES.ipo, view: "ipo", icon: ICON.ipo };
-
-// Themes — the comprehension DISCOVERY surface (research-not-advice). Its own
-// working-surface view (no `screen`), sitting beside Ideas: browse durable secular
-// themes → value chain → non-obvious second-order "picks & shovels", crowded down-rank,
-// mechanism + falsifiers, all behind a verification gate. Routes via onChangeView.
-const THEMES_NAV: NavItem = { label: VIEW_TITLES.themes, view: "themes", icon: ICON.themes };
 
 // Track-Along — the quant-book verifiability + replication surface (research-not-advice). Its own
 // working-surface view (no `screen`), sitting beside Themes: the model's current pod weights, monthly
@@ -117,18 +87,15 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
-  // Rail order (rd): Today · Portfolio · Positions · Deploy · Ideas · IPOs ·
-  // Markets — grouped by job: daily check-in -> your holdings -> the Deploy
-  // activation wedge -> the down-ranked Ideas feed -> niche IPOs -> Markets (the
-  // macro desk READ) demoted to last. "More" disappears (it would be empty now
-  // that Sectors folds into Markets). Flag-off keeps the SIMPLE_NAV behavior
-  // (PRIMARY + "More" holding IPOs + Sectors) byte-identical.
-  const rdCore = PRIMARY_NAV.filter((n) => n.view !== "ideas"); // Today, Portfolio, Positions
-  const rdIdeas = PRIMARY_NAV.filter((n) => n.view === "ideas"); // [Ideas]
-  const railItems: NavItem[] = SIMPLE_NAV
-    ? (rd ? [...rdCore, DEPLOY_NAV, ...rdIdeas, THEMES_NAV, TRACKALONG_NAV, IPO_NAV, MARKETS_NAV] : [...PRIMARY_NAV, THEMES_NAV, TRACKALONG_NAV])
-    : (rd ? [...NAV_ITEMS.filter((n) => n.view !== "sectors"), THEMES_NAV, TRACKALONG_NAV, DEPLOY_NAV, MARKETS_NAV] : [...NAV_ITEMS, THEMES_NAV, TRACKALONG_NAV]);
-  const moreItems: NavItem[] = SIMPLE_NAV && !rd ? MORE_NAV : [];
+  // Rail order: Transition · Portfolio · Positions · Track-Along.
+  //
+  // Everything else this rail used to carry — Ideas, IPOs, Sectors, Themes,
+  // Markets, Deploy — pointed at idea-generation surfaces the cut removed, and
+  // a nav item that navigates to a blank column is worse than no item at all.
+  // Track-Along stays because it still renders and it is the evidence that the
+  // research behind the transition flow is real.
+  const railItems: NavItem[] = [...NAV_ITEMS, TRACKALONG_NAV];
+  const moreItems: NavItem[] = [];
 
   useEffect(() => {
     if (!menu) return;
@@ -245,7 +212,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
               <>
                 <button
                   type="button"
-                  className={`navRailBtn${(menu === "more" || (rightView && SECONDARY_VIEWS.includes(rightView))) ? " navRailBtnActive" : ""}`}
+                  className={`navRailBtn${menu === "more" ? " navRailBtnActive" : ""}`}
                   onClick={() => setMenu((m) => (m === "more" ? null : "more"))}
                   title="More"
                   aria-label="More"
@@ -273,7 +240,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
               </>
             )}
 
-            <WorkspaceSwitcher railMenu hideWhenEmpty={SIMPLE_NAV} />
+            <WorkspaceSwitcher railMenu hideWhenEmpty />
 
             <div className="navRailDivider" />
 

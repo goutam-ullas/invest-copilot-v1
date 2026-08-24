@@ -65,7 +65,7 @@ export function CompareStage({ onNext }: { onNext: () => void }) {
 
       <Card>
         <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 640 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", minWidth: 640 }}>
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border)" }}>
                 <th scope="col" style={{ ...head, textAlign: "left", width: 190 }} />
@@ -109,7 +109,7 @@ export function CompareStage({ onNext }: { onNext: () => void }) {
                           colSpan={4}
                           style={{
                             padding: "16px 16px 6px",
-                            fontSize: 11,
+                            fontSize: "0.62rem",
                             letterSpacing: "0.08em",
                             textTransform: "uppercase",
                             color: "var(--muted)",
@@ -123,7 +123,7 @@ export function CompareStage({ onNext }: { onNext: () => void }) {
                     <tr style={{ borderBottom: "1px solid var(--border-soft)" }}>
                       <th
                         scope="row"
-                        style={{ padding: "11px 16px", textAlign: "left", fontWeight: 500, color: "var(--text-2)", fontSize: 13 }}
+                        style={{ padding: "9px 12px", textAlign: "left", fontWeight: 500, color: "var(--text-2)", fontSize: 13 }}
                       >
                         {row.label}
                       </th>
@@ -166,13 +166,13 @@ export const selectStyle: React.CSSProperties = {
   border: "1px solid var(--border)",
   borderRadius: 8,
   padding: "8px 10px",
-  fontSize: 13,
+  fontSize: "0.78rem",
   width: "100%",
 };
 
 const head: React.CSSProperties = {
-  padding: "12px 16px",
-  fontSize: 11,
+  padding: "9px 12px",
+  fontSize: "0.62rem",
   letterSpacing: "0.06em",
   textTransform: "uppercase",
   color: "var(--muted)",
@@ -180,7 +180,7 @@ const head: React.CSSProperties = {
 };
 
 const valueCell: React.CSSProperties = {
-  padding: "11px 16px",
+  padding: "9px 12px",
   fontVariantNumeric: "tabular-nums",
   color: "var(--text)",
   fontWeight: 500,

@@ -97,7 +97,7 @@ export function TargetStage({
 
       {frontier && (
         <Card>
-          <div style={{ padding: 20, display: "grid", gap: 18 }}>
+          <div style={{ padding: 16, display: "grid", gap: 18 }}>
             <div
               style={{
                 display: "grid",
@@ -126,7 +126,7 @@ export function TargetStage({
                   >
                     <span
                       style={{
-                        fontSize: 13.5,
+                        fontSize: "0.8rem",
                         fontWeight: isActive ? 650 : 500,
                         color: isActive ? "var(--text)" : "var(--text-2)",
                         fontVariantNumeric: "tabular-nums",
@@ -134,14 +134,14 @@ export function TargetStage({
                     >
                       {p.point}
                     </span>
-                    <span style={{ fontSize: 11, color: "var(--muted)" }}>
+                    <span style={{ fontSize: "0.62rem", color: "var(--muted)" }}>
                       {Math.round(p.equity_share * 100)}%
                     </span>
                   </button>
                 );
               })}
             </div>
-            <div style={{ fontSize: 12, color: "var(--muted)", textAlign: "center" }}>
+            <div style={{ fontSize: "0.7rem", color: "var(--muted)", textAlign: "center" }}>
               less variance ← equity share → more variance
             </div>
           </div>
@@ -151,8 +151,8 @@ export function TargetStage({
       {point && (
         <div style={{ display: "grid", gap: 20, gridTemplateColumns: "minmax(300px, 1fr) minmax(300px, 1.1fr)" }}>
           <Card>
-            <div style={{ padding: 20, display: "grid", gap: 18, alignContent: "start" }}>
-              <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+            <div style={{ padding: 16, display: "grid", gap: 18, alignContent: "start" }}>
+              <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
                 What {point.point} has lived through
               </div>
               <div style={{ display: "grid", gap: 18, gridTemplateColumns: "1fr 1fr" }}>
@@ -180,9 +180,9 @@ export function TargetStage({
           </Card>
 
           <Card>
-            <div style={{ padding: 20, display: "grid", gap: 16, alignContent: "start" }}>
+            <div style={{ padding: 16, display: "grid", gap: 16, alignContent: "start" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-                <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+                <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
                   What you would hold
                 </div>
                 <select
@@ -195,7 +195,7 @@ export function TargetStage({
                     border: "1px solid var(--border)",
                     borderRadius: 7,
                     padding: "5px 8px",
-                    fontSize: 12,
+                    fontSize: "0.7rem",
                   }}
                 >
                   <option value="">No country set</option>
@@ -211,7 +211,7 @@ export function TargetStage({
                 {(translation?.sleeves ?? []).map((sleeve) => (
                   <div key={sleeve.sleeve} style={{ display: "grid", gap: 4 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
-                      <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, fontWeight: 550 }}>
+                      <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: "0.8rem", fontWeight: 550 }}>
                         <span
                           aria-hidden
                           style={{
@@ -225,13 +225,13 @@ export function TargetStage({
                         {pct(sleeve.weight, 1)}
                       </span>
                     </div>
-                    <div style={{ fontSize: 12.5, color: "var(--text-2)", lineHeight: 1.55 }}>
+                    <div style={{ fontSize: "0.74rem", color: "var(--text-2)", lineHeight: 1.55 }}>
                       {sleeve.held_as}
                     </div>
                     {sleeve.friction && (
                       <div
                         style={{
-                          fontSize: 12, lineHeight: 1.55, color: "var(--text-2)",
+                          fontSize: "0.7rem", lineHeight: 1.55, color: "var(--text-2)",
                           background: "var(--tone-warn-bg)",
                           border: "1px solid var(--tone-warn-border)",
                           borderRadius: 7, padding: "8px 10px", marginTop: 2,
@@ -256,10 +256,10 @@ export function TargetStage({
       )}
 
       <Card>
-        <div style={{ padding: 20, display: "grid", gap: 12 }}>
+        <div style={{ padding: 16, display: "grid", gap: 12 }}>
           <label htmlFor="rationale" style={{ display: "grid", gap: 6 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text)" }}>Why this point?</span>
-            <span style={{ fontSize: 12.5, color: "var(--muted)", lineHeight: 1.6, maxWidth: "62ch" }}>
+            <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>Why this point?</span>
+            <span style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.6, maxWidth: "62ch" }}>
               This is your record, not ours. In a year the letters and percentages alone
               will not tell you what you were trying to achieve — write the sentence that will.
             </span>
@@ -276,7 +276,7 @@ export function TargetStage({
               border: "1px solid var(--border)",
               borderRadius: 8,
               padding: "12px 14px",
-              fontSize: 14,
+              fontSize: "0.84rem",
               lineHeight: 1.6,
               resize: "vertical",
               fontFamily: "inherit",
@@ -297,7 +297,7 @@ export function TargetStage({
           {saving ? "Saving…" : `Save ${selected} as my target →`}
         </button>
         {tooShort && (
-          <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+          <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
             A target is saved with the reason for it.
           </span>
         )}

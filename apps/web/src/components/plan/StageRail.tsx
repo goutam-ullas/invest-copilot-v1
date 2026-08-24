@@ -67,11 +67,11 @@ export function StageRail({
               background: "transparent",
               border: "none",
               borderBottom: `2px solid ${isActive ? "var(--accent)" : "transparent"}`,
-              padding: "12px 16px 11px",
+              padding: "9px 13px 8px",
               cursor: available ? "pointer" : "not-allowed",
               opacity: available ? 1 : 0.4,
               color: isActive ? "var(--text)" : "var(--text-2)",
-              fontSize: 13.5,
+              fontSize: "0.8rem",
               fontWeight: isActive ? 600 : 500,
               whiteSpace: "nowrap",
               textAlign: "left",
@@ -83,7 +83,7 @@ export function StageRail({
               <span
                 aria-hidden
                 style={{
-                  fontSize: 10.5,
+                  fontSize: "0.62rem",
                   fontVariantNumeric: "tabular-nums",
                   color: "var(--muted)",
                   minWidth: 12,

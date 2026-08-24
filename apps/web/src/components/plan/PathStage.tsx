@@ -61,7 +61,7 @@ export function PathStage({
       <div style={{ display: "grid", gap: 24 }}>
         <SectionHeading eyebrow="Stage five" title="You are already there" />
         <Card>
-          <div style={{ padding: 20, color: "var(--text-2)", fontSize: 14 }}>
+          <div style={{ padding: 16, color: "var(--text-2)", fontSize: 14 }}>
             Nothing needs to be sold to reach the target you chose. The tracking stage is
             where this becomes useful — it watches for the drift that would change that.
           </div>
@@ -86,8 +86,8 @@ export function PathStage({
       />
 
       <Card>
-        <div style={{ padding: 20, display: "grid", gap: 16 }}>
-          <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+        <div style={{ padding: 16, display: "grid", gap: 16 }}>
+          <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
             The distance
           </div>
           <div style={{ display: "grid", gap: 12 }}>
@@ -130,7 +130,7 @@ export function PathStage({
       </Card>
 
       <div>
-        <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 12 }}>
+        <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 12 }}>
           The routes — shown side by side, deliberately unranked
         </div>
         <div
@@ -148,11 +148,11 @@ export function PathStage({
 
       {path.lots_approaching_long_term.length > 0 && (
         <Card>
-          <div style={{ padding: 20, display: "grid", gap: 12 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text)" }}>
+          <div style={{ padding: 16, display: "grid", gap: 12 }}>
+            <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>
               Lots about to change tax treatment
             </div>
-            <p style={{ margin: 0, fontSize: 13, color: "var(--text-2)", lineHeight: 1.6, maxWidth: "62ch" }}>
+            <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.6, maxWidth: "62ch" }}>
               These holdings cross into long-term treatment shortly. Selling before or after
               that date changes the rate on the same gain — it is the one place where waiting
               a short time changes the arithmetic materially.
@@ -163,7 +163,7 @@ export function PathStage({
                   key={lot.lot_id}
                   style={{
                     display: "flex", justifyContent: "space-between", gap: 12,
-                    fontSize: 13, padding: "10px 12px",
+                    fontSize: "0.78rem", padding: "10px 12px",
                     background: "var(--card2)", borderRadius: 8,
                   }}
                 >
@@ -183,11 +183,11 @@ export function PathStage({
 
       {path.target_translation && (
         <Card>
-          <div style={{ padding: 20, display: "grid", gap: 14 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+          <div style={{ padding: 16, display: "grid", gap: 14 }}>
+            <div style={{ fontSize: "0.8rem", fontWeight: 600 }}>
               What you would be buying into
             </div>
-            <p style={{ margin: 0, fontSize: 13, color: "var(--text-2)", lineHeight: 1.6, maxWidth: "66ch" }}>
+            <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.6, maxWidth: "66ch" }}>
               The sleeves above are categories, not funds. Which specific fund fills each
               one is a decision about a particular security and stays yours.
             </p>
@@ -200,11 +200,11 @@ export function PathStage({
                       {pct(sleeve.weight, 1)}
                     </span>
                   </div>
-                  <div style={{ fontSize: 12.5, color: "var(--text-2)", lineHeight: 1.5 }}>
+                  <div style={{ fontSize: "0.74rem", color: "var(--text-2)", lineHeight: 1.5 }}>
                     {sleeve.held_as}
                   </div>
                   {sleeve.friction && (
-                    <div style={{ fontSize: 12, color: "var(--tone-warn)", lineHeight: 1.5 }}>
+                    <div style={{ fontSize: "0.7rem", color: "var(--tone-warn)", lineHeight: 1.5 }}>
                       {sleeve.friction.detail}
                     </div>
                   )}
@@ -217,16 +217,16 @@ export function PathStage({
 
       {path.cross_border_flags.length > 0 && (
         <Card>
-          <div style={{ padding: 20, display: "grid", gap: 14 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+          <div style={{ padding: 16, display: "grid", gap: 14 }}>
+            <div style={{ fontSize: "0.8rem", fontWeight: 600 }}>
               Rules that apply to you specifically
             </div>
             {path.cross_border_flags.map((flag) => (
               <div key={flag.regime} style={{ display: "grid", gap: 4 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--accent)" }}>
+                <div style={{ fontSize: "0.74rem", fontWeight: 600, color: "var(--accent)" }}>
                   {flag.applies_to}
                 </div>
-                <div style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.6, maxWidth: "68ch" }}>
+                <div style={{ fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.6, maxWidth: "68ch" }}>
                   {flag.consequence}
                 </div>
               </div>
@@ -253,10 +253,10 @@ export function PathStage({
 function RouteCard({ route, currency }: { route: TransitionRoute; currency: string }) {
   return (
     <Card>
-      <div style={{ padding: 20, display: "grid", gap: 16 }}>
+      <div style={{ padding: 16, display: "grid", gap: 16 }}>
         <div style={{ display: "grid", gap: 4 }}>
-          <div style={{ fontSize: 15, fontWeight: 650, color: "var(--text)" }}>{route.label}</div>
-          <div style={{ fontSize: 12.5, color: "var(--muted)", lineHeight: 1.5 }}>
+          <div style={{ fontSize: "0.9rem", fontWeight: 650, color: "var(--text)" }}>{route.label}</div>
+          <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
             {route.exposure_note}
           </div>
         </div>
@@ -275,7 +275,7 @@ function RouteCard({ route, currency }: { route: TransitionRoute; currency: stri
           {route.steps.map((step) => (
             <div
               key={step.step_index}
-              style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: "var(--text-2)" }}
+              style={{ display: "flex", justifyContent: "space-between", fontSize: "0.74rem", color: "var(--text-2)" }}
             >
               <span>{step.tax_year}</span>
               <span style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -289,7 +289,7 @@ function RouteCard({ route, currency }: { route: TransitionRoute; currency: stri
         </div>
 
         {route.unfilled_amount > 1 && (
-          <div style={{ fontSize: 12, color: "var(--tone-warn)" }}>
+          <div style={{ fontSize: "0.7rem", color: "var(--tone-warn)" }}>
             {money(route.unfilled_amount, currency)} could not be filled from known lots.
           </div>
         )}
@@ -333,7 +333,7 @@ function PathBlocked({ error }: { error: any }) {
     <div style={{ display: "grid", gap: 20 }}>
       <SectionHeading eyebrow="Stage five" title={copy.title} />
       <Card>
-        <div style={{ padding: 20, fontSize: 14, lineHeight: 1.7, color: "var(--text-2)", maxWidth: "66ch" }}>
+        <div style={{ padding: 16, fontSize: "0.84rem", lineHeight: 1.7, color: "var(--text-2)", maxWidth: "66ch" }}>
           {copy.body}
           {Array.isArray(detail?.symbols) && detail.symbols.length > 0 && (
             <div style={{ marginTop: 14, display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -341,7 +341,7 @@ function PathBlocked({ error }: { error: any }) {
                 <span
                   key={symbol}
                   style={{
-                    fontSize: 12, padding: "4px 8px", borderRadius: 6,
+                    fontSize: "0.7rem", padding: "4px 8px", borderRadius: 6,
                     background: "var(--card2)", border: "1px solid var(--border)",
                   }}
                 >

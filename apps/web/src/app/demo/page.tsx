@@ -20,11 +20,12 @@ function DemoLoader() {
 
     startDemoSession().then((ok) => {
       if (ok) {
-        // Land in the plan, not the old shell. The demo exists to show the
-        // product, and the product is the transition flow — arriving anywhere
-        // else means the first thing a new person sees is the thing this fork
-        // was created to stop being the front door.
-        router.replace("/plan");
+        // Land on the transition flow. The demo exists to show the product,
+        // and the product is that flow — arriving anywhere else means the
+        // first thing a new person sees is the surface this fork was created
+        // to stop being the front door. It is a view inside the shell now, so
+        // this is a hash rather than a route of its own.
+        router.replace("/#plan");
       } else {
         router.replace("/login");
       }

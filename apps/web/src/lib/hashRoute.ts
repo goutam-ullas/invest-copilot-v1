@@ -13,7 +13,7 @@
  * result into React state. Symbol tickers are uppercased for canonical form.
  */
 
-export type Screen = "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy" | "markets";
+export type Screen = "plan" | "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy" | "markets";
 
 /** Sub-tab inside the Research screen. `null` = default (Stocks). */
 export type ResearchTab = "stocks" | "macro" | "watchlist";
@@ -90,7 +90,7 @@ export function parseHash(raw?: string): HashState {
     }
     return { screen: null, symbol: null };
   }
-  if (h === "portfolio" || h === "opportunities" || h === "updates" || h === "deploy" || h === "markets") {
+  if (h === "plan" || h === "portfolio" || h === "opportunities" || h === "updates" || h === "deploy" || h === "markets") {
     // 2026-06-14 — `#updates` restored as a real route (the de-gamified
     // "Today" surface). It was aliased to #portfolio while the streak/
     // movers framing was being reworked.

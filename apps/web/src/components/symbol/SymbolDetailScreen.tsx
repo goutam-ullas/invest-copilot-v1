@@ -23,7 +23,7 @@ export type SymbolSelection = {
     // from the Deploy surface's plan.
     // 2026-06-27 — added "markets" (Macro Desk READ front page) for symbols
     // opened from the Markets sector drill-down.
-    screen: "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy" | "markets";
+    screen: import("@/lib/hashRoute").Screen;
     scrollY: number;
   };
 };

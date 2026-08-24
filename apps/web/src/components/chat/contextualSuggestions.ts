@@ -21,7 +21,7 @@ export type Holding = {
 };
 
 export type SuggestionContext = {
-  screen: "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo" | "updates" | "deploy";
+  screen: "plan" | "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo" | "updates" | "deploy";
   isDemoSession?: boolean;
   holdings: Holding[];
   currentSymbol?: string | null;
@@ -217,6 +217,28 @@ function researchChips(holdings: Holding[]): SuggestionChip[] {
   );
 
   return out.slice(0, 5);
+}
+
+/** Chips for the transition flow.
+ *
+ * The questions here are about the *move*, not about a name — what a mix
+ * lived through, what the step down costs, and what the tax bill looks like.
+ * Nothing offers to pick a mix, which is the one thing the flow refuses.
+ */
+function planChips(holdings: Holding[]): SuggestionChip[] {
+  const largest = holdings[0]?.symbol;
+  const chips: SuggestionChip[] = [
+    { label: "What happened in 1973?", message: "What did this mix do through the 1973-74 stagflation?" },
+    { label: "Why so much worse?", message: "Why is the century drawdown so much deeper than the modern one?" },
+    { label: "Cost of one step", message: "What does stepping down one risk point cost me?" },
+  ];
+  if (largest) {
+    chips.push({
+      label: `Why so much ${largest}?`,
+      message: `Why is ${largest} such a large share of what I hold?`,
+    });
+  }
+  return chips;
 }
 
 function opportunitiesChips(holdings: Holding[]): SuggestionChip[] {
@@ -434,6 +456,7 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   if (ctx.screen === "ipo") return ipoChips();
   if (ctx.screen === "sectors") return sectorChips();
   if (ctx.screen === "positions") return positionsChips(holdings);
+  if (ctx.screen === "plan") return planChips(holdings);
   if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
   if (ctx.screen === "deploy") return deployChips(holdings);
   if (ctx.screen === "updates") return updatesChips(holdings);

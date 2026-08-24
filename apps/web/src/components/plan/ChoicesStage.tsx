@@ -72,7 +72,7 @@ export function ChoicesStage({
               border: `1px solid ${layer === key ? "var(--accent)" : "var(--border)"}`,
               borderRadius: 999,
               padding: "7px 15px",
-              fontSize: 13,
+              fontSize: "0.78rem",
               fontWeight: 550,
               cursor: "pointer",
             }}
@@ -80,7 +80,7 @@ export function ChoicesStage({
             {frontier.layers[key].name}
           </button>
         ))}
-        <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+        <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
           {active.span}
           {active.countries ? ` · ${active.countries} countries` : ""}
         </span>
@@ -88,14 +88,14 @@ export function ChoicesStage({
 
       <Card>
         <div style={{ padding: "16px 18px", display: "grid", gap: 8 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>{active.answers}</div>
+          <div style={{ fontSize: "0.8rem", fontWeight: 600 }}>{active.answers}</div>
           <Caveat>{active.caveat}</Caveat>
         </div>
       </Card>
 
       <Card>
         <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 760 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", minWidth: 760 }}>
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border)" }}>
                 <th scope="col" style={{ ...head, textAlign: "left", width: 220 }}>Point</th>
@@ -177,7 +177,7 @@ function PointRow({
   const modern = point.modern;
   return (
     <tr style={{ borderBottom: "1px solid var(--border-soft)" }}>
-      <th scope="row" style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600 }}>
+      <th scope="row" style={{ padding: "9px 12px", textAlign: "left", fontWeight: 600 }}>
         <div style={{ display: "grid", gap: 6 }}>
           <span style={{ fontVariantNumeric: "tabular-nums" }}>{point.point}</span>
           <SleeveBar sleeves={point.sleeves} order={sleeves} />
@@ -212,13 +212,13 @@ function PointRow({
           </td>
         </>
       )}
-      <td style={{ padding: "12px 16px", textAlign: "right" }}>
+      <td style={{ padding: "9px 12px", textAlign: "right" }}>
         <button
           type="button"
           onClick={onInspect}
           style={{
             appearance: "none", background: "none", border: "none", padding: 0,
-            color: "var(--accent)", fontSize: 12.5, cursor: "pointer", whiteSpace: "nowrap",
+            color: "var(--accent)", fontSize: "0.74rem", cursor: "pointer", whiteSpace: "nowrap",
           }}
         >
           what's in it →
@@ -279,15 +279,15 @@ function EpisodeTable({ frontier, layer }: { frontier: Frontier; layer: Layer })
     <Card>
       <div style={{ padding: "18px 0 0" }}>
         <div style={{ padding: "0 18px 12px", display: "grid", gap: 4 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>Through the named episodes</div>
-          <div style={{ fontSize: 12.5, color: "var(--muted)" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 600 }}>Through the named episodes</div>
+          <div style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
             {layer === "deep"
               ? "Median across countries, real terms, over the episode."
               : "Compounded over the window."}
           </div>
         </div>
         <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 620 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem", minWidth: 620 }}>
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border)" }}>
                 <th scope="col" style={{ ...head, textAlign: "left" }}>Episode</th>
@@ -331,8 +331,8 @@ function EpisodeTable({ frontier, layer }: { frontier: Frontier; layer: Layer })
 
 const head: React.CSSProperties = {
   textAlign: "right",
-  padding: "12px 16px",
-  fontSize: 11,
+  padding: "9px 12px",
+  fontSize: "0.62rem",
   letterSpacing: "0.06em",
   textTransform: "uppercase",
   color: "var(--muted)",
@@ -341,7 +341,7 @@ const head: React.CSSProperties = {
 };
 
 const cell: React.CSSProperties = {
-  padding: "12px 16px",
+  padding: "9px 12px",
   textAlign: "right",
   fontVariantNumeric: "tabular-nums",
   color: "var(--text-2)",

@@ -42,14 +42,14 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
       />
 
       <Card>
-        <div style={{ padding: 22, display: "grid", gap: 18 }}>
-          <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+        <div style={{ padding: 16, display: "grid", gap: 18 }}>
+          <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
             What you decided, and why
           </div>
           <blockquote
             style={{
               margin: 0,
-              fontSize: 17,
+              fontSize: "0.95rem",
               lineHeight: 1.65,
               color: "var(--text)",
               borderLeft: "3px solid var(--accent)",
@@ -61,10 +61,10 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
           </blockquote>
           <div style={{ display: "grid", gap: 10, maxWidth: 460 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-              <span style={{ fontSize: 18, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>
+              <span style={{ fontSize: "1.05rem", fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>
                 {plan.target?.risk_point ?? "—"}
               </span>
-              <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+              <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
                 {pct(plan.target?.equity_share ?? null, 0)} equity
               </span>
             </div>
@@ -76,7 +76,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
                 <div key={key} style={{ width: `${(target[key] ?? 0) * 100}%`, background: SLEEVE_COLOURS[key] }} />
               ))}
             </div>
-            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: "var(--text-2)" }}>
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: "0.74rem", color: "var(--text-2)" }}>
               {SLEEVE_ORDER.filter((k) => (target[k] ?? 0) > 0.0001).map((key) => (
                 <span key={key} style={{ fontVariantNumeric: "tabular-nums" }}>
                   {SLEEVE_LABELS[key]} {pct(target[key] ?? 0, 0)}
@@ -84,7 +84,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
               ))}
             </div>
           </div>
-          <div style={{ fontSize: 12, color: "var(--muted)" }}>
+          <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
             Recorded {new Date(plan.updated_at).toLocaleDateString()} against a portfolio of{" "}
             {money(position?.total_value ?? null, currency)}.
           </div>
@@ -92,7 +92,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
       </Card>
 
       <div>
-        <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 12 }}>
+        <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 12 }}>
           What to watch
         </div>
         <div style={{ display: "grid", gap: 12 }}>
@@ -140,8 +140,8 @@ function Trigger({ title, body }: { title: string; body: string }) {
   return (
     <Card>
       <div style={{ padding: "16px 20px", display: "grid", gap: 6 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text)" }}>{title}</div>
-        <div style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.65, maxWidth: "66ch" }}>{body}</div>
+        <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>{title}</div>
+        <div style={{ fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.65, maxWidth: "66ch" }}>{body}</div>
       </div>
     </Card>
   );

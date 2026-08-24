@@ -11,6 +11,7 @@ import type { ViewId } from "@/components/views/ViewSelector";
  * use `viewTitle()` to resolve it.
  */
 export const VIEW_TITLES: Record<Exclude<ViewId, "board">, string> = {
+  plan: "Transition",
   updates: "Today",
   portfolio: "Portfolio",
   positions: "Positions",

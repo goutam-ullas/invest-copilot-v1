@@ -8,6 +8,7 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { TopNav } from "./TopNav";
 import { AppRail } from "./AppRail";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
+import { PlanScreen } from "@/components/screens/PlanScreen";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 // 2026-06-14 — UpdatesScreen re-mounted as the de-gamified "Today" surface.
 import { TrackAlongDashboard } from "@/components/track-along/TrackAlongDashboard";
@@ -113,7 +114,7 @@ export function AppLayout() {
   // A specific hash (#portfolio, #symbol/…) is still honoured; only a
   // bare/empty hash falls through to Today.
   const _noInitialHash = typeof window !== "undefined" && (!window.location.hash || window.location.hash === "#");
-  const _initialScreen: Screen = _noInitialHash ? "updates" : screenFromHash();
+  const _initialScreen: Screen = _noInitialHash ? "plan" : screenFromHash();
   const [screen, setScreen] = useState<Screen>(_initialScreen);
 
   // "Editorial Terminal" redesign flag — gates the Idea Studio (Flow A). When
@@ -202,7 +203,15 @@ export function AppLayout() {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copilotExpanded, setCopilotExpanded] = useState(false);
   const [rightView, setRightView] = useState<ViewId>(
-    (_noInitialHash || _initialScreen === "updates") ? "updates" : "portfolio"
+    // The transition flow is the landing surface, so a bare address opens it
+    // rather than Today. An explicit #plan has to resolve here too: the
+    // screen→view mapper only runs on navigation, so arriving straight at the
+    // hash left the content column blank while the rail and chat both knew
+    // which surface they were on.
+    _initialScreen === "plan" ? "plan"
+      : _noInitialHash ? "plan"
+      : _initialScreen === "updates" ? "updates"
+      : "portfolio"
   );
   const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
   // Pitch context carried into the desktop board (why_now/channel) so the deep
@@ -676,6 +685,9 @@ export function AppLayout() {
           el?.scrollIntoView({ behavior: "smooth", block: "start" });
         });
       }
+    } else if (targetScreen === "plan") {
+      setScreen("plan");
+      setRightView("plan");
     } else if (targetScreen === "opportunities") {
       setScreen("opportunities");
     } else if (targetScreen === "deploy") {
@@ -829,15 +841,15 @@ export function AppLayout() {
     if (process.env.NEXT_PUBLIC_C1_RESEARCH_LANDING === "0") return;
     if (!actionsDataLoaded) return;            // wait for the portfolio load
     if (!c1BareHashRef.current) return;        // only bare-hash landings
-    if (screen !== "updates" || boardSymbol) return;  // user hasn't navigated
+    if (screen !== "plan" || boardSymbol) return;  // user hasn't navigated
     c1LandingDoneRef.current = true;
     const hasReal =
       (analysisData.positions?.length ?? 0) > 0 && !isSampleHoldings(enrichedHoldings);
-    // Landing surface is the plan. Someone arriving without a real portfolio
-    // used to be sent to the ideas feed, which no longer exists and was the
-    // wrong destination anyway — the product starts from what you hold, and
-    // the demo portfolio is enough to start from.
-    if (!hasReal) window.location.href = "/plan";
+    // Landing surface is the transition flow. It used to be the ideas feed,
+    // which no longer exists and was the wrong destination anyway — the
+    // product starts from what you hold, and the demo portfolio is enough to
+    // start from.
+    if (!hasReal) navigate("plan");
   }, [actionsDataLoaded, analysisData.positions, enrichedHoldings, screen, boardSymbol, navigate]);
 
   // Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME): open the conversation
@@ -870,7 +882,8 @@ export function AppLayout() {
   const railNavigate = useCallback((s: Screen) => {
     navigate(s);
     const v: ViewId | undefined =
-      s === "updates" ? "updates" : s === "portfolio" ? "portfolio"
+      s === "plan" ? "plan"
+        : s === "updates" ? "updates" : s === "portfolio" ? "portfolio"
         : s === "opportunities" ? "ideas" : s === "deploy" ? "deploy"
         : s === "markets" ? "markets" : undefined;
     if (v) changeView(v);
@@ -1034,6 +1047,30 @@ export function AppLayout() {
       <div className="appLayoutBody">
         {/* Left nav rail (desktop only; hidden ≤768px via CSS). Replaces the
             top header — primary nav + account/actions/notifications. */}
+        {leftRail && (
+          <AppRail
+            screen={screen}
+            rightView={rightView}
+            onNavigate={railNavigate}
+            onChangeView={changeView}
+            onNewChat={() => { newSession(); setShowSessions(false); }}
+            onToggleSessions={() => setShowSessions((p) => !p)}
+            sessionsOpen={showSessions}
+            onGoHome={() => {
+              setShowSessions(false);
+              requestAnimationFrame(() => {
+                (document.querySelector(".copilotInputArea textarea, .copilotInputArea input") as HTMLElement | null)?.focus();
+              });
+            }}
+            onImportCsv={() => setShowCsvModal(true)}
+            onConnectBroker={handleConnectBroker}
+            onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+            onOpenDemoTour={isDemoSession ? () => {
+              trackEvent("demo_tour_reopened", { source: "rail" });
+              setDemoTourOpen(true);
+            } : undefined}
+          />
+        )}
         {/* Mobile content zone — full-screen, single column.
             Hidden on desktop via CSS; shows on ≤768px. */}
         <div className="mobileContentZone">
@@ -1096,6 +1133,14 @@ export function AppLayout() {
             {/* Idea Studio (Flow A) — one steerable field replacing the
                 Ideas/Saved/Sectors segments under the flag. Reversible: drop
                 the `rd &&` guard here and the `!rd &&` guards below to restore. */}
+            {rightView === "plan" && (
+              <PlanScreen
+                onOpenResearch={openBoard}
+                onUploadCSV={() => setShowCsvModal(true)}
+                onConnectBroker={handleConnectBroker}
+                onAskDawo={(prompt) => sendMessage(prompt)}
+              />
+            )}
             {rightView === "portfolio" && (
               <PortfolioScreen
                 onOpenResearch={openBoard}

@@ -148,7 +148,7 @@ export function PositionStage({
 
       <Card>
         <div style={{ padding: "16px 18px", display: "grid", gap: 10 }}>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>
+          <div style={{ fontSize: "0.78rem", fontWeight: 600 }}>
             {BAND_COPY[concentration.band] ?? concentration.note}
           </div>
           <Caveat>
@@ -163,15 +163,15 @@ export function PositionStage({
 
       <Card>
         <div style={{ padding: "14px 18px 0", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>Holdings</div>
-          <label style={{ fontSize: 12, color: "var(--muted)", display: "flex", gap: 7, alignItems: "center" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 600 }}>Holdings</div>
+          <label style={{ fontSize: "0.7rem", color: "var(--muted)", display: "flex", gap: 7, alignItems: "center" }}>
             Sort
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
               style={{
                 background: "var(--input-bg, var(--card2))", color: "var(--text)",
-                border: "1px solid var(--border)", borderRadius: 7, padding: "4px 8px", fontSize: 12,
+                border: "1px solid var(--border)", borderRadius: 7, padding: "4px 8px", fontSize: "0.7rem",
               }}
             >
               <option value="weight">Weight</option>
@@ -183,7 +183,7 @@ export function PositionStage({
           </label>
         </div>
         <div style={{ overflowX: "auto", marginTop: 12 }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 820 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", minWidth: 820 }}>
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border)" }}>
                 <th scope="col" style={{ ...head, textAlign: "left" }}>Holding</th>
@@ -201,7 +201,7 @@ export function PositionStage({
                 const verdict = e?.analyst_view_raw || e?.analyst_action || null;
                 return (
                   <tr key={`${row.symbol}-${row.account_id}`} style={{ borderBottom: "1px solid var(--border-soft)" }}>
-                    <td style={{ padding: "12px 16px" }}>
+                    <td style={{ padding: "9px 12px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <button
                           type="button"
@@ -210,7 +210,7 @@ export function PositionStage({
                           style={{
                             appearance: "none", background: "none", border: "none", padding: 0,
                             cursor: onOpenSymbol ? "pointer" : "default", color: "var(--text)",
-                            fontWeight: 600, fontSize: 13.5,
+                            fontWeight: 600, fontSize: "0.8rem",
                             textDecoration: onOpenSymbol ? "underline" : "none",
                             textDecorationColor: "var(--border-strong)", textUnderlineOffset: 3,
                           }}
@@ -231,10 +231,10 @@ export function PositionStage({
                         )}
                       </div>
                       {e?.sector && (
-                        <div style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 2 }}>{e.sector}</div>
+                        <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2 }}>{e.sector}</div>
                       )}
                     </td>
-                    <td style={{ padding: "12px 16px", color: verdict ? (VERDICT_TONE[verdict] ?? "var(--text-2)") : "var(--muted)", fontSize: 12.5, fontWeight: 600 }}>
+                    <td style={{ padding: "9px 12px", color: verdict ? (VERDICT_TONE[verdict] ?? "var(--text-2)") : "var(--muted)", fontSize: "0.74rem", fontWeight: 600 }}>
                       {verdict ?? "—"}
                     </td>
                     <td style={cell}>{e?.conviction != null ? Math.round(e.conviction) : "—"}</td>
@@ -266,8 +266,8 @@ export function PositionStage({
 
       {Object.keys(position.by_currency).length > 1 && (
         <Card>
-          <div style={{ padding: 18, display: "grid", gap: 12 }}>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>Currency exposure</div>
+          <div style={{ padding: 14, display: "grid", gap: 12 }}>
+            <div style={{ fontSize: "0.78rem", fontWeight: 600 }}>Currency exposure</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 20 }}>
               {Object.entries(position.by_currency).map(([code, detail]) => (
                 <Stat key={code} label={code} value={pct(detail.weight)} hint={money(detail.value, code)} />
@@ -312,8 +312,8 @@ function PerformanceStrip({ perf }: { perf: any }) {
 
   return (
     <Card>
-      <div style={{ padding: 18, display: "grid", gap: 12 }}>
-        <div style={{ fontSize: 13, fontWeight: 600 }}>How this position has done</div>
+      <div style={{ padding: 14, display: "grid", gap: 12 }}>
+        <div style={{ fontSize: "0.78rem", fontWeight: 600 }}>How this position has done</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 28 }}>
           {tiles.map((tile) => (
             <Stat key={tile.label} label={tile.label} value={tile.value} tone={tile.tone} />
@@ -343,8 +343,8 @@ function Breakdown({
 
   return (
     <Card>
-      <div style={{ padding: 18, display: "grid", gap: 12 }}>
-        <div style={{ fontSize: 13, fontWeight: 600 }}>{title}</div>
+      <div style={{ padding: 14, display: "grid", gap: 12 }}>
+        <div style={{ fontSize: "0.78rem", fontWeight: 600 }}>{title}</div>
         <div style={{ display: "grid", gap: 9 }}>
           {shown.map(([key, value]) => (
             <div key={key} style={{ display: "grid", gap: 4 }}>
@@ -360,12 +360,12 @@ function Breakdown({
             </div>
           ))}
           {rest > 0 && (
-            <div style={{ fontSize: 12, color: "var(--muted)" }}>
+            <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
               and {data.entries.length - limit} more, {pct(rest / total, 0)}
             </div>
           )}
           {data.unknown > 0 && (
-            <div style={{ fontSize: 12, color: "var(--muted)" }}>
+            <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
               {pct(data.unknown / total, 0)} unclassified — shown as unknown rather than guessed
             </div>
           )}
@@ -377,8 +377,8 @@ function Breakdown({
 
 const head: React.CSSProperties = {
   textAlign: "right",
-  padding: "12px 16px",
-  fontSize: 11,
+  padding: "9px 12px",
+  fontSize: "0.62rem",
   letterSpacing: "0.06em",
   textTransform: "uppercase",
   color: "var(--muted)",
@@ -387,7 +387,7 @@ const head: React.CSSProperties = {
 };
 
 const cell: React.CSSProperties = {
-  padding: "12px 16px",
+  padding: "9px 12px",
   textAlign: "right",
   fontVariantNumeric: "tabular-nums",
   color: "var(--text-2)",
@@ -399,8 +399,8 @@ export const primaryButton: React.CSSProperties = {
   color: "#fff",
   border: "none",
   borderRadius: 8,
-  padding: "11px 18px",
-  fontSize: 14,
+  padding: "8px 14px",
+  fontSize: "0.8rem",
   fontWeight: 600,
   cursor: "pointer",
 };
