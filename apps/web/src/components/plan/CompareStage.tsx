@@ -1,196 +1,174 @@
 "use client";
 
 /**
- * Stage three: two or three mixes, side by side.
+ * Stage three: two points on the axis, and what the step between them costs.
  *
- * The whole design constraint is that nothing may sort these. They appear
- * in the order the user added them, no column is marked as the one that
- * matters, and there is no summary verdict at the bottom. What the layout
- * does instead is put the same measure across the columns at the same
- * height, so the eye does the comparing and the person does the judging.
+ * The question a person actually has is never "which of seven mixes is best".
+ * It is "if I step one rung down from where I am, what am I giving up, and
+ * what am I buying with it". So this compares two points, shows both evidence
+ * layers for each, and puts the difference in its own column — because the
+ * difference is the decision.
+ *
+ * Nothing is ranked. The step column is arithmetic on two facts, not a
+ * verdict about which side of it to stand on.
  */
 
 import React from "react";
-import { compareAllocations, type AllocationEvidence } from "@/lib/client";
-import { Card, Caveat, SectionHeading, WeightBar, pct, signedPct } from "./shared";
-import { LADDER, selectStyle } from "./ChoicesStage";
+import { getFrontier, type Frontier, type RiskPoint } from "@/lib/client";
+import { Card, Caveat, SectionHeading, pct, signedPct } from "./shared";
+import { SleeveBar } from "./ChoicesStage";
 import { primaryButton } from "./PositionStage";
 
-type Candidate = { label: string; weights: Record<string, number> };
-
-export function CompareStage({
-  country,
-  basis,
-  currentMix,
-  onNext,
-}: {
-  country: string;
-  basis: "real" | "nominal";
-  currentMix: Record<string, number> | null;
-  onNext: () => void;
-}) {
-  const initial = React.useMemo<Candidate[]>(() => {
-    const seed: Candidate[] = [];
-    if (currentMix) seed.push({ label: "What you hold now", weights: currentMix });
-    seed.push(LADDER[2], LADDER[4]);
-    return seed.slice(0, 3);
-  }, [currentMix]);
-
-  const [candidates, setCandidates] = React.useState<Candidate[]>(initial);
-  const [result, setResult] = React.useState<{ label: string; result: AllocationEvidence }[]>([]);
-  const [note, setNote] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [horizon, setHorizon] = React.useState(20);
+export function CompareStage({ onNext }: { onNext: () => void }) {
+  const [frontier, setFrontier] = React.useState<Frontier | null>(null);
+  const [left, setLeft] = React.useState("R14");
+  const [right, setRight] = React.useState("R10");
 
   React.useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    compareAllocations({ candidates, country, basis })
-      .then((res) => {
-        if (cancelled) return;
-        setResult(res.comparisons.map((c) => ({ label: c.label, result: c.result })));
-        setNote(res.periods_differ_note);
-        setLoading(false);
-      })
-      .catch(() => !cancelled && setLoading(false));
+    getFrontier().then((res) => !cancelled && setFrontier(res)).catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [candidates, country, basis]);
+  }, []);
 
-  const replaceAt = (index: number, label: string) => {
-    const found = LADDER.find((entry) => entry.label === label);
-    if (!found) return;
-    setCandidates((prev) => prev.map((c, i) => (i === index ? found : c)));
-  };
+  if (!frontier) return <div style={{ color: "var(--muted)", padding: 40 }}>Loading…</div>;
 
-  const rows: { key: string; label: string; render: (r: AllocationEvidence) => React.ReactNode; tone?: (r: AllocationEvidence) => string | undefined }[] = [
-    { key: "cagr", label: "Return per year", render: (r) => signedPct(r.annualised_return, 2) },
-    { key: "vol", label: "Year-to-year swing", render: (r) => pct(r.volatility, 1) },
-    {
-      key: "dd", label: "Deepest fall", render: (r) => signedPct(r.drawdown.max_drawdown, 0),
-      tone: () => "var(--tone-bad)",
-    },
-    {
-      key: "recover", label: "Years back to even",
-      render: (r) => (r.drawdown.recovered ? `${r.drawdown.years_to_recover}` : "never recovered"),
-    },
-    {
-      key: "worstyear", label: "Worst single year",
-      render: (r) => `${signedPct(r.worst_year.return, 0)} (${r.worst_year.year})`,
-      tone: () => "var(--tone-bad)",
-    },
-    {
-      key: "worstwin", label: `Worst ${horizon}-year stretch`,
-      render: (r) => {
-        const w = r.rolling.find((x) => x.horizon_years === horizon);
-        return w ? `${signedPct(w.worst_annualised, 1)} /yr (${w.worst_window.start_year}–${w.worst_window.end_year})` : "—";
-      },
-    },
-    {
-      key: "below", label: `${horizon}-year stretches ending below start`,
-      render: (r) => {
-        const w = r.rolling.find((x) => x.horizon_years === horizon);
-        return w ? `${pct(w.share_ending_below_start, 0)} of ${w.windows}` : "—";
-      },
-    },
+  const a = frontier.points.find((p) => p.point === left);
+  const b = frontier.points.find((p) => p.point === right);
+  if (!a || !b) return null;
+
+  const rows: {
+    label: string;
+    layer: "modern" | "deep";
+    get: (p: RiskPoint) => number | null | undefined;
+    render: (v: number | null | undefined) => string;
+    lowerIsMore?: boolean;
+  }[] = [
+    { label: "Return per year", layer: "modern", get: (p) => p.modern?.annualised_return, render: (v) => signedPct(v, 2) },
+    { label: "Year-to-year swing", layer: "modern", get: (p) => p.modern?.volatility, render: (v) => pct(v, 1) },
+    { label: "Deepest fall", layer: "modern", get: (p) => p.modern?.max_drawdown, render: (v) => signedPct(v, 1) },
+    { label: "Worst 5% of years", layer: "modern", get: (p) => p.modern?.expected_shortfall_5pct, render: (v) => pct(v, 1) },
+    { label: "Annual turnover", layer: "modern", get: (p) => p.modern?.annual_turnover, render: (v) => pct(v, 1) },
+    { label: "Deepest real fall", layer: "deep", get: (p) => p.deep_history?.deepest_real_drawdown_median, render: (v) => signedPct(v, 0) },
+    { label: "Worst country", layer: "deep", get: (p) => p.deep_history?.deepest_real_drawdown_worst, render: (v) => signedPct(v, 0) },
+    { label: "Years to recover", layer: "deep", get: (p) => p.deep_history?.recovery_years_median, render: (v) => (v == null ? "—" : `${v}y`) },
   ];
 
   return (
     <div style={{ display: "grid", gap: 24 }}>
       <SectionHeading
         eyebrow="Stage three"
-        title="Side by side"
-        lede="Deliberately unranked. Paying for a smoother ride costs return, and how much of that trade you want is the decision — nothing here makes it for you."
+        title="What the step costs"
+        lede="Nobody chooses between the two ends of the axis. The real question is what one rung is worth — and the third column is the answer to it."
       />
-
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
-        <label style={{ display: "grid", gap: 6 }}>
-          <span style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
-            Holding period
-          </span>
-          <select value={horizon} onChange={(e) => setHorizon(Number(e.target.value))} style={selectStyle}>
-            {[5, 10, 20, 30].map((h) => (
-              <option key={h} value={h}>{h} years</option>
-            ))}
-          </select>
-        </label>
-      </div>
 
       <Card>
         <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 620 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 640 }}>
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border)" }}>
-                <th scope="col" style={{ ...head, textAlign: "left", width: 210 }} />
-                {candidates.map((candidate, index) => (
-                  <th key={index} scope="col" style={{ ...head, textAlign: "left", minWidth: 170 }}>
-                    <div style={{ display: "grid", gap: 8 }}>
-                      {candidate.label === "What you hold now" ? (
-                        <span style={{ color: "var(--text)", fontSize: 13, textTransform: "none", letterSpacing: 0 }}>
-                          {candidate.label}
-                        </span>
-                      ) : (
+                <th scope="col" style={{ ...head, textAlign: "left", width: 190 }} />
+                {[{ value: left, set: setLeft, p: a }, { value: right, set: setRight, p: b }].map(
+                  (col, i) => (
+                    <th key={i} scope="col" style={{ ...head, textAlign: "left", minWidth: 150 }}>
+                      <div style={{ display: "grid", gap: 8 }}>
                         <select
-                          value={candidate.label}
-                          onChange={(e) => replaceAt(index, e.target.value)}
-                          style={{ ...selectStyle, minWidth: 0, width: "100%", fontSize: 13 }}
-                          aria-label={`Mix in column ${index + 1}`}
+                          value={col.value}
+                          onChange={(e) => col.set(e.target.value)}
+                          style={selectStyle}
+                          aria-label={`Risk point in column ${i + 1}`}
                         >
-                          {LADDER.map((entry) => (
-                            <option key={entry.label} value={entry.label}>{entry.label}</option>
+                          {frontier.points.map((p) => (
+                            <option key={p.point} value={p.point}>
+                              {p.point} · {Math.round(p.equity_share * 100)}% equity
+                            </option>
                           ))}
                         </select>
-                      )}
-                      <WeightBar weights={candidate.weights} height={6} />
-                    </div>
-                  </th>
-                ))}
+                        <SleeveBar sleeves={col.p.sleeves} order={frontier.sleeves} />
+                      </div>
+                    </th>
+                  )
+                )}
+                <th scope="col" style={{ ...head, textAlign: "left", minWidth: 110 }}>
+                  The step
+                </th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.key} style={{ borderBottom: "1px solid var(--border-soft)" }}>
-                  <th scope="row" style={{ padding: "13px 16px", textAlign: "left", fontWeight: 500, color: "var(--text-2)", fontSize: 13 }}>
-                    {row.label}
-                  </th>
-                  {candidates.map((_, index) => {
-                    const entry = result[index]?.result;
-                    return (
-                      <td
-                        key={index}
-                        style={{
-                          padding: "13px 16px",
-                          fontVariantNumeric: "tabular-nums",
-                          color: entry && row.tone ? row.tone(entry) : "var(--text)",
-                          fontWeight: 500,
-                        }}
+              {rows.map((row, index) => {
+                const va = row.get(a);
+                const vb = row.get(b);
+                const delta = va != null && vb != null ? vb - va : null;
+                const newLayer = index === 0 || rows[index - 1].layer !== row.layer;
+                return (
+                  <React.Fragment key={row.label}>
+                    {newLayer && (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          style={{
+                            padding: "16px 16px 6px",
+                            fontSize: 11,
+                            letterSpacing: "0.08em",
+                            textTransform: "uppercase",
+                            color: "var(--muted)",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {frontier.layers[row.layer].name}
+                        </td>
+                      </tr>
+                    )}
+                    <tr style={{ borderBottom: "1px solid var(--border-soft)" }}>
+                      <th
+                        scope="row"
+                        style={{ padding: "11px 16px", textAlign: "left", fontWeight: 500, color: "var(--text-2)", fontSize: 13 }}
                       >
-                        {loading ? "…" : entry?.ok ? row.render(entry) : "—"}
+                        {row.label}
+                      </th>
+                      <td style={valueCell}>{row.render(va)}</td>
+                      <td style={valueCell}>{row.render(vb)}</td>
+                      <td style={{ ...valueCell, color: "var(--muted)" }}>
+                        {delta == null
+                          ? "—"
+                          : row.label.includes("recover")
+                            ? `${delta > 0 ? "+" : ""}${delta.toFixed(0)}y`
+                            : signedPct(delta, 1)}
                       </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                    </tr>
+                  </React.Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </Card>
 
-      {note && <Caveat>{note}</Caveat>}
       <Caveat>
-        Measured in {basis === "real" ? "real terms, after inflation" : "nominal terms, before inflation"},
-        for {country}, rebalanced annually, with no costs or tax deducted.
+        The step column is subtraction, not a verdict. Which direction along this axis
+        suits you depends on what you would do in the year the deepest fall happens,
+        and nothing in a database knows that.
       </Caveat>
 
       <div>
         <button type="button" onClick={onNext} style={primaryButton}>
-          Choose where you want to get to →
+          Choose your point →
         </button>
       </div>
     </div>
   );
 }
+
+export const selectStyle: React.CSSProperties = {
+  background: "var(--input-bg, var(--card2))",
+  color: "var(--text)",
+  border: "1px solid var(--border)",
+  borderRadius: 8,
+  padding: "8px 10px",
+  fontSize: 13,
+  width: "100%",
+};
 
 const head: React.CSSProperties = {
   padding: "12px 16px",
@@ -199,4 +177,11 @@ const head: React.CSSProperties = {
   textTransform: "uppercase",
   color: "var(--muted)",
   fontWeight: 600,
+};
+
+const valueCell: React.CSSProperties = {
+  padding: "11px 16px",
+  fontVariantNumeric: "tabular-nums",
+  color: "var(--text)",
+  fontWeight: 500,
 };

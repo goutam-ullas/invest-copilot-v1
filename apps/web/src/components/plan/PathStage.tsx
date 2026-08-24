@@ -15,8 +15,17 @@
 
 import React from "react";
 import { getTransitionPath, type TransitionPath, type TransitionRoute } from "@/lib/client";
-import { ASSET_LABELS, Card, Caveat, ErrorNote, SectionHeading, Stat, money, pct, signedPct } from "./shared";
+import { Card, Caveat, ErrorNote, SectionHeading, Stat, money, pct, signedPct } from "./shared";
 import { primaryButton } from "./PositionStage";
+
+const SLEEVE_LABELS: Record<string, string> = {
+  global_equity: "Global public equity",
+  nominal_bonds: "High-quality nominal bonds",
+  inflation_linked_bonds: "Inflation-linked bonds",
+  gold: "Gold",
+  broad_commodities: "Broad commodities",
+  cash: "Cash and short sovereigns",
+};
 
 export function PathStage({
   planId,
@@ -85,7 +94,7 @@ export function PathStage({
             {path.gap.legs.map((leg) => (
               <div key={leg.asset_class} style={{ display: "grid", gap: 6 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5 }}>
-                  <span style={{ color: "var(--text)" }}>{ASSET_LABELS[leg.asset_class] ?? leg.asset_class}</span>
+                  <span style={{ color: "var(--text)" }}>{SLEEVE_LABELS[leg.asset_class] ?? leg.asset_class}</span>
                   <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-2)" }}>
                     {pct(leg.current_weight)} → {pct(leg.target_weight)}
                     <span
@@ -165,6 +174,40 @@ export function PathStage({
                   <span style={{ color: "var(--tone-warn)", fontVariantNumeric: "tabular-nums" }}>
                     {lot.days_to_long_term} days
                   </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {path.target_translation && (
+        <Card>
+          <div style={{ padding: 20, display: "grid", gap: 14 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+              What you would be buying into
+            </div>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--text-2)", lineHeight: 1.6, maxWidth: "66ch" }}>
+              The sleeves above are categories, not funds. Which specific fund fills each
+              one is a decision about a particular security and stays yours.
+            </p>
+            <div style={{ display: "grid", gap: 10 }}>
+              {path.target_translation.sleeves.map((sleeve) => (
+                <div key={sleeve.sleeve} style={{ display: "grid", gap: 3 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+                    <span style={{ fontWeight: 550 }}>{sleeve.label}</span>
+                    <span style={{ color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>
+                      {pct(sleeve.weight, 1)}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: "var(--text-2)", lineHeight: 1.5 }}>
+                    {sleeve.held_as}
+                  </div>
+                  {sleeve.friction && (
+                    <div style={{ fontSize: 12, color: "var(--tone-warn)", lineHeight: 1.5 }}>
+                      {sleeve.friction.detail}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

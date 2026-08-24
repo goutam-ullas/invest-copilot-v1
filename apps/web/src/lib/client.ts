@@ -5072,7 +5072,13 @@ export type TransitionPlan = {
   residence: string | null;
   base_currency: string;
   position: PositionSnapshot | null;
-  target: { weights: Record<string, number>; authored_by: string; authored_at: string } | null;
+  target: {
+    risk_point: string;
+    weights: Record<string, number>;
+    equity_share: number;
+    authored_by: string;
+    authored_at: string;
+  } | null;
   rationale: string | null;
   created_at: string;
   updated_at: string;
@@ -5155,6 +5161,7 @@ export type TransitionPath = {
   };
   routes: TransitionRoute[];
   already_at_target: boolean;
+  target_translation?: PointTranslation | null;
   lots_approaching_long_term: {
     symbol: string;
     lot_id: string;
@@ -5171,6 +5178,97 @@ export type TransitionPath = {
   }[];
   measurement_notes: string[];
 };
+
+export type RiskPoint = {
+  point: string;
+  target_volatility_hint: number;
+  sleeves: Record<string, number>;
+  equity_share: number;
+  deep_proxy: Record<string, number> | null;
+  deep_history: {
+    countries: number;
+    deepest_real_drawdown_median: number | null;
+    deepest_real_drawdown_worst: number | null;
+    deepest_real_drawdown_best: number | null;
+    recovery_years_median: number | null;
+    recovery_years_worst: number | null;
+    recovery_years_censored_worst: number | null;
+  } | null;
+  modern: {
+    annualised_return: number | null;
+    volatility: number | null;
+    max_drawdown: number | null;
+    recovery_months: number | null;
+    expected_shortfall_5pct: number | null;
+    annual_turnover: number | null;
+    annual_trading_cost: number | null;
+    variants: number | null;
+  } | null;
+};
+
+export type EvidenceLayer = {
+  name: string;
+  span: string;
+  countries?: number;
+  answers: string;
+  caveat: string;
+  disclaimers?: string[];
+  limitations?: string[];
+};
+
+export type FrontierEpisode = {
+  key: string;
+  label: string;
+  layer: "deep" | "modern";
+  window?: string;
+  by_point: Record<string, Record<string, number | null>>;
+};
+
+export type Frontier = {
+  points: RiskPoint[];
+  sleeves: { key: string; label: string }[];
+  episodes: { deep: FrontierEpisode[]; modern: FrontierEpisode[] };
+  adjacent_regret: { from_point: string; to_point: string; detail: any }[];
+  layers: { deep: EvidenceLayer; modern: EvidenceLayer };
+  axis_note: string;
+};
+
+export type SleeveTranslation = {
+  sleeve: string;
+  label: string;
+  weight: number;
+  held_as: string;
+  note: string;
+  friction: { friction: string; detail: string; computed_by: string | null } | null;
+};
+
+export type PointTranslation = {
+  point: string;
+  residence: string | null;
+  jurisdiction: string | null;
+  wrapper_note: string | null;
+  portfolio_wide: { friction: string; detail: string; computed_by: string | null } | null;
+  sleeves: SleeveTranslation[];
+  notes: string[];
+};
+
+export async function getFrontier(): Promise<Frontier> {
+  return fetchJson("/transition/frontier");
+}
+
+export async function getRiskPoint(
+  point: string,
+  residence?: string | null
+): Promise<{
+  point: RiskPoint;
+  episodes: { deep: any[]; modern: any[] };
+  layers: { deep: EvidenceLayer; modern: EvidenceLayer };
+  axis_note: string;
+  translation?: PointTranslation | null;
+}> {
+  const q = residence ? `?residence=${encodeURIComponent(residence)}` : "";
+  return fetchJson(`/transition/frontier/${encodeURIComponent(point)}${q}`);
+}
 
 export async function getEvidenceCoverage(): Promise<{
   countries: { country_iso: string; year_min: number; year_max: number; observations: number }[];
@@ -5235,13 +5333,13 @@ export async function getTransitionPlan(planId: number): Promise<{ plan: Transit
 
 export async function setTransitionTarget(
   planId: number,
-  weights: Record<string, number>,
+  riskPoint: string,
   rationale: string
 ): Promise<{ plan: TransitionPlan }> {
   return fetchJson(`/transition/plans/${planId}/target`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ weights, rationale }),
+    body: JSON.stringify({ risk_point: riskPoint, rationale }),
   });
 }
 

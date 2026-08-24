@@ -12,7 +12,6 @@
 import React from "react";
 import {
   createTransitionPlan,
-  getEvidenceCoverage,
   getTransitionPlan,
   listTransitionPlans,
   setTransitionStage,
@@ -30,22 +29,14 @@ import { ErrorNote } from "@/components/plan/shared";
 export default function PlanPage() {
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
   const [stage, setStage] = React.useState<StageKey>("position");
-  const [countries, setCountries] = React.useState<{ country_iso: string; year_min: number; year_max: number }[]>([]);
-  const [country, setCountry] = React.useState("USA");
-  const [basis, setBasis] = React.useState<"real" | "nominal">("real");
+  // Which point the user was last looking at, carried from stage two into
+  // stage four so "what's in it →" lands on the thing they clicked.
+  const [inspecting, setInspecting] = React.useState<string | null>(null);
   const [error, setError] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
 
   React.useEffect(() => {
     let cancelled = false;
-
-    getEvidenceCoverage()
-      .then((res) => {
-        if (cancelled) return;
-        const ordered = [...res.countries].sort((a, b) => b.observations - a.observations);
-        setCountries(ordered);
-      })
-      .catch(() => undefined);
 
     (async () => {
       try {
@@ -88,15 +79,6 @@ export default function PlanPage() {
     },
     [plan]
   );
-
-  /** The user's current mix, expressed in the same asset classes as a target,
-   *  so the compare and target stages can seed from where they actually are. */
-  const currentMix = React.useMemo<Record<string, number> | null>(() => {
-    if (!plan?.position?.holdings?.length) return null;
-    // Without server-side classification here, treat the snapshot as a single
-    // equity block rather than inventing a split we cannot support.
-    return { equity: 1, bond_long: 0, bill: 0 };
-  }, [plan]);
 
   if (loading) {
     return <Shell><div style={{ color: "var(--muted)", padding: 60 }}>Loading your plan…</div></Shell>;
@@ -154,30 +136,20 @@ export default function PlanPage() {
 
         {stage === "choices" && (
           <ChoicesStage
-            country={country}
-            basis={basis}
-            countries={countries}
-            onCountryChange={setCountry}
-            onBasisChange={setBasis}
             onNext={() => goTo("compare")}
+            onInspect={(point) => {
+              setInspecting(point);
+              goTo("target");
+            }}
           />
         )}
 
-        {stage === "compare" && (
-          <CompareStage
-            country={country}
-            basis={basis}
-            currentMix={currentMix}
-            onNext={() => goTo("target")}
-          />
-        )}
+        {stage === "compare" && <CompareStage onNext={() => goTo("target")} />}
 
         {stage === "target" && (
           <TargetStage
             plan={plan}
-            country={country}
-            basis={basis}
-            currentMix={currentMix}
+            initialPoint={inspecting}
             onSaved={(saved) => {
               setPlan(saved);
               setStage("path");

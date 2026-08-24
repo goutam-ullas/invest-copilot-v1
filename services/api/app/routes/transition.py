@@ -73,12 +73,20 @@ async def frontier_point(
     result = frontier_spine.get_point(point)
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail=result)
-    if residence:
-        translated = frontier_translation.translate_point(result["point"], residence)
-        # A residence we cannot speak for is reported, not silently ignored:
-        # the frictions are the reason to ask in the first place.
-        result["translation"] = translated if translated.get("ok") else None
-        result["translation_error"] = None if translated.get("ok") else translated
+
+    # Always translate. What fills a sleeve is a useful answer even with no
+    # residence on file — it is the jurisdiction *frictions* that need one, and
+    # withholding the whole panel until someone declares a country leaves the
+    # most concrete question on the screen unanswered.
+    translated = frontier_translation.translate_point(result["point"], residence)
+    if translated.get("ok"):
+        result["translation"] = translated
+        result["translation_error"] = None
+    else:
+        # A residence we cannot speak for is reported rather than silently
+        # downgraded — the frictions are the reason to ask in the first place.
+        result["translation"] = frontier_translation.translate_point(result["point"], None)
+        result["translation_error"] = translated
     return _served(result)
 
 

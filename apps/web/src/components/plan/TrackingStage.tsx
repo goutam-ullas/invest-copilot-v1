@@ -12,7 +12,22 @@
 
 import React from "react";
 import type { TransitionPlan } from "@/lib/client";
-import { ASSET_LABELS, Card, Caveat, SectionHeading, WeightBar, money, pct } from "./shared";
+import { Card, Caveat, SectionHeading, money, pct } from "./shared";
+import { SLEEVE_COLOURS } from "./ChoicesStage";
+
+const SLEEVE_ORDER = [
+  "global_equity", "nominal_bonds", "inflation_linked_bonds",
+  "gold", "broad_commodities", "cash",
+] as const;
+
+const SLEEVE_LABELS: Record<string, string> = {
+  global_equity: "Equity",
+  nominal_bonds: "Nominal bonds",
+  inflation_linked_bonds: "Inflation-linked",
+  gold: "Gold",
+  broad_commodities: "Commodities",
+  cash: "Cash",
+};
 
 export function TrackingStage({ plan, currency }: { plan: TransitionPlan; currency: string }) {
   const target = plan.target?.weights ?? {};
@@ -44,17 +59,29 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
           >
             {plan.rationale || "No reason recorded."}
           </blockquote>
-          <div style={{ display: "grid", gap: 8, maxWidth: 420 }}>
-            <WeightBar weights={target} />
-            <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 12.5, color: "var(--text-2)" }}>
-              {(["equity", "bond_long", "bill"] as const)
-                .map((key) => [key, target[key] ?? 0] as const)
-                .filter(([, w]) => w > 0)
-                .map(([key, weight]) => (
-                  <span key={key} style={{ fontVariantNumeric: "tabular-nums" }}>
-                    {ASSET_LABELS[key] ?? key} {pct(weight, 0)}
-                  </span>
-                ))}
+          <div style={{ display: "grid", gap: 10, maxWidth: 460 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+              <span style={{ fontSize: 18, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>
+                {plan.target?.risk_point ?? "—"}
+              </span>
+              <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                {pct(plan.target?.equity_share ?? null, 0)} equity
+              </span>
+            </div>
+            <div
+              style={{ display: "flex", height: 9, borderRadius: 5, overflow: "hidden", background: "var(--card2)" }}
+              aria-hidden
+            >
+              {SLEEVE_ORDER.filter((k) => (target[k] ?? 0) > 0.0001).map((key) => (
+                <div key={key} style={{ width: `${(target[key] ?? 0) * 100}%`, background: SLEEVE_COLOURS[key] }} />
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12.5, color: "var(--text-2)" }}>
+              {SLEEVE_ORDER.filter((k) => (target[k] ?? 0) > 0.0001).map((key) => (
+                <span key={key} style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {SLEEVE_LABELS[key]} {pct(target[key] ?? 0, 0)}
+                </span>
+              ))}
             </div>
           </div>
           <div style={{ fontSize: 12, color: "var(--muted)" }}>

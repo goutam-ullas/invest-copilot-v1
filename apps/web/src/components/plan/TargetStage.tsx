@@ -1,75 +1,80 @@
 "use client";
 
 /**
- * Stage four: you choose, and you say why.
+ * Stage four: pick a point, see what fills it, say why.
  *
- * Everything about this screen is arranged so the choice is unmistakably the
- * user's. The sliders start at whatever they currently hold rather than at a
- * suggestion, no mix is pre-selected, nothing is marked as sensible, and the
- * evidence panel updates as they move — it reports, it does not steer.
+ * The earlier version of this screen offered three sliders and asked people
+ * to hand-build a mix. That was more controls and a worse product: choosing
+ * six sleeve weights well is not something most people are equipped to do,
+ * and offering it is an optimiser with the labour outsourced to the customer.
  *
- * The reason field is required and it is not a formality. In a year the
- * number alone will not tell them what they were trying to achieve, and the
- * whole point of keeping the record is that it survives the mood that
- * produced it.
+ * So the choice is one thing — how much variance you are willing to live
+ * through — and the composition follows from the research. What this screen
+ * owes in return is a straight answer to "what would I actually hold", which
+ * is the translation panel: the sleeve, what fills it, and what governs it
+ * where you live. Categories, never a named fund.
  */
 
 import React from "react";
-import { evaluateAllocation, setTransitionTarget, type AllocationEvidence, type TransitionPlan } from "@/lib/client";
-import { ASSET_LABELS, Card, Caveat, ErrorNote, SectionHeading, Stat, WeightBar, pct, signedPct } from "./shared";
+import {
+  getFrontier,
+  getRiskPoint,
+  setTransitionTarget,
+  type Frontier,
+  type PointTranslation,
+  type RiskPoint,
+  type TransitionPlan,
+} from "@/lib/client";
+import { Card, Caveat, ErrorNote, SectionHeading, Stat, pct, signedPct } from "./shared";
+import { SLEEVE_COLOURS, SleeveBar } from "./ChoicesStage";
 import { primaryButton } from "./PositionStage";
-
-const CLASSES = ["equity", "bond_long", "bill"] as const;
 
 export function TargetStage({
   plan,
-  country,
-  basis,
-  currentMix,
+  initialPoint,
   onSaved,
 }: {
   plan: TransitionPlan;
-  country: string;
-  basis: "real" | "nominal";
-  currentMix: Record<string, number> | null;
+  initialPoint?: string | null;
   onSaved: (plan: TransitionPlan) => void;
 }) {
-  const seed = plan.target?.weights ?? currentMix ?? { equity: 1, bond_long: 0, bill: 0 };
-  const [weights, setWeights] = React.useState<Record<string, number>>({
-    equity: Math.round((seed.equity ?? 0) * 100),
-    bond_long: Math.round((seed.bond_long ?? 0) * 100),
-    bill: Math.round((seed.bill ?? 0) * 100),
-  });
+  const [frontier, setFrontier] = React.useState<Frontier | null>(null);
+  const [selected, setSelected] = React.useState(
+    plan.target?.risk_point ?? initialPoint ?? "R10"
+  );
+  const [detail, setDetail] = React.useState<{
+    point: RiskPoint;
+    translation?: PointTranslation | null;
+    translation_error?: any;
+  } | null>(null);
+  const [residence, setResidence] = React.useState<string>(plan.residence ?? "");
   const [rationale, setRationale] = React.useState(plan.rationale ?? "");
-  const [evidence, setEvidence] = React.useState<AllocationEvidence | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<any>(null);
 
-  const total = CLASSES.reduce((sum, key) => sum + (weights[key] ?? 0), 0);
-  const balanced = total === 100;
-
   React.useEffect(() => {
-    if (!balanced) return;
     let cancelled = false;
-    const fractional = Object.fromEntries(
-      CLASSES.map((key) => [key, (weights[key] ?? 0) / 100])
-    ) as Record<string, number>;
-    evaluateAllocation({ weights: fractional, country, basis })
-      .then((res) => !cancelled && setEvidence(res))
-      .catch(() => !cancelled && setEvidence(null));
+    getFrontier().then((res) => !cancelled && setFrontier(res)).catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [weights, balanced, country, basis]);
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    getRiskPoint(selected, residence || null)
+      .then((res) => !cancelled && setDetail(res as any))
+      .catch(() => !cancelled && setDetail(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, residence]);
 
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
-      const fractional = Object.fromEntries(
-        CLASSES.map((key) => [key, (weights[key] ?? 0) / 100])
-      ) as Record<string, number>;
-      const res = await setTransitionTarget(plan.id, fractional, rationale.trim());
+      const res = await setTransitionTarget(plan.id, selected, rationale.trim());
       onSaved(res.plan);
     } catch (err) {
       setError(err);
@@ -78,116 +83,185 @@ export function TargetStage({
     }
   };
 
-  const rationaleTooShort = rationale.trim().length < 12;
+  const tooShort = rationale.trim().length < 12;
+  const point = detail?.point;
+  const translation = detail?.translation;
 
   return (
     <div style={{ display: "grid", gap: 24 }}>
       <SectionHeading
         eyebrow="Stage four"
         title="Where you want to get to"
-        lede="Nothing here is pre-selected and nothing recommends a mix. Move the weights, watch what that mix has lived through, and write down what you are trying to achieve."
+        lede="One decision: how much variance you are willing to live through. What fills each sleeve follows from the research — nothing here recommends a point, and none of them is marked as sensible."
       />
 
-      <div style={{ display: "grid", gap: 20, gridTemplateColumns: "minmax(280px, 1fr) minmax(280px, 1fr)" }}>
+      {frontier && (
         <Card>
-          <div style={{ padding: 20, display: "grid", gap: 20 }}>
-            {CLASSES.map((key) => (
-              <label key={key} style={{ display: "grid", gap: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                  <span style={{ fontSize: 13.5, color: "var(--text)", fontWeight: 500 }}>
-                    {ASSET_LABELS[key]}
-                  </span>
-                  <span style={{ fontSize: 15, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-                    {weights[key] ?? 0}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={weights[key] ?? 0}
-                  onChange={(e) =>
-                    setWeights((prev) => ({ ...prev, [key]: Number(e.target.value) }))
-                  }
-                  style={{ width: "100%", accentColor: "var(--accent)" }}
+          <div style={{ padding: 20, display: "grid", gap: 18 }}>
+            <div
+              style={{
+                display: "grid",
+                gap: 8,
+                gridTemplateColumns: `repeat(${frontier.points.length}, 1fr)`,
+              }}
+            >
+              {frontier.points.map((p) => {
+                const isActive = p.point === selected;
+                return (
+                  <button
+                    key={p.point}
+                    type="button"
+                    onClick={() => setSelected(p.point)}
+                    style={{
+                      appearance: "none",
+                      background: isActive ? "var(--accent-bg, rgba(26,143,212,0.14))" : "transparent",
+                      border: `1px solid ${isActive ? "var(--accent)" : "var(--border)"}`,
+                      borderRadius: 10,
+                      padding: "12px 6px",
+                      cursor: "pointer",
+                      display: "grid",
+                      gap: 6,
+                      justifyItems: "center",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 13.5,
+                        fontWeight: isActive ? 650 : 500,
+                        color: isActive ? "var(--text)" : "var(--text-2)",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {p.point}
+                    </span>
+                    <span style={{ fontSize: 11, color: "var(--muted)" }}>
+                      {Math.round(p.equity_share * 100)}%
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ fontSize: 12, color: "var(--muted)", textAlign: "center" }}>
+              less variance ← equity share → more variance
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {point && (
+        <div style={{ display: "grid", gap: 20, gridTemplateColumns: "minmax(300px, 1fr) minmax(300px, 1.1fr)" }}>
+          <Card>
+            <div style={{ padding: 20, display: "grid", gap: 18, alignContent: "start" }}>
+              <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+                What {point.point} has lived through
+              </div>
+              <div style={{ display: "grid", gap: 18, gridTemplateColumns: "1fr 1fr" }}>
+                <Stat label="Return per year" value={signedPct(point.modern?.annualised_return, 2)} hint="modern era" />
+                <Stat label="Year-to-year swing" value={pct(point.modern?.volatility, 1)} />
+                <Stat
+                  label="Deepest fall"
+                  value={signedPct(point.modern?.max_drawdown, 1)}
+                  tone="bad"
+                  hint={point.modern?.recovery_months != null ? `${Math.round(point.modern.recovery_months)} months back` : undefined}
                 />
-              </label>
-            ))}
-
-            <div style={{ display: "grid", gap: 10 }}>
-              <WeightBar
-                weights={Object.fromEntries(CLASSES.map((k) => [k, (weights[k] ?? 0) / 100]))}
-              />
-              <div
-                style={{
-                  fontSize: 12.5,
-                  color: balanced ? "var(--muted)" : "var(--tone-warn)",
-                  fontVariantNumeric: "tabular-nums",
-                }}
-              >
-                {balanced ? "Adds to 100%" : `Adds to ${total}% — adjust to 100% to continue`}
+                <Stat
+                  label="Deepest real fall"
+                  value={signedPct(point.deep_history?.deepest_real_drawdown_median, 0)}
+                  tone="bad"
+                  hint={`century median, ${point.deep_history?.countries ?? 0} countries`}
+                />
               </div>
+              <Caveat>
+                The century figure is far worse than the modern one at every point on this
+                axis, and barely varies across it. Those episodes destroyed bonds and cash
+                too.
+              </Caveat>
             </div>
-          </div>
-        </Card>
+          </Card>
 
-        <Card>
-          <div style={{ padding: 20, display: "grid", gap: 18, alignContent: "start" }}>
-            <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
-              What this mix lived through
-            </div>
-            {!balanced ? (
-              <div style={{ color: "var(--muted)", fontSize: 13.5 }}>
-                Set the weights to 100% to see the record.
-              </div>
-            ) : evidence?.ok ? (
-              <>
-                <div style={{ display: "grid", gap: 18, gridTemplateColumns: "1fr 1fr" }}>
-                  <Stat label="Return per year" value={signedPct(evidence.annualised_return, 2)} />
-                  <Stat label="Year-to-year swing" value={pct(evidence.volatility, 1)} />
-                  <Stat
-                    label="Deepest fall"
-                    value={signedPct(evidence.drawdown.max_drawdown, 0)}
-                    tone="bad"
-                    hint={
-                      evidence.drawdown.recovered
-                        ? `${evidence.drawdown.years_to_recover} years back to even`
-                        : "never recovered in this record"
-                    }
-                  />
-                  {(() => {
-                    const twenty = evidence.rolling.find((w) => w.horizon_years === 20);
-                    return (
-                      <Stat
-                        label="20-year stretches below start"
-                        value={twenty ? pct(twenty.share_ending_below_start, 0) : "—"}
-                        hint={twenty ? `of ${twenty.windows} windows` : undefined}
-                      />
-                    );
-                  })()}
+          <Card>
+            <div style={{ padding: 20, display: "grid", gap: 16, alignContent: "start" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+                <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+                  What you would hold
                 </div>
-                <Caveat>
-                  {country}, {evidence.period.year_min}–{evidence.period.year_max},
-                  {basis === "real" ? " after inflation" : " before inflation"}, before costs and tax.
-                </Caveat>
-              </>
-            ) : (
-              <div style={{ color: "var(--muted)", fontSize: 13.5 }}>…</div>
-            )}
-          </div>
-        </Card>
-      </div>
+                <select
+                  value={residence}
+                  onChange={(e) => setResidence(e.target.value)}
+                  aria-label="Country of residence"
+                  style={{
+                    background: "var(--input-bg, var(--card2))",
+                    color: "var(--text)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 7,
+                    padding: "5px 8px",
+                    fontSize: 12,
+                  }}
+                >
+                  <option value="">No country set</option>
+                  <option value="us">United States</option>
+                  <option value="uk">United Kingdom</option>
+                  <option value="nl">Netherlands</option>
+                </select>
+              </div>
+
+              {frontier && <SleeveBar sleeves={point.sleeves} order={frontier.sleeves} height={9} />}
+
+              <div style={{ display: "grid", gap: 14 }}>
+                {(translation?.sleeves ?? []).map((sleeve) => (
+                  <div key={sleeve.sleeve} style={{ display: "grid", gap: 4 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
+                      <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, fontWeight: 550 }}>
+                        <span
+                          aria-hidden
+                          style={{
+                            width: 8, height: 8, borderRadius: 2,
+                            background: SLEEVE_COLOURS[sleeve.sleeve] ?? "var(--border-strong)",
+                          }}
+                        />
+                        {sleeve.label}
+                      </span>
+                      <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-2)" }}>
+                        {pct(sleeve.weight, 1)}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "var(--text-2)", lineHeight: 1.55 }}>
+                      {sleeve.held_as}
+                    </div>
+                    {sleeve.friction && (
+                      <div
+                        style={{
+                          fontSize: 12, lineHeight: 1.55, color: "var(--text-2)",
+                          background: "var(--tone-warn-bg)",
+                          border: "1px solid var(--tone-warn-border)",
+                          borderRadius: 7, padding: "8px 10px", marginTop: 2,
+                        }}
+                      >
+                        {sleeve.friction.detail}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {translation?.portfolio_wide && (
+                <Caveat>{translation.portfolio_wide.detail}</Caveat>
+              )}
+              {(translation?.notes ?? []).map((note) => (
+                <Caveat key={note}>{note}</Caveat>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
 
       <Card>
         <div style={{ padding: 20, display: "grid", gap: 12 }}>
           <label htmlFor="rationale" style={{ display: "grid", gap: 6 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text)" }}>
-              Why this mix?
-            </span>
+            <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text)" }}>Why this point?</span>
             <span style={{ fontSize: 12.5, color: "var(--muted)", lineHeight: 1.6, maxWidth: "62ch" }}>
-              This is your record, not ours. In a year the percentages alone will not tell you
-              what you were trying to achieve — write the sentence that will.
+              This is your record, not ours. In a year the letters and percentages alone
+              will not tell you what you were trying to achieve — write the sentence that will.
             </span>
           </label>
           <textarea
@@ -217,16 +291,12 @@ export function TargetStage({
         <button
           type="button"
           onClick={save}
-          disabled={!balanced || rationaleTooShort || saving}
-          style={{
-            ...primaryButton,
-            opacity: !balanced || rationaleTooShort || saving ? 0.5 : 1,
-            cursor: !balanced || rationaleTooShort || saving ? "not-allowed" : "pointer",
-          }}
+          disabled={tooShort || saving}
+          style={{ ...primaryButton, opacity: tooShort || saving ? 0.5 : 1, cursor: tooShort || saving ? "not-allowed" : "pointer" }}
         >
-          {saving ? "Saving…" : "Save this as my target →"}
+          {saving ? "Saving…" : `Save ${selected} as my target →`}
         </button>
-        {rationaleTooShort && balanced && (
+        {tooShort && (
           <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
             A target is saved with the reason for it.
           </span>
