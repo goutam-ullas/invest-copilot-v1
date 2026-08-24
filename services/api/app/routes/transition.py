@@ -27,9 +27,12 @@ from ..engines.frontier import custom as frontier_custom
 from ..engines.frontier import spine as frontier_spine
 from ..engines.lab import backtest as lab_backtest
 from ..engines.lab import presets as lab_presets
+from ..engines.lab import horizon as lab_horizon
+from ..engines.lab import shelf as lab_shelf
 from ..engines.lab import stress as lab_stress
 from ..engines.frontier import translation as frontier_translation
 from ..engines.transition import path as path_engine
+from ..engines.transition import ips as ips_engine
 from ..engines.transition import plan as plan_engine
 
 log = logging.getLogger(__name__)
@@ -147,12 +150,12 @@ async def lab_run_backtest(payload: BacktestRequest = Body(...)) -> dict:
     return _served(result)
 
 
-class CompareRequest(BaseModel):
+class LabCompareRequest(BaseModel):
     mixes: list[BacktestRequest] = Field(..., min_length=1, max_length=6)
 
 
 @router.post("/lab/compare")
-async def lab_compare(payload: CompareRequest = Body(...)) -> dict:
+async def lab_compare(payload: LabCompareRequest = Body(...)) -> dict:
     """Several mixes, in the order supplied, with no score and no winner."""
     results = []
     for index, mix in enumerate(payload.mixes):
@@ -180,6 +183,97 @@ async def lab_compare(payload: CompareRequest = Body(...)) -> dict:
             "would do in the month the deepest fall happened."
         ),
     })
+
+
+class HorizonRequest(BaseModel):
+    weights: dict[str, float]
+    country: str = Field("USA", max_length=3)
+    basis: str = Field("real")
+
+
+@router.post("/lab/century")
+async def lab_century(payload: HorizonRequest = Body(...)) -> dict:
+    """The same mix over 150 years, on the three legs that reach back that far."""
+    return _or_400(lab_horizon.century_view(
+        payload.weights, country=payload.country, basis=payload.basis
+    ))
+
+
+@router.get("/lab/shelf")
+async def lab_shelf_list(user_id: str = Depends(get_authenticated_user_id)) -> dict:
+    return _or_400(lab_shelf.list_mixes(user_id))
+
+
+class SaveMixRequest(BaseModel):
+    label: str = Field(..., max_length=80)
+    weights: dict[str, float]
+    note: str | None = Field(None, max_length=500)
+    plan_id: int | None = None
+    from_preset: str | None = Field(None, max_length=8)
+
+
+@router.post("/lab/shelf")
+async def lab_shelf_save(
+    payload: SaveMixRequest = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """Put a mix on the shelf. Cheap, reversible, and means nothing."""
+    return _or_400(lab_shelf.save_mix(
+        user_id, payload.label, payload.weights, note=payload.note,
+        plan_id=payload.plan_id, from_preset=payload.from_preset,
+    ))
+
+
+@router.delete("/lab/shelf/{mix_id}")
+async def lab_shelf_remove(
+    mix_id: int, user_id: str = Depends(get_authenticated_user_id)
+) -> dict:
+    return _or_400(lab_shelf.remove_mix(user_id, mix_id))
+
+
+# --- The policy statement -----------------------------------------------------
+
+@router.get("/plans/{plan_id}/ips")
+async def get_ips(
+    plan_id: int, user_id: str = Depends(get_authenticated_user_id)
+) -> dict:
+    """The committed policy, and every version it replaced."""
+    result = ips_engine.get_ips(user_id, plan_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result)
+    return _served(result)
+
+
+@router.get("/plans/{plan_id}/ips/draft")
+async def draft_ips(
+    plan_id: int, user_id: str = Depends(get_authenticated_user_id)
+) -> dict:
+    """What the statement would say — restating choices, never proposing them."""
+    return _or_400(ips_engine.draft_ips(user_id, plan_id))
+
+
+class CommitIpsRequest(BaseModel):
+    rationale: str = Field(..., min_length=1, max_length=4000)
+    drift_band_pct: float | None = Field(None, ge=0.5, le=25.0)
+    review_cadence: str = Field("annual")
+    revisit: list[str] = Field(default_factory=list)
+    evidence: dict | None = None
+
+
+@router.post("/plans/{plan_id}/ips")
+async def commit_ips(
+    plan_id: int,
+    payload: CommitIpsRequest = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """Freeze a policy statement. Supersedes the last one and keeps it."""
+    return _or_400(ips_engine.commit_ips(
+        user_id, plan_id, payload.rationale,
+        drift_band_pct=payload.drift_band_pct,
+        review_cadence=payload.review_cadence,
+        revisit=payload.revisit,
+        evidence=payload.evidence,
+    ))
 
 
 class CustomMixRequest(BaseModel):
@@ -277,7 +371,11 @@ async def get_plan(
 
 
 class TargetRequest(BaseModel):
-    risk_point: str = Field(..., max_length=4, description="A point on the frontier, chosen by you")
+    """Either a researched point or a mix of your own — never both invented."""
+
+    risk_point: str | None = Field(None, max_length=4)
+    weights: dict[str, float] | None = None
+    label: str | None = Field(None, max_length=80)
     rationale: str = Field(..., min_length=1, max_length=4000)
 
 
@@ -289,7 +387,13 @@ async def set_target(
 ) -> dict:
     """Record the allocation the user chose, with the reason they chose it."""
     return _or_400(plan_engine.set_target(
-        user_id, plan_id, {"risk_point": payload.risk_point}, payload.rationale
+        user_id, plan_id,
+        {
+            "risk_point": payload.risk_point,
+            "weights": payload.weights,
+            "label": payload.label,
+        },
+        payload.rationale,
     ))
 
 

@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-STAGES = ("frontier", "compare", "build", "target", "path", "tracking")
+STAGES = ("lab", "target", "path", "tracking")
 
 
 def upgrade(conn) -> None:
@@ -40,7 +40,7 @@ def upgrade(conn) -> None:
           user_id        TEXT NOT NULL,
           account_id     TEXT,
           name           TEXT NOT NULL DEFAULT 'My transition',
-          stage          TEXT NOT NULL DEFAULT 'frontier',
+          stage          TEXT NOT NULL DEFAULT 'lab',
           residence      TEXT,
           base_currency  TEXT NOT NULL DEFAULT 'USD',
           snapshot_json  {json_type},

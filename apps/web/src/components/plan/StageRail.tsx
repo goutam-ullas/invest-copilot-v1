@@ -12,10 +12,8 @@
 import React from "react";
 
 export const STAGES = [
-  { key: "frontier", label: "The frontier", blurb: "Seven researched mixes, and what each lived through" },
-  { key: "compare", label: "Compare", blurb: "Two points, and what the step between them costs" },
-  { key: "build", label: "Strategy lab", blurb: "Any mix, backtested and stress-tested" },
-  { key: "target", label: "Your target", blurb: "You choose, and say why" },
+  { key: "lab", label: "Strategy lab", blurb: "Build, backtest, stress, compare" },
+  { key: "target", label: "Your policy", blurb: "Freeze a mix and say why" },
   { key: "path", label: "The path", blurb: "What getting there costs" },
   { key: "tracking", label: "Tracking", blurb: "What would change your mind" },
 ] as const;
@@ -53,7 +51,9 @@ export function StageRail({
         // Everything already visited stays open, plus the next step. The first
         // three are always open because reading the evidence before committing
         // to anything is the point.
-        const available = !gated && index <= Math.max(reachedIndex + 1, 3);
+        // The lab is always open — exploring is the point, and nothing about it
+        // commits anyone to anything.
+        const available = !gated && index <= Math.max(reachedIndex + 1, 0);
 
         return (
           <button

@@ -25,14 +25,19 @@
 import React from "react";
 import {
   getLabAssets,
+  getLabCenturyView,
   getLabPresets,
+  getLabShelf,
   runLabBacktest,
+  type CenturyView,
   type LabAsset,
   type LabBacktest,
+  type SavedMix,
 } from "@/lib/client";
 import { TYPE, SPACE } from "@/components/ds/tokens";
 import { Card, Caveat, ErrorNote, SectionHeading, Stat, pct, signedPct } from "./shared";
 import { GrowthCurve, StressBars } from "./LabCharts";
+import { LabShelf } from "./LabShelf";
 import { primaryButton } from "./PositionStage";
 
 const FAMILY_COLOUR: Record<string, string> = {
@@ -72,11 +77,15 @@ function toWholePercents(weights: Record<string, number>): Record<string, number
   return Object.fromEntries(scaled.map((e) => [e.key, e.floor]));
 }
 
+type Horizon = "instruments" | "century";
+
 export function LabStage({
   seedPoint,
+  planId,
   onNext,
 }: {
   seedPoint?: string | null;
+  planId?: number | null;
   onNext: () => void;
 }) {
   const [assets, setAssets] = React.useState<LabAsset[]>([]);
@@ -87,6 +96,9 @@ export function LabStage({
   const [result, setResult] = React.useState<LabBacktest | null>(null);
   const [error, setError] = React.useState<any>(null);
   const [busy, setBusy] = React.useState(false);
+  const [horizon, setHorizon] = React.useState<Horizon>("instruments");
+  const [century, setCentury] = React.useState<CenturyView | null>(null);
+  const [shelf, setShelf] = React.useState<SavedMix[]>([]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -103,6 +115,9 @@ export function LabStage({
         }
       })
       .catch((err) => !cancelled && setError(err));
+    getLabShelf()
+      .then((res) => !cancelled && setShelf(res.mixes))
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -122,6 +137,9 @@ export function LabStage({
       .then((res) => !cancelled && (setResult(res), setError(null)))
       .catch((err) => !cancelled && setError(err))
       .finally(() => !cancelled && setBusy(false));
+    getLabCenturyView({ weights: fractional })
+      .then((res) => !cancelled && setCentury(res))
+      .catch(() => !cancelled && setCentury(null));
     return () => {
       cancelled = true;
     };
@@ -139,12 +157,41 @@ export function LabStage({
   return (
     <div style={{ display: "grid", gap: SPACE.xl }}>
       <SectionHeading
-        eyebrow="Stage three"
+        eyebrow="Stage one"
         title="Strategy lab"
         lede="Any mix of these asset classes, measured over the window its own holdings cover. Start from a researched point or build from nothing — nothing here optimises or scores a mix."
       />
 
-      {result && confidence && (
+      <div style={{ display: "flex", gap: SPACE.sm, alignItems: "center", flexWrap: "wrap" }}>
+        {([
+          ["instruments", "Last decade", "The actual holdings, after cost"],
+          ["century", "Century", "A three-leg proxy, 1870–2020"],
+        ] as [Horizon, string, string][]).map(([key, label, gist]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setHorizon(key)}
+            title={gist}
+            style={{
+              appearance: "none",
+              background: horizon === key ? "var(--accent)" : "transparent",
+              color: horizon === key ? "#fff" : "var(--text-2)",
+              border: `1px solid ${horizon === key ? "var(--accent)" : "var(--border)"}`,
+              borderRadius: 999, padding: "4px 12px",
+              fontSize: "0.74rem", fontWeight: 550, cursor: "pointer",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        <span style={TYPE.caption}>
+          {horizon === "instruments"
+            ? "Eleven asset classes, measured on the funds themselves."
+            : "Your mix collapsed onto the three legs that reach back that far."}
+        </span>
+      </div>
+
+      {horizon === "instruments" && result && confidence && (
         <Card
           padding="10px 14px"
           style={{
@@ -243,11 +290,110 @@ export function LabStage({
             </div>
           </Card>
 
+          <LabShelf
+            mixes={shelf}
+            currentWeights={weights}
+            planId={planId ?? null}
+            onChanged={setShelf}
+            onLoad={setWeights}
+          />
+
           {notPriced.quality_value && <Caveat>{notPriced.quality_value}</Caveat>}
         </div>
 
         <div style={{ display: "grid", gap: SPACE.xl, alignContent: "start" }}>
-          {!balanced ? (
+          {horizon === "century" ? (
+            !balanced ? (
+              <Card><div style={TYPE.caption}>Set the weights to 100% to see the century view.</div></Card>
+            ) : century?.ok ? (
+              <>
+                <Card>
+                  <div style={{ display: "grid", gap: SPACE.md }}>
+                    <div style={TYPE.cardTitle}>What something shaped like this lived through</div>
+                    <div style={TYPE.caption}>{century.what_this_answers}</div>
+                    <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))" }}>
+                      <Stat label="Return per year" value={signedPct(century.result.annualised_return, 2)} hint="real, 1870–2020" />
+                      <Stat label="Volatility" value={pct(century.result.volatility, 1)} />
+                      <Stat
+                        label="Deepest real fall"
+                        value={signedPct(century.result.drawdown.max_drawdown, 0)}
+                        tone="bad"
+                        hint={
+                          century.result.drawdown.recovered
+                            ? `${century.result.drawdown.years_to_recover} years back`
+                            : "never recovered"
+                        }
+                      />
+                      <Stat
+                        label="Worst year"
+                        value={signedPct(century.result.worst_year.return, 0)}
+                        tone="bad"
+                        hint={String(century.result.worst_year.year)}
+                      />
+                    </div>
+                  </div>
+                </Card>
+
+                <Card>
+                  <div style={{ display: "grid", gap: SPACE.md }}>
+                    <div style={TYPE.microLabel}>What this horizon cannot see</div>
+                    <div style={{ display: "flex", gap: SPACE.xl, flexWrap: "wrap", ...TYPE.caption }}>
+                      {Object.entries(century.proxy).map(([leg, w]) => (
+                        <span key={leg} style={TYPE.numeric}>
+                          {leg} {pct(w as number, 0)}
+                        </span>
+                      ))}
+                    </div>
+                    {century.collapsed.map((c) => (
+                      <Caveat key={c.leg}>
+                        <strong style={{ color: "var(--text-2)" }}>{c.collapsed.join(", ")}</strong>
+                        {" — "}
+                        {c.note}
+                      </Caveat>
+                    ))}
+                  </div>
+                </Card>
+
+                {century.result.rolling?.length > 0 && (
+                  <Card>
+                    <div style={{ display: "grid", gap: SPACE.md }}>
+                      <div style={TYPE.cardTitle}>Rolling windows, over 150 years</div>
+                      <div style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+                          <thead>
+                            <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                              <th scope="col" style={{ ...TYPE.microLabel, textAlign: "left", padding: "6px 10px" }}>Held for</th>
+                              <th scope="col" style={rhead}>Windows</th>
+                              <th scope="col" style={rhead}>Worst</th>
+                              <th scope="col" style={rhead}>Median</th>
+                              <th scope="col" style={rhead}>Ended below start</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {century.result.rolling.map((r: any) => (
+                              <tr key={r.horizon_years} style={{ borderBottom: "1px solid var(--border-soft)" }}>
+                                <th scope="row" style={{ textAlign: "left", padding: "7px 10px", ...TYPE.body, fontWeight: 500 }}>
+                                  {r.horizon_years} years
+                                </th>
+                                <td style={rcell}>{r.windows}</td>
+                                <td style={{ ...rcell, color: r.worst_annualised < 0 ? "var(--tone-bad)" : undefined }}>
+                                  {signedPct(r.worst_annualised, 1)}
+                                </td>
+                                <td style={rcell}>{signedPct(r.median_annualised, 1)}</td>
+                                <td style={rcell}>{pct(r.share_ending_below_start, 0)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </Card>
+                )}
+              </>
+            ) : (
+              <Card><div style={TYPE.caption}>…</div></Card>
+            )
+          ) : !balanced ? (
             <Card><div style={TYPE.caption}>Set the weights to 100% to run the backtest.</div></Card>
           ) : error ? (
             <ErrorNote detail={error} />
@@ -338,7 +484,7 @@ export function LabStage({
 
       <div style={{ display: "flex", gap: SPACE.md, alignItems: "center", flexWrap: "wrap" }}>
         <button type="button" onClick={onNext} style={primaryButton}>
-          Choose your target →
+          Freeze this as my policy →
         </button>
       </div>
     </div>

@@ -1,0 +1,224 @@
+"""Tests for the shelf, the century horizon, and the policy statement.
+
+Three properties matter most here. The shelf must make saving cheap and
+reversible so the explore loop can run more than once. The century horizon
+must be honest that it is a proxy and name what it cannot see. And the
+policy statement must keep every version it replaced, because a policy
+that changed twice says something a single current row cannot.
+"""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.compliance.perimeter import assert_no_recommendation
+from app.engines.lab import horizon, shelf
+from app.engines.transition import ips as ips_engine, plan as plan_engine
+from app.migrations.runner import run_migrations
+
+USER = "user-1"
+ACCOUNT = "acct-1"
+
+
+@pytest.fixture
+def db_engine(tmp_path, monkeypatch):
+    eng = create_engine(f"sqlite:///{tmp_path / 'shelf.db'}")
+    run_migrations(engine=eng)
+    with eng.connect() as conn:
+        conn.execute(text(
+            "INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, "
+            "mkt_price, mkt_value, currency) VALUES (:a,'ACME',:u,100,10,20,2000,'USD')"
+        ), {"a": ACCOUNT, "u": USER})
+        conn.commit()
+    for module in (shelf, plan_engine, ips_engine):
+        monkeypatch.setattr(module, "get_engine", lambda: eng)
+    return eng
+
+
+# --- The shelf ----------------------------------------------------------------
+
+def test_a_saved_mix_comes_back(db_engine):
+    result = shelf.save_mix(USER, "Heavy gold", {"global_equity": 0.6, "gold": 0.4})
+    assert result["ok"] is True
+    assert result["mixes"][0]["label"] == "Heavy gold"
+    assert result["mixes"][0]["weights"] == {"global_equity": 0.6, "gold": 0.4}
+
+
+def test_the_shelf_is_scoped_to_its_owner(db_engine):
+    shelf.save_mix(USER, "Mine", {"cash": 1.0})
+    assert shelf.list_mixes("someone-else")["mixes"] == []
+
+
+def test_a_mix_that_is_not_an_allocation_is_refused(db_engine):
+    assert shelf.save_mix(USER, "Broken", {"cash": 0.5})["error"] == "weights_do_not_sum_to_one"
+    assert shelf.save_mix(USER, "Empty", {})["error"] == "no_weights"
+
+
+def test_removing_archives_rather_than_deletes(db_engine):
+    saved = shelf.save_mix(USER, "Temporary", {"cash": 1.0})
+    mix_id = saved["mixes"][0]["id"]
+    assert shelf.remove_mix(USER, mix_id)["mixes"] == []
+    with db_engine.connect() as conn:
+        row = conn.execute(text("SELECT archived_at FROM lab_mix WHERE id = :i"), {"i": mix_id}).first()
+    assert row[0] is not None
+
+
+def test_the_shelf_has_a_ceiling(db_engine, monkeypatch):
+    monkeypatch.setattr(shelf, "MAX_SAVED", 2)
+    shelf.save_mix(USER, "One", {"cash": 1.0})
+    shelf.save_mix(USER, "Two", {"cash": 1.0})
+    assert shelf.save_mix(USER, "Three", {"cash": 1.0})["error"] == "shelf_full"
+
+
+# --- The century horizon ------------------------------------------------------
+
+def test_the_proxy_collapses_every_equity_flavour_into_one_leg():
+    proxy = horizon.to_century_proxy({
+        "global_equity": 0.3, "us_equity": 0.2, "em_equity": 0.1, "cash": 0.4,
+    })
+    assert proxy["legs"] == {"equity": pytest.approx(0.6), "bill": pytest.approx(0.4)}
+
+
+def test_gold_commodities_and_cash_share_the_bill_leg():
+    """No gold or commodity series reaches back to 1870."""
+    proxy = horizon.to_century_proxy({"global_equity": 0.5, "gold": 0.2, "commodities": 0.1, "cash": 0.2})
+    assert proxy["legs"]["bill"] == pytest.approx(0.5)
+
+
+def test_an_unmapped_asset_stops_the_proxy_rather_than_being_dropped():
+    result = horizon.century_view({"global_equity": 0.5, "tulips": 0.5})
+    assert result["ok"] is False
+    assert result["error"] == "unmapped_assets"
+
+
+def test_the_collapse_is_named_when_it_actually_erases_something(monkeypatch, tmp_path):
+    """Silently flattening the distinctions someone came to explore is the trap."""
+    eng = create_engine(f"sqlite:///{tmp_path / 'century.db'}")
+    run_migrations(engine=eng)
+    import app.engines.century.returns as century_returns
+    with eng.connect() as conn:
+        for year in range(1900, 1960):
+            for cls, value in (("equity", 0.07), ("bond_long", 0.03), ("bill", 0.01)):
+                conn.execute(text(
+                    "INSERT INTO asset_return_annual (country_iso, year, asset_class, "
+                    "nominal_return, real_return, source, source_vintage) "
+                    "VALUES ('USA', :y, :c, :v, :v, 't', 'v0')"
+                ), {"y": year, "c": cls, "v": value})
+        conn.commit()
+    monkeypatch.setattr(century_returns, "get_engine", lambda: eng)
+
+    result = horizon.century_view({
+        "global_equity": 0.3, "us_equity": 0.2, "gold": 0.2, "cash": 0.3,
+    })
+    assert result["ok"] is True
+    legs = {c["leg"] for c in result["collapsed"]}
+    assert legs == {"equity", "bill"}
+    assert any("Gold" in c["collapsed"] for c in result["collapsed"])
+
+
+# --- The policy statement -----------------------------------------------------
+
+def _plan_with_lab_target(weights=None):
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    plan_engine.set_target(
+        USER, plan_id,
+        {"weights": weights or {"global_equity": 0.6, "nominal_bonds": 0.4}, "label": "My mix"},
+        "Reducing single-name exposure over three years.",
+    )
+    return plan_id
+
+
+def test_a_lab_mix_can_be_the_target_and_is_recorded_as_the_users(db_engine):
+    """A hand-built mix is not the research's, and the record must not say it is."""
+    plan_id = _plan_with_lab_target()
+    target = plan_engine.get_plan(USER, plan_id)["plan"]["target"]
+    assert target["source"] == "lab_mix"
+    assert target["vocabulary"] == "lab_assets"
+    assert target["risk_point"] is None
+    assert target["equity_share"] == pytest.approx(0.6)
+
+
+def test_a_researched_point_is_recorded_as_the_researchs(db_engine):
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    plan_engine.set_target(USER, plan_id, {"risk_point": "R10"}, "Balanced suits my horizon.")
+    target = plan_engine.get_plan(USER, plan_id)["plan"]["target"]
+    assert target["source"] == "researched_point"
+    assert target["risk_point"] == "R10"
+    assert target["name"] == "Balanced"
+
+
+def test_a_target_with_neither_shape_is_refused(db_engine):
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    assert plan_engine.set_target(USER, plan_id, {}, "a reason long enough")["error"] == "no_target"
+
+
+def test_an_ips_needs_a_target_first(db_engine):
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    result = ips_engine.commit_ips(USER, plan_id, "A perfectly good reason here.")
+    assert result["error"] == "target_not_set"
+
+
+def test_an_ips_needs_a_reason(db_engine):
+    plan_id = _plan_with_lab_target()
+    assert ips_engine.commit_ips(USER, plan_id, "  ")["error"] == "rationale_required"
+
+
+def test_committing_keeps_the_version_it_replaced(db_engine):
+    """A policy that changed twice says something one current row cannot."""
+    plan_id = _plan_with_lab_target()
+    ips_engine.commit_ips(USER, plan_id, "First reason, written in March.", drift_band_pct=5)
+    second = ips_engine.commit_ips(USER, plan_id, "Changed my mind in September.", drift_band_pct=8)
+
+    assert second["current"]["version"] == 2
+    assert second["current"]["rationale"].startswith("Changed my mind")
+    assert second["current"]["superseded_at"] is None
+    assert len(second["history"]) == 1
+    assert second["history"][0]["version"] == 1
+    assert second["history"][0]["superseded_at"] is not None
+
+
+def test_the_drift_band_and_cadence_are_validated(db_engine):
+    plan_id = _plan_with_lab_target()
+    assert ips_engine.commit_ips(USER, plan_id, "A reason here.", drift_band_pct=90)["error"] == "drift_band_out_of_range"
+    assert ips_engine.commit_ips(USER, plan_id, "A reason here.", review_cadence="hourly")["error"] == "unknown_cadence"
+
+
+def test_the_draft_restates_rather_than_proposes(db_engine):
+    """It fills in what the user already chose and leaves the rest empty."""
+    plan_id = _plan_with_lab_target()
+    draft = ips_engine.draft_ips(USER, plan_id)
+    assert draft["drift_band_pct"] is None
+    assert draft["review_cadence"] is None
+    filled = {s["key"]: s["filled"] for s in draft["sections"]}
+    assert filled["holdings"] is True and filled["why"] is True
+    assert filled["rebalancing"] is False and filled["revisit"] is False
+
+
+def test_ips_output_passes_the_advice_perimeter(db_engine):
+    plan_id = _plan_with_lab_target()
+    ips_engine.commit_ips(USER, plan_id, "Because my income already depends on tech.")
+    assert_no_recommendation(ips_engine.get_ips(USER, plan_id))
+    assert_no_recommendation(ips_engine.draft_ips(USER, plan_id))
+
+
+# --- Route wiring -------------------------------------------------------------
+
+def test_the_lab_compare_route_uses_its_own_schema():
+    """Two Pydantic models sharing a name in one module bind the wrong schema.
+
+    `/lab/compare` and `/evidence/compare` both had a `CompareRequest`. Nothing
+    failed at import; the lab route simply demanded the evidence route's
+    `candidates` field and every real request came back 422. A uniqueness check
+    is cheaper than finding that twice.
+    """
+    import inspect
+    from app.routes import transition
+
+    source = inspect.getsource(transition)
+    names = [
+        line.split("class ", 1)[1].split("(", 1)[0].strip()
+        for line in source.splitlines()
+        if line.startswith("class ")
+    ]
+    assert len(names) == len(set(names)), f"duplicate request models: {names}"

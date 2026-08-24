@@ -74,7 +74,7 @@ export function TargetStage({
     setSaving(true);
     setError(null);
     try {
-      const res = await setTransitionTarget(plan.id, selected, rationale.trim());
+      const res = await setTransitionTarget(plan.id, { risk_point: selected }, rationale.trim());
       onSaved(res.plan);
     } catch (err) {
       setError(err);
@@ -90,7 +90,7 @@ export function TargetStage({
   return (
     <div style={{ display: "grid", gap: 24 }}>
       <SectionHeading
-        eyebrow="Stage four"
+        eyebrow="Stage two"
         title="Where you want to get to"
         lede="One decision: how much variance you are willing to live through. What fills each sleeve follows from the research — nothing here recommends a point, and none of them is marked as sensible."
       />

@@ -5073,9 +5073,12 @@ export type TransitionPlan = {
   base_currency: string;
   position: PositionSnapshot | null;
   target: {
-    risk_point: string;
+    risk_point: string | null;
+    name: string | null;
     weights: Record<string, number>;
     equity_share: number;
+    vocabulary: "sleeves" | "lab_assets";
+    source: "researched_point" | "lab_mix";
     authored_by: string;
     authored_at: string;
   } | null;
@@ -5425,6 +5428,95 @@ export async function compareLabMixes(
   });
 }
 
+export type SavedMix = {
+  id: number;
+  label: string;
+  weights: Record<string, number>;
+  note: string | null;
+  from_preset: string | null;
+  created_at: string;
+};
+
+export type CenturyView = {
+  ok: boolean;
+  proxy: Record<string, number>;
+  collapsed: { leg: string; collapsed: string[]; note: string }[];
+  result: AllocationEvidence;
+  what_this_answers: string;
+};
+
+export type IpsVersion = {
+  id: number;
+  version: number;
+  target: any;
+  evidence: any;
+  rationale: string;
+  drift_band_pct: number | null;
+  review_cadence: string;
+  revisit: string[];
+  superseded_at: string | null;
+  created_at: string;
+};
+
+export async function getLabShelf(): Promise<{ mixes: SavedMix[]; limit: number }> {
+  return fetchJson("/transition/lab/shelf");
+}
+
+export async function saveLabMix(body: {
+  label: string;
+  weights: Record<string, number>;
+  note?: string | null;
+  plan_id?: number | null;
+  from_preset?: string | null;
+}): Promise<{ mixes: SavedMix[]; limit: number }> {
+  return fetchJson("/transition/lab/shelf", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function removeLabMix(mixId: number): Promise<{ mixes: SavedMix[] }> {
+  return fetchJson(`/transition/lab/shelf/${mixId}`, { method: "DELETE" });
+}
+
+export async function getLabCenturyView(body: {
+  weights: Record<string, number>;
+  country?: string;
+  basis?: "real" | "nominal";
+}): Promise<CenturyView> {
+  return fetchJson("/transition/lab/century", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function getIps(planId: number): Promise<{
+  current: IpsVersion;
+  history: IpsVersion[];
+  note: string;
+}> {
+  return fetchJson(`/transition/plans/${planId}/ips`);
+}
+
+export async function commitIps(
+  planId: number,
+  body: {
+    rationale: string;
+    drift_band_pct?: number | null;
+    review_cadence?: string;
+    revisit?: string[];
+    evidence?: any;
+  }
+): Promise<{ current: IpsVersion; history: IpsVersion[]; note: string }> {
+  return fetchJson(`/transition/plans/${planId}/ips`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export async function getEvidenceCoverage(): Promise<{
   countries: { country_iso: string; year_min: number; year_max: number; observations: number }[];
   series: { asset_class: string; display_name: string; definition: string; is_total_return: number; caveat: string | null }[];
@@ -5488,13 +5580,13 @@ export async function getTransitionPlan(planId: number): Promise<{ plan: Transit
 
 export async function setTransitionTarget(
   planId: number,
-  riskPoint: string,
+  target: { risk_point?: string | null; weights?: Record<string, number> | null; label?: string | null },
   rationale: string
 ): Promise<{ plan: TransitionPlan }> {
   return fetchJson(`/transition/plans/${planId}/target`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ risk_point: riskPoint, rationale }),
+    body: JSON.stringify({ ...target, rationale }),
   });
 }
 

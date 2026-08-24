@@ -98,7 +98,7 @@ def test_a_new_plan_has_no_target(db_engine):
     assert created["ok"] is True
     assert created["plan"]["target"] is None
     assert created["plan"]["rationale"] is None
-    assert created["plan"]["stage"] == "frontier"
+    assert created["plan"]["stage"] == "lab"
 
 
 def test_the_snapshot_is_frozen_at_creation(db_engine):
@@ -122,18 +122,18 @@ def test_a_plan_is_scoped_to_its_owner(db_engine):
 @pytest.mark.parametrize(
     "target,expected",
     [
-        ({}, "no_risk_point"),
+        ({}, "no_target"),
         ({"risk_point": "R99"}, "unknown_risk_point"),
-        ({"weights": {"equity": 1.0}}, "no_risk_point"),
+        ({"weights": {"global_equity": 0.5}}, "weights_do_not_sum_to_one"),
+        ({"weights": {"global_equity": 1.2, "cash": -0.2}}, "negative_weight"),
     ],
 )
-def test_a_target_must_be_a_point_on_the_frontier(db_engine, target, expected):
-    """Hand-tuning six sleeves is not a decision most people can make well.
+def test_a_target_must_be_a_real_allocation(db_engine, target, expected):
+    """Either shape is accepted; neither is normalised into working.
 
-    The user picks the risk point; the composition comes from the research.
-    A free-form weight vector is refused rather than accepted and evaluated,
-    because accepting it would quietly turn the product into an optimiser
-    with the labour outsourced to the customer.
+    A researched point takes its weights from the frontier. A lab mix is the
+    user's own. What is refused is a target that is neither, or one that is
+    not an allocation at all.
     """
     plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
     result = plan_engine.set_target(USER, plan_id, target, "because reasons here")

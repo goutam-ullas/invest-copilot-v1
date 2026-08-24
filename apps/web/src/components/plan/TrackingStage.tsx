@@ -36,7 +36,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
   return (
     <div style={{ display: "grid", gap: 24 }}>
       <SectionHeading
-        eyebrow="Stage six"
+        eyebrow="Stage four"
         title="What would change your mind"
         lede="Written down now, while none of it is happening. That is the only time it can be written honestly."
       />

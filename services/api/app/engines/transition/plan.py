@@ -39,7 +39,7 @@ ENGINE_VERSION = "transition_plan:v1"
 # "position" was dropped: it duplicated the Portfolio and Positions surfaces,
 # which do it better. The flow now starts where it is actually useful — at the
 # frontier — and "build" is where a mix off the frontier gets tried.
-STAGES = ("frontier", "compare", "build", "target", "path", "tracking")
+STAGES = ("lab", "target", "path", "tracking")
 
 # Concentration bands. Descriptive only: a band is a fact about the
 # portfolio, not a verdict on it, and none of them carries an instruction.
@@ -51,6 +51,12 @@ CONCENTRATION_BANDS = (
 )
 
 MIN_RATIONALE_CHARS = 12
+
+# Lab assets that are equity, so a hand-built mix can report the one number
+# that puts it on the same scale as a researched point.
+_EQUITY_ASSETS = frozenset({
+    "global_equity", "us_equity", "us_small_cap", "em_equity", "exus_equity",
+})
 
 
 def _now() -> str:
@@ -186,7 +192,7 @@ def create_plan(
                     "INSERT INTO transition_plan "
                     "(user_id, account_id, name, stage, residence, base_currency, "
                     " snapshot_json, created_at, updated_at) "
-                    "VALUES (:uid, :acct, :name, 'frontier', :res, :ccy, :snap, :now, :now)"
+                    "VALUES (:uid, :acct, :name, 'lab', :res, :ccy, :snap, :now, :now)"
                 ),
                 {
                     "uid": user_id, "acct": account_id, "name": name,
@@ -278,28 +284,64 @@ def list_plans(user_id: str) -> dict:
 
 
 def set_target(user_id: str, plan_id: int, target: dict, rationale: str) -> dict:
-    """Record the risk point the *user* chose, and why.
+    """Record the mix the *user* chose, and why.
 
-    A target is a point on the frontier — R04 through R16 — which carries its
-    own six-sleeve composition. The user picks the point; the sleeves come
-    from the research rather than from them, because hand-tuning six weights
-    is not a decision most people are equipped to make and inviting it would
-    be a worse product wearing more controls.
+    Two shapes are accepted, and the difference matters enough to record.
 
-    The rationale is required. This is the conviction capture, and a target
-    without one is a number the user will not recognise as theirs later.
+    A **researched point** — ``{"risk_point": "R10"}`` — takes its weights from
+    the frontier artifacts. The user picked a point; the composition is the
+    research's.
+
+    A **lab mix** — ``{"weights": {...}}`` — is theirs entirely, assembled from
+    whatever asset classes they chose. That is the whole purpose of the lab,
+    and pretending it came from the research would misattribute the decision.
+
+    Either way the rationale is required. This is the conviction capture, and
+    a target without one is a number the user will not recognise as theirs.
     """
     try:
-        point_code = str((target or {}).get("risk_point") or "").upper()
-        if not point_code:
+        target = target or {}
+        point_code = str(target.get("risk_point") or "").upper()
+        raw_weights = target.get("weights") or {}
+
+        if point_code:
+            loaded_point = frontier_spine.get_point(point_code)
+            if not loaded_point.get("ok"):
+                return loaded_point
+            weights = loaded_point["point"]["sleeves"]
+            source = "researched_point"
+            equity_share = loaded_point["point"]["equity_share"]
+            vocabulary = "sleeves"
+            display_name = loaded_point["point"].get("name")
+        elif raw_weights:
+            # Check for negatives *before* dropping non-positive entries. The
+            # other order silently discards a negative weight and then fails on
+            # the sum, which reports the wrong problem and hides a short
+            # position someone may have typed deliberately.
+            if any(float(v) < 0 for v in raw_weights.values()):
+                return {"ok": False, "error": "negative_weight"}
+            weights = {k: float(v) for k, v in raw_weights.items() if float(v) > 0}
+            if not weights:
+                return {"ok": False, "error": "all_weights_zero"}
+            total = sum(weights.values())
+            if abs(total - 1.0) > 1e-3:
+                return {"ok": False, "error": "weights_do_not_sum_to_one", "total": round(total, 6)}
+            source = "lab_mix"
+            # Equity share is a property of the mix worth keeping alongside it,
+            # since it is the one number that orders mixes on the same scale as
+            # the researched points.
+            equity_share = round(sum(
+                w for a, w in weights.items()
+                if a in _EQUITY_ASSETS or a == "global_equity"
+            ), 6)
+            vocabulary = "lab_assets"
+            display_name = str(target.get("label") or "").strip()[:80] or None
+        else:
             return {
-                "ok": False, "error": "no_risk_point",
-                "supported": list(frontier_spine.RISK_POINTS),
+                "ok": False, "error": "no_target",
+                "detail": "Give either a researched point or a mix of your own.",
+                "supported_points": list(frontier_spine.RISK_POINTS),
             }
-        loaded_point = frontier_spine.get_point(point_code)
-        if not loaded_point.get("ok"):
-            return loaded_point
-        weights = loaded_point["point"]["sleeves"]
 
         cleaned = (rationale or "").strip()
         if len(cleaned) < MIN_RATIONALE_CHARS:
@@ -325,9 +367,12 @@ def set_target(user_id: str, plan_id: int, target: dict, rationale: str) -> dict
                 ),
                 {
                     "tgt": _dumps({
-                        "risk_point": point_code,
+                        "risk_point": point_code or None,
+                        "name": display_name,
                         "weights": {k: float(v) for k, v in weights.items()},
-                        "equity_share": loaded_point["point"]["equity_share"],
+                        "equity_share": equity_share,
+                        "vocabulary": vocabulary,
+                        "source": source,
                         "authored_by": "user",
                         "authored_at": _now(),
                     }),

@@ -25,9 +25,7 @@ import {
   type TransitionPlan,
 } from "@/lib/client";
 import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
-import { FrontierStage } from "@/components/plan/FrontierStage";
 import { LabStage } from "@/components/plan/LabStage";
-import { CompareStage } from "@/components/plan/CompareStage";
 import { TargetStage } from "@/components/plan/TargetStage";
 import { PathStage } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
@@ -45,7 +43,7 @@ export function PlanScreen({
   onAskDawo?: (prompt: string) => void;
 }) {
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
-  const [stage, setStage] = React.useState<StageKey>("frontier");
+  const [stage, setStage] = React.useState<StageKey>("lab");
   // The point a user said "start from this" on, carried into Build so the
   // sliders open where they were looking rather than at a default.
   const [seedPoint, setSeedPoint] = React.useState<string | null>(null);
@@ -137,18 +135,8 @@ export function PlanScreen({
       />
 
       <div style={{ paddingTop: 28, paddingBottom: 64 }}>
-        {stage === "frontier" && (
-          <FrontierStage
-            onNext={() => goTo("compare")}
-            onBuildFrom={(point) => {
-              setSeedPoint(point);
-              goTo("build");
-            }}
-          />
-        )}
-        {stage === "compare" && <CompareStage onNext={() => goTo("build")} />}
-        {stage === "build" && (
-          <LabStage seedPoint={seedPoint} onNext={() => goTo("target")} />
+        {stage === "lab" && (
+          <LabStage seedPoint={seedPoint} planId={plan.id} onNext={() => goTo("target")} />
         )}
         {stage === "target" && (
           <TargetStage
