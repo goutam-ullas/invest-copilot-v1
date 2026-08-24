@@ -106,7 +106,7 @@ panel. Replace with the single staged flow. This is mostly deletion.
 
 ### Phase B — The evidence (weeks 3–6)
 
-**B1. Extract the ladder from `fund_policy`.** The frontier results — return,
+**B1. Extract the ladder from `fund_policy`.** *(B-lite; unblocked)* The frontier results — return,
 volatility, maximum drawdown and recovery time per risk point — become a served
 dataset rather than a research artifact. `fund_policy` stays as the provenance;
 it does not get imported into the request path.
@@ -117,12 +117,39 @@ liquidity crisis, recession) and not *named episodes*. Users will ask for 2008,
 plainly that we show regimes — but do not let the UI imply episodes we do not
 model.
 
-**B3. Wire the workbench in.** It exists and is tested. It becomes step three of
+**B3. Wire the workbench in.** *(modern era only until B0 lands)* It exists and is tested. It becomes step three of
 the flow rather than a standalone tool at `/tools/workbench`.
 
-> **Phase B is blocked on the century data licence.** JST, AQR and Ken French are
-> non-commercial. Under this product definition that blocks the core, not a
-> library page. Price a commercial replacement before starting B1.
+**B0. Acquire the asset-return series — the real blocker.**
+
+The century data licence is assumed granted. That settles *permission*, and it
+does not settle *possession*, which is a distinction this project has now hit
+twice.
+
+Verified in production on 2026-08-24: `macro_country_series` holds **99,389 rows
+back to 1914**, but its 53 series are macro indicators — CPI, policy rates,
+10-year yields, credit gaps, unemployment, auction statistics. **There is no
+equity, bond, bill or gold total-return series anywhere in the warehouse.**
+`fund_measurement_series` is empty. The frontier results exist only as computed
+JSON artifacts under `docs/fund/`, produced from series that were never landed
+in a queryable form.
+
+So Phase B splits:
+
+| | What it needs | Status |
+|---|---|---|
+| **B-lite** — serve the ladder as a fixed table (R04–R16: return, volatility, drawdown, recovery) | The existing research artifacts | **Possible now.** No new data. |
+| **B-full** — user configures any allocation and sees century-scale results | Asset-class total returns per year, ingested and queryable | **Needs an ingestion project**, not just a licence. |
+
+The workbench already runs user-configured backtests on *modern* data via
+Polygon, which is present and commercially licensed. So the honest shape is:
+century evidence as a fixed ladder, user-configurable backtesting over the modern
+era, and the two clearly labelled as different things rather than blurred.
+
+B0 is therefore: acquire and ingest annual total returns for equity, long
+government bond, short bill and gold, per country, with matching inflation —
+to the specification in the data licence census. Until that lands, B-full cannot
+ship and no amount of licence clears it.
 
 ### Phase C — The path (weeks 6–10) — *the moat*
 
@@ -176,22 +203,25 @@ shipping and needing a licence.
 ```
 Week  1-3   A  spine: plan object, position view, strip the shell
             (start the data licence conversation NOW — it gates B)
-Week  3-6   B  evidence: ladder, regime stress, workbench   [GATED on licence]
+Week  3-6   B  evidence: B-lite ladder + regime stress + workbench (modern)
+            B0 ingestion runs in parallel; B-full follows when it lands
 Week  6-10  C  the path: tax-aware transition               ← the moat
 Week 10-12  D  coherence: copilot, conviction, triggers
 ```
 
-**C does not depend on B.** If the licence stalls, build the moat first and show
-the evidence layer later. That ordering is worth taking deliberately rather than
-discovering under pressure.
+**C does not depend on B.** With the licence assumed, B-lite is unblocked and can
+run in sequence — but B-full waits on data acquisition, and C should not wait for
+it. If B0 slips, build the moat and ship the fixed ladder; the product is still
+coherent.
 
 ---
 
 ## 7. Kill criteria, pre-registered
 
-1. **No compliant century dataset** under an agreed annual ceiling → Phase B ships
-   without historical evidence, or the product is materially weaker. Decide the
-   ceiling before quotes arrive.
+1. **No usable asset-return series** — whether for cost, licence terms or
+   coverage — → the product ships with a fixed ladder and modern-era
+   backtesting only. Survivable, materially weaker, and the decision should be
+   taken deliberately rather than by default.
 2. **Fewer than 4 of 10 users** in discovery describe the transition — not the
    destination — as the hard part → the moat is not where we think it is.
 3. **Phase C review fails** → the path cannot ship, and what remains is a
