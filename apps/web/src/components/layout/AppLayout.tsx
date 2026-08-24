@@ -10,33 +10,21 @@ import { AppRail } from "./AppRail";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 // 2026-06-14 — UpdatesScreen re-mounted as the de-gamified "Today" surface.
-import { UpdatesScreen } from "@/components/screens/UpdatesScreen";
-import { OpportunitiesScreen, type OppView } from "@/components/screens/OpportunitiesScreen";
-import { ThemesSection } from "@/components/themes/ThemesSection";
 import { TrackAlongDashboard } from "@/components/track-along/TrackAlongDashboard";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
-import { CanvasPanel } from "@/components/canvas/CanvasPanel";
-import { PinStrip } from "@/components/canvas/PinStrip";
 import type { ViewId } from "@/components/views/ViewSelector";
 import { ViewHeader } from "@/components/views/ViewHeader";
 import { viewTitle } from "@/components/views/viewTitles";
-import { IdeasView } from "@/components/views/IdeasView";
 import { SavedView } from "@/components/views/SavedView";
-import { IdeaStudio } from "@/components/studio/IdeaStudio";
 import { useRedesign } from "@/lib/useRedesign";
 import { useEntrySource } from "@/lib/useEntrySource";
-import { SectorScorecard } from "@/components/sectors/SectorScorecard";
-import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
-import { ResearchChecklist } from "@/components/board/ResearchChecklist";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
 // 2026-06-27 — Macro Desk Track B: the dedicated "Macro View → Deploy" surface.
 // useRedesign()-gated (mount + nav both guarded by `rd`) so flag-off is identical.
 import { DeployScreen } from "@/components/deploy/DeployScreen";
-import { MarketsScreen } from "@/components/markets/MarketsScreen";
-import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
-import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
+import type { ResearchContext } from "@/lib/researchContext";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts, snaptradeConnectUrl, clearApiCache } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
@@ -251,9 +239,6 @@ export function AppLayout() {
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   // Mobile: which Opportunities segment the drawer last navigated to. Each of
-  // Ideas / Saved / IPOs / Sectors / Market backdrop is its own menu item
-  // (the in-view segment tabs are hidden on mobile via hideTabs).
-  const [mobileOppView, setMobileOppView] = useState<OppView>("ideas");
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   // 2026-05-20 — Mobile Updates unread badge + polling retired with
   // the Updates tab. Restore alongside the redesigned Updates surface.
@@ -862,16 +847,6 @@ export function AppLayout() {
     if (!chatDrawerOpen) toggleChatDrawer();
   }, [chatDrawerOpen, toggleChatDrawer, newSession]);
 
-  // Mobile drawer → an Opportunities segment (Ideas / Saved / IPOs / Sectors /
-  // Market backdrop). Each is a top-level menu item; the in-view tab row is
-  // hidden on mobile, so the segment is driven by `mobileOppView`.
-  const goOpp = useCallback((v: OppView) => {
-    setMobileMoreOpen(false);
-    setMobileOppView(v);
-    navigate("opportunities");
-    if (chatDrawerOpen) toggleChatDrawer();
-  }, [navigate, chatDrawerOpen, toggleChatDrawer]);
-
   // On mobile, land in the conversation when arriving at the default (no
   // deep-link to a symbol/compare/explicit screen). Desktop + flag-off: no-op.
   // Runs once on mount; the overlay is mobile-only CSS so desktop is untouched.
@@ -965,22 +940,6 @@ export function AppLayout() {
   ) : (
     <>
       <DemoWelcomeBanner isDemo={isDemoSession && !onboardingConvictionEligible} onOpenTour={() => setDemoTourOpen(true)} />
-      {screen === "portfolio" && (
-        <PortfolioScreen
-          onOpenResearch={openResearch}
-          onOpenHoldingDetail={openHoldingDetail}
-          onUploadCSV={() => setShowCsvModal(true)}
-          onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-          onConnectBroker={handleConnectBroker}
-          onAnalysisDataReady={handleAnalysisDataReady}
-        />
-      )}
-      {screen === "opportunities" && (
-        <OpportunitiesScreen key={refreshKey} onOpenResearch={openResearch} />
-      )}
-      {screen === "updates" && (
-        <UpdatesScreen onOpenResearch={openResearch} />
-      )}
     </>
   );
 
@@ -1057,20 +1016,6 @@ export function AppLayout() {
         onCloseBoard={() => { setBoardSymbol(null); setRightView(prevView); }}
       />
 
-      {connectError && (
-        <div style={{
-          position: "fixed", top: 60, left: "50%", transform: "translateX(-50%)", zIndex: 9999,
-          background: "rgba(239,68,68,0.95)", color: "#fff", padding: "10px 20px", borderRadius: 10,
-          fontSize: "0.84rem", fontWeight: 500, maxWidth: 500, textAlign: "center",
-          boxShadow: "0 4px 20px rgba(0,0,0,0.3)",
-        }}>
-          {connectError}
-          <button onClick={() => setConnectError(null)} style={{
-            marginLeft: 12, background: "var(--bg-inset)", border: "none", color: "#fff",
-            borderRadius: 4, padding: "2px 8px", cursor: "pointer", fontSize: "0.78rem",
-          }}>✕</button>
-        </div>
-      )}
 
       {/* 2026-05-17 — betaBanner retired. Three roles collapsed:
             - "BETA" indicator → users already know they're in beta;
@@ -1085,92 +1030,9 @@ export function AppLayout() {
       <div className="appLayoutBody">
         {/* Left nav rail (desktop only; hidden ≤768px via CSS). Replaces the
             top header — primary nav + account/actions/notifications. */}
-        {leftRail && (
-          <AppRail
-            screen={screen}
-            rightView={rightView}
-            onNavigate={railNavigate}
-            onChangeView={changeView}
-            onNewChat={() => { newSession(); setShowSessions(false); }}
-            onToggleSessions={() => setShowSessions((p) => !p)}
-            sessionsOpen={showSessions}
-            onGoHome={() => {
-              setShowSessions(false);
-              requestAnimationFrame(() => {
-                (document.querySelector(".copilotInputArea textarea, .copilotInputArea input") as HTMLElement | null)?.focus();
-              });
-            }}
-            onImportCsv={() => setShowCsvModal(true)}
-            onConnectBroker={handleConnectBroker}
-            onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-            onOpenDemoTour={isDemoSession ? () => {
-              trackEvent("demo_tour_reopened", { source: "rail" });
-              setDemoTourOpen(true);
-            } : undefined}
-          />
-        )}
         {/* Mobile content zone — full-screen, single column.
             Hidden on desktop via CSS; shows on ≤768px. */}
         <div className="mobileContentZone">
-          {compareSyms ? (
-            <CompareScreen
-              symbols={compareSyms}
-              onSymsChange={setCompareSet}
-              onBack={handleCompareBack}
-              onOpenSymbol={openSymbolFromCompare}
-            />
-          ) : selectedSymbol ? (
-            <SymbolDetailScreen
-              selection={selectedSymbol}
-              onBack={handleSymbolBack}
-              onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
-              onAskDawo={(prompt) => {
-                sendMessage(prompt);
-                if (!chatDrawerOpen) toggleChatDrawer();
-              }}
-              onCompare={openCompare}
-            />
-          ) : (
-            <>
-              <DemoWelcomeBanner isDemo={isDemoSession && !onboardingConvictionEligible} onOpenTour={() => setDemoTourOpen(true)} />
-              {screen === "portfolio" && (
-                <PortfolioScreen
-                  onOpenResearch={(sym) => openResearch(sym, { source: "holding" })}
-                  onOpenHoldingDetail={openHoldingDetail}
-                  onUploadCSV={() => setShowCsvModal(true)}
-                  onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-                  onConnectBroker={handleConnectBroker}
-                  onAnalysisDataReady={handleAnalysisDataReady}
-                  /* Positions = the holdings-only variant. On mobile, "positions"
-                     is a view (not a screen), so the content zone keys it off
-                     rightView, set by the Positions menu item below. */
-                  holdingsOnly={rightView === "positions"}
-                />
-              )}
-              {screen === "opportunities" && (
-                <OpportunitiesScreen
-                  key={refreshKey}
-                  initialView={mobileOppView}
-                  hideTabs
-                  onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })}
-                />
-              )}
-              {screen === "updates" && (
-                <UpdatesScreen onOpenResearch={(sym) => openResearch(sym, { source: "holding" })} />
-              )}
-              {/* Macro Desk Track B (mobile content zone) — rd-gated like desktop.
-                  The chat trigger ("I have $X to deploy") threads its amount
-                  through the navigate channel → `deployInitialAmount` → here. */}
-              {screen === "deploy" && rd && (
-                <DeployScreen initialAmount={deployInitialAmount} />
-              )}
-              {/* Macro Desk — the "Markets" READ front page (mobile content zone),
-                  rd-gated like desktop. */}
-              {screen === "markets" && rd && (
-                <MarketsScreen onNavigate={navigate} onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })} />
-              )}
-            </>
-          )}
         </div>
 
         {/* Terminal (left) — CopilotPanel, adjustable width. Hidden on mobile via CSS. */}
@@ -1203,33 +1065,10 @@ export function AppLayout() {
 
         {/* View Panel (right half) — like Claude Code's right panel */}
         <div className="desktopViewCol">
-          {/* Pinned artifacts strip — persistent above the panel content. */}
-          <PinStrip />
           <div style={{ flex: 1, overflow: "auto" }}>
             {/* Single-focus working surface: a conversation-promoted (or
                 user-opened) tool artifact takes over the right panel as the
                 one thing being worked on. Explicit navigation clears it. */}
-            {focusArtifact && (
-              <div style={{ padding: "8px 12px" }}>
-                {/* No onAskDawo here on purpose — the chat on the left IS the
-                    conversation surface; a second input in the panel reads as
-                    a confusing second chat. */}
-                <CanvasPanel
-                  panel={focusArtifact}
-                  hideMinimize
-                  pinned={pinnedArtifacts.some((p) => p.id === focusArtifact.id)}
-                  onPin={() => {
-                    if (pinnedArtifacts.some((p) => p.id === focusArtifact.id)) {
-                      panelDispatch({ action: "unpin_artifact", id: focusArtifact.id });
-                    } else {
-                      panelDispatch({ action: "pin_artifact", panel: focusArtifact });
-                    }
-                  }}
-                  onClose={() => panelDispatch({ action: "clear_focus" })}
-                  onOpenResearch={openBoard}
-                />
-              </div>
-            )}
             {!focusArtifact && (<>
             {/* Shared sticky title header for the simple views. Today owns its
                 own (it needs the refresh action); Portfolio/Positions fold the
@@ -1242,11 +1081,6 @@ export function AppLayout() {
             )}
             {/* Themes — comprehension discovery surface (research-not-advice). Its own
                 working-surface view; self-contained (catalog → value-chain drill-in). */}
-            {rightView === "themes" && (
-              <div style={{ padding: "0 16px 16px" }}>
-                <ThemesSection onOpenResearch={openBoard} />
-              </div>
-            )}
             {/* Track-Along — the quant-book verifiability + replication surface
                 (research-not-advice). Shared <TrackAlongDashboard/> also renders the
                 standalone /track-along page, so both stay identical. */}
@@ -1258,16 +1092,6 @@ export function AppLayout() {
             {/* Idea Studio (Flow A) — one steerable field replacing the
                 Ideas/Saved/Sectors segments under the flag. Reversible: drop
                 the `rd &&` guard here and the `!rd &&` guards below to restore. */}
-            {rd && (rightView === "ideas" || rightView === "sectors" || rightView === "saved") && (
-              <IdeaStudio
-                onOpenSymbol={openBoard}
-                onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
-                initialView={rightView as "ideas" | "sectors" | "saved"}
-              />
-            )}
-            {rightView === "updates" && (
-              <UpdatesScreen onOpenResearch={openBoard} />
-            )}
             {rightView === "portfolio" && (
               <PortfolioScreen
                 onOpenResearch={openBoard}
@@ -1277,20 +1101,6 @@ export function AppLayout() {
                 onConnectBroker={handleConnectBroker}
                 onAnalysisDataReady={handleAnalysisDataReady}
               />
-            )}
-            {rightView === "ideas" && !rd && (
-              <IdeasView onOpenSymbol={openBoard} />
-            )}
-            {rightView === "board" && boardSymbol && (
-              <>
-                <ResearchChecklist symbol={boardSymbol} onRunAnalysis={(prompt) => sendMessage(prompt)} />
-                <SymbolDetailScreen
-                  selection={{ symbol: boardSymbol, returnTo: { screen: "portfolio", scrollY: 0 }, context: boardContext }}
-                  onBack={() => { setBoardSymbol(null); setBoardContext(null); setRightView(prevView); }}
-                  onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
-                  onAskDawo={(prompt) => sendMessage(prompt)}
-                />
-              </>
             )}
             {rightView === "positions" && (
               <PortfolioScreen
@@ -1305,28 +1115,7 @@ export function AppLayout() {
             )}
             {rightView === "sectors" && !rd && (
               <div style={{ padding: "12px 16px" }}>
-                {selectedSector ? (
-                  <SectorDetailPage
-                    sector={selectedSector}
-                    onBack={() => setSelectedSector(null)}
-                    onOpenResearch={openBoard}
-                  />
-                ) : (
-                  <>
-                    {/* The "Markets" ViewHeader titles this view. The sector
-                        scorecard leads; the macro panel below now pulls the
-                        sector reads + portfolio macro exposure up near the top
-                        (each self-headed), so no wrapper sub-labels are needed. */}
-                    <div style={{ marginBottom: 16 }}>
-                      <SectorScorecard onSelectSector={(s) => setSelectedSector(s)} />
-                    </div>
-                    <MacroResearchPanel />
-                  </>
-                )}
               </div>
-            )}
-            {rightView === "ipo" && (
-              <IpoPanel onOpenResearch={openBoard} />
             )}
             {/* Macro Desk Track B — the dedicated Macro View → Deploy surface.
                 Redesign-only mount: flag-off never reaches `deploy` (the route +
@@ -1341,9 +1130,6 @@ export function AppLayout() {
                 Redesign-only mount: flag-off never reaches `markets` (the route
                 + rail entry are `rd`-gated), so flag-off output is byte-identical.
                 Deploy is folded in — the house view's CTA navigates to #deploy. */}
-            {rightView === "markets" && rd && (
-              <MarketsScreen onNavigate={navigate} onOpenResearch={openBoard} />
-            )}
             {rightView === "saved" && !rd && (
               <SavedView onOpenSymbol={openBoard} />
             )}
@@ -1631,38 +1417,6 @@ export function AppLayout() {
                     Deploy
                   </button>
                 )}
-                <button className="mobileMenuSheetItem" onClick={() => goOpp("ideas")}>
-                  <Icon name="ideas" size={18} strokeWidth={1.5} />
-                  Ideas
-                </button>
-                <button className="mobileMenuSheetItem" onClick={() => goOpp("saved")}>
-                  <Icon name="saved" size={18} strokeWidth={1.5} />
-                  Saved
-                </button>
-                <button className="mobileMenuSheetItem" onClick={() => goOpp("ipo")}>
-                  <Icon name="ipo" size={18} strokeWidth={1.5} />
-                  IPOs
-                </button>
-                {/* Markets — demoted to last (after IPOs), mirrors desktop rail. */}
-                {rd && (
-                  <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("markets"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                    <Icon name="markets" size={18} strokeWidth={1.5} />
-                    Markets
-                  </button>
-                )}
-                {/* Flag-off only: under the redesign these fold into Markets (above). */}
-                {!rd && (
-                  <>
-                    <button className="mobileMenuSheetItem" onClick={() => goOpp("sectors")}>
-                      <Icon name="sectors" size={18} strokeWidth={1.5} />
-                      Sectors
-                    </button>
-                    <button className="mobileMenuSheetItem" onClick={() => goOpp("macro")}>
-                      <Icon name="macro" size={18} strokeWidth={1.5} />
-                      Market backdrop
-                    </button>
-                  </>
-                )}
                 <div className="mobileMenuSheetDivider" />
               </>
             )}
@@ -1759,19 +1513,6 @@ export function AppLayout() {
         >
           <Icon name="portfolio" size={22} />
           <span className="rd-display">Portfolio</span>
-        </button>
-        <button
-          className={`mobileTab ${screen === "opportunities" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
-          onClick={() => {
-            setMobileOppView("ideas");
-            navigate("opportunities");
-            if (chatDrawerOpen) toggleChatDrawer();
-            setMobileActionsOpen(false);
-            setMobileMoreOpen(false);
-          }}
-        >
-          <Icon name="ideas" size={22} />
-          <span className="rd-display">Ideas</span>
         </button>
         <button
           className={`mobileTab mobileTabDawo ${chatDrawerOpen ? "mobileTabActive" : ""}`}

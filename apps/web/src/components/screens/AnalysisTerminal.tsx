@@ -11,7 +11,7 @@ import {
   portfolioReview, screenerLatest, earningsCalendar, portfolioEtfStrategy, portfolioRebalancing,
   getAdvisorInsights, dismissAdvisorInsight,
 } from "@/lib/client";
-import { type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import type { ResearchContext } from "@/lib/researchContext";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
   BarChart, Bar, CartesianGrid, ReferenceLine, Cell, Legend,

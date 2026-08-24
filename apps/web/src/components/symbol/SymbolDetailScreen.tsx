@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { SymbolCard } from "./SymbolCard";
 import { SymbolPage } from "./SymbolPage";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
-import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
+import type { ResearchContext } from "@/lib/researchContext";
 
 /**
  * In-app symbol selection payload — what the parent captured at the moment

@@ -28,7 +28,7 @@ import AccountCards, { type AccountSummary } from "@/components/portfolio/Accoun
 import { useAuth } from "@/providers/AuthProvider";
 import { useChat } from "@/providers/ChatProvider";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
-import { type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import type { ResearchContext } from "@/lib/researchContext";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";

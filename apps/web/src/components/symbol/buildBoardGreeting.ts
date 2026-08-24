@@ -9,7 +9,7 @@
  * Pure — reads only the already-loaded verdict fields. No LLM call.
  */
 
-import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
+import type { ResearchContext } from "@/lib/researchContext";
 import type { GreetingChip } from "@/lib/chat-types";
 
 export type BoardGreeting = {

@@ -15,7 +15,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
-import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
+import type { ResearchContext } from "@/lib/researchContext";
 import { useChat } from "@/providers/ChatProvider";
 import { useSymbolData } from "./useSymbolData";
 import { useSectionSpy } from "./useSectionSpy";
@@ -44,7 +44,6 @@ import { StreetArea } from "./areas/StreetArea";
 import { CompanyArea } from "./areas/CompanyArea";
 import { SourcesArea } from "./areas/SourcesArea";
 import { EtfBody } from "./EtfBody";
-import { IpoSymbolBody } from "./IpoSymbolBody";
 import { DemandComposition } from "./DemandComposition";
 import { forwardDemand } from "@/lib/client";
 import type { ForwardDemand } from "@/lib/types";
@@ -407,85 +406,6 @@ export function SymbolPage({
           />
         </div>
 
-        {isEtf ? (
-          <div style={{ paddingTop: 12, scrollMarginTop: 96 }}>
-            <EtfBody symbol={symbol} etfData={etfData} />
-          </div>
-        ) : isIpo ? (
-          <div style={{ paddingTop: 12, scrollMarginTop: 96 }}>
-            <IpoSymbolBody research={(data as any).research} onAskDawo={onAskDawo} />
-          </div>
-        ) : (
-          <>
-            {actionCluster}
-
-            {/* Within-Brief section rail — only when the top-level AreaNav is
-                absent (flag-off). Under the redesign the AreaNav IS the section
-                nav, so this second menu was redundant (and didn't stick), so we
-                drop it there. The scroll-spy + scrollToSection jumps are driven
-                by useSectionSpy / the data-rail-section anchors below, NOT by
-                this component, so hiding it changes nothing about chat grounding
-                or hash/catalyst jumps. */}
-            {!rd && <SectionRail />}
-
-            {/* ───────────────── The flowing brief ───────────────── */}
-            <div ref={tabContentRef} style={{ paddingTop: 4 }}>
-              <FlowSection id="why" label="the thesis" title="Why" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("why", symbol, "the thesis")}>
-                <ScenariosTab data={data} held={held} symbol={symbol} onAskDawo={onAskDawo} />
-              </FlowSection>
-
-              {hasDemandMix && fwd ? (
-                <FlowSection id="demand" label="what's driving demand & margins" title="What's driving demand & margins" symbol={symbol} onAskDawo={onAskDawo}>
-                  <DemandComposition data={fwd} />
-                </FlowSection>
-              ) : null}
-
-              <FlowSection id="valuation" label="the valuation" title="How it's valued" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("valuation", symbol, "the valuation")}>
-                <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} autoExpand onYourViewChange={setYourView} />
-              </FlowSection>
-
-              <FlowSection id="quality" label="the business quality" title="Business quality" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("quality", symbol, "the business quality")} lazy>
-                <QualityTab
-                  data={data}
-                  forensic={forensic}
-                  segments={segments}
-                  financialsHistory={financialsHistory}
-                  guidanceTrackRecord={guidanceTrackRecord}
-                  guidanceTrajectory={guidanceTrajectory}
-                  transcriptSignals={transcriptSignals}
-                  lazyLoad={lazyLoad}
-                  symbol={symbol}
-                />
-              </FlowSection>
-
-              <FlowSection id="next" label="the catalysts & risks" title="What's next" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("next", symbol, "the catalysts & risks")} lazy>
-                <CatalystsTab
-                  data={data}
-                  catalystsPlus={catalystsPlus}
-                  filingRisks={filingRisks}
-                  filingOpportunities={filingOpportunities}
-                  lazyLoad={lazyLoad}
-                  symbol={symbol}
-                />
-              </FlowSection>
-
-              {/* Sources — the canonical home for the full evidence cards, moved
-                  out of the Why section into its own dedicated end section (with a
-                  6th rail tab) so it no longer sits expanded mid-brief. Renders
-                  only when the ledger is present. No Ask/Challenge — it's the
-                  evidence layer, not a discussion beat. */}
-              {(data?.evidence_provenance || data?.evidence_buckets) && (
-                <FlowSection id="sources" label="the sources" title="Sources" symbol={symbol}>
-                  <SourcesIndependencePanel
-                    ledger={data.evidence_provenance}
-                    buckets={data.evidence_buckets}
-                    embedded
-                  />
-                </FlowSection>
-              )}
-            </div>
-          </>
-        )}
       </div>
     );
   }

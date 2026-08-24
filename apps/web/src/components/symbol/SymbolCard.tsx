@@ -18,7 +18,7 @@ import {
 import { ResearchSection } from "@/components/research/ResearchSection";
 import { ScorecardDisplay } from "@/components/research/ScorecardDisplay";
 import { getTooltipStyle } from "@/components/charts/theme";
-import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
+import type { ResearchContext } from "@/lib/researchContext";
 import { extractCases } from "./thesis/extractCases";
 import { SymbolHeader } from "./SymbolHeader";
 import { TaxLotsList, EquityGrantsSection } from "./PositionBlock";
