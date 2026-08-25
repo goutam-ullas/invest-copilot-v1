@@ -36,9 +36,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
   return (
     <div style={{ display: "grid", gap: 24 }}>
       <SectionHeading
-        eyebrow="Stage four"
-        title="What would change your mind"
-        lede="Written down now, while none of it is happening. That is the only time it can be written honestly."
+        lede="Written down now, while none of it is happening — the only time it can be written honestly. These are the conditions that will bring you back to this plan."
       />
 
       <Card>

@@ -73,7 +73,13 @@ export function SectionHeading({
   lede,
 }: {
   eyebrow?: string;
-  title: string;
+  /**
+   * Omit when the stage rail directly above already names this stage. A
+   * heading that repeats its own tab spends a line of the workspace telling
+   * somebody where they already knew they were; the lede then carries the
+   * header on its own, which is what it was always doing the useful half of.
+   */
+  title?: string;
   lede?: string;
 }) {
   // Title and lede sit side by side rather than stacked. Stacked, the two of
@@ -92,10 +98,14 @@ export function SectionHeading({
         marginBottom: SPACE.lg,
       }}
     >
-      <div style={{ display: "grid", gap: SPACE.xs }}>
-        {eyebrow && <div style={TYPE.microLabel}>{eyebrow}</div>}
-        <h2 style={{ ...TYPE.sectionTitle, margin: 0, textWrap: "balance" }}>{title}</h2>
-      </div>
+      {(eyebrow || title) && (
+        <div style={{ display: "grid", gap: SPACE.xs }}>
+          {eyebrow && <div style={TYPE.microLabel}>{eyebrow}</div>}
+          {title && (
+            <h2 style={{ ...TYPE.sectionTitle, margin: 0, textWrap: "balance" }}>{title}</h2>
+          )}
+        </div>
+      )}
       {lede && (
         <p
           style={{

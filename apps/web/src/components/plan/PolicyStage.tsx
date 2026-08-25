@@ -116,8 +116,6 @@ export function PolicyStage({
     return (
       <div style={{ display: "grid", gap: SPACE.xl }}>
         <SectionHeading
-          eyebrow="Stage two"
-          title="Your policy"
           lede="A policy needs a mix. Build one in the lab and bring it here."
         />
       </div>
@@ -129,9 +127,7 @@ export function PolicyStage({
   return (
     <div style={{ display: "grid", gap: SPACE.xl }}>
       <SectionHeading
-        eyebrow="Stage two"
-        title="Your policy"
-        lede="What you hold, why, when you rebalance, and what would change your mind. Written by you — the lab supplied the evidence and checked the arithmetic."
+        lede="What you hold, why, when you rebalance, and what would change your mind. Written by you — the lab supplied the evidence and checked the arithmetic. When it is written, the path works out what getting there costs."
       />
 
       <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>

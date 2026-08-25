@@ -59,7 +59,7 @@ export function PathStage({
   if (path.already_at_target) {
     return (
       <div style={{ display: "grid", gap: 24 }}>
-        <SectionHeading eyebrow="Stage three" title="You are already there" />
+        <SectionHeading title="You are already there" />
         <Card>
           <div style={{ padding: 16, color: "var(--text-2)", fontSize: 14 }}>
             Nothing needs to be sold to reach the target you chose. The tracking stage is
@@ -80,8 +80,6 @@ export function PathStage({
   return (
     <div style={{ display: "grid", gap: 28 }}>
       <SectionHeading
-        eyebrow="Stage three"
-        title="What getting there costs"
         lede="Three routes to the same target. They differ only in how fast you take the tax — and how long you stay holding the thing you decided you were over-exposed to."
       />
 
@@ -494,7 +492,7 @@ function PathBlocked({ error }: { error: any }) {
 
   return (
     <div style={{ display: "grid", gap: 20 }}>
-      <SectionHeading eyebrow="Stage three" title={copy.title} />
+      <SectionHeading title={copy.title} />
       <Card>
         <div style={{ padding: 16, fontSize: "0.84rem", lineHeight: 1.7, color: "var(--text-2)", maxWidth: "66ch" }}>
           {copy.body}
