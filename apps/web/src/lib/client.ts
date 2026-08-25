@@ -5530,16 +5530,18 @@ export type PositionSeed = {
 
 export type TrueConcentration = {
   ok: boolean;
-  symbol: string;
-  broker_weight: number;
-  unvested_value: number;
-  true_weight: number;
-  via_funds_weight: number | null;
-  combined_weight: number;
+  /** Null when every meaningful line is a fund — there is no single company. */
+  symbol: string | null;
+  all_pooled?: boolean;
+  broker_weight?: number;
+  unvested_value?: number;
+  true_weight?: number;
+  via_funds_weight?: number | null;
+  combined_weight?: number;
   notable: boolean;
-  understated_by: number;
+  understated_by?: number;
   headline: string;
-  lookthrough_available: boolean;
+  lookthrough_available?: boolean;
   basis: string;
 };
 

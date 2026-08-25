@@ -42,7 +42,7 @@ export function PositionHeadline({ onAct }: { onAct?: (step: NextStep["step"]) =
 
   if (!conc?.ok && !step?.ok) return null;
 
-  const understated = conc?.ok && conc.understated_by > 0.005;
+  const understated = conc?.ok && (conc.understated_by ?? 0) > 0.005;
 
   return (
     <div style={{ display: "grid", gap: SPACE.md }}>
@@ -66,7 +66,7 @@ export function PositionHeadline({ onAct }: { onAct?: (step: NextStep["step"]) =
               }}
             >
               <Figure label="Broker" value={pct(conc.broker_weight, 1)} />
-              {conc.unvested_value > 0 && (
+              {(conc.unvested_value ?? 0) > 0 && (
                 <Figure label="With unvested" value={pct(conc.true_weight, 1)} tone="warn" />
               )}
               {conc.lookthrough_available && conc.via_funds_weight !== null && (

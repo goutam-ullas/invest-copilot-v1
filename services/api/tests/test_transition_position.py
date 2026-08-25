@@ -33,7 +33,8 @@ def _snapshot(holdings):
     }
 
 
-def _patch(monkeypatch, holdings, classified, grants=None, lookthrough=None):
+def _patch(monkeypatch, holdings, classified, grants=None, lookthrough=None, pooled=()):
+    monkeypatch.setattr(position, "_is_pooled", lambda sym: sym in set(pooled))
     monkeypatch.setattr(position.plan_engine, "build_position_snapshot",
                         lambda *a, **k: _snapshot(holdings))
     monkeypatch.setattr(position.path_engine, "classify_holdings",
@@ -143,6 +144,50 @@ def test_lookthrough_is_added_when_it_is_known(monkeypatch, holdings):
     assert result["via_funds_weight"] == pytest.approx(0.03)
     assert result["combined_weight"] == pytest.approx(0.43)
     assert "funds hold another" in result["headline"]
+
+
+def test_a_fund_is_never_headlined_as_single_name_concentration(monkeypatch):
+    """The bug this pins, found on a real portfolio: the largest line was VTI —
+    a total-market fund, the opposite of concentrated — and it was reported as
+    "38% in VTI" with a warning tone. Concentration means one company."""
+    book = [
+        {"symbol": "VTI", "market_value": 400000.0, "weight": 0.40, "quantity": 1.0},
+        {"symbol": "VXUS", "market_value": 200000.0, "weight": 0.20, "quantity": 1.0},
+        {"symbol": "CCJ", "market_value": 150000.0, "weight": 0.15, "quantity": 1.0},
+    ]
+    _patch(monkeypatch, book, {}, grants={"ok": True, "by_symbol": {}, "adjusted_total": 1000000.0},
+           lookthrough=None, pooled=("VTI", "VXUS"))
+    result = position.true_concentration("u1")
+    assert result["symbol"] == "CCJ"
+    assert result["broker_weight"] == pytest.approx(0.15)
+
+
+def test_a_portfolio_of_only_funds_says_so_rather_than_picking_one(monkeypatch):
+    book = [
+        {"symbol": "VTI", "market_value": 600000.0, "weight": 0.60, "quantity": 1.0},
+        {"symbol": "BND", "market_value": 400000.0, "weight": 0.40, "quantity": 1.0},
+    ]
+    _patch(monkeypatch, book, {}, grants={"ok": True, "by_symbol": {}, "adjusted_total": 1000000.0},
+           lookthrough=None, pooled=("VTI", "BND"))
+    result = position.true_concentration("u1")
+    assert result["ok"] is True
+    assert result["all_pooled"] is True
+    assert result["symbol"] is None
+    assert result["notable"] is False
+
+
+def test_the_company_scan_is_bounded(monkeypatch):
+    """Each pooled check can reach the ETF register, so a 200-fund book must not
+    walk the whole thing."""
+    book = [{"symbol": f"F{i}", "market_value": 1000.0, "weight": 0.005, "quantity": 1.0}
+            for i in range(200)]
+    seen: list[str] = []
+    monkeypatch.setattr(position, "_is_pooled", lambda sym: (seen.append(sym), True)[1])
+    monkeypatch.setattr(position.plan_engine, "build_position_snapshot",
+                        lambda *a, **k: _snapshot(book))
+    result = position.true_concentration("u1")
+    assert result["all_pooled"] is True
+    assert len(seen) == position.MAX_CONCENTRATION_SCAN
 
 
 def test_a_diversified_portfolio_is_not_flagged(monkeypatch):

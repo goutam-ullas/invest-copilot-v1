@@ -49,6 +49,10 @@ NOTABLE_SINGLE_NAME = 0.10
 # Coverage below this makes a seeded mix misleading rather than approximate.
 MIN_SEED_COVERAGE = 0.60
 
+# How far down the book to look for a company before giving up. Each step can
+# reach the ETF register, and nothing below this is a concentration story.
+MAX_CONCENTRATION_SCAN = 15
+
 
 def seed_weights(user_id: str, account_id: str | None = None) -> dict:
     """The user's portfolio, expressed in the lab's asset vocabulary.
@@ -124,6 +128,42 @@ def seed_weights(user_id: str, account_id: str | None = None) -> dict:
         return {"ok": False, "error": str(exc)}
 
 
+def _is_pooled(symbol: str) -> bool:
+    """Is this a fund rather than a company?
+
+    Two signals, cheapest first. The enrichment layer only ever populates
+    `asset_class` for pooled vehicles — an operating company has none — and
+    the ETF register is asked only when that comes back empty.
+    """
+    try:
+        from ..symbol_enrichment import get_enriched_symbols
+        record = (get_enriched_symbols([symbol]) or {}).get(symbol) or {}
+        if path_engine._known(record.get("asset_class")):
+            return True
+    except Exception:
+        pass
+    try:
+        from ..etf_constituents_engine import is_etf
+        return bool(is_etf(symbol))
+    except Exception:
+        return False
+
+
+def _largest_company(holdings: list[dict]) -> dict | None:
+    """The biggest single *company*, skipping funds.
+
+    A total-market ETF is the largest line in plenty of sensible portfolios and
+    is the opposite of a concentration risk. Headlining "38% in VTI" as single-
+    name exposure would be alarming and wrong, so pooled vehicles are stepped
+    over. The scan is bounded because each check can reach the ETF register,
+    and because a company below the fifteenth line is not a concentration story.
+    """
+    for holding in holdings[:MAX_CONCENTRATION_SCAN]:
+        if not _is_pooled(holding["symbol"]):
+            return holding
+    return None
+
+
 def _lookthrough_weight(holdings: list[dict], symbol: str, total: float) -> float | None:
     """How much of `symbol` the funds in this portfolio hold on your behalf.
 
@@ -183,9 +223,28 @@ def true_concentration(user_id: str, account_id: str | None = None) -> dict:
 
         holdings = snapshot["holdings"]
         total = float(snapshot["total_value"])
-        largest = holdings[0] if holdings else None
-        if not largest:
+        if not holdings:
             return {"ok": False, "error": "no_holdings"}
+
+        largest = _largest_company(holdings)
+        if largest is None:
+            # Every meaningful line is a fund. That is not a failure to measure,
+            # it is the answer: this portfolio has no single-company story.
+            return {
+                "ok": True,
+                "engine_version": ENGINE_VERSION,
+                "symbol": None,
+                "notable": False,
+                "all_pooled": True,
+                "headline": (
+                    "Your largest holdings are funds, so there is no single company "
+                    "you are unusually exposed to directly."
+                ),
+                "basis": (
+                    "Concentration here means exposure to one company. A fund is "
+                    "many companies, so it is stepped over rather than counted as one."
+                ),
+            }
 
         symbol = largest["symbol"]
         broker_weight = float(largest["weight"])
@@ -225,6 +284,7 @@ def true_concentration(user_id: str, account_id: str | None = None) -> dict:
             "ok": True,
             "engine_version": ENGINE_VERSION,
             "symbol": symbol,
+            "all_pooled": False,
             "broker_weight": round(broker_weight, 6),
             "unvested_value": round(unvested_value, 2),
             "true_weight": round(true_weight, 6),
