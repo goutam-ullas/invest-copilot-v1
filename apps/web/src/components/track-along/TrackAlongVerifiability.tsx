@@ -324,6 +324,25 @@ export function TrackAlongVerifiability() {
         </p>
       </div>
 
+      <div style={{ ...card, borderLeft: "3px solid var(--accent)" }}>
+        <h2 style={h2}>Where this stands</h2>
+        <p style={{ ...sub, marginTop: 6 }}>
+          <strong style={{ color: "var(--text)" }}>Nothing has finished yet.</strong> Every
+          forward test needs a year to run and the first ones settle in 2027, so there is no
+          live performance to report and none is claimed anywhere below.
+        </p>
+        <p style={{ ...sub, marginTop: 10 }}>
+          <strong style={{ color: "var(--text)" }}>The backtests were wrong, and we
+          republished them.</strong> An internal review in July 2026 found four defects in
+          the research code — losses were being clipped, delisted companies were not marked,
+          and short positions were assumed in companies that cannot actually be borrowed.
+          Correcting them took the headline result from a 1.70 Sharpe with 7.71% annual alpha
+          to a 0.16 Sharpe with 0.08% — statistically indistinguishable from zero. The
+          original figures are still shown below alongside each correction, because a
+          restatement you cannot audit is just a different claim.
+        </p>
+      </div>
+
       {/* Status line — factual. */}
       <div style={{ ...card, background: "var(--accent-bg)", border: "1px solid var(--accent-border)" }}>
         <div style={{ fontSize: "0.9rem", lineHeight: 1.6, color: "var(--text)" }}>
@@ -353,13 +372,23 @@ export function TrackAlongVerifiability() {
           interactive current-LLM verify. Folds in the standalone ForwardLedgerPanel so the whole
           forward-ledger story lives in one cohesive section. */}
       {currentLlmArms.length > 0 && (
-        <div style={card}>
-          <h2 style={h2}>The record of every signal</h2>
-          <p style={sub}>
-            A second ledger of signal values over a fixed universe of {(ledger?.universe ?? "").replace(/_/g, " ") || "held"}{" "}
-            names, hashed at each anchor date. The {ledger?.horizon_days ?? 365}-day forward return does not exist at the
-            seal time. For the live LLM arm the sealed rows and the hashing recipe are published, so the digest can be
-            recomputed from the rows and compared to the committed value.
+        <details style={card}>
+          <summary style={{ cursor: "pointer", listStyle: "revert" }}>
+            <span style={{ ...h2, display: "inline" }}>The record of every signal</span>
+            <span style={{ fontSize: "0.78rem", color: "var(--muted)", marginLeft: 8 }}>
+              {currentLlmArms.length} arms — open to verify a fingerprint
+            </span>
+          </summary>
+          <p style={{ ...sub, marginTop: 10 }}>
+            A second record, kept the same way: the model&apos;s view of a fixed list of
+            companies, fingerprinted on the day it was formed. The return it will be judged
+            against does not exist yet — <strong>nothing here has matured, so no performance
+            is claimed.</strong> The rows and the recipe are published, so anyone can
+            recompute a fingerprint and check it against what was committed.
+          </p>
+          <p style={{ ...sub, fontSize: "0.8rem", color: "var(--muted)", marginTop: 8 }}>
+            The arms below are the same model asked in different ways, kept apart so one
+            cannot quietly stand in for another later.
           </p>
           {currentLlmArms.map((arm) => (
             <div key={arm.model_version} style={{ marginTop: 18 }}>
@@ -401,7 +430,7 @@ export function TrackAlongVerifiability() {
               </ul>
             </details>
           )}
-        </div>
+        </details>
       )}
 
       {/* The haircut — backtest vs realistic estimate. */}
@@ -412,9 +441,14 @@ export function TrackAlongVerifiability() {
 
       {/* Backtest section — clearly amber, below the fold, never forward validation. */}
       {(archivalRows.length > 0 || backtestInLive.length > 0) && (
-        <div style={{ ...card, background: "var(--card2)" }}>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <h2 style={h2}>Backtest anchors</h2>
+        <details style={{ ...card, background: "var(--card2)" }}>
+          <summary style={{ cursor: "pointer", listStyle: "revert" }}>
+            <span style={{ ...h2, display: "inline" }}>Backtest anchors</span>
+            <span style={{ fontSize: "0.78rem", color: "var(--muted)", marginLeft: 8 }}>
+              {backtestInLive.length + archivalRows.length} rows — open to check a digest
+            </span>
+          </summary>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
             <LabelChip label="BACKTEST — NOT FORWARD" tone="warn" />
           </div>
           <p style={sub}>
@@ -429,7 +463,7 @@ export function TrackAlongVerifiability() {
               <WallTable rows={archivalRows} />
             </div>
           )}
-        </div>
+        </details>
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>

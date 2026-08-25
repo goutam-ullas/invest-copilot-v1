@@ -44,15 +44,15 @@ export function PaperChip() {
 export function ProvenanceChip({ provenance }: { provenance?: string | null }) {
   if (provenance === "forward") return <LabelChip label="SEALED FORWARD" tone="accent" title="Sealed before its outcome existed — genuine forward prediction." />;
   if (provenance === "backtest") return <LabelChip label="BACKTEST" tone="warn" title="Sealed after its outcome window — shown for transparency, never counted as forward validation." />;
-  if (provenance === "unverified") return <LabelChip label="UNVERIFIED SEAL" tone="warn" title="Seal timing unknown (legacy) — cannot be proven forward, so excluded from forward performance." />;
+  if (provenance === "unverified") return <LabelChip label="SEAL TIME UNKNOWN" tone="warn" title="We cannot prove when this one was sealed, so it is excluded from the forward record. Shown rather than dropped." />;
   return null;
 }
 
 /** LLM provenance — the current-LLM-only honesty guard. */
 export function LlmChip({ provenance, model }: { provenance?: string | null; model?: string }) {
-  if (provenance === "llm_current") return <LabelChip label={`LLM · ${model ?? "current"}`} tone="accent" title="Signals generated with the current production frontier LLM — the live LLM pod." />;
-  if (provenance === "llm_dated") return <LabelChip label="DATED LLM" tone="warn" title="Signals from a dated backtest/pilot model (gpt-4o) — archival only, never the live LLM record." />;
-  if (provenance === "deterministic") return <LabelChip label="Deterministic" tone="muted" title="No LLM in the signal — a factor/price/flow pod." />;
+  if (provenance === "llm_current") return <LabelChip label={`LLM · ${model ?? "current"}`} tone="accent" title="Produced by the model currently in production — the live record." />;
+  if (provenance === "llm_dated") return <LabelChip label="DATED LLM" tone="warn" title="Produced by an older model during earlier testing. Kept for the record, never counted as live." />;
+  if (provenance === "deterministic") return <LabelChip label="Deterministic" tone="muted" title="No model involved — a rules-based strategy on prices, fundamentals or flows." />;
   return null;
 }
 
