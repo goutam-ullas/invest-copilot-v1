@@ -129,11 +129,22 @@ def classify_holdings(symbols: list[str]) -> dict:
     except Exception as exc:
         log.warning("classify_holdings: enrichment unavailable: %s", exc)
 
+    # A symbol the reference data already recognises as a pooled vehicle is a
+    # fund, whatever else we know about it. If its declared asset class does
+    # not map onto a sleeve, it stays unknown — it must not fall through to
+    # the operating-company fallbacks below, which is how GLD (declared
+    # "alternatives") was being classified as global equity.
+    known_funds: set[str] = set()
+
     for symbol in symbols:
         record = enriched.get(symbol) or {}
-        mapped = _map_asset_class(record.get("asset_class"))
+        declared = record.get("asset_class")
+        mapped = _map_asset_class(declared)
         if mapped is None:
-            mapped = _class_from_security_type(record)
+            if _known(declared):
+                known_funds.add(symbol)
+            else:
+                mapped = _class_from_security_type(record)
         if mapped:
             classified[symbol] = mapped
         else:
@@ -144,8 +155,13 @@ def classify_holdings(symbols: list[str]) -> dict:
     # own. Employer stock is the common miss and it is the single most
     # important holding here, so anything still unresolved gets checked
     # against the company profiles that are fetched per-symbol on demand.
+    # ETFs carry a `company_profiles` row too — GLD's says sector "Financial
+    # Services", industry "Asset Management" — so this fallback would sweep
+    # every fund into equity if it were not held back from the ones already
+    # known to be funds.
     if unclassified:
-        profiled = _profiled_companies(unclassified)
+        candidates = [s for s in unclassified if s not in known_funds]
+        profiled = _profiled_companies(candidates)
         for symbol in list(unclassified):
             if symbol in profiled:
                 classified[symbol] = "global_equity"
@@ -192,9 +208,22 @@ def _class_from_security_type(record: dict) -> str | None:
     """
     if record.get("expense_ratio") not in (None, ""):
         return None  # a pooled vehicle that did not declare what it holds
-    if record.get("sector") or record.get("industry"):
+    if _known(record.get("sector")) or _known(record.get("industry")):
         return "global_equity"
     return None
+
+
+# The enrichment layer fills a missing sector with the literal string
+# "Unknown" rather than leaving it null, and "Unknown" is truthy. That turned
+# the sector test above into "has a sector key at all", so every fund without
+# reference data — AGGH, VWRL.L — classified as global equity. A bond fund
+# counted as equity is the confident wrong answer this module's own comment
+# warns about, and it was being computed in the live path.
+_ABSENT = {"", "unknown", "n/a", "na", "none", "null", "-"}
+
+
+def _known(value) -> bool:
+    return bool(value) and str(value).strip().lower() not in _ABSENT
 
 
 # The warehouse's asset-class vocabulary, mapped onto the frontier's sleeves.

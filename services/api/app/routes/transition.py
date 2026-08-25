@@ -68,6 +68,30 @@ def _or_400(result: dict) -> dict:
 
 # --- The evidence (no plan required) ------------------------------------------
 
+class SketchHolding(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=16)
+    weight: float = Field(..., gt=0, le=1000)
+
+
+class SketchRequest(BaseModel):
+    holdings: list[SketchHolding] = Field(..., min_length=1, max_length=24)
+
+
+@router.post("/diagnose/sketch")
+async def diagnose_sketch_route(payload: SketchRequest = Body(...)) -> dict:
+    """Diagnose a portfolio someone typed from memory. No account needed.
+
+    Anonymous on purpose: this is the shortest honest path from arriving to
+    learning something true about your own book, and asking for a broker
+    connection first inverts that. Deterministic — classification data we
+    already hold, no model calls — which is what makes serving it to a
+    stranger affordable.
+    """
+    from ..engines.diagnosis import diagnose_sketch
+    result = diagnose_sketch([h.model_dump() for h in payload.holdings])
+    return _or_400(result)
+
+
 @router.get("/evidence/coverage")
 async def evidence_coverage() -> dict:
     """What history exists, and what it means. Public shape, no user data."""
