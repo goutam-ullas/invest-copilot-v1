@@ -37,6 +37,7 @@ import { CallsTable, type Call } from "@/components/track-record/CallsTable";
 import { TrackAlongVerifiability } from "@/components/track-along/TrackAlongVerifiability";
 import { BacktestEvidence } from "@/components/track-along/BacktestEvidence";
 import { LeadAnalystProcess } from "@/components/track-record/LeadAnalystProcess";
+import { StrategyMethod } from "@/components/track-record/StrategyMethod";
 import { TrackAlongTeaser } from "@/components/track-along/TrackAlongTeaser";
 import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
@@ -160,7 +161,7 @@ function humanDate(iso: string | null | undefined): string {
   }
 }
 
-type Tab = "fundamental" | "quantitative";
+type Tab = "fundamental" | "strategy" | "quantitative";
 
 export default function TrackRecordPage() {
   const [horizon, setHorizon] = useState<"3mo" | "6mo" | "12mo">("12mo");
@@ -174,7 +175,7 @@ export default function TrackRecordPage() {
   useEffect(() => {
     const fromHash = () => {
       const h = (typeof window !== "undefined" ? window.location.hash : "").replace("#", "");
-      if (h === "quantitative" || h === "fundamental") setTab(h);
+      if (h === "quantitative" || h === "fundamental" || h === "strategy") setTab(h as Tab);
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
@@ -256,7 +257,7 @@ export default function TrackRecordPage() {
           Methodology
         </h1>
         <p style={{ marginTop: 8, fontSize: "0.95rem", color: "var(--muted)", lineHeight: 1.55 }}>
-          How Dawo&apos;s two research tracks work and how each is measured.
+          How each part of Dawo produces its numbers, and how each is measured.
         </p>
       </header>
 
@@ -264,8 +265,9 @@ export default function TrackRecordPage() {
           Research (the quant-book verifiability surface) is the second tab. */}
       <div role="tablist" style={{ display: "flex", gap: 4, marginBottom: 28, borderBottom: "1px solid var(--border)", flexWrap: "wrap" }}>
         {([
-          ["fundamental", "Fundamental Research"],
-          ["quantitative", "Quantitative Research"],
+          ["fundamental", "Company Research"],
+          ["strategy", "Strategy Research"],
+          ["quantitative", "Strategy Testing"],
         ] as [Tab, string][]).map(([id, label]) => {
           const active = tab === id;
           return (
@@ -292,7 +294,10 @@ export default function TrackRecordPage() {
         })}
       </div>
 
-      {/* ── TAB 2 — Quantitative Research: the whole quant-book verifiability surface ── */}
+      {/* ── TAB 2 — Strategy Research: how the lab's numbers are produced ── */}
+      {tab === "strategy" && <StrategyMethod />}
+
+      {/* ── TAB 3 — Strategy Testing: the sealed forward book ── */}
       {tab === "quantitative" && (<>
       <TrackAlongVerifiability />
       <BacktestEvidence />

@@ -28,7 +28,7 @@
  */
 
 import React from "react";
-import { LabelChip } from "./labels";
+import { LabelChip, strategyName } from "./labels";
 
 // Staleness stamp. `RESTATED_FROM` is the source of record; a regeneration must move both.
 export const RESTATED_ON = "2026-07-31";
@@ -189,7 +189,7 @@ function AlphaTable() {
           {ALPHA_PODS.map((r) => (
             <tr key={r.pod} style={{ borderTop: "1px solid var(--border-soft)" }}>
               <td style={{ ...td, paddingLeft: 0, whiteSpace: "normal", minWidth: 220 }}>
-                <div style={{ fontWeight: 700, color: "var(--text)" }}>{r.pod}</div>
+                <div style={{ fontWeight: 700, color: "var(--text)" }}>{strategyName(r.pod)}</div>
                 {r.flag ? <div style={{ fontSize: "0.7rem", color: "var(--tone-warn)", marginTop: 2 }}>{r.flag}</div> : null}
               </td>
               <td style={{ ...td, textAlign: "right", fontWeight: 800, color: sc(r.sharpe) }}>{f3(r.sharpe)}</td>
@@ -226,7 +226,7 @@ function HedgeTable() {
           {HEDGE_PODS.map((r) => (
             <tr key={r.pod} style={{ borderTop: "1px solid var(--border-soft)" }}>
               <td style={{ ...td, paddingLeft: 0, whiteSpace: "normal", minWidth: 220 }}>
-                <div style={{ fontWeight: 700, color: "var(--text)" }}>{r.pod}</div>
+                <div style={{ fontWeight: 700, color: "var(--text)" }}>{strategyName(r.pod)}</div>
                 <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginTop: 2 }}>{r.best}</div>
               </td>
               <td style={{ ...td, textAlign: "right", fontWeight: 700, color: "var(--tone-good)" }}>{r.pays}</td>
@@ -256,7 +256,7 @@ export function BacktestEvidence() {
 
       <div style={card}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={h2}>The equity core, step by step</h2>
+          <h2 style={h2}>The core, step by step</h2>
           <LabelChip label="RESTATED" tone="warn" />
         </div>
         <p style={sub}>
@@ -274,7 +274,7 @@ export function BacktestEvidence() {
 
       <div style={{ ...card, borderColor: "var(--tone-good-border, var(--border))" }}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={h2}>What survived: the long-only book</h2>
+          <h2 style={h2}>What survived</h2>
           <LabelChip label="NO SHORTING" tone="good" />
         </div>
         <p style={sub}>
@@ -316,7 +316,7 @@ export function BacktestEvidence() {
 
       <div style={card}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={h2}>Return-seeking pods</h2>
+          <h2 style={h2}>Strategies meant to earn</h2>
           <LabelChip label="NET OF COST" tone="muted" />
           <LabelChip label="HYPOTHETICAL" tone="warn" />
         </div>
@@ -333,7 +333,7 @@ export function BacktestEvidence() {
 
       <div style={card}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={h2}>Crisis-hedge pods</h2>
+          <h2 style={h2}>Strategies meant to protect</h2>
           <LabelChip label="JUDGED ON CRISES" tone="muted" />
         </div>
         <p style={sub}>
@@ -344,8 +344,11 @@ export function BacktestEvidence() {
         <HedgeTable />
       </div>
 
-      <div style={card}>
+      <details style={card}>
+        <summary style={{ cursor: "pointer", listStyle: "revert" }}>
         <h2 style={h2}>Not yet re-measured</h2>
+        <span style={{ fontSize: "0.78rem", color: "var(--muted)", marginLeft: 8 }}>show</span>
+        </summary>
         <p style={sub}>
           These pods&apos; figures predate the {RESTATED_ON} restatement and have not been recomputed. They are shown
           with their prior numbers and should be read as provisional — the corrections above would move them too.
@@ -355,10 +358,13 @@ export function BacktestEvidence() {
             <li key={p}><code style={{ fontSize: "0.74rem" }}>{p}</code> — {why}</li>
           ))}
         </ul>
-      </div>
+      </details>
 
-      <div style={card}>
-        <h2 style={h2}>Rejected pods</h2>
+      <details style={card}>
+        <summary style={{ cursor: "pointer", listStyle: "revert" }}>
+        <h2 style={h2}>Strategies we tested and dropped</h2>
+        <span style={{ fontSize: "0.78rem", color: "var(--muted)", marginLeft: 8 }}>show</span>
+        </summary>
         <p style={sub}>Strategies that were tested and did not make the book.</p>
         <ul style={{ margin: "10px 0 0", paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6, fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.55 }}>
           {REJECT_REASONS.map(([p, why]) => (
@@ -371,7 +377,7 @@ export function BacktestEvidence() {
             <li key={p}><code style={{ fontSize: "0.74rem" }}>{p}</code> — {why}</li>
           ))}
         </ul>
-      </div>
+      </details>
 
       <div style={card}>
         <h2 style={h2}>How strategies are selected</h2>
@@ -389,7 +395,7 @@ export function BacktestEvidence() {
       </div>
 
       <div style={card}>
-        <h2 style={h2}>Combining the pods</h2>
+        <h2 style={h2}>Running them together</h2>
         <p style={sub}>
           The nominated allocation method is risk-parity — each strategy sized so it contributes equally to risk. It
           is deliberately <em>not</em> the method that backtested best, because picking the best-performing method

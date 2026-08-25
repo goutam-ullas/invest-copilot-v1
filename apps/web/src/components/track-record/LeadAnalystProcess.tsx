@@ -32,19 +32,20 @@ const STAGES: [string, string, string][] = [
   ["6", "Reconcile, challenge, and score",
     "Reconcile discrepancies between the valuation methods; run an adversarial bear challenge AND a bull champion (both required); then a six-dimension scorecard — valuation, quality, momentum, consensus, risk, optionality — whose vote count sets the suggested view."],
   ["7", "Finalize",
-    "The final assessment must match the scorecard unless overridden with a stated reason, and must include a variant perception (what consensus misses, tied to named catalysts), a risk/reward ratio, and a time-to-catalyst."],
+    "The final assessment must match the scorecard unless overridden with a stated reason, and must say what the market appears to be missing — tied to named catalysts — along with a risk/reward ratio and how long the catalyst is expected to take."],
 ];
 
 export function LeadAnalystProcess() {
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: 20, marginBottom: 32 }}>
       <div>
-        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>How Lead Analyst research works</h2>
+        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>How Dawo analyses a company</h2>
         <p style={{ ...sub, fontSize: "0.9rem" }}>
-          Every symbol gets the same analysis: one agentic model (Claude Sonnet) works through a fixed, staged
-          pipeline of ~23 tools in the same order for every company. The output is a POSITIVE / NEUTRAL / NEGATIVE
-          valuation assessment with a conviction score, bear/base/bull price scenarios, and a stated variant
-          perception. It is a valuation assessment, not a buy or sell instruction.
+          Every company gets the same analysis. One model (currently Claude Opus) works through a fixed,
+          staged pipeline — the same tools in the same order, whatever the company. The output is an
+          Undervalued / Fairly valued / Overvalued assessment with a conviction score, bear, base and bull
+          price scenarios, and a stated view on what the market may be missing. It is an assessment of
+          value, not an instruction to buy or sell.
         </p>
       </div>
 

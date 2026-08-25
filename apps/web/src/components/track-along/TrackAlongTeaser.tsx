@@ -30,7 +30,7 @@ export function TrackAlongTeaser() {
   return (
     <section style={{ ...card, marginTop: 20 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 6 }}>
-        <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Replication kit</h2>
+        <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Check it yourself</h2>
         <LabelChip label="PRO" tone="accent" />
       </div>
       <p style={{ margin: "0 0 16px", fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.6 }}>

@@ -15,7 +15,7 @@ import {
   getBookPublicRecord, getForwardLedgerRecord, getAnchorRows,
   type BookPublicRecord, type BookRecordBook, type ForwardLedgerRecord, type ForwardLedgerArm, type AnchorRows,
 } from "@/lib/client";
-import { LabelChip, ProvenanceChip, StatusChip, LlmChip, HaircutTable, DisclosureBlock } from "./labels";
+import { LabelChip, ProvenanceChip, StatusChip, LlmChip, HaircutTable, DisclosureBlock, strategyName } from "./labels";
 
 const card: React.CSSProperties = {
   padding: "22px 24px", background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12,
@@ -236,7 +236,7 @@ function WallTable({ rows }: { rows: WallRow[] }) {
           {rows.map((r, i) => (
             <tr key={`${r.model_version}-${r.pod}-${r.anchor_date}-${i}`} style={{ borderTop: "1px solid var(--border-soft)" }}>
               <td style={{ padding: "8px 10px 8px 0", fontWeight: 700 }}>
-                {r.pod.replace(/_/g, " ")}
+                {strategyName(r.pod)}
               </td>
               <td style={{ padding: "8px 10px", color: "var(--text-2, var(--text))" }}>{r.anchor_date}</td>
               <td style={{ padding: "8px 10px", color: "var(--muted)" }}>{r.n_positions}</td>
@@ -303,10 +303,24 @@ export function TrackAlongVerifiability() {
   return (
     <section style={{ marginTop: 44, marginBottom: 40, display: "flex", flexDirection: "column", gap: 20 }}>
       <div>
-        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>Sealed forward ledger</h2>
+        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>Testing strategies in public</h2>
         <p style={{ ...sub, fontSize: "0.9rem" }}>
-          A multi-strategy paper book. Each set of positions is hashed and timestamped before its forward return
-          exists. No capital is deployed.
+          Separately from the company-by-company research above, Dawo tests whole
+          investment strategies — rules for what to hold and when. This section is the
+          record of that work, published as it happens rather than after the fact.
+        </p>
+        <p style={{ ...sub, fontSize: "0.9rem", marginTop: 10 }}>
+          The method is simple and deliberately awkward for us: every set of positions is
+          written down, fingerprinted and timestamped <em>before</em> anyone can know how it
+          performed. That makes it impossible to quietly drop the tests that went badly,
+          which is the usual way published track records flatter themselves. No real money
+          is involved.
+        </p>
+        <p style={{ ...sub, fontSize: "0.86rem", marginTop: 10, color: "var(--muted)" }}>
+          Two words recur below. A <strong>strategy</strong> is one set of rules — say,
+          &ldquo;hold the cheapest quality companies&rdquo;. The <strong>combined
+          portfolio</strong> is what you get from running several together, which is the
+          thing actually being measured. Nothing here is investable today.
         </p>
       </div>
 
@@ -326,7 +340,7 @@ export function TrackAlongVerifiability() {
 
       {/* Ledger Wall — the live forward record (current-LLM + deterministic pods). */}
       <div style={card}>
-        <h2 style={h2}>Sealed anchors</h2>
+        <h2 style={h2}>What has been sealed so far</h2>
         <p style={sub}>
           Each anchor is a SHA-256 digest over its positions, committed at the sealed date. Dated-model arms are shown
           only in the backtest section below.
@@ -340,7 +354,7 @@ export function TrackAlongVerifiability() {
           forward-ledger story lives in one cohesive section. */}
       {currentLlmArms.length > 0 && (
         <div style={card}>
-          <h2 style={h2}>Signal ledger</h2>
+          <h2 style={h2}>The record of every signal</h2>
           <p style={sub}>
             A second ledger of signal values over a fixed universe of {(ledger?.universe ?? "").replace(/_/g, " ") || "held"}{" "}
             names, hashed at each anchor date. The {ledger?.horizon_days ?? 365}-day forward return does not exist at the

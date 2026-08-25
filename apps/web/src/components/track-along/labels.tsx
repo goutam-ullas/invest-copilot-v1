@@ -161,3 +161,45 @@ export function DisclosureBlock({ kind }: { kind: "hypothetical" | "not_advice" 
     </div>
   );
 }
+
+
+/** Turn an internal strategy id into something a reader can follow.
+ *
+ *  These ids are how the engine names a book — `qv_factor:v1 — quality+value,
+ *  long/short` — and they were being rendered straight onto a public page.
+ *  Unknown ids fall back to a tidied version of themselves rather than being
+ *  hidden, so a new strategy shows up readable-ish instead of disappearing.
+ */
+const STRATEGY_NAMES: Record<string, string> = {
+  merger_arb: "Merger arbitrage",
+  fx_carry: "Currency carry",
+  cot_positioning: "Futures positioning",
+  futures_tsmom: "Futures trend",
+  qv_factor: "Quality and value",
+  credit_carry: "Credit carry",
+  carry_curve: "Bond curve carry",
+  long_vol_tail: "Long volatility",
+  long_vol_tail_mt: "Long volatility",
+  macro_rotation: "Macro rotation",
+  gold_tom: "Gold, turn of month",
+  ftd_pod: "Failure to deliver",
+  event_pead: "Post-earnings drift",
+  trend_pod: "Trend following",
+  rotation_pod: "Sector rotation",
+  riskparity_pod: "Risk parity",
+  equity_pod: "Equity factors",
+  blind_reconcile: "Blind reconcile",
+  holistic: "Holistic read",
+  structured: "Structured read",
+};
+
+export function strategyName(raw: string): string {
+  if (!raw) return raw;
+  // `qv_factor:v1 — quality+value, long/short` → id, version, trailing note
+  const [head, ...rest] = raw.split("—");
+  const note = rest.join("—").trim();
+  const id = head.split(":")[0].trim();
+  const known = STRATEGY_NAMES[id];
+  const base = known ?? id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return note ? `${base} — ${note}` : base;
+}
