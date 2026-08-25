@@ -4629,6 +4629,38 @@ export type Entitlements = {
   } | null;
 };
 
+/** A diagnosis of a portfolio typed from memory. No account needed. */
+export type SketchDiagnosis = {
+  ok: boolean;
+  holdings: {
+    symbol: string; weight: number;
+    sector: string | null; country: string | null; asset_class: string | null;
+  }[];
+  count: number;
+  concentration: {
+    largest_symbol: string; largest_weight: number;
+    band: string; note: string; top_three_share: number;
+  };
+  by_asset_class: Record<string, number>;
+  by_sector: Record<string, number>;
+  by_country: Record<string, number>;
+  unplaced: { symbols: string[]; share: number; note: string | null };
+  standouts: { kind: string; share: number; subject: string; fact: string }[];
+  first_question: { about: string; question: string; why_this_one: string } | null;
+  cannot_say: string[];
+  notes: string[];
+};
+
+export async function diagnoseSketch(
+  holdings: { symbol: string; weight: number }[],
+): Promise<SketchDiagnosis> {
+  return fetchJson(
+    "/transition/diagnose/sketch",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ holdings }) },
+    { requireAuth: false },
+  );
+}
+
 export async function getEntitlements(): Promise<Entitlements> {
   return fetchJson("/engines/entitlements", undefined, { requireAuth: false });
 }
