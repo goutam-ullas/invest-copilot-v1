@@ -86,6 +86,45 @@ def test_too_little_history_is_unknown_not_calm(db):
     assert trigger.recent_move("NEVERSEEN") is None
 
 
+def test_stale_closes_are_reported_but_never_trigger(db):
+    """Production refreshes per-symbol unevenly — one holding priced to
+    yesterday, another three weeks ago. A 20% move measured off month-old
+    closes is real history and a bad reason to interrupt somebody today."""
+    with db.connect() as c:
+        for i, close in enumerate([100.0, 92.0, 80.0]):
+            d = (date.today() - timedelta(days=40 - i)).isoformat()
+            c.execute(text("INSERT INTO market_price_daily (symbol, region, ts, close) "
+                           "VALUES ('OLD','us',:t,:c)"), {"t": d, "c": close})
+        c.commit()
+    move = trigger.recent_move("OLD")
+    assert move is not None                    # the history exists and is reported
+    assert move["stale"] is True
+    assert move["as_of_age_days"] > trigger.MAX_STALENESS_DAYS
+    assert move["large_but_stale"] is True
+    assert move["material"] is False           # but it is not a live trigger
+    assert trigger.provenance_for("OLD") == "pull"
+
+
+def test_a_symbol_with_old_rows_is_not_reported_as_having_no_history(db):
+    """The bug this pins, found in production: filtering closes by a wall-clock
+    window discarded every holding whose refresh had fallen behind, and reported
+    "no usable price history" for symbols with four thousand rows on file."""
+    with db.connect() as c:
+        for i, close in enumerate([50.0, 51.0]):
+            d = (date.today() - timedelta(days=60 - i)).isoformat()
+            c.execute(text("INSERT INTO market_price_daily (symbol, region, ts, close) "
+                           "VALUES ('LAGGY','us',:t,:c)"), {"t": d, "c": close})
+        c.commit()
+    assert trigger.recent_move("LAGGY") is not None
+
+
+def test_fresh_closes_are_not_stale(db):
+    _prices(db, "ACME", [100.0, 90.0, 82.0])
+    move = trigger.recent_move("ACME")
+    assert move["stale"] is False
+    assert move["material"] is True
+
+
 # --- Provenance ---------------------------------------------------------------
 
 def test_provenance_is_price_after_a_material_move(db):

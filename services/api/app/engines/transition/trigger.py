@@ -53,6 +53,13 @@ ENGINE_VERSION = "transition_trigger:v1"
 MOVE_THRESHOLD = float(os.getenv("PRICE_TRIGGER_MOVE_PCT", "10")) / 100.0
 MOVE_WINDOW_DAYS = int(os.getenv("PRICE_TRIGGER_WINDOW_DAYS", "10"))
 
+# How old the newest close may be and still support a claim that something is
+# moving *now*. Per-symbol refresh in production is uneven — one holding priced
+# to yesterday, another three weeks ago — so a move measured off old closes is
+# real history and a bad reason to interrupt somebody today. Past this the move
+# is still reported, flagged stale, and never treated as a live trigger.
+MAX_STALENESS_DAYS = int(os.getenv("PRICE_TRIGGER_MAX_STALENESS_DAYS", "7"))
+
 PROVENANCE_PRICE = "price"
 PROVENANCE_PULL = "pull"
 
@@ -71,29 +78,45 @@ def recent_move(symbol: str, window_days: int = MOVE_WINDOW_DAYS) -> dict | None
         eng = get_engine()
         is_sqlite = eng.dialect.name == "sqlite"
         date_col = "DATE(ts)" if is_sqlite else "ts::date"
-        since = (datetime.now(timezone.utc) - timedelta(days=window_days * 2)).date().isoformat()
+        # Take the last N sessions the symbol actually has, rather than
+        # everything inside a wall-clock window. Filtering by date discarded
+        # every holding whose refresh had fallen behind — which in production is
+        # most of them — and reported "no price history" for symbols with four
+        # thousand rows on file.
         with eng.connect() as conn:
             rows = conn.execute(text(
                 f"SELECT {date_col} AS d, close FROM market_price_daily "
                 "WHERE symbol = :s AND close IS NOT NULL AND close > 0 "
-                f"AND {date_col} >= :since ORDER BY d ASC"
-            ), {"s": symbol, "since": since}).all()
-        closes = [(str(r._mapping["d"])[:10], float(r._mapping["close"])) for r in rows]
+                f"ORDER BY d DESC LIMIT :lim"
+            ), {"s": symbol, "lim": window_days + 1}).all()
+        closes = sorted(
+            ((str(r._mapping["d"])[:10], float(r._mapping["close"])) for r in rows),
+            key=lambda c: c[0],
+        )
         if len(closes) < 2:
             return None
-        window = closes[-(window_days + 1):]
-        start_date, start = window[0]
-        end_date, end = window[-1]
+        start_date, start = closes[0]
+        end_date, end = closes[-1]
         if start <= 0:
             return None
         change = (end - start) / start
+
+        age = (datetime.now(timezone.utc).date()
+               - datetime.fromisoformat(end_date).date()).days
+        stale = age > MAX_STALENESS_DAYS
+
         return {
             "symbol": symbol,
             "change": round(change, 6),
             "from_date": start_date,
             "to_date": end_date,
-            "sessions": len(window) - 1,
-            "material": abs(change) >= MOVE_THRESHOLD,
+            "sessions": len(closes) - 1,
+            "as_of_age_days": age,
+            "stale": stale,
+            # A move off closes nobody has refreshed in weeks is history, not a
+            # reason to interrupt someone today.
+            "material": bool(abs(change) >= MOVE_THRESHOLD and not stale),
+            "large_but_stale": bool(abs(change) >= MOVE_THRESHOLD and stale),
             "direction": "down" if change < 0 else "up",
             "threshold": MOVE_THRESHOLD,
         }
