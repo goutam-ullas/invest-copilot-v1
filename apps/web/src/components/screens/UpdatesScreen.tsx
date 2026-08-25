@@ -217,7 +217,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           with the left panel's line, like every other view. */}
       <ViewHeader
         title="Today"
-        subtitle={new Date().toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
+        subtitle="Has anything you decided stopped being true?"
         actions={
           <button
             onClick={() => { trackEvent("updates_refreshed", {}); load(); }}
