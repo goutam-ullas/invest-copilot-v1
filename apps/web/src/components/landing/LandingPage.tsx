@@ -165,18 +165,6 @@ const FAQS = [
 // Health tiles carry an inline plain-English gloss in the detail line.
 // Illustrative daily brief (the "Today" surface). Real tickers, demonstration
 // figures only (matching the hero) — not a live call or advice.
-// What's-behind-a-verdict explainer — every term shown the way the product shows
-// it, paired with a plain-English gloss (the legibility / jargon-translation pillar).
-const VERDICT_ANATOMY = [
-  ["The verdict + conviction", "A clear call — Undervalued, Fairly valued, or Overvalued — and how strongly the evidence backs it."],
-  ["Bear · Base · Bull", "The price under a pessimistic, expected, and optimistic case. 'Now' is today's price; change an assumption and it recomputes."],
-  ["A full DCF — and a reverse one", "A discounted-cash-flow valuation, plus a reverse-DCF that back-solves the growth the market is already pricing in."],
-  ["Valuation, cross-checked", "Fwd P/E, EV/EBITDA, FCF yield — never read alone, always against peers and analyst consensus."],
-  ["Forensic accounting checks", "Beneish (earnings-manipulation), Piotroski (accounting quality), and Altman Z (bankruptcy risk) — screened on every filing."],
-  ["The bull and bear case, argued", "Both sides of the thesis are pressure-tested before the call — so you see what would prove it wrong."],
-  ["Wall Street, side by side", "The sell-side consensus and price targets, next to Dawo's own view — so you can agree or disagree."],
-];
-
 // vs-ChatGPT contrast rows: [general chatbot, Dawo].
 const COMPARE_ROWS = [
   ["Answers from training data", "Pulls live SEC filings and market data on every run"],
@@ -314,24 +302,6 @@ export function LandingPage() {
             </div>
           </div>
         </div>
-        <div style={{ maxWidth: 720, margin: "28px auto 0", display: "grid", gap: 10 }}>
-          {VERDICT_ANATOMY.map(([term, gloss]) => (
-            <div
-              key={term}
-              style={{
-                display: "flex", gap: 14, alignItems: "baseline", flexWrap: "wrap",
-                background: "var(--card)", border: "1px solid var(--border-soft)",
-                borderRadius: 10, padding: "12px 16px",
-              }}
-            >
-              <strong style={{ color: "var(--text)", fontSize: "0.9rem", minWidth: 150 }}>{term}</strong>
-              <span className="landingTermGloss" style={{ fontSize: "0.86rem", flex: 1, minWidth: 200, lineHeight: 1.5 }}>{gloss}</span>
-            </div>
-          ))}
-        </div>
-        <p className="landingDemoDisclaimer">
-          Every term is shown the way Dawo shows it. Illustrative figures here — not a live call or advice. Run Dawo live on any ticker.
-        </p>
       </section>
 
       {/* ── Two peers: your portfolio (risk-desk view) + your morning brief ── */}

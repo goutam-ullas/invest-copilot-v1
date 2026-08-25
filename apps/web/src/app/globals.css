@@ -1363,8 +1363,6 @@ html { scroll-behavior: smooth; }
   font-size: 0.9rem; color: var(--accent-text); font-weight: 600; text-decoration: none;
 }
 .landingHeroSecondary:hover { text-decoration: underline; }
-.landingTermGloss { color: var(--muted); font-weight: 400; }
-
 /* Peer column titles (two side-by-side titled halves). min-heights keep the
    images aligned when the two titles/blurbs differ in length; reset on mobile
    where the columns stack. */
