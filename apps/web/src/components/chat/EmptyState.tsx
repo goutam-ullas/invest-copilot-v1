@@ -234,6 +234,34 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     };
   }
 
+  if ((screen as string) === "strategy" || (screen as string) === "plan") {
+    // The Strategy tab is the lab: mixes, the windows they can honestly be
+    // measured over, and what they did through regimes someone actually lived
+    // through. Every other tab has had its own opener since it shipped; this
+    // one never got one and fell through to the generic portfolio cards below
+    // — "Crash-test my portfolio" and "Find new stocks" are not questions this
+    // surface can answer.
+    //
+    // Kept in step with `planChips` in ./contextualSuggestions.ts: the cards
+    // and the chips sit on the same screen and should not disagree about what
+    // it is for.
+    const largest = topHoldings(holdings, 1)[0]?.symbol;
+    const cards: Card[] = [
+      { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Add 10% gold", subtitle: "Take it from equity, see what moves", message: "In the strategy lab, add 10% gold to the current mix and take it from equity. What changes — return, volatility, and the worst drawdown?" },
+      { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What happened in 2022?", subtitle: "This mix through the rate shock", message: "What did this mix do through the 2022 inflation and rate shock, and why? Name which sleeve carried the loss." },
+      { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Why is my window short?", subtitle: "What the measurement can honestly cover", message: "Why is the backtest window shorter than the histories of most of my holdings, and what does that mean for the numbers above it?" },
+    ];
+    if (largest) {
+      cards.push({ icon: "M4 6h16M4 12h8m-8 6h16", label: `Why so much ${largest}?`, subtitle: "Concentration, and what it costs", message: `Why is ${largest} such a large share of what I hold, and what would moving some of it into the target mix cost me?` });
+    } else {
+      cards.push({ icon: "M4 6h16M4 12h8m-8 6h16", label: "One step down the axis", subtitle: "What less risk actually buys", message: "What does moving one step down the risk axis cost in return, and what does it buy in drawdown? Use the century window." });
+    }
+    return {
+      heading: hasPortfolio ? "Test a mix against history" : "Build a mix and test it",
+      cards: cards.slice(0, 4),
+    };
+  }
+
   if (screen === "deploy") {
     // The Deploy surface is the "I have $X — what now?" moment. Frame the chat
     // around the deployment decision (the regime read, portfolio fit, the plan,
