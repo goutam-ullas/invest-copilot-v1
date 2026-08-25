@@ -245,7 +245,12 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     // Kept in step with `planChips` in ./contextualSuggestions.ts: the cards
     // and the chips sit on the same screen and should not disagree about what
     // it is for.
-    const largest = topHoldings(holdings, 1)[0]?.symbol;
+    // `topHoldings` filters on `weight > 0`, and the holdings CopilotPanel
+    // passes often carry no weights — so using it here made this branch dead
+    // and the symbol card never appeared, while the chips right beside it
+    // said "Why so much NVDA?". Fall back to the first holding the way
+    // `planChips` does, so the two surfaces agree.
+    const largest = (topHoldings(holdings, 1)[0] ?? holdings[0])?.symbol;
     const cards: Card[] = [
       { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Add 10% gold", subtitle: "Take it from equity, see what moves", message: "In the strategy lab, add 10% gold to the current mix and take it from equity. What changes — return, volatility, and the worst drawdown?" },
       { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What happened in 2022?", subtitle: "This mix through the rate shock", message: "What did this mix do through the 2022 inflation and rate shock, and why? Name which sleeve carried the loss." },

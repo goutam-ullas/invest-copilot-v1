@@ -28,6 +28,9 @@ const HOLDINGS = [
   { symbol: "META", weight: 0.23, sector: "Technology" },
 ];
 
+/** What CopilotPanel actually passes much of the time: symbols, no weights. */
+const UNWEIGHTED = [{ symbol: "NVDA" }, { symbol: "META" }];
+
 function headingFor(screen: string, hasPortfolio = true): string {
   const { container } = render(
     <EmptyState
@@ -85,5 +88,24 @@ describe("every rail tab gets its own copilot opener", () => {
       .map((c) => c.textContent ?? "");
     expect(labels.join(" ")).not.toMatch(/Crash-test|Find new stocks/);
     expect(labels.join(" ")).toMatch(/gold|2022|window/i);
+  });
+
+  it("names the largest holding even when weights are missing", () => {
+    // The weighted path is the easy one. This is the shape that reaches the
+    // component in practice, and the one that made the branch dead.
+    const { container } = render(
+      <EmptyState
+        screen={"strategy" as any}
+        currentSymbol={null}
+        holdings={UNWEIGHTED as any}
+        hasPortfolio
+        isDemoSession={false}
+        onSend={() => {}}
+        onUpload={() => {}}
+      />,
+    );
+    const labels = [...container.querySelectorAll(".chatEmptyCard")]
+      .map((c) => c.textContent ?? "").join(" ");
+    expect(labels).toMatch(/NVDA/);
   });
 });
