@@ -167,9 +167,33 @@ export function Stat({
   );
 }
 
+/** Pull a renderable string out of whatever the API or the fetch layer threw.
+ *
+ *  The previous version was `detail?.detail?.detail || detail?.detail || ...`,
+ *  and every engine here returns structured failures — `{ok: false, error,
+ *  detail}`. So `detail.detail` resolved to an OBJECT, React refused to render
+ *  it, and a backend error took down the entire lab behind a generic "Something
+ *  went wrong" boundary instead of showing the message the backend had gone to
+ *  the trouble of writing.
+ */
+export function errorMessage(detail: any): string {
+  if (typeof detail === "string") return detail;
+  const direct = [detail?.detail, detail?.error, detail?.message];
+  for (const candidate of direct) {
+    if (typeof candidate === "string" && candidate.trim()) return candidate;
+  }
+  const nested = detail?.detail;
+  if (nested && typeof nested === "object") {
+    for (const key of ["detail", "error", "message", "reason"]) {
+      const value = (nested as any)[key];
+      if (typeof value === "string" && value.trim()) return value;
+    }
+  }
+  return "Something went wrong.";
+}
+
 export function ErrorNote({ detail }: { detail: any }) {
-  const message =
-    detail?.detail?.detail || detail?.detail || detail?.message || String(detail ?? "Something went wrong.");
+  const message = errorMessage(detail);
   return (
     <div
       role="alert"

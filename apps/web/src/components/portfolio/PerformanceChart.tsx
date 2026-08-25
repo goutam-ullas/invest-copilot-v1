@@ -191,6 +191,8 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
 
   // MWR mode with no data — show empty state instead of chart
   const showMwrEmpty = returnMode === "mwr" && mwr == null;
+  // What the headline shows for the mode that is actually selected.
+  const selectedReturn = returnMode === "mwr" ? mwr : twr;
 
   // Window-aware tick formatting
   const tickFormatter = useMemo(() => {
@@ -240,28 +242,39 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
             full-width bar underneath. It reads better as the chart's headline,
             and it costs a row rather than owning one. */}
         <div className="perfChartHeadline">
-          {returnMode === "mwr" && mwr != null && (
+          {/* Always renders something. When MWR is selected without transaction
+              history `mwr` is null, and an empty headline collapsed the header
+              back to right-aligned controls over a blank left half — which is
+              precisely the layout this replaced. A slot that disappears when
+              its value is missing is not a layout, it is two layouts. */}
+          {selectedReturn != null ? (
             <>
-              <span className="perfChartHeadlineValue" style={{ color: mwr >= 0 ? TONE_GOOD : TONE_BAD }}>
-                {mwr >= 0 ? "+" : ""}{(mwr * 100).toFixed(2)}%
+              <span
+                className="perfChartHeadlineValue"
+                style={{ color: selectedReturn >= 0 ? TONE_GOOD : TONE_BAD }}
+              >
+                {selectedReturn >= 0 ? "+" : ""}{(selectedReturn * 100).toFixed(2)}%
               </span>
               <span className="perfChartHeadlineNote">
-                MWR — accounts for your buy/sell timing
-                {mwrAnnualized != null && Math.abs(mwrAnnualized - mwr) > 0.005
-                  ? ` · ${mwrAnnualized >= 0 ? "+" : ""}${(mwrAnnualized * 100).toFixed(1)}% annualized` : ""}
-                {twr != null ? ` · TWR ${twr >= 0 ? "+" : ""}${(twr * 100).toFixed(1)}%` : ""}
+                {returnMode === "mwr" ? (
+                  <>
+                    MWR — accounts for your buy/sell timing
+                    {mwrAnnualized != null && mwr != null
+                      && Math.abs(mwrAnnualized - mwr) > 0.005
+                      ? ` · ${mwrAnnualized >= 0 ? "+" : ""}${(mwrAnnualized * 100).toFixed(1)}% annualized` : ""}
+                    {twr != null ? ` · TWR ${twr >= 0 ? "+" : ""}${(twr * 100).toFixed(1)}%` : ""}
+                  </>
+                ) : (
+                  <>TWR — pure market performance, ignores cash-flow timing</>
+                )}
               </span>
             </>
-          )}
-          {returnMode === "twr" && twr != null && (
-            <>
-              <span className="perfChartHeadlineValue" style={{ color: twr >= 0 ? TONE_GOOD : TONE_BAD }}>
-                {twr >= 0 ? "+" : ""}{(twr * 100).toFixed(2)}%
-              </span>
-              <span className="perfChartHeadlineNote">
-                TWR — pure market performance, ignores cash-flow timing
-              </span>
-            </>
+          ) : (
+            <span className="perfChartHeadlineNote">
+              {returnMode === "mwr"
+                ? "MWR needs your transaction history — import it to see the return your timing actually produced."
+                : "Not enough price history to compute a return over this window."}
+            </span>
           )}
         </div>
 

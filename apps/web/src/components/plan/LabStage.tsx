@@ -414,41 +414,12 @@ export function LabStage({
             </div>
           </Card>
 
-          {byFamily.map((group) => (
-            <Card key={group.family}>
-              <div style={{ display: "grid", gap: SPACE.md }}>
-                <div style={{ ...TYPE.microLabel, color: FAMILY_COLOUR[group.family] ?? "var(--muted)" }}>
-                  {group.family}
-                </div>
-                {group.items.map((asset) => (
-                  <AssetSlider
-                    key={asset.asset_id}
-                    asset={asset}
-                    value={weights[asset.asset_id] ?? 0}
-                    colour={FAMILY_COLOUR[asset.family] ?? "var(--accent)"}
-                    onChange={(v) => setWeights((prev) => ({ ...prev, [asset.asset_id]: v }))}
-                  />
-                ))}
+          {/* Above the sliders, not below them. With eleven asset classes the
+              total sat off the bottom of the column, so the one number telling
+              you whether the mix is usable — and the two buttons that fix it —
+              were the last thing you found rather than the first.
 
-                {/* An overlay is a dose of one sleeve, so it renders inside
-                    that sleeve's card. The family is looked up from the
-                    overlay's own base_asset rather than hardcoded, so a second
-                    overlay on bonds or commodities lands in the right place
-                    without touching this. */}
-                {overlay?.ok && overlayFamily === group.family && (
-                  <OverlayDial
-                    dose={dose}
-                    onChange={setDose}
-                    overlay={overlay}
-                    applied={applied}
-                    embedded
-                  />
-                )}
-              </div>
-            </Card>
-          ))}
-
-          {/* The old version stated the problem and left you to solve it by
+              The old version stated the problem and left you to solve it by
               hand — "Adds to 87% — adjust to 100%" while you hunted for the
               thirteen points. It now names the gap in the direction you think
               in ("13% still to allocate") and offers the two ways out in one
@@ -486,6 +457,41 @@ export function LabStage({
               )}
             </div>
           </Card>
+
+          {byFamily.map((group) => (
+            <Card key={group.family}>
+              <div style={{ display: "grid", gap: SPACE.md }}>
+                <div style={{ ...TYPE.microLabel, color: FAMILY_COLOUR[group.family] ?? "var(--muted)" }}>
+                  {group.family}
+                </div>
+                {group.items.map((asset) => (
+                  <AssetSlider
+                    key={asset.asset_id}
+                    asset={asset}
+                    value={weights[asset.asset_id] ?? 0}
+                    colour={FAMILY_COLOUR[asset.family] ?? "var(--accent)"}
+                    onChange={(v) => setWeights((prev) => ({ ...prev, [asset.asset_id]: v }))}
+                  />
+                ))}
+
+                {/* An overlay is a dose of one sleeve, so it renders inside
+                    that sleeve's card. The family is looked up from the
+                    overlay's own base_asset rather than hardcoded, so a second
+                    overlay on bonds or commodities lands in the right place
+                    without touching this. */}
+                {overlay?.ok && overlayFamily === group.family && (
+                  <OverlayDial
+                    dose={dose}
+                    onChange={setDose}
+                    overlay={overlay}
+                    applied={applied}
+                    embedded
+                  />
+                )}
+              </div>
+            </Card>
+          ))}
+
 
           {anonymous ? (
             <KeepThis balanced={balanced} />
