@@ -7,13 +7,10 @@ import {
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, getTaxUnrealized,
   fetchGoals, brokerConnections,
-  getExaminedConvictions, getOpenQuestions, getAcc, getPortfolioAgentReview,
+  getExaminedConvictions, getOpenQuestions, getAcc,
 } from "@/lib/client";
-import type { PortfolioAgentReview } from "@/lib/client";
-import { PortfolioReviewLauncher } from "@/components/screens/PortfolioReviewLauncher";
 import type { EnrichedHolding, ACCSummary } from "@/lib/types";
 import { useRedesign } from "@/lib/useRedesign";
-import { OpenQuestionsBlock } from "@/components/insights/OpenQuestionsBlock";
 import { ConvictionCapture } from "@/components/symbol/hero/ConvictionCapture";
 import { supabase } from "@/lib/supabase";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
@@ -187,7 +184,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   type ConvictionStatus = "authored" | "revisit" | "open" | "none";
   const [convictionBySymbol, setConvictionBySymbol] = useState<Record<string, { status: ConvictionStatus; action?: string }>>({});
   const [acc, setAcc] = useState<ACCSummary | null>(null);
-  const [portfolioReview, setPortfolioReview] = useState<PortfolioAgentReview | null>(null);
   // Which row's inline "Record your view" capture form is open (row-expand).
   const [captureOpenSymbol, setCaptureOpenSymbol] = useState<string | null>(null);
   // The set of held symbols drives the per-symbol examined-conviction fetch.
@@ -908,7 +904,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     const onCommitted = () => {
       void loadConvictionStatus();
       getAcc().then((a) => { if (a?.ok) setAcc(a); }).catch(() => {});
-      getPortfolioAgentReview().then((r) => { if (r?.ok && r.review) setPortfolioReview(r.review); }).catch(() => {});
     };
     window.addEventListener("dawo-conviction-committed", onCommitted);
     return () => window.removeEventListener("dawo-conviction-committed", onCommitted);
@@ -920,19 +915,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     let alive = true;
     getAcc()
       .then((a) => { if (alive && a?.ok) setAcc(a); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [rd]);
-
-  // ── Holistic Portfolio Review Agent verdict (B1) ────────────────────────
-  // Read-only; populated by the nightly job / on-demand trigger. Ships dark
-  // (the endpoint returns {ok:false, reason:'no_review_yet'} until the agent
-  // runs), so the card simply doesn't render until a verdict exists.
-  useEffect(() => {
-    if (!rd) return;
-    let alive = true;
-    getPortfolioAgentReview()
-      .then((r) => { if (alive && r?.ok && r.review) setPortfolioReview(r.review); })
       .catch(() => {});
     return () => { alive = false; };
   }, [rd]);
@@ -1552,16 +1534,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       {!holdingsOnly && <>
 
       {/* ── Conviction surface header (ACC / wedge — Batch 1) ──
-          A calm, informational STATUS band: how much of the portfolio is under
-          an authored view, plus the passive "open questions" list (held names
-          with no recorded view — the reason to return, never a push). Lives
-          above the performance block so the capture entry point sits where the
-          holdings are. Redesign-gated; graceful when empty. Research, not advice. */}
+          One slim status line: how much of the portfolio is under an authored
+          view. It used to open with the holistic-review launcher and the
+          passive "open questions" list stacked above it, which put roughly a
+          screen of prompting ahead of the performance chart — the thing people
+          come to this tab to see. Both are gone; the chart is now first and
+          the ACC readout rides above it as a single line. Redesign-gated;
+          graceful when empty. Research, not advice. */}
       {rd && (
         <section className="portfolioScrollAnchor" style={{ paddingTop: 4 }}>
-          <PortfolioReviewLauncher initialReview={portfolioReview} onAsk={askDawo} />
           <AccStrip acc={acc} />
-          <OpenQuestionsBlock onOpenSymbol={onOpenResearch} />
         </section>
       )}
 

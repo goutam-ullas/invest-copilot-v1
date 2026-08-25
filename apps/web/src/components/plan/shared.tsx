@@ -76,12 +76,36 @@ export function SectionHeading({
   title: string;
   lede?: string;
 }) {
+  // Title and lede sit side by side rather than stacked. Stacked, the two of
+  // them plus an eyebrow pushed the actual workspace — the sliders and the
+  // numbers — most of a screen down on every stage. Beside each other they
+  // cost one line, and the lede reads as a caption on the title, which is
+  // what it is. Wraps back to stacked under ~560px.
   return (
-    <header style={{ display: "grid", gap: SPACE.sm, marginBottom: SPACE.xl }}>
-      {eyebrow && <div style={TYPE.microLabel}>{eyebrow}</div>}
-      <h2 style={{ ...TYPE.sectionTitle, margin: 0, textWrap: "balance" }}>{title}</h2>
+    <header
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "baseline",
+        columnGap: SPACE.xl,
+        rowGap: SPACE.sm,
+        marginBottom: SPACE.lg,
+      }}
+    >
+      <div style={{ display: "grid", gap: SPACE.xs }}>
+        {eyebrow && <div style={TYPE.microLabel}>{eyebrow}</div>}
+        <h2 style={{ ...TYPE.sectionTitle, margin: 0, textWrap: "balance" }}>{title}</h2>
+      </div>
       {lede && (
-        <p style={{ ...TYPE.body, color: "var(--text-2)", margin: 0, maxWidth: "68ch" }}>
+        <p
+          style={{
+            ...TYPE.caption,
+            color: "var(--text-2)",
+            margin: 0,
+            maxWidth: "56ch",
+            flex: "1 1 300px",
+          }}
+        >
           {lede}
         </p>
       )}

@@ -49,18 +49,35 @@ export function OverlayDial({
   onChange,
   overlay,
   applied,
+  embedded = false,
 }: {
   dose: number;
   onChange: (dose: number) => void;
   overlay: Overlay | null;
   applied: OverlayApplied | null;
+  /**
+   * Render inside the sleeve's own card rather than as a card of its own.
+   *
+   * An overlay is a dial on one sleeve, so it belongs with that sleeve's
+   * sliders — not in a separate card at the foot of the column, where it read
+   * as a twelfth asset class and had to be hunted for. Embedded, it sits under
+   * the equity sliders behind a rule: same card, clearly subordinate.
+   */
+  embedded?: boolean;
 }) {
   if (!overlay?.ok) return null;
   const off = dose === 0;
 
-  return (
-    <Card>
-      <div style={{ display: "grid", gap: SPACE.md }}>
+  const body = (
+    <div
+      style={{
+        display: "grid",
+        gap: SPACE.md,
+        ...(embedded
+          ? { borderTop: "1px solid var(--border-soft)", paddingTop: SPACE.md }
+          : null),
+      }}
+    >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: SPACE.sm }}>
           <div style={{ ...TYPE.microLabel, color: "var(--accent)" }}>Overlay</div>
           <div style={{ ...TYPE.caption, fontSize: "0.66rem" }}>on global equity</div>
@@ -126,9 +143,10 @@ export function OverlayDial({
         >
           {overlay.status.headline}
         </div>
-      </div>
-    </Card>
+    </div>
   );
+
+  return embedded ? body : <Card>{body}</Card>;
 }
 
 /** The evidence, in the right column, once a dose is set. */

@@ -206,12 +206,21 @@ export function LabStage({
 
   const confidence = result ? CONFIDENCE_COPY[result.window.confidence] : null;
 
+  // Which family card the overlay belongs in. Read off the overlay's declared
+  // base asset, so this stays correct if the catalog moves an asset between
+  // families or a future overlay doses something other than equity.
+  const overlayFamily = overlay?.ok
+    ? assets.find((a) => a.asset_id === overlay.base_asset)?.family ?? null
+    : null;
+
   return (
     <div style={{ display: "grid", gap: SPACE.xl }}>
+      {/* No eyebrow: the stage rail directly above already says which stage
+          this is, and "Stage one" was costing a line of the workspace to
+          repeat it. */}
       <SectionHeading
-        eyebrow="Stage one"
         title="The lab"
-        lede="Any mix of these asset classes, measured over the window its own holdings cover. Start from a researched point or build from nothing — nothing here optimises or scores a mix."
+        lede="Any mix, measured over the window its own holdings cover. Nothing here optimises or scores a mix."
       />
 
       <div style={{ display: "flex", gap: SPACE.sm, alignItems: "center", flexWrap: "wrap" }}>
@@ -330,6 +339,21 @@ export function LabStage({
                     onChange={(v) => setWeights((prev) => ({ ...prev, [asset.asset_id]: v }))}
                   />
                 ))}
+
+                {/* An overlay is a dose of one sleeve, so it renders inside
+                    that sleeve's card. The family is looked up from the
+                    overlay's own base_asset rather than hardcoded, so a second
+                    overlay on bonds or commodities lands in the right place
+                    without touching this. */}
+                {overlay?.ok && overlayFamily === group.family && (
+                  <OverlayDial
+                    dose={dose}
+                    onChange={setDose}
+                    overlay={overlay}
+                    applied={applied}
+                    embedded
+                  />
+                )}
               </div>
             </Card>
           ))}
@@ -356,8 +380,6 @@ export function LabStage({
               onLoad={setWeights}
             />
           )}
-
-          <OverlayDial dose={dose} onChange={setDose} overlay={overlay} applied={applied} />
         </div>
 
         <div style={{ display: "grid", gap: SPACE.xl, alignContent: "start" }}>
