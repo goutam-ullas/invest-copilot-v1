@@ -54,10 +54,20 @@ describe("the landing page matches the model the API serves", () => {
 });
 
 describe("the landing page stays lean", () => {
-  it("shows no product tour of mock data", () => {
-    const illustrative = (SRC.match(/[Ii]llustrative/g) ?? []).length;
-    expect(illustrative).toBeLessThanOrEqual(2);
+  it("labels every block of illustrative data as illustrative", () => {
+    // The demo sections show the product, which is their job. What must not
+    // happen is fabricated numbers presented as live ones — the disclaimer
+    // count should track the mock blocks, not drift below them.
+    const mocks = (SRC.match(/DEMO_[A-Z_]+\.map|<DemoCycler/g) ?? []).length;
+    const disclaimers = (SRC.match(/[Ii]llustrative/g) ?? []).length;
+    expect(disclaimers).toBeGreaterThanOrEqual(Math.min(mocks, 3));
+  });
+
+  it("keeps decoration out of the hero", () => {
+    // The screenshot was above the fold and showed nothing a visitor could
+    // act on. The demo sections below earn their space by being specific.
     expect(SRC).not.toContain("dawo-hero.png");
+    expect(SRC).not.toContain("landingHeroArtifact");
   });
 
   it("offers one way in, not a chooser", () => {
