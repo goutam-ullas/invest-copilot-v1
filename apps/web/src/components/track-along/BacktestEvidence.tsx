@@ -30,9 +30,6 @@
 import React from "react";
 import { LabelChip, strategyName } from "./labels";
 
-// Staleness stamp. `RESTATED_FROM` is the source of record; a regeneration must move both.
-export const RESTATED_ON = "2026-07-31";
-export const RESTATED_FROM = "docs/forecasting/restatement-v2-2026-07-31.md";
 
 const card: React.CSSProperties = {
   padding: "22px 24px", background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12,
@@ -57,27 +54,6 @@ const pv = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`
 // The equity core, step by step. The ladder IS the result — a single restated number
 // invites "why did it change"; each row answers it.
 // ---------------------------------------------------------------------------
-type Step = { step: string; sharpe: number; maxdd: number; alpha: number | null; t: number | null; note: string };
-const EQUITY_LADDER: Step[] = [
-  { step: "With none of the rules applied", sharpe: 1.698, maxdd: -0.072, alpha: 7.71, t: 8.02,
-    note: "what a naive backtest of the same strategy shows" },
-  { step: "+ realized returns no longer clipped, delisted names marked, untradeable names excluded",
-    sharpe: 0.910, maxdd: -0.207, alpha: 4.46, t: 3.97,
-    note: "clipping suppressed volatility, which is why drawdown nearly tripled" },
-  { step: "+ hard-to-borrow names removed from the short leg (no fee)", sharpe: 0.616, maxdd: -0.164, alpha: 2.40, t: 2.48,
-    note: "not a cost — those short positions could not have existed" },
-  { step: "+ assumed borrow fee on the short leg", sharpe: 0.359, maxdd: -0.204, alpha: 0.95, t: 0.99,
-    note: "alpha no longer statistically significant" },
-  { step: "+ shortability from observed SEC fails-to-deliver", sharpe: 0.283, maxdd: -0.177, alpha: 0.61, t: 0.62,
-    note: "replacing the estimate with the observation made it worse again" },
-  // ADDED 2026-08-20. The table stopped at the row above, which understated this page's own
-  // correction: the restatement has a SIXTH rung and it is the one that reaches an exact null.
-  // Independently reproduced from the cached series (`qv_factor:v5_f9f12`): Sharpe 0.158,
-  // +0.76%/yr — matching the published 0.159 / +0.76% to within rounding.
-  { step: "+ per-instrument costs on Σ|Δw| and value denominators at the anchor price",
-    sharpe: 0.159, maxdd: -0.182, alpha: 0.08, t: 0.09,
-    note: "the fully corrected book — alpha is an exact null" },
-];
 
 // ---------------------------------------------------------------------------
 // ALPHA pods — judged on edge. corr→book is LEAVE-ONE-OUT. "Survives search" is the
@@ -136,38 +112,6 @@ const REJECT_NO_SERIES: [string, string][] = [
   ["carry_xasset:v2", "cross-sectional carry variant; net Sharpe 0.128, orthogonal but below the bar."],
   ["options short-vol (CSP / strangle / condor)", "CSP Sharpe 2.29 is repackaged equity beta (beta 0.18 to S&P); short strangle −0.53, iron condor −0.94."],
 ];
-
-function EquityLadder() {
-  return (
-    <div style={{ marginTop: 14, overflowX: "auto" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem", minWidth: 720 }}>
-        <thead>
-          <tr style={{ color: "var(--muted)" }}>
-            <th style={{ ...th, paddingLeft: 0 }}>Step</th>
-            <th style={{ ...th, textAlign: "right" }}>Sharpe</th>
-            <th style={{ ...th, textAlign: "right" }}>Max drawdown</th>
-            <th style={{ ...th, textAlign: "right" }}>Alpha vs factors</th>
-            <th style={{ ...th, textAlign: "right", paddingRight: 0 }}>t</th>
-          </tr>
-        </thead>
-        <tbody>
-          {EQUITY_LADDER.map((s, i) => (
-            <tr key={s.step} style={{ borderTop: "1px solid var(--border-soft)" }}>
-              <td style={{ ...td, paddingLeft: 0, whiteSpace: "normal", minWidth: 300 }}>
-                <div style={{ fontWeight: i === 0 ? 400 : 700, color: i === 0 ? "var(--muted)" : "var(--text)" }}>{s.step}</div>
-                <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>{s.note}</div>
-              </td>
-              <td style={{ ...td, textAlign: "right", fontWeight: 800, color: sc(s.sharpe) }}>{f3(s.sharpe)}</td>
-              <td style={{ ...td, textAlign: "right", color: "var(--tone-bad)" }}>{pv(s.maxdd)}</td>
-              <td style={{ ...td, textAlign: "right", color: "var(--text)" }}>{s.alpha == null ? "—" : `${s.alpha.toFixed(2)}%`}</td>
-              <td style={{ ...td, textAlign: "right", paddingRight: 0, fontWeight: 700, color: (s.t ?? 0) >= 2 ? "var(--tone-good)" : "var(--tone-bad)" }}>{f2(s.t)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 function AlphaTable() {
   return (
@@ -250,38 +194,6 @@ export function BacktestEvidence() {
           The net-of-cost backtests used to select the book&apos;s strategies. All figures are hypothetical. The
           forward sealed ledger above is the only live record.
         </p>
-      </div>
-
-      <div style={card}>
-        <h2 style={h2}>How the equity core is measured</h2>
-        <p style={sub}>
-          259 months, 2005–2026. Alpha is measured against the Fama-French five factors plus
-          momentum — the return left over after everything you could buy in an index fund —
-          and a t-statistic above 2 is the conventional bar for &ldquo;not chance&rdquo;.
-        </p>
-        <p style={{ ...sub, marginTop: 10 }}>
-          Four rules decide what the measurement is allowed to assume, and each one lowers the
-          result:
-        </p>
-        <ul style={{ margin: "10px 0 0", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6, fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.6 }}>
-          <li>Realised losses are never clipped, so a bad month shows up at its real size.</li>
-          <li>Companies that delisted are marked as such rather than quietly leaving the sample.</li>
-          <li>Positions are excluded where the shares could not actually have been traded.</li>
-          <li>A short position is only assumed where the shares could really have been borrowed, at a cost, using observed SEC fails-to-deliver rather than an estimate.</li>
-        </ul>
-        <p style={{ ...sub, marginTop: 14, fontSize: "0.8rem" }}>
-          <strong style={{ color: "var(--text)" }}>What that produces.</strong> Measured this
-          way the long/short version of the strategy has no edge left: its alpha is an exact
-          null, because the returns sat in small, cheap companies that often cannot be
-          borrowed at any price. That book is retired. What survives is the long-only version
-          below.
-        </p>
-        <details style={{ marginTop: 14 }}>
-          <summary style={{ cursor: "pointer", fontSize: "0.82rem", color: "var(--muted)" }}>
-            What each rule is worth
-          </summary>
-          <EquityLadder />
-        </details>
       </div>
 
       <div style={{ ...card, borderColor: "var(--tone-good-border, var(--border))" }}>
