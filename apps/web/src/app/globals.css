@@ -543,6 +543,28 @@ html { scroll-behavior: smooth; }
   margin-top: 14px;
 }
 
+/* The lean hero: one line, centred, no artwork column. The display size was
+   tuned for a headline sitting beside a screenshot; without the screenshot it
+   just shouts. */
+.landingHeroLean {
+  max-width: 660px;
+  margin: 0 auto;
+  text-align: center;
+}
+.landingH1Lean {
+  font-size: clamp(1.6rem, 3.4vw, 2.3rem);
+  letter-spacing: -0.022em;
+  margin-bottom: 14px;
+}
+.landingSubLean {
+  font-size: 1rem;
+  line-height: 1.65;
+  max-width: 54ch;
+  margin-left: auto;
+  margin-right: auto;
+}
+.landingHeroLean .landingCtas { justify-content: center; }
+
 .landingH1 {
   font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
   font-size: clamp(2rem, 5vw, 3.2rem);

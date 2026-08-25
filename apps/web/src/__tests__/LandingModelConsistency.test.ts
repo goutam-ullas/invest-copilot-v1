@@ -1,15 +1,17 @@
 /**
- * The landing page must describe the model the API is actually serving.
+ * The landing page must describe the model the API serves, and must stay lean.
  *
- * This has drifted twice in one day:
+ * Two failures this guards, both of which happened:
  *   1. The frontend flag defaulted OFF while the backend's `BETA_ALL_FREE`
- *      defaulted ON, so the API served "everything free, account is the only
- *      line" while the page advertised "then Pro $19/mo".
+ *      defaulted ON, so the API served "everything free" while the page
+ *      advertised "then Pro $19/mo".
  *   2. Three CTAs pointed at the demo and only two were converted; the third
  *      sat further down the page and shipped unnoticed.
  *
- * Both were invisible — the page rendered, typechecked and deployed fine. So
- * this reads the source and asserts the two halves agree.
+ * And one it prevents: the page regrowing into a product tour. It carried
+ * twenty "illustrative example" disclaimers, a hero screenshot and three mock
+ * walkthroughs — all of it describing the product to people who had arrived
+ * to use it.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -23,7 +25,7 @@ const SRC = readFileSync(
 /** What actually reaches a visitor: comments removed (a comment documenting
  *  the old pricing must not fail the guard against advertising it), and the
  *  `: (...)` / `: "..."` fallback arms removed too — those render only with
- *  the flag off and are allowed to describe the old model. */
+ *  the flag off and may describe the old model. */
 function betaBranchOnly(src: string): string {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -34,65 +36,51 @@ function betaBranchOnly(src: string): string {
 
 describe("the landing page matches the model the API serves", () => {
   it("defaults to the beta model rather than opting into it", () => {
-    // `=== "1"` would mean the page stays on the old copy until someone
-    // remembers to set a Vercel var — which is exactly how it drifted.
     expect(SRC).toContain('process.env.NEXT_PUBLIC_PRICING_V2 !== "0"');
     expect(SRC).not.toContain('process.env.NEXT_PUBLIC_PRICING_V2 === "1"');
   });
 
   it("quotes no subscription price, because nothing is priced during beta", () => {
-    // Anchored to a *rate* — a bare "$19" also matches the illustrative stock
-    // prices in the demo data, which are not a pricing claim.
+    // Anchored to a *rate* — a bare "$19" also matched illustrative stock
+    // prices back when the page had any.
     expect(betaBranchOnly(SRC)).not.toMatch(/\$\s?\d+\s?\/\s?mo/i);
     expect(betaBranchOnly(SRC)).not.toMatch(/per month/i);
-  });
-
-  it("never sends a primary call to action to the demo", () => {
-    // The demo is fine as a *secondary* link — it is still the best way to see
-    // the portfolio surfaces. What must not happen is the top-of-funnel button
-    // pointing at it while the lab, which needs no account, stays hidden.
-    // (Other primaries, e.g. the methodology link, are legitimately neither.)
-    const beta = betaBranchOnly(SRC);
-    const primaries = beta.match(/href="([^"]+)"\s+className="landingCtaPrimary"/g) ?? [];
-    expect(primaries.length).toBeGreaterThan(0);
-    for (const cta of primaries) {
-      expect(cta).not.toContain('href="/demo"');
-    }
-    expect(beta).toContain('href="/lab" className="landingCtaPrimary"');
   });
 
   it("answers why an account is needed, and names the email reason", () => {
     expect(SRC).toContain("Why do I need an account?");
     expect(SRC).toMatch(/email/i);
   });
+});
 
-  // --- the journey design ------------------------------------------------
-  //
-  // Three arrivals, three doors, one loop. The failure this guards is the
-  // page drifting back to a single door — which is how it ended up selling
-  // stock research while its button opened an allocation lab.
-
-  it("offers a door for each of the three arrivals", () => {
-    for (const href of ["/diagnose", "/lab", "/demo"]) {
-      expect(SRC).toContain(`href: "${href}"`);
-    }
+describe("the landing page stays lean", () => {
+  it("shows no product tour of mock data", () => {
+    const illustrative = (SRC.match(/[Ii]llustrative/g) ?? []).length;
+    expect(illustrative).toBeLessThanOrEqual(2);
+    expect(SRC).not.toContain("dawo-hero.png");
   });
 
-  it("leads with the portfolio door, not the lab", () => {
-    // Largest segment, and the only one that answers a stranger in twenty
-    // seconds with nothing connected.
-    const doors = SRC.slice(SRC.indexOf("const DOORS"));
-    expect(doors.indexOf('href: "/diagnose"')).toBeLessThan(doors.indexOf('href: "/lab"'));
+  it("offers one way in, not a chooser", () => {
+    // The three arrivals are a lens for building the product, not three cards
+    // for a visitor to pick between.
+    expect(SRC).not.toContain("landingDoors");
+    // One in the hero, one closing the page, one to the methodology. More
+    // than that and the page is asking a visitor to choose again.
+    const primaries = betaBranchOnly(SRC).match(/className="landingCtaPrimary"/g) ?? [];
+    expect(primaries.length).toBeLessThanOrEqual(3);
   });
 
-  it("describes the loop, not just the pipeline", () => {
-    // The old three steps stopped at "you get a verdict", which is where the
-    // value begins. Asserted on structure rather than phrasing — four steps
-    // reaching a record — so the copy can be rewritten without fighting this.
-    const beta = betaBranchOnly(SRC);
-    const steps = beta.match(/title: "([^"]+)", desc:/g) ?? [];
-    expect(steps.length).toBeGreaterThanOrEqual(4);
-    expect(beta).toMatch(/record/i);
-    expect(beta).toMatch(/trigger|change/i);
+  it("has no anchor pointing at a section that was removed", () => {
+    // `#how` and `#depth` outlived the sections they pointed at — the same
+    // class as the `#markets` route that outlived its screen.
+    const ids = new Set([...SRC.matchAll(/id="([a-z-]+)"/g)].map((m) => m[1]));
+    const anchors = [...SRC.matchAll(/href="#([a-z-]+)"/g)].map((m) => m[1]);
+    for (const a of anchors) expect(ids.has(a), `dead anchor #${a}`).toBe(true);
+  });
+
+  it("keeps the hero to one line and one sentence", () => {
+    expect(SRC).toContain("landingH1Lean");
+    const h1 = SRC.match(/landingH1 landingH1Lean">([\s\S]*?)<\/h1>/)?.[1] ?? "";
+    expect(h1.replace(/<[^>]+>/g, "").trim().length).toBeLessThan(90);
   });
 });
