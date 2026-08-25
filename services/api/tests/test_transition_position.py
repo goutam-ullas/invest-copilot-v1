@@ -34,7 +34,7 @@ def _snapshot(holdings):
 
 
 def _patch(monkeypatch, holdings, classified, grants=None, lookthrough=None, pooled=()):
-    monkeypatch.setattr(position, "_is_pooled", lambda sym: sym in set(pooled))
+    monkeypatch.setattr(position, "_pooled_lookup", lambda syms: {s for s in syms if s in set(pooled)})
     monkeypatch.setattr(position.plan_engine, "build_position_snapshot",
                         lambda *a, **k: _snapshot(holdings))
     monkeypatch.setattr(position.path_engine, "classify_holdings",
@@ -182,12 +182,43 @@ def test_the_company_scan_is_bounded(monkeypatch):
     book = [{"symbol": f"F{i}", "market_value": 1000.0, "weight": 0.005, "quantity": 1.0}
             for i in range(200)]
     seen: list[str] = []
-    monkeypatch.setattr(position, "_is_pooled", lambda sym: (seen.append(sym), True)[1])
+    def spy(syms):
+        seen.extend(syms)
+        return set(syms)
+    monkeypatch.setattr(position, "_pooled_lookup", spy)
     monkeypatch.setattr(position.plan_engine, "build_position_snapshot",
                         lambda *a, **k: _snapshot(book))
     result = position.true_concentration("u1")
     assert result["all_pooled"] is True
     assert len(seen) == position.MAX_CONCENTRATION_SCAN
+
+
+def test_the_etf_register_is_only_asked_about_symbols_enrichment_never_saw(monkeypatch):
+    """The register can call a data provider per symbol. The first version asked
+    it about every line and hung an eight-holding portfolio."""
+    import app.engines.symbol_enrichment as se
+    import app.engines.etf_constituents_engine as ec
+    known = {f"K{i}": {"asset_class": "equity"} for i in range(10)}
+    asked: list[str] = []
+    monkeypatch.setattr(se, "get_enriched_symbols", lambda syms: {s: known[s] for s in syms if s in known})
+    monkeypatch.setattr(ec, "is_etf", lambda sym: (asked.append(sym), False)[1])
+
+    symbols = list(known) + [f"U{i}" for i in range(20)]
+    position._pooled_lookup(symbols)
+    # Nothing enrichment answered is re-asked, and the leftovers are capped.
+    assert not any(a.startswith("K") for a in asked)
+    assert len(asked) == position.MAX_REGISTER_LOOKUPS
+
+
+def test_pooled_lookup_uses_enrichment_asset_class_as_the_fund_signal(monkeypatch):
+    import app.engines.symbol_enrichment as se
+    import app.engines.etf_constituents_engine as ec
+    monkeypatch.setattr(se, "get_enriched_symbols", lambda syms: {
+        "VTI": {"asset_class": "equity"},      # populated => pooled
+        "NVDA": {"asset_class": None},         # a company
+    })
+    monkeypatch.setattr(ec, "is_etf", lambda sym: False)
+    assert position._pooled_lookup(["VTI", "NVDA"]) == {"VTI"}
 
 
 def test_a_diversified_portfolio_is_not_flagged(monkeypatch):

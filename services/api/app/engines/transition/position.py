@@ -53,6 +53,10 @@ MIN_SEED_COVERAGE = 0.60
 # reach the ETF register, and nothing below this is a concentration story.
 MAX_CONCENTRATION_SCAN = 15
 
+# The ETF register can call out to a data provider per symbol, so only a few
+# symbols the enrichment layer has never seen are ever checked against it.
+MAX_REGISTER_LOOKUPS = 5
+
 
 def seed_weights(user_id: str, account_id: str | None = None) -> dict:
     """The user's portfolio, expressed in the lab's asset vocabulary.
@@ -128,25 +132,39 @@ def seed_weights(user_id: str, account_id: str | None = None) -> dict:
         return {"ok": False, "error": str(exc)}
 
 
-def _is_pooled(symbol: str) -> bool:
-    """Is this a fund rather than a company?
+def _pooled_lookup(symbols: list[str]) -> set[str]:
+    """Which of these are funds rather than companies.
 
-    Two signals, cheapest first. The enrichment layer only ever populates
-    `asset_class` for pooled vehicles — an operating company has none — and
-    the ETF register is asked only when that comes back empty.
+    One batched enrichment call for the lot: `asset_class` is populated only
+    for pooled vehicles, so its presence answers most of the book in a single
+    query. `is_etf` is asked only about what is left over, and is capped,
+    because it can reach out to a data provider per symbol — which is how the
+    first version of this managed to hang a page load on an eight-line
+    portfolio.
     """
+    pooled: set[str] = set()
+    remaining = list(symbols)
     try:
         from ..symbol_enrichment import get_enriched_symbols
-        record = (get_enriched_symbols([symbol]) or {}).get(symbol) or {}
-        if path_engine._known(record.get("asset_class")):
-            return True
-    except Exception:
-        pass
-    try:
-        from ..etf_constituents_engine import is_etf
-        return bool(is_etf(symbol))
-    except Exception:
-        return False
+        enriched = get_enriched_symbols(list(symbols)) or {}
+        for symbol in symbols:
+            if path_engine._known((enriched.get(symbol) or {}).get("asset_class")):
+                pooled.add(symbol)
+        remaining = [s for s in symbols if s not in pooled and s in enriched]
+        unknown = [s for s in symbols if s not in enriched]
+        remaining = unknown
+    except Exception as exc:
+        log.warning("_pooled_lookup: enrichment unavailable: %s", exc)
+
+    if remaining:
+        try:
+            from ..etf_constituents_engine import is_etf
+            for symbol in remaining[:MAX_REGISTER_LOOKUPS]:
+                if is_etf(symbol):
+                    pooled.add(symbol)
+        except Exception as exc:
+            log.warning("_pooled_lookup: etf register unavailable: %s", exc)
+    return pooled
 
 
 def _largest_company(holdings: list[dict]) -> dict | None:
@@ -155,11 +173,13 @@ def _largest_company(holdings: list[dict]) -> dict | None:
     A total-market ETF is the largest line in plenty of sensible portfolios and
     is the opposite of a concentration risk. Headlining "38% in VTI" as single-
     name exposure would be alarming and wrong, so pooled vehicles are stepped
-    over. The scan is bounded because each check can reach the ETF register,
-    and because a company below the fifteenth line is not a concentration story.
+    over. The scan is bounded because nothing below the fifteenth line is a
+    concentration story.
     """
-    for holding in holdings[:MAX_CONCENTRATION_SCAN]:
-        if not _is_pooled(holding["symbol"]):
+    scanned = holdings[:MAX_CONCENTRATION_SCAN]
+    pooled = _pooled_lookup([h["symbol"] for h in scanned])
+    for holding in scanned:
+        if holding["symbol"] not in pooled:
             return holding
     return None
 
