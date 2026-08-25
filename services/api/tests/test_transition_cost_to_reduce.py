@@ -1,0 +1,142 @@
+"""What trimming one holding costs — the tax path without a target.
+
+The question that stops this customer acting is not "how do I get to my target",
+it is "what would it cost me to cut this down". This answers that from the same
+lot arithmetic the full path uses, so the two cannot disagree.
+
+The failures worth catching: charging tax on a sale that raises nothing, drawing
+lots in an order that is not tax-minimising, and — the quiet one — reporting a
+cost while silently failing to raise the amount asked for.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.compliance.perimeter import assert_no_recommendation
+from app.engines.transition import path as path_engine
+
+
+def _lot(lot_id, value, gain, term="long"):
+    return {
+        "lot_id": lot_id, "symbol": "ACME", "account_id": "A",
+        "quantity": value / 10.0, "market_value": value,
+        "cost_basis": value - gain, "unrealised_gain": gain,
+        "term": term, "acquired": "2020-01-01", "days_to_long_term": 0,
+    }
+
+
+@pytest.fixture
+def wired(monkeypatch):
+    """A 100k book, 40k of it in ACME across three lots of differing gain."""
+    holdings = [
+        {"symbol": "ACME", "market_value": 40000.0, "weight": 0.40, "quantity": 400.0},
+        {"symbol": "VOO", "market_value": 60000.0, "weight": 0.60, "quantity": 120.0},
+    ]
+    lots = [
+        _lot(1, 20000.0, 12000.0),   # 60% gain — expensive
+        _lot(2, 10000.0, 1000.0),    # 10% gain — cheap
+        _lot(3, 10000.0, -2000.0),   # a loss — cheapest of all
+    ]
+    import app.engines.transition.plan as plan_engine
+    monkeypatch.setattr(plan_engine, "build_position_snapshot", lambda *a, **k: {
+        "ok": True, "holdings": holdings, "total_value": 100000.0, "holding_count": 2,
+    })
+    monkeypatch.setattr(path_engine, "_open_lots",
+                        lambda *a, **k: {"lots": lots, "unconvertible": []})
+    monkeypatch.setattr(path_engine, "_tax_for_slice", lambda *a, **k: {
+        "estimated_tax": max(0.0, sum(s["realised_gain"] for s in a[1]) * 0.2),
+    })
+    monkeypatch.setattr(path_engine, "_wash_sale_risks", lambda *a, **k: {"risks": []})
+    monkeypatch.setattr(path_engine, "_recent_purchases", lambda *a, **k: {})
+    return holdings
+
+
+def test_it_sells_only_what_the_reduction_needs(wired):
+    """40% down to 20% of a 100k book is 20k sold, not the whole position."""
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    assert result["ok"] is True
+    assert result["sell_value"] == pytest.approx(20000.0)
+    assert result["shortfall"] == 0.0
+
+
+def test_lots_are_drawn_cheapest_gain_first(wired):
+    """The loss lot and the low-gain lot cover the 20k, leaving the expensive
+    one untouched — which is what makes this the tax-minimising order."""
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    # -2000 (loss lot) + 1000 (cheap lot) over the two 10k lots.
+    assert result["realised_gain"] == pytest.approx(-1000.0)
+    assert result["lots_used"] == 2
+
+
+def test_a_bigger_cut_reaches_the_expensive_lot(wired):
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.05)
+    assert result["sell_value"] == pytest.approx(35000.0)
+    assert result["lots_used"] == 3
+    assert result["realised_gain"] > 0
+
+
+def test_asking_for_more_than_you_hold_does_nothing(wired):
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.50)
+    assert result["ok"] is True
+    assert result["nothing_to_do"] is True
+    assert "at or above" in result["detail"]
+
+
+def test_a_shortfall_is_reported_not_hidden(monkeypatch, wired):
+    """The lots on file cover less than the position is worth. Reporting a
+    tidy cost for a sale that cannot actually be completed is the failure —
+    the gap has to travel with the number."""
+    monkeypatch.setattr(path_engine, "_open_lots",
+                        lambda *a, **k: {"lots": [_lot(1, 5000.0, 500.0)], "unconvertible": []})
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    assert result["sell_value"] == pytest.approx(5000.0)
+    assert result["shortfall"] == pytest.approx(15000.0)
+
+
+def test_no_lots_refuses_rather_than_guessing_the_tax(monkeypatch, wired):
+    monkeypatch.setattr(path_engine, "_open_lots",
+                        lambda *a, **k: {"lots": [], "unconvertible": []})
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    assert result["ok"] is False
+    assert result["error"] == "no_lots"
+    assert "Import your transactions" in result["detail"]
+
+
+def test_a_symbol_not_held_is_refused(wired):
+    assert path_engine.cost_to_reduce("u1", "NOTHELD", 0.10)["error"] == "not_held"
+
+
+def test_a_nonsense_target_weight_is_refused(wired):
+    assert path_engine.cost_to_reduce("u1", "ACME", 1.5)["error"] == "bad_target_weight"
+    assert path_engine.cost_to_reduce("u1", "ACME", -0.1)["error"] == "bad_target_weight"
+
+
+def test_uk_residence_pools_the_lots(monkeypatch, wired):
+    """Section 104 pooling is not optional for a UK taxpayer, and a per-lot
+    answer for one would be the wrong number, not a rounding difference."""
+    called: list[bool] = []
+    monkeypatch.setattr(path_engine, "_pool_section_104",
+                        lambda lots: (called.append(True), lots)[1])
+    path_engine.cost_to_reduce("u1", "ACME", 0.20, residence="uk")
+    assert called == [True]
+    called.clear()
+    path_engine.cost_to_reduce("u1", "ACME", 0.20, residence="us")
+    assert called == []
+
+
+def test_trading_cost_is_charged_on_the_proceeds(wired):
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20, cost_bps=25.0)
+    assert result["trading_cost"] == pytest.approx(20000.0 * 0.0025)
+    assert result["total_cost"] == pytest.approx(
+        result["estimated_tax"] + result["trading_cost"]
+    )
+
+
+def test_it_never_raises(monkeypatch, wired):
+    monkeypatch.setattr(path_engine, "_open_lots", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert path_engine.cost_to_reduce("u1", "ACME", 0.20)["ok"] is False
+
+
+def test_it_does_not_read_as_a_recommendation(wired):
+    assert_no_recommendation(path_engine.cost_to_reduce("u1", "ACME", 0.20))

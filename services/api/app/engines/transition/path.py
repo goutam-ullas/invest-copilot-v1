@@ -1269,3 +1269,143 @@ def _cross_border_flags(residence: str | None, holdings: list[dict]) -> list[dic
             "computed_by": "data.fx_history",
         })
     return flags
+
+
+# --- One position, on its own --------------------------------------------------
+#
+# `compute_path` answers "how do I get from here to the target I chose", which
+# needs a target. The question that actually stops this customer acting is
+# smaller and comes first: *what would it cost me to cut this down?* They know
+# their employer stock is too large. What they do not know is the tax bill, and
+# not knowing it is why the position is still there.
+#
+# It reuses the same lot selection and tax arithmetic as the full path, so the
+# two cannot disagree — the difference is only that this one needs no target
+# and answers in one number.
+
+def cost_to_reduce(
+    user_id: str,
+    symbol: str,
+    to_weight: float,
+    account_id: str | None = None,
+    account_type: str | None = None,
+    residence: str | None = None,
+    cost_bps: float = DEFAULT_COST_BPS,
+) -> dict:
+    """What trimming one holding to `to_weight` of the portfolio would cost.
+
+    Always returns {"ok": bool, ...}; never raises.
+    """
+    try:
+        from . import plan as plan_engine
+
+        symbol = (symbol or "").strip().upper()
+        if not symbol:
+            return {"ok": False, "error": "no_symbol"}
+        if not (0.0 <= to_weight < 1.0):
+            return {"ok": False, "error": "bad_target_weight"}
+
+        snapshot = plan_engine.build_position_snapshot(user_id, account_id=account_id)
+        if not snapshot.get("ok"):
+            return snapshot
+
+        holdings = snapshot["holdings"]
+        total = float(snapshot["total_value"])
+        held = next((h for h in holdings if h["symbol"].upper() == symbol), None)
+        if held is None:
+            return {"ok": False, "error": "not_held", "symbol": symbol}
+
+        current_value = float(held["market_value"])
+        current_weight = current_value / total if total else 0.0
+        if to_weight >= current_weight:
+            return {
+                "ok": True,
+                "engine_version": ENGINE_VERSION,
+                "symbol": symbol,
+                "current_weight": round(current_weight, 6),
+                "to_weight": round(to_weight, 6),
+                "nothing_to_do": True,
+                "detail": "That is at or above what you already hold, so nothing is sold.",
+            }
+
+        # Selling changes the denominator: raising P from a book of T leaves the
+        # position at (V-P) of (T-P) only if the proceeds leave the portfolio.
+        # They do not — this is a reallocation, so the total stays and the
+        # arithmetic is the simple one.
+        target_value = to_weight * total
+        amount = current_value - target_value
+
+        tax_ccy = _tax_currency(residence)
+        opened = _open_lots(user_id, account_id, [symbol], tax_currency=tax_ccy)
+        lots = opened.get("lots") or []
+        unconvertible = opened.get("unconvertible") or []
+        if not lots:
+            return {
+                "ok": False,
+                "error": "no_lots",
+                "detail": (
+                    "No purchase history on file for this holding, so the tax on "
+                    "selling it cannot be computed. Import your transactions to "
+                    "get this number."
+                ),
+                "unconvertible": unconvertible,
+            }
+
+        if (residence or "").lower() in ("uk", "gb"):
+            lots = _pool_section_104(lots)
+
+        drawn = _select_lots_for_reduction(_make_pool(lots), amount)
+        tax = _tax_for_slice(user_id, drawn["selected"], account_type, residence=residence)
+        cost = drawn["proceeds"] * (cost_bps / 10000.0)
+        estimated_tax = float(tax.get("estimated_tax") or tax.get("estimated_total_tax") or 0.0)
+
+        # The wash-sale checker walks the staged-route structure, so this single
+        # immediate sale is wrapped as a one-step route rather than given its own
+        # near-duplicate implementation. Two copies of a rule this fiddly would
+        # drift, and the version that drifted would be the one nobody was looking
+        # at.
+        wash = _wash_sale_risks(
+            [{"steps": [{
+                "step_index": 0,
+                "tax_year": _today().year,
+                "sales": drawn["selected"],
+            }]}],
+            _recent_purchases(
+                user_id, account_id, [symbol],
+                _today() - timedelta(days=WASH_SALE_WINDOW_DAYS),
+            ),
+            residence,
+        )
+
+        return {
+            "ok": True,
+            "engine_version": ENGINE_VERSION,
+            "symbol": symbol,
+            "currency": tax_ccy,
+            "current_weight": round(current_weight, 6),
+            "current_value": round(current_value, 2),
+            "to_weight": round(to_weight, 6),
+            "nothing_to_do": False,
+            "sell_value": round(drawn["proceeds"], 2),
+            "shortfall": round(drawn["shortfall"], 2),
+            "realised_gain": round(drawn["realised_gain"], 2),
+            "estimated_tax": round(estimated_tax, 2),
+            "trading_cost": round(cost, 2),
+            "total_cost": round(estimated_tax + cost, 2),
+            "cost_per_pound_moved": (
+                round((estimated_tax + cost) / drawn["proceeds"], 4)
+                if drawn["proceeds"] > 0 else None
+            ),
+            "lots_used": len(drawn["selected"]),
+            "tax_detail": tax,
+            "wash_sale_risks": wash,
+            "unconvertible_lots": unconvertible,
+            "basis": (
+                "Lots are drawn cheapest-gain-first, which is the tax-minimising "
+                "order. The tax figure is an estimate on this year's realised "
+                "gains at your stated residence, not a filing."
+            ),
+        }
+    except Exception as exc:
+        log.exception("cost_to_reduce failed: %s", exc)
+        return {"ok": False, "error": str(exc)}

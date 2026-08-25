@@ -518,6 +518,59 @@ async def commit_ips(
     ))
 
 
+class ReduceCostRequest(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=16)
+    to_weight: float = Field(..., ge=0.0, lt=1.0)
+    account_id: str | None = None
+    account_type: str | None = None
+    residence: str | None = Field(None, max_length=4)
+
+
+@router.post("/position/cost-to-reduce")
+async def position_cost_to_reduce(
+    payload: ReduceCostRequest = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """What trimming one holding would actually cost, lot by lot.
+
+    The tax path's own front door. `compute_path` needs a target; this needs
+    only a position and a number, because "what would it cost me to cut this
+    down" is the question that comes first and is the one that stops people
+    acting.
+    """
+    _require_feature(user_id, "transition_path")
+    return _or_400(path_engine.cost_to_reduce(
+        user_id, payload.symbol, payload.to_weight,
+        account_id=payload.account_id,
+        account_type=payload.account_type,
+        residence=payload.residence,
+    ))
+
+
+@router.get("/plans/{plan_id}/ips/document")
+async def ips_document(
+    plan_id: int,
+    download: bool = Query(False, description="Send as a file rather than JSON"),
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """The policy statement as a document — the thing worth keeping.
+
+    JSON by default so the app can render it in place; `download=1` returns the
+    same markdown as a file, which is the form that survives leaving Dawo.
+    """
+    _require_feature(user_id, "policy_statement")
+    rendered = _or_400(ips_engine.render_markdown(user_id, plan_id))
+    if not download:
+        return rendered
+
+    from fastapi.responses import Response
+    return Response(
+        content=rendered["markdown"],
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{rendered["filename"]}"'},
+    )
+
+
 class CustomMixRequest(BaseModel):
     sleeves: dict[str, float] = Field(..., description="Six sleeves; must sum to 1")
     country: str = Field("USA", max_length=3)

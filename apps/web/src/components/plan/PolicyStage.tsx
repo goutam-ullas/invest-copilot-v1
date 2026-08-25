@@ -28,6 +28,7 @@ import {
   type TransitionPlan,
 } from "@/lib/client";
 import { TYPE, SPACE } from "@/components/ds/tokens";
+import { PolicyDocument } from "./PolicyDocument";
 import { Card, Caveat, ErrorNote, SectionHeading, pct } from "./shared";
 import { primaryButton } from "./shared";
 
@@ -285,43 +286,11 @@ export function PolicyStage({
         )}
       </div>
 
+      {/* The document, not a receipt. This is the artifact that gets compared
+          to what an adviser hands over — which is the comparison the whole
+          product wants to be measured on. */}
       {ips && (
-        <Card>
-          <div style={{ display: "grid", gap: SPACE.md }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
-              <div style={TYPE.cardTitle}>Recorded</div>
-              <span style={TYPE.caption}>
-                version {ips.current.version} · {new Date(ips.current.created_at).toLocaleDateString()}
-              </span>
-            </div>
-            <blockquote style={{
-              margin: 0, ...TYPE.body, color: "var(--text)",
-              borderLeft: "3px solid var(--accent)", paddingLeft: 14, maxWidth: "62ch",
-            }}>
-              {ips.current.rationale}
-            </blockquote>
-            <div style={{ display: "flex", gap: SPACE.xl, flexWrap: "wrap", ...TYPE.caption }}>
-              <span>Rebalance at {ips.current.drift_band_pct} points</span>
-              <span>Reviewing {CADENCES.find(([k]) => k === ips.current.review_cadence)?.[1]?.toLowerCase()}</span>
-              <span>{ips.current.revisit.length} condition{ips.current.revisit.length === 1 ? "" : "s"}</span>
-            </div>
-            <Caveat>{ips.note}</Caveat>
-            {ips.history.length > 0 && (
-              <div style={{ display: "grid", gap: 4, borderTop: "1px solid var(--border-soft)", paddingTop: SPACE.md }}>
-                <div style={TYPE.microLabel}>Earlier versions</div>
-                {ips.history.map((version) => (
-                  <div key={version.id} style={{ ...TYPE.caption, display: "flex", justifyContent: "space-between", gap: 10 }}>
-                    <span style={{ color: "var(--text-2)", flex: 1 }}>
-                      v{version.version} · {version.rationale.slice(0, 80)}
-                      {version.rationale.length > 80 ? "…" : ""}
-                    </span>
-                    <span style={TYPE.numeric}>{new Date(version.created_at).toLocaleDateString()}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </Card>
+        <PolicyDocument planId={plan.id} current={ips.current} history={ips.history} />
       )}
     </div>
   );

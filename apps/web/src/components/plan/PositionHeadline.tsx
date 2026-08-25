@@ -23,6 +23,7 @@
 import React from "react";
 import { getNextStep, getTrueConcentration, type NextStep, type TrueConcentration } from "@/lib/client";
 import { SPACE, TYPE } from "@/components/ds/tokens";
+import { CostToReduce } from "./CostToReduce";
 import { Card, pct } from "./shared";
 
 export function PositionHeadline({ onAct }: { onAct?: (step: NextStep["step"]) => void }) {
@@ -84,6 +85,14 @@ export function PositionHeadline({ onAct }: { onAct?: (step: NextStep["step"]) =
             </div>
           </div>
         </Card>
+      )}
+
+      {/* The tax path, reachable from the sentence that raises the question.
+          Someone who has just been told 41% of their savings is one company
+          asks "so what would it cost to fix that" immediately — and the answer
+          is the deepest thing this product has. */}
+      {conc?.ok && conc.notable && conc.symbol && (
+        <CostToReduce concentration={conc} />
       )}
 
       {step?.ok && step.step !== "hold" && (

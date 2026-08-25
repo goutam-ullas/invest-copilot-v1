@@ -233,3 +233,172 @@ def get_ips(user_id: str, plan_id: int, include_history: bool = True) -> dict:
     except Exception as exc:
         log.exception("get_ips failed: %s", exc)
         return {"ok": False, "error": str(exc)}
+
+
+# --- The document -------------------------------------------------------------
+#
+# What an adviser hands over is a plan you can keep, re-read in two years, or
+# give to whoever has to make decisions on your behalf. What this product had
+# was the same content in a database, rendered as form fields. The difference
+# between those two things is most of the reason someone pays for one and not
+# the other.
+#
+# The voice matters and is not decoration. Every line is in the first person,
+# because the user wrote it — the mix, the reason, the band, the conditions.
+# A statement written *by* an adviser *for* a client is advice; one a person
+# writes for themselves, with the arithmetic checked, is a record. Rendering it
+# in Dawo's voice would quietly convert the second into the first.
+
+_CADENCE_WORDS = {
+    "quarterly": "every quarter",
+    "semiannual": "twice a year",
+    "annual": "once a year",
+    "on_drift_only": "only when it drifts past the band below",
+}
+
+ASSET_LABELS = {
+    "global_equity": "Global equity",
+    "us_equity": "US large cap",
+    "us_small_cap": "US small cap",
+    "em_equity": "Emerging market equity",
+    "exus_equity": "Developed ex-US equity",
+    "nominal_bonds": "Government bonds",
+    "inflation_linked": "Inflation-linked bonds",
+    "inflation_linked_bonds": "Inflation-linked bonds",
+    "gold": "Gold",
+    "commodities": "Broad commodities",
+    "broad_commodities": "Broad commodities",
+    "managed_futures": "Managed futures",
+    "cash": "Cash",
+}
+
+
+def _label(key: str) -> str:
+    return ASSET_LABELS.get(key, key.replace("_", " ").capitalize())
+
+
+def _date(value: str | None) -> str:
+    return (value or "")[:10]
+
+
+def render_markdown(user_id: str, plan_id: int) -> dict:
+    """The policy statement as a document. Returns {"ok", "markdown", ...}."""
+    try:
+        loaded = get_ips(user_id, plan_id, include_history=True)
+        if not loaded.get("ok"):
+            return loaded
+        current = loaded["current"]
+        history = loaded.get("history") or []
+
+        weights = ((current.get("target") or {}).get("weights") or {})
+        ordered = sorted(weights.items(), key=lambda kv: -float(kv[1] or 0))
+
+        lines: list[str] = []
+        lines.append("# Investment Policy Statement")
+        lines.append("")
+        lines.append(
+            f"*Version {current['version']} · written {_date(current['created_at'])}*"
+        )
+        if history:
+            lines.append(
+                f"*Supersedes {len(history)} earlier "
+                f"{'version' if len(history) == 1 else 'versions'}, kept below.*"
+            )
+        lines.append("")
+        lines.append(
+            "This is my policy. Dawo supplied the evidence and checked the "
+            "arithmetic; the decisions here are mine."
+        )
+        lines.append("")
+
+        lines.append("## What I will hold")
+        lines.append("")
+        if ordered:
+            lines.append("| Asset class | Weight |")
+            lines.append("|---|---:|")
+            for key, value in ordered:
+                lines.append(f"| {_label(key)} | {float(value) * 100:.1f}% |")
+        else:
+            lines.append("*No mix recorded.*")
+        lines.append("")
+
+        lines.append("## Why this, and not something else")
+        lines.append("")
+        lines.append((current.get("rationale") or "").strip() or "*Not recorded.*")
+        lines.append("")
+
+        lines.append("## When I will rebalance")
+        lines.append("")
+        cadence = _CADENCE_WORDS.get(current.get("review_cadence") or "", "on no fixed schedule")
+        band = current.get("drift_band_pct")
+        lines.append(f"I will look at this **{cadence}**.")
+        if band is not None:
+            lines.append("")
+            lines.append(
+                f"I will act when any holding drifts more than **{float(band):.0f} "
+                "percentage points** from the weight above. Inside that band I will "
+                "leave it alone — that is what the band is for."
+            )
+        lines.append("")
+
+        lines.append("## What would change my mind")
+        lines.append("")
+        revisit = current.get("revisit") or []
+        if revisit:
+            lines.append(
+                "Written while none of it was happening, which is the only time it "
+                "can be written honestly:"
+            )
+            lines.append("")
+            for item in revisit:
+                lines.append(f"- {item}")
+        else:
+            lines.append("*Nothing recorded. This is the section worth going back to fill in.*")
+        lines.append("")
+
+        evidence = current.get("evidence") or {}
+        if evidence:
+            lines.append("## What I was looking at when I decided")
+            lines.append("")
+            for key, value in evidence.items():
+                lines.append(f"- **{_label(str(key))}**: {value}")
+            lines.append("")
+
+        if history:
+            lines.append("## What this replaced")
+            lines.append("")
+            lines.append(
+                "Kept rather than overwritten. A policy that changed twice in a year "
+                "says something about the year, and about me, that the current "
+                "version alone cannot."
+            )
+            lines.append("")
+            for entry in history:
+                lines.append(
+                    f"**Version {entry['version']}** — written {_date(entry['created_at'])}, "
+                    f"replaced {_date(entry.get('superseded_at'))}"
+                )
+                lines.append("")
+                rationale = (entry.get("rationale") or "").strip()
+                if rationale:
+                    lines.append(f"> {rationale}")
+                    lines.append("")
+
+        lines.append("---")
+        lines.append("")
+        lines.append(
+            "*Not advice, and not a recommendation. Dawo has no discretion over "
+            "this portfolio and executes nothing.*"
+        )
+
+        return {
+            "ok": True,
+            "engine_version": ENGINE_VERSION,
+            "plan_id": plan_id,
+            "version": current["version"],
+            "markdown": "\n".join(lines),
+            "filename": f"investment-policy-v{current['version']}.md",
+        }
+    except Exception as exc:
+        log.exception("render_markdown failed: %s", exc)
+        return {"ok": False, "error": str(exc)}

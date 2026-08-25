@@ -1963,6 +1963,16 @@ export async function exportMemo(symbol: string, format: "md" | "pdf" | "xlsx" =
  * (year-by-year DCF, WACC build-up, terminal value, scenarios, sensitivity).
  * `formulas` requests the live-formula (editable-in-Excel) variant. Gated by
  * MODEL_XLSX_EXPORT_ENABLED on the backend (404 until enabled). */
+/** Download the policy statement as a document — the form that survives
+ *  leaving Dawo. The on-screen version is rendered natively; this is the file
+ *  you keep, re-read in two years, or hand to whoever has to decide for you. */
+export async function exportPolicyStatement(planId: number, version: number) {
+  return downloadFile(`/transition/plans/${planId}/ips/document`, {
+    query: "download=1",
+    filename: `investment-policy-v${version}.md`,
+  });
+}
+
 export async function exportFullModel(symbol: string, formulas = false) {
   const sym = symbol.trim().toUpperCase();
   return downloadFile(`/engines/export/model/${encodeURIComponent(sym)}`, {
@@ -5552,6 +5562,42 @@ export type NextStep = {
   why: string;
   cta: string | null;
 };
+
+export type ReduceCost = {
+  ok: boolean;
+  symbol: string;
+  currency?: string;
+  current_weight: number;
+  current_value?: number;
+  to_weight: number;
+  nothing_to_do: boolean;
+  detail?: string;
+  sell_value?: number;
+  shortfall?: number;
+  realised_gain?: number;
+  estimated_tax?: number;
+  trading_cost?: number;
+  total_cost?: number;
+  cost_per_pound_moved?: number | null;
+  lots_used?: number;
+  wash_sale_risks?: any;
+  unconvertible_lots?: any[];
+  basis?: string;
+};
+
+/** What trimming one holding would actually cost, lot by lot — the tax path
+ *  without needing a target. This is the question that stops people acting. */
+export async function getCostToReduce(body: {
+  symbol: string;
+  to_weight: number;
+  residence?: string | null;
+}): Promise<ReduceCost> {
+  return fetchJson("/transition/position/cost-to-reduce", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
 
 export async function getPositionSeed(): Promise<PositionSeed> {
   return fetchJson("/transition/position/seed");
