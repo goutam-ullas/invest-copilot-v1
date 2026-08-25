@@ -1,9 +1,16 @@
 import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
 
-// Beta access model — everything free, one line: anonymous vs account. Kept
-// in step with the backend's BETA_ALL_FREE / ACCOUNT_MODEL_ENABLED, so the
-// front door and what the app actually opens cannot drift apart.
-const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 === "1";
+// Beta access model — everything free, one line: anonymous vs account.
+//
+// Defaults ON, to match the backend's `BETA_ALL_FREE`. It was opt-in for one
+// deploy and the two halves drifted immediately: the API was serving the beta
+// model while this page still advertised "then Pro $19/mo" and pointed at the
+// demo. A default that disagrees with the server is not a safe default, it is
+// a lie with a flag on it.
+//
+// Set NEXT_PUBLIC_PRICING_V2=0 to fall back to the old copy — and set
+// BETA_ALL_FREE=0 on the API in the same change, or they part company again.
+const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 
 // ─── Static data ────────────────────────────────────────────────────────────
 // NOTE: pricing stays hidden during beta — access is not price-gated yet.
@@ -11,7 +18,8 @@ const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 === "1";
 
 const FAQS = [
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
-  { q: "What will Dawo cost after beta?", a: "Dawo is free during beta - no credit card. After beta, the core product stays free (the Starter tier), and Pro will be $19/mo for unlimited research, full analytical depth, and portfolio risk analytics. There's no surprise paywall on what you're already using today." },
+  { q: "What does Dawo cost?", a: "Nothing, during beta. Every part of it is free - the research, the strategy lab, the portfolio work, the tax-aware transition path. No credit card, no trial clock, no feature held back for a paid tier. There will be a paid plan eventually, and we haven't settled what sits in it; what we can say is that we're not going to take away something you're already relying on." },
+  { q: "Why do I need an account?", a: "So Dawo can remember. The strategy lab works with no account at all - build a mix, test it against a century of history, no sign-up. An account is for the things that have to be kept (a mix, a target, a conviction you wrote down), the things that are yours (the transition path works out routes from the lots you actually hold), and one thing that has to reach you: we email you when something you decided comes under pressure. That last one is the only reason we ask for an email address." },
   { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research and on every holding you own, plus the conditions that would change the call. You decide what to do." },
   { q: "Can I take my research with me?", a: "Yes. Export any verdict as a Markdown or PDF memo with its citations intact, and import your own spreadsheet model so Dawo can reconcile its view against yours and reprice the difference." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic's Claude as the primary reasoning model. Every data point is traceable to its source." },
@@ -262,7 +270,7 @@ export function LandingPage() {
             <p style={{ marginTop: 14, fontSize: "0.78rem", color: "var(--muted)" }}>
               {PRICING_V2
                 ? "Everything free during beta · An account is for keeping your work and telling you when the facts change · Read-only broker access · Not financial advice"
-                : "Free during beta · then Pro $19/mo, free tier stays · Read-only broker access · Not financial advice"}
+                : "Free during beta · Read-only broker access · Not financial advice"}
             </p>
           </div>
           <div className="landingHeroArtifact">
