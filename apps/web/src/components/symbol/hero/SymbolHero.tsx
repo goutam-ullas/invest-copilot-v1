@@ -37,6 +37,7 @@ import ChartMovesPanel from "./ChartMovesPanel";
 import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { SuperinvestorLine } from "./SuperinvestorLine";
 import { MacroFitLine } from "./MacroFitLine";
+import { YourExposure } from "../YourExposure";
 import { AnalysisProgressChecklist } from "./AnalysisProgressChecklist";
 import { RebasedHeroCaption } from "./RebasedHeroCaption";
 import { XeBriefPanel } from "./xe/XeBriefPanel";
@@ -1254,6 +1255,11 @@ export function SymbolHero({
             Redesign-gated: flag-off = not rendered. Self-fetches + renders
             nothing on miss (no sector / no substrate). */}
         {rd && <MacroFitLine symbol={symbol} />}
+        {/* The half of the verdict only this product can answer: what this name
+            already is to *you*. Self-fetches and renders nothing when there is
+            nothing true to say — no portfolio, or an exposure too small to be
+            worth a sentence. */}
+        <YourExposure symbol={symbol} />
       </div>
   );
 

@@ -38,6 +38,7 @@ from ..engines.frontier import translation as frontier_translation
 from ..engines.transition import path as path_engine
 from ..engines.transition import ips as ips_engine
 from ..engines.transition import plan as plan_engine
+from ..engines.transition import fit as fit_engine
 from ..engines.transition import position as position_engine
 
 log = logging.getLogger(__name__)
@@ -516,6 +517,20 @@ async def commit_ips(
         revisit=payload.revisit,
         evidence=payload.evidence,
     ))
+
+
+@router.get("/position/fit/{symbol}")
+async def position_symbol_fit(
+    symbol: str,
+    add_amount: float | None = Query(None, ge=0),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """What this name already is to you, and what more of it would be.
+
+    The join a screener cannot make: the analyst's read on one side, your own
+    holdings, fund lookthrough and written policy on the other.
+    """
+    return _or_400(fit_engine.symbol_fit(user_id, symbol, add_amount=add_amount))
 
 
 class ReduceCostRequest(BaseModel):

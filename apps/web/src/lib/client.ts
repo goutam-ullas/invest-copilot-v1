@@ -5563,6 +5563,44 @@ export type NextStep = {
   cta: string | null;
 };
 
+export type SymbolFit = {
+  ok: boolean;
+  symbol: string;
+  has_portfolio: boolean;
+  note?: string;
+  already_owned?: {
+    directly: number;
+    through_funds: number | null;
+    lookthrough_available: boolean;
+    total: number;
+    material: boolean;
+  };
+  asset_class?: string | null;
+  policy?: { has_policy: boolean; reason?: string; drift_band_pct?: number | null };
+  if_you_added?: {
+    added: number;
+    direct_weight: number;
+    via_funds_weight: number | null;
+    owned_weight: number;
+  } | null;
+  band_breach?: {
+    asset_class: string;
+    target_weight: number;
+    weight_after: number;
+    drift_points: number;
+    band_points: number | null;
+    outside_band: boolean;
+  } | null;
+  basis?: string;
+};
+
+/** What a name already is to this user, and what buying more would do to the
+ *  policy they wrote. The half of "should I buy X" that only Dawo can answer. */
+export async function getSymbolFit(symbol: string, addAmount?: number): Promise<SymbolFit> {
+  const q = addAmount ? `?add_amount=${encodeURIComponent(addAmount)}` : "";
+  return fetchJson(`/transition/position/fit/${encodeURIComponent(symbol.toUpperCase())}${q}`);
+}
+
 export type ReduceCost = {
   ok: boolean;
   symbol: string;
