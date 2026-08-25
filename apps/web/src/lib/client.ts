@@ -4606,6 +4606,31 @@ export async function getValuationEdits(symbol: string): Promise<SavedValuationE
 // Answer→Capture→Revisit→Compound loop. Authed, NOT Pro-gated (it's the
 // user's own data). The server 400s on an empty `reason`.
 
+/** What this caller may do, under pricing v2.
+ *
+ *  Readable without an account — an anonymous visitor gets the honest answer
+ *  that the lab is open and what an account adds. `pricing_v2: false` means
+ *  the flag is off and nothing below it applies.
+ */
+export type Entitlements = {
+  ok: boolean;
+  pricing_v2: boolean;
+  authenticated?: boolean;
+  tier?: string;
+  anonymous_access?: string;
+  conviction?: {
+    capacity: number | null;   // null = unlimited
+    held: number | null;
+    remaining?: number | null;
+    at_capacity?: boolean;
+  };
+  paid_features?: Record<string, boolean> | string[];
+};
+
+export async function getEntitlements(): Promise<Entitlements> {
+  return fetchJson("/engines/entitlements", undefined, { requireAuth: false });
+}
+
 /** Append a user-authored conviction artifact for a symbol. `reason` is required. */
 export async function recordExaminedConviction(
   body: ExaminedConviction,

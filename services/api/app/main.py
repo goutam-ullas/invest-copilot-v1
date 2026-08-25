@@ -131,6 +131,12 @@ app.add_middleware(
 # when the request carries an `Idempotency-Key` header; otherwise it's
 # a passthrough. See app/middleware/idempotency.py.
 from .middleware.idempotency import IdempotencyMiddleware
+# Pricing v2 opens the lab to anonymous callers; bound it. Only applies to
+# unauthenticated requests on the transition surface — see the module docstring
+# for why this is a per-process courtesy limit rather than a global budget.
+from .core.anon_rate_limit import AnonRateLimitMiddleware
+app.add_middleware(AnonRateLimitMiddleware)
+
 app.add_middleware(IdempotencyMiddleware)
 
 # Cookie-independent beta diagnostics: records minimal authenticated API
