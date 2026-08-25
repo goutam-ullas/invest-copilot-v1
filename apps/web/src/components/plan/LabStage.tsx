@@ -46,7 +46,7 @@ const FAMILY_COLOUR: Record<string, string> = {
   Equity: "var(--accent)",
   Bonds: "var(--tone-good)",
   "Real assets": "var(--tone-warn)",
-  Alternatives: "#c084fc",
+  Alternatives: "var(--tone-alt)",
   Cash: "var(--muted)",
 };
 

@@ -85,6 +85,11 @@
   /* 3-tier intensity tints for heatmaps (light/med/strong). */
   --tone-good-bg-1: rgba(74, 222, 128, 0.07); --tone-good-bg-2: rgba(74, 222, 128, 0.15); --tone-good-bg-3: rgba(74, 222, 128, 0.25);
   --tone-bad-bg-1: rgba(248, 113, 113, 0.07); --tone-bad-bg-2: rgba(248, 113, 113, 0.15); --tone-bad-bg-3: rgba(248, 113, 113, 0.25);
+  /* Alternatives (managed futures, trend). Theme-aware because `accent-color`
+     flips a range input's unfilled track to black when the accent is too
+     light for the surface — which is exactly what a hardcoded #c084fc did
+     to the managed-futures slider in light mode. */
+  --tone-alt: #c084fc;
   --tone-info-bg: rgba(34, 211, 238, 0.14);   --tone-info-border: rgba(34, 211, 238, 0.30);
   --accent-bg: rgba(var(--accent-rgb), 0.16); --accent-border: rgba(71, 180, 232, 0.30);
   --glow-accent: 0 18px 56px -28px rgba(var(--accent-rgb), 0.78);
@@ -167,6 +172,11 @@
   /* 3-tier intensity tints for heatmaps — darker greens/reds for white bg. */
   --tone-good-bg-1: rgba(21, 128, 61, 0.08); --tone-good-bg-2: rgba(21, 128, 61, 0.16); --tone-good-bg-3: rgba(21, 128, 61, 0.26);
   --tone-bad-bg-1: rgba(185, 28, 28, 0.08); --tone-bad-bg-2: rgba(185, 28, 28, 0.16); --tone-bad-bg-3: rgba(185, 28, 28, 0.26);
+  /* Alternatives (managed futures, trend). Theme-aware because `accent-color`
+     flips a range input's unfilled track to black when the accent is too
+     light for the surface — which is exactly what a hardcoded #c084fc did
+     to the managed-futures slider in light mode. */
+  --tone-alt: #7c3aed;
   --tone-info-bg: #d3edf4;   --tone-info-border: #a0d7e7;
   --accent-bg: #dceffb;      --accent-border: #8fc8ea;
   --bg-inset: rgba(15, 23, 42, 0.05);
@@ -11121,6 +11131,11 @@ body {
   --tone-bad-bg: rgba(239, 116, 112, 0.14);  --tone-bad-border: rgba(239, 116, 112, 0.30);
   --tone-good-bg-1: rgba(95, 211, 154, 0.07); --tone-good-bg-2: rgba(95, 211, 154, 0.15); --tone-good-bg-3: rgba(95, 211, 154, 0.25);
   --tone-bad-bg-1: rgba(239, 116, 112, 0.07); --tone-bad-bg-2: rgba(239, 116, 112, 0.15); --tone-bad-bg-3: rgba(239, 116, 112, 0.25);
+  /* Alternatives (managed futures, trend). Theme-aware because `accent-color`
+     flips a range input's unfilled track to black when the accent is too
+     light for the surface — which is exactly what a hardcoded #c084fc did
+     to the managed-futures slider in light mode. */
+  --tone-alt: #c084fc;
   --accent-bg: rgba(90, 169, 236, 0.16);  --accent-border: rgba(90, 169, 236, 0.30);
   --bg-inset: rgba(245, 240, 230, 0.04);
   --elev-1: 0 1px 2px rgba(0, 0, 0, 0.40);
@@ -11159,6 +11174,11 @@ body {
   --tone-bad-bg: #fbdddd;   --tone-bad-border: #f0aeae;
   --tone-good-bg-1: rgba(28, 155, 95, 0.08); --tone-good-bg-2: rgba(28, 155, 95, 0.16); --tone-good-bg-3: rgba(28, 155, 95, 0.26);
   --tone-bad-bg-1: rgba(204, 63, 60, 0.08);  --tone-bad-bg-2: rgba(204, 63, 60, 0.16);  --tone-bad-bg-3: rgba(204, 63, 60, 0.26);
+  /* Alternatives (managed futures, trend). Theme-aware because `accent-color`
+     flips a range input's unfilled track to black when the accent is too
+     light for the surface — which is exactly what a hardcoded #c084fc did
+     to the managed-futures slider in light mode. */
+  --tone-alt: #7c3aed;
   --accent-bg: #dcecfb;     --accent-border: #a9cdee;
   --bg-inset: rgba(28, 24, 16, 0.05);
   --elev-1: 0 1px 2px rgba(28, 24, 16, 0.06);
