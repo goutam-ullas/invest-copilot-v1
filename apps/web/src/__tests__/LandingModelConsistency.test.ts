@@ -22,6 +22,12 @@ const SRC = readFileSync(
   "utf8",
 );
 
+/** The nav and mobile menu live here; they link into LandingPage's sections. */
+const INTERACTIVE = readFileSync(
+  join(__dirname, "..", "components", "landing", "LandingInteractive.tsx"),
+  "utf8",
+);
+
 /** What actually reaches a visitor: comments removed (a comment documenting
  *  the old pricing must not fail the guard against advertising it), and the
  *  `: (...)` / `: "..."` fallback arms removed too — those render only with
@@ -82,10 +88,15 @@ describe("the landing page stays lean", () => {
 
   it("has no anchor pointing at a section that was removed", () => {
     // `#how` and `#depth` outlived the sections they pointed at — the same
-    // class as the `#markets` route that outlived its screen.
+    // class as the `#markets` route that outlived its screen. Both files are
+    // scanned: the sections are declared in one and linked from two, and the
+    // first version of this test read only the first, so a dead `#how` sat in
+    // the mobile menu unnoticed.
     const ids = new Set([...SRC.matchAll(/id="([a-z-]+)"/g)].map((m) => m[1]));
-    const anchors = [...SRC.matchAll(/href="#([a-z-]+)"/g)].map((m) => m[1]);
-    for (const a of anchors) expect(ids.has(a), `dead anchor #${a}`).toBe(true);
+    for (const src of [SRC, INTERACTIVE]) {
+      const anchors = [...src.matchAll(/href="#([a-z-]+)"/g)].map((m) => m[1]);
+      for (const a of anchors) expect(ids.has(a), `dead anchor #${a}`).toBe(true);
+    }
   });
 
   it("keeps the hero to one line and one sentence", () => {

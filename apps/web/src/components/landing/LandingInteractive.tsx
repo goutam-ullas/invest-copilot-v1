@@ -409,8 +409,6 @@ export function MobileMenuToggle() {
       </button>
       {open && (
         <div className="landingMobileMenu" onClick={() => setOpen(false)}>
-          <a href="#how">How it works</a>
-          <a href="#depth">What&apos;s behind a verdict</a>
           <a href="/methodology">Methodology</a>
           <a href="/blog">Blog</a>
           <a href="#faq">FAQ</a>

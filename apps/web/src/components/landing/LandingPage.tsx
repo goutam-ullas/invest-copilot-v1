@@ -212,7 +212,6 @@ export function LandingPage() {
           </span>
         </span>
         <div className="landingNavLinks">
-          <a href="#depth" className="landingNavLink">What&apos;s behind a verdict</a>
           <a href="/methodology" className="landingNavLink">Methodology</a>
           <a href="/blog" className="landingNavLink">Blog</a>
           <a href="/login" className="landingNavLink">Sign in</a>
