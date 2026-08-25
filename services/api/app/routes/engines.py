@@ -9446,6 +9446,28 @@ def _days_since_year_start() -> int:
     return max((today - year_start).days, 1)
 
 
+@router.get("/portfolio/moves")
+async def portfolio_moves_route(
+    window: str = "1y",
+    account_id: str | None = None,
+    region: str = "us",
+    limit: int = 8,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """What moved the portfolio, and which holdings did it.
+
+    The whole-book answer to the question the per-symbol chart already
+    answers. Exact arithmetic on closing prices — a day's return split into
+    weight-yesterday times return-today, per holding.
+    """
+    from app.engines.portfolio_moves import portfolio_moves
+    result = portfolio_moves(user_id, account_id=account_id, region=region,
+                             window=window, limit=limit)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result)
+    return result
+
+
 @router.get("/portfolio/attribution")
 async def get_portfolio_attribution(
     period: str = "1y",

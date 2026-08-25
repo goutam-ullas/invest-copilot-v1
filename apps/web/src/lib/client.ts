@@ -5605,6 +5605,40 @@ export async function getDecisionRecord(): Promise<DecisionRecord> {
   return fetchJson("/transition/decisions");
 }
 
+export type PortfolioMove = {
+  date: string;
+  change: number;
+  change_points: number;
+  coverage: number;
+  explained_enough: boolean;
+  residual_points: number;
+  top_contributors: { symbol: string; weight: number; return: number; contribution_points: number }[];
+  breadth: { moved_with: number; of: number; broad: boolean };
+  benchmark: {
+    symbol: string;
+    change: number | null;
+    available: boolean;
+    excess_points: number | null;
+    market_driven: boolean | null;
+  };
+};
+
+export type PortfolioMoves = {
+  ok: boolean;
+  window: string;
+  symbols_priced: number;
+  symbols_held: number;
+  moves: PortfolioMove[];
+  threshold_pct: number;
+  basis: string;
+};
+
+/** What moved the portfolio, and which holdings did it — the whole-book
+ *  answer to the question a symbol chart already answers. */
+export async function getPortfolioMoves(window = "1y"): Promise<PortfolioMoves> {
+  return fetchJson(`/engines/portfolio/moves?window=${encodeURIComponent(window)}`);
+}
+
 export type TodayCheck = {
   ok: boolean;
   has_portfolio: boolean;

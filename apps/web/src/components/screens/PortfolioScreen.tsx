@@ -7,12 +7,13 @@ import {
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, getTaxUnrealized,
   fetchGoals, brokerConnections,
-  getExaminedConvictions, getOpenQuestions, getAcc,
+  getExaminedConvictions, getOpenQuestions,
 } from "@/lib/client";
-import type { EnrichedHolding, ACCSummary } from "@/lib/types";
+import type { EnrichedHolding } from "@/lib/types";
 import { useRedesign } from "@/lib/useRedesign";
 import { ConvictionCapture } from "@/components/symbol/hero/ConvictionCapture";
 import { supabase } from "@/lib/supabase";
+import { WhatMovedYou } from "@/components/portfolio/WhatMovedYou";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
@@ -183,7 +184,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // "open" (a surfaced open question), else "none" (calm, not a nag).
   type ConvictionStatus = "authored" | "revisit" | "open" | "none";
   const [convictionBySymbol, setConvictionBySymbol] = useState<Record<string, { status: ConvictionStatus; action?: string }>>({});
-  const [acc, setAcc] = useState<ACCSummary | null>(null);
   // Which row's inline "Record your view" capture form is open (row-expand).
   const [captureOpenSymbol, setCaptureOpenSymbol] = useState<string | null>(null);
   // The set of held symbols drives the per-symbol examined-conviction fetch.
@@ -903,21 +903,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     if (!rd) return;
     const onCommitted = () => {
       void loadConvictionStatus();
-      getAcc().then((a) => { if (a?.ok) setAcc(a); }).catch(() => {});
     };
     window.addEventListener("dawo-conviction-committed", onCommitted);
     return () => window.removeEventListener("dawo-conviction-committed", onCommitted);
   }, [rd, loadConvictionStatus]);
-
-  // ── Portfolio-level ACC readout (the calm header strip) ─────────────────
-  useEffect(() => {
-    if (!rd) return;
-    let alive = true;
-    getAcc()
-      .then((a) => { if (alive && a?.ok) setAcc(a); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [rd]);
 
   if (loading && (!metricsReady || !xray)) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
 
@@ -1533,19 +1522,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       {/* All non-holdings sections — hidden when holdingsOnly */}
       {!holdingsOnly && <>
 
-      {/* ── Conviction surface header (ACC / wedge — Batch 1) ──
-          One slim status line: how much of the portfolio is under an authored
-          view. It used to open with the holistic-review launcher and the
-          passive "open questions" list stacked above it, which put roughly a
-          screen of prompting ahead of the performance chart — the thing people
-          come to this tab to see. Both are gone; the chart is now first and
-          the ACC readout rides above it as a single line. Redesign-gated;
-          graceful when empty. Research, not advice. */}
-      {rd && (
-        <section className="portfolioScrollAnchor" style={{ paddingTop: 4 }}>
-          <AccStrip acc={acc} />
-        </section>
-      )}
+      {/* The ACC strip is gone from this tab (2026-08-26). "Make your first
+          call · 0 of 8 holdings" said the same thing as Today's "8 holdings you
+          have not recorded a view on", and Today is where that belongs — it is
+          the surface that asks whether anything you decided has stopped being
+          true. Two places asking for the same first decision is one place too
+          many, and this tab opens on the performance chart instead. */}
 
       <section className="portfolioScrollAnchor" ref={overviewRef}>
         <PerformanceChart
@@ -1562,6 +1544,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             visualization, PerformanceSection owns the numbers.
             divYield comes from xray.income (was on Snapshot's Key
             Metrics row pre-merge). */}
+        {/* Why the line did what it did. A symbol page already explains its own
+            chart; the portfolio chart offered a line and nothing else, so the
+            most common question anyone has looking at it had no answer on the
+            screen. */}
+        <WhatMovedYou />
+
         <PerformanceSection
           perfData={livePerfData ?? perfData}
           divYield={xray?.income?.div_yield ?? null}
@@ -2030,61 +2018,3 @@ function ConvictionLens({
   );
 }
 
-// ── AccStrip — the calm portfolio-level ACC readout (informational) ────────
-// "{x}% of your portfolio is under an authored view · {n} of {m} holdings."
-// Invitational empty state when nothing is authored yet — never a nag.
-function AccStrip({ acc }: { acc: ACCSummary | null }) {
-  if (!acc || !acc.ok) return null;
-  const examined = acc.examined_positions ?? 0;
-  const held = acc.held_positions ?? 0;
-  if (held === 0) return null;
-  const pct = typeof acc.acc_weight_pct === "number" ? acc.acc_weight_pct : 0;
-  const hasAny = examined > 0;
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 9,
-        padding: "9px 13px",
-        marginBottom: 12,
-        background: "var(--card2)",
-        border: "1px solid var(--border-soft, var(--border))",
-        borderRadius: 10,
-        fontSize: "0.8rem",
-        lineHeight: 1.45,
-        color: "var(--text-2)",
-      }}
-    >
-      <span
-        aria-hidden
-        style={{
-          flexShrink: 0,
-          width: 7,
-          height: 7,
-          borderRadius: "50%",
-          background: hasAny ? "var(--tone-good)" : "var(--muted)",
-        }}
-      />
-      {hasAny ? (
-        <span>
-          <span className="rd-num" style={{ fontWeight: 700, color: "var(--text)" }}>
-            {pct.toFixed(0)}%
-          </span>{" "}
-          of your portfolio is under an authored view
-          <span style={{ color: "var(--muted)" }}>
-            {" · "}
-            {examined} of {held} holding{held === 1 ? "" : "s"}
-          </span>
-        </span>
-      ) : (
-        <span>
-          Make your first call to start your conviction record
-          <span style={{ color: "var(--muted)" }}>
-            {" · "}0 of {held} holding{held === 1 ? "" : "s"}
-          </span>
-        </span>
-      )}
-    </div>
-  );
-}
