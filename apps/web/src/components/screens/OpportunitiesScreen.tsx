@@ -232,7 +232,10 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
               navigates to it, so nothing is lost, only unadvertised. */}
           {(["ideas", "themes", "ipo", "saved", "macro"] as OppView[]).map((v) => (
             <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
-              {v === "ideas" ? "Ideas" : v === "themes" ? "Themes" : v === "ipo" ? "IPOs" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
+              {/* "Stocks", not "Ideas": within Research this is the segment
+                  about individual companies, and naming it for what it holds
+                  beats naming it for what we once hoped to push. */}
+              {v === "ideas" ? "Stocks" : v === "themes" ? "Themes" : v === "ipo" ? "IPOs" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
             </button>
           ))}
         </div>

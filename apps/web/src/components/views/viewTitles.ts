@@ -15,7 +15,12 @@ export const VIEW_TITLES: Record<Exclude<ViewId, "board">, string> = {
   updates: "Today",
   portfolio: "Portfolio",
   positions: "Positions",
-  ideas: "Ideas",
+  // Renamed from "Ideas" 2026-08-26. This surface answers a name, a theme or a
+  // listing the user ARRIVED with; "Ideas" promised the opposite — that we
+  // generate them — to a customer whose stated problem is too many names
+  // arriving unasked. "Research" covers stocks, themes and IPOs alike, says
+  // what you are doing rather than what we are pushing, and is not jargon.
+  ideas: "Research",
   themes: "Themes",
   ipo: "IPOs",
   sectors: "Sectors",

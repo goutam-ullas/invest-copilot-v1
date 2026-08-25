@@ -1451,12 +1451,21 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                overflow-x is dropped in CSS to avoid a double-scroll. */
             <ScrollHint className="portfolioSectionTabsScroller" fadeColor="var(--bg)">
               <nav className="portfolioSectionTabs" ref={sectionTabsRef}>
-                {SECTIONS.map((s) => (
+                {/* Numbered like the strategy rail, and for the same reason the
+                    strategy rail is allowed to number: these are anchors into
+                    ONE continuous page, in the order they physically appear
+                    down it. The numbers are chapter numbers, and they read as a
+                    narrative — what you own, whether it is healthy, what it is
+                    exposed to, how bad it could get, what we found. Unlike the
+                    strategy rail nothing here is gated; every section is always
+                    reachable, because reading them out of order costs nothing. */}
+                {SECTIONS.map((s, index) => (
                   <button
                     key={s.id}
                     className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
                     onClick={() => { setActiveSection(s.id); scrollToSection(s.id); }}
                   >
+                    <span className="portfolioSectionTabNum">{index + 1}</span>
                     {s.label}
                   </button>
                 ))}

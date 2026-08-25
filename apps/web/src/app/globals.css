@@ -7608,6 +7608,16 @@ html { scroll-behavior: smooth; }
   cursor: pointer;
   transition: all 0.15s;
 }
+.portfolioSectionTab { display: inline-flex; align-items: baseline; gap: 5px; }
+/* Mirrors the strategy rail's step number: recessive, tabular, never competing
+   with the label it precedes. */
+.portfolioSectionTabNum {
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  opacity: 0.75;
+}
+.portfolioSectionTabActive .portfolioSectionTabNum { opacity: 1; }
 .portfolioSectionTab:hover { color: var(--text-2, var(--text)); }
 .portfolioSectionTabActive {
   color: var(--text-2, var(--text));
