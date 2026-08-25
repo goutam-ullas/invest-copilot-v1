@@ -5563,6 +5563,23 @@ export type NextStep = {
   cta: string | null;
 };
 
+export type TodayCheck = {
+  ok: boolean;
+  has_portfolio: boolean;
+  all_clear: boolean;
+  headline: string;
+  checked: { name: string; ran: boolean; detail: string }[];
+  checks?: Record<string, any>;
+  basis?: string;
+};
+
+/** What touches your money today. The best answer is nothing — and `checked`
+ *  says what that nothing covers, because an all-clear that examined nothing
+ *  is reassurance the software has not earned. */
+export async function getTodayCheck(): Promise<TodayCheck> {
+  return fetchJson("/transition/today");
+}
+
 export type SymbolFit = {
   ok: boolean;
   symbol: string;

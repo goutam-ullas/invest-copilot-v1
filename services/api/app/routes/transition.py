@@ -40,6 +40,7 @@ from ..engines.transition import ips as ips_engine
 from ..engines.transition import plan as plan_engine
 from ..engines.transition import fit as fit_engine
 from ..engines.transition import position as position_engine
+from ..engines.transition import today as today_engine
 
 log = logging.getLogger(__name__)
 
@@ -517,6 +518,19 @@ async def commit_ips(
         revisit=payload.revisit,
         evidence=payload.evidence,
     ))
+
+
+@router.get("/today")
+async def today_check(
+    region: str = Query("us", max_length=4),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """What actually touches this person's money today.
+
+    The best answer is nothing, and `checked` travels with it — an all-clear
+    that examined nothing would be reassurance the software has not earned.
+    """
+    return _or_400(today_engine.daily_check(user_id, region=region))
 
 
 @router.get("/position/fit/{symbol}")

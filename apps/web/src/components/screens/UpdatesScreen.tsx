@@ -35,6 +35,7 @@ import { ViewHeader } from "@/components/views/ViewHeader";
 import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
 import { OpportunityCard } from "@/components/opportunities/OpportunityCard";
 import { OpenQuestionsBlock } from "@/components/insights/OpenQuestionsBlock";
+import { TodayCheckBanner } from "@/components/insights/TodayCheckBanner";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { useChat } from "@/providers/ChatProvider";
 import { useRedesign } from "@/lib/useRedesign";
@@ -243,6 +244,12 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         }
       />
     <div ref={containerRef} style={{ maxWidth: 720, margin: "0 auto", padding: "10px 0 60px" }}>
+      {/* The calm answer first. This screen's job is subtraction, and its best
+          outcome is "nothing" — so the verdict on whether anything actually
+          touches this person's money goes above the feed, with the list of what
+          was checked beside it. An all-clear nobody can audit is not comfort,
+          it is a claim. */}
+      <TodayCheckBanner />
       {/* The daily morning brief leads the surface — thesis health,
           calendar, and the one suggested action. De-gamified (no streak,
           no price-first chrome). The insights feed below is "what changed". */}
