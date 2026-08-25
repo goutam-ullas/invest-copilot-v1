@@ -12,6 +12,32 @@ import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./Land
 // BETA_ALL_FREE=0 on the API in the same change, or they part company again.
 const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 
+// Three arrivals, three doors. Ordered deliberately: the drifted portfolio is
+// the largest group and the one a stranger can get a real answer for in
+// twenty seconds without connecting anything. The single-name door is last
+// because it is coverage-bound, which is a fact about our data rather than
+// about how good that door is.
+const DOORS = [
+  {
+    href: "/diagnose",
+    ask: "“My portfolio got concentrated without me deciding it.”",
+    does: "Type your biggest few positions. See what you are actually exposed to.",
+    free: "20 seconds · nothing to connect",
+  },
+  {
+    href: "/lab",
+    ask: "“I hold an index fund, or cash. Where should this go?”",
+    does: "Build a mix and watch what it did through 1973, 2008 and 2022.",
+    free: "no account · a century of history",
+  },
+  {
+    href: "/demo",
+    ask: "“Is this one company worth holding?”",
+    does: "The full read on a name — the case for, the case against, and the sources.",
+    free: "sample portfolio · no signup",
+  },
+] as const;
+
 // ─── Static data ────────────────────────────────────────────────────────────
 // NOTE: pricing stays hidden during beta — access is not price-gated yet.
 // The "free during beta" framing stands in for a plan comparison.
@@ -241,12 +267,27 @@ export function LandingPage() {
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
             <h1 className="landingH1">
-              Make sharper investment decisions with <span style={{ color: "var(--accent)" }}>institutional-grade research</span>
+              {PRICING_V2 ? (
+                <>Decide what you believe about your money — and <span style={{ color: "var(--accent)" }}>keep the receipt</span></>
+              ) : (
+                <>Make sharper investment decisions with <span style={{ color: "var(--accent)" }}>institutional-grade research</span></>
+              )}
             </h1>
             <p className="landingSub">
-              You&apos;ve got RSUs, a few high-conviction bets, and a nagging sense you&apos;re missing what a real
-              analyst would catch. Dawo does the institutional work — valuation, accounting red flags, the
-              downside — on everything you own or research, in plain English. You still make the call.
+              {PRICING_V2 ? (
+                <>
+                  Dawo does the institutional work — valuation, accounting red flags, the
+                  downside — then hands the decision back to you, writes down why you made
+                  it, and tells you when the facts change. Start with whichever of these is
+                  actually your question.
+                </>
+              ) : (
+                <>
+                  You&apos;ve got RSUs, a few high-conviction bets, and a nagging sense you&apos;re missing what a real
+                  analyst would catch. Dawo does the institutional work — valuation, accounting red flags, the
+                  downside — on everything you own or research, in plain English. You still make the call.
+                </>
+              )}
             </p>
             {/* The front door.
                 Under pricing v2 the primary CTA is the lab, not the demo. The
@@ -257,10 +298,20 @@ export function LandingPage() {
                 the best-converting asset here, and replacing it should be a
                 measured decision rather than an assumed one. */}
             {PRICING_V2 ? (
-              <div className="landingCtas">
-                <a href="/lab" className="landingCtaPrimary">Build a mix — no signup</a>
-                <a href="/demo" className="landingHeroSecondary">or explore a sample portfolio →</a>
-              </div>
+              <>
+                <div className="landingDoors">
+                  {DOORS.map((d) => (
+                    <a key={d.href} href={d.href} className="landingDoor">
+                      <span className="landingDoorAsk">{d.ask}</span>
+                      <span className="landingDoorDo">{d.does}</span>
+                      <span className="landingDoorFree">{d.free}</span>
+                    </a>
+                  ))}
+                </div>
+                <p className="landingDoorsFoot">
+                  All three work without an account. <a href="/demo">Or explore a sample portfolio →</a>
+                </p>
+              </>
             ) : (
               <div className="landingCtas">
                 <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
@@ -290,13 +341,20 @@ export function LandingPage() {
 
       {/* ── How it works ──────────────────────────────────────── */}
       <section id="how" className="landingSection">
-        <h2 className="landingSectionTitle">How it works</h2>
+        <h2 className="landingSectionTitle">
+          {PRICING_V2 ? "What you actually do here" : "How it works"}
+        </h2>
         <div className="landingSteps">
-          {[
+          {(PRICING_V2 ? [
+            { icon: "1", title: "See it plainly", desc: "What you hold, or what this company is. Valuation, accounting checks, the downside — facts before opinions, with a source for every number." },
+            { icon: "2", title: "Decide, and say why", desc: "Dawo does not pick for you. You commit — hold, add, trim, exit — and write the because in your own words. That sentence is the thing that lasts." },
+            { icon: "3", title: "Say what would change your mind", desc: "Name the trigger while you are calm: a margin, a growth rate, a rating. Dawo watches it, so the next decision is not made in a panic." },
+            { icon: "4", title: "Find out whether you were right", desc: "When the trigger fires you decide again — against your own earlier words. Over a year that becomes a record of how you actually think, which nothing else can reconstruct." },
+          ] : [
             { icon: "1", title: "Start with a ticker or your portfolio", desc: "Research any stock by symbol, or connect your brokerage (read-only) or upload a CSV to bring in everything you own." },
             { icon: "2", title: "Dawo runs its research pipeline", desc: "Live filings and market data feed a valuation, peer comps, forensic accounting checks, and a scenario stress test — plus a portfolio-level risk scan." },
             { icon: "3", title: "You get a verdict you can interrogate", desc: "A clear call with a conviction score, the conditions that would flip it, and a source for every number. Follow up in plain English." },
-          ].map((step) => (
+          ]).map((step) => (
             <div key={step.icon} className="landingStep">
               <div className="landingStepIcon">{step.icon}</div>
               <div className="landingStepTitle">{step.title}</div>

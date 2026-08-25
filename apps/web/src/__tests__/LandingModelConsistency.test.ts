@@ -65,4 +65,32 @@ describe("the landing page matches the model the API serves", () => {
     expect(SRC).toContain("Why do I need an account?");
     expect(SRC).toMatch(/email/i);
   });
+
+  // --- the journey design ------------------------------------------------
+  //
+  // Three arrivals, three doors, one loop. The failure this guards is the
+  // page drifting back to a single door — which is how it ended up selling
+  // stock research while its button opened an allocation lab.
+
+  it("offers a door for each of the three arrivals", () => {
+    for (const href of ["/diagnose", "/lab", "/demo"]) {
+      expect(SRC).toContain(`href: "${href}"`);
+    }
+  });
+
+  it("leads with the portfolio door, not the lab", () => {
+    // Largest segment, and the only one that answers a stranger in twenty
+    // seconds with nothing connected.
+    const doors = SRC.slice(SRC.indexOf("const DOORS"));
+    expect(doors.indexOf('href: "/diagnose"')).toBeLessThan(doors.indexOf('href: "/lab"'));
+  });
+
+  it("says what the product is, not just what it computes", () => {
+    // The old three steps stopped at "you get a verdict", which is where the
+    // value begins. The loop has to reach the record.
+    const beta = betaBranchOnly(SRC);
+    expect(beta).toMatch(/Decide, and say why/);
+    expect(beta).toMatch(/would change your mind/i);
+    expect(beta).toMatch(/whether you were right/i);
+  });
 });
