@@ -226,7 +226,11 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
           item there, so the in-view tab row would be redundant. */}
       {!hideTabs && (
         <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4, flexWrap: "wrap" }}>
-          {(["ideas", "themes", "ipo", "saved", "sectors", "macro"] as OppView[]).map((v) => (
+          {/* Sectors removed from the segment bar 2026-08-25: a grid to browse
+              when you arrived with no question — the one segment here with no
+              anxiety behind it. `SectorDetailPage` still renders when chat
+              navigates to it, so nothing is lost, only unadvertised. */}
+          {(["ideas", "themes", "ipo", "saved", "macro"] as OppView[]).map((v) => (
             <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
               {v === "ideas" ? "Ideas" : v === "themes" ? "Themes" : v === "ipo" ? "IPOs" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
             </button>

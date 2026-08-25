@@ -38,6 +38,7 @@ from ..engines.frontier import translation as frontier_translation
 from ..engines.transition import path as path_engine
 from ..engines.transition import ips as ips_engine
 from ..engines.transition import plan as plan_engine
+from ..engines.transition import position as position_engine
 
 log = logging.getLogger(__name__)
 
@@ -217,6 +218,41 @@ async def lab_run_backtest(payload: BacktestRequest = Body(...)) -> dict:
     if payload.include_stress:
         result["stress"] = lab_stress.run_stress(result.get("monthly_path") or [])
     return _served(result)
+
+
+# --- Position: what you actually own ------------------------------------------
+#
+# The three reads a person needs before anyone mentions a target: their mix in
+# the lab's own vocabulary, their real single-name exposure, and the one next
+# thing to do. All authenticated — there is nothing to compute for a stranger.
+
+@router.get("/position/seed")
+async def position_seed(
+    account_id: str | None = Query(None),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """The user's portfolio expressed as lab weights — the lab's starting mix."""
+    _require_feature(user_id, "transition_path")
+    return _or_400(position_engine.seed_weights(user_id, account_id=account_id))
+
+
+@router.get("/position/concentration")
+async def position_concentration(
+    account_id: str | None = Query(None),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """Single-name exposure including unvested grants and fund lookthrough."""
+    _require_feature(user_id, "transition_path")
+    return _or_400(position_engine.true_concentration(user_id, account_id=account_id))
+
+
+@router.get("/position/next-step")
+async def position_next_step(
+    account_id: str | None = Query(None),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """The single next thing, derived from where this user actually is."""
+    return _served(position_engine.next_step(user_id, account_id=account_id))
 
 
 # --- Overlays -----------------------------------------------------------------

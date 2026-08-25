@@ -26,6 +26,7 @@ import {
 } from "@/lib/client";
 import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
 import { LabStage } from "@/components/plan/LabStage";
+import { PositionHeadline } from "@/components/plan/PositionHeadline";
 import { PolicyStage } from "@/components/plan/PolicyStage";
 import { PathStage } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
@@ -135,6 +136,18 @@ export function PlanScreen({
       />
 
       <div style={{ paddingTop: 28, paddingBottom: 64 }}>
+        {/* What you own, and the one next thing — above the stages, because
+            both are true regardless of which stage you are looking at, and
+            because the concentration sentence is the reason most of these
+            people are here at all. */}
+        {stage === "lab" && (
+          <div style={{ marginBottom: 22 }}>
+            <PositionHeadline onAct={(step) => {
+              if (step === "policy" || step === "target") goTo("target");
+              else if (step === "path" || step === "review") goTo("path");
+            }} />
+          </div>
+        )}
         {stage === "lab" && (
           <LabStage
             seedPoint={seedPoint}

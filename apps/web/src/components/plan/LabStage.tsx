@@ -28,10 +28,12 @@ import {
   getLabCenturyView,
   getLabPresets,
   getLabShelf,
+  getPositionSeed,
   runLabBacktest,
   type CenturyView,
   type LabAsset,
   type LabBacktest,
+  type PositionSeed,
   type SavedMix,
 } from "@/lib/client";
 import { TYPE, SPACE } from "@/components/ds/tokens";
@@ -145,6 +147,8 @@ export function LabStage({
   const [century, setCentury] = React.useState<CenturyView | null>(null);
   const [shelf, setShelf] = React.useState<SavedMix[]>([]);
   const [dose, setDose] = React.useState(0);
+  const [seed, setSeed] = React.useState<PositionSeed | null>(null);
+  const [seeded, setSeeded] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -155,9 +159,9 @@ export function LabStage({
         setFamilies(a.families);
         setNotPriced(a.not_priced);
         setPresets(p.presets);
-        const seed = p.presets.find((x: any) => x.point === (seedPoint ?? "R10")) ?? p.presets[3];
-        if (seed) {
-          setWeights(toWholePercents(seed.weights as Record<string, number>));
+        const preset = p.presets.find((x: any) => x.point === (seedPoint ?? "R10")) ?? p.presets[3];
+        if (preset) {
+          setWeights(toWholePercents(preset.weights as Record<string, number>));
         }
       })
       .catch((err) => !cancelled && setError(err));
@@ -165,6 +169,23 @@ export function LabStage({
       getLabShelf()
         .then((res) => !cancelled && setShelf(res.mixes))
         .catch(() => undefined);
+
+      // Open on what they actually hold. A researched preset is the right
+      // starting point for a visitor with no portfolio; for someone who has
+      // one it is a blank slate where the most useful comparison in the
+      // product — your mix against the researched ones — should have been.
+      // `seedPoint` means they clicked "start from this" on a specific point,
+      // which is an explicit choice and must not be overridden.
+      if (!seedPoint) {
+        getPositionSeed()
+          .then((res) => {
+            if (cancelled || !res?.ok) return;
+            setSeed(res);
+            setWeights(toWholePercents(res.weights));
+            setSeeded(true);
+          })
+          .catch(() => undefined);
+      }
     }
     return () => {
       cancelled = true;
@@ -298,6 +319,30 @@ export function LabStage({
 
       <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "minmax(260px, 320px) 1fr" }}>
         <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
+          {seeded && seed && (
+            <Card>
+              <div style={{ display: "grid", gap: SPACE.sm }}>
+                <div style={{ ...TYPE.microLabel, color: "var(--accent)" }}>Starting from what you hold</div>
+                <div style={{ ...TYPE.caption, lineHeight: 1.55 }}>
+                  These are your own weights, grouped into asset classes. Move them
+                  and compare against the researched points — the presets below are
+                  still one click away.
+                </div>
+                {/* Coverage is the honesty property. A mix that quietly excluded a
+                    tenth of someone's money would look identical to one that did
+                    not, so the gap is priced and named rather than absorbed. */}
+                {!seed.reliable && seed.note && <Caveat>{seed.note}</Caveat>}
+                {seed.unclassified.length > 0 && (
+                  <div style={{ ...TYPE.caption, fontSize: "0.72rem" }}>
+                    Not placed in an asset class:{" "}
+                    {seed.unclassified.map((u) => u.symbol).join(", ")} —{" "}
+                    {pct(1 - seed.coverage, 1)} of the portfolio, left out of these weights.
+                  </div>
+                )}
+              </div>
+            </Card>
+          )}
+
           <Card>
             <div style={{ display: "grid", gap: SPACE.md }}>
               <div style={TYPE.microLabel}>Start from</div>

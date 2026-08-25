@@ -102,7 +102,11 @@ const SECTIONS: { key: SectionKey; label: string; icon: IconName; proOnly?: bool
   { key: "notifications", label: "Notifications", icon: "bell" },
   { key: "preferences", label: "Region & Currency", icon: "region" },
   { key: "brokers", label: "Broker Connections", icon: "connect" },
-  { key: "api_keys", label: "API Keys", icon: "apiKeys", proOnly: true },
+  // API Keys removed from the settings nav 2026-08-25. Programmatic access
+  // (MCP server, per-user keys) was built for a developer-analyst, not for the
+  // customer this product is now aimed at. The routes, the key store and the
+  // MCP package all stay in the tree and keep working for anyone holding a key
+  // — this unadvertises the surface rather than destroying the work.
   { key: "tax", label: "Tax Settings", icon: "tax" },
   { key: "feedback", label: "Feedback", icon: "dawo" },
   { key: "danger", label: "Advanced", icon: "settings" },

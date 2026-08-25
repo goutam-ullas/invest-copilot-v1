@@ -27,15 +27,13 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
   const { planTier } = useAuth();
   const { fmtD } = useFormat();
   const [executionPlan, setExecutionPlan] = useState<Trade[]>([]);
-  const [activeSection, setActiveSection] = useState<"recommend" | "simulate" | "screen" | "plan">("recommend");
-  // Scroll the focused symbol's Simulate row / Plan rows into view when the
-  // focused symbol changes (user navigates between symbols without leaving
-  // the Actions panel).
-  const focusedSimRowRef = useRef<HTMLDivElement | null>(null);
+  const [activeSection, setActiveSection] = useState<"recommend" | "plan">("recommend");
+  // Scroll the focused symbol's Plan row into view when the focused symbol
+  // changes (user navigates between symbols without leaving the panel).
   const focusedPlanRowRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!focusedSymbol || collapsed) return;
-    const ref = activeSection === "plan" ? focusedPlanRowRef.current : focusedSimRowRef.current;
+    const ref = focusedPlanRowRef.current;
     if (ref) ref.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [focusedSymbol, activeSection, collapsed]);
 
@@ -90,11 +88,8 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
         <button className="actionsCollapsedBtn" onClick={onToggle} title="Open Actions">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>
         </button>
-        <button className="actionsCollapsedBtn" onClick={() => { onToggle(); setActiveSection("simulate"); }} title="Simulate">
+        <button className="actionsCollapsedBtn" onClick={() => { onToggle(); setActiveSection("plan"); }} title="Execution Plan">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-        </button>
-        <button className="actionsCollapsedBtn" onClick={() => { onToggle(); setActiveSection("screen"); }} title="Screen">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </button>
         {executionPlan.length > 0 && (
           <button className="actionsCollapsedBtn actionsCollapsedBtnBadge" onClick={() => { onToggle(); setActiveSection("plan"); }} title="Execution Plan">
@@ -120,8 +115,6 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
       <div className="actionsTabs">
         {([
           ["recommend", "Recommended"],
-          ["simulate", "Simulate"],
-          ["screen", "Screen"],
           ["plan", `Plan${executionPlan.length ? ` (${executionPlan.length})` : ""}`],
         ] as [typeof activeSection, string][]).map(([id, label]) => (
           <button key={id} className={`actionsTabBtn rd-display ${activeSection === id ? "actionsTabBtnActive" : ""}`} onClick={() => setActiveSection(id)}>{label}</button>
@@ -149,64 +142,16 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
           </div>
         )}
 
-        {/* Simulate */}
-        {activeSection === "simulate" && (
-          <UpgradeGate feature="portfolio_review" currentTier={planTier ?? "starter"}>
-          <div className="actionsSection">
-            {focusedSymbol && (
-              <div className="actionsFocusChip" aria-label={`Focused on ${focusedSymbol}`}>
-                <span className="actionsFocusChipDot" /> Focused on <strong>{focusedSymbol}</strong>
-              </div>
-            )}
-            <p className="actionsSectionDesc">Test hypothetical trades. Results appear in the copilot.</p>
-            {topHoldings.map((p) => {
-              const weight = totalValue ? ((p.mkt_value || 0) / totalValue * 100).toFixed(0) : "0";
-              const isFocused = focusedSymbol === p.symbol;
-              return (
-                <div
-                  key={p.symbol}
-                  ref={isFocused ? focusedSimRowRef : undefined}
-                  className={`actionsTradeCard${isFocused ? " actionsTradeCardFocused" : ""}`}
-                >
-                  <div className="actionsTradeInfo">
-                    <span className="actionsTradeSymbol rd-display">{p.symbol}</span>
-                    <span className="actionsTradeWeight rd-num">{weight}%</span>
-                  </div>
-                  <div className="actionsTradeActions">
-                    <button className="actionsSmBtn" onClick={() => ask(`What if I sell half my ${p.symbol} position?`)} disabled={streaming}>Trim 50%</button>
-                    <button className="actionsSmBtn" onClick={() => ask(`What if I sell all my ${p.symbol}?`)} disabled={streaming}>Sell All</button>
-                    <button className="actionsSmBtn actionsSmBtnAccent" onClick={() => addToPlan({ action: "TRIM", symbol: p.symbol, amount: "50%", note: `Reduce from ${weight}%` })}>+ Plan</button>
-                  </div>
-                </div>
-              );
-            })}
-            <div className="actionsDivider" />
-            <button className="actionsSuggBtn" onClick={() => ask("What if I rebalance to equal weight?")} disabled={streaming}>Equal-weight rebalance</button>
-            <button className="actionsSuggBtn" onClick={() => ask("Compute optimal position sizing for adding a new stock")} disabled={streaming}>Position sizing</button>
-          </div>
-          </UpgradeGate>
-        )}
+        {/* Simulate removed 2026-08-25. It duplicated the lab with less rigor,
+            and its one-click "Trim 50% / Sell All" buttons on live holdings are
+            precisely the impulsive act the rest of the product exists to slow
+            down. Hypotheticals belong in the lab, where they are measured. */}
 
-        {/* Screen */}
-        {activeSection === "screen" && (
-          <UpgradeGate feature="screener_full" currentTier={planTier ?? "starter"}>
-          <div className="actionsSection">
-            <p className="actionsSectionDesc">Find new stocks using natural language. Results appear in the copilot.</p>
-            {[
-              { label: "Defensive Dividends", q: "Find defensive dividend stocks in consumer staples and utilities with yield above 3%" },
-              { label: "Growth at Fair Price", q: "High-growth tech stocks with revenue growth above 20% and PE under 30" },
-              { label: "Quality Value", q: "Quality large cap stocks with high ROE, low debt, and PE below market average" },
-              { label: "Missing Sectors", q: `Screen for quality stocks in ${missingSectors.slice(0, 2).join(" and ") || "healthcare and financials"} sectors` },
-              { label: "Income + Growth", q: "Stocks with dividend yield above 2% and revenue growth above 10%" },
-            ].map((t) => (
-              <button key={t.label} className="actionsScreenBtn" onClick={() => ask(t.q)} disabled={streaming}>
-                <span className="actionsScreenLabel rd-display">{t.label}</span>
-                <span className="actionsScreenQuery">{t.q.slice(0, 50)}...</span>
-              </button>
-            ))}
-          </div>
-          </UpgradeGate>
-        )}
+        {/* Screen removed 2026-08-25. It was five one-click ways to manufacture
+            new names to buy, offered to someone whose stated problem is too many
+            names arriving unasked. The natural-language screener still exists
+            behind chat for anyone who asks for it — what is gone is the shelf of
+            prompts that asks on their behalf. */}
 
         {/* Execution Plan */}
         {activeSection === "plan" && (

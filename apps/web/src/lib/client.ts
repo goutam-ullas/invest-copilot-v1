@@ -5514,6 +5514,55 @@ export async function runLabBacktest(body: {
   }, { requireAuth: false });
 }
 
+// --- Position: what you actually own ------------------------------------------
+
+export type PositionSeed = {
+  ok: boolean;
+  weights: Record<string, number>;
+  total_value: number;
+  classified_value: number;
+  coverage: number;
+  reliable: boolean;
+  unclassified: { symbol: string; value: number; weight_of_portfolio: number }[];
+  basis: string;
+  note: string | null;
+};
+
+export type TrueConcentration = {
+  ok: boolean;
+  symbol: string;
+  broker_weight: number;
+  unvested_value: number;
+  true_weight: number;
+  via_funds_weight: number | null;
+  combined_weight: number;
+  notable: boolean;
+  understated_by: number;
+  headline: string;
+  lookthrough_available: boolean;
+  basis: string;
+};
+
+export type NextStep = {
+  ok: boolean;
+  step: "import" | "examine" | "target" | "policy" | "path" | "review" | "hold";
+  title: string;
+  why: string;
+  cta: string | null;
+};
+
+export async function getPositionSeed(): Promise<PositionSeed> {
+  return fetchJson("/transition/position/seed");
+}
+
+export async function getTrueConcentration(): Promise<TrueConcentration> {
+  return fetchJson("/transition/position/concentration");
+}
+
+export async function getNextStep(): Promise<NextStep> {
+  return fetchJson("/transition/position/next-step");
+}
+
 // --- Overlays: fund research offered for someone else to test -----------------
 
 export type OverlayStatus = {
