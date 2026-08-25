@@ -648,8 +648,32 @@ def _estimate_us_tax(cfg: dict, stcg: float, ltcg: float) -> dict:
     ltcg_rate = cfg.get("ltcg_rate") or _DEFAULT_LTCG_RATE
     niit = _DEFAULT_NIIT_RATE if cfg.get("niit_applies") else 0
 
-    st_tax = max(0, stcg) * (stcg_rate + state_rate + niit)
-    lt_tax = max(0, ltcg) * (ltcg_rate + state_rate + niit)
+    # Net a loss in one bucket against a gain in the other BEFORE taxing either.
+    #
+    # Flooring each bucket at zero independently taxes a long-term gain while
+    # ignoring a short-term loss sitting beside it, so a portfolio with a net
+    # capital LOSS came back owing tax. Observed on a real position: a 654 short
+    # term loss against a 198 long-term gain — a 456 net loss — returned 29.66
+    # of tax, which is exactly 198 x 15%. The comment below already claimed
+    # losses offset gains; only `net_loss_benefit` implemented it, and nothing
+    # added that into `estimated_total_tax`.
+    #
+    # US netting is: within each bucket first (stcg/ltcg arrive already netted),
+    # then any excess loss in one bucket against the gain in the other, then up
+    # to $3,000 of what remains against ordinary income. Only one bucket can be
+    # negative by the time it reaches here, so a single cross-offset covers it.
+    net_stcg, net_ltcg = stcg, ltcg
+    if net_stcg < 0 < net_ltcg:
+        offset = min(-net_stcg, net_ltcg)
+        net_stcg += offset
+        net_ltcg -= offset
+    elif net_ltcg < 0 < net_stcg:
+        offset = min(-net_ltcg, net_stcg)
+        net_ltcg += offset
+        net_stcg -= offset
+
+    st_tax = max(0, net_stcg) * (stcg_rate + state_rate + niit)
+    lt_tax = max(0, net_ltcg) * (ltcg_rate + state_rate + niit)
     # Losses offset gains; net losses up to $3,000 deductible
     net_loss_benefit = 0
     total_net = stcg + ltcg
@@ -662,6 +686,8 @@ def _estimate_us_tax(cfg: dict, stcg: float, ltcg: float) -> dict:
         "jurisdiction": "US",
         "short_term_gains": round(stcg, 2),
         "long_term_gains": round(ltcg, 2),
+        "short_term_after_netting": round(net_stcg, 2),
+        "long_term_after_netting": round(net_ltcg, 2),
         "estimated_st_tax": round(st_tax, 2),
         "estimated_lt_tax": round(lt_tax, 2),
         "estimated_total_tax": round(st_tax + lt_tax, 2),
