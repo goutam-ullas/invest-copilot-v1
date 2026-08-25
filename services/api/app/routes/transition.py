@@ -42,6 +42,7 @@ from ..engines.transition import fit as fit_engine
 from ..engines.transition import position as position_engine
 from ..engines.transition import mirror as mirror_engine
 from ..engines.transition import today as today_engine
+from ..engines.transition import trigger as trigger_engine
 
 log = logging.getLogger(__name__)
 
@@ -519,6 +520,20 @@ async def commit_ips(
         revisit=payload.revisit,
         evidence=payload.evidence,
     ))
+
+
+@router.get("/trigger/{symbol}")
+async def price_trigger(
+    symbol: str,
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """What to put in front of someone before they decide about a price move.
+
+    Not obstruction — the friction is being shown your own previous reasoning
+    and asked whether it still holds, which is what the adviser's phone call
+    actually does.
+    """
+    return _or_400(trigger_engine.price_trigger_context(user_id, symbol))
 
 
 @router.get("/decisions")

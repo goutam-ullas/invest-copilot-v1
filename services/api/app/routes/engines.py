@@ -11301,6 +11301,23 @@ def get_entitlements(request: Request):
     return summary(user_id)
 
 
+
+def _measured_provenance(symbol: str, declared) -> str:
+    """What this decision actually is, from the price series.
+
+    Falls back to whatever the caller said only when the move cannot be
+    measured at all — an unknown price history is not evidence that nothing
+    happened, and refusing to guess is better than asserting calm.
+    """
+    try:
+        from ..engines.transition.trigger import provenance_for, recent_move
+        if recent_move(symbol) is None:
+            return str(declared or "pull")
+        return provenance_for(symbol)
+    except Exception:
+        return str(declared or "pull")
+
+
 @router.post("/thesis/examined-conviction")
 def record_examined_conviction_route(
     body: dict = Body(...),
@@ -11328,7 +11345,15 @@ def record_examined_conviction_route(
         conviction=body.get("conviction"),
         revisit_condition=body.get("revisit_condition"),
         revisit_by=body.get("revisit_by"),
-        trigger_provenance=body.get("trigger_provenance", "pull"),
+        # Provenance is MEASURED, not accepted from the client.
+        #
+        # The gate that makes a price-driven decision count only as a reasoned
+        # hold reads this field, and so does the eval's ceiling brake. Both had
+        # never fired, because nothing ever wrote 'price' — every conviction on
+        # file carries the default. Letting the caller declare its own
+        # provenance would restore that: a client deciding whether its own
+        # decision counts will decide the flattering way.
+        trigger_provenance=_measured_provenance(sym, body.get("trigger_provenance")),
         source_artifact=body.get("source_artifact", "stance"),
         grounded_signals=body.get("grounded_signals", 0),
         region=body.get("region", "us"),
