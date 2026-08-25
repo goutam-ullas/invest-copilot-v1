@@ -1,6 +1,6 @@
 /* eslint-disable react/no-unescaped-entities */
+import { LandingNav } from "@/components/landing/LandingNav";
 import Link from "next/link";
-import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
 const SVG_GROWTH = `<svg viewBox="0 0 720 320" style="width:100%;height:auto;display:block;border-radius:10px" role="img" aria-label="HIMS delivered a 64.5% revenue CAGR from FY22 to FY25; today's price implies roughly 50% annual growth for the next five years.">
   <rect width="720" height="320" fill="#ffffff"/>
@@ -148,30 +148,7 @@ export const metadata = {
 export default function HimsRegulatoryBetPost() {
   return (
     <div className="landing">
-      <nav className="landingNav">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <a href="/" className="landingBrand">Dawo</a>
-          <span
-            style={{
-              fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.08em",
-              textTransform: "uppercase", color: "var(--accent-text, #1A8FD4)",
-              border: "1px solid var(--accent-border, rgba(26,143,212,0.4))", borderRadius: 4,
-              padding: "1px 5px", lineHeight: 1.4,
-            }}
-          >
-            Beta
-          </span>
-        </span>
-        <div className="landingNavLinks">
-          <a href="/#how" className="landingNavLink">How it works</a>
-          <a href="/#depth" className="landingNavLink">What&apos;s behind a verdict</a>
-          <a href="/methodology" className="landingNavLink">Methodology</a>
-          <a href="/blog" className="landingNavLink" style={{ color: "var(--text)" }}>Blog</a>
-          <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/demo" className="landingNavCta">See it live</a>
-        </div>
-        <MobileMenuToggle />
-      </nav>
+      <LandingNav current="blog" />
 
       <div className="blogLayout">
         <nav className="blogToc">

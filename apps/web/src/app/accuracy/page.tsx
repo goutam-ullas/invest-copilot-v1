@@ -11,8 +11,8 @@
  * acknowledged once, on the page that's actually about it.
  */
 
+import { LandingNav } from "@/components/landing/LandingNav";
 import { useEffect, useState } from "react";
-import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
 // ── Benchmark catalog: matches backend BENCHMARK_CATALOG exactly ──────────
 
@@ -486,17 +486,7 @@ export default function BenchmarksPage() {
           sticky header (brand placement, link spacing via flex
           space-between, mobile hamburger) looks the same across pages.
           Any landing-nav tweak should be mirrored here (and vice versa). */}
-      <nav className="landingNav">
-        <a href="/" className="landingBrand">Dawo</a>
-        <div className="landingNavLinks">
-          <a href="/#how" className="landingNavLink">How it works</a>
-          <a href="/#depth" className="landingNavLink">What&apos;s behind a verdict</a>
-          <a href="/methodology" className="landingNavLink">Methodology</a>
-          <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/demo" className="landingNavCta">See it live</a>
-        </div>
-        <MobileMenuToggle />
-      </nav>
+      <LandingNav />
 
       <div style={{ maxWidth: 960, margin: "0 auto", padding: "56px 24px" }}>
         {/* Hero */}

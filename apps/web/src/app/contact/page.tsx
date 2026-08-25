@@ -57,22 +57,17 @@ function ContactPageInner() {
   const placeholder = preset?.placeholder || "How can we help?";
 
   return (
-    <main className="legalPage">
-      <nav className="legalNav">
-        <a href="/" className="legalNavBrand">Dawo</a>
-        <div className="legalNavLinks">
-          <a href="/#sample" className="legalNavLink">Sample</a>
-          <a href="/login" className="legalNavLink">Sign in</a>
-          <a href="/login" className="legalNavCta">Get started free</a>
-        </div>
-      </nav>
+    <div className="authPageCentered">
+      <div className="authFormPanel">
+        <div className="authFormInner">
+          <a href="/" className="authBackHome">← Back to home</a>
+          <div className="authLogo">Dawo</div>
+          <h2 className="authFormTitle">{title}</h2>
+          <p style={{ color: "var(--muted)", fontSize: "0.88rem", lineHeight: 1.55, marginBottom: "1.5rem" }}>
+            {subtitle}
+          </p>
 
-      <h1 className="legalTitle">{title}</h1>
-      <p style={{ color: "var(--muted)", marginBottom: "2rem", maxWidth: 520 }}>
-        {subtitle}
-      </p>
-
-      {result && (
+          {result && (
         <div
           style={{
             padding: "0.75rem 1rem",
@@ -88,7 +83,7 @@ function ContactPageInner() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} style={{ maxWidth: 520, display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
         <label style={labelStyle}>
           Name
           <input
@@ -144,17 +139,19 @@ function ContactPageInner() {
         </button>
       </form>
 
-      <p style={{ marginTop: "2rem", fontSize: "0.82rem", color: "var(--muted)" }}>
-        You can also email us directly at{" "}
-        <a href="mailto:contact@example.com" style={{ color: "var(--accent)" }}>contact@example.com</a>
-      </p>
-    </main>
+          <p style={{ marginTop: "1.5rem", fontSize: "0.82rem", color: "var(--muted)" }}>
+            Or email us directly at{" "}
+            <a href="mailto:contact@example.com" style={{ color: "var(--accent)" }}>contact@example.com</a>
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }
 
 export default function ContactPage() {
   return (
-    <Suspense fallback={<div className="legalPage" style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>Loading...</div>}>
+    <Suspense fallback={<div className="authPageCentered" style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>Loading…</div>}>
       <ContactPageInner />
     </Suspense>
   );

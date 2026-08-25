@@ -25,6 +25,7 @@
  * "Pending" placeholder. Users see exactly where we are in the wait.
  */
 
+import { LandingNav } from "@/components/landing/LandingNav";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -39,7 +40,6 @@ import { BacktestEvidence } from "@/components/track-along/BacktestEvidence";
 import { LeadAnalystProcess } from "@/components/track-record/LeadAnalystProcess";
 import { StrategyMethod } from "@/components/track-record/StrategyMethod";
 import { TrackAlongTeaser } from "@/components/track-along/TrackAlongTeaser";
-import { MobileMenuToggle } from "@/components/landing/LandingInteractive";
 
 // Phase 7.42 — predictive-accuracy metric definitions moved from /accuracy.
 // Backend /engines/ops/eval/predictive-accuracy populates these with live
@@ -234,17 +234,7 @@ export default function TrackRecordPage() {
       {/* Nav — identical structure + ordering to LandingPage.tsx / accuracy
           so the sticky header (brand, links, mobile hamburger) matches across
           all external-facing pages. */}
-      <nav className="landingNav">
-        <a href="/" className="landingBrand">Dawo</a>
-        <div className="landingNavLinks">
-          <a href="/#how" className="landingNavLink">How it works</a>
-          <a href="/#depth" className="landingNavLink">What&apos;s behind a verdict</a>
-          <a href="/methodology" className="landingNavLink">Methodology</a>
-          <a href="/login" className="landingNavLink">Sign in</a>
-          <a href="/demo" className="landingNavCta">See it live</a>
-        </div>
-        <MobileMenuToggle />
-      </nav>
+      <LandingNav current="methodology" />
 
       <main style={{
       maxWidth: 1080,

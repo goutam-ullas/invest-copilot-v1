@@ -59,6 +59,37 @@ describe("the landing page matches the model the API serves", () => {
   });
 });
 
+describe("the public site has one nav", () => {
+  // Six pages each carried their own copy of the nav. Two had drifted onto a
+  // dead `/#how` link, contact had a third variant with its own dead
+  // `/#sample`, and none of them offered the same set of destinations.
+  const PAGES = [
+    "app/methodology/page.tsx",
+    "app/blog/page.tsx",
+    "app/blog/hims-hers-regulatory-bet/page.tsx",
+    "app/blog/nvidia-valuation-decomposition/page.tsx",
+    "app/accuracy/page.tsx",
+  ];
+
+  it.each(PAGES)("%s uses the shared nav rather than its own copy", (rel) => {
+    const src = readFileSync(join(__dirname, "..", rel), "utf8");
+    expect(src).toContain("<LandingNav");
+    expect(src).not.toContain('<nav className="landingNav">');
+  });
+
+  it.each(PAGES)("%s links to no section that was removed", (rel) => {
+    const src = readFileSync(join(__dirname, "..", rel), "utf8");
+    expect(src).not.toMatch(/href="\/#(how|depth|sample)"/);
+  });
+
+  it("keeps contact off the site nav, like signing in", () => {
+    // Getting in touch is an errand, not a destination.
+    const src = readFileSync(join(__dirname, "..", "app/contact/page.tsx"), "utf8");
+    expect(src).toContain("authPageCentered");
+    expect(src).not.toContain("legalNav");
+  });
+});
+
 describe("the landing page stays lean", () => {
   it("labels every block of illustrative data as illustrative", () => {
     // The demo sections show the product, which is their job. What must not
