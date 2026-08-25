@@ -40,6 +40,7 @@ from ..engines.transition import ips as ips_engine
 from ..engines.transition import plan as plan_engine
 from ..engines.transition import fit as fit_engine
 from ..engines.transition import position as position_engine
+from ..engines.transition import mirror as mirror_engine
 from ..engines.transition import today as today_engine
 
 log = logging.getLogger(__name__)
@@ -518,6 +519,20 @@ async def commit_ips(
         revisit=payload.revisit,
         evidence=payload.evidence,
     ))
+
+
+@router.get("/decisions")
+async def decision_record(
+    region: str = Query("us", max_length=4),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """What you decided, and how it went.
+
+    No hit rate is returned below the sample that could support one — a
+    percentage off three decisions is the most confident thing on the screen
+    and the least supported.
+    """
+    return _or_400(mirror_engine.decision_record(user_id, region=region))
 
 
 @router.get("/today")

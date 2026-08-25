@@ -36,6 +36,7 @@ import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
 import { OpportunityCard } from "@/components/opportunities/OpportunityCard";
 import { OpenQuestionsBlock } from "@/components/insights/OpenQuestionsBlock";
 import { TodayCheckBanner } from "@/components/insights/TodayCheckBanner";
+import { DecisionRecord } from "@/components/insights/DecisionRecord";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { useChat } from "@/providers/ChatProvider";
 import { useRedesign } from "@/lib/useRedesign";
@@ -250,6 +251,12 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           was checked beside it. An all-clear nobody can audit is not comfort,
           it is a claim. */}
       <TodayCheckBanner />
+
+      {/* The mirror. Today already asks whether anything you decided has stopped
+          being true — answering that honestly means showing what you decided and
+          how it has gone. The daily reassurance and the long-run record are the
+          same surface read at two speeds. */}
+      <DecisionRecord onOpenSymbol={onOpenResearch} />
       {/* The daily morning brief leads the surface — thesis health,
           calendar, and the one suggested action. De-gamified (no streak,
           no price-first chrome). The insights feed below is "what changed". */}

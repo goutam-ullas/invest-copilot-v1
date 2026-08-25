@@ -5563,6 +5563,48 @@ export type NextStep = {
   cta: string | null;
 };
 
+export type Decision = {
+  id: number;
+  symbol: string;
+  stance: string | null;
+  action: string | null;
+  conviction: number | null;
+  reason: string | null;
+  revisit_condition: string | null;
+  revisit_by: string | null;
+  resolved_outcome: string | null;
+  resolved_at: string | null;
+  decided_on: string | null;
+  state: "resolved" | "due" | "open";
+};
+
+export type DecisionRecord = {
+  ok: boolean;
+  total: number;
+  open: number;
+  due: number;
+  decisions: Decision[];
+  due_now: Decision[];
+  track_record: {
+    resolved: number;
+    held: number;
+    broke: number;
+    minimum_for_a_rate: number;
+    enough_to_rate: boolean;
+    held_rate: number | null;
+    note: string;
+  };
+  basis?: string;
+  empty_note?: string | null;
+};
+
+/** Your own decisions and what became of them. No hit rate below the sample
+ *  that could support one — 100% off three decisions is the most confident
+ *  thing on a screen and the least supported. */
+export async function getDecisionRecord(): Promise<DecisionRecord> {
+  return fetchJson("/transition/decisions");
+}
+
 export type TodayCheck = {
   ok: boolean;
   has_portfolio: boolean;
