@@ -515,12 +515,25 @@ export function LandingPage() {
       {/* ── Final CTA ─────────────────────────────────────────── */}
       <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
         <h2 style={{ fontSize: "1.4rem", fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>
-          See what your portfolio looks like under the hood.
+          {PRICING_V2 ? "Start with a mix, or with what you own." : "See what your portfolio looks like under the hood."}
         </h2>
-        <p className="landingSectionSub" style={{ marginBottom: 22 }}>No signup, no credit card — the demo loads a sample portfolio you can poke at.</p>
+        <p className="landingSectionSub" style={{ marginBottom: 22 }}>
+          {PRICING_V2
+            ? "The lab needs no account at all. The sample portfolio shows the rest of it."
+            : "No signup, no credit card — the demo loads a sample portfolio you can poke at."}
+        </p>
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-          <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
-          <a href="/signup" className="landingHeroSecondary">Create a free account →</a>
+          {PRICING_V2 ? (
+            <>
+              <a href="/lab" className="landingCtaPrimary">Open the lab — no signup</a>
+              <a href="/demo" className="landingHeroSecondary">or explore a sample portfolio →</a>
+            </>
+          ) : (
+            <>
+              <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
+              <a href="/signup" className="landingHeroSecondary">Create a free account →</a>
+            </>
+          )}
         </div>
       </section>
       </main>
