@@ -85,12 +85,14 @@ describe("the landing page matches the model the API serves", () => {
     expect(doors.indexOf('href: "/diagnose"')).toBeLessThan(doors.indexOf('href: "/lab"'));
   });
 
-  it("says what the product is, not just what it computes", () => {
+  it("describes the loop, not just the pipeline", () => {
     // The old three steps stopped at "you get a verdict", which is where the
-    // value begins. The loop has to reach the record.
+    // value begins. Asserted on structure rather than phrasing — four steps
+    // reaching a record — so the copy can be rewritten without fighting this.
     const beta = betaBranchOnly(SRC);
-    expect(beta).toMatch(/Decide, and say why/);
-    expect(beta).toMatch(/would change your mind/i);
-    expect(beta).toMatch(/whether you were right/i);
+    const steps = beta.match(/title: "([^"]+)", desc:/g) ?? [];
+    expect(steps.length).toBeGreaterThanOrEqual(4);
+    expect(beta).toMatch(/record/i);
+    expect(beta).toMatch(/trigger|change/i);
   });
 });

@@ -39,7 +39,7 @@ import { Card, Caveat, ErrorNote, SectionHeading, Stat, pct, signedPct } from ".
 import { GrowthCurve, StressBars } from "./LabCharts";
 import { ForwardPanel } from "./ForwardPanel";
 import { LabShelf } from "./LabShelf";
-import { primaryButton } from "./PositionStage";
+import { primaryButton } from "./shared";
 
 const FAMILY_COLOUR: Record<string, string> = {
   Equity: "var(--accent)",

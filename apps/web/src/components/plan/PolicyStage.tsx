@@ -29,7 +29,7 @@ import {
 } from "@/lib/client";
 import { TYPE, SPACE } from "@/components/ds/tokens";
 import { Card, Caveat, ErrorNote, SectionHeading, pct } from "./shared";
-import { primaryButton } from "./PositionStage";
+import { primaryButton } from "./shared";
 
 const CADENCES: [string, string][] = [
   ["quarterly", "Every quarter"],

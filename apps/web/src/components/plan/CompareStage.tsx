@@ -17,7 +17,7 @@ import React from "react";
 import { getFrontier, type Frontier, type RiskPoint } from "@/lib/client";
 import { Card, Caveat, SectionHeading, pct, signedPct } from "./shared";
 import { SleeveBar } from "./FrontierStage";
-import { primaryButton } from "./PositionStage";
+import { primaryButton } from "./shared";
 
 export function CompareStage({ onNext }: { onNext: () => void }) {
   const [frontier, setFrontier] = React.useState<Frontier | null>(null);

@@ -24,7 +24,7 @@ import {
 import { TYPE, SPACE } from "@/components/ds/tokens";
 import { Card, Caveat, SectionHeading, pct, signedPct } from "./shared";
 import { DrawdownPanels, EpisodeGrid, FrontierScatter } from "./FrontierCharts";
-import { primaryButton } from "./PositionStage";
+import { primaryButton } from "./shared";
 
 type Layer = "modern" | "deep";
 

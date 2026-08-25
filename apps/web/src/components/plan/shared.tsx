@@ -194,3 +194,18 @@ export function WeightBar({
     </div>
   );
 }
+
+
+/** The stage-advance button. Lived in PositionStage until that stage was
+ *  retired; it was always a shared style rather than that screen's. */
+export const primaryButton: React.CSSProperties = {
+  appearance: "none",
+  background: "var(--accent)",
+  color: "#fff",
+  border: "none",
+  borderRadius: 8,
+  padding: "8px 14px",
+  fontSize: "0.8rem",
+  fontWeight: 600,
+  cursor: "pointer",
+};

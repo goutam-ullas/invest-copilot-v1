@@ -25,7 +25,6 @@ import {
   type TransitionPlan,
 } from "@/lib/client";
 import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
-import { PositionStage } from "@/components/plan/PositionStage";
 import { LabStage } from "@/components/plan/LabStage";
 import { PolicyStage } from "@/components/plan/PolicyStage";
 import { PathStage } from "@/components/plan/PathStage";
@@ -136,18 +135,6 @@ export function PlanScreen({
       />
 
       <div style={{ paddingTop: 28, paddingBottom: 64 }}>
-        {/* Stage one: what you hold. It needs nothing decided to be useful,
-            which is why it goes first — the lab asks someone to design a
-            portfolio before they have seen what is wrong with theirs. */}
-        {stage === "position" && plan.position && (
-          <PositionStage
-            position={plan.position}
-            currency={plan.base_currency}
-            accountId={plan.account_id ?? null}
-            onOpenSymbol={onOpenResearch}
-            onNext={() => goTo("lab")}
-          />
-        )}
         {stage === "lab" && (
           <LabStage
             seedPoint={seedPoint}

@@ -20,20 +20,20 @@ const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 const DOORS = [
   {
     href: "/diagnose",
-    ask: "“My portfolio got concentrated without me deciding it.”",
-    does: "Type your biggest few positions. See what you are actually exposed to.",
+    ask: "“What am I actually exposed to?”",
+    does: "Type your biggest few positions and see the concentration, sector and geography.",
     free: "20 seconds · nothing to connect",
   },
   {
     href: "/lab",
-    ask: "“I hold an index fund, or cash. Where should this go?”",
-    does: "Build a mix and watch what it did through 1973, 2008 and 2022.",
+    ask: "“Where should I put this?”",
+    does: "Build an asset mix and see how it performed through past markets.",
     free: "no account · a century of history",
   },
   {
     href: "/demo",
-    ask: "“Is this one company worth holding?”",
-    does: "The full read on a name — the case for, the case against, and the sources.",
+    ask: "“Is this company worth holding?”",
+    does: "The full read on a name — valuation, the bull and bear case, and the sources.",
     free: "sample portfolio · no signup",
   },
 ] as const;
@@ -45,7 +45,7 @@ const DOORS = [
 const FAQS = [
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
   { q: "What does Dawo cost?", a: "Nothing, during beta. Every part of it is free - the research, the strategy lab, the portfolio work, the tax-aware transition path. No credit card, no trial clock, no feature held back for a paid tier. There will be a paid plan eventually, and we haven't settled what sits in it; what we can say is that we're not going to take away something you're already relying on." },
-  { q: "Why do I need an account?", a: "So Dawo can remember. The strategy lab works with no account at all - build a mix, test it against a century of history, no sign-up. An account is for the things that have to be kept (a mix, a target, a conviction you wrote down), the things that are yours (the transition path works out routes from the lots you actually hold), and one thing that has to reach you: we email you when something you decided comes under pressure. That last one is the only reason we ask for an email address." },
+  { q: "Why do I need an account?", a: "So Dawo can save your work. The strategy lab and the portfolio check both run without one. An account stores the things that are yours - a saved mix, a target allocation, a decision you recorded - and lets Dawo work from your actual holdings. The email address is used to notify you when something you decided to watch actually changes." },
   { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research and on every holding you own, plus the conditions that would change the call. You decide what to do." },
   { q: "Can I take my research with me?", a: "Yes. Export any verdict as a Markdown or PDF memo with its citations intact, and import your own spreadsheet model so Dawo can reconcile its view against yours and reprice the difference." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic's Claude as the primary reasoning model. Every data point is traceable to its source." },
@@ -267,19 +267,15 @@ export function LandingPage() {
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
             <h1 className="landingH1">
-              {PRICING_V2 ? (
-                <>Decide what you believe about your money — and <span style={{ color: "var(--accent)" }}>keep the receipt</span></>
-              ) : (
-                <>Make sharper investment decisions with <span style={{ color: "var(--accent)" }}>institutional-grade research</span></>
-              )}
+              Make sharper investment decisions with <span style={{ color: "var(--accent)" }}>data-backed research</span>
             </h1>
             <p className="landingSub">
               {PRICING_V2 ? (
                 <>
-                  Dawo does the institutional work — valuation, accounting red flags, the
-                  downside — then hands the decision back to you, writes down why you made
-                  it, and tells you when the facts change. Start with whichever of these is
-                  actually your question.
+                  Dawo does the analysis — valuation, accounting checks, the downside — on
+                  what you own or are looking at, in plain English. You make the call, and
+                  Dawo keeps a record of it and tells you when the facts change. Start with
+                  whichever of these is your question.
                 </>
               ) : (
                 <>
@@ -346,10 +342,10 @@ export function LandingPage() {
         </h2>
         <div className="landingSteps">
           {(PRICING_V2 ? [
-            { icon: "1", title: "See it plainly", desc: "What you hold, or what this company is. Valuation, accounting checks, the downside — facts before opinions, with a source for every number." },
-            { icon: "2", title: "Decide, and say why", desc: "Dawo does not pick for you. You commit — hold, add, trim, exit — and write the because in your own words. That sentence is the thing that lasts." },
-            { icon: "3", title: "Say what would change your mind", desc: "Name the trigger while you are calm: a margin, a growth rate, a rating. Dawo watches it, so the next decision is not made in a panic." },
-            { icon: "4", title: "Find out whether you were right", desc: "When the trigger fires you decide again — against your own earlier words. Over a year that becomes a record of how you actually think, which nothing else can reconstruct." },
+            { icon: "1", title: "See the analysis", desc: "What you hold, or what a company is worth. Valuation, peer comps, accounting checks and the downside case, with a source for every number." },
+            { icon: "2", title: "Make the call, and note why", desc: "Dawo does not pick for you. You record what you decided — hold, add, trim, exit — and the reason in your own words." },
+            { icon: "3", title: "Set what would change it", desc: "Pick the trigger: a margin, a growth rate, a rating change. Dawo tracks it and tells you if it happens." },
+            { icon: "4", title: "Review how it went", desc: "Revisit the decision against the reason you gave. Over time that builds a record of your calls and how they turned out." },
           ] : [
             { icon: "1", title: "Start with a ticker or your portfolio", desc: "Research any stock by symbol, or connect your brokerage (read-only) or upload a CSV to bring in everything you own." },
             { icon: "2", title: "Dawo runs its research pipeline", desc: "Live filings and market data feed a valuation, peer comps, forensic accounting checks, and a scenario stress test — plus a portfolio-level risk scan." },

@@ -16,7 +16,7 @@
 import React from "react";
 import { getTransitionPath, type TransitionPath, type TransitionRoute } from "@/lib/client";
 import { Card, Caveat, ErrorNote, SectionHeading, Stat, money, pct, signedPct } from "./shared";
-import { primaryButton } from "./PositionStage";
+import { primaryButton } from "./shared";
 
 const SLEEVE_LABELS: Record<string, string> = {
   global_equity: "Global public equity",
