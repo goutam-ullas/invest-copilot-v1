@@ -40,6 +40,7 @@ import { BacktestEvidence } from "@/components/track-along/BacktestEvidence";
 import { LeadAnalystProcess } from "@/components/track-record/LeadAnalystProcess";
 import { StrategyMethod } from "@/components/track-record/StrategyMethod";
 import { TrackAlongTeaser } from "@/components/track-along/TrackAlongTeaser";
+import { StrategyTestingIntro } from "@/components/track-along/StrategyTestingIntro";
 
 // Phase 7.42 — predictive-accuracy metric definitions moved from /accuracy.
 // Backend /engines/ops/eval/predictive-accuracy populates these with live
@@ -289,8 +290,9 @@ export default function TrackRecordPage() {
 
       {/* ── TAB 3 — Strategy Testing: the sealed forward book ── */}
       {tab === "quantitative" && (<>
-      <TrackAlongVerifiability />
+      <StrategyTestingIntro />
       <BacktestEvidence />
+      <TrackAlongVerifiability />
       <TrackAlongTeaser />
       </>)}
 

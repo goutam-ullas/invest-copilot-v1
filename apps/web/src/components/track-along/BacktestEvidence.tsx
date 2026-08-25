@@ -28,7 +28,7 @@
  */
 
 import React from "react";
-import { LabelChip, strategyName } from "./labels";
+import { HaircutTable, LabelChip, strategyName } from "./labels";
 
 
 const card: React.CSSProperties = {
@@ -69,11 +69,11 @@ const ALPHA_PODS: AlphaRow[] = [
   { pod: "merger_arb:v1", sharpe: 0.404, vol: 0.309, cbook: -0.164, dsr: 0.832, gfc: -0.432, cspy: 0.220, n: 309,
     flag: "GFC −43%, COVID −22%" },
   { pod: "fx_carry:v1 — G10", sharpe: 0.419, vol: 0.073, cbook: -0.216, dsr: 0.834, gfc: -0.171, cspy: 0.434, n: 533,
-    flag: "fair-weather: correlation flips to +0.25 in the book's worst months" },
+    flag: "fair-weather: moves with the rest of the portfolio exactly when the portfolio is falling" },
   { pod: "cot_positioning:v2", sharpe: 0.366, vol: 0.050, cbook: -0.062, dsr: 0.661, gfc: -0.078, cspy: 0.105, n: 245 },
   { pod: "futures_tsmom:v1 — futures trend", sharpe: 0.323, vol: 0.035, cbook: 0.015, dsr: 0.595, gfc: 0.061, cspy: -0.020, n: 245 },
   { pod: "qv_factor:v1 — quality+value, long/short", sharpe: 0.283, vol: 0.062, cbook: 0.074, dsr: 0.545, gfc: 0.143, cspy: -0.086, n: 259,
-    flag: "retired as a long/short book — see the equity core above" },
+    flag: "retired in its long/short form — see the equity strategy above" },
   { pod: "credit_carry:v1 — IG", sharpe: 0.295, vol: 0.045, cbook: 0.06, dsr: 0.549, gfc: -0.181, cspy: 0.184, n: 287 },
   { pod: "carry_curve:v1 — duration", sharpe: 0.25, vol: 0.104, cbook: -0.015, dsr: 0.462, gfc: 0.149, cspy: -0.260, n: 288 },
 ];
@@ -98,7 +98,7 @@ const NOT_REMEASURED: [string, string][] = [
   ["forensic_quality:v1", "0.433 on 15 annual anchors"],
   ["rating_drift:v1", "0.413 on 84 monthly anchors"],
   ["univ_breadth_lo:v1", "0.310 on 45 quarterly anchors"],
-  ["trend_tsmom:v1 — ETF trend", "0.023; superseded by the futures trend pod"],
+  ["trend_tsmom:v1 — ETF trend", "0.023; superseded by the futures trend strategy"],
 ];
 
 const REJECT_REASONS: [string, string][] = [
@@ -119,14 +119,14 @@ function AlphaTable() {
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.76rem", minWidth: 840 }}>
         <thead>
           <tr style={{ color: "var(--muted)" }}>
-            <th style={{ ...th, paddingLeft: 0 }}>Pod</th>
-            <th style={{ ...th, textAlign: "right" }}>Sharpe</th>
-            <th style={{ ...th, textAlign: "right" }}>Vol</th>
-            <th style={{ ...th, textAlign: "right" }}>corr→book</th>
-            <th style={{ ...th, textAlign: "right" }}>Survives search</th>
-            <th style={{ ...th, textAlign: "right" }}>GFC</th>
-            <th style={{ ...th, textAlign: "right" }}>corr→S&amp;P</th>
-            <th style={{ ...th, textAlign: "right", paddingRight: 0 }}>n</th>
+            <th style={{ ...th, paddingLeft: 0 }}>Strategy</th>
+            <th style={{ ...th, textAlign: "right" }} title="Return per unit of risk. Higher is better; above 1 is strong.">Return vs risk</th>
+            <th style={{ ...th, textAlign: "right" }} title="Annualised volatility — how much the value swings.">Swing</th>
+            <th style={{ ...th, textAlign: "right" }} title="Correlation to the rest of the portfolio, excluding itself. Near zero means it adds something the others do not.">Overlap with the rest</th>
+            <th style={{ ...th, textAlign: "right" }} title="Probability the result beats what the best of 22 attempts would show with no skill at all. Above 0.95 is the bar.">Beats luck</th>
+            <th style={{ ...th, textAlign: "right" }} title="Return through the 2008 global financial crisis.">In 2008</th>
+            <th style={{ ...th, textAlign: "right" }} title="Correlation to the S&P 500.">Overlap with the market</th>
+            <th style={{ ...th, textAlign: "right", paddingRight: 0 }} title="Number of monthly observations behind the figures.">Months</th>
           </tr>
         </thead>
         <tbody>
@@ -159,11 +159,11 @@ function HedgeTable() {
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.76rem", minWidth: 760 }}>
         <thead>
           <tr style={{ color: "var(--muted)" }}>
-            <th style={{ ...th, paddingLeft: 0 }}>Pod</th>
-            <th style={{ ...th, textAlign: "right" }}>Crises positive</th>
-            <th style={{ ...th, textAlign: "right" }}>Mean crisis return</th>
-            <th style={{ ...th, textAlign: "right" }}>corr→book in worst months</th>
-            <th style={{ ...th, textAlign: "right", paddingRight: 0 }}>Sharpe (not the test)</th>
+            <th style={{ ...th, paddingLeft: 0 }}>Strategy</th>
+            <th style={{ ...th, textAlign: "right" }} title="How many of the crises it lived through it made money in.">Crises it helped in</th>
+            <th style={{ ...th, textAlign: "right" }} title="Average return across those crises.">Average crisis return</th>
+            <th style={{ ...th, textAlign: "right" }} title="Correlation to the rest of the portfolio during its worst months — the moment a hedge has to be uncorrelated.">Overlap when it hurts</th>
+            <th style={{ ...th, textAlign: "right", paddingRight: 0 }} title="Shown for completeness. A hedge is not judged on this — the best of these has a negative one.">Return vs risk (not the test)</th>
           </tr>
         </thead>
         <tbody>
@@ -189,16 +189,43 @@ export function BacktestEvidence() {
   return (
     <section style={{ marginTop: 40, marginBottom: 40, display: "flex", flexDirection: "column", gap: 20 }}>
       <div>
-        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>Backtest results</h2>
+        <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>How a strategy earns its place</h2>
         <p style={{ ...sub, fontSize: "0.9rem" }}>
-          The net-of-cost backtests used to select the book&apos;s strategies. All figures are hypothetical. The
-          forward sealed ledger above is the only live record.
+          Every figure below comes from a historical simulation, run after costs. Simulations are
+          not evidence that something works — they are how a strategy qualifies to be tested
+          forward, which is the record that counts and which has not matured yet.
+        </p>
+      </div>
+
+      <div style={card}>
+        <h2 style={h2}>The two jobs, and the bar for each</h2>
+        <p style={sub}>
+          Each strategy declares whether it is there to make money or to protect against crises, and is judged on the
+          matching test. The previous single rule did both jobs badly — it penalised hedges that work and passed
+          return-seeking strategies that break in a crisis.
+        </p>
+        <ul style={{ margin: "10px 0 0", paddingLeft: 18, display: "flex", flexDirection: "column", gap: 7, fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.55 }}>
+          <li><strong>Return-seeking:</strong> must beat what the best of 22 tested strategies would show by chance; overlap with the rest of the portfolio (excluding itself) under 0.30; that overlap must not spike when the portfolio is losing; no single crisis worse than −25%.</li>
+          <li><strong>Crisis hedge:</strong> must be positive in most of the crises it lived through, across at least two. No Sharpe requirement.</li>
+          <li>Survivorship-free and point-in-time: universes fixed at the trade date, delisted companies kept and marked at their final traded price, and only companies that could actually be traded — above $1 a share and $1m of daily volume.</li>
+          <li>One allocation method is nominated in advance; the others are reported with a statistical penalty for having been tried.</li>
+        </ul>
+      </div>
+
+      <div style={card}>
+        <h2 style={h2}>How they are combined</h2>
+        <p style={sub}>
+          The nominated allocation method is risk-parity — each strategy sized so it contributes equally to risk. It
+          is deliberately <em>not</em> the method that backtested best, because picking the best-performing method
+          after the fact is the same error the rules above exist to prevent. No combined performance figure is published:
+          none of the return-seeking strategies currently clears the luck bar, and averaging strategies whose individual
+          edges are not established does not create one. The protective ones are held on their crisis record.
         </p>
       </div>
 
       <div style={{ ...card, borderColor: "var(--tone-good-border, var(--border))" }}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={h2}>What survived</h2>
+          <h2 style={h2}>The equity strategy</h2>
           <LabelChip label="NO SHORTING" tone="good" />
         </div>
         <p style={sub}>
@@ -231,7 +258,7 @@ export function BacktestEvidence() {
         </p>
         <p style={{ ...sub, marginTop: 10, fontSize: "0.8rem" }}>
           <strong style={{ color: "var(--text)" }}>And note the benchmark.</strong> The 2.0%/yr is measured against an
-          equal-weight sector-matched universe, which is a control, not an index anyone holds. The same book&rsquo;s
+          equal-weight sector-matched comparison group, which is a control, not an index anyone holds. The same holdings&rsquo;
           absolute return was 9.8%/yr over the period against a market that returned 12.4%. Against the market it
           underperformed; against its own universe equal-weighted it selected well. Both are true, and the first is
           the one that matters if the alternative is an index fund.
@@ -240,24 +267,23 @@ export function BacktestEvidence() {
 
       <div style={card}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={h2}>Strategies meant to earn</h2>
+          <h2 style={h2}>Strategies meant to earn — results</h2>
           <LabelChip label="NET OF COST" tone="muted" />
           <LabelChip label="HYPOTHETICAL" tone="warn" />
         </div>
         <p style={sub}>
-          <strong style={{ color: "var(--text)" }}>corr→book is leave-one-out</strong> — each pod is compared against
-          a book that excludes it. The previous version of this table compared each pod against a book containing
-          itself, which made the largest pods look far more correlated than they are (merger_arb showed 0.733; it is
-          −0.165). <strong style={{ color: "var(--text)" }}>Survives search</strong> is the probability the Sharpe
-          beats what the best of 22 tested pods would show with no skill at all; above 0.95 is the bar, and{" "}
-          <em>none currently clears it</em>.
+          These are the strategies whose job is to make money, so each is judged on whether
+          its result could have come from luck. <strong style={{ color: "var(--text)" }}>None
+          of them currently clears that bar</strong> — the best sits at 0.83 where 0.95 is
+          required. They are shown because the tests are run and published either way, not
+          because the evidence supports them yet.
         </p>
         <AlphaTable />
       </div>
 
       <div style={card}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={h2}>Strategies meant to protect</h2>
+          <h2 style={h2}>Strategies meant to protect — results</h2>
           <LabelChip label="JUDGED ON CRISES" tone="muted" />
         </div>
         <p style={sub}>
@@ -266,6 +292,15 @@ export function BacktestEvidence() {
           best of them last: the VIXM sleeve has a negative Sharpe and returned +84% during the COVID crash.
         </p>
         <HedgeTable />
+      </div>
+
+      <div style={card}>
+        <h2 style={h2}>What the backtests support</h2>
+        <p style={sub}>
+          Five claims, each with what qualifies it. Where the evidence does not carry a
+          claim, that is said rather than softened.
+        </p>
+        <div style={{ marginTop: 12 }}><HaircutTable /></div>
       </div>
 
       <details style={card}>
@@ -303,31 +338,6 @@ export function BacktestEvidence() {
         </ul>
       </details>
 
-      <div style={card}>
-        <h2 style={h2}>How strategies are selected</h2>
-        <p style={sub}>
-          Each strategy declares whether it is there to make money or to protect against crises, and is judged on the
-          matching test. The previous single rule did both jobs badly — it penalised hedges that work and passed
-          return-seeking pods that break in a crisis.
-        </p>
-        <ul style={{ margin: "10px 0 0", paddingLeft: 18, display: "flex", flexDirection: "column", gap: 7, fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.55 }}>
-          <li><strong>Return-seeking:</strong> must beat what the best of 22 tested strategies would show by chance; correlation to the rest of the book (excluding itself) under 0.30; correlation must not spike when the book is losing; no single crisis worse than −25%.</li>
-          <li><strong>Crisis hedge:</strong> must be positive in most of the crises it lived through, across at least two. No Sharpe requirement.</li>
-          <li>Survivorship-free and point-in-time: universes fixed at the trade date, delisted companies kept and marked at their final traded price, and only companies that could actually be traded — above $1 a share and $1m of daily volume.</li>
-          <li>One allocation method is nominated in advance; the others are reported with a statistical penalty for having been tried.</li>
-        </ul>
-      </div>
-
-      <div style={card}>
-        <h2 style={h2}>Running them together</h2>
-        <p style={sub}>
-          The nominated allocation method is risk-parity — each strategy sized so it contributes equally to risk. It
-          is deliberately <em>not</em> the method that backtested best, because picking the best-performing method
-          after the fact is the same error the rules above exist to prevent. No combined performance figure is published:
-          none of the return-seeking pods currently clears the search bar, and averaging strategies whose individual
-          edges are not established does not create one. The crisis-hedge sleeve is held on its crisis record.
-        </p>
-      </div>
     </section>
   );
 }
