@@ -432,8 +432,12 @@ export function TrackAlongVerifiability() {
 
       {/* The haircut — backtest vs realistic estimate. */}
       <div style={card}>
-        <h2 style={h2}>Backtest vs. realistic estimate</h2>
-        <div style={{ marginTop: 6 }}><HaircutTable /></div>
+        <h2 style={h2}>What the backtests support</h2>
+        <p style={sub}>
+          Five claims, each with what qualifies it. Where the evidence does not carry a
+          claim, that is said rather than softened.
+        </p>
+        <div style={{ marginTop: 12 }}><HaircutTable /></div>
       </div>
 
       {/* Backtest section — clearly amber, below the fold, never forward validation. */}

@@ -75,53 +75,68 @@ export function MaturityBar({ pct, label }: { pct: number; label?: string }) {
   );
 }
 
-/** The realistic-vs-optimistic haircut table (design §4.2) — always adjacent to any backtest number.
- *  RESTATED 2026-07-31. These rows are now measured rather than estimated; see
- *  docs/forecasting/restatement-v2-2026-07-31.md. The market-beta row previously said "≈ 0 by
- *  design", which is no longer true and was a risk statement, not a performance one — the long/short
- *  book that made it true has been retired. */
-const HAIRCUT_ROWS = [
-  // CORRECTED 2026-08-20. The `why` previously ended "Survives ... a penalty for the nine
-  // variants tested." That was measured and it is NOT true. Deflated Sharpe on the active
-  // series (259 months): 0.9968 at n_trials=1, but 0.887 at n_trials=9 and 0.786 at 22 —
-  // it FAILS the 0.95 bar at the nine-variant family `deflated_sharpe.py` itself names.
-  // The active return is independently reproduced (+1.80%/yr, IR 0.621, t 2.88 via a simpler
-  // construction); what does not survive is the claim that it beats the search that found it.
-  { component: "Equity leg (long-only, active)", backtest: "0.73 Sharpe · 1.51% alpha (t 2.90)", realistic: "~1.8%/yr active return vs an equal-weight sector-matched universe",
-    why: "Measured over 259 months after removing a look-ahead in the research code, marking delisted companies, and excluding untradeable ones. Two limits belong with the number. It does NOT survive a penalty for the nine variants tested (deflated-Sharpe probability 0.887 against a 0.95 bar; it clears only if you assume the signal was chosen in advance). And it is measured against an equal-weight sector-matched universe, not an index — the same book's ABSOLUTE return is market beta, and it returned 9.8%/yr against a market that returned 12.4%." },
-  { component: "Equity leg (long/short) — RETIRED", backtest: "~1.3–1.7 Sharpe", realistic: "0.16 · alpha an exact null (t 0.09)",
-    why: "Does not survive the cost and availability of borrowing shares to short. The edge sat in small, cheap companies that often cannot be borrowed at any price; it needs blended borrow under ~46bps to stay significant, below even large-cap rates." },
-  { component: "Blended multi-strat book", backtest: "~1.15–1.5 (equal-capital)", realistic: "no figure published",
-    why: "None of the return-seeking pods currently beats what the best of 22 tested strategies would show by chance. Averaging strategies whose individual edges are not established does not create one." },
-  { component: "Drawdown", backtest: "~ −4% (smooth)", realistic: "−20.7% measured; assume worse",
-    why: "The old figure came from code that clipped the worst monthly outcomes, so a real drawdown could never appear. Removing that nearly tripled it. Crisis-fragile pods (merger-arb −43% in 2008, credit carry −18%, FX carry −17%) cluster losses." },
-  { component: "Market beta / correlation", backtest: "≈ 0 by design", realistic: "FULL equity beta underneath",
-    why: "NO LONGER MARKET-NEUTRAL. The long-only book is an overlay on an equity allocation: its −9.2% is how far it fell behind its benchmark, while a holder still takes the full fall of the market, which exceeded −50% in 2008. The crisis-hedge sleeve offsets part of that and is held on its crisis record, not its Sharpe." },
+/** What the backtests do and do not support.
+ *
+ *  This was a four-column before/after table — our optimistic number, our
+ *  honest one, and why we had cut it. That framing is about us, and each row
+ *  compared a different kind of quantity, so nothing lined up: a Sharpe
+ *  against a percentage against "FULL equity beta". These are the same facts
+ *  as one claim each, in one voice, with the qualification that belongs to it.
+ */
+const FINDINGS: { claim: string; detail: string; verdict: "supported" | "not_supported" | "caution" }[] = [
+  {
+    verdict: "caution",
+    claim: "The long-only equity strategy beat a like-for-like universe by about 1.8% a year.",
+    detail:
+      "Measured over 259 months against an equal-weight, sector-matched universe. Two things belong with that number. It does not survive a penalty for the nine variants we tried — on that test it scores 0.887 where 0.95 is the bar, so it only clears if you assume we picked the winning version in advance. And it is a comparison against a matched universe, not against the market: outright, the same holdings returned 9.8% a year while the market returned 12.4%.",
+  },
+  {
+    verdict: "not_supported",
+    claim: "The long/short version does not work once shorting is priced realistically.",
+    detail:
+      "Its returns came from small, cheap companies that frequently cannot be borrowed at any price. It needs borrowing to cost under roughly 0.46% a year to stay significant, which is cheaper than large companies actually cost to borrow. Retired.",
+  },
+  {
+    verdict: "not_supported",
+    claim: "No combined figure is published for running the strategies together.",
+    detail:
+      "None of the return-seeking strategies currently beats what the best of 22 attempts would produce by chance alone. Averaging strategies whose individual edges are not established does not produce one.",
+  },
+  {
+    verdict: "caution",
+    claim: "The worst fall measured is 20.7%, and the real one should be assumed worse.",
+    detail:
+      "Several strategies fail in the same conditions rather than independently — merger arbitrage fell 43% in 2008, credit carry 18%, currency carry 17% — so losses arrive together rather than cancelling out.",
+  },
+  {
+    verdict: "caution",
+    claim: "This is not market-neutral. Anyone holding it takes the full fall of the market.",
+    detail:
+      "The long-only book sits on top of an equity allocation rather than beside it. Its own worst figure, −9.2%, is how far it fell behind its benchmark — not what a holder lost. In 2008 the market itself fell more than 50%. The protective strategies offset part of that, and are kept for how they behave in a crisis rather than for their return.",
+  },
 ];
 
 export function HaircutTable() {
+  const TONE = {
+    supported: { fg: "var(--tone-good)", label: "Holds up" },
+    caution: { fg: "var(--tone-warn)", label: "With caveats" },
+    not_supported: { fg: "var(--tone-bad)", label: "Does not hold up" },
+  } as const;
   return (
-    <div style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem", minWidth: 560 }}>
-        <thead>
-          <tr style={{ color: "var(--muted)", textAlign: "left" }}>
-            <th style={{ padding: "6px 12px 6px 0", fontWeight: 600 }}>Component</th>
-            <th style={{ padding: "6px 12px", fontWeight: 600 }}>Backtest (optimistic)</th>
-            <th style={{ padding: "6px 12px", fontWeight: 600 }}>Honest realistic estimate</th>
-            <th style={{ padding: "6px 0 6px 12px", fontWeight: 600 }}>Why the haircut</th>
-          </tr>
-        </thead>
-        <tbody>
-          {HAIRCUT_ROWS.map((r) => (
-            <tr key={r.component} style={{ borderTop: "1px solid var(--border-soft)" }}>
-              <td style={{ padding: "9px 12px 9px 0", fontWeight: 700, color: "var(--text)" }}>{r.component}</td>
-              <td style={{ padding: "9px 12px", color: "var(--tone-warn)" }}>{r.backtest}</td>
-              <td style={{ padding: "9px 12px", color: "var(--text)", fontWeight: 700 }}>{r.realistic}</td>
-              <td style={{ padding: "9px 0 9px 12px", color: "var(--muted)", lineHeight: 1.5 }}>{r.why}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 4 }}>
+      {FINDINGS.map((f) => (
+        <div key={f.claim} style={{ display: "grid", gap: 4 }}>
+          <div style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: TONE[f.verdict].fg }}>
+            {TONE[f.verdict].label}
+          </div>
+          <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.45 }}>
+            {f.claim}
+          </div>
+          <div style={{ fontSize: "0.83rem", color: "var(--text-2)", lineHeight: 1.6, maxWidth: "68ch" }}>
+            {f.detail}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
