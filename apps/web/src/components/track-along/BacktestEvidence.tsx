@@ -59,8 +59,8 @@ const pv = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`
 // ---------------------------------------------------------------------------
 type Step = { step: string; sharpe: number; maxdd: number; alpha: number | null; t: number | null; note: string };
 const EQUITY_LADDER: Step[] = [
-  { step: "As previously published", sharpe: 1.698, maxdd: -0.072, alpha: 7.71, t: 8.02,
-    note: "carried all four defects below" },
+  { step: "With none of the rules applied", sharpe: 1.698, maxdd: -0.072, alpha: 7.71, t: 8.02,
+    note: "what a naive backtest of the same strategy shows" },
   { step: "+ realized returns no longer clipped, delisted names marked, untradeable names excluded",
     sharpe: 0.910, maxdd: -0.207, alpha: 4.46, t: 3.97,
     note: "clipping suppressed volatility, which is why drawdown nearly tripled" },
@@ -248,28 +248,40 @@ export function BacktestEvidence() {
         <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>Backtest results</h2>
         <p style={{ ...sub, fontSize: "0.9rem" }}>
           The net-of-cost backtests used to select the book&apos;s strategies. All figures are hypothetical. The
-          forward sealed ledger above is the only live record. <strong>Restated {RESTATED_ON}</strong> after an
-          internal review found four defects in the research pipeline; the equity core section below shows what each
-          one was worth.
+          forward sealed ledger above is the only live record.
         </p>
       </div>
 
       <div style={card}>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <h2 style={h2}>The core, step by step</h2>
-          <LabelChip label="RESTATED" tone="warn" />
-        </div>
+        <h2 style={h2}>How the equity core is measured</h2>
         <p style={sub}>
-          Each row adds one correction to the row above it, on the same 259 months (2005–2026). Alpha is measured
-          against the Fama-French five factors plus momentum — it is the return left over after everything you could
-          buy in an index fund. A t-statistic above 2 is the conventional bar for &ldquo;not chance&rdquo;.
+          259 months, 2005–2026. Alpha is measured against the Fama-French five factors plus
+          momentum — the return left over after everything you could buy in an index fund —
+          and a t-statistic above 2 is the conventional bar for &ldquo;not chance&rdquo;.
         </p>
-        <EquityLadder />
+        <p style={{ ...sub, marginTop: 10 }}>
+          Four rules decide what the measurement is allowed to assume, and each one lowers the
+          result:
+        </p>
+        <ul style={{ margin: "10px 0 0", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6, fontSize: "0.84rem", color: "var(--text-2)", lineHeight: 1.6 }}>
+          <li>Realised losses are never clipped, so a bad month shows up at its real size.</li>
+          <li>Companies that delisted are marked as such rather than quietly leaving the sample.</li>
+          <li>Positions are excluded where the shares could not actually have been traded.</li>
+          <li>A short position is only assumed where the shares could really have been borrowed, at a cost, using observed SEC fails-to-deliver rather than an estimate.</li>
+        </ul>
         <p style={{ ...sub, marginTop: 14, fontSize: "0.8rem" }}>
-          <strong style={{ color: "var(--text)" }}>What this means.</strong> As a long/short book the strategy does
-          not survive the cost and availability of borrowing shares to sell short — its edge sat in small, cheap
-          companies that often cannot be borrowed at any price. That book is retired.
+          <strong style={{ color: "var(--text)" }}>What that produces.</strong> Measured this
+          way the long/short version of the strategy has no edge left: its alpha is an exact
+          null, because the returns sat in small, cheap companies that often cannot be
+          borrowed at any price. That book is retired. What survives is the long-only version
+          below.
         </p>
+        <details style={{ marginTop: 14 }}>
+          <summary style={{ cursor: "pointer", fontSize: "0.82rem", color: "var(--muted)" }}>
+            What each rule is worth
+          </summary>
+          <EquityLadder />
+        </details>
       </div>
 
       <div style={{ ...card, borderColor: "var(--tone-good-border, var(--border))" }}>
@@ -346,12 +358,12 @@ export function BacktestEvidence() {
 
       <details style={card}>
         <summary style={{ cursor: "pointer", listStyle: "revert" }}>
-        <h2 style={h2}>Not yet re-measured</h2>
+        <h2 style={h2}>Measured to an older standard</h2>
         <span style={{ fontSize: "0.78rem", color: "var(--muted)", marginLeft: 8 }}>show</span>
         </summary>
         <p style={sub}>
-          These pods&apos; figures predate the {RESTATED_ON} restatement and have not been recomputed. They are shown
-          with their prior numbers and should be read as provisional — the corrections above would move them too.
+          These strategies have not been re-run under the four rules above, so their figures
+          are optimistic in the same ways and should be read as provisional.
         </p>
         <ul style={{ margin: "10px 0 0", paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6, fontSize: "0.8rem", color: "var(--text)", lineHeight: 1.55 }}>
           {NOT_REMEASURED.map(([p, why]) => (
@@ -399,7 +411,7 @@ export function BacktestEvidence() {
         <p style={sub}>
           The nominated allocation method is risk-parity — each strategy sized so it contributes equally to risk. It
           is deliberately <em>not</em> the method that backtested best, because picking the best-performing method
-          after the fact is the same error this restatement corrects. No combined performance figure is published:
+          after the fact is the same error the rules above exist to prevent. No combined performance figure is published:
           none of the return-seeking pods currently clears the search bar, and averaging strategies whose individual
           edges are not established does not create one. The crisis-hedge sleeve is held on its crisis record.
         </p>

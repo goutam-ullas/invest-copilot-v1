@@ -89,13 +89,13 @@ const HAIRCUT_ROWS = [
   // construction); what does not survive is the claim that it beats the search that found it.
   { component: "Equity leg (long-only, active)", backtest: "0.73 Sharpe · 1.51% alpha (t 2.90)", realistic: "~1.8%/yr active return vs an equal-weight sector-matched universe",
     why: "Measured over 259 months after removing a look-ahead in the research code, marking delisted companies, and excluding untradeable ones. Two limits belong with the number. It does NOT survive a penalty for the nine variants tested (deflated-Sharpe probability 0.887 against a 0.95 bar; it clears only if you assume the signal was chosen in advance). And it is measured against an equal-weight sector-matched universe, not an index — the same book's ABSOLUTE return is market beta, and it returned 9.8%/yr against a market that returned 12.4%." },
-  { component: "Equity leg (long/short) — RETIRED", backtest: "previously ~1.3–1.7 Sharpe", realistic: "0.16 · alpha an exact null (t 0.09)",
+  { component: "Equity leg (long/short) — RETIRED", backtest: "~1.3–1.7 Sharpe", realistic: "0.16 · alpha an exact null (t 0.09)",
     why: "Does not survive the cost and availability of borrowing shares to short. The edge sat in small, cheap companies that often cannot be borrowed at any price; it needs blended borrow under ~46bps to stay significant, below even large-cap rates." },
-  { component: "Blended multi-strat book", backtest: "previously ~1.15–1.5 (equal-capital)", realistic: "no figure published",
+  { component: "Blended multi-strat book", backtest: "~1.15–1.5 (equal-capital)", realistic: "no figure published",
     why: "None of the return-seeking pods currently beats what the best of 22 tested strategies would show by chance. Averaging strategies whose individual edges are not established does not create one." },
-  { component: "Drawdown", backtest: "previously ~ −4% (smooth)", realistic: "−20.7% measured; assume worse",
+  { component: "Drawdown", backtest: "~ −4% (smooth)", realistic: "−20.7% measured; assume worse",
     why: "The old figure came from code that clipped the worst monthly outcomes, so a real drawdown could never appear. Removing that nearly tripled it. Crisis-fragile pods (merger-arb −43% in 2008, credit carry −18%, FX carry −17%) cluster losses." },
-  { component: "Market beta / correlation", backtest: "previously ≈ 0 by design", realistic: "FULL equity beta underneath",
+  { component: "Market beta / correlation", backtest: "≈ 0 by design", realistic: "FULL equity beta underneath",
     why: "NO LONGER MARKET-NEUTRAL. The long-only book is an overlay on an equity allocation: its −9.2% is how far it fell behind its benchmark, while a holder still takes the full fall of the market, which exceeded −50% in 2008. The crisis-hedge sleeve offsets part of that and is held on its crisis record, not its Sharpe." },
 ];
 

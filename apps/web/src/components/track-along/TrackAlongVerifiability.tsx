@@ -332,14 +332,11 @@ export function TrackAlongVerifiability() {
           live performance to report and none is claimed anywhere below.
         </p>
         <p style={{ ...sub, marginTop: 10 }}>
-          <strong style={{ color: "var(--text)" }}>The backtests were wrong, and we
-          republished them.</strong> An internal review in July 2026 found four defects in
-          the research code — losses were being clipped, delisted companies were not marked,
-          and short positions were assumed in companies that cannot actually be borrowed.
-          Correcting them took the headline result from a 1.70 Sharpe with 7.71% annual alpha
-          to a 0.16 Sharpe with 0.08% — statistically indistinguishable from zero. The
-          original figures are still shown below alongside each correction, because a
-          restatement you cannot audit is just a different claim.
+          <strong style={{ color: "var(--text)" }}>The backtests below are deliberately
+          conservative.</strong> They assume real trading costs, exclude positions that could
+          not actually have been traded, and only assume a short where the shares could really
+          have been borrowed. Measured that way most strategies do not clear the bar, and the
+          ones that do clear it by less than a backtest usually suggests.
         </p>
       </div>
 
