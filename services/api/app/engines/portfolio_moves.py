@@ -50,7 +50,8 @@ ENGINE_VERSION = "portfolio_moves:v1"
 MIN_MOVE = float(os.getenv("PORTFOLIO_MOVE_MIN_PCT", "1.5")) / 100.0
 # How many contributors to name per move.
 TOP_CONTRIBUTORS = int(os.getenv("PORTFOLIO_MOVE_TOP_N", "4"))
-# Below this share of the book priced, a day is reported but not explained.
+# A day whose common basket is under this share of the book is dropped, not
+# shown with a caveat. See the phantom-crash note in the loop below.
 MIN_COVERAGE = 0.80
 
 BENCHMARK = os.getenv("PORTFOLIO_MOVE_BENCHMARK", "SPY").upper()
@@ -106,31 +107,49 @@ def portfolio_moves(
         if len(all_dates) < 2:
             return {"ok": False, "error": "not_enough_history"}
 
-        def value_on(day: str) -> tuple[float, int]:
-            total, n = 0.0, 0
-            for s in priced:
-                px = prices[s].get(day)
-                if px is not None:
-                    total += px * qty.get(s, 0.0)
-                    n += 1
-            return total, n
+        def value_on(day: str, universe: list[str]) -> float:
+            return sum(prices[s][day] * qty.get(s, 0.0)
+                       for s in universe if prices[s].get(day) is not None)
 
         moves = []
         for prev, cur in zip(all_dates, all_dates[1:]):
-            prev_val, prev_n = value_on(prev)
-            cur_val, cur_n = value_on(cur)
+            # A return has to be computed on the SAME basket at both ends.
+            #
+            # Summing whatever happened to be priced each day produced phantom
+            # crashes in production: on 2026-08-24 only 3% of one book had a
+            # close, so a NAV over those few names against the previous day's
+            # full NAV read as -78%. It was flagged as poorly covered and would
+            # still have rendered "-78.21%" as the headline, which is a number
+            # nobody should ever be shown.
+            both = [s for s in priced
+                    if prices[s].get(prev) is not None and prices[s].get(cur) is not None]
+            if not both:
+                continue
+
+            prev_val = value_on(prev, both)
             if prev_val <= 0:
                 continue
-            covered = min(prev_n, cur_n) / len(priced)
+
+            # Coverage is that common basket as a share of the book as it stood
+            # the day before — how much of your money this move actually speaks for.
+            full_prev = value_on(prev, priced)
+            covered = (prev_val / full_prev) if full_prev > 0 else 0.0
+
+            # Below the floor the move is not shown at all. A caveat under a
+            # wrong number does not repair the number.
+            if covered < MIN_COVERAGE:
+                continue
+
+            cur_val = value_on(cur, both)
             change = (cur_val - prev_val) / prev_val
             if abs(change) < MIN_MOVE:
                 continue
 
             contributions = []
             explained = 0.0
-            for s in priced:
-                p0, p1 = prices[s].get(prev), prices[s].get(cur)
-                if p0 is None or p1 is None or p0 <= 0:
+            for s in both:
+                p0, p1 = prices[s][prev], prices[s][cur]
+                if p0 <= 0:
                     continue
                 weight = (p0 * qty.get(s, 0.0)) / prev_val
                 contribution = weight * ((p1 - p0) / p0)
@@ -151,7 +170,7 @@ def portfolio_moves(
                 "change": round(change, 6),
                 "change_points": round(change * 100, 2),
                 "coverage": round(covered, 4),
-                "explained_enough": covered >= MIN_COVERAGE,
+                "explained_enough": True,   # below MIN_COVERAGE it is not shown
                 # A decomposition that does not add up to the thing it
                 # decomposes is wrong, so the gap is reported rather than
                 # quietly folded into the largest contributor.

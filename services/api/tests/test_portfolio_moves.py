@@ -67,17 +67,56 @@ def test_the_contributions_reconcile_to_the_move(monkeypatch):
     assert move["residual_points"] == pytest.approx(0.0, abs=0.01)
 
 
-def test_a_residual_is_reported_when_a_holding_cannot_be_priced(monkeypatch):
-    """One name has no close on the second day, so it cannot be attributed —
-    and the gap has to show rather than being folded into the others."""
+def test_a_thinly_priced_day_is_dropped_not_shown_with_a_caveat(monkeypatch):
+    """The phantom crash, found in production. On 2026-08-24 only 3% of a book
+    had a close; summing whatever was priced each day against the previous
+    day's full NAV read as -78%. It was flagged as poorly covered and would
+    still have rendered "-78.21%" as the headline. A caveat under a wrong
+    number does not repair the number."""
     prices = {
-        "ACME": {"2026-01-01": 100.0, "2026-01-02": 80.0},
+        "ACME": {"2026-01-01": 100.0, "2026-01-02": 100.0},
         "BEE":  {"2026-01-01": 100.0},          # no close on day two
     }
     _wire(monkeypatch, POSITIONS, prices)
+    # Half the book has no second close, so nothing is claimed about that day.
+    assert pm.portfolio_moves("u1")["moves"] == []
+
+
+def test_a_move_that_speaks_for_too_little_of_the_book_is_dropped(monkeypatch):
+    """The like-for-like basket makes the number *correct*; it does not make it
+    *representative*. Here the two names with closes on both days fell 5% — a
+    true figure for them, and they are 17% of the money. Reporting "your
+    portfolio fell 5%" on that basis would speak for a book that mostly did not
+    report."""
+    positions = [
+        {"symbol": "ACME", "qty": 100.0},
+        {"symbol": "BEE", "qty": 100.0},
+        {"symbol": "BIG", "qty": 1000.0},
+    ]
+    prices = {
+        "ACME": {"2026-01-01": 100.0, "2026-01-02": 95.0},
+        "BEE":  {"2026-01-01": 100.0, "2026-01-02": 95.0},
+        "BIG":  {"2026-01-01": 100.0},        # 100,000 of 120,000, no day-two close
+    }
+    _wire(monkeypatch, positions, prices)
+    assert pm.portfolio_moves("u1")["moves"] == []
+
+
+def test_the_return_is_computed_on_the_same_basket_at_both_ends(monkeypatch):
+    """Three holdings; the third has no close on day two. The move is the
+    return of the two that CAN be compared — not a 33% collapse invented by
+    dropping a name out of the numerator."""
+    positions = POSITIONS + [{"symbol": "CEE", "qty": 1.0}]   # tiny, keeps coverage high
+    prices = {
+        "ACME": {"2026-01-01": 100.0, "2026-01-02": 90.0},
+        "BEE":  {"2026-01-01": 100.0, "2026-01-02": 100.0},
+        "CEE":  {"2026-01-01": 100.0},                        # 100 of 20,100 = 0.5%
+    }
+    _wire(monkeypatch, positions, prices)
     move = pm.portfolio_moves("u1")["moves"][0]
-    assert move["coverage"] < 1.0
-    assert move["explained_enough"] is False
+    assert move["change_points"] == pytest.approx(-5.0, abs=0.01)
+    assert move["coverage"] > 0.99
+    assert move["residual_points"] == pytest.approx(0.0, abs=0.01)
 
 
 def test_small_days_are_not_reported(monkeypatch):

@@ -14,8 +14,10 @@
  * market attribution is rendered as prominently as the move itself, and never
  * asserted when the benchmark could not be read.
  *
- * A day the price data cannot cover is shown as partly explained rather than
- * quietly attributed to whatever happened to be priced.
+ * A day whose prices cover too little of the book is not shown at all. Summing
+ * whatever happened to be priced each day produced phantom crashes — a -78%
+ * day on a book where 3% of the money reported — and a caveat under a wrong
+ * number does not repair the number.
  */
 
 import React from "react";
@@ -131,9 +133,9 @@ function Move({ move }: { move: PortfolioMove }) {
         {move.breadth.broad
           ? `Broad — ${move.breadth.moved_with} of ${move.breadth.of} holdings moved the same way.`
           : `Concentrated — ${move.breadth.moved_with} of ${move.breadth.of} holdings moved that way.`}
-        {!move.explained_enough && (
-          <> Only {Math.round(move.coverage * 100)}% of the book had prices that day,
-            so this is a partial explanation.</>
+        {move.coverage < 0.995 && (
+          <> Covers {Math.round(move.coverage * 100)}% of the book — the rest had no
+            close on one of the two days.</>
         )}
       </div>
     </div>
