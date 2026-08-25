@@ -44,7 +44,12 @@ router = APIRouter(prefix="/transition", tags=["transition"])
 
 
 def _require_feature(user_id: str, feature: str) -> None:
-    """403 when a v2-paid surface is reached without a plan. No-op under v1."""
+    """403 when a surface that needs an account is reached without one.
+
+    Free during beta — this is about ownership, not payment. The path computes
+    routes out of the lots *you* hold; there is nothing to compute for a
+    stranger.
+    """
     from ..engines.entitlements import feature_denial, has_feature
     if not has_feature(user_id, feature):
         raise HTTPException(status_code=403, detail=feature_denial(feature))

@@ -4606,25 +4606,27 @@ export async function getValuationEdits(symbol: string): Promise<SavedValuationE
 // Answer→Capture→Revisit→Compound loop. Authed, NOT Pro-gated (it's the
 // user's own data). The server 400s on an empty `reason`.
 
-/** What this caller may do, under pricing v2.
+/** What this caller may do.
  *
- *  Readable without an account — an anonymous visitor gets the honest answer
- *  that the lab is open and what an account adds. `pricing_v2: false` means
- *  the flag is off and nothing below it applies.
+ *  Readable without an account, deliberately: an anonymous visitor gets the
+ *  honest answer about what is open and what an account is for. Everything is
+ *  free during beta — `available` is about ownership, not payment.
  */
 export type Entitlements = {
   ok: boolean;
-  pricing_v2: boolean;
-  authenticated?: boolean;
-  tier?: string;
-  anonymous_access?: string;
-  conviction?: {
+  model: string;
+  everything_free: boolean;
+  authenticated: boolean;
+  anonymous_features: string[];
+  account_features: string[];
+  /** The single feature that needs the email address rather than just an account. */
+  email_required_for: string;
+  available: Record<string, boolean>;
+  conviction: {
     capacity: number | null;   // null = unlimited
     held: number | null;
-    remaining?: number | null;
     at_capacity?: boolean;
-  };
-  paid_features?: Record<string, boolean> | string[];
+  } | null;
 };
 
 export async function getEntitlements(): Promise<Entitlements> {

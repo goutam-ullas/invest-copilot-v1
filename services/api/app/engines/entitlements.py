@@ -1,37 +1,29 @@
-"""What a user is entitled to, under the pricing model the proposal describes.
+"""What a caller is entitled to. During beta there is exactly one line.
 
-The old model charges by **frequency**: three chats and one research call a day
-on the free tier, everything deep behind `require_plan("pro")`. That has two
-problems. It rate-limits the exact act the north star counts — a conviction
-someone authored — and it puts the paywall around stock research, which is the
-part a general-purpose model most nearly approximates, while leaving the
-transition path (tax-aware routes, Section 104, wash sales, FX) ungated.
+Everything Dawo does is free. The only question is whether you have an account,
+and the honest answer to "why do I need one" is not "so we can charge you" —
+it is that some things cannot be done for a stranger:
 
-The new model charges by **breadth of the kept record**:
+* **Some things need to be kept.** A mix, a target, a policy statement, a
+  conviction you wrote down. A browser tab is not a record, and a record is the
+  entire point of the product.
+* **Some things need to be *yours*.** The transition path computes routes out
+  of the lots you actually hold, with the tax attached. Without your holdings
+  and their purchase dates there is no path to compute — this is a data
+  prerequisite, not a gate.
+* **One thing needs to reach you later.** When a thesis you authored comes
+  under pressure, Dawo has to be able to tell you. That is what the email
+  address is for, and it is the only reason it is asked for.
 
-    thinking is free, remembering is paid
+So the seam is **anonymous vs account**, not free vs paid:
 
-* Anyone, with no account, can compute anything — the lab already serves
-  eighteen endpoints anonymously.
-* A free account keeps what it makes and carries a small number of positions
-  under authored conviction, at full research depth, with no daily cap.
-* Paying widens the record (every position, full history, continuous sync) and
-  unlocks the work with no free substitute: the transition path, the policy
-  statement, and exports.
+    compute anything → no account
+    keep it, own it, or be told when it changes → account
 
-Everything here is gated on `PRICING_V2_ENABLED`, which defaults **off**. With
-the flag off every function returns the answer the old model would have given,
-so importing this module changes nothing until the flag is set.
-
-Two rules this module will not break, because breaking either one destroys the
-thing being sold:
-
-1. **Authoring a conviction is never charged for.** Capacity limits how many
-   positions you may carry, never whether you may write one down. A user at
-   capacity can still update, resolve, or revisit every record they already
-   have — being over the line must not lock someone out of their own file.
-2. **A billing failure never blocks a user.** Every function fails open, the
-   same way `require_plan` does.
+`BETA_ALL_FREE` defaults **on**, which matches what the landing page already
+promises ("Free during beta"). The paid-tier scaffolding is deliberately left
+in place but inert: when beta ends, turn this off and `ACCOUNT_FEATURES` splits
+into what an account gives and what a plan gives, without a rewrite.
 """
 from __future__ import annotations
 
@@ -45,42 +37,63 @@ from ..db import get_engine
 log = logging.getLogger(__name__)
 
 
-def _flag(name: str, default: str = "0") -> bool:
+def _flag(name: str, default: str) -> bool:
     return os.getenv(name, default).strip().lower() in ("1", "true", "yes", "on")
 
 
-def pricing_v2_enabled() -> bool:
-    """Read at call time, not import time, so tests and ops can flip it."""
-    return _flag("PRICING_V2_ENABLED", "0")
+def beta_all_free() -> bool:
+    """Everything free for anyone signed in. Read at call time, not import."""
+    return _flag("BETA_ALL_FREE", "1")
 
 
-# How many distinct positions a free account may carry under an open conviction.
+def account_model_enabled() -> bool:
+    """Whether the anonymous/account seam is enforced at all."""
+    return _flag("ACCOUNT_MODEL_ENABLED", "1")
+
+
+# What works with no account. Everything not listed needs one.
 #
-# This number is the whole economic model and it cannot be reasoned to: too
-# generous and nobody ever needs to pay, too tight and the record never
-# compounds far enough to be worth paying for. It is deliberately an env var so
-# it can be moved once there is a distribution of real usage to set it from.
-FREE_CONVICTION_POSITIONS = int(os.getenv("FREE_CONVICTION_POSITIONS", "5"))
-
-# Features that move behind the paywall under v2. Named rather than inferred,
-# so that reading this list tells you what is being sold.
-PAID_FEATURES = {
-    "transition_path": "Routes out of a position with the tax attached to each.",
-    "policy_statement": "A versioned investment policy statement.",
-    "portfolio_tax": "Portfolio-level tax intelligence — lots, harvesting, CGT.",
-    "exports": "Memo, model and comparison exports.",
-    "broker_sync": "Continuous broker sync rather than a CSV you re-upload.",
-    "conviction_history": "The full history of the record, not just what is open.",
+# The rule for being on this list is cost and ownership, not generosity: these
+# are deterministic computations over data already loaded, they spend no model
+# tokens, and none of them is about a particular person. A fresh analyst run is
+# absent because it costs real money per call; the portfolio surfaces are
+# absent because they are meaningless without a portfolio.
+ANONYMOUS_FEATURES = {
+    "lab": "Build a mix and measure it — backtests, the century window, compare, regimes, scenarios.",
+    "frontier": "The researched risk points and what sits behind them.",
+    "glossary": "Definitions and methodology.",
 }
 
-# Deliberately NOT paid: the shelf. Keeping a mix you built is the reward for
-# making an account — it is the whole content of the "keep this" moment that
-# replaces the signup wall. Charging for it would put a paywall exactly where
-# the flow asks someone to commit, which is the pattern this model exists to
-# get rid of.
+# NOT anonymous, and the decision is worth stating rather than leaving implicit:
+# **reading a symbol brief needs an account.** It is the most expensive thing
+# here to produce, an open endpoint serving it is a scraping target with no one
+# to hold responsible, and the lab is already a strong enough front door
+# without it. Moving it is a one-line change to the dict above plus dropping
+# `get_authenticated_user_id` from the read routes — but the two must move
+# together, or this file claims something the routes refuse.
+
+# What an account is for. Free during beta — every one of these is available to
+# anyone signed in. The value is the reason each needs an account at all.
+ACCOUNT_FEATURES = {
+    "saved_mixes": "Keeping a mix between visits.",
+    "plans": "A transition plan and the target you authored.",
+    "policy_statement": "A versioned investment policy statement.",
+    "transition_path": "Routes out of a position with the tax attached — computed from your own lots.",
+    "portfolio": "Your holdings, imported or synced.",
+    "portfolio_tax": "Lot-level tax intelligence over your positions.",
+    "conviction": "The record of what you decided and why.",
+    "research": "Reading Dawo's analysis of a symbol, and triggering a fresh run.",
+    "exports": "Memo, model and comparison exports.",
+    # The only feature that needs the *email* specifically rather than just an
+    # account — everything else would work with an anonymous local identity.
+    "revisit_alerts": "Being told when a thesis you wrote down comes under pressure.",
+}
+
+EMAIL_REQUIRED_FOR = "revisit_alerts"
 
 
 def _is_pro(user_id: str) -> bool:
+    """Kept for when beta ends. Always irrelevant while BETA_ALL_FREE is on."""
     try:
         from .billing import is_plan_at_least
         return bool(is_plan_at_least(user_id, "pro"))
@@ -89,13 +102,50 @@ def _is_pro(user_id: str) -> bool:
         return True  # fail open — never block on a billing fault
 
 
-def conviction_positions_held(user_id: str) -> int | None:
-    """Distinct symbols carrying an unresolved conviction. None if unknowable.
+def has_feature(user_id: str | None, feature: str) -> bool:
+    """Whether this caller can reach `feature`.
 
-    Unresolved is the right denominator: a conviction that has already played
-    out is history, and charging someone for the size of their past would make
-    the record a liability rather than an asset.
+    Anonymous callers get the anonymous set. Signed-in callers get everything
+    during beta. Nothing here consults a plan while the beta flag is on.
     """
+    if not account_model_enabled():
+        return True
+    if feature in ANONYMOUS_FEATURES:
+        return True
+    if not user_id:
+        return False
+    if beta_all_free():
+        return True
+    return _is_pro(user_id)  # post-beta: a plan decides
+
+
+def requires_account(feature: str) -> bool:
+    return feature not in ANONYMOUS_FEATURES
+
+
+def feature_denial(feature: str) -> dict:
+    """The body served when a signed-out caller reaches an account feature.
+
+    Says what an account is *for* rather than what is being withheld — during
+    beta nothing is, and the difference matters at the moment someone is
+    deciding whether to hand over an email address.
+    """
+    return {
+        "detail": "account_required",
+        "feature": feature,
+        "what_it_is": ACCOUNT_FEATURES.get(feature, ""),
+        "why": (
+            "Dawo needs somewhere to send this when the facts change."
+            if feature == EMAIL_REQUIRED_FOR
+            else "This is yours, so it needs somewhere to live between visits."
+        ),
+        "free": True,
+        "signup_url": "/signup",
+    }
+
+
+def conviction_positions_held(user_id: str) -> int | None:
+    """Distinct symbols carrying an unresolved conviction. None if unknowable."""
     try:
         with get_engine().connect() as conn:
             row = conn.execute(
@@ -112,121 +162,37 @@ def conviction_positions_held(user_id: str) -> int | None:
 
 
 def conviction_capacity(user_id: str) -> dict:
-    """How much room is left in the free record.
-
-    Always returns a dict; `capacity` of None means unlimited.
-    """
-    if not pricing_v2_enabled():
-        return {"ok": True, "v2": False, "capacity": None, "held": None,
-                "remaining": None, "at_capacity": False, "tier": "unknown"}
-
-    if _is_pro(user_id):
-        return {"ok": True, "v2": True, "capacity": None, "held": conviction_positions_held(user_id),
-                "remaining": None, "at_capacity": False, "tier": "pro"}
-
-    held = conviction_positions_held(user_id)
-    if held is None:
-        # Cannot count, so cannot refuse. Fail open.
-        return {"ok": True, "v2": True, "capacity": FREE_CONVICTION_POSITIONS,
-                "held": None, "remaining": None, "at_capacity": False, "tier": "free"}
-
+    """Unlimited during beta. Reported anyway so the UI has one shape to render."""
     return {
-        "ok": True, "v2": True, "tier": "free",
-        "capacity": FREE_CONVICTION_POSITIONS,
-        "held": held,
-        "remaining": max(0, FREE_CONVICTION_POSITIONS - held),
-        "at_capacity": held >= FREE_CONVICTION_POSITIONS,
+        "ok": True,
+        "capacity": None,          # None = unlimited
+        "held": conviction_positions_held(user_id),
+        "remaining": None,
+        "at_capacity": False,
+        "beta": beta_all_free(),
     }
 
 
 def can_author_conviction(user_id: str, symbol: str) -> dict:
-    """Whether `symbol` may be brought under conviction.
-
-    A symbol already in the record is always allowed — capacity governs how many
-    positions you carry, never whether you may revise your own view of one you
-    already hold. That distinction is the difference between a limit and a
-    hostage.
-    """
-    state = conviction_capacity(user_id)
-    if not state["at_capacity"]:
-        return {"allowed": True, **state}
-
-    try:
-        with get_engine().connect() as conn:
-            existing = conn.execute(
-                text(
-                    "SELECT 1 FROM examined_conviction "
-                    "WHERE user_id = :uid AND symbol = :sym "
-                    "AND resolved_outcome IS NULL LIMIT 1"
-                ),
-                {"uid": user_id, "sym": (symbol or "").upper()},
-            ).fetchone()
-        if existing:
-            return {"allowed": True, "already_held": True, **state}
-    except Exception as exc:
-        log.warning("can_author_conviction(%s,%s) failed open: %s", user_id, symbol, exc)
-        return {"allowed": True, **state}
-
-    return {
-        "allowed": False,
-        "reason": "conviction_capacity_reached",
-        # Phrased as what is true rather than as a pitch: the record is full,
-        # the existing ones keep working, and widening it is what costs.
-        "detail": (
-            f"You're carrying {state['held']} positions under an open conviction, "
-            f"which is what a free account keeps. Every one of them still works — "
-            f"you can revisit, update and resolve them. Carrying more than "
-            f"{state['capacity']} at once is part of the paid plan."
-        ),
-        **state,
-    }
-
-
-def has_feature(user_id: str | None, feature: str) -> bool:
-    """Whether a user can reach a feature that v2 moves behind the paywall.
-
-    With the flag off this is True for everyone, which is today's behaviour —
-    these surfaces are currently ungated.
-    """
-    if not pricing_v2_enabled():
-        return True
-    if not user_id:
-        return False
-    if feature not in PAID_FEATURES:
-        return True
-    return _is_pro(user_id)
-
-
-def feature_denial(feature: str) -> dict:
-    """The body served when a paid feature is reached without a plan."""
-    return {
-        "detail": "upgrade_required",
-        "feature": feature,
-        "what_it_is": PAID_FEATURES.get(feature, ""),
-        "upgrade_url": "/pricing",
-    }
+    """Always allowed for a signed-in user. Writing down what you believe is
+    never the thing that costs — gate it and the record stops being built."""
+    return {"allowed": True, **conviction_capacity(user_id)}
 
 
 def summary(user_id: str | None) -> dict:
-    """Everything the frontend needs to render limits honestly, in one call."""
-    if not pricing_v2_enabled():
-        return {"ok": True, "pricing_v2": False}
-    if not user_id:
-        return {
-            "ok": True, "pricing_v2": True, "authenticated": False,
-            "anonymous_access": "lab",
-            "conviction": {"capacity": FREE_CONVICTION_POSITIONS, "held": 0},
-            "paid_features": sorted(PAID_FEATURES),
-        }
-    state = conviction_capacity(user_id)
+    """Everything the frontend needs to describe the line, in one call."""
+    signed_in = bool(user_id)
     return {
-        "ok": True, "pricing_v2": True, "authenticated": True,
-        "tier": state["tier"],
-        "conviction": {
-            "capacity": state["capacity"],
-            "held": state["held"],
-            "remaining": state["remaining"],
-            "at_capacity": state["at_capacity"],
+        "ok": True,
+        "model": "beta_account_seam",
+        "everything_free": beta_all_free(),
+        "authenticated": signed_in,
+        "anonymous_features": sorted(ANONYMOUS_FEATURES),
+        "account_features": sorted(ACCOUNT_FEATURES),
+        "email_required_for": EMAIL_REQUIRED_FOR,
+        "available": {
+            f: has_feature(user_id, f)
+            for f in sorted({*ANONYMOUS_FEATURES, *ACCOUNT_FEATURES})
         },
-        "paid_features": {f: has_feature(user_id, f) for f in sorted(PAID_FEATURES)},
+        "conviction": conviction_capacity(user_id) if signed_in else None,
     }

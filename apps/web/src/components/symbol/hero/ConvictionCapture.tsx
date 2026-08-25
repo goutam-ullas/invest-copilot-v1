@@ -235,13 +235,16 @@ export function ConvictionCapture({
         setError(res?.error || "Could not save — try again.");
       }
     } catch (err: any) {
-      // A capacity refusal is not a failure to retry. Under pricing v2 the
-      // free record carries a bounded number of open positions, and the server
-      // says so in the detail — showing "try again" instead would send someone
-      // round a loop that cannot succeed.
+      // Some refusals are not failures to retry. "Make an account" and
+      // "your record is full" are both states a retry cannot fix, so showing
+      // "try again" would send someone round a loop that cannot succeed.
+      // (The capacity case is inert during beta; kept so it reads correctly
+      // whenever a limit is introduced.)
       const detail = err?.detail?.detail ?? err?.detail;
-      if (detail?.reason === "conviction_capacity_reached") {
-        setError(detail.detail || "Your free record is full.");
+      if (detail?.detail === "account_required") {
+        setError(detail.why || "Create a free account to keep this.");
+      } else if (detail?.reason === "conviction_capacity_reached") {
+        setError(detail.detail || "Your record is full.");
       } else {
         setError("Could not save — try again.");
       }

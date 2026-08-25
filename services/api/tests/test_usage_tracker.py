@@ -131,7 +131,13 @@ def test_increment_unknown_feature(db_engine, monkeypatch):
     assert r["ok"] is False
 
 
+# The daily caps are switched off during beta (BETA_ALL_FREE, on by default).
+# The two tests below pin the capped behaviour for when beta ends, and the
+# third pins that beta really does lift it — deleting either half would let the
+# caps come back silently, or stay on when they should not.
+
 def test_check_limit_starter_under(db_engine, monkeypatch):
+    monkeypatch.setenv("BETA_ALL_FREE", "0")
     monkeypatch.setattr("app.engines.usage_tracker.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.billing.get_engine", lambda: db_engine)
     result = check_limit("starter_user", "chat")
@@ -140,6 +146,7 @@ def test_check_limit_starter_under(db_engine, monkeypatch):
 
 
 def test_check_limit_starter_exceeded(db_engine, monkeypatch):
+    monkeypatch.setenv("BETA_ALL_FREE", "0")
     monkeypatch.setattr("app.engines.usage_tracker.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.billing.get_engine", lambda: db_engine)
     # Burn through the 3-message limit (STARTER_CHAT_LIMIT_PER_DAY)
@@ -148,6 +155,17 @@ def test_check_limit_starter_exceeded(db_engine, monkeypatch):
     result = check_limit("limited_user", "chat")
     assert result["allowed"] is False
     assert result["used"] == 3
+
+
+def test_beta_lifts_the_daily_cap(db_engine, monkeypatch):
+    monkeypatch.delenv("BETA_ALL_FREE", raising=False)  # default: beta on
+    monkeypatch.setattr("app.engines.usage_tracker.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.billing.get_engine", lambda: db_engine)
+    for _ in range(10):
+        increment("beta_user", "chat")
+    result = check_limit("beta_user", "chat")
+    assert result["allowed"] is True
+    assert result["model"] == "beta_uncapped"
 
 
 def test_check_limit_pro_bypasses(db_engine, monkeypatch):

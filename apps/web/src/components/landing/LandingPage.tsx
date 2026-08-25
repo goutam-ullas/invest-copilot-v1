@@ -1,8 +1,8 @@
 import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
 
-// Pricing v2 — thinking is free, remembering is paid. Kept in step with the
-// backend's PRICING_V2_ENABLED: the front door and the paywall have to move
-// together, or the landing page promises a lab the app will not open.
+// Beta access model — everything free, one line: anonymous vs account. Kept
+// in step with the backend's BETA_ALL_FREE / ACCOUNT_MODEL_ENABLED, so the
+// front door and what the app actually opens cannot drift apart.
 const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 === "1";
 
 // ─── Static data ────────────────────────────────────────────────────────────
@@ -261,7 +261,7 @@ export function LandingPage() {
             )}
             <p style={{ marginTop: 14, fontSize: "0.78rem", color: "var(--muted)" }}>
               {PRICING_V2
-                ? "Free tier with no time limit · Pro $19/mo when your record outgrows it · Read-only broker access · Not financial advice"
+                ? "Everything free during beta · An account is for keeping your work and telling you when the facts change · Read-only broker access · Not financial advice"
                 : "Free during beta · then Pro $19/mo, free tier stays · Read-only broker access · Not financial advice"}
             </p>
           </div>

@@ -83,8 +83,10 @@ type Horizon = "instruments" | "century" | "forward";
 /** The account prompt, at the save rather than at a wall.
  *
  *  Nothing above it is withheld — every number on this screen was computed for
- *  a visitor with no account. This appears only once there is a mix worth
- *  keeping, and says what an account does rather than what it unlocks.
+ *  a visitor with no account, and nothing costs anything during beta. This
+ *  appears only once there is a mix worth keeping, and says what an account
+ *  does rather than what it unlocks, because during beta it unlocks nothing:
+ *  it remembers.
  */
 function KeepThis({ balanced }: { balanced: boolean }) {
   return (
@@ -93,8 +95,8 @@ function KeepThis({ balanced }: { balanced: boolean }) {
         <div style={TYPE.cardTitle}>Keep this mix</div>
         <div style={{ ...TYPE.caption, lineHeight: 1.6, maxWidth: "46ch" }}>
           {balanced
-            ? "This mix exists only in this tab. An account keeps it, so you can come back to it, put it beside another one, and see what changed."
-            : "Set the weights to 100% and you can keep this mix — an account remembers it between visits."}
+            ? "This mix exists only in this tab. A free account keeps it, so you can come back to it, put it beside another one, and see what changed."
+            : "Set the weights to 100% and you can keep this mix — a free account remembers it between visits."}
         </div>
         <a
           href="/signup"
@@ -103,7 +105,7 @@ function KeepThis({ balanced }: { balanced: boolean }) {
             color: "var(--accent)", textDecoration: "none",
           }}
         >
-          Create a free account →
+          Keep this — free account →
         </a>
       </div>
     </Card>

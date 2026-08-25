@@ -112,15 +112,14 @@ def check_limit(user_id: str, feature: str) -> dict:
     if feature not in _FEATURE_MAP:
         return {"allowed": True, "used": 0, "limit": 999}
 
-    # Pricing v2 charges for the breadth of the kept record, not for how often
-    # you use the product. A daily cap on research throttles the exact act the
-    # north star counts, and punishes the engaged user hardest while leaving
-    # the idle one untouched — so under v2 there is no daily cap at all.
-    # Capacity is enforced where a conviction is authored, not here.
+    # No daily caps during beta. Three chats and one research call a day
+    # rate-limits the exact act Authored-Conviction Coverage counts, punishes
+    # the engaged user hardest and the idle one not at all — and it contradicts
+    # the "free during beta" the landing page promises.
     try:
-        from .entitlements import pricing_v2_enabled
-        if pricing_v2_enabled():
-            return {"allowed": True, "used": 0, "limit": -1, "model": "v2_breadth"}
+        from .entitlements import beta_all_free
+        if beta_all_free():
+            return {"allowed": True, "used": 0, "limit": -1, "model": "beta_uncapped"}
     except Exception:
         pass  # fall through to the daily model
 

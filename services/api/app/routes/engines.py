@@ -11312,11 +11312,9 @@ def record_examined_conviction_route(
     if not sym:
         raise HTTPException(status_code=400, detail="symbol required")
 
-    # The one capacity check in the product. It limits how many positions a
-    # free record carries at once — never whether someone may revise a view on
-    # a name they already hold, and never an existing record. Authoring itself
-    # is never charged for: gate that and the conviction record, which is the
-    # entire moat, stops being built.
+    # No cap during beta — `can_author_conviction` always allows. Kept as a
+    # call rather than deleted so the seam exists in one place if a limit is
+    # ever wanted, and so nothing has to be re-derived to add one.
     from app.engines.entitlements import can_author_conviction
     verdict = can_author_conviction(user_id, sym)
     if not verdict.get("allowed"):
