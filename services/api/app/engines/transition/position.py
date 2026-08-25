@@ -57,6 +57,10 @@ MAX_CONCENTRATION_SCAN = 15
 # symbols the enrichment layer has never seen are ever checked against it.
 MAX_REGISTER_LOOKUPS = 5
 
+# How many funds to read constituents for. Each is a query and possibly a
+# provider call; the largest few hold essentially all of the lookthrough.
+MAX_LOOKTHROUGH_FUNDS = 8
+
 
 def seed_weights(user_id: str, account_id: str | None = None) -> dict:
     """The user's portfolio, expressed in the lab's asset vocabulary.
@@ -196,12 +200,29 @@ def _lookthrough_weight(holdings: list[dict], symbol: str, total: float) -> floa
         return None
 
     target = symbol.strip().upper()
+
+    # Only funds have constituents. Asking the register about operating
+    # companies is not merely wasted — `fetch_etf_constituents` falls through to
+    # an on-demand provider fetch when it finds no rows, so a 59-holding book of
+    # individual stocks made 59 network calls and took half a minute on a
+    # surface that renders when the page opens. `_pooled_lookup` answers the
+    # whole book in one batched query, and the largest few funds carry
+    # essentially all of the lookthrough anyway.
+    candidates = [
+        h for h in holdings
+        if str(h.get("symbol") or "").strip().upper() != target
+    ]
+    pooled = _pooled_lookup([str(h["symbol"]).strip().upper() for h in candidates])
+    candidates = sorted(
+        (h for h in candidates
+         if str(h["symbol"]).strip().upper() in pooled),
+        key=lambda h: -float(h.get("market_value") or 0.0),
+    )[:MAX_LOOKTHROUGH_FUNDS]
+
     found_any = False
     value = 0.0
-    for holding in holdings:
+    for holding in candidates:
         held = str(holding.get("symbol") or "").strip().upper()
-        if held == target:
-            continue
         try:
             constituents = fetch_etf_constituents(held) or []
         except Exception:

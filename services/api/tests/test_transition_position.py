@@ -236,8 +236,16 @@ def test_a_diversified_portfolio_is_not_flagged(monkeypatch):
 # versus zero — that a stub cannot check.
 
 def _funds(monkeypatch, table):
+    """Wire the constituent register, and declare which symbols are funds.
+
+    `_pooled_lookup` is stubbed rather than left live: the lookthrough now asks
+    it which holdings are worth querying, and a test that let it reach the real
+    enrichment layer would be both slow and dependent on warehouse contents.
+    """
     import app.engines.portfolio_overlap as po
     monkeypatch.setattr(po, "fetch_etf_constituents", lambda sym: table.get(sym, []))
+    monkeypatch.setattr(position, "_pooled_lookup",
+                        lambda syms: {s for s in syms if s in table})
 
 
 def test_lookthrough_returns_none_when_no_fund_can_be_read(monkeypatch, holdings):
@@ -277,6 +285,34 @@ def test_a_fund_that_raises_does_not_sink_the_lookthrough(monkeypatch, holdings)
         return [{"symbol": "ACME", "weight_pct": 1.0}] if sym == "VOO" else []
     monkeypatch.setattr(po, "fetch_etf_constituents", flaky)
     assert position._lookthrough_weight(holdings, "ACME", 100000.0) == pytest.approx(0.0035)
+
+
+def test_only_funds_are_queried_for_constituents(monkeypatch, holdings):
+    """The bug this pins, measured in production at 29.5 seconds: the
+    lookthrough asked the constituent register about every holding, including
+    individual stocks. That register falls through to an on-demand provider
+    fetch when it finds no rows, so a 59-line book of single names made 59
+    network calls on a surface that renders at page load."""
+    import app.engines.portfolio_overlap as po
+    asked: list[str] = []
+    monkeypatch.setattr(po, "fetch_etf_constituents",
+                        lambda sym: (asked.append(sym), [{"symbol": "ACME", "weight_pct": 1.0}])[1])
+    monkeypatch.setattr(position, "_pooled_lookup", lambda syms: {"VOO"})
+    position._lookthrough_weight(holdings, "ACME", 100000.0)
+    assert asked == ["VOO"]          # not BND, not GLD, and never ACME itself
+
+
+def test_the_number_of_funds_queried_is_capped(monkeypatch):
+    book = [{"symbol": f"F{i}", "market_value": float(100 - i), "weight": 0.01, "quantity": 1.0}
+            for i in range(40)]
+    import app.engines.portfolio_overlap as po
+    asked: list[str] = []
+    monkeypatch.setattr(po, "fetch_etf_constituents", lambda sym: (asked.append(sym), [])[1])
+    monkeypatch.setattr(position, "_pooled_lookup", lambda syms: set(syms))
+    position._lookthrough_weight(book, "ACME", 100000.0)
+    assert len(asked) == position.MAX_LOOKTHROUGH_FUNDS
+    # And it spends them on the largest funds, which carry the exposure.
+    assert asked[0] == "F0"
 
 
 # --- The next step ------------------------------------------------------------
