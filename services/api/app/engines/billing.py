@@ -65,8 +65,13 @@ def get_user_plan(user_id: str) -> dict:
     # delete nightly. The grant is gone; state the intent here instead, so the
     # DB-side answer matches the JWT-side one and demo still sees full Pro.
     try:
+        from .entitlements import pricing_v2_enabled
         from ..core.demo_users import is_demo_user
-        if is_demo_user(user_id):
+        # Under v2 the demo is a free account, not a free Pro one — see the
+        # matching branch in `user_scope.require_plan`. Both sides have to
+        # agree or the JWT path and the DB path give different answers, which
+        # is the bug this function's comment above already describes once.
+        if is_demo_user(user_id) and not pricing_v2_enabled():
             return {
                 "tier": "pro",
                 "status": "active",

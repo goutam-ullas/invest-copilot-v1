@@ -1978,7 +1978,7 @@ def get_factor_exposure(
     account_id: str | None = None,
     region: str = "us",
     force: bool = False,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     from datetime import datetime, timezone
     from ..engines.factor_exposure import run_factor_exposure, fetch_factor_exposure
@@ -2017,7 +2017,7 @@ def get_portfolio_xray(
     region: str = "us",
     display_currency: str = "USD",
     no_cache: bool = False,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     from ..engines.portfolio_xray import compute_portfolio_xray
     result = compute_portfolio_xray(user_id=user_id, account_id=account_id, region=region, display_currency=display_currency, skip_cache=no_cache)
@@ -2093,7 +2093,7 @@ def get_portfolio_review(
 @router.get("/agent-review", dependencies=[])
 def get_portfolio_agent_review(
     region: str = "us",
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """The holistic Portfolio Review Agent verdict (KEEP/REBALANCE/PIVOT +
     the_one_thing + cross-holding conflicts + portfolio bear case), read from the
@@ -2110,7 +2110,7 @@ def get_portfolio_agent_review(
 @router.post("/agent-review/run", dependencies=[])
 async def run_portfolio_agent_review_stream(
     region: str = "us",
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """On-demand trigger for the Portfolio Review Agent (B1 has no other live
     trigger when the nightly cron is held). Runs the agentic loop in a worker
@@ -2201,7 +2201,7 @@ def get_new_money_allocation(
     amount: float = Query(..., gt=0, description="Amount of new money to allocate"),
     account_id: str | None = None,
     region: str = "us",
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """Recommend where new contributions should go to improve portfolio."""
     from ..engines.portfolio_new_money import compute_new_money_allocation
@@ -2340,7 +2340,7 @@ async def sync_action_items(
 async def get_action_items(
     status: str | None = None,
     limit: int = 20,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """List action items, optionally filtered by status."""
     from ..engines.action_loop import list_actions
@@ -2499,7 +2499,7 @@ async def get_portfolio_ideas(
 @router.get("/risk-budget")
 async def get_risk_budget(
     account_id: str | None = None,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """Return per-symbol risk budget allocation for the user's portfolio."""
     from ..engines.risk_budget import allocate_risk_budget
@@ -3096,7 +3096,7 @@ async def get_section_104_pools(
 @router.get("/portfolio/income")
 async def get_income_projections(
     account_id: str | None = None,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """Projected annual income from dividends and bond ETF yields."""
     from ..engines.income_projections import compute_income_projections

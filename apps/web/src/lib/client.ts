@@ -5301,7 +5301,7 @@ export type PointTranslation = {
 };
 
 export async function getFrontier(): Promise<Frontier> {
-  return fetchJson("/transition/frontier");
+  return fetchJson("/transition/frontier", undefined, { requireAuth: false });
 }
 
 export async function getRiskPoint(
@@ -5359,7 +5359,7 @@ export async function evaluateCustomMix(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, { requireAuth: false });
 }
 
 // ── Strategy lab ────────────────────────────────────────────────────────────
@@ -5433,14 +5433,14 @@ export async function getLabAssets(): Promise<{
   families: string[];
   not_priced: Record<string, string>;
 }> {
-  return fetchJson("/transition/lab/assets");
+  return fetchJson("/transition/lab/assets", undefined, { requireAuth: false });
 }
 
 export async function getLabPresets(): Promise<{
   presets: { point: string; name: string; gist: string; weights: Record<string, number> }[];
   mapping_note: string;
 }> {
-  return fetchJson("/transition/lab/presets");
+  return fetchJson("/transition/lab/presets", undefined, { requireAuth: false });
 }
 
 export async function runLabBacktest(body: {
@@ -5452,7 +5452,7 @@ export async function runLabBacktest(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, { requireAuth: false });
 }
 
 export async function compareLabMixes(
@@ -5468,7 +5468,7 @@ export async function compareLabMixes(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mixes: mixes.map((m) => ({ ...m, include_stress: false })) }),
-  });
+  }, { requireAuth: false });
 }
 
 export type SavedMix = {
@@ -5532,7 +5532,7 @@ export async function getLabCenturyView(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, { requireAuth: false });
 }
 
 export async function getIps(planId: number): Promise<{
@@ -5629,7 +5629,7 @@ export type AnalogueResult = {
 export async function getScenarioTemplates(): Promise<{
   templates: ScenarioTemplate[]; refusals: string[]; note: string;
 }> {
-  return fetchJson("/transition/lab/scenario-templates");
+  return fetchJson("/transition/lab/scenario-templates", undefined, { requireAuth: false });
 }
 
 export async function runScenario(body: {
@@ -5644,7 +5644,7 @@ export async function runScenario(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, { requireAuth: false });
 }
 
 export async function runDispersion(body: {
@@ -5657,7 +5657,7 @@ export async function runDispersion(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, { requireAuth: false });
 }
 
 export async function findAnalogues(body: {
@@ -5671,13 +5671,13 @@ export async function findAnalogues(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, { requireAuth: false });
 }
 
 export async function getLabConditions(): Promise<{
   conditions: { key: string; label: string; field: string; operator: string; threshold: number }[];
 }> {
-  return fetchJson("/transition/lab/conditions");
+  return fetchJson("/transition/lab/conditions", undefined, { requireAuth: false });
 }
 
 export async function getIpsDraft(planId: number): Promise<{
@@ -5693,7 +5693,7 @@ export async function getEvidenceCoverage(): Promise<{
   series: { asset_class: string; display_name: string; definition: string; is_total_return: number; caveat: string | null }[];
   asset_classes: AssetClass[];
 }> {
-  return fetchJson("/transition/evidence/coverage");
+  return fetchJson("/transition/evidence/coverage", undefined, { requireAuth: false });
 }
 
 export async function evaluateAllocation(body: {
@@ -5707,7 +5707,7 @@ export async function evaluateAllocation(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, { requireAuth: false });
 }
 
 export async function compareAllocations(body: {
@@ -5725,7 +5725,7 @@ export async function compareAllocations(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, { requireAuth: false });
 }
 
 export async function listTransitionPlans(): Promise<{ plans: TransitionPlan[] }> {

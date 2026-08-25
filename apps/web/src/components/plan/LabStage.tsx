@@ -80,17 +80,55 @@ function toWholePercents(weights: Record<string, number>): Record<string, number
 
 type Horizon = "instruments" | "century" | "forward";
 
+/** The account prompt, at the save rather than at a wall.
+ *
+ *  Nothing above it is withheld — every number on this screen was computed for
+ *  a visitor with no account. This appears only once there is a mix worth
+ *  keeping, and says what an account does rather than what it unlocks.
+ */
+function KeepThis({ balanced }: { balanced: boolean }) {
+  return (
+    <Card>
+      <div style={{ padding: 16, display: "grid", gap: 10 }}>
+        <div style={TYPE.cardTitle}>Keep this mix</div>
+        <div style={{ ...TYPE.caption, lineHeight: 1.6, maxWidth: "46ch" }}>
+          {balanced
+            ? "This mix exists only in this tab. An account keeps it, so you can come back to it, put it beside another one, and see what changed."
+            : "Set the weights to 100% and you can keep this mix — an account remembers it between visits."}
+        </div>
+        <a
+          href="/signup"
+          style={{
+            justifySelf: "start", fontSize: "0.8rem", fontWeight: 600,
+            color: "var(--accent)", textDecoration: "none",
+          }}
+        >
+          Create a free account →
+        </a>
+      </div>
+    </Card>
+  );
+}
+
 export function LabStage({
   seedPoint,
   planId,
   onNext,
   onFreeze,
+  anonymous = false,
 }: {
   seedPoint?: string | null;
   planId?: number | null;
   onNext: () => void;
   /** Hands the current mix forward so freezing does not mean re-entering it. */
   onFreeze?: (mix: { weights: Record<string, number>; label?: string }) => void;
+  /**
+   * Rendered for a visitor with no account. Every computation on this screen
+   * already works anonymously — the backend serves the lab without a user —
+   * so the only difference is the shelf, which is the one thing here that has
+   * to be remembered. In place of it, the "keep this" prompt.
+   */
+  anonymous?: boolean;
 }) {
   const [assets, setAssets] = React.useState<LabAsset[]>([]);
   const [families, setFamilies] = React.useState<string[]>([]);
@@ -119,13 +157,15 @@ export function LabStage({
         }
       })
       .catch((err) => !cancelled && setError(err));
-    getLabShelf()
-      .then((res) => !cancelled && setShelf(res.mixes))
-      .catch(() => undefined);
+    if (!anonymous) {
+      getLabShelf()
+        .then((res) => !cancelled && setShelf(res.mixes))
+        .catch(() => undefined);
+    }
     return () => {
       cancelled = true;
     };
-  }, [seedPoint]);
+  }, [seedPoint, anonymous]);
 
   const total = Object.values(weights).reduce((s, v) => s + v, 0);
   const balanced = Math.round(total) === 100;
@@ -297,13 +337,17 @@ export function LabStage({
             </div>
           </Card>
 
-          <LabShelf
-            mixes={shelf}
-            currentWeights={weights}
-            planId={planId ?? null}
-            onChanged={setShelf}
-            onLoad={setWeights}
-          />
+          {anonymous ? (
+            <KeepThis balanced={balanced} />
+          ) : (
+            <LabShelf
+              mixes={shelf}
+              currentWeights={weights}
+              planId={planId ?? null}
+              onChanged={setShelf}
+              onLoad={setWeights}
+            />
+          )}
 
           {notPriced.quality_value && <Caveat>{notPriced.quality_value}</Caveat>}
         </div>

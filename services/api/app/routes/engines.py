@@ -5,6 +5,7 @@ import json
 import time
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Header, Query, Body, UploadFile, File
+from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -4386,7 +4387,7 @@ def analyst_deep_dive_run(
 def analyst_deep_dive_latest(
     symbol: str,
     region: str | None = None,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     row = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
     return {"insight": serialize_row(row) if row else None}
@@ -4396,7 +4397,7 @@ def analyst_deep_dive_latest(
 def analyst_deep_dive_list(
     limit: int = 20,
     region: str | None = None,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     rows = list_latest_deep_insights(user_id=user_id, region=region, limit=limit)
     shaped = [serialize_row(r) for r in rows]
@@ -9218,7 +9219,7 @@ def auto_promote_coverage(
 
 
 @router.get("/forensic/{symbol}")
-def get_forensic(symbol: str, user_id: str = Depends(require_plan("pro"))):
+def get_forensic(symbol: str, user_id: str = Depends(require_plan("pro", v2_free=True))):
     from app.engines.forensic_signals import fetch_forensic_signals
     result = fetch_forensic_signals(symbol.upper())
     if result is None:
@@ -9227,7 +9228,7 @@ def get_forensic(symbol: str, user_id: str = Depends(require_plan("pro"))):
 
 
 @router.get("/insider/{symbol}")
-def get_insider(symbol: str, region: str = "us", user_id: str = Depends(require_plan("pro"))):
+def get_insider(symbol: str, region: str = "us", user_id: str = Depends(require_plan("pro", v2_free=True))):
     from app.engines.insider_engine import fetch_insider_signals, run_insider_refresh
     sym = symbol.upper()
     result = fetch_insider_signals(sym)
@@ -9245,7 +9246,7 @@ def get_insider(symbol: str, region: str = "us", user_id: str = Depends(require_
 
 
 @router.get("/comps/{symbol}")
-def get_comps(symbol: str, region: str = "us", user_id: str = Depends(require_plan("pro"))):
+def get_comps(symbol: str, region: str = "us", user_id: str = Depends(require_plan("pro", v2_free=True))):
     from app.engines.comps_engine import fetch_comps, run_comps_engine
     sym = symbol.upper()
     result = fetch_comps(sym)
@@ -9263,7 +9264,7 @@ def get_comps(symbol: str, region: str = "us", user_id: str = Depends(require_pl
 
 
 @router.get("/forward-model/{symbol}")
-def get_forward_model(symbol: str, region: str = "us", user_id: str = Depends(require_plan("pro"))):
+def get_forward_model(symbol: str, region: str = "us", user_id: str = Depends(require_plan("pro", v2_free=True))):
     from app.engines.forward_model import fetch_forward_model, run_forward_model
     sym = symbol.upper()
     result = fetch_forward_model(sym)
@@ -9309,7 +9310,7 @@ def get_open_questions_route(
 def get_thesis(
     symbol: str,
     region: str = "us",
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     from app.engines.thesis_manager import fetch_thesis
     result = fetch_thesis(symbol.upper(), user_id)
@@ -9321,7 +9322,7 @@ def get_thesis(
 @router.get("/thesis/{symbol}/history")
 def get_thesis_history_route(
     symbol: str,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     from app.engines.thesis_manager import get_thesis_history
     return get_thesis_history(symbol.upper(), user_id)
@@ -9448,7 +9449,7 @@ def _days_since_year_start() -> int:
 @router.get("/portfolio/attribution")
 async def get_portfolio_attribution(
     period: str = "1y",
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     from app.engines.attribution import run_attribution, fetch_attribution
     from app.core.config import settings
@@ -9482,7 +9483,7 @@ async def get_portfolio_attribution(
 async def get_company_knowledge(
     symbol: str,
     knowledge_type: str | None = None,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     from app.engines.knowledge_base import get_knowledge, get_knowledge_summary
     knowledge_types = [knowledge_type] if knowledge_type else None
@@ -10402,7 +10403,7 @@ class BlendRequest(BaseModel):
 @router.post("/valuation/blend", dependencies=[Depends(rate_limit("30/minute"))])
 async def valuation_blend(
     req: BlendRequest,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """Live re-blend of persisted per-method scenario prices. ZERO model runs
     for reweight/reprobability; one DCF per edited scenario for reassume.
@@ -10449,7 +10450,7 @@ class XeRepriceRequest(BaseModel):
 @router.post("/valuation/xe-reprice", dependencies=[Depends(rate_limit("30/minute"))])
 async def valuation_xe_reprice(
     req: XeRepriceRequest,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """Re-price the Expectations Engine's DETERMINISTIC MC-DCF with the user's
     driver overrides → the user's fair-value distribution + Dawo's published
@@ -10485,7 +10486,7 @@ class MonteCarloRequest(BaseModel):
 @router.post("/valuation/monte-carlo", dependencies=[Depends(rate_limit("20/minute"))])
 async def valuation_monte_carlo(
     req: MonteCarloRequest,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """Real Monte-Carlo price distribution over the USER's edited assumptions —
     the on-demand "Run simulation" the Idea Lab fires when the user finishes
@@ -10710,7 +10711,7 @@ class CompareAssumptionsRequest(BaseModel):
 @router.post("/valuation/compare")
 def compare_assumptions_route(
     req: CompareAssumptionsRequest,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """In-app 'Compare to Dawo': diff the user's edited base-case assumptions
     (dialed in on the valuation editor) against Dawo's analyst base and reprice
@@ -10757,7 +10758,7 @@ class DriverCompareRequest(BaseModel):
 @router.post("/valuation/driver-compare")
 def driver_compare_route(
     req: DriverCompareRequest,
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """In-app 'Compare to Dawo' for catalyst odds: re-set named drivers'
     likelihoods and reprice the expected value via the EV overlay
@@ -11146,7 +11147,7 @@ def ipo_calendar_list(
 def ipo_research_detail(
     symbol: str,
     region: str = "us",
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """Full IPO research card — Pro only."""
     from ..engines.ipo_analyst import get_latest_ipo_research
@@ -11186,7 +11187,7 @@ def ipo_info(
 def trigger_ipo_analysis(
     symbol: str,
     region: str = "us",
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """Trigger on-demand IPO analysis — Pro only."""
     from ..engines.ipo_analyst import run_ipo_analyst
@@ -11198,7 +11199,7 @@ def trigger_ipo_analysis(
 def ipo_prospectus_detail(
     symbol: str,
     region: str = "us",
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """S-1 prospectus extracted data — Pro only."""
     from ..engines.ipo_prospectus_engine import get_latest_prospectus
@@ -11277,6 +11278,29 @@ def ipo_scan_s1(
 # the user's own data — the write-path that fills the north-star numerator).
 # ---------------------------------------------------------------------------
 
+@router.get("/entitlements")
+def get_entitlements(request: Request):
+    """What this caller may do, in one call.
+
+    Deliberately readable without an account: an anonymous visitor gets the
+    honest answer that the lab is open and what an account would add. The
+    frontend needs that to describe the limit before someone hits it, rather
+    than after.
+    """
+    from app.engines.entitlements import summary
+    user_id = None
+    try:
+        from app.core.user_scope import get_authenticated_user_id
+        user_id = get_authenticated_user_id(
+            request,
+            request.headers.get("X-User-Id"),
+            request.headers.get("Authorization"),
+        )
+    except Exception:
+        user_id = None  # anonymous is a valid answer here, not a failure
+    return summary(user_id)
+
+
 @router.post("/thesis/examined-conviction")
 def record_examined_conviction_route(
     body: dict = Body(...),
@@ -11287,6 +11311,17 @@ def record_examined_conviction_route(
     sym = (body.get("symbol") or "").strip()
     if not sym:
         raise HTTPException(status_code=400, detail="symbol required")
+
+    # The one capacity check in the product. It limits how many positions a
+    # free record carries at once — never whether someone may revise a view on
+    # a name they already hold, and never an existing record. Authoring itself
+    # is never charged for: gate that and the conviction record, which is the
+    # entire moat, stops being built.
+    from app.engines.entitlements import can_author_conviction
+    verdict = can_author_conviction(user_id, sym)
+    if not verdict.get("allowed"):
+        raise HTTPException(status_code=403, detail=verdict)
+
     res = record_examined_conviction(
         user_id, sym,
         stance_action=body.get("stance_action"),

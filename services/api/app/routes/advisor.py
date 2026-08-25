@@ -3861,7 +3861,7 @@ _MAX_DOC_BYTES = 8 * 1024 * 1024  # 8 MB
 @router.post("/import-document", dependencies=[Depends(rate_limit("20/minute"))])
 async def import_document(
     file: UploadFile = File(...),
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(require_plan("pro", v2_free=True)),
 ):
     """Parse an attached file (.csv/.xlsx/.pdf/.md/.txt) into text for use as
     advisor chat context. Returns the extracted text + metadata; never raises."""

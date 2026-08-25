@@ -70,7 +70,16 @@ def get_request_user_id(
 _TIER_ORDER = {"starter": 0, "investor": 1, "pro": 1}
 
 
-def require_plan(min_tier: str):
+def _demo_reads_as_free() -> bool:
+    """True when demo sessions should be treated as the free tier (pricing v2)."""
+    try:
+        from ..engines.entitlements import pricing_v2_enabled
+        return pricing_v2_enabled()
+    except Exception:
+        return False  # fail toward today's behaviour
+
+
+def require_plan(min_tier: str, *, v2_free: bool = False):
     """
     FastAPI dependency factory. Returns a dependency that enforces a minimum plan tier.
 
@@ -88,6 +97,19 @@ def require_plan(min_tier: str):
     ) -> str:
         if not settings.PLAN_GATING_ENABLED:
             return user_id
+        # Pricing v2 moves the line: stock research — the part a general model
+        # most nearly approximates — comes out from behind the paywall, and the
+        # work with no free substitute (the transition path, portfolio tax,
+        # exports) goes behind it. `v2_free=True` marks a gate that only exists
+        # under the old model; the endpoint is still bounded, but by how many
+        # positions the free record carries rather than by a plan check here.
+        if v2_free:
+            try:
+                from ..engines.entitlements import pricing_v2_enabled
+                if pricing_v2_enabled():
+                    return user_id
+            except Exception:
+                pass  # fall through to the plan check
         # 2026-05-17 — bypass plan gating for demo sessions. The JWT
         # carries `is_demo: True` for users on the demo flow; they're
         # ephemeral, never persist to user_subscriptions, and should
@@ -99,7 +121,13 @@ def require_plan(min_tier: str):
                 token = parts[1].strip() if len(parts) > 1 else ""
                 if token:
                     payload = decode_access_token(token) or {}
-                    if payload.get("is_demo"):
+                    # Under v2 a demo session is a *free* account, not a free
+                    # Pro one. Granting demo full Pro made signing up a
+                    # downgrade — the most generous Dawo was the one that
+                    # forgets you — which is the opposite of what the first
+                    # session should teach. Falling through here lands on the
+                    # tier check below, which reads demo as free.
+                    if payload.get("is_demo") and not _demo_reads_as_free():
                         return user_id
             except Exception:
                 pass  # Fall through to DB-backed plan check

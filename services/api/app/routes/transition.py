@@ -43,6 +43,13 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/transition", tags=["transition"])
 
 
+def _require_feature(user_id: str, feature: str) -> None:
+    """403 when a v2-paid surface is reached without a plan. No-op under v1."""
+    from ..engines.entitlements import feature_denial, has_feature
+    if not has_feature(user_id, feature):
+        raise HTTPException(status_code=403, detail=feature_denial(feature))
+
+
 def _served(payload: dict) -> dict:
     """Stamp the authority envelope, refusing anything that reads as advice."""
     return with_authority(payload)
@@ -365,6 +372,7 @@ async def get_ips(
     plan_id: int, user_id: str = Depends(get_authenticated_user_id)
 ) -> dict:
     """The committed policy, and every version it replaced."""
+    _require_feature(user_id, "policy_statement")
     result = ips_engine.get_ips(user_id, plan_id)
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail=result)
@@ -376,6 +384,7 @@ async def draft_ips(
     plan_id: int, user_id: str = Depends(get_authenticated_user_id)
 ) -> dict:
     """What the statement would say — restating choices, never proposing them."""
+    _require_feature(user_id, "policy_statement")
     return _or_400(ips_engine.draft_ips(user_id, plan_id))
 
 
@@ -394,6 +403,7 @@ async def commit_ips(
     user_id: str = Depends(get_authenticated_user_id),
 ) -> dict:
     """Freeze a policy statement. Supersedes the last one and keeps it."""
+    _require_feature(user_id, "policy_statement")
     return _or_400(ips_engine.commit_ips(
         user_id, plan_id, payload.rationale,
         drift_band_pct=payload.drift_band_pct,
@@ -554,6 +564,7 @@ async def get_path(
     user_id: str = Depends(get_authenticated_user_id),
 ) -> dict:
     """Routes from the current position to the target the user authored."""
+    _require_feature(user_id, "transition_path")
     try:
         options = tuple(
             int(part) for part in years.split(",") if part.strip().isdigit()

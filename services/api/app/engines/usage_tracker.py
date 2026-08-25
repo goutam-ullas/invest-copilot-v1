@@ -112,6 +112,18 @@ def check_limit(user_id: str, feature: str) -> dict:
     if feature not in _FEATURE_MAP:
         return {"allowed": True, "used": 0, "limit": 999}
 
+    # Pricing v2 charges for the breadth of the kept record, not for how often
+    # you use the product. A daily cap on research throttles the exact act the
+    # north star counts, and punishes the engaged user hardest while leaving
+    # the idle one untouched — so under v2 there is no daily cap at all.
+    # Capacity is enforced where a conviction is authored, not here.
+    try:
+        from .entitlements import pricing_v2_enabled
+        if pricing_v2_enabled():
+            return {"allowed": True, "used": 0, "limit": -1, "model": "v2_breadth"}
+    except Exception:
+        pass  # fall through to the daily model
+
     # Pro users bypass all limits. Demo sessions read as Pro here too — see
     # the demo branch in `billing.get_user_plan` (2026-07-30).
     try:

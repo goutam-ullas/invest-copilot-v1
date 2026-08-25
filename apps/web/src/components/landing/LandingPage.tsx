@@ -1,5 +1,10 @@
 import { DemoCycler, FaqAccordion, HashScroller, MobileMenuToggle } from "./LandingInteractive";
 
+// Pricing v2 — thinking is free, remembering is paid. Kept in step with the
+// backend's PRICING_V2_ENABLED: the front door and the paywall have to move
+// together, or the landing page promises a lab the app will not open.
+const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 === "1";
+
 // ─── Static data ────────────────────────────────────────────────────────────
 // NOTE: pricing stays hidden during beta — access is not price-gated yet.
 // The "free during beta" framing stands in for a plan comparison.
@@ -215,7 +220,9 @@ export function LandingPage() {
           <a href="/blog" className="landingNavLink">Blog</a>
           <a href="/login" className="landingNavLink">Sign in</a>
           <a href="/contact" className="landingNavGhost">Get in touch</a>
-          <a href="/demo" className="landingNavCta">See it live</a>
+          <a href={PRICING_V2 ? "/lab" : "/demo"} className="landingNavCta">
+            {PRICING_V2 ? "Open the lab" : "See it live"}
+          </a>
         </div>
         <MobileMenuToggle />
       </nav>
@@ -233,12 +240,29 @@ export function LandingPage() {
               analyst would catch. Dawo does the institutional work — valuation, accounting red flags, the
               downside — on everything you own or research, in plain English. You still make the call.
             </p>
-            <div className="landingCtas">
-              <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
-              <a href="/signup" className="landingHeroSecondary">or create a free account →</a>
-            </div>
+            {/* The front door.
+                Under pricing v2 the primary CTA is the lab, not the demo. The
+                lab is genuinely open — the backend serves it with no user at
+                all — so this is the shortest path from arriving to learning
+                something true, and it asks for nothing. The demo stays as the
+                second link rather than being retired outright: it is currently
+                the best-converting asset here, and replacing it should be a
+                measured decision rather than an assumed one. */}
+            {PRICING_V2 ? (
+              <div className="landingCtas">
+                <a href="/lab" className="landingCtaPrimary">Build a mix — no signup</a>
+                <a href="/demo" className="landingHeroSecondary">or explore a sample portfolio →</a>
+              </div>
+            ) : (
+              <div className="landingCtas">
+                <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
+                <a href="/signup" className="landingHeroSecondary">or create a free account →</a>
+              </div>
+            )}
             <p style={{ marginTop: 14, fontSize: "0.78rem", color: "var(--muted)" }}>
-              Free during beta · then Pro $19/mo, free tier stays · Read-only broker access · Not financial advice
+              {PRICING_V2
+                ? "Free tier with no time limit · Pro $19/mo when your record outgrows it · Read-only broker access · Not financial advice"
+                : "Free during beta · then Pro $19/mo, free tier stays · Read-only broker access · Not financial advice"}
             </p>
           </div>
           <div className="landingHeroArtifact">
