@@ -66,7 +66,6 @@ const ICON = {
 const NAV_ITEMS: NavItem[] = [
   { label: VIEW_TITLES.updates, view: "updates", screen: "updates", icon: ICON.today },
   { label: VIEW_TITLES.portfolio, view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
-  { label: VIEW_TITLES.positions, view: "positions", icon: ICON.positions },
   // Transition is the research surface: frontiers, what each has lived
   // through, and the path to one you choose.
   { label: VIEW_TITLES.plan, view: "plan", screen: "strategy", icon: ICON.plan },

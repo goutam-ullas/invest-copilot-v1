@@ -99,7 +99,9 @@ def test_a_new_plan_has_no_target(db_engine):
     assert created["ok"] is True
     assert created["plan"]["target"] is None
     assert created["plan"]["rationale"] is None
-    assert created["plan"]["stage"] == "lab"
+    # Opens on the diagnosis, not the lab. Starting at the lab asked someone
+    # to design a portfolio before seeing anything about the one they hold.
+    assert created["plan"]["stage"] == "position"
 
 
 def test_the_snapshot_is_frozen_at_creation(db_engine):

@@ -1518,10 +1518,6 @@ export function AppLayout() {
                   <Icon name="portfolio" size={18} strokeWidth={1.5} />
                   Portfolio
                 </button>
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("portfolio"); changeView("positions"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                  <Icon name="positions" size={18} strokeWidth={1.5} />
-                  Positions
-                </button>
                 {/* Macro Desk (rd): Deploy (the activation wedge, lead it) —
                     Markets (the READ front page) is demoted to last (after IPOs,
                     below) to mirror the desktop rail order. Both replace the old

@@ -36,10 +36,18 @@ log = logging.getLogger(__name__)
 
 ENGINE_VERSION = "transition_plan:v1"
 
-# "position" was dropped: it duplicated the Portfolio and Positions surfaces,
-# which do it better. The flow now starts where it is actually useful — at the
-# frontier — and "build" is where a mix off the frontier gets tried.
-STAGES = ("lab", "target", "path", "tracking")
+# "position" was dropped once, as duplicating the Portfolio and Positions
+# surfaces. That was right about the duplication and wrong about the cost: it
+# removed the on-ramp for the person who already owns things, which is most
+# people, and left a flow that starts blank-slate. Positions has since been
+# folded into Portfolio, so there is one diagnosis surface, and this stage is
+# its entry point inside the plan.
+#
+# Diagnosis before target. The rail used to start at the lab, which asks
+# someone to design a portfolio before they have seen what is wrong with the
+# one they have — the hard question first. `position` is stage one again, and
+# it is the only stage that needs nothing decided to be useful.
+STAGES = ("position", "lab", "target", "path", "tracking")
 
 # Concentration bands. Descriptive only: a band is a fact about the
 # portfolio, not a verdict on it, and none of them carries an instruction.
@@ -192,7 +200,7 @@ def create_plan(
                     "INSERT INTO transition_plan "
                     "(user_id, account_id, name, stage, residence, base_currency, "
                     " snapshot_json, created_at, updated_at) "
-                    "VALUES (:uid, :acct, :name, 'lab', :res, :ccy, :snap, :now, :now)"
+                    "VALUES (:uid, :acct, :name, 'position', :res, :ccy, :snap, :now, :now)"
                 ),
                 {
                     "uid": user_id, "acct": account_id, "name": name,
