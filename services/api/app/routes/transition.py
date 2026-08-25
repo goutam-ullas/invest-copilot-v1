@@ -32,6 +32,7 @@ from ..engines.lab import analogue as lab_analogue
 from ..engines.lab import dispersion as lab_dispersion
 from ..engines.lab import scenario as lab_scenario
 from ..engines.lab import shelf as lab_shelf
+from ..engines.lab import overlay as lab_overlay
 from ..engines.lab import stress as lab_stress
 from ..engines.frontier import translation as frontier_translation
 from ..engines.transition import path as path_engine
@@ -216,6 +217,45 @@ async def lab_run_backtest(payload: BacktestRequest = Body(...)) -> dict:
     if payload.include_stress:
         result["stress"] = lab_stress.run_stress(result.get("monthly_path") or [])
     return _served(result)
+
+
+# --- Overlays -----------------------------------------------------------------
+#
+# An overlay is research the fund built, offered for someone else to test. It
+# is a dial on a sleeve rather than a twelfth asset, because that is how the
+# research measured it. Nothing here is admitted and no dose is selected —
+# the payload says so in its own status block rather than in a footnote.
+
+@router.get("/lab/overlays")
+async def lab_overlays() -> dict:
+    """Every overlay the lab can dose, with what each one is and is not."""
+    return _or_400(lab_overlay.list_overlays())
+
+
+@router.get("/lab/overlay/{overlay_id}")
+async def lab_overlay_detail(overlay_id: str) -> dict:
+    """One overlay: its active-return record and the measured dose ladder."""
+    loaded = lab_overlay.get_overlay()
+    if loaded.get("ok") and overlay_id != loaded.get("overlay_id"):
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "unknown_overlay", "supported": [loaded.get("overlay_id")]},
+        )
+    return _or_400(loaded)
+
+
+class OverlayRequest(BaseModel):
+    weights: dict[str, float] = Field(..., description="Asset id to weight")
+    dose: float = Field(..., ge=0.0, le=0.5)
+    overlay_id: str = Field("quality_value", max_length=40)
+
+
+@router.post("/lab/overlay-apply")
+async def lab_overlay_apply(payload: OverlayRequest = Body(...)) -> dict:
+    """What a dose does to this mix — exposure, measured cell, arithmetic."""
+    return _or_400(lab_overlay.apply_overlay(
+        payload.weights, payload.dose, overlay_id=payload.overlay_id,
+    ))
 
 
 class LabCompareRequest(BaseModel):

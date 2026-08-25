@@ -149,7 +149,8 @@ NOT_PRICED = {
     "quality_value": (
         "Quality-value is measured in the research as an *overlay on equity* — a "
         "dose of the equity sleeve, not a sleeve of its own — so it has no "
-        "standalone return series to combine here."
+        "standalone return series to sit beside these. It is available as a dial "
+        "on the global equity sleeve instead, which is how it was measured."
     ),
     "private_equity": "No return series, and reported marks are not returns.",
     "real_estate": "No series in the warehouse that is not already inside global equity.",

@@ -39,6 +39,7 @@ import { Card, Caveat, ErrorNote, SectionHeading, Stat, pct, signedPct } from ".
 import { GrowthCurve, StressBars } from "./LabCharts";
 import { ForwardPanel } from "./ForwardPanel";
 import { LabShelf } from "./LabShelf";
+import { OverlayDial, OverlayEvidence, useOverlay } from "./OverlayDial";
 import { primaryButton } from "./shared";
 
 const FAMILY_COLOUR: Record<string, string> = {
@@ -143,6 +144,7 @@ export function LabStage({
   const [horizon, setHorizon] = React.useState<Horizon>("instruments");
   const [century, setCentury] = React.useState<CenturyView | null>(null);
   const [shelf, setShelf] = React.useState<SavedMix[]>([]);
+  const [dose, setDose] = React.useState(0);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -171,6 +173,10 @@ export function LabStage({
 
   const total = Object.values(weights).reduce((s, v) => s + v, 0);
   const balanced = Math.round(total) === 100;
+
+  // The overlay is a dial on the equity sleeve, not a twelfth asset, so it
+  // rides alongside the weights rather than inside them.
+  const { overlay, applied } = useOverlay(weights, dose, balanced);
 
   React.useEffect(() => {
     if (!balanced) return;
@@ -351,7 +357,7 @@ export function LabStage({
             />
           )}
 
-          {notPriced.quality_value && <Caveat>{notPriced.quality_value}</Caveat>}
+          <OverlayDial dose={dose} onChange={setDose} overlay={overlay} applied={applied} />
         </div>
 
         <div style={{ display: "grid", gap: SPACE.xl, alignContent: "start" }}>
@@ -522,12 +528,24 @@ export function LabStage({
                 </Card>
               )}
 
+              {/* The overlay's own evidence, kept apart from the mix's backtest —
+                  the dose is not in the instrument series above and saying so
+                  matters more than putting the two in one table. */}
+              <OverlayEvidence overlay={overlay} applied={applied} />
+
               <Card>
                 <div style={{ display: "grid", gap: SPACE.md }}>
                   <div style={TYPE.microLabel}>What shapes these numbers</div>
                   {result.notes.map((note) => (
                     <Caveat key={note}>{note}</Caveat>
                   ))}
+                  {dose > 0 && (
+                    <Caveat>
+                      The figures above are the mix <em>without</em> the quality-value
+                      overlay — it has no instrument series, so it cannot be inside a
+                      backtest run on funds. Its effect is measured separately, in the panel above.
+                    </Caveat>
+                  )}
                 </div>
               </Card>
             </>

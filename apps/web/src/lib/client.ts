@@ -5514,6 +5514,128 @@ export async function runLabBacktest(body: {
   }, { requireAuth: false });
 }
 
+// --- Overlays: fund research offered for someone else to test -----------------
+
+export type OverlayStatus = {
+  admitted: boolean;
+  dose_selected: boolean;
+  evidence_state: string;
+  headline: string;
+  expectation: string;
+};
+
+export type OverlayLadderCell = {
+  point: string;
+  name: string;
+  dose: number;
+  equity_share: number;
+  overlay_share_of_portfolio: number;
+  historical: {
+    annualised_return: number;
+    volatility: number;
+    sharpe: number;
+    max_drawdown: number;
+    worst_quarter: number;
+    longest_underwater_quarters: number;
+    observations: number;
+    years: number;
+    delta_vs_no_overlay: {
+      annualised_return: number;
+      volatility: number;
+      sharpe: number;
+      max_drawdown: number;
+    };
+    return_interval_95: { lower: number; upper: number };
+  };
+  named_events: Record<string, number>;
+  largest_single_name_of_portfolio: number | null;
+};
+
+export type OverlayActiveReturn = {
+  annual_mean: number;
+  interval_95: { lower: number; upper: number };
+  contains_zero: boolean;
+  tracking_error: number;
+  information_ratio: number;
+  quarters_ahead: number;
+  quarters_behind: number;
+  best_quarter: number;
+  worst_quarter: number;
+  worst_four_quarter_run: { value: number; started: string };
+  span: string;
+  observations: number;
+  in_crisis: number;
+  in_strong_equity_markets: number;
+  in_2022_inflation: number;
+  basis: string;
+};
+
+export type Overlay = {
+  ok: boolean;
+  overlay_id: string;
+  label: string;
+  base_asset: string;
+  doses: number[];
+  what_it_is: string;
+  status: OverlayStatus;
+  active_return: OverlayActiveReturn;
+  measured_window: {
+    span: string;
+    observations: number;
+    per_unit_annual_return: number;
+    per_unit_range: [number, number];
+    note: string;
+  };
+  ladder: OverlayLadderCell[];
+  measured_points: string[];
+  limitations: string[];
+};
+
+export type OverlayApplied = {
+  ok: boolean;
+  overlay_id: string;
+  label?: string;
+  dose: number;
+  applicable: boolean;
+  not_applicable_reason?: string;
+  exposure?: {
+    base_asset: string;
+    base_weight: number;
+    overlay_share_of_portfolio: number;
+    remaining_broad_equity: number;
+    basis: string;
+  };
+  expected_effect?: {
+    annual_return_change: number;
+    interval_95: { lower: number; upper: number };
+    contains_zero: boolean;
+    in_measured_window: number;
+    kind: string;
+    basis: string;
+  };
+  measured_cell: OverlayLadderCell | null;
+  measured_cell_absence_reason: string | null;
+  status: OverlayStatus;
+  active_return?: OverlayActiveReturn;
+  limitations?: string[];
+};
+
+export async function getLabOverlay(overlayId = "quality_value"): Promise<Overlay> {
+  return fetchJson(`/transition/lab/overlay/${overlayId}`, undefined, { requireAuth: false });
+}
+
+export async function applyLabOverlay(body: {
+  weights: Record<string, number>;
+  dose: number;
+  overlay_id?: string;
+}): Promise<OverlayApplied> {
+  return fetchJson("/transition/lab/overlay-apply", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }, { requireAuth: false });
+}
+
 export async function compareLabMixes(
   mixes: { weights: Record<string, number>; label: string }[]
 ): Promise<{

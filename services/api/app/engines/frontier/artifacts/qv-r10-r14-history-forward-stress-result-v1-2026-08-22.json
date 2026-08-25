@@ -1,0 +1,4585 @@
+{
+  "artifact": "qv_r10_r14_history_forward_stress_result_v1",
+  "as_of_date": "2026-08-22",
+  "configurations": {
+    "R10_Q00": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.0,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.03793459678599387,
+          "lower": 0.0043500710733799805,
+          "upper": 0.07176691400968727
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0043500710733799805,
+          "p50": 0.03793459678599387,
+          "p95": 0.07176691400968727
+        }
+      },
+      "global_equity_weight": 0.5409090909090909,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": 0.0,
+          "cagr": 0.0,
+          "cash_sharpe": 0.0,
+          "maximum_drawdown": 0.0
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.08448102298004852,
+          "best_quarter": 0.10750539650390123,
+          "cagr": 0.07769932564177262,
+          "cash_sharpe": 0.8776863887771854,
+          "downside_deviation": 0.09482110412969239,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.1258780289866238,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.08915877536786913,
+          "quarterly_var_95": -0.06167933981313708,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.1258780289866238,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.0602004822263795,
+              "upper": 0.10769333873318919
+            },
+            "cagr": {
+              "lower": 0.036504260830675886,
+              "upper": 0.11538816845327987
+            },
+            "maximum_drawdown": {
+              "lower": -0.21632602771237686,
+              "upper": -0.06539173429910916
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.09183186069168324,
+          "best_quarter": 0.10750539650390123,
+          "cagr": 0.06586526920880686,
+          "cash_sharpe": 0.6690539698604735,
+          "downside_deviation": 0.09596870485965482,
+          "longest_underwater_quarters": 11,
+          "maximum_drawdown": -0.241665904633806,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.10267131725268827,
+          "quarterly_var_95": -0.06863618285473873,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.12933264240920872,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.2642414141726499,
+            "median_cagr": 0.06607977150681787,
+            "minimum_cagr": -0.0948124191545533,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.07900558297422378,
+            "median_cagr": 0.06836015988222222,
+            "minimum_cagr": 0.05713444867718698,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.1344471017234814,
+            "median_cagr": 0.06447963726942907,
+            "minimum_cagr": 0.005779509332872301,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.10045968727158594,
+            "median_cagr": 0.07214137211007987,
+            "minimum_cagr": 0.015514930265883242,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.0919953486069498,
+            "median_cagr": 0.07035426354230201,
+            "minimum_cagr": 0.04603569191845769,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.1258780289866238,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.1258780289866238
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.2049043289786121,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.241665904633806,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.241665904633806
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.0948124191545533,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.0948124191545533
+        },
+        "q4_2018": {
+          "cumulative_return": -0.06539173429910916,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.06539173429910916
+        }
+      },
+      "point": "R10",
+      "qv_dose_of_equity": 0.0,
+      "qv_weight_of_nav": 0.0,
+      "remaining_global_equity_weight": 0.5409090909090909,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.05,
+        "cash": 0.07727272727272727,
+        "global_equity": 0.5409090909090909,
+        "gold": 0.07727272727272727,
+        "inflation_linked_bonds": 0.07727272727272727,
+        "nominal_bonds": 0.17727272727272728
+      }
+    },
+    "R10_Q05": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.0035756605913062,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.038042942627250914,
+          "lower": 0.0042360975644372845,
+          "upper": 0.07209757920114405
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0043500710733799805,
+          "p50": 0.03793459678599387,
+          "p95": 0.07176691400968727
+        }
+      },
+      "global_equity_weight": 0.5409090909090909,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -9.159652697794674e-05,
+          "cagr": 0.00044202121777026093,
+          "cash_sharpe": 0.005789841395406836,
+          "maximum_drawdown": 0.001047022340626813
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.08438942645307057,
+          "best_quarter": 0.10810410178270435,
+          "cagr": 0.07814134685954288,
+          "cash_sharpe": 0.8834762301725922,
+          "downside_deviation": 0.09432578599353023,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.124831006645997,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.08868428975696792,
+          "quarterly_var_95": -0.061510713085149285,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.12483100664599694,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.061228997604215775,
+              "upper": 0.1051853473997425
+            },
+            "cagr": {
+              "lower": 0.03429011816951762,
+              "upper": 0.11599823894944293
+            },
+            "maximum_drawdown": {
+              "lower": -0.223946847367642,
+              "upper": -0.06498091767867198
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.09158960270476486,
+          "best_quarter": 0.10810410178270435,
+          "cagr": 0.06622172952283045,
+          "cash_sharpe": 0.6742640029581063,
+          "downside_deviation": 0.09537756452198412,
+          "longest_underwater_quarters": 11,
+          "maximum_drawdown": -0.23961803858944997,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.10210280571453656,
+          "quarterly_var_95": -0.06835892585894081,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.12787490019444767,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.2638517983004316,
+            "median_cagr": 0.0665225870486772,
+            "minimum_cagr": -0.09572034207211699,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.07948402238097185,
+            "median_cagr": 0.06891437222640617,
+            "minimum_cagr": 0.057508065868590696,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.13411338825100638,
+            "median_cagr": 0.06508778166881435,
+            "minimum_cagr": 0.006686109311121902,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.10070567682226605,
+            "median_cagr": 0.07251141236939562,
+            "minimum_cagr": 0.016005761509038097,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09232335170810102,
+            "median_cagr": 0.07072193017243555,
+            "minimum_cagr": 0.04679686830243446,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.124831006645997,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.124831006645997
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.20484625447429683,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.23961803858944997,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.23961803858944997
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.09572034207211699,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.09572034207211699
+        },
+        "q4_2018": {
+          "cumulative_return": -0.06498091767867187,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.06498091767867187
+        }
+      },
+      "point": "R10",
+      "qv_dose_of_equity": 0.05,
+      "qv_weight_of_nav": 0.027045454545454546,
+      "remaining_global_equity_weight": 0.5138636363636363,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.05,
+        "cash": 0.07727272727272727,
+        "global_equity": 0.5409090909090909,
+        "gold": 0.07727272727272727,
+        "inflation_linked_bonds": 0.07727272727272727,
+        "nominal_bonds": 0.17727272727272728
+      }
+    },
+    "R10_Q10": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.0071513211826124,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.03815128846850797,
+          "lower": 0.0041221240554945885,
+          "upper": 0.07242824439260086
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0043500710733799805,
+          "p50": 0.03793459678599387,
+          "p95": 0.07176691400968727
+        }
+      },
+      "global_equity_weight": 0.5409090909090909,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00016913372839186258,
+          "cagr": 0.0008829638541367757,
+          "cash_sharpe": 0.011443974498808851,
+          "maximum_drawdown": 0.002094044681253626
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.08431188925165665,
+          "best_quarter": 0.10870280706150749,
+          "cagr": 0.0785822894959094,
+          "cash_sharpe": 0.8891303632759943,
+          "downside_deviation": 0.09383640881371694,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.12378398430537019,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.08820980414606673,
+          "quarterly_var_95": -0.06134208635716149,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.12378398430537009,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.06100713421282784,
+              "upper": 0.10601907096091456
+            },
+            "cagr": {
+              "lower": 0.0367430877136336,
+              "upper": 0.1196309831551533
+            },
+            "maximum_drawdown": {
+              "lower": -0.21293327285406793,
+              "upper": -0.06457010105823469
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.09135963184002423,
+          "best_quarter": 0.10870280706150749,
+          "cagr": 0.06657705158845229,
+          "cash_sharpe": 0.6794102832130414,
+          "downside_deviation": 0.09479257180088754,
+          "longest_underwater_quarters": 11,
+          "maximum_drawdown": -0.23756717867012178,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.10153429417638485,
+          "quarterly_var_95": -0.06808166886314287,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.1264171579796866,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.26346110972431047,
+            "median_cagr": 0.0680587945151071,
+            "minimum_cagr": -0.09662772869305569,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.07996139014828607,
+            "median_cagr": 0.06946754771621999,
+            "minimum_cagr": 0.05788056977903655,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.13377826935345016,
+            "median_cagr": 0.06569558413681342,
+            "minimum_cagr": 0.00759250600086725,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.10094999127229198,
+            "median_cagr": 0.0728800977186812,
+            "minimum_cagr": 0.01649603414115064,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09264987073661524,
+            "median_cagr": 0.07108851208641676,
+            "minimum_cagr": 0.047557532974022765,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.12378398430537008,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.12378398430537008
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.20478712686752365,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.23756717867012178,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.23756717867012178
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.09662772869305569,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.09662772869305569
+        },
+        "q4_2018": {
+          "cumulative_return": -0.06457010105823457,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.06457010105823457
+        }
+      },
+      "point": "R10",
+      "qv_dose_of_equity": 0.1,
+      "qv_weight_of_nav": 0.05409090909090909,
+      "remaining_global_equity_weight": 0.4868181818181818,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.05,
+        "cash": 0.07727272727272727,
+        "global_equity": 0.5409090909090909,
+        "gold": 0.07727272727272727,
+        "inflation_linked_bonds": 0.07727272727272727,
+        "nominal_bonds": 0.17727272727272728
+      }
+    },
+    "R10_Q15": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.010726981773918598,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.03825963430976501,
+          "lower": 0.004008150546551892,
+          "upper": 0.07275890958405765
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0043500710733799805,
+          "p50": 0.03793459678599387,
+          "p95": 0.07176691400968727
+        }
+      },
+      "global_equity_weight": 0.5409090909090909,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.0002325727861623994,
+          "cagr": 0.0013228276691807928,
+          "cash_sharpe": 0.01695878172715526,
+          "maximum_drawdown": 0.0031410670218804393
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.08424845019388612,
+          "best_quarter": 0.10930151234031062,
+          "cagr": 0.07902215331095341,
+          "cash_sharpe": 0.8946451705043407,
+          "downside_deviation": 0.09335306602167506,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.12273696196474337,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.08773531853516554,
+          "quarterly_var_95": -0.0611734596291737,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.12273696196474322,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.060499209676230604,
+              "upper": 0.106391894239987
+            },
+            "cagr": {
+              "lower": 0.03319936739061815,
+              "upper": 0.11771120605714726
+            },
+            "maximum_drawdown": {
+              "lower": -0.22210485716613826,
+              "upper": -0.06415928443779728
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.09114204110662112,
+          "best_quarter": 0.10930151234031062,
+          "cagr": 0.06693123557216385,
+          "cash_sharpe": 0.6844895481691238,
+          "downside_deviation": 0.09421384121180419,
+          "longest_underwater_quarters": 11,
+          "maximum_drawdown": -0.2355133230175347,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.10096578263823312,
+          "quarterly_var_95": -0.06780441186734495,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.12495941576492556,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.2630693490458387,
+            "median_cagr": 0.06959652844771513,
+            "minimum_cagr": -0.09753457914370933,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.08043768581633914,
+            "median_cagr": 0.0700196859734954,
+            "minimum_cagr": 0.05825196018970069,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.13344174703134737,
+            "median_cagr": 0.06626547410798733,
+            "minimum_cagr": 0.008498698822442918,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.1011926308037916,
+            "median_cagr": 0.07324742792939265,
+            "minimum_cagr": 0.016985747923048855,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09297490578224266,
+            "median_cagr": 0.07145400934622381,
+            "minimum_cagr": 0.048317685500845586,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.12273696196474326,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.12273696196474326
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.2047269459100114,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.2355133230175347,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.2355133230175347
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.09753457914370933,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.09753457914370933
+        },
+        "q4_2018": {
+          "cumulative_return": -0.06415928443779728,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.06415928443779728
+        }
+      },
+      "point": "R10",
+      "qv_dose_of_equity": 0.15,
+      "qv_weight_of_nav": 0.08113636363636363,
+      "remaining_global_equity_weight": 0.4597727272727272,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.05,
+        "cash": 0.07727272727272727,
+        "global_equity": 0.5409090909090909,
+        "gold": 0.07727272727272727,
+        "inflation_linked_bonds": 0.07727272727272727,
+        "nominal_bonds": 0.17727272727272728
+      }
+    },
+    "R10_Q20": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.0143026423652248,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.038367980151022066,
+          "lower": 0.0038941770376091957,
+          "upper": 0.07308957477551445
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0043500710733799805,
+          "p50": 0.03793459678599387,
+          "p95": 0.07176691400968727
+        }
+      },
+      "global_equity_weight": 0.5409090909090909,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00028188183393891564,
+          "cagr": 0.0017616124222172846,
+          "cash_sharpe": 0.022330837367192435,
+          "maximum_drawdown": 0.004188089362507474
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.0841991411461096,
+          "best_quarter": 0.10990021761911374,
+          "cagr": 0.0794609380639899,
+          "cash_sharpe": 0.9000172261443778,
+          "downside_deviation": 0.09287585182960041,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.12168993962411634,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.08726083292426434,
+          "quarterly_var_95": -0.061004832901185906,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.12168993962411637,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.05999930780964709,
+              "upper": 0.10590242874071656
+            },
+            "cagr": {
+              "lower": 0.0358156989992862,
+              "upper": 0.11767132492019197
+            },
+            "maximum_drawdown": {
+              "lower": -0.22101292602538197,
+              "upper": -0.06374846781735999
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.09093691937285654,
+          "best_quarter": 0.10990021761911374,
+          "cagr": 0.0672842816384176,
+          "cash_sharpe": 0.6894985684836259,
+          "downside_deviation": 0.09364148885998747,
+          "longest_underwater_quarters": 11,
+          "maximum_drawdown": -0.23345646977436474,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.10039727110008143,
+          "quarterly_var_95": -0.06752715487154701,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.12350167355016449,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.26267651686684057,
+            "median_cagr": 0.0711357893579152,
+            "minimum_cagr": -0.09844089355040642,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.08091290892470715,
+            "median_cagr": 0.07057078661919136,
+            "minimum_cagr": 0.05862223688111623,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.133103823282696,
+            "median_cagr": 0.06681014979934541,
+            "minimum_cagr": 0.00940468719522003,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.1014335955994794,
+            "median_cagr": 0.07361340277319361,
+            "minimum_cagr": 0.017474902614735388,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09329845693460315,
+            "median_cagr": 0.07181842201313327,
+            "minimum_cagr": 0.049077325449501386,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.12168993962411634,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.12168993962411634
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.20466571135347977,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.23345646977436474,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.23345646977436474
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.09844089355040642,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.09844089355040642
+        },
+        "q4_2018": {
+          "cumulative_return": -0.06374846781735999,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.06374846781735999
+        }
+      },
+      "point": "R10",
+      "qv_dose_of_equity": 0.2,
+      "qv_weight_of_nav": 0.10818181818181818,
+      "remaining_global_equity_weight": 0.43272727272727274,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.05,
+        "cash": 0.07727272727272727,
+        "global_equity": 0.5409090909090909,
+        "gold": 0.07727272727272727,
+        "inflation_linked_bonds": 0.07727272727272727,
+        "nominal_bonds": 0.17727272727272728
+      }
+    },
+    "R10_Q30": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.021453963547837195,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.038584671833536165,
+          "lower": 0.0036662300197238037,
+          "upper": 0.07375090515842804
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0043500710733799805,
+          "p50": 0.03793459678599387,
+          "p95": 0.07176691400968727
+        }
+      },
+      "global_equity_weight": 0.5409090909090909,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00033801765321164745,
+          "cagr": 0.002635943775723515,
+          "cash_sharpe": 0.032634010402567304,
+          "maximum_drawdown": 0.006282134043761212
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.08414300532683687,
+          "best_quarter": 0.11109762817672,
+          "cagr": 0.08033526941749614,
+          "cash_sharpe": 0.9103203991797527,
+          "downside_deviation": 0.0919401897454568,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.1195958949428626,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.08631186170246197,
+          "quarterly_var_95": -0.06066757944521032,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.11959589494286264,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.060942329248696164,
+              "upper": 0.10708861597163102
+            },
+            "cagr": {
+              "lower": 0.03686258694879415,
+              "upper": 0.11968127699924443
+            },
+            "maximum_drawdown": {
+              "lower": -0.223374590835179,
+              "upper": -0.06292683457648551
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.09056441665101499,
+          "best_quarter": 0.11109762817672,
+          "cagr": 0.06798696066623555,
+          "cash_sharpe": 0.6992931711928733,
+          "downside_deviation": 0.09251639105750802,
+          "longest_underwater_quarters": 11,
+          "maximum_drawdown": -0.22933376309180897,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.09926024802377799,
+          "quarterly_var_95": -0.06697264087995115,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.12058618912064238,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.26188764041591495,
+            "median_cagr": 0.0742188941549593,
+            "minimum_cagr": -0.1002519147371903,
+            "overlapping_count": 52,
+            "positive_rate": 0.8653846153846154,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.0818601356177282,
+            "median_cagr": 0.07166987355535259,
+            "minimum_cagr": 0.0593594482251496,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.13242377948513329,
+            "median_cagr": 0.06786290259333982,
+            "minimum_cagr": 0.011216048267067125,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.10191050171723148,
+            "median_cagr": 0.07441775830546016,
+            "minimum_cagr": 0.018451533763383043,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09394110791737975,
+            "median_cagr": 0.07282683068723039,
+            "minimum_cagr": 0.0505950658736074,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.1195958949428626,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.1195958949428626
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.20454008045023486,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.22933376309180897,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.22933376309180897
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.1002519147371903,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.1002519147371903
+        },
+        "q4_2018": {
+          "cumulative_return": -0.06292683457648551,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.06292683457648551
+        }
+      },
+      "point": "R10",
+      "qv_dose_of_equity": 0.3,
+      "qv_weight_of_nav": 0.16227272727272726,
+      "remaining_global_equity_weight": 0.3786363636363636,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.05,
+        "cash": 0.07727272727272727,
+        "global_equity": 0.5409090909090909,
+        "gold": 0.07727272727272727,
+        "inflation_linked_bonds": 0.07727272727272727,
+        "nominal_bonds": 0.17727272727272728
+      }
+    },
+    "R10_Q50": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.03575660591306199,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.03901805519856436,
+          "lower": 0.003210335983953019,
+          "upper": 0.07507356592425521
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0043500710733799805,
+          "p50": 0.03793459678599387,
+          "p95": 0.07176691400968727
+        }
+      },
+      "global_equity_weight": 0.5409090909090909,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00028011370821498516,
+          "cagr": 0.004371647064574935,
+          "cash_sharpe": 0.051400106277786795,
+          "maximum_drawdown": 0.010470223406268686
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.08420090927183353,
+          "best_quarter": 0.11349244929193252,
+          "cagr": 0.08207097270634756,
+          "cash_sharpe": 0.9290864950549722,
+          "downside_deviation": 0.090146630414883,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.11540780558035513,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.08441391925885718,
+          "quarterly_var_95": -0.05999307253325915,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.11540780558035518,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.061753162637001605,
+              "upper": 0.10552468756238301
+            },
+            "cagr": {
+              "lower": 0.039238303338363686,
+              "upper": 0.12129861833486157
+            },
+            "maximum_drawdown": {
+              "lower": -0.21749664957183712,
+              "upper": -0.06162538363903014
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.08997245094840345,
+          "best_quarter": 0.11349244929193252,
+          "cagr": 0.06937867072474901,
+          "cash_sharpe": 0.7179028937270263,
+          "downside_deviation": 0.09034801162390077,
+          "longest_underwater_quarters": 9,
+          "maximum_drawdown": -0.22105229702486617,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.09698620187117114,
+          "quarterly_var_95": -0.06586361289675943,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.11540780558035518,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.2632618734930827,
+            "median_cagr": 0.07619602745271203,
+            "minimum_cagr": -0.1038675301405213,
+            "overlapping_count": 52,
+            "positive_rate": 0.8653846153846154,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.08374169796352482,
+            "median_cagr": 0.0738555793153437,
+            "minimum_cagr": 0.06082049655543553,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.13451255475618118,
+            "median_cagr": 0.06985322024548224,
+            "minimum_cagr": 0.014836291371296273,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.1028442252284898,
+            "median_cagr": 0.0771313242087952,
+            "minimum_cagr": 0.020398076327570624,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.0952086070936613,
+            "median_cagr": 0.07531640307517207,
+            "minimum_cagr": 0.053624376601449475,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.11540780558035513,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.11540780558035513
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.2042761645311666,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.22105229702486617,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.22105229702486617
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.1038675301405213,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.1038675301405213
+        },
+        "q4_2018": {
+          "cumulative_return": -0.06128356809473634,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.06128356809473634
+        }
+      },
+      "point": "R10",
+      "qv_dose_of_equity": 0.5,
+      "qv_weight_of_nav": 0.27045454545454545,
+      "remaining_global_equity_weight": 0.27045454545454545,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.05,
+        "cash": 0.07727272727272727,
+        "global_equity": 0.5409090909090909,
+        "gold": 0.07727272727272727,
+        "inflation_linked_bonds": 0.07727272727272727,
+        "nominal_bonds": 0.17727272727272728
+      }
+    },
+    "R12_Q00": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.0,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.03934130245228584,
+          "lower": 0.0008860409780840137,
+          "upper": 0.07852922472930766
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0008860409780840137,
+          "p50": 0.03934130245228584,
+          "p95": 0.07852922472930766
+        }
+      },
+      "global_equity_weight": 0.675,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": 0.0,
+          "cagr": 0.0,
+          "cash_sharpe": 0.0,
+          "maximum_drawdown": 0.0
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.09995183530629129,
+          "best_quarter": 0.12281402727815238,
+          "cagr": 0.0905761180248863,
+          "cash_sharpe": 0.8773535100238099,
+          "downside_deviation": 0.12054963912563553,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.15176856510641945,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.10705452782084486,
+          "quarterly_var_95": -0.07536615878561677,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.15176856510641945,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.07209114645525896,
+              "upper": 0.1265047075822285
+            },
+            "cagr": {
+              "lower": 0.03677685095032292,
+              "upper": 0.13585158412796217
+            },
+            "maximum_drawdown": {
+              "lower": -0.2551517972712444,
+              "upper": -0.08466561619437507
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.1106619972747584,
+          "best_quarter": 0.12281402727815238,
+          "cagr": 0.07239469541233579,
+          "cash_sharpe": 0.6288484450900221,
+          "downside_deviation": 0.12251740868840627,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.3095135299857239,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.12487277339618691,
+          "quarterly_var_95": -0.08468475198458457,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.15837282811264408,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.3232800097769495,
+            "median_cagr": 0.07879848287753499,
+            "minimum_cagr": -0.1051053925778378,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09078277567454518,
+            "median_cagr": 0.07932283399467244,
+            "minimum_cagr": 0.06497298205526403,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.15497668134483256,
+            "median_cagr": 0.07475979386152065,
+            "minimum_cagr": 0.0020651720178983535,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.11571946580815418,
+            "median_cagr": 0.08240970305916717,
+            "minimum_cagr": 0.01653461041496196,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10331480514156377,
+            "median_cagr": 0.08035552916357269,
+            "minimum_cagr": 0.05404759193941433,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.15176856510641945,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.15176856510641945
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.24363774147244577,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.3095135299857239,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.3095135299857239
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.1051053925778378,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.10613678121858094
+        },
+        "q4_2018": {
+          "cumulative_return": -0.08466561619437507,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.08466561619437507
+        }
+      },
+      "point": "R12",
+      "qv_dose_of_equity": 0.0,
+      "qv_weight_of_nav": 0.0,
+      "remaining_global_equity_weight": 0.675,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.041666666666666664,
+        "cash": 0.05,
+        "global_equity": 0.675,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.041666666666666664,
+        "nominal_bonds": 0.14166666666666666
+      }
+    },
+    "R12_Q05": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.004462063847134207,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.03947650713654359,
+          "lower": 0.000743813532050481,
+          "upper": 0.07894186154385668
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0008860409780840137,
+          "p50": 0.03934130245228584,
+          "p95": 0.07852922472930766
+        }
+      },
+      "global_equity_weight": 0.675,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00010710216025781871,
+          "cagr": 0.0005587420245340979,
+          "cash_sharpe": 0.006043076270967562,
+          "maximum_drawdown": 0.0013065782990175911
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.09984473314603347,
+          "best_quarter": 0.12362991769403735,
+          "cagr": 0.0911348600494204,
+          "cash_sharpe": 0.8833965862947775,
+          "downside_deviation": 0.11990559705375173,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.15046198680740186,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.10646241762572867,
+          "quarterly_var_95": -0.07515572963346394,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.1504619868074019,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.07079026840391348,
+              "upper": 0.12528377643254487
+            },
+            "cagr": {
+              "lower": 0.04011685473554157,
+              "upper": 0.1341128649054359
+            },
+            "maximum_drawdown": {
+              "lower": -0.25307031883143716,
+              "upper": -0.08415295847895543
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.11036105031669423,
+          "best_quarter": 0.12362991769403735,
+          "cagr": 0.07284902592801767,
+          "cash_sharpe": 0.6341262540604891,
+          "downside_deviation": 0.12175739799019421,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.30713198993741697,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.12416332832546817,
+          "quarterly_var_95": -0.0843387632125174,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.15655371282783723,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.32277497148631995,
+            "median_cagr": 0.07860831625387632,
+            "minimum_cagr": -0.10622841449752396,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09138838157026807,
+            "median_cagr": 0.08002469384861144,
+            "minimum_cagr": 0.06544611454467097,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.1545752847583226,
+            "median_cagr": 0.07561328036732773,
+            "minimum_cagr": 0.003213943966369426,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.1160207507402149,
+            "median_cagr": 0.08319759637244006,
+            "minimum_cagr": 0.017163365686002185,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10373011116231257,
+            "median_cagr": 0.08108177750697265,
+            "minimum_cagr": 0.05501138893156954,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.15046198680740186,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.15046198680740186
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.2435609609490732,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.30713198993741697,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.30713198993741697
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.10622841449752396,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.10718271520686395
+        },
+        "q4_2018": {
+          "cumulative_return": -0.08415295847895543,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.08415295847895543
+        }
+      },
+      "point": "R12",
+      "qv_dose_of_equity": 0.05,
+      "qv_weight_of_nav": 0.03375,
+      "remaining_global_equity_weight": 0.64125,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.041666666666666664,
+        "cash": 0.05,
+        "global_equity": 0.675,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.041666666666666664,
+        "nominal_bonds": 0.14166666666666666
+      }
+    },
+    "R12_Q10": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.008924127694268414,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.03961171182080134,
+          "lower": 0.0006015860860169484,
+          "upper": 0.07935449835840572
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0008860409780840137,
+          "p50": 0.03934130245228584,
+          "p95": 0.07852922472930766
+        }
+      },
+      "global_equity_weight": 0.675,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00019568386386263625,
+          "cagr": 0.0011157904260370444,
+          "cash_sharpe": 0.011933997757994197,
+          "maximum_drawdown": 0.0026131565980350713
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.09975615144242865,
+          "best_quarter": 0.12444580810992231,
+          "cagr": 0.09169190845092334,
+          "cash_sharpe": 0.8892875077818041,
+          "downside_deviation": 0.11926983410603204,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.14915540850838438,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.10587030743061247,
+          "quarterly_var_95": -0.0749453004813111,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.14915540850838435,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.07143937205182685,
+              "upper": 0.1265235672210826
+            },
+            "cagr": {
+              "lower": 0.03966652507262384,
+              "upper": 0.1377044187585033
+            },
+            "maximum_drawdown": {
+              "lower": -0.25157175558383965,
+              "upper": -0.08364030076353579
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.11007599167262132,
+          "best_quarter": 0.12444580810992231,
+          "cagr": 0.07330156810976529,
+          "cash_sharpe": 0.6393406307483592,
+          "downside_deviation": 0.12100542987096373,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.304746059818066,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.12345388325474944,
+          "quarterly_var_95": -0.08399277444045024,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.15473459754303034,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.322268235689662,
+            "median_cagr": 0.07908495571216079,
+            "minimum_cagr": -0.10735060714767153,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09199230044082962,
+            "median_cagr": 0.08072493109023393,
+            "minimum_cagr": 0.06591750207294433,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.1541716186765003,
+            "median_cagr": 0.07646609451761266,
+            "minimum_cagr": 0.004362407230225962,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.11631940639322358,
+            "median_cagr": 0.08406417803926769,
+            "minimum_cagr": 0.01779124748567318,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10414307960076963,
+            "median_cagr": 0.08180620335662148,
+            "minimum_cagr": 0.055974388625474436,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.14915540850838438,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.14915540850838438
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.24348253490205352,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.304746059818066,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.304746059818066
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.10735060714767153,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.10822799835506369
+        },
+        "q4_2018": {
+          "cumulative_return": -0.08364030076353579,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.08364030076353579
+        }
+      },
+      "point": "R12",
+      "qv_dose_of_equity": 0.1,
+      "qv_weight_of_nav": 0.0675,
+      "remaining_global_equity_weight": 0.6075,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.041666666666666664,
+        "cash": 0.05,
+        "global_equity": 0.675,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.041666666666666664,
+        "nominal_bonds": 0.14166666666666666
+      }
+    },
+    "R12_Q15": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.013386191541402621,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.03974691650505908,
+          "lower": 0.0004593586399834157,
+          "upper": 0.07976713517295474
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0008860409780840137,
+          "p50": 0.03934130245228584,
+          "p95": 0.07852922472930766
+        }
+      },
+      "global_equity_weight": 0.675,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00026569573863453877,
+          "cagr": 0.0016711447530071144,
+          "cash_sharpe": 0.017668632176910615,
+          "maximum_drawdown": 0.003919734897052662
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.09968613956765675,
+          "best_quarter": 0.12526169852580726,
+          "cagr": 0.09224726277789341,
+          "cash_sharpe": 0.8950221422007205,
+          "downside_deviation": 0.11864248337721243,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.1478488302093668,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.10527819723549627,
+          "quarterly_var_95": -0.07473487132915826,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.1478488302093668,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.07243709719199505,
+              "upper": 0.12546067236070782
+            },
+            "cagr": {
+              "lower": 0.043360907228772484,
+              "upper": 0.13529033940100774
+            },
+            "maximum_drawdown": {
+              "lower": -0.25389795072155835,
+              "upper": -0.08312764304811615
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.10980694508071828,
+          "best_quarter": 0.12526169852580726,
+          "cagr": 0.07375232236328833,
+          "cash_sharpe": 0.6444880914310225,
+          "downside_deviation": 0.12026165519592884,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.3023557362566909,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.1227444381840307,
+          "quarterly_var_95": -0.08364678566838309,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.1529154822582235,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.32175980355462586,
+            "median_cagr": 0.0811268553925889,
+            "minimum_cagr": -0.10847197077259452,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09259453140953222,
+            "median_cagr": 0.08142354500364224,
+            "minimum_cagr": 0.06638714423429937,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.15376568720574268,
+            "median_cagr": 0.07731823536454874,
+            "minimum_cagr": 0.005510560743097859,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.11661543314985967,
+            "median_cagr": 0.08492919335718452,
+            "minimum_cagr": 0.018418255406258854,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10455371067472696,
+            "median_cagr": 0.08252880568649035,
+            "minimum_cagr": 0.05693659020862385,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.1478488302093668,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.1478488302093668
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.24340246284890377,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.3023557362566909,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.3023557362566909
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.10847197077259452,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.10927263074147775
+        },
+        "q4_2018": {
+          "cumulative_return": -0.08312764304811615,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.08312764304811615
+        }
+      },
+      "point": "R12",
+      "qv_dose_of_equity": 0.15,
+      "qv_weight_of_nav": 0.10125,
+      "remaining_global_equity_weight": 0.57375,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.041666666666666664,
+        "cash": 0.05,
+        "global_equity": 0.675,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.041666666666666664,
+        "nominal_bonds": 0.14166666666666666
+      }
+    },
+    "R12_Q20": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.017848255388536828,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.039882121189316826,
+          "lower": 0.0003171311939498831,
+          "upper": 0.08017977198750377
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0008860409780840137,
+          "p50": 0.03934130245228584,
+          "p95": 0.07852922472930766
+        }
+      },
+      "global_equity_weight": 0.675,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.0003170986383229657,
+          "cagr": 0.0022248045519679405,
+          "cash_sharpe": 0.023243089774645398,
+          "maximum_drawdown": 0.005226313196070254
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.09963473666796832,
+          "best_quarter": 0.12607758894169224,
+          "cagr": 0.09280092257685424,
+          "cash_sharpe": 0.9005965997984553,
+          "downside_deviation": 0.11802367901193331,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.1465422519103492,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.10468608704038009,
+          "quarterly_var_95": -0.07452444217700543,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.14654225191034922,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.07023377643077744,
+              "upper": 0.1257063796445959
+            },
+            "cagr": {
+              "lower": 0.03811023698215493,
+              "upper": 0.13970428906686108
+            },
+            "maximum_drawdown": {
+              "lower": -0.24681579303890197,
+              "upper": -0.08261498533269651
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.1095540285099118,
+          "best_quarter": 0.12607758894169224,
+          "cagr": 0.07420128908872514,
+          "cash_sharpe": 0.6495651866350424,
+          "downside_deviation": 0.11952622692098093,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.2999610158847328,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.12203499311331198,
+          "quarterly_var_95": -0.08330079689631592,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.15109636697341663,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.3212496762495196,
+            "median_cagr": 0.08365360046329762,
+            "minimum_cagr": -0.10959250561657996,
+            "overlapping_count": 52,
+            "positive_rate": 0.8653846153846154,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09319507359805823,
+            "median_cagr": 0.08212053487071147,
+            "minimum_cagr": 0.06685504062121694,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.15335749444516056,
+            "median_cagr": 0.07816970195815276,
+            "minimum_cagr": 0.006658403436038407,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.11690883139415242,
+            "median_cagr": 0.08579264132490372,
+            "minimum_cagr": 0.019044389037729648,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10496200460141702,
+            "median_cagr": 0.08324958346949662,
+            "minimum_cagr": 0.057897992865909575,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.1465422519103492,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.1465422519103492
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.2433207443071428,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.2999610158847328,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.2999610158847328
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.10959250561657996,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.1103166124444036
+        },
+        "q4_2018": {
+          "cumulative_return": -0.08261498533269651,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.08261498533269651
+        }
+      },
+      "point": "R12",
+      "qv_dose_of_equity": 0.2,
+      "qv_weight_of_nav": 0.135,
+      "remaining_global_equity_weight": 0.54,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.041666666666666664,
+        "cash": 0.05,
+        "global_equity": 0.675,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.041666666666666664,
+        "nominal_bonds": 0.14166666666666666
+      }
+    },
+    "R12_Q30": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.026772383082805242,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.04015253055783232,
+          "lower": 3.267630188281772e-05,
+          "upper": 0.08100504561660182
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0008860409780840137,
+          "p50": 0.03934130245228584,
+          "p95": 0.07852922472930766
+        }
+      },
+      "global_equity_weight": 0.675,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00036397268253635096,
+          "cagr": 0.003327038742178434,
+          "cash_sharpe": 0.03389720303432153,
+          "maximum_drawdown": 0.007839469794105325
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.09958786262375494,
+          "best_quarter": 0.12770936977346217,
+          "cagr": 0.09390315676706473,
+          "cash_sharpe": 0.9112507130581314,
+          "downside_deviation": 0.11256312597456901,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.14392909531231413,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.1035018666501477,
+          "quarterly_var_95": -0.07410358387269976,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.14392909531231413,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.07114403711883134,
+              "upper": 0.12487496261511467
+            },
+            "cagr": {
+              "lower": 0.04284913378329367,
+              "upper": 0.13971641547914304
+            },
+            "maximum_drawdown": {
+              "lower": -0.2504929391292271,
+              "upper": -0.08158966990185723
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.10909702700329348,
+          "best_quarter": 0.12770936977346217,
+          "cagr": 0.075093861528299,
+          "cash_sharpe": 0.6594947083473354,
+          "downside_deviation": 0.11569532367906958,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.2951583712469763,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.12061610297187451,
+          "quarterly_var_95": -0.08260881935218159,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.1474581364038029,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.3202243408056129,
+            "median_cagr": 0.08619365306988047,
+            "minimum_cagr": -0.11183108993875324,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09439108811330144,
+            "median_cagr": 0.08350963958229451,
+            "minimum_cagr": 0.06778559443308807,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.1525343414148872,
+            "median_cagr": 0.08003346142983758,
+            "minimum_cagr": 0.008953152073508663,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.11748774388865901,
+            "median_cagr": 0.08751483120235504,
+            "minimum_cagr": 0.02029403178172462,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10577158187922464,
+            "median_cagr": 0.0846856612813972,
+            "minimum_cagr": 0.059818398129528605,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.14392909531231413,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.14392909531231413
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.2431523658278567,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.2951583712469763,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.2951583712469763
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.11183108993875324,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.11240262411298085
+        },
+        "q4_2018": {
+          "cumulative_return": -0.08158966990185723,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.08158966990185723
+        }
+      },
+      "point": "R12",
+      "qv_dose_of_equity": 0.3,
+      "qv_weight_of_nav": 0.2025,
+      "remaining_global_equity_weight": 0.4725,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.041666666666666664,
+        "cash": 0.05,
+        "global_equity": 0.675,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.041666666666666664,
+        "nominal_bonds": 0.14166666666666666
+      }
+    },
+    "R12_Q50": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.044620638471342074,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.040693349294863304,
+          "lower": -0.0005362334822513129,
+          "upper": 0.08265559287479791
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": 0.0008860409780840137,
+          "p50": 0.03934130245228584,
+          "p95": 0.07852922472930766
+        }
+      },
+      "global_equity_weight": 0.675,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00023384527210316974,
+          "cagr": 0.00551115261805446,
+          "cash_sharpe": 0.053141803025624657,
+          "maximum_drawdown": 0.013065782990175578
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.09971799003418812,
+          "best_quarter": 0.130972931437002,
+          "cagr": 0.09608727064294076,
+          "cash_sharpe": 0.9304953130494346,
+          "downside_deviation": 0.11450022407524266,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.13870278211624387,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.10113342586968292,
+          "quarterly_var_95": -0.07326186726408843,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.1387027821162439,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.07282796898561876,
+              "upper": 0.12513148648540606
+            },
+            "cagr": {
+              "lower": 0.04466118138326976,
+              "upper": 0.14423079445183604
+            },
+            "maximum_drawdown": {
+              "lower": -0.24311198629188563,
+              "upper": -0.07953903904017867
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.10838107921529724,
+          "best_quarter": 0.130972931437002,
+          "cagr": 0.07685757306827057,
+          "cash_sharpe": 0.6783635169190568,
+          "downside_deviation": 0.1152989709736701,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.28550017229818114,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.11777832268899957,
+          "quarterly_var_95": -0.08122486426391293,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.14018167526457542,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.31815337935542676,
+            "median_cagr": 0.09101948239659308,
+            "minimum_cagr": -0.1162983239575307,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.09676281295912692,
+            "median_cagr": 0.08626832860851852,
+            "minimum_cagr": 0.06962573464386512,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.15086107944063176,
+            "median_cagr": 0.0830428964864367,
+            "minimum_cagr": 0.013538872191821927,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.11861404378003537,
+            "median_cagr": 0.09005373398397387,
+            "minimum_cagr": 0.02278280750550299,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10736270016752525,
+            "median_cagr": 0.08738079044120428,
+            "minimum_cagr": 0.061527905277382944,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.13870278211624387,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.13870278211624387
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.24279582977673075,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.28550017229818114,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.28550017229818114
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.1162983239575307,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.11656684269337036
+        },
+        "q4_2018": {
+          "cumulative_return": -0.07953903904017867,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.07953903904017867
+        }
+      },
+      "point": "R12",
+      "qv_dose_of_equity": 0.5,
+      "qv_weight_of_nav": 0.3375,
+      "remaining_global_equity_weight": 0.3375,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.041666666666666664,
+        "cash": 0.05,
+        "global_equity": 0.675,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.041666666666666664,
+        "nominal_bonds": 0.14166666666666666
+      }
+    },
+    "R14_Q00": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.0,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.03987150623108682,
+          "lower": -0.0018779984527076854,
+          "upper": 0.08229421214923002
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": -0.0018779984527076854,
+          "p50": 0.03987150623108682,
+          "p95": 0.08229421214923002
+        }
+      },
+      "global_equity_weight": 0.775,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": 0.0,
+          "cagr": 0.0,
+          "cash_sharpe": 0.0,
+          "maximum_drawdown": 0.0
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.11043316871603169,
+          "best_quarter": 0.13722298830302315,
+          "cagr": 0.10145352278208919,
+          "cash_sharpe": 0.8958626529359683,
+          "downside_deviation": 0.13079258535844998,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.1634812210486054,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.11641963697334116,
+          "quarterly_var_95": -0.08098359020383884,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.1634812210486054,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.08081474518571889,
+              "upper": 0.13912590025879668
+            },
+            "cagr": {
+              "lower": 0.04664015655578155,
+              "upper": 0.14752570250167818
+            },
+            "maximum_drawdown": {
+              "lower": -0.2819412797668026,
+              "upper": -0.09536427481533427
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.12278855592609743,
+          "best_quarter": 0.13722298830302315,
+          "cagr": 0.07934609847193497,
+          "cash_sharpe": 0.6319445880165612,
+          "downside_deviation": 0.1349910510591748,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.34540201591552866,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.13827701124588146,
+          "quarterly_var_95": -0.09189867298385894,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.17082932224925107,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.3590777647181773,
+            "median_cagr": 0.08811309131466649,
+            "minimum_cagr": -0.11472047934110552,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10064232797335171,
+            "median_cagr": 0.08896637874192281,
+            "minimum_cagr": 0.07235228244677239,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.16981683405700765,
+            "median_cagr": 0.08675493103270027,
+            "minimum_cagr": 0.003328018300695179,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.12656515798231993,
+            "median_cagr": 0.09284389634549661,
+            "minimum_cagr": 0.020748253681434514,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.11377214798553537,
+            "median_cagr": 0.08861365748753913,
+            "minimum_cagr": 0.0628086714205407,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.1634812210486054,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.1634812210486054
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.26941282620607376,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.34540201591552866,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.34540201591552866
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.11472047934110552,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.11876816171329863
+        },
+        "q4_2018": {
+          "cumulative_return": -0.09536427481533427,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.09536427481533427
+        }
+      },
+      "point": "R14",
+      "qv_dose_of_equity": 0.0,
+      "qv_weight_of_nav": 0.0,
+      "remaining_global_equity_weight": 0.775,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.008333333333333333,
+        "cash": 0.05,
+        "global_equity": 0.775,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.008333333333333333,
+        "nominal_bonds": 0.10833333333333334
+      }
+    },
+    "R14_Q05": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.005123110343005942,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.040026741238938304,
+          "lower": -0.0020412966314869267,
+          "upper": 0.08276798034371223
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": -0.0018779984527076854,
+          "p50": 0.03987150623108682,
+          "p95": 0.08229421214923002
+        }
+      },
+      "global_equity_weight": 0.775,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -9.062161466423524e-05,
+          "cagr": 0.000644768024771647,
+          "cash_sharpe": 0.006036243612187464,
+          "maximum_drawdown": 0.0015001454544275594
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.11034254710136746,
+          "best_quarter": 0.1381597513731133,
+          "cagr": 0.10209829080686084,
+          "cash_sharpe": 0.9018988965481558,
+          "downside_deviation": 0.1253493551881375,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.16198107559417785,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.11573980674931887,
+          "quarterly_var_95": -0.08093334700114213,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.16198107559417785,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.07953398800073913,
+              "upper": 0.1385637120608376
+            },
+            "cagr": {
+              "lower": 0.04874843088826397,
+              "upper": 0.14932794521146098
+            },
+            "maximum_drawdown": {
+              "lower": -0.27995129271756636,
+              "upper": -0.09477566780874136
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.12246805689217094,
+          "best_quarter": 0.1381597513731133,
+          "cagr": 0.07987252998114092,
+          "cash_sharpe": 0.6372848062207995,
+          "downside_deviation": 0.1314326715989292,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.34278257903084897,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.1373029960028363,
+          "quarterly_var_95": -0.09175657413414857,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.16874070840373206,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.3584799551408284,
+            "median_cagr": 0.09041575691740755,
+            "minimum_cagr": -0.11600139836604617,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10134138551301897,
+            "median_cagr": 0.08977736388579205,
+            "minimum_cagr": 0.07289841103328576,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.1693600346080839,
+            "median_cagr": 0.08788411323866219,
+            "minimum_cagr": 0.004661615105836292,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.12690260239381446,
+            "median_cagr": 0.09384784554659276,
+            "minimum_cagr": 0.02148224518473074,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.11425001303306037,
+            "median_cagr": 0.08947266276132615,
+            "minimum_cagr": 0.06392630202227778,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.16198107559417785,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.16198107559417785
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.26931785047795165,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.34278257903084897,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.34278257903084897
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.11600139836604617,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.11995774064714937
+        },
+        "q4_2018": {
+          "cumulative_return": -0.09477566780874136,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.09477566780874136
+        }
+      },
+      "point": "R14",
+      "qv_dose_of_equity": 0.05,
+      "qv_weight_of_nav": 0.03875000000000001,
+      "remaining_global_equity_weight": 0.73625,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.008333333333333333,
+        "cash": 0.05,
+        "global_equity": 0.775,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.008333333333333333,
+        "nominal_bonds": 0.10833333333333334
+      }
+    },
+    "R14_Q10": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.010246220686011885,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.04018197624678979,
+          "lower": -0.002204594810266168,
+          "upper": 0.08324174853819445
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": -0.0018779984527076854,
+          "p50": 0.03987150623108682,
+          "p95": 0.08229421214923002
+        }
+      },
+      "global_equity_weight": 0.775,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00015909456641605146,
+          "cagr": 0.0012872889260913123,
+          "cash_sharpe": 0.011900048496350069,
+          "maximum_drawdown": 0.003000290908855119
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.11027407414961564,
+          "best_quarter": 0.13909651444320345,
+          "cagr": 0.1027408117081805,
+          "cash_sharpe": 0.9077627014323184,
+          "downside_deviation": 0.12467441176580979,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.1604809301397503,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.11505997652529658,
+          "quarterly_var_95": -0.0808831037984454,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.1604809301397503,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.08053677989386354,
+              "upper": 0.13898592079284064
+            },
+            "cagr": {
+              "lower": 0.04828363329899713,
+              "upper": 0.15164064014096187
+            },
+            "maximum_drawdown": {
+              "lower": -0.2659116452486413,
+              "upper": -0.09418706080214856
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.12216656627426144,
+          "best_quarter": 0.13909651444320345,
+          "cagr": 0.08039659060885618,
+          "cash_sharpe": 0.642553055354248,
+          "downside_deviation": 0.1306117206085992,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.3401575754638909,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.1363289807597911,
+          "quarterly_var_95": -0.09161447528443821,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.1666520945582131,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.35787989439285117,
+            "median_cagr": 0.09236594386287045,
+            "minimum_cagr": -0.11728122848596689,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10203819997487185,
+            "median_cagr": 0.09058619976717419,
+            "minimum_cagr": 0.07344222733483052,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.1689001842134159,
+            "median_cagr": 0.08901245642613609,
+            "minimum_cagr": 0.005994812799692051,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.12723656345250767,
+            "median_cagr": 0.09484972230603173,
+            "minimum_cagr": 0.022215081363539557,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.11472477031204598,
+            "median_cagr": 0.09044842560513433,
+            "minimum_cagr": 0.06504288003400083,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.1604809301397503,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.1604809301397503
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.2692207011666765,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.3401575754638909,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.3401575754638909
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.11728122848596689,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.12114646658997619
+        },
+        "q4_2018": {
+          "cumulative_return": -0.09418706080214845,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.09418706080214845
+        }
+      },
+      "point": "R14",
+      "qv_dose_of_equity": 0.1,
+      "qv_weight_of_nav": 0.07750000000000001,
+      "remaining_global_equity_weight": 0.6975,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.008333333333333333,
+        "cash": 0.05,
+        "global_equity": 0.775,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.008333333333333333,
+        "nominal_bonds": 0.10833333333333334
+      }
+    },
+    "R14_Q15": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.015369331029017823,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.04033721125464128,
+          "lower": -0.002367892989045409,
+          "upper": 0.08371551673267666
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": -0.0018779984527076854,
+          "p50": 0.03987150623108682,
+          "p95": 0.08229421214923002
+        }
+      },
+      "global_equity_weight": 0.775,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.0002053775793323387,
+          "cagr": 0.0019275620274319394,
+          "cash_sharpe": 0.01758721650849482,
+          "maximum_drawdown": 0.004500436363282678
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.11022779113669935,
+          "best_quarter": 0.14003327751329359,
+          "cagr": 0.10338108480952113,
+          "cash_sharpe": 0.9134498694444632,
+          "downside_deviation": 0.12401026186161668,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.15898078468532273,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.11438014630127429,
+          "quarterly_var_95": -0.0808328605957487,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.15898078468532273,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.08052987161643572,
+              "upper": 0.13735649230525598
+            },
+            "cagr": {
+              "lower": 0.047194172187274744,
+              "upper": 0.15263142732220983
+            },
+            "maximum_drawdown": {
+              "lower": -0.2719399500301727,
+              "upper": -0.09951925152612318
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.12188422512907426,
+          "best_quarter": 0.14003327751329359,
+          "cagr": 0.08091828103117837,
+          "cash_sharpe": 0.6477455868875196,
+          "downside_deviation": 0.12980103202450657,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.3375270003631662,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.13535496551674595,
+          "quarterly_var_95": -0.09147237643472785,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.16456348071269408,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.35727758424196376,
+            "median_cagr": 0.09400221179576751,
+            "minimum_cagr": -0.11855997006959373,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10273277004227599,
+            "median_cagr": 0.0913928853118896,
+            "minimum_cagr": 0.07398373074861775,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.16843728928172208,
+            "median_cagr": 0.09013995869676106,
+            "minimum_cagr": 0.0073276098143424395,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.12756704176539624,
+            "median_cagr": 0.09584952512990186,
+            "minimum_cagr": 0.022946761646042146,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.11519642019129406,
+            "median_cagr": 0.09142237537635145,
+            "minimum_cagr": 0.06615840424364627,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.15898078468532273,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.15898078468532273
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.26912137754199295,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.3375270003631662,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.3375270003631662
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.11855997006959373,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.12233433966028606
+        },
+        "q4_2018": {
+          "cumulative_return": -0.09359845379555554,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.09359845379555554
+        }
+      },
+      "point": "R14",
+      "qv_dose_of_equity": 0.15,
+      "qv_weight_of_nav": 0.11624999999999999,
+      "remaining_global_equity_weight": 0.65875,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.008333333333333333,
+        "cash": 0.05,
+        "global_equity": 0.775,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.008333333333333333,
+        "nominal_bonds": 0.10833333333333334
+      }
+    },
+    "R14_Q20": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.02049244137202377,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.040492446262492765,
+          "lower": -0.0025311911678246504,
+          "upper": 0.08418928492715888
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": -0.0018779984527076854,
+          "p50": 0.03987150623108682,
+          "p95": 0.08229421214923002
+        }
+      },
+      "global_equity_weight": 0.775,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00022944269562816255,
+          "cagr": 0.0025655866487570567,
+          "cash_sharpe": 0.023093856567042992,
+          "maximum_drawdown": 0.006000581817710238
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.11020372602040353,
+          "best_quarter": 0.14097004058338372,
+          "cagr": 0.10401910943084625,
+          "cash_sharpe": 0.9189565095030113,
+          "downside_deviation": 0.12335707981137521,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.15748063923089517,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.11370031607725195,
+          "quarterly_var_95": -0.080782617393052,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.15748063923089514,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.07929325717561951,
+              "upper": 0.1376653310218727
+            },
+            "cagr": {
+              "lower": 0.04927458178558902,
+              "upper": 0.15474890401297173
+            },
+            "maximum_drawdown": {
+              "lower": -0.2615497764796981,
+              "upper": -0.09300984678896262
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.12162116682205461,
+          "best_quarter": 0.14097004058338372,
+          "cagr": 0.08143760191398597,
+          "cash_sharpe": 0.6528587048637255,
+          "downside_deviation": 0.1290007993250297,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.33489084888154996,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.13438095027370078,
+          "quarterly_var_95": -0.09133027758501748,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.1624748668671751,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.35667302645702437,
+            "median_cagr": 0.09563806542285458,
+            "minimum_cagr": -0.119837623485605,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10342509439563896,
+            "median_cagr": 0.09219741944181159,
+            "minimum_cagr": 0.07452292066870125,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.16797135620797454,
+            "median_cagr": 0.09125874817260626,
+            "minimum_cagr": 0.008660004577169422,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.12789403794179965,
+            "median_cagr": 0.09658130902786233,
+            "minimum_cagr": 0.02367728545611336,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.11566496303840501,
+            "median_cagr": 0.09239451073018445,
+            "minimum_cagr": 0.06651711874883315,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.15748063923089517,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.15748063923089517
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.26901987887364465,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.33489084888154996,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.33489084888154996
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.119837623485605,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.12352135997658509
+        },
+        "q4_2018": {
+          "cumulative_return": -0.09300984678896262,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.09300984678896262
+        }
+      },
+      "point": "R14",
+      "qv_dose_of_equity": 0.2,
+      "qv_weight_of_nav": 0.15500000000000003,
+      "remaining_global_equity_weight": 0.6200000000000001,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.008333333333333333,
+        "cash": 0.05,
+        "global_equity": 0.775,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.008333333333333333,
+        "nominal_bonds": 0.10833333333333334
+      }
+    },
+    "R14_Q30": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.030738662058035646,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.04080291627819574,
+          "lower": -0.0028577875253831325,
+          "upper": 0.08513682131612331
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": -0.0018779984527076854,
+          "p50": 0.03987150623108682,
+          "p95": 0.08229421214923002
+        }
+      },
+      "global_equity_weight": 0.775,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": -0.00021087446328428572,
+          "cagr": 0.0038348877138616455,
+          "cash_sharpe": 0.03355160070824037,
+          "maximum_drawdown": 0.009000872726565357
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.1102222942527474,
+          "best_quarter": 0.14284356672356402,
+          "cagr": 0.10528841049595083,
+          "cash_sharpe": 0.9294142536442087,
+          "downside_deviation": 0.12208432048833352,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.15448034832204005,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.11234065562920736,
+          "quarterly_var_95": -0.08068213098765856,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.15448034832204002,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.0808278443161444,
+              "upper": 0.13760671724815704
+            },
+            "cagr": {
+              "lower": 0.04945018162013373,
+              "upper": 0.1540259032545204
+            },
+            "maximum_drawdown": {
+              "lower": -0.2688805773031638,
+              "upper": -0.09183263277577691
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.12115339193831895,
+          "best_quarter": 0.14284356672356402,
+          "cagr": 0.0824691376740434,
+          "cash_sharpe": 0.6628322427005894,
+          "downside_deviation": 0.1274324869214282,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.3296017974090404,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.13243291978761043,
+          "quarterly_var_95": -0.09104607988559674,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.15829763917613712,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.35545717506613483,
+            "median_cagr": 0.09717396832854652,
+            "minimum_cagr": -0.12238966728926703,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10480300066724957,
+            "median_cagr": 0.09380002912523933,
+            "minimum_cagr": 0.07559435758837485,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.16703040114604217,
+            "median_cagr": 0.09197677483877942,
+            "minimum_cagr": 0.01132358103352571,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.12853758633423862,
+            "median_cagr": 0.09776949098997711,
+            "minimum_cagr": 0.02513486133310705,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.11659272910082108,
+            "median_cagr": 0.09433333279235556,
+            "minimum_cagr": 0.06682981862943849,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.15448034832204005,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.15448034832204005
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.26881035348493065,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.3296017974090404,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.3296017974090404
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.12238966728926703,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.12589284282117685
+        },
+        "q4_2018": {
+          "cumulative_return": -0.0918326327757768,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.0918326327757768
+        }
+      },
+      "point": "R14",
+      "qv_dose_of_equity": 0.3,
+      "qv_weight_of_nav": 0.23249999999999998,
+      "remaining_global_equity_weight": 0.5425,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.008333333333333333,
+        "cash": 0.05,
+        "global_equity": 0.775,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.008333333333333333,
+        "nominal_bonds": 0.10833333333333334
+      }
+    },
+    "R14_Q50": {
+      "current_candidate_concentration_translation": {
+        "maximum_single_name_weight_of_total_nav": 0.05123110343005941,
+        "maximum_single_name_weight_within_qv": 0.13220929917434687,
+        "mechanical_current_target_translation_not_historical_or_forward_bound": true
+      },
+      "forward_nominal_annualized": {
+        "half_shrunk_historical_alpha_sensitivity": {
+          "central": 0.041423856309601687,
+          "lower": -0.0035109802405000976,
+          "upper": 0.08703189409405217
+        },
+        "interpretation": "sensitivity_not_probability_distribution",
+        "no_qv_alpha_baseline": {
+          "p05": -0.0018779984527076854,
+          "p50": 0.03987150623108682,
+          "p95": 0.08229421214923002
+        }
+      },
+      "global_equity_weight": 0.775,
+      "historical": {
+        "delta_vs_same_point_q00": {
+          "annualized_volatility": 9.261723665392185e-05,
+          "cagr": 0.006346477780245108,
+          "cash_sharpe": 0.05216635535890746,
+          "maximum_drawdown": 0.015001454544275594
+        },
+        "exact_common_2012_2026": {
+          "annualized_volatility": 0.11052578595268561,
+          "best_quarter": 0.1465906190039246,
+          "cagr": 0.1078000005623343,
+          "cash_sharpe": 0.9480290082948758,
+          "downside_deviation": 0.11967852941802298,
+          "longest_underwater_quarters": 7,
+          "maximum_drawdown": -0.1484797665043298,
+          "observations": 55,
+          "quarterly_expected_shortfall_95": -0.10962133473311815,
+          "quarterly_var_95": -0.08005280971800736,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 29,
+          "worst_quarter": -0.14847976650432976,
+          "years": 13.75
+        },
+        "exact_common_block_bootstrap_95": {
+          "block_length_quarters": 4,
+          "intervals": {
+            "annualized_volatility": {
+              "lower": 0.08105568210916793,
+              "upper": 0.13711554966383255
+            },
+            "cagr": {
+              "lower": 0.05269019039804973,
+              "upper": 0.15696559280114167
+            },
+            "maximum_drawdown": {
+              "lower": -0.2671588440354128,
+              "upper": -0.08947820474940527
+            }
+          },
+          "replicates": 2000
+        },
+        "extended_2007_2026_hybrid": {
+          "annualized_volatility": 0.12045418324585405,
+          "best_quarter": 0.1465906190039246,
+          "cagr": 0.08450380290621573,
+          "cash_sharpe": 0.6816720378175922,
+          "downside_deviation": 0.12443028950056226,
+          "longest_underwater_quarters": 12,
+          "maximum_drawdown": -0.31895656510731485,
+          "observations": 75,
+          "quarterly_expected_shortfall_95": -0.12889381586448337,
+          "quarterly_var_95": -0.08990655320826947,
+          "terminal_underwater_quarters": 0,
+          "trough_index": 5,
+          "worst_quarter": -0.14994318379406113,
+          "years": 18.75
+        },
+        "rolling_exact": {
+          "1": {
+            "effective_nonoverlap_count": 13,
+            "maximum_cagr": 0.35299857863226203,
+            "median_cagr": 0.1026288357656755,
+            "minimum_cagr": -0.12748071310195053,
+            "overlapping_count": 52,
+            "positive_rate": 0.8461538461538461,
+            "window_years": 1
+          },
+          "10": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.10753180625794134,
+            "median_cagr": 0.09677708208221791,
+            "minimum_cagr": 0.0777094424984841,
+            "overlapping_count": 16,
+            "positive_rate": 1.0,
+            "window_years": 10
+          },
+          "3": {
+            "effective_nonoverlap_count": 4,
+            "maximum_cagr": 0.16621115894027283,
+            "median_cagr": 0.09457251071487127,
+            "minimum_cagr": 0.016645837212794667,
+            "overlapping_count": 44,
+            "positive_rate": 1.0,
+            "window_years": 3
+          },
+          "5": {
+            "effective_nonoverlap_count": 2,
+            "maximum_cagr": 0.12978292455629892,
+            "median_cagr": 0.1001080536877813,
+            "minimum_cagr": 0.02803610959736713,
+            "overlapping_count": 36,
+            "positive_rate": 1.0,
+            "window_years": 5
+          },
+          "7": {
+            "effective_nonoverlap_count": 1,
+            "maximum_cagr": 0.11841099288906021,
+            "median_cagr": 0.0972947713957174,
+            "minimum_cagr": 0.06743171210310428,
+            "overlapping_count": 28,
+            "positive_rate": 1.0,
+            "window_years": 7
+          }
+        }
+      },
+      "named_events": {
+        "covid_crash": {
+          "cumulative_return": -0.1484797665043298,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.1484797665043298
+        },
+        "covid_rebound": {
+          "cumulative_return": 0.2683651700522727,
+          "observations": 3,
+          "within_event_maximum_drawdown": 0.0
+        },
+        "gfc": {
+          "cumulative_return": -0.31895656510731485,
+          "observations": 6,
+          "within_event_maximum_drawdown": -0.31895656510731485
+        },
+        "inflation_2022": {
+          "cumulative_return": -0.12748071310195053,
+          "observations": 4,
+          "within_event_maximum_drawdown": -0.13062558067651608
+        },
+        "q4_2018": {
+          "cumulative_return": -0.08947820474940515,
+          "observations": 1,
+          "within_event_maximum_drawdown": -0.08947820474940515
+        }
+      },
+      "point": "R14",
+      "qv_dose_of_equity": 0.5,
+      "qv_weight_of_nav": 0.3875,
+      "remaining_global_equity_weight": 0.3875,
+      "weights_ex_qv_split": {
+        "broad_commodities": 0.008333333333333333,
+        "cash": 0.05,
+        "global_equity": 0.775,
+        "gold": 0.05,
+        "inflation_linked_bonds": 0.008333333333333333,
+        "nominal_bonds": 0.10833333333333334
+      }
+    }
+  },
+  "content_sanity": {
+    "extended_first_month": "2007-09",
+    "extended_last_month": "2026-07",
+    "ff5_first_month": "1963-07",
+    "ff5_last_month": "2026-06",
+    "qv_active_first_three": [
+      0.01972010639591093,
+      -0.013404802855799813,
+      -0.030038942057081353
+    ],
+    "qv_active_last_three": [
+      0.019833637128431336,
+      -0.013447367063756599,
+      -0.0037166072780661086
+    ],
+    "qv_active_maximum": 0.053899712142425615,
+    "qv_active_minimum": -0.0366432386517026,
+    "qv_active_negative_count": 46,
+    "qv_active_positive_count": 40
+  },
+  "coverage": {
+    "dotcom_quarterly_observations": 10,
+    "exact_common": "2012-10-02..2026-04-02",
+    "exact_common_quarterly_observations": 55,
+    "extended_hybrid": "2007-10-02..2026-04-02",
+    "extended_quarterly_observations": 75,
+    "qv_pit_observations": 86
+  },
+  "disposition": {
+    "allocation": false,
+    "candidate_admission": false,
+    "deployment": false,
+    "orders": false,
+    "research_question": "MEASURED",
+    "selection": false,
+    "trades": false
+  },
+  "dotcom_discovery_proxy": {
+    "R10_Q00": {
+      "base_cumulative_return": -0.20169954327152362,
+      "cumulative_return": -0.20169954327152362,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.20169954327152362
+    },
+    "R10_Q05": {
+      "base_cumulative_return": -0.20169954327152362,
+      "cumulative_return": -0.20161989870286534,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.20161989870286534
+    },
+    "R10_Q10": {
+      "base_cumulative_return": -0.20169954327152362,
+      "cumulative_return": -0.20154055839256768,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.20154055839256768
+    },
+    "R10_Q15": {
+      "base_cumulative_return": -0.20169954327152362,
+      "cumulative_return": -0.20146152247026505,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.20146152247026505
+    },
+    "R10_Q20": {
+      "base_cumulative_return": -0.20169954327152362,
+      "cumulative_return": -0.2013827910653997,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.2013827910653997
+    },
+    "R10_Q30": {
+      "base_cumulative_return": -0.20169954327152362,
+      "cumulative_return": -0.20122624232477881,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.20122624232477881
+    },
+    "R10_Q50": {
+      "base_cumulative_return": -0.20169954327152362,
+      "cumulative_return": -0.20091680472671236,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.20091680472671236
+    },
+    "R12_Q00": {
+      "base_cumulative_return": -0.2795952006857695,
+      "cumulative_return": -0.2795952006857695,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.2795952006857695
+    },
+    "R12_Q05": {
+      "base_cumulative_return": -0.2795952006857695,
+      "cumulative_return": -0.2794979374233354,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.2794979374233354
+    },
+    "R12_Q10": {
+      "base_cumulative_return": -0.2795952006857695,
+      "cumulative_return": -0.27940111391141675,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.27940111391141675
+    },
+    "R12_Q15": {
+      "base_cumulative_return": -0.2795952006857695,
+      "cumulative_return": -0.2793047303923788,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.2793047303923788
+    },
+    "R12_Q20": {
+      "base_cumulative_return": -0.2795952006857695,
+      "cumulative_return": -0.27920878710814034,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.27920878710814034
+    },
+    "R12_Q30": {
+      "base_cumulative_return": -0.2795952006857695,
+      "cumulative_return": -0.279018222209488,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.279018222209488
+    },
+    "R12_Q50": {
+      "base_cumulative_return": -0.2795952006857695,
+      "cumulative_return": -0.278642385824282,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.278642385824282
+    },
+    "R14_Q00": {
+      "base_cumulative_return": -0.3352096525929942,
+      "cumulative_return": -0.3352096525929942,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.3352096525929942
+    },
+    "R14_Q05": {
+      "base_cumulative_return": -0.3352096525929942,
+      "cumulative_return": -0.33510064795179395,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.33510064795179395
+    },
+    "R14_Q10": {
+      "base_cumulative_return": -0.3352096525929942,
+      "cumulative_return": -0.33499219062393926,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.33499219062393926
+    },
+    "R14_Q15": {
+      "base_cumulative_return": -0.3352096525929942,
+      "cumulative_return": -0.33488428096450884,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.33488428096450884
+    },
+    "R14_Q20": {
+      "base_cumulative_return": -0.3352096525929942,
+      "cumulative_return": -0.33477691932782916,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.33477691932782916
+    },
+    "R14_Q30": {
+      "base_cumulative_return": -0.3352096525929942,
+      "cumulative_return": -0.33456384153625796,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.33456384153625796
+    },
+    "R14_Q50": {
+      "base_cumulative_return": -0.3352096525929942,
+      "cumulative_return": -0.3341442777326765,
+      "transported_qv_active_cumulative_sum": 0.002929543609276165,
+      "within_event_maximum_drawdown": -0.3341442777326765
+    }
+  },
+  "evidence_boundaries": {
+    "dotcom": "discovery-grade USD strategic reconstruction plus HML/RMW factor transport; not the 200-stock portfolio",
+    "exact_common": "exact strategic sleeve history plus PIT 200-stock QV history; post-result structural sensitivity",
+    "forward": "F8 structural base plus no-alpha and half-shrunk historical-alpha sensitivity; not a prediction guarantee",
+    "gfc": "PIT 200-stock QV history plus pre-inception strategic sleeve proxies",
+    "scenario": "conditional analogue sensitivity with no assigned probabilities"
+  },
+  "limitations": [
+    "The 200-stock construction and its compression threshold were evaluated after the broad QV result; favorable history cannot admit it.",
+    "The exact common panel contains roughly one independent ten-year period; rolling-window counts are not independent sample counts.",
+    "GFC strategic sleeve returns are pre-inception proxies even though the QV stock path is PIT.",
+    "Dot-com factor transport has model and basis risk; its fit statistic and residual volatility must accompany every use.",
+    "Forward QV alpha is unresolved: the historical mean confidence interval includes zero, so the no-alpha case is primary.",
+    "Tax, exact transition costs, fractional-share eligibility and prospective tracking are not included in these return paths.",
+    "Maximum drawdown and event drawdown are measured from quarter-end QV observations and can understate intra-quarter losses."
+  ],
+  "named_scenario_sensitivities": {
+    "R10_Q00": {
+      "deflationary_credit_contraction": {
+        "lower": -0.17852272727272725,
+        "point": -0.09820454545454546,
+        "upper": -0.017886363636363638
+      },
+      "disinflationary_growth": {
+        "lower": 0.028545454545454547,
+        "point": 0.07213636363636364,
+        "upper": 0.11572727272727272
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.16504545454545455,
+        "point": -0.0770909090909091,
+        "upper": 0.010863636363636365
+      },
+      "inflationary_growth": {
+        "lower": -0.017545454545454545,
+        "point": 0.029363636363636366,
+        "upper": 0.07627272727272727
+      },
+      "liquidity_crisis": {
+        "lower": -0.2692272727272727,
+        "point": -0.18929545454545454,
+        "upper": -0.10936363636363636
+      },
+      "productivity_upside": {
+        "lower": 0.06161363636363636,
+        "point": 0.10265909090909091,
+        "upper": 0.14370454545454545
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.07368181818181818,
+        "point": 0.005636363636363636,
+        "upper": 0.08495454545454546
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.2039090909090909,
+        "point": -0.11240909090909092,
+        "upper": -0.021681818181818184
+      }
+    },
+    "R10_Q05": {
+      "deflationary_credit_contraction": {
+        "lower": -0.17769757300501132,
+        "point": -0.09737939118682952,
+        "upper": -0.0170612093686477
+      },
+      "disinflationary_growth": {
+        "lower": 0.0286584403194805,
+        "point": 0.07224934941038959,
+        "upper": 0.11584025850129867
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.1660376291906652,
+        "point": -0.07808308373611976,
+        "upper": 0.009871461718425708
+      },
+      "inflationary_growth": {
+        "lower": -0.017328762862940446,
+        "point": 0.029580328046150465,
+        "upper": 0.07648941895524136
+      },
+      "liquidity_crisis": {
+        "lower": -0.26840211845955675,
+        "point": -0.18847030027773862,
+        "upper": -0.10853848209592042
+      },
+      "productivity_upside": {
+        "lower": 0.06172662213766231,
+        "point": 0.10277207668311686,
+        "upper": 0.1438175312285714
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.07346512649930409,
+        "point": 0.005853055318877735,
+        "upper": 0.08517123713705956
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.20490126555430155,
+        "point": -0.11340126555430158,
+        "upper": -0.02267399282702884
+      }
+    },
+    "R10_Q10": {
+      "deflationary_credit_contraction": {
+        "lower": -0.17687241873729537,
+        "point": -0.09655423691911358,
+        "upper": -0.016236055100931762
+      },
+      "disinflationary_growth": {
+        "lower": 0.028771426093506452,
+        "point": 0.07236233518441554,
+        "upper": 0.11595324427532462
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.16702980383587587,
+        "point": -0.07907525838133041,
+        "upper": 0.008879287073215052
+      },
+      "inflationary_growth": {
+        "lower": -0.017112071180426347,
+        "point": 0.029797019728664564,
+        "upper": 0.07670611063775547
+      },
+      "liquidity_crisis": {
+        "lower": -0.26757696419184085,
+        "point": -0.18764514601002266,
+        "upper": -0.10771332782820447
+      },
+      "productivity_upside": {
+        "lower": 0.061839607911688264,
+        "point": 0.10288506245714281,
+        "upper": 0.14393051700259735
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.07324843481678998,
+        "point": 0.006069747001391833,
+        "upper": 0.08538792881957366
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.20589344019951222,
+        "point": -0.11439344019951223,
+        "upper": -0.0236661674722395
+      }
+    },
+    "R10_Q15": {
+      "deflationary_credit_contraction": {
+        "lower": -0.17604726446957944,
+        "point": -0.09572908265139765,
+        "upper": -0.015410900833215823
+      },
+      "disinflationary_growth": {
+        "lower": 0.028884411867532406,
+        "point": 0.07247532095844149,
+        "upper": 0.11606623004935057
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.16802197848108652,
+        "point": -0.08006743302654107,
+        "upper": 0.007887112428004394
+      },
+      "inflationary_growth": {
+        "lower": -0.016895379497912248,
+        "point": 0.030013711411178663,
+        "upper": 0.07692280232026956
+      },
+      "liquidity_crisis": {
+        "lower": -0.2667518099241249,
+        "point": -0.18681999174230673,
+        "upper": -0.10688817356048855
+      },
+      "productivity_upside": {
+        "lower": 0.061952593685714215,
+        "point": 0.10299804823116876,
+        "upper": 0.1440435027766233
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.07303174313427589,
+        "point": 0.006286438683905932,
+        "upper": 0.08560462050208775
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.20688561484472287,
+        "point": -0.11538561484472289,
+        "upper": -0.024658342117450154
+      }
+    },
+    "R10_Q20": {
+      "deflationary_credit_contraction": {
+        "lower": -0.17522211020186348,
+        "point": -0.09490392838368171,
+        "upper": -0.014585746565499883
+      },
+      "disinflationary_growth": {
+        "lower": 0.02899739764155836,
+        "point": 0.07258830673246745,
+        "upper": 0.11617921582337654
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.16901415312629717,
+        "point": -0.08105960767175173,
+        "upper": 0.006894937782793737
+      },
+      "inflationary_growth": {
+        "lower": -0.01667868781539815,
+        "point": 0.03023040309369276,
+        "upper": 0.07713949400278367
+      },
+      "liquidity_crisis": {
+        "lower": -0.26592665565640894,
+        "point": -0.18599483747459078,
+        "upper": -0.1060630192927726
+      },
+      "productivity_upside": {
+        "lower": 0.062065579459740165,
+        "point": 0.10311103400519472,
+        "upper": 0.14415648855064925
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.07281505145176179,
+        "point": 0.006503130366420031,
+        "upper": 0.08582131218460186
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.20787778948993352,
+        "point": -0.11637778948993355,
+        "upper": -0.02565051676266081
+      }
+    },
+    "R10_Q30": {
+      "deflationary_credit_contraction": {
+        "lower": -0.17357180166643163,
+        "point": -0.09325361984824983,
+        "upper": -0.012935438030068008
+      },
+      "disinflationary_growth": {
+        "lower": 0.029223369189610264,
+        "point": 0.07281427828051935,
+        "upper": 0.11640518737142844
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.1709985024167185,
+        "point": -0.08304395696217304,
+        "upper": 0.004910588492372424
+      },
+      "inflationary_growth": {
+        "lower": -0.016245304450369952,
+        "point": 0.030663786458720955,
+        "upper": 0.07757287736781186
+      },
+      "liquidity_crisis": {
+        "lower": -0.2642763471209771,
+        "point": -0.18434452893915892,
+        "upper": -0.10441271075734072
+      },
+      "productivity_upside": {
+        "lower": 0.06229155100779207,
+        "point": 0.10333700555324662,
+        "upper": 0.14438246009870115
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.07238166808673359,
+        "point": 0.0069365137314482276,
+        "upper": 0.08625469554963006
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.20986213878035484,
+        "point": -0.11836213878035486,
+        "upper": -0.027634866053082126
+      }
+    },
+    "R10_Q50": {
+      "deflationary_credit_contraction": {
+        "lower": -0.17027118459556786,
+        "point": -0.08995300277738608,
+        "upper": -0.009634820959204253
+      },
+      "disinflationary_growth": {
+        "lower": 0.029675312285714073,
+        "point": 0.07326622137662317,
+        "upper": 0.11685713046753225
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.17496720099756113,
+        "point": -0.08701265554301567,
+        "upper": 0.0009418899115297957
+      },
+      "inflationary_growth": {
+        "lower": -0.01537853772031356,
+        "point": 0.03153055318877735,
+        "upper": 0.07843964409786826
+      },
+      "liquidity_crisis": {
+        "lower": -0.2609757300501133,
+        "point": -0.18104391186829516,
+        "upper": -0.10111209368647697
+      },
+      "productivity_upside": {
+        "lower": 0.06274349410389589,
+        "point": 0.10378894864935044,
+        "upper": 0.14483440319480498
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.0715149013566772,
+        "point": 0.007803280461504622,
+        "upper": 0.08712146227968645
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.21383083736119746,
+        "point": -0.12233083736119749,
+        "upper": -0.031603564633924754
+      }
+    },
+    "R12_Q00": {
+      "deflationary_credit_contraction": {
+        "lower": -0.21508333333333335,
+        "point": -0.12875,
+        "upper": -0.04241666666666667
+      },
+      "disinflationary_growth": {
+        "lower": 0.035333333333333335,
+        "point": 0.08108333333333334,
+        "upper": 0.12683333333333333
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.17775000000000002,
+        "point": -0.08591666666666667,
+        "upper": 0.005916666666666669
+      },
+      "inflationary_growth": {
+        "lower": -0.013166666666666667,
+        "point": 0.034833333333333334,
+        "upper": 0.08283333333333334
+      },
+      "liquidity_crisis": {
+        "lower": -0.32283333333333336,
+        "point": -0.23675,
+        "upper": -0.15066666666666667
+      },
+      "productivity_upside": {
+        "lower": 0.08808333333333333,
+        "point": 0.132,
+        "upper": 0.17591666666666667
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.08166666666666667,
+        "point": 0.003833333333333333,
+        "upper": 0.08933333333333333
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.23483333333333334,
+        "point": -0.14016666666666666,
+        "upper": -0.04591666666666667
+      }
+    },
+    "R12_Q05": {
+      "deflationary_credit_contraction": {
+        "lower": -0.21405362401605757,
+        "point": -0.12772029068272422,
+        "upper": -0.0413869573493909
+      },
+      "disinflationary_growth": {
+        "lower": 0.03547432818579429,
+        "point": 0.0812243281857943,
+        "upper": 0.1269743281857943
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.1789881339059982,
+        "point": -0.08715480057266484,
+        "upper": 0.004678532760668496
+      },
+      "inflationary_growth": {
+        "lower": -0.012896257298151173,
+        "point": 0.03510374270184883,
+        "upper": 0.08310374270184884
+      },
+      "liquidity_crisis": {
+        "lower": -0.3218036240160576,
+        "point": -0.2357202906827242,
+        "upper": -0.1496369573493909
+      },
+      "productivity_upside": {
+        "lower": 0.08822432818579429,
+        "point": 0.13214099485246097,
+        "upper": 0.17605766151912763
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.08139625729815117,
+        "point": 0.004103742701848826,
+        "upper": 0.08960374270184883
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.2360714672393315,
+        "point": -0.14140480057266483,
+        "upper": -0.04715480057266484
+      }
+    },
+    "R12_Q10": {
+      "deflationary_credit_contraction": {
+        "lower": -0.2130239146987818,
+        "point": -0.12669058136544845,
+        "upper": -0.04035724803211513
+      },
+      "disinflationary_growth": {
+        "lower": 0.03561532303825525,
+        "point": 0.08136532303825525,
+        "upper": 0.12711532303825523
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.18022626781199635,
+        "point": -0.08839293447866302,
+        "upper": 0.003440398854670323
+      },
+      "inflationary_growth": {
+        "lower": -0.012625847929635682,
+        "point": 0.03537415207036432,
+        "upper": 0.08337415207036433
+      },
+      "liquidity_crisis": {
+        "lower": -0.3207739146987818,
+        "point": -0.23469058136544843,
+        "upper": -0.1486072480321151
+      },
+      "productivity_upside": {
+        "lower": 0.08836532303825524,
+        "point": 0.13228198970492192,
+        "upper": 0.17619865637158857
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.08112584792963567,
+        "point": 0.004374152070364319,
+        "upper": 0.08987415207036432
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.23730960114532967,
+        "point": -0.142642934478663,
+        "upper": -0.04839293447866301
+      }
+    },
+    "R12_Q15": {
+      "deflationary_credit_contraction": {
+        "lower": -0.21199420538150604,
+        "point": -0.1256608720481727,
+        "upper": -0.03932753871483936
+      },
+      "disinflationary_growth": {
+        "lower": 0.035756317890716205,
+        "point": 0.08150631789071622,
+        "upper": 0.1272563178907162
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.18146440171799455,
+        "point": -0.08963106838466119,
+        "upper": 0.00220226494867215
+      },
+      "inflationary_growth": {
+        "lower": -0.012355438561120188,
+        "point": 0.03564456143887981,
+        "upper": 0.08364456143887981
+      },
+      "liquidity_crisis": {
+        "lower": -0.31974420538150605,
+        "point": -0.23366087204817268,
+        "upper": -0.14757753871483936
+      },
+      "productivity_upside": {
+        "lower": 0.08850631789071621,
+        "point": 0.13242298455738288,
+        "upper": 0.17633965122404954
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.0808554385611202,
+        "point": 0.004644561438879811,
+        "upper": 0.0901445614388798
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.23854773505132787,
+        "point": -0.1438810683846612,
+        "upper": -0.049631068384661185
+      }
+    },
+    "R12_Q20": {
+      "deflationary_credit_contraction": {
+        "lower": -0.21096449606423026,
+        "point": -0.12463116273089692,
+        "upper": -0.038297829397563585
+      },
+      "disinflationary_growth": {
+        "lower": 0.035897312743177166,
+        "point": 0.08164731274317717,
+        "upper": 0.12739731274317714
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.18270253562399272,
+        "point": -0.09086920229065937,
+        "upper": 0.0009641310426739772
+      },
+      "inflationary_growth": {
+        "lower": -0.012085029192604697,
+        "point": 0.03591497080739531,
+        "upper": 0.08391497080739531
+      },
+      "liquidity_crisis": {
+        "lower": -0.31871449606423025,
+        "point": -0.2326311627308969,
+        "upper": -0.14654782939756358
+      },
+      "productivity_upside": {
+        "lower": 0.08864731274317716,
+        "point": 0.13256397940984382,
+        "upper": 0.17648064607651048
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.0805850291926047,
+        "point": 0.0049149708073953045,
+        "upper": 0.0904149708073953
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.23978586895732604,
+        "point": -0.14511920229065936,
+        "upper": -0.05086920229065936
+      }
+    },
+    "R12_Q30": {
+      "deflationary_credit_contraction": {
+        "lower": -0.2089050774296787,
+        "point": -0.12257174409634537,
+        "upper": -0.03623841076301204
+      },
+      "disinflationary_growth": {
+        "lower": 0.03617930244809908,
+        "point": 0.08192930244809908,
+        "upper": 0.12767930244809908
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.18517880343598905,
+        "point": -0.0933454701026557,
+        "upper": -0.0015121367693223687
+      },
+      "inflationary_growth": {
+        "lower": -0.01154421045557371,
+        "point": 0.03645578954442629,
+        "upper": 0.0844557895444263
+      },
+      "liquidity_crisis": {
+        "lower": -0.31665507742967874,
+        "point": -0.23057174409634534,
+        "upper": -0.14448841076301203
+      },
+      "productivity_upside": {
+        "lower": 0.08892930244809907,
+        "point": 0.13284596911476576,
+        "upper": 0.17676263578143242
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.08004421045557371,
+        "point": 0.00545578954442629,
+        "upper": 0.09095578954442629
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.24226213676932237,
+        "point": -0.1475954701026557,
+        "upper": -0.05334547010265571
+      }
+    },
+    "R12_Q50": {
+      "deflationary_credit_contraction": {
+        "lower": -0.20478624016057562,
+        "point": -0.11845290682724229,
+        "upper": -0.032119573493908954
+      },
+      "disinflationary_growth": {
+        "lower": 0.036743281857942914,
+        "point": 0.08249328185794291,
+        "upper": 0.1282432818579429
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.19013133905998175,
+        "point": -0.0982980057266484,
+        "upper": -0.0064646723933150605
+      },
+      "inflationary_growth": {
+        "lower": -0.01046257298151174,
+        "point": 0.037537427018488265,
+        "upper": 0.08553742701848827
+      },
+      "liquidity_crisis": {
+        "lower": -0.31253624016057563,
+        "point": -0.22645290682724226,
+        "upper": -0.14036957349390894
+      },
+      "productivity_upside": {
+        "lower": 0.0894932818579429,
+        "point": 0.13340994852460958,
+        "upper": 0.17732661519127624
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.07896257298151174,
+        "point": 0.006537427018488261,
+        "upper": 0.09203742701848826
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.24721467239331507,
+        "point": -0.1525480057266484,
+        "upper": -0.058298005726648394
+      }
+    },
+    "R14_Q00": {
+      "deflationary_credit_contraction": {
+        "lower": -0.23641666666666666,
+        "point": -0.14675000000000002,
+        "upper": -0.05708333333333335
+      },
+      "disinflationary_growth": {
+        "lower": 0.04066666666666667,
+        "point": 0.08741666666666668,
+        "upper": 0.13416666666666666
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.18275000000000002,
+        "point": -0.08958333333333335,
+        "upper": 0.0035833333333333355
+      },
+      "inflationary_growth": {
+        "lower": -0.009833333333333333,
+        "point": 0.038166666666666675,
+        "upper": 0.08616666666666668
+      },
+      "liquidity_crisis": {
+        "lower": -0.3561666666666667,
+        "point": -0.26675,
+        "upper": -0.17733333333333334
+      },
+      "productivity_upside": {
+        "lower": 0.10941666666666666,
+        "point": 0.15500000000000003,
+        "upper": 0.20058333333333334
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.08633333333333335,
+        "point": 0.003166666666666667,
+        "upper": 0.09266666666666669
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.25816666666666666,
+        "point": -0.16283333333333336,
+        "upper": -0.06758333333333334
+      }
+    },
+    "R14_Q05": {
+      "deflationary_credit_contraction": {
+        "lower": -0.2352344078209056,
+        "point": -0.14556774115423896,
+        "upper": -0.055901074487572276
+      },
+      "disinflationary_growth": {
+        "lower": 0.04082854964541814,
+        "point": 0.08757854964541816,
+        "upper": 0.13432854964541813
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.18417156115133126,
+        "point": -0.09100489448466459,
+        "upper": 0.0021617721820020998
+      },
+      "inflationary_growth": {
+        "lower": -0.009522863317630359,
+        "point": 0.03847713668236965,
+        "upper": 0.08647713668236966
+      },
+      "liquidity_crisis": {
+        "lower": -0.3549844078209056,
+        "point": -0.2655677411542389,
+        "upper": -0.17615107448757228
+      },
+      "productivity_upside": {
+        "lower": 0.10957854964541813,
+        "point": 0.1551618829787515,
+        "upper": 0.2007452163120848
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.08602286331763037,
+        "point": 0.0034771366823696404,
+        "upper": 0.09297713668236966
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.2595882278179979,
+        "point": -0.1642548944846646,
+        "upper": -0.06900489448466458
+      }
+    },
+    "R14_Q10": {
+      "deflationary_credit_contraction": {
+        "lower": -0.2340521489751445,
+        "point": -0.14438548230847786,
+        "upper": -0.054718815641811205
+      },
+      "disinflationary_growth": {
+        "lower": 0.04099043262416961,
+        "point": 0.08774043262416963,
+        "upper": 0.1344904326241696
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.1855931223026625,
+        "point": -0.09242645563599582,
+        "upper": 0.000740211030670864
+      },
+      "inflationary_growth": {
+        "lower": -0.009212393301927387,
+        "point": 0.03878760669807262,
+        "upper": 0.08678760669807263
+      },
+      "liquidity_crisis": {
+        "lower": -0.35380214897514456,
+        "point": -0.26438548230847786,
+        "upper": -0.1749688156418112
+      },
+      "productivity_upside": {
+        "lower": 0.1097404326241696,
+        "point": 0.15532376595750297,
+        "upper": 0.20090709929083628
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.0857123933019274,
+        "point": 0.0037876066980726134,
+        "upper": 0.09328760669807264
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.26100978896932914,
+        "point": -0.16567645563599584,
+        "upper": -0.07042645563599581
+      }
+    },
+    "R14_Q15": {
+      "deflationary_credit_contraction": {
+        "lower": -0.23286989012938344,
+        "point": -0.1432032234627168,
+        "upper": -0.053536556796050135
+      },
+      "disinflationary_growth": {
+        "lower": 0.04115231560292108,
+        "point": 0.0879023156029211,
+        "upper": 0.13465231560292107
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.18701468345399372,
+        "point": -0.09384801678732706,
+        "upper": -0.0006813501206603709
+      },
+      "inflationary_growth": {
+        "lower": -0.008901923286224413,
+        "point": 0.0390980767137756,
+        "upper": 0.0870980767137756
+      },
+      "liquidity_crisis": {
+        "lower": -0.3526198901293835,
+        "point": -0.2632032234627168,
+        "upper": -0.17378655679605012
+      },
+      "productivity_upside": {
+        "lower": 0.10990231560292107,
+        "point": 0.15548564893625444,
+        "upper": 0.20106898226958775
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.08540192328622442,
+        "point": 0.004098076713775586,
+        "upper": 0.09359807671377561
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.2624313501206604,
+        "point": -0.16709801678732705,
+        "upper": -0.07184801678732705
+      }
+    },
+    "R14_Q20": {
+      "deflationary_credit_contraction": {
+        "lower": -0.23168763128362238,
+        "point": -0.14202096461695574,
+        "upper": -0.05235429795028906
+      },
+      "disinflationary_growth": {
+        "lower": 0.041314198581672554,
+        "point": 0.08806419858167257,
+        "upper": 0.13481419858167254
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.18843624460532496,
+        "point": -0.09526957793865828,
+        "upper": -0.0021029112719916075
+      },
+      "inflationary_growth": {
+        "lower": -0.008591453270521441,
+        "point": 0.03940854672947857,
+        "upper": 0.08740854672947858
+      },
+      "liquidity_crisis": {
+        "lower": -0.3514376312836224,
+        "point": -0.2620209646169557,
+        "upper": -0.17260429795028906
+      },
+      "productivity_upside": {
+        "lower": 0.11006419858167255,
+        "point": 0.1556475319150059,
+        "upper": 0.20123086524833922
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.08509145327052145,
+        "point": 0.00440854672947856,
+        "upper": 0.09390854672947858
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.2638529112719916,
+        "point": -0.1685195779386583,
+        "upper": -0.07326957793865829
+      }
+    },
+    "R14_Q30": {
+      "deflationary_credit_contraction": {
+        "lower": -0.22932311359210023,
+        "point": -0.13965644692543358,
+        "upper": -0.049989780258766915
+      },
+      "disinflationary_growth": {
+        "lower": 0.04163796453917549,
+        "point": 0.08838796453917551,
+        "upper": 0.13513796453917548
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.19127936690798744,
+        "point": -0.09811270024132077,
+        "upper": -0.004946033574654077
+      },
+      "inflationary_growth": {
+        "lower": -0.007970513239115493,
+        "point": 0.04002948676088451,
+        "upper": 0.08802948676088453
+      },
+      "liquidity_crisis": {
+        "lower": -0.34907311359210025,
+        "point": -0.25965644692543355,
+        "upper": -0.1702397802587669
+      },
+      "productivity_upside": {
+        "lower": 0.11038796453917549,
+        "point": 0.15597129787250885,
+        "upper": 0.20155463120584216
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.0844705132391155,
+        "point": 0.005029486760884506,
+        "upper": 0.09452948676088453
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.26669603357465405,
+        "point": -0.17136270024132078,
+        "upper": -0.07611270024132076
+      }
+    },
+    "R14_Q50": {
+      "deflationary_credit_contraction": {
+        "lower": -0.22459407820905594,
+        "point": -0.1349274115423893,
+        "upper": -0.04526074487572263
+      },
+      "disinflationary_growth": {
+        "lower": 0.04228549645418137,
+        "point": 0.08903549645418138,
+        "upper": 0.13578549645418136
+      },
+      "fiscal_dominance_currency_debasement": {
+        "lower": -0.19696561151331238,
+        "point": -0.1037989448466457,
+        "upper": -0.01063227817997902
+      },
+      "inflationary_growth": {
+        "lower": -0.006728633176303601,
+        "point": 0.041271366823696407,
+        "upper": 0.08927136682369641
+      },
+      "liquidity_crisis": {
+        "lower": -0.344344078209056,
+        "point": -0.2549274115423893,
+        "upper": -0.16551074487572262
+      },
+      "productivity_upside": {
+        "lower": 0.11103549645418136,
+        "point": 0.15661882978751474,
+        "upper": 0.20220216312084804
+      },
+      "prolonged_real_stagnation": {
+        "lower": -0.0832286331763036,
+        "point": 0.006271366823696398,
+        "upper": 0.09577136682369641
+      },
+      "stagflation_positive_stock_bond_correlation": {
+        "lower": -0.272382278179979,
+        "point": -0.1770489448466457,
+        "upper": -0.0817989448466457
+      }
+    }
+  },
+  "qv_active_evidence": {
+    "best_quarter_active": 0.053899712142425615,
+    "conditional_analogues": {
+      "all_history_annualized": 0.00801212943749608,
+      "crisis_annualized": 0.030509905697059914,
+      "inflation_2022_sum": -0.03668544906661253,
+      "strong_equity_annualized": 0.0041776252581024525
+    },
+    "factor_transport_usd": {
+      "annualized_residual_volatility": 0.03299659798991063,
+      "hml_loading": -0.14169737869821308,
+      "quarterly_intercept": 0.001089162170752842,
+      "r_squared": 0.2751176670726546,
+      "rmw_loading": 0.11778093468059157
+    },
+    "summary_eur": {
+      "annualized_arithmetic_mean": 0.00801212943749608,
+      "annualized_mean_standard_error": 0.008387970681520151,
+      "annualized_tracking_error": 0.03889342002591049,
+      "information_ratio": 0.20600218320112923,
+      "normal_95_interval_lower": -0.008428293098283416,
+      "normal_95_interval_upper": 0.024452551973275578
+    },
+    "worst_quarter_active": -0.0366432386517026,
+    "worst_rolling_four_quarter_active_sum": {
+      "start_anchor": "2020-10-02",
+      "value": -0.08863098628426147
+    }
+  },
+  "return_convention_reconciliation": {
+    "cross_source_publication_status": "RECONCILED_WITH_EXPLICIT_NONCOMPARABILITY",
+    "dotcom_bonds_gold": "USD nominal total-return proxies",
+    "dotcom_commodities": "AQR excess return plus Fama-French cash to form a total-return proxy",
+    "dotcom_equity_cash": "USD total return",
+    "dotcom_inflation_bonds": "synthetic nominal return from observed inflation plus 2 percent annual real return; no duration shock",
+    "exact_and_gfc": "EUR total returns after research-model QV costs"
+  },
+  "source_bindings": {
+    "docs/fund/f8-forward-frontier-decision-preview-v1-2026-08-20.json": "d77ecec9951cc74728bf82b442992d21925f2c91829e95a4bbce33196e340be7",
+    "docs/fund/qv-direct-index-current-candidate-receipt-v1-2026-08-22.json": "5732f2e4bce4010185cad305c0a09ff0a2cb59a8795e71373d8ac47d0d5f036d",
+    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-extended-sources-v1/aqr_commodities/commodities-long-run-monthly.xlsx": "eeb89c65fa7dca2bfbbebb7af2cbecade7b470d6a4da52883e9413a162b5fe75",
+    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-extended-sources-v1/world_bank_gold/CMO-Historical-Data-Monthly.xlsx": "bd89b83eeceadaecb803018c104f76b316d2df3fae28ef7afde48021100c7e11",
+    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/jst-d4-normalized.csv": "8de594b800238c293d3fb3b0d60f70d811e1181e68d1bd2f00ceb1fb842c79fc",
+    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/qv-direct-index-v2/private-paths-v2.json": "bf9749f5ce1183db01a7614a736d1826f3ba2ed778f0537b408442684e6726e9",
+    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/qv-r10-r14-history-v1/sources/F-F_Research_Data_5_Factors_2x3_CSV.zip": "cbc3724812132654fbbe8daae3c46e0f90e70008434f94a7986fe49f1db6ad3b",
+    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-outcomes/exact-core-monthly-eur-v2.csv": "31d6261b5e949fa2fe198773a7cef4dda5f28ab23be4a4fb1914433e0fecf770",
+    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-outcomes/extended-panels-v1/extended-panels.csv": "ddf3f06fd1f23f86062887966963aca27e8d0d3caa1fe98c03cf58f52f29343e"
+  },
+  "status": "COMPLETE_RESEARCH_ONLY_NOT_ADMISSION_GRADE"
+}
