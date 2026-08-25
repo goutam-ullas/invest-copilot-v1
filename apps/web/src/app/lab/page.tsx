@@ -60,7 +60,7 @@ export default function LabPage() {
       <main style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 22px 80px" }}>
         <div style={{ marginBottom: 22, maxWidth: "62ch", display: "grid", gap: 8 }}>
           <h1 style={{ fontSize: "1.5rem", fontWeight: 650, margin: 0, letterSpacing: "-0.01em" }}>
-            Build a mix and test it against history
+            Build an asset mix and test it against history
           </h1>
           <p style={{ margin: 0, fontSize: "0.88rem", lineHeight: 1.65, color: "var(--text-2)" }}>
             Move the weights and watch what the mix did through the inflation of the

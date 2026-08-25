@@ -63,8 +63,17 @@ const ICON = {
 } satisfies Record<string, IconName>;
 
 // Labels from the canonical VIEW_TITLES map (rail owns the icons + screen wiring).
+// Ordered as the sentence this product tells, not by how often a tab is
+// opened. For the customer it is built for, the portfolio *happened* to them —
+// it is the entry point and where the concentration figure that makes anyone
+// act actually lives. Strategy is what they do about it. Ideas is the reactive
+// lookup for a name they arrived with. Today is the habit that only exists
+// once the first three have been done at least once.
+//
+// Today led this list before, which is right for an established daily habit
+// and wrong today: nobody has one yet, and an empty first tab is a poor
+// opening. Moving it back to the front is one line when that changes.
 const NAV_ITEMS: NavItem[] = [
-  { label: VIEW_TITLES.updates, view: "updates", screen: "updates", icon: ICON.today },
   { label: VIEW_TITLES.portfolio, view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
   // Transition is the research surface: frontiers, what each has lived
   // through, and the path to one you choose.
@@ -72,6 +81,7 @@ const NAV_ITEMS: NavItem[] = [
   // Ideas carries themes inside it rather than beside it — "what themes are
   // running" and "what names are interesting" are one question asked twice.
   { label: VIEW_TITLES.ideas, view: "ideas", screen: "opportunities", icon: ICON.ideas },
+  { label: VIEW_TITLES.updates, view: "updates", screen: "updates", icon: ICON.today },
 ];
 
 function RailIcon({ name }: { name: IconName }) {
@@ -84,10 +94,9 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
-  // Rail order: Today · Portfolio · Positions · Transition · Ideas. Grouped
-  // by job — what changed, what you hold, what you are moving toward, and what
-  // to look at next. Sectors, Themes, Saved, IPOs and Macro are segments inside
-  // Ideas rather than rail items of their own.
+  // Rail order: Portfolio · Strategy · Ideas · Today — what you hold, what it
+  // should be, what you are considering, what changed. Sectors, Themes, Saved,
+  // IPOs and Macro are segments inside Ideas rather than rail items of their own.
   const railItems: NavItem[] = [...NAV_ITEMS];
   const moreItems: NavItem[] = [];
 

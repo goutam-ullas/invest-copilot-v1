@@ -7437,8 +7437,24 @@ html { scroll-behavior: smooth; }
 /* ── Performance Chart ─────────────────────────────────────────── */
 .perfChartSection { margin-bottom: 28px; padding-top: 4px; }
 .perfChartHeader {
-  display: flex; align-items: center; justify-content: flex-end;
-  margin-bottom: 6px; gap: 12px;
+  /* space-between, not flex-end: the return headline now occupies the left
+     side that used to sit empty while the number lived in a bar below. */
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 8px; gap: 12px; flex-wrap: wrap;
+}
+.perfChartHeadline {
+  display: flex; align-items: baseline; gap: 8px;
+  flex-wrap: wrap; min-width: 0; flex: 1 1 auto;
+}
+.perfChartHeadlineValue {
+  font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums; line-height: 1.15;
+}
+.perfChartHeadlineNote {
+  font-size: 0.74rem; color: var(--muted); line-height: 1.4;
+}
+@media (max-width: 640px) {
+  .perfChartHeadline { flex: 1 1 100%; }
 }
 .perfChartTitle {
   font-size: 0.82rem; font-weight: 600; text-transform: uppercase;

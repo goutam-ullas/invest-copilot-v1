@@ -234,6 +234,37 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
           Overview section, so the uppercase label shouted at the same
           level as the jump-bar tab and added no information). */}
       <div className="perfChartHeader">
+        {/* The number goes where the empty space was. The header was
+            right-aligned, so the whole left half sat blank while the return —
+            the single most important figure on this screen — was exiled to a
+            full-width bar underneath. It reads better as the chart's headline,
+            and it costs a row rather than owning one. */}
+        <div className="perfChartHeadline">
+          {returnMode === "mwr" && mwr != null && (
+            <>
+              <span className="perfChartHeadlineValue" style={{ color: mwr >= 0 ? TONE_GOOD : TONE_BAD }}>
+                {mwr >= 0 ? "+" : ""}{(mwr * 100).toFixed(2)}%
+              </span>
+              <span className="perfChartHeadlineNote">
+                MWR — accounts for your buy/sell timing
+                {mwrAnnualized != null && Math.abs(mwrAnnualized - mwr) > 0.005
+                  ? ` · ${mwrAnnualized >= 0 ? "+" : ""}${(mwrAnnualized * 100).toFixed(1)}% annualized` : ""}
+                {twr != null ? ` · TWR ${twr >= 0 ? "+" : ""}${(twr * 100).toFixed(1)}%` : ""}
+              </span>
+            </>
+          )}
+          {returnMode === "twr" && twr != null && (
+            <>
+              <span className="perfChartHeadlineValue" style={{ color: twr >= 0 ? TONE_GOOD : TONE_BAD }}>
+                {twr >= 0 ? "+" : ""}{(twr * 100).toFixed(2)}%
+              </span>
+              <span className="perfChartHeadlineNote">
+                TWR — pure market performance, ignores cash-flow timing
+              </span>
+            </>
+          )}
+        </div>
+
         <div className="perfChartControls">
           <div className="chartModeToggle">
             <button
@@ -291,29 +322,6 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
         </div>
       </div>
 
-      {/* Return headline + MWR/TWR context */}
-      {returnMode === "mwr" && mwr != null && (
-        <div style={{ padding: "6px 12px", margin: "0 0 8px", background: "var(--card2, rgba(51,136,204,0.06))", borderRadius: 8, fontSize: "0.82rem", lineHeight: 1.5, display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontWeight: 700, fontSize: "1.05rem", color: mwr >= 0 ? TONE_GOOD : TONE_BAD }}>
-            {mwr >= 0 ? "+" : ""}{(mwr * 100).toFixed(2)}%
-          </span>
-          <span style={{ color: "var(--muted)", fontSize: "0.75rem" }}>
-            MWR (accounts for your buy/sell timing)
-            {mwrAnnualized != null && Math.abs(mwrAnnualized - mwr) > 0.005 ? ` · ${mwrAnnualized >= 0 ? "+" : ""}${(mwrAnnualized * 100).toFixed(1)}% annualized` : ""}
-            {twr != null ? ` · TWR ${twr >= 0 ? "+" : ""}${(twr * 100).toFixed(1)}%` : ""}
-          </span>
-        </div>
-      )}
-      {returnMode === "twr" && twr != null && (
-        <div style={{ padding: "6px 12px", margin: "0 0 8px", background: "var(--card2, rgba(51,136,204,0.06))", borderRadius: 8, fontSize: "0.82rem", lineHeight: 1.5, display: "flex", alignItems: "baseline", gap: 8 }}>
-          <span style={{ fontWeight: 700, fontSize: "1.05rem", color: twr >= 0 ? TONE_GOOD : TONE_BAD }}>
-            {twr >= 0 ? "+" : ""}{(twr * 100).toFixed(2)}%
-          </span>
-          <span style={{ color: "var(--muted)", fontSize: "0.75rem" }}>
-            TWR (pure market performance, ignores cash flow timing)
-          </span>
-        </div>
-      )}
       {twr != null && mwr != null && Math.abs((mwr - twr) * 100) > 10 && (
         <div style={{ padding: "6px 12px", margin: "0 0 4px", background: "rgba(51,136,204,0.08)", borderRadius: 8, fontSize: "0.75rem", color: "var(--muted)", lineHeight: 1.4 }}>
           <strong style={{ color: "var(--text)" }}>Why the gap?</strong>{" "}

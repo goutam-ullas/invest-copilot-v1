@@ -195,6 +195,28 @@ export function LabStage({
   const total = Object.values(weights).reduce((s, v) => s + v, 0);
   const balanced = Math.round(total) === 100;
 
+  /** Give the shortfall to cash — which is where unallocated money really is. */
+  const fillWithCash = React.useCallback(() => {
+    setWeights((prev) => {
+      const sum = Object.values(prev).reduce((a, b) => a + b, 0);
+      const gap = Math.round(100 - sum);
+      if (gap <= 0) return prev;
+      return { ...prev, cash: (prev.cash ?? 0) + gap };
+    });
+  }, []);
+
+  /** Keep the shape, change only the size. Largest-remainder so it lands on
+   *  exactly 100 rather than 99 or 101 — the same rounding the presets need. */
+  const scaleToHundred = React.useCallback(() => {
+    setWeights((prev) => {
+      const sum = Object.values(prev).reduce((a, b) => a + b, 0);
+      if (sum <= 0) return prev;
+      return toWholePercents(
+        Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, v / sum]))
+      );
+    });
+  }, []);
+
   // The overlay is a dial on the equity sleeve, not a twelfth asset, so it
   // rides alongside the weights rather than inside them.
   const { overlay, applied } = useOverlay(weights, dose, balanced);
@@ -246,9 +268,13 @@ export function LabStage({
           entirely — where this leads. Somebody arriving from their own
           concentration figure above needs to see that a mix here becomes a
           policy, and a policy becomes a costed path. */}
+      {/* Only in the app. The public /lab page carries this same copy as its
+          page heading, and rendering both put the identical sentence on screen
+          twice — which is what moving it here did until somebody looked. */}
+      {!anonymous && (
       <div style={{ display: "grid", gap: SPACE.sm, maxWidth: "64ch" }}>
         <div style={{ ...TYPE.bodyStrong, fontSize: "1.02rem" }}>
-          Build a mix and test it against history
+          Build an asset mix and test it against history
         </div>
         <div style={{ ...TYPE.caption, lineHeight: 1.65 }}>
           Move the weights and watch what the mix did through the inflation of the
@@ -261,6 +287,7 @@ export function LabStage({
           what getting there would cost, lot by lot, after tax.
         </div>
       </div>
+      )}
 
       <div style={{ display: "flex", gap: SPACE.sm, alignItems: "center", flexWrap: "wrap" }}>
         {([
@@ -421,14 +448,42 @@ export function LabStage({
             </Card>
           ))}
 
+          {/* The old version stated the problem and left you to solve it by
+              hand — "Adds to 87% — adjust to 100%" while you hunted for the
+              thirteen points. It now names the gap in the direction you think
+              in ("13% still to allocate") and offers the two ways out in one
+              click each. Neither is magic: cash is where unallocated money
+              actually sits, and scaling keeps the shape you built and only
+              changes the size. */}
           <Card padding="9px 14px">
-            <div
-              style={{
-                ...TYPE.caption, ...TYPE.numeric,
-                color: balanced ? "var(--muted)" : "var(--tone-warn)",
-              }}
-            >
-              {balanced ? "Adds to 100%" : `Adds to ${Math.round(total)}% — adjust to 100%`}
+            <div style={{ display: "grid", gap: balanced ? 0 : 7 }}>
+              <div
+                style={{
+                  ...TYPE.caption, ...TYPE.numeric,
+                  color: balanced ? "var(--tone-good)" : "var(--tone-warn)",
+                }}
+              >
+                {balanced
+                  ? "Adds to 100%"
+                  : total < 100
+                    ? `${Math.round(100 - total)}% still to allocate`
+                    : `${Math.round(total - 100)}% over — trim somewhere`}
+              </div>
+
+              {!balanced && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {total < 100 && (
+                    <button type="button" onClick={fillWithCash} style={fixBtn}>
+                      Put the rest in cash
+                    </button>
+                  )}
+                  {total > 0 && (
+                    <button type="button" onClick={scaleToHundred} style={fixBtn}>
+                      Scale to 100%
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </Card>
 
@@ -708,6 +763,18 @@ function AssetSlider({
     </label>
   );
 }
+
+const fixBtn: React.CSSProperties = {
+  appearance: "none",
+  background: "transparent",
+  border: "1px solid var(--border)",
+  borderRadius: 6,
+  padding: "3px 9px",
+  fontSize: "0.72rem",
+  fontWeight: 550,
+  color: "var(--accent)",
+  cursor: "pointer",
+};
 
 const chip: React.CSSProperties = {
   appearance: "none",

@@ -262,7 +262,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
       cards.push({ icon: "M4 6h16M4 12h8m-8 6h16", label: "One step down the axis", subtitle: "What less risk actually buys", message: "What does moving one step down the risk axis cost in return, and what does it buy in drawdown? Use the century window." });
     }
     return {
-      heading: hasPortfolio ? "Test a mix against history" : "Build a mix and test it",
+      heading: hasPortfolio ? "Test an asset mix against history" : "Build an asset mix and test it",
       cards: cards.slice(0, 4),
     };
   }
