@@ -60,7 +60,7 @@ def _i(v: Any) -> int | None:
 # Write — at publish time
 # ---------------------------------------------------------------------------
 
-def _baseline(conn, symbol: str) -> dict:
+def _baseline(conn, symbol: str, anchor_date: str | None = None) -> dict:
     """Where the forecast started: latest revenue, margin, and the period they
     belong to. `_extract_historical` gives the first two but not the period end,
     and without a period end nothing can be resolved later — "growth since we
@@ -70,10 +70,14 @@ def _baseline(conn, symbol: str) -> dict:
     out: dict[str, Any] = {}
     try:
         from .forward_model import _CONCEPT_MAP, _extract_historical, _fetch_concept
-        h = _extract_historical(symbol, conn) or {}
+        # `anchor_date` restricts to filings visible on that date. It matters
+        # only for backfill: recording a 2026-06 forecast against today's
+        # fundamentals would credit it with a starting point it never saw.
+        h = _extract_historical(symbol, conn, anchor_date=anchor_date) or {}
         out.update({k: h.get(k) for k in
                     ("latest_revenue", "ebitda_margin_latest", "ebitda_margin_avg")})
-        rev = _fetch_concept(symbol, conn, _CONCEPT_MAP["revenue"], limit=2)
+        rev = _fetch_concept(symbol, conn, _CONCEPT_MAP["revenue"], limit=2,
+                             anchor_date=anchor_date)
         if rev:
             out["latest_period_end"] = str(rev[0][0])[:10]
     except Exception as e:
@@ -89,6 +93,7 @@ def record_forecast_assumptions(
     model_version: str = "lead_analyst:v1",
     region: str = "us",
     conn: Any = None,
+    anchor_date: str | None = None,
 ) -> dict:
     """Persist what this run forecast, per scenario.
 
@@ -112,7 +117,7 @@ def record_forecast_assumptions(
         # caller: `run_lead_analyst` has no historical dict in scope (the DCF's
         # lives inside the tool handlers), and self-fetching also lets a
         # backfill script reuse this without reconstructing a run.
-        h = historical or _baseline(conn, symbol)
+        h = historical or _baseline(conn, symbol, anchor_date=anchor_date)
         base_revenue = _f(h.get("latest_revenue"))
         base_margin = _f(h.get("ebitda_margin_latest")) or _f(h.get("ebitda_margin_avg"))
         base_period_end = h.get("latest_period_end")
