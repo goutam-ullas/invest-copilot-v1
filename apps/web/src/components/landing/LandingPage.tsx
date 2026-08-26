@@ -285,10 +285,17 @@ export function LandingPage() {
             Make sharper investment decisions — with research and a plan you can{" "}
             <span style={{ color: "var(--accent)" }}>check line by line</span>.
           </h1>
+          {/* Name real holdings, not categories of holding. An earlier draft
+              read "a job, a few convictions, and whatever you did with the
+              rest" — each item one level above the actual thing, so the
+              reader had to translate before recognising themselves.
+              "Shares from work" stays concrete while covering RSUs, ESPP,
+              options and plain grants, so widening the audience does not
+              cost the specificity. */}
           <p className="landingSub landingSubLean">
-            Your portfolio wasn&apos;t designed. It accumulated — a job, a few
-            convictions, and whatever you did with the rest. Every piece made sense on
-            its own; together they were never a plan.
+            Your portfolio wasn&apos;t designed. It accumulated — shares from work, a
+            few names you picked, an index fund because you were supposed&nbsp;to. Each
+            made sense on its own; together they were never a plan.
           </p>
           <p className="landingSub landingSubLean">
             Dawo shows you what you actually own, helps you decide what it should be,
