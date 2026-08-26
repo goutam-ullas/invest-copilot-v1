@@ -557,22 +557,37 @@ html { scroll-behavior: smooth; }
    tuned for a headline sitting beside a screenshot; without the screenshot it
    just shouts. */
 .landingHeroLean {
-  max-width: 660px;
+  /* Sits inside .landingSection's 1180px, so the old 660 left a wide empty
+     gutter either side on desktop. The subline keeps its own, tighter
+     measure below — widening this further should NOT widen that. */
+  max-width: 940px;
   margin: 0 auto;
   text-align: center;
 }
 .landingH1Lean {
-  font-size: clamp(1.6rem, 3.4vw, 2.3rem);
-  letter-spacing: -0.022em;
-  margin-bottom: 14px;
+  /* Ceiling raised with the column; the old one was tuned for 660px. */
+  font-size: clamp(1.7rem, 4.4vw, 3.4rem);
+  letter-spacing: -0.024em;
+  margin-bottom: 16px;
+  /* NOT `balance`: it evens the lines by minimising the used width, which
+     is the opposite of filling the column. `pretty` keeps the last line from
+     stranding a single word without shrinking the block. */
+  text-wrap: pretty;
 }
 .landingSubLean {
-  font-size: 1rem;
+  /* Display type tolerates long lines, running text does not. 68ch is the
+     top of the comfortable measure — do not track the hero width up. */
+  font-size: 1.04rem;
   line-height: 1.65;
-  max-width: 54ch;
+  max-width: 72ch;
   margin-left: auto;
   margin-right: auto;
 }
+.landingHeroLean .landingH1Lean {
+  font-size: clamp(1.8rem, 4.4vw, 3.6rem);
+  letter-spacing: -0.03em;
+}
+.landingHeroLean .landingSubLean { max-width: 740px; }
 .landingHeroLean .landingCtas { justify-content: center; }
 
 .landingH1 {
@@ -726,12 +741,15 @@ html { scroll-behavior: smooth; }
 }
 
 .landingSectionSub {
-  font-size: 0.95rem;
+  font-size: 0.98rem;
   color: var(--muted);
   text-align: center;
   margin: 0 auto 28px;
-  max-width: 520px;
+  /* Was 520px under an 1180px section — the same empty-gutter problem as the
+     hero, one level down. */
+  max-width: 660px;
   line-height: 1.6;
+  text-wrap: pretty;
 }
 
 /* How it works */
