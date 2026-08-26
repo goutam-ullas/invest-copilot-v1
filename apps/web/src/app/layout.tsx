@@ -29,27 +29,27 @@ const spaceGrotesk = Space_Grotesk({
 const REDESIGN_ON = process.env.NEXT_PUBLIC_REDESIGN !== "0";
 
 const SITE_URL = "https://www.dawo.ai";
-const DESCRIPTION = "Institutional-grade equity research with an evidence trail \u2014 valuation, forensic, and scenario analysis on any stock and across your portfolio. SEC filings, sell-side consensus, earnings-call signals, and forensic checks on every research view. Scenario-anchored, not predictions. Take charge of your investments with institutional-grade research.";
+const DESCRIPTION = "Know what you actually own \u2014 unvested shares and fund overlap included \u2014 decide what your portfolio should be, and see what the move would cost in tax. Plus a two-sided read on any stock you hold or are considering, with every number traced to a dated source. Research, not advice.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "Dawo - Equity Research & Portfolio Analysis", template: "%s - Dawo" },
+  title: { default: "Dawo - Investment Research & Portfolio Strategy", template: "%s - Dawo" },
   description: DESCRIPTION,
   robots: { index: true, follow: true },
   // NOTE: no global canonical here — a root default leaks to every child route
   // (it was making /research/*, /track-record, /pricing all canonical to "/").
   // Each page sets its own self-referential canonical; the homepage sets "/" in page.tsx.
   openGraph: {
-    title: "Dawo - Equity Research & Portfolio Analysis",
+    title: "Dawo - Investment Research & Portfolio Strategy",
     description: DESCRIPTION,
     type: "website",
     siteName: "Dawo",
     url: SITE_URL,
-    images: [{ url: `${SITE_URL}/og-image.png`, width: 2400, height: 1260, alt: "Dawo — institutional-grade investment research, through conversation" }],
+    images: [{ url: `${SITE_URL}/og-image.png`, width: 2400, height: 1260, alt: "Dawo — investment research and portfolio strategy, with the working shown" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Dawo - Equity Research & Portfolio Analysis",
+    title: "Dawo - Investment Research & Portfolio Strategy",
     description: DESCRIPTION,
     images: [`${SITE_URL}/og-image.png`],
   },
@@ -94,7 +94,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 { "@type": "Offer", name: "Pro", price: "19", priceCurrency: "USD" },
               ],
               description:
-                "Institutional-grade equity research and portfolio analysis with a verifiable evidence trail",
+                "Investment research and portfolio strategy with a verifiable evidence trail",
             }),
           }}
         />

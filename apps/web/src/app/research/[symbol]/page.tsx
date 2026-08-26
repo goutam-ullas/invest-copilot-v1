@@ -304,7 +304,7 @@ export default async function PublicResearchPage({
             "@context": "https://schema.org",
             "@type": "Article",
             headline: `${sym} Stock Research and Analysis`,
-            description: `AI-powered stock research for ${sym}. Institutional-grade signals and actionable insights.`,
+            description: `Scenario-anchored research for ${sym} with explicit assumptions, valuation analysis and forensic checks.`,
             publisher: {
               "@type": "Organization",
               name: "Dawo",

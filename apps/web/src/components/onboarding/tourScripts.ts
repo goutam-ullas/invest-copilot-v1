@@ -146,7 +146,7 @@ export const TOUR_SCRIPTS: Record<TourPath, TourStop[]> = {
         },
       ],
       closing:
-        "Most of what you see here is institutional-grade — the kind of surface portfolio managers run on their own books.",
+        "Every number here traces back to a dated source you can open — the filing, the estimate, the price.",
       ctas: [
         { label: "Open deep research on a holding", nextAction: "research", primary: true },
         { label: "Done — let me explore", nextAction: "done" },

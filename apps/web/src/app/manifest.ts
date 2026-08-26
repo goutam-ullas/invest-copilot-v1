@@ -4,10 +4,10 @@ import type { MetadataRoute } from "next";
 // Next auto-wires <link rel="manifest"> into the document head.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Dawo — Equity Research & Portfolio Analysis",
+    name: "Dawo — Investment Research & Portfolio Strategy",
     short_name: "Dawo",
     description:
-      "Institutional-grade equity research with an evidence trail — on any stock and across your portfolio.",
+      "Know what you actually own, decide what your portfolio should be, and see what the move would cost in tax — every number traced to a dated source.",
     start_url: "/",
     display: "standalone",
     background_color: "#0a0b0d",

@@ -90,7 +90,7 @@ const UPGRADE_COPY: Record<
   },
   research_limit: {
     title: "You've used your free research lookup today",
-    body: "Pro gives you unlimited stock research with full institutional-grade depth, bear/bull scenarios, and price targets. Resets tomorrow, or unlock now.",
+    body: "Pro gives you unlimited research at full depth, bear/bull scenarios, and valuation ranges. Resets tomorrow, or unlock now.",
     requiredTier: "pro",
     cta: "Unlock unlimited research",
   },
