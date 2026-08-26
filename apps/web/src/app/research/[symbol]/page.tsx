@@ -16,6 +16,12 @@ export function generateStaticParams() {
 /* ------------------------------------------------------------------ */
 /*  Data fetching                                                      */
 /* ------------------------------------------------------------------ */
+// Same env-aware form as robots.ts and sitemap.ts, so the absolute URLs in
+// this page's JSON-LD match the ones the sitemap advertises. There are now
+// five copies of this constant across the app — worth collapsing into one
+// module, but not in this change.
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.dawo.ai").trim();
+
 const API_BASE =
   process.env.API_BASE_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
@@ -46,6 +52,41 @@ async function fetchPublicResearch(
 }
 
 /* ------------------------------------------------------------------ */
+/*  Page summary                                                       */
+/* ------------------------------------------------------------------ */
+/** The single source for this page's human-readable summary.
+ *
+ *  generateMetadata() and the JSON-LD block used to build their own
+ *  strings independently, and drifted: the structured-data description was
+ *  boilerplate varying only by ticker, so all 50 pre-generated pages
+ *  shipped what reads to a crawler as one duplicated description, while
+ *  contradicting the richer <meta> description on the same page. Both now
+ *  call this.
+ *
+ *  Every optional field is guarded — a symbol with a verdict but no price
+ *  still produces a sentence, and a symbol with nothing produces the
+ *  generic fallback (those pages are noindex'd anyway, see robots below). */
+function describeSymbol(sym: string, data: PublicResearch | null): string {
+  const base =
+    `Scenario-anchored research on ${sym} with explicit assumptions — valuation ` +
+    `analysis, forensic checks, and the conditions that would hold or change the view.`;
+  if (!data) return base;
+
+  const facts: string[] = [];
+  if (data.analyst_view) facts.push(`Research view: ${data.analyst_view}`);
+  if (data.conviction) facts.push(`conviction ${data.conviction}%`);
+  if (data.upside_pct != null) {
+    // upside_pct is stored as a FRACTION (0.14 = +14%), matching the body.
+    const pct = (data.upside_pct * 100).toFixed(1);
+    facts.push(`upside ${data.upside_pct >= 0 ? "+" : ""}${pct}%`);
+  }
+  if (data.latest_price != null) facts.push(`last $${data.latest_price.toFixed(2)}`);
+
+  const sector = data.sector ? ` ${data.sector} sector.` : "";
+  return facts.length ? `${base}${sector} ${facts.join(", ")}.` : `${base}${sector}`;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Dynamic metadata                                                   */
 /* ------------------------------------------------------------------ */
 export async function generateMetadata({
@@ -69,7 +110,7 @@ export async function generateMetadata({
     // absolute → bypass the root "%s - Dawo" template (avoids "… | Dawo - Dawo")
     title: { absolute: `${sym} Stock Research — ${verdict}${sector} | Dawo` },
     // Phase 7.36 — research-not-predictions framing in metadata too.
-    description: `Scenario-anchored research for ${sym} with explicit assumptions. Valuation analysis, forensic checks, and the conditions that hold or change the view. Current research view: ${verdict}.`,
+    description: describeSymbol(sym, data),
     openGraph: {
       title: `${sym} Stock Research | Dawo`,
       description: `Scenario-anchored analysis for ${sym}. Research view: ${verdict}.`,
@@ -296,22 +337,42 @@ export default async function PublicResearchPage({
         </div>
       </div>
 
-      {/* JSON-LD for stock research page */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "Article",
-            headline: `${sym} Stock Research and Analysis`,
-            description: `Scenario-anchored research for ${sym} with explicit assumptions, valuation analysis and forensic checks.`,
-            publisher: {
-              "@type": "Organization",
-              name: "Dawo",
-            },
-          }),
-        }}
-      />
+      {/* JSON-LD — only when there is real research behind the page. The
+          no-data shell is noindex'd (see generateMetadata), so emitting
+          Article markup for it would describe research that does not exist.
+          headline mirrors the <title> rather than restating it differently,
+          and the description comes from describeSymbol() so it can no longer
+          drift from the <meta> one. */}
+      {data && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Article",
+              headline: `${sym} Stock Research${data.analyst_view ? ` — ${data.analyst_view}` : ""}`,
+              description: describeSymbol(sym, data),
+              url: `${SITE_URL}/research/${sym.toLowerCase()}`,
+              mainEntityOfPage: {
+                "@type": "WebPage",
+                "@id": `${SITE_URL}/research/${sym.toLowerCase()}`,
+              },
+              about: {
+                "@type": "Corporation",
+                name: sym,
+                tickerSymbol: sym,
+              },
+              author: { "@type": "Organization", name: "Dawo", url: SITE_URL },
+              publisher: {
+                "@type": "Organization",
+                name: "Dawo",
+                url: SITE_URL,
+              },
+              isAccessibleForFree: true,
+            }),
+          }}
+        />
+      )}
     </main>
   );
 }

@@ -9959,50 +9959,105 @@ async def ops_etf_verdict_run(
 # ---------------------------------------------------------------------------
 _PUBLIC_RESEARCH_ENABLED = os.getenv("PUBLIC_RESEARCH_ENABLED", "1").lower() in ("1", "true", "yes")
 
-@lru_cache(maxsize=100)
-def _cached_public_research(symbol: str) -> dict | None:
-    """Return basic public research data for a symbol. Cached in-process."""
+# Only SUCCESSES are cached. The previous @lru_cache pinned failures too, so a
+# single transient DB error 404'd a symbol for the lifetime of the process.
+_PUBLIC_RESEARCH_CACHE: dict[str, dict] = {}
+_PUBLIC_RESEARCH_CACHE_MAX = 256
+
+
+def _fetch_public_research(symbol: str) -> dict | None:
+    """Basic public research for a symbol, for the SEO pages.
+
+    Each lookup is guarded on its own. This function used to run all three
+    inside one try block, so when `user_screener_rankings` turned out to have
+    no `sector` column in production the UndefinedColumn aborted the
+    transaction, the whole payload came back None, the route 404'd, and every
+    one of the 50 pre-rendered /research/<sym> pages shipped `noindex` — while
+    the verdicts, sectors and prices were all sitting in the database. An
+    optional field must never be able to suppress the required ones.
+    """
+    view = conviction = upside = sector = price = None
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            # Latest analyst ranking
-            ar = conn.execute(text("""
+            def _one(label: str, sql: str):
+                try:
+                    return conn.execute(text(sql), {"sym": symbol}).fetchone()
+                except Exception as e:
+                    import logging as _logging
+                    _logging.getLogger(__name__).warning(
+                        "public_research(%s) %s failed: %s", symbol, label, e)
+                    # A failed statement poisons the transaction in Postgres;
+                    # roll back so the remaining lookups can still run.
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                    return None
+
+            ar = _one("analyst_rankings", """
                 SELECT analyst_view, conviction, upside_pct
                 FROM analyst_rankings
                 WHERE symbol = :sym
                 ORDER BY run_ts DESC
                 LIMIT 1
-            """), {"sym": symbol}).fetchone()
+            """)
+            if ar is not None:
+                m = ar._mapping
+                view = m["analyst_view"]
+                conviction = m["conviction"]
+                upside = float(m["upside_pct"]) if m["upside_pct"] is not None else None
 
-            # Sector from screener rankings
-            sector_row = conn.execute(text("""
+            # sector lives on company_profiles. It is NOT on
+            # user_screener_rankings, which this read previously targeted.
+            sr = _one("company_profiles", """
                 SELECT sector
-                FROM user_screener_rankings
-                WHERE symbol = :sym
+                FROM company_profiles
+                WHERE symbol = :sym AND sector IS NOT NULL
                 LIMIT 1
-            """), {"sym": symbol}).fetchone()
+            """)
+            if sr is not None:
+                sector = sr._mapping["sector"]
 
-            # Latest price
-            price_row = conn.execute(text("""
+            pr = _one("market_price_daily", """
                 SELECT close
                 FROM market_price_daily
                 WHERE symbol = :sym
                 ORDER BY ts DESC
                 LIMIT 1
-            """), {"sym": symbol}).fetchone()
-
-        return {
-            "symbol": symbol,
-            "analyst_view": ar._mapping["analyst_view"] if ar else None,
-            "conviction": ar._mapping["conviction"] if ar else None,
-            "upside_pct": float(ar._mapping["upside_pct"]) if ar and ar._mapping.get("upside_pct") is not None else None,
-            "sector": sector_row._mapping["sector"] if sector_row else None,
-            "latest_price": float(price_row._mapping["close"]) if price_row else None,
-        }
+            """)
+            if pr is not None and pr._mapping["close"] is not None:
+                price = float(pr._mapping["close"])
     except Exception as e:
-        import logging as _pub_log
-        _pub_log.getLogger(__name__).warning("public_research(%s) failed: %s", symbol, e)
+        import logging as _logging
+        _logging.getLogger(__name__).warning("public_research(%s) failed: %s", symbol, e)
         return None
+
+    # Nothing resolved at all → let the route 404 so the page stays noindex
+    # rather than publishing an empty shell.
+    if view is None and sector is None and price is None:
+        return None
+
+    return {
+        "symbol": symbol,
+        "analyst_view": view,
+        "conviction": conviction,
+        "upside_pct": upside,
+        "sector": sector,
+        "latest_price": price,
+    }
+
+
+def _cached_public_research(symbol: str) -> dict | None:
+    hit = _PUBLIC_RESEARCH_CACHE.get(symbol)
+    if hit is not None:
+        return hit
+    result = _fetch_public_research(symbol)
+    if result is not None:
+        if len(_PUBLIC_RESEARCH_CACHE) >= _PUBLIC_RESEARCH_CACHE_MAX:
+            _PUBLIC_RESEARCH_CACHE.clear()
+        _PUBLIC_RESEARCH_CACHE[symbol] = result
+    return result
 
 
 @router.get("/research/public/{symbol}")
