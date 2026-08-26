@@ -23,6 +23,7 @@ from app.fund_policy.execution_evidence_schedule import (
     SessionMetadata,
     _authorized_timing_substitution,
     _expected_lineage,
+    _candidate_expected_lineages,
     _sample_slot_lock,
     execute_scheduled_actions,
     execution_evidence_gate_status,
@@ -162,6 +163,23 @@ def _gateway(config) -> dict:
         "evidence_reference": evidence["reference"],
         "evidence_sha256": evidence["sha256"],
     }
+
+
+def test_candidate_lineages_are_exact_observed_generations_only():
+    config = _load_config()
+    entry = _entry(config)
+    candidates = _candidate_expected_lineages(config, _gateway(config), entry)
+    implementation_tuples = {
+        (
+            item["execution_evidence_builder_sha256"],
+            item["adapter_sha256"],
+            item["collector_sha256"],
+        )
+        for item in candidates
+    }
+    assert len(implementation_tuples) == 4
+    mixed = next(iter(implementation_tuples))[:2] + ("0" * 64,)
+    assert mixed not in implementation_tuples
 
 
 def _payload(
@@ -468,13 +486,17 @@ def test_closed_exchange_date_produces_explicit_closed_actions_and_summary(tmp_p
         SLOT: SessionMetadata(
             "Europe/Amsterdam",
             "20260815:0900-20260815:1730;20260816:CLOSED;20260817:0900-20260817:1730",
-        )
+        ),
+        MFEH_SLOT: SessionMetadata(
+            "Europe/Amsterdam",
+            "20260815:0900-20260815:1730;20260816:CLOSED;20260817:0900-20260817:1730",
+        ),
     }
     actions = plan_scheduled_actions(
         config, sessions=sessions,
         now=datetime.fromisoformat("2026-08-16T12:00:00+02:00"),
     )
-    assert len(actions) == 3
+    assert len(actions) == 6
     assert all(action.status == "closed" for action in actions)
     results = execute_scheduled_actions(
         config, actions, dry_run=False, collector=lambda *_: pytest.fail("no collection"),

@@ -19,6 +19,26 @@ MAX_TARGET_DEVIATION_SECONDS = 300
 MAX_QUOTE_FUTURE_SKEW_SECONDS = 2
 MAX_COMPONENT_SKEW_SECONDS = 2
 INFORMATIONAL_IBKR_CODES = {2104, 2106, 2107, 2108, 2119, 2157, 2158}
+LEGACY_EXECUTION_IMPLEMENTATION_LINEAGES = (
+    {
+        "execution_evidence_builder_sha256": "b235bb942af2cb7cbc11c3beda9a37c0790cf994b3c996bdffc446ec27ac1f70",
+        "adapter_sha256": "4c6a2bf1754ed8639ea0e8cc7d99ea2e5957908d1710d2b8f6161ce77f72863d",
+        "collector_sha256": "4a66138861742ea824797707d48d12a2bb5c6719c35a9323b8657d4cdde1e9a8",
+        "quote_age_semantics": "legacy_transport_age_gate",
+    },
+    {
+        "execution_evidence_builder_sha256": "4f3357715b78a381e770069f59d4bdd9308c900dc4565836648330979a49b6a8",
+        "adapter_sha256": "4c6a2bf1754ed8639ea0e8cc7d99ea2e5957908d1710d2b8f6161ce77f72863d",
+        "collector_sha256": "4a66138861742ea824797707d48d12a2bb5c6719c35a9323b8657d4cdde1e9a8",
+        "quote_age_semantics": "legacy_transport_age_gate",
+    },
+    {
+        "execution_evidence_builder_sha256": "ffac2f4c620a59c3f5e1af3e6fb3a53b582592289c3b8e42448df2dc9d44d5e7",
+        "adapter_sha256": "40730266ddf3dddee34cc50e43f6df90eeef87cea7e16c7e9b71f482992d03dd",
+        "collector_sha256": "4a66138861742ea824797707d48d12a2bb5c6719c35a9323b8657d4cdde1e9a8",
+        "quote_age_semantics": "last_state_change_diagnostic",
+    },
+)
 STATIC_LINEAGE_KEYS = {
     "registry_sha256",
     "methodology_acceptance_reference",
@@ -410,6 +430,26 @@ def validate_private_observation(
         )
     except (TypeError, ValueError) as exc:
         raise ValueError(f"private execution observation cannot be rebuilt: {exc}") from None
+    payload_lineage = payload.get("lineage") or {}
+    implementation = next((
+        item for item in LEGACY_EXECUTION_IMPLEMENTATION_LINEAGES
+        if all(payload_lineage.get(key) == item[key] for key in (
+            "execution_evidence_builder_sha256", "adapter_sha256", "collector_sha256",
+        ))
+    ), None)
+    if implementation and implementation["quote_age_semantics"] == "legacy_transport_age_gate":
+        quote = rebuilt.get("simultaneous_quote")
+        if quote is not None:
+            quote.pop("quote_age_semantics", None)
+            age = quote.get("quote_age_seconds")
+            if isinstance(age, (int, float)) and not isinstance(age, bool) and (
+                age < 0 or age > 2
+            ):
+                blockers = set((rebuilt.get("methodology_state") or {}).get("blockers") or ())
+                blockers.discard("quote_exchange_timestamp_after_receipt")
+                blockers.add("quote_age_exceeds_methodology_limit")
+                rebuilt["methodology_state"]["blockers"] = sorted(blockers)
+                rebuilt["methodology_state"]["development_observation"] = not blockers
     if rebuilt != payload:
         raise ValueError("private execution observation derived fields do not reproduce")
     controls = payload.get("controls") or {}

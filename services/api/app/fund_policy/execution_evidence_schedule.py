@@ -15,6 +15,7 @@ from typing import Any, Callable, Iterator, Mapping
 from zoneinfo import ZoneInfo
 
 from app.fund_policy.execution_evidence import (
+    LEGACY_EXECUTION_IMPLEMENTATION_LINEAGES,
     STATIC_LINEAGE_KEYS,
     ibkr_liquid_session_or_none,
     session_target,
@@ -501,11 +502,25 @@ def _candidate_expected_lineages(
     entry: RosterEntry,
 ) -> list[dict[str, Any]]:
     current = _expected_lineage(config, gateway_attestation, entry)
-    if not config.superseded_registry_sha256:
-        return [current]
-    superseded = dict(current)
-    superseded["registry_sha256"] = config.superseded_registry_sha256
-    return [current, superseded]
+    implementations = [current]
+    for legacy in LEGACY_EXECUTION_IMPLEMENTATION_LINEAGES:
+        candidate = dict(current)
+        for key in (
+            "execution_evidence_builder_sha256", "adapter_sha256", "collector_sha256",
+        ):
+            candidate[key] = legacy[key]
+        if candidate not in implementations:
+            implementations.append(candidate)
+    registry_hashes = [config.registry_sha256]
+    if config.superseded_registry_sha256:
+        registry_hashes.append(config.superseded_registry_sha256)
+    candidates: list[dict[str, Any]] = []
+    for implementation in implementations:
+        for registry_sha256 in registry_hashes:
+            candidate = {**implementation, "registry_sha256": registry_sha256}
+            if candidate not in candidates:
+                candidates.append(candidate)
+    return candidates
 
 
 def _validate_gateway_attestation(
