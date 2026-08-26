@@ -1798,7 +1798,12 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         # 1. DCF
         _dcf_price = result.get("implied_price")
         _dcf_ratio = result.get("dcf_vs_market_ratio", 1.0)
-        _dcf_reliable = 0.4 <= (_dcf_ratio or 1.0) <= 2.5
+        # The DCF's weight used to be zeroed whenever it sat outside
+        # 0.4x-2.5x of market price — i.e. it counted for nothing precisely
+        # when it disagreed most, which is the one case a second opinion
+        # exists for. Disagreement is the output, not a defect. A DCF is now
+        # excluded only when it is not a usable number at all.
+        _dcf_reliable = bool(_dcf_price) and _dcf_price > 0
         if _dcf_price and _dcf_price > 0:
             _val_methods.append((
                 "DCF", _dcf_price,
@@ -2427,7 +2432,13 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
         # (e.g. bull-leaning scorecard while curve says recession ≥ 0.5).
         if macro_scenarios:
             summary["macro_recession_prob_12m"] = macro_scenarios.get("recession_prob_12m")
-            summary["macro_source_as_of"] = (macro_scenarios.get("base") or {}).get("source_as_of")
+            _as_of = (macro_scenarios.get("base") or {}).get("source_as_of")
+            summary["macro_source_as_of"] = _as_of
+            # A regime read stamped five months before the run was being used
+            # to tilt a 12-month-forward distribution, recorded but never
+            # checked. Flag staleness in the artifact so a consumer can see
+            # the tilt rests on old data instead of having to notice the date.
+            summary["macro_source_stale"] = _macro_source_is_stale(_as_of)
 
         # Mark stress as called so the Stage 7 reconciler can verify the
         # mandatory Stage 3.5 happened before finalize_report. The flag
@@ -2498,6 +2509,7 @@ def _handle_run_reverse_dcf(params: dict, **kwargs) -> dict:
 
         # Consensus comparison
         consensus_g: float | None = None
+        consensus_unavailable: str | None = None
         try:
             row = conn.execute(text(
                 "SELECT ntm_rev_est FROM consensus_estimates "
@@ -2506,8 +2518,19 @@ def _handle_run_reverse_dcf(params: dict, **kwargs) -> dict:
             rev0 = historical.get("latest_revenue") or 0
             if row and row[0] and rev0 > 0:
                 consensus_g = max(-0.10, min(0.40, float(row[0]) / rev0 - 1.0))
-        except Exception:
-            pass
+            else:
+                consensus_unavailable = (
+                    "no ntm_rev_est" if not (row and row[0]) else "no latest_revenue")
+        except Exception as _e:
+            # A bare `except: pass` made a missing estimate and a broken query
+            # indistinguishable, and left implied_minus_consensus_bps null —
+            # which reads downstream as a check that passed rather than one
+            # that never ran. This is the single cross-check that would catch
+            # an implausible implied-growth bar, so its absence must be visible.
+            import logging as _logging
+            _logging.getLogger(__name__).warning(
+                "reverse_dcf(%s): consensus cross-check unavailable: %s", symbol, _e)
+            consensus_unavailable = f"{type(_e).__name__}: {_e}"[:120]
 
         out: dict[str, Any] = {
             "implied_growth_5y": rdcf["implied_revenue_cagr"],
@@ -2521,6 +2544,11 @@ def _handle_run_reverse_dcf(params: dict, **kwargs) -> dict:
             out["implied_minus_consensus_bps"] = int(
                 round((rdcf["implied_revenue_cagr"] - consensus_g) * 10000)
             )
+        else:
+            # Say the check did not run, rather than emitting two nulls that
+            # look like it ran and found nothing.
+            out["consensus_check"] = "unavailable"
+            out["consensus_check_reason"] = consensus_unavailable or "unknown"
         return out
 
     finally:
@@ -2608,6 +2636,32 @@ _register(
 # ===========================================================================
 # Tool 3b: run_tornado_analysis (Phase 5d)
 # ===========================================================================
+
+# ---------------------------------------------------------------------------
+# Macro freshness
+# ---------------------------------------------------------------------------
+# The macro overlay tilts a 12-month-forward scenario distribution. A read
+# stamped months earlier is not a forward view of the current regime, so the
+# artifact records whether the source was stale at run time. Threshold is the
+# tilt's own horizon quarter: beyond ~90 days a "12-month forward" read is
+# describing a different quarter than the one being tilted.
+MACRO_SOURCE_MAX_AGE_DAYS = int(os.getenv("MACRO_SOURCE_MAX_AGE_DAYS", "90"))
+
+
+def _macro_source_is_stale(source_as_of: str | None) -> bool | None:
+    """True/False when the age is knowable, None when the date is unusable."""
+    # Local import: this module has no module-scope datetime (only per-function
+    # imports), so a top-level reference here would NameError at runtime while
+    # parsing cleanly.
+    from datetime import datetime as _dt, timezone as _tz
+    if not source_as_of:
+        return None
+    try:
+        stamped = _dt.strptime(str(source_as_of)[:10], "%Y-%m-%d").replace(tzinfo=_tz.utc)
+    except (ValueError, TypeError):
+        return None
+    return (_dt.now(_tz.utc) - stamped).days > MACRO_SOURCE_MAX_AGE_DAYS
+
 
 # ---------------------------------------------------------------------------
 # Tornado baselines

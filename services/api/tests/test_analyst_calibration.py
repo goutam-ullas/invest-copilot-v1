@@ -506,12 +506,17 @@ def test_compute_methodology_accuracy_sufficient_sample(db_engine, monkeypatch):
             conn.execute(text(
                 "INSERT INTO analyst_predictions "
                 "(symbol, region, run_ts, predicted_target, predicted_view, "
-                "methodology_used, conviction, sector, actual_price_3m, error_3m) "
+                "methodology_used, conviction, sector, actual_price_12m, error_12m) "
                 "VALUES (:sym, 'us', :ts, :target, 'POSITIVE', :methods, 75, 'Technology', :actual, :error)"
             ), {
                 "sym": f"SYM{i}",
                 "ts": run_ts.isoformat(),
-                "methods": json.dumps(["revenue_dcf"]),
+                # POLICY CHANGE (2026-08-27): methods are scored only at the
+                # horizon they claim. `revenue_dcf` returns a present value and
+                # claims no dated price, so seeding it against a 3-month actual
+                # now correctly writes nothing. Use a method that DOES make a
+                # 12-month price claim; the DCF case is pinned by the test below.
+                "methods": json.dumps(["forward_pe"]),
                 "target": target,
                 "actual": actual,
                 "error": error,
@@ -526,7 +531,40 @@ def test_compute_methodology_accuracy_sufficient_sample(db_engine, monkeypatch):
         records = _compute_methodology_accuracy(conn)
         conn.commit()
 
-    assert records >= 1  # At least one (methodology, sector) group written
+    assert records >= 1  # At least one (family, sector) group written
+
+
+def test_a_dcf_is_not_scored_against_a_three_month_price(db_engine, monkeypatch):
+    """The category error, pinned. A DCF returns a present value and claims no
+    price on a date, so predictions carrying only a 3-month actual must produce
+    NO accuracy rows for it — rather than a MAPE that reads as a poor score.
+    This is most of why the DCF read worst in production (MAPE 0.544) and the
+    sell-side price target read best (0.261): the PT was the only method whose
+    output IS the quantity being measured."""
+    monkeypatch.setattr("app.engines.analyst_calibration.get_engine", lambda: db_engine)
+    from app.engines.analyst_calibration import _compute_methodology_accuracy
+
+    with db_engine.connect() as conn:
+        run_ts = datetime.now(timezone.utc)
+        for i in range(8):
+            conn.execute(text(
+                "INSERT INTO analyst_predictions "
+                "(symbol, region, run_ts, predicted_target, predicted_view, "
+                "methodology_used, conviction, sector, actual_price_3m, error_3m) "
+                "VALUES (:sym, 'us', :ts, 200.0, 'POSITIVE', :methods, 75, 'Technology', 210.0, 0.05)"
+            ), {"sym": f"DCFSYM{i}", "ts": run_ts.isoformat(),
+                "methods": json.dumps(["revenue_dcf"])})
+            conn.execute(text(
+                "INSERT INTO market_price_daily (symbol, region, ts, close) "
+                "VALUES (:sym, 'us', :ts, 195.0)"
+            ), {"sym": f"DCFSYM{i}", "ts": (run_ts - timedelta(days=1)).isoformat()})
+        conn.commit()
+        _compute_methodology_accuracy(conn)
+        conn.commit()
+        rows = conn.execute(text(
+            "SELECT count(*) FROM methodology_accuracy WHERE method_family = 'dcf'"
+        )).scalar()
+    assert rows == 0, "a DCF was scored against price, which it never forecast"
 
 
 # ---------------------------------------------------------------------------

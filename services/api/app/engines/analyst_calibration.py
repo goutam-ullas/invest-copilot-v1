@@ -35,6 +35,86 @@ _HORIZON_DAYS = {
     "12m": 252, # ~12 months
 }
 
+# ---------------------------------------------------------------------------
+# Method families and what each one actually claims
+# ---------------------------------------------------------------------------
+# The agent writes the methodology name as free text, so ~45 labels described
+# about 7 real methods and every cell fragmented to n=5-9. Map to a closed
+# vocabulary before grouping; an unknown label is logged rather than quietly
+# opening a new cell nobody will ever have enough samples for.
+METHOD_FAMILIES: dict[str, str] = {}
+for _fam, _labels in {
+    "dcf": ("dcf", "revenue_dcf", "scenario_dcf", "segment_dcf", "run_custom_dcf",
+            "custom_dcf", "aggregate_dcf", "segment_sum_of_parts_check", "dcf_valuation"),
+    "reverse_dcf": ("reverse_dcf", "reverse_dcf_attempted", "expectations_inversion"),
+    "forward_pe": ("forward_pe", "forward_pe_valuation", "sector_pe", "sector_pe_multiple",
+                   "sector_multiples", "self_relative_pe", "forward_pe_sector_median"),
+    "peg": ("peg", "peg_ratio", "peg_analysis"),
+    "peer": ("peer", "peer_comparison", "peer_multiples", "peer_comps", "peer_regression",
+             "peer_ev_ebitda", "peer_ev_ebitda_custom_multiple", "peer_multiple_comparison",
+             "peer_multiples_ev_ebitda", "peer_multiples_qualitative", "deep_comps"),
+    "consensus_pt": ("consensus_pt", "consensus_pt_anchor", "sell_side_consensus",
+                     "sell_side_consensus_pt"),
+    "scenario_stress": ("scenario_stress", "scenario_stress_test", "scenario_stress_testing",
+                        "stress_testing", "stress_scenarios", "scenario_analysis",
+                        "scenario_valuation", "scenario_valuation_bear_base_bull"),
+    # Retained so historical rows still resolve; the blend is being retired.
+    "blend": ("blended_multi_method", "multi_method_scenario_blend",
+              "scenario_blended_multi_method", "scenario_weighted_blend",
+              "method_reconciliation", "reconcile_scenario_methods",
+              "scenario_probability_weighting", "method_limits_dcf_zeroed"),
+}.items():
+    for _l in _labels:
+        METHOD_FAMILIES[_l] = _fam
+
+# The price horizon each family CLAIMS, in months. None means the method makes
+# no dated price prediction, so scoring it against a price at any horizon is a
+# category error rather than a poor result:
+#   * a DCF returns a present value — its claim is about value, not about where
+#     the price sits on a date. It is scored on its own forecasts instead
+#     (revenue growth, margin), which is a separate ledger.
+#   * peer multiples inherit the comparables' horizon, which is not stated.
+# Mirrors analyst_tools.METHOD_HORIZON_MONTHS; the test pins them together.
+FAMILY_PRICE_HORIZON_MONTHS: dict[str, int | None] = {
+    "dcf": None,
+    "reverse_dcf": None,
+    "forward_pe": 12,
+    "peg": 12,
+    "consensus_pt": 12,
+    "peer": None,
+    "scenario_stress": None,
+    "blend": None,
+}
+
+_HORIZON_MONTHS = {"3m": 3, "6m": 6, "12m": 12}
+
+
+def normalize_method(label: str | None) -> str | None:
+    """Fold a free-text methodology label into its family, or None if unknown."""
+    if not label:
+        return None
+    return METHOD_FAMILIES.get(str(label).strip().lower())
+
+
+def scoring_basis(family: str | None, horizon_label: str) -> tuple[str, int | None]:
+    """How a (family, horizon) cell may legitimately be scored.
+
+    Returns (basis, claimed_horizon_months). `basis` is one of:
+      price_at_claimed_horizon — the method forecasts price at this horizon
+      horizon_mismatch         — it forecasts price, but not at this horizon
+      not_a_price_forecast     — it makes no dated price claim at all
+      unknown_method           — label outside the closed vocabulary
+    """
+    if family is None:
+        return "unknown_method", None
+    claimed = FAMILY_PRICE_HORIZON_MONTHS.get(family, None)
+    if claimed is None:
+        return "not_a_price_forecast", None
+    if _HORIZON_MONTHS.get(horizon_label) == claimed:
+        return "price_at_claimed_horizon", claimed
+    return "horizon_mismatch", claimed
+
+
 # Minimum predictions needed for reliable accuracy stats
 _MIN_SAMPLE_SIZE = int(os.getenv("CALIBRATION_MIN_SAMPLE", "5"))
 
@@ -595,9 +675,11 @@ def _compute_methodology_accuracy(conn) -> int:
         if not rows:
             continue
 
-        # Group by (methodology, sector)
+        # Group by (method FAMILY, sector)
         from collections import defaultdict
         groups: dict[tuple[str, str], list] = defaultdict(list)
+        unknown_labels: set[str] = set()
+        skipped_basis: dict[str, int] = defaultdict(int)
 
         for row in rows:
             methods_json, sector = row[0], row[1] or "Unknown"
@@ -615,9 +697,15 @@ def _compute_methodology_accuracy(conn) -> int:
             conviction = row[9] if len(row) > 9 else None
             excess = row[10] if len(row) > 10 else None
 
-            # Each methodology gets credit for this prediction
+            # Each methodology gets credit for this prediction, under its
+            # FAMILY rather than the raw label — grouping on free text is what
+            # split one method across five cells of five samples each.
             for method in methods:
-                groups[(method, sector)].append({
+                fam = normalize_method(method)
+                if fam is None:
+                    unknown_labels.add(str(method))
+                    continue
+                groups[(fam, sector)].append({
                     "view": view,
                     "target": target,
                     "actual": actual,
@@ -629,11 +717,28 @@ def _compute_methodology_accuracy(conn) -> int:
                     "excess": excess,
                 })
 
+        if unknown_labels:
+            log.warning(
+                "calibration[%s]: %d methodology labels outside the closed vocabulary, "
+                "dropped rather than opening new cells: %s",
+                horizon_label, len(unknown_labels), sorted(unknown_labels)[:12],
+            )
+
         # Compute accuracy per group
         now_ts = datetime.now(timezone.utc).isoformat()
         for (method, sector), preds in groups.items():
             if len(preds) < _MIN_SAMPLE_SIZE:
                 continue  # cheap pre-filter (dir_evaluable <= len(preds))
+
+            # Score a method only at the horizon it claims. A DCF returns a
+            # present value and claims no price on a date, so a price MAPE
+            # against it is a category error, not a bad score — that is most of
+            # why the DCF read badly and the sell-side PT read well, the PT
+            # being the only method whose output IS the quantity measured.
+            basis, claimed_months = scoring_basis(method, horizon_label)
+            if basis != "price_at_claimed_horizon":
+                skipped_basis[basis] += 1
+                continue
 
             # Hit rate: predicted direction vs entry price at run_ts
             hits = 0
@@ -710,6 +815,12 @@ def _compute_methodology_accuracy(conn) -> int:
                 "brier": round(brier, 4) if brier is not None else None,
                 "aex": round(avg_excess, 4) if avg_excess is not None else None,
                 "bn": bench_evaluable or None,
+                # `method` is already the family; kept in both columns so the
+                # historical `methodology` values stay readable while
+                # `method_family` is what queries should group on.
+                "fam": method,
+                "basis": basis,
+                "claimed": claimed_months,
             }
 
             # Upsert into methodology_accuracy. The benchmark columns arrive with
@@ -721,9 +832,11 @@ def _compute_methodology_accuracy(conn) -> int:
                         INSERT INTO methodology_accuracy
                             (methodology, sector, time_horizon_days, hit_rate, mape, sample_size,
                              updated_at, hit_rate_vs_benchmark, brier_score, avg_excess_return,
-                             sample_size_benchmark)
+                             sample_size_benchmark, method_family, scoring_basis,
+                             claimed_horizon_months)
                         VALUES
-                            (:method, :sector, :days, :hit, :mape, :n, :ts, :bhit, :brier, :aex, :bn)
+                            (:method, :sector, :days, :hit, :mape, :n, :ts, :bhit, :brier, :aex, :bn,
+                             :fam, :basis, :claimed)
                         ON CONFLICT (methodology, sector, time_horizon_days)
                         DO UPDATE SET
                             hit_rate = :hit,
@@ -733,7 +846,10 @@ def _compute_methodology_accuracy(conn) -> int:
                             hit_rate_vs_benchmark = :bhit,
                             brier_score = :brier,
                             avg_excess_return = :aex,
-                            sample_size_benchmark = :bn
+                            sample_size_benchmark = :bn,
+                            method_family = :fam,
+                            scoring_basis = :basis,
+                            claimed_horizon_months = :claimed
                     """), params)
             except Exception:
                 conn.execute(text("""
@@ -749,6 +865,14 @@ def _compute_methodology_accuracy(conn) -> int:
                         updated_at = :ts
                 """), params)
             records_written += 1
+
+        if skipped_basis:
+            # A method absent from this horizon is a deliberate refusal, not a
+            # gap in the data. Say so, or the shrunken table reads as breakage.
+            log.info(
+                "calibration[%s]: skipped %s — scored only at each method's own claimed horizon",
+                horizon_label, dict(skipped_basis),
+            )
 
     return records_written
 

@@ -448,13 +448,23 @@ def test_dcf_blended_excludes_unreliable_dcf(db_engine):
                 {}, symbol="BAD", conn=conn, db_engine=db_engine,
             )
 
+    # POLICY CHANGE (2026-08-27): a DCF is no longer dropped for disagreeing
+    # with the market. The old rule zeroed its weight outside 0.4x-2.5x of
+    # price — i.e. it counted for nothing in exactly the case a second opinion
+    # exists for, which guaranteed the output tracked the market. Disagreement
+    # is the product. A DCF is excluded only when it is not a usable number.
     if "blended_valuation" in result:
         bv = result["blended_valuation"]
-        # If DCF was wildly off, it should be excluded
         dcf_ratio = result.get("dcf_vs_market_ratio", 1.0)
-        if dcf_ratio < 0.5 or dcf_ratio > 2.0:
+        dcf_price = result.get("implied_price")
+        if dcf_price and dcf_price > 0:
+            assert bv["dcf_included"] is True, (
+                f"a usable DCF (ratio={dcf_ratio}) must stay in the blend — "
+                "distance from market price is not a reason to drop it"
+            )
+        else:
             assert bv["dcf_included"] is False, \
-                f"Unreliable DCF (ratio={dcf_ratio}) should be excluded from blend"
+                "a DCF that produced no usable price must be excluded"
 
 
 # ---------------------------------------------------------------------------
