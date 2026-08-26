@@ -15,6 +15,7 @@ import { ConvictionCapture } from "@/components/symbol/hero/ConvictionCapture";
 import { supabase } from "@/lib/supabase";
 import { WhatMovedYou } from "@/components/portfolio/WhatMovedYou";
 import { SectionNav } from "@/components/nav/SectionNav";
+import { VIEW_TITLES } from "@/components/views/viewTitles";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
@@ -1467,7 +1468,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   the scroll-spy centres against. */}
               <div className="portfolioSectionTabs" ref={sectionTabsRef}>
                 <SectionNav
-                  title={holdingsOnly ? "Positions" : "Portfolio"}
+                  title={holdingsOnly ? VIEW_TITLES.positions : VIEW_TITLES.portfolio}
                   active={activeSection}
                   onSelect={(id) => { setActiveSection(id as SectionId); scrollToSection(id as SectionId); }}
                   items={SECTIONS.map((sec) => ({ key: sec.id, label: sec.label }))}

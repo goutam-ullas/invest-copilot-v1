@@ -26,6 +26,7 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
 import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/ResearchSearchBar";
 import { SectionNav } from "@/components/nav/SectionNav";
+import { VIEW_TITLES } from "@/components/views/viewTitles";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { CompareTable } from "@/components/shared/CompareTable";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
@@ -175,7 +176,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {!hideTabs && (
         <div style={{ marginTop: 8 }}>
           <SectionNav
-            title="Research"
+            title={VIEW_TITLES.ideas}
             active={view}
             onSelect={(v) => setView(v as OppView)}
             items={[

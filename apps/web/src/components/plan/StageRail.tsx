@@ -11,6 +11,7 @@
 
 import React from "react";
 import { SectionNav } from "@/components/nav/SectionNav";
+import { VIEW_TITLES } from "@/components/views/viewTitles";
 
 // Named for what you do, not for what we call it internally. "The lab" was a
 // metaphor that needed explaining; "The path" was poetic; "Tracking" was a
@@ -40,7 +41,10 @@ export function StageRail({
 
   return (
     <SectionNav
-      title="Plan"
+      /* From the canonical map, not a literal. The rail said "Strategy" while
+         this said "Plan" — exactly the drift VIEW_TITLES exists to prevent,
+         reintroduced by hardcoding one of them. */
+      title={VIEW_TITLES.plan}
       active={active}
       onSelect={(key) => onSelect(key as StageKey)}
       items={STAGES.map((stage, index) => {

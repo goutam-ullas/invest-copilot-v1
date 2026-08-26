@@ -79,6 +79,29 @@ describe("SectionNav", () => {
     }
   });
 
+  it("is never given a hardcoded title by the screens that use it", () => {
+    /* The bug this pins: the rail read "Strategy" from VIEW_TITLES while the
+       nav inside the page read "Plan" from a string literal, so one tab had
+       two names on screen at once. VIEW_TITLES exists precisely to stop that,
+       and hardcoding one of them put it straight back. */
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { join } = require("node:path") as typeof import("node:path");
+    const screens = [
+      ["plan", "StageRail.tsx"],
+      ["screens", "PortfolioScreen.tsx"],
+      ["screens", "OpportunitiesScreen.tsx"],
+    ] as const;
+    for (const [dir, file] of screens) {
+      const src = readFileSync(join(__dirname, "..", "components", dir, file), "utf8");
+      const titles = [...src.matchAll(/<SectionNav[\s\S]{0,400}?title=\{?([^\n]+)/g)]
+        .map((m) => m[1].trim());
+      expect(titles.length, `no SectionNav found in ${file}`).toBeGreaterThan(0);
+      for (const t of titles) {
+        expect(t, `${file} hardcodes a SectionNav title: ${t}`).toMatch(/VIEW_TITLES/);
+      }
+    }
+  });
+
   it("labels itself for screen readers by the tab it belongs to", () => {
     render(<SectionNav title="Research" items={ITEMS} active="a" onSelect={() => {}} />);
     expect(screen.getByRole("navigation", { name: "Research sections" })).toBeInTheDocument();

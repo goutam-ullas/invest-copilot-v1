@@ -11,7 +11,15 @@ import type { ViewId } from "@/components/views/ViewSelector";
  * use `viewTitle()` to resolve it.
  */
 export const VIEW_TITLES: Record<Exclude<ViewId, "board">, string> = {
-  plan: "Strategy",
+  // "Plan", not "Strategy" (2026-08-26). The tab was showing "Strategy" on the
+  // rail and "Plan" inside the page, which had to be resolved one way; this is
+  // the way. What the tab contains is Build → Your policy → Getting there →
+  // What to watch, which is a plan. "Strategy" is the abstract noun for the
+  // activity; "Plan" is the concrete noun for the thing you leave with, it is
+  // plainer English, and it is the word the customer already has in mind when
+  // they say they will not pay 1% for one. The route id stays `plan`, which it
+  // always was.
+  plan: "Plan",
   updates: "Today",
   portfolio: "Portfolio",
   positions: "Positions",

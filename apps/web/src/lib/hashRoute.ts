@@ -93,9 +93,11 @@ export function parseHash(raw?: string): HashState {
   // 2026-08-24 — `#markets` retired with the Markets screen. It aliases to the
   // transition flow rather than resolving to a view with no renderer, which
   // showed an empty content column instead of failing.
-  // 2026-08-24 — the tab is "Strategy" now. `#strategy` is canonical and
-  // `#plan` still resolves, because renaming a label is not a reason to break
-  // a URL somebody may already have open.
+  // The tab's label went Plan → Strategy (2026-08-24) → Plan (2026-08-26).
+  // Both hashes resolve throughout, because renaming a label is not a reason
+  // to break a URL somebody may already have open — and this one has now been
+  // renamed twice, which is the argument for accepting both rather than
+  // chasing whichever is current.
   if (h === "strategy" || h === "plan") {
     return { screen: "strategy", symbol: null, researchTab: null };
   }
