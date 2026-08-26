@@ -7597,6 +7597,41 @@ html { scroll-behavior: smooth; }
   color: var(--accent); background: none; border: none; cursor: pointer;
   text-decoration: underline; padding: 0;
 }
+/* ── SectionNav — the one section control, shared by Portfolio, Plan and
+   Research. Replaces three separate visual languages for the same idea. ── */
+.sectionNav {
+  display: flex; align-items: center; gap: 14px;
+  flex-wrap: wrap; padding: 2px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.sectionNavTitle {
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--text-2); white-space: nowrap;
+}
+.sectionNavItems { display: flex; gap: 2px; flex-wrap: wrap; min-width: 0; }
+.sectionNavItem {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  appearance: none; background: none; border: none;
+  border-bottom: 2px solid transparent;
+  padding: 6px 10px; margin-bottom: -9px;
+  font-size: 0.8rem; font-weight: 500; color: var(--muted);
+  cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s;
+}
+.sectionNavItem:hover:not(:disabled) { color: var(--text-2); }
+.sectionNavItem:disabled { opacity: 0.4; cursor: not-allowed; }
+.sectionNavItemActive {
+  color: var(--text); font-weight: 600; border-bottom-color: var(--accent);
+}
+.sectionNavNum {
+  font-size: 0.62rem; font-variant-numeric: tabular-nums;
+  color: var(--muted); opacity: 0.75;
+}
+.sectionNavItemActive .sectionNavNum { color: var(--accent); opacity: 1; }
+@media (max-width: 768px) {
+  .sectionNav { gap: 8px; }
+  .sectionNavItem { padding: 6px 7px; font-size: 0.76rem; }
+}
+
 .portfolioSectionTab {
   padding: 3px 10px;
   border-radius: 4px;

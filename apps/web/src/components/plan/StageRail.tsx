@@ -10,12 +10,17 @@
  */
 
 import React from "react";
+import { SectionNav } from "@/components/nav/SectionNav";
 
+// Named for what you do, not for what we call it internally. "The lab" was a
+// metaphor that needed explaining; "The path" was poetic; "Tracking" was a
+// noun that said nothing. Each of these is now a plain phrase somebody can act
+// on without being taught the vocabulary first.
 export const STAGES = [
-  { key: "lab", label: "The lab", blurb: "Build, backtest, stress, compare" },
+  { key: "lab", label: "Build", blurb: "Try an asset mix and see what it did" },
   { key: "target", label: "Your policy", blurb: "Freeze a mix and say why" },
-  { key: "path", label: "The path", blurb: "What getting there costs" },
-  { key: "tracking", label: "Tracking", blurb: "What would change your mind" },
+  { key: "path", label: "Getting there", blurb: "What the move would cost, after tax" },
+  { key: "tracking", label: "What to watch", blurb: "The conditions that bring you back" },
 ] as const;
 
 export type StageKey = (typeof STAGES)[number]["key"];
@@ -34,68 +39,22 @@ export function StageRail({
   const reachedIndex = STAGES.findIndex((s) => s.key === reached);
 
   return (
-    <nav
-      aria-label="Plan stages"
-      style={{
-        display: "flex",
-        gap: 2,
-        overflowX: "auto",
-        borderBottom: "1px solid var(--border)",
-        paddingBottom: 0,
-      }}
-    >
-      {STAGES.map((stage, index) => {
-        const isActive = stage.key === active;
-        // The path and tracking are meaningless without somewhere to go.
+    <SectionNav
+      title="Plan"
+      active={active}
+      onSelect={(key) => onSelect(key as StageKey)}
+      items={STAGES.map((stage, index) => {
+        // The one gate that survives the move to a shared nav, and the only
+        // one that should: a path to a target nobody has chosen is not a
+        // screen anyone can render.
         const gated = (stage.key === "path" || stage.key === "tracking") && !hasTarget;
-        // Everything already visited stays open, plus the next step. The first
-        // three are always open because reading the evidence before committing
-        // to anything is the point.
-        // The lab is always open — exploring is the point, and nothing about it
-        // commits anyone to anything.
-        const available = !gated && index <= Math.max(reachedIndex + 1, 0);
-
-        return (
-          <button
-            key={stage.key}
-            type="button"
-            disabled={!available}
-            onClick={() => available && onSelect(stage.key)}
-            title={gated ? "Choose a target first — there is no path without one." : stage.blurb}
-            style={{
-              appearance: "none",
-              background: "transparent",
-              border: "none",
-              borderBottom: `2px solid ${isActive ? "var(--accent)" : "transparent"}`,
-              padding: "9px 13px 8px",
-              cursor: available ? "pointer" : "not-allowed",
-              opacity: available ? 1 : 0.4,
-              color: isActive ? "var(--text)" : "var(--text-2)",
-              fontSize: "0.8rem",
-              fontWeight: isActive ? 600 : 500,
-              whiteSpace: "nowrap",
-              textAlign: "left",
-              display: "grid",
-              gap: 2,
-            }}
-          >
-            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span
-                aria-hidden
-                style={{
-                  fontSize: "0.62rem",
-                  fontVariantNumeric: "tabular-nums",
-                  color: "var(--muted)",
-                  minWidth: 12,
-                }}
-              >
-                {index + 1}
-              </span>
-              {stage.label}
-            </span>
-          </button>
-        );
+        return {
+          key: stage.key as StageKey,
+          label: stage.label,
+          disabled: gated || index > Math.max(reachedIndex + 1, 0),
+          hint: gated ? "Choose a target first — there is no path without one." : stage.blurb,
+        };
       })}
-    </nav>
+    />
   );
 }

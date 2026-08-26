@@ -25,6 +25,7 @@ import { useChat } from "@/providers/ChatProvider";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
 import { ResearchSearchBar, type NlScreenResult } from "@/components/screens/ResearchSearchBar";
+import { SectionNav } from "@/components/nav/SectionNav";
 import { ScreenerResultsTable } from "@/components/chat/ScreenerResultsTable";
 import { CompareTable } from "@/components/shared/CompareTable";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
@@ -164,6 +165,30 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
 
   return (
     <div className="opportunitiesScreenRoot" style={{ paddingBottom: 48, maxWidth: 1280, margin: "0 auto" }}>
+      {/* The sections sit ABOVE the search box now, and use the same control
+          Portfolio and Plan use — title on the left, numbered items beside it.
+          They were a row of pills underneath, which made this the one tab whose
+          navigation looked like nothing else in the product.
+
+          Nothing here is gated: these are alternatives you pick between, not
+          steps you work through, so every one is always reachable. */}
+      {!hideTabs && (
+        <div style={{ marginTop: 8 }}>
+          <SectionNav
+            title="Research"
+            active={view}
+            onSelect={(v) => setView(v as OppView)}
+            items={[
+              { key: "ideas" as OppView, label: "Stocks", hint: "A company you arrived with" },
+              { key: "themes" as OppView, label: "Themes", hint: "GLP-1, AI, nuclear — is it real, and do you already own it?" },
+              { key: "ipo" as OppView, label: "IPOs", hint: "A listing you heard about" },
+              { key: "saved" as OppView, label: "Saved", hint: "Things you kept to come back to" },
+              { key: "macro" as OppView, label: "The market", hint: "What the backdrop is doing" },
+            ]}
+          />
+        </div>
+      )}
+
       {/* Search/research a ticker OR describe a screen — the prominent top entry. */}
       <div style={{ position: "relative", marginTop: 12, marginBottom: 4 }}>
         <ResearchSearchBar
@@ -221,25 +246,6 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
         </div>
       )}
 
-      {/* ── Ideas · Saved · Market backdrop segment ────────────────
-          Hidden on mobile (hideTabs): each segment is its own drawer menu
-          item there, so the in-view tab row would be redundant. */}
-      {!hideTabs && (
-        <div style={{ display: "flex", gap: 4, marginTop: 14, marginBottom: 4, flexWrap: "wrap" }}>
-          {/* Sectors removed from the segment bar 2026-08-25: a grid to browse
-              when you arrived with no question — the one segment here with no
-              anxiety behind it. `SectorDetailPage` still renders when chat
-              navigates to it, so nothing is lost, only unadvertised. */}
-          {(["ideas", "themes", "ipo", "saved", "macro"] as OppView[]).map((v) => (
-            <button key={v} onClick={() => setView(v)} style={segBtn(view === v)}>
-              {/* "Stocks", not "Ideas": within Research this is the segment
-                  about individual companies, and naming it for what it holds
-                  beats naming it for what we once hoped to push. */}
-              {v === "ideas" ? "Stocks" : v === "themes" ? "Themes" : v === "ipo" ? "IPOs" : v === "saved" ? "Saved" : v === "sectors" ? "Sectors" : "Market backdrop"}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* ── Saved (watchlist) ────────────────────────────────────── */}
       {view === "saved" &&
@@ -367,12 +373,6 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
   );
 }
 
-const segBtn = (active: boolean): React.CSSProperties => ({
-  fontSize: "0.78rem", fontWeight: 600, padding: "5px 14px", borderRadius: 8, cursor: "pointer",
-  border: "1px solid " + (active ? "var(--accent, #1A8FD4)" : "var(--border)"),
-  background: active ? "rgba(51,136,204,0.12)" : "transparent",
-  color: active ? "var(--accent, #1A8FD4)" : "var(--muted)",
-});
 
 function SavedRow({ it, onOpen, onRemove }: {
   it: WatchlistItem;

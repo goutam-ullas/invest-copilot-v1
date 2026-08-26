@@ -1,0 +1,86 @@
+/**
+ * The one section nav, shared by Portfolio, Plan and Research.
+ *
+ * Three tabs grew three separate versions of the same control — a jump bar, a
+ * stage rail and a row of pills — so nothing about their shape told you they
+ * were the same kind of thing. This renders the shared one for real, because
+ * all three screens that use it sit behind auth and the only other way to
+ * check it was to read the JSX and hope.
+ */
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SectionNav } from "@/components/nav/SectionNav";
+
+const ITEMS = [
+  { key: "a", label: "Performance" },
+  { key: "b", label: "Health" },
+  { key: "c", label: "Breakdown" },
+];
+
+describe("SectionNav", () => {
+  it("puts the tab's name to the left of its sections", () => {
+    render(<SectionNav title="Portfolio" items={ITEMS} active="a" onSelect={() => {}} />);
+    expect(screen.getByText("Portfolio")).toBeInTheDocument();
+    for (const item of ITEMS) expect(screen.getByText(item.label)).toBeInTheDocument();
+  });
+
+  it("numbers the items from one, in order", () => {
+    const { container } = render(
+      <SectionNav title="Portfolio" items={ITEMS} active="a" onSelect={() => {}} />,
+    );
+    const nums = [...container.querySelectorAll(".sectionNavNum")].map((n) => n.textContent);
+    expect(nums).toEqual(["1", "2", "3"]);
+  });
+
+  it("marks exactly one item current", () => {
+    const { container } = render(
+      <SectionNav title="Portfolio" items={ITEMS} active="b" onSelect={() => {}} />,
+    );
+    const active = container.querySelectorAll(".sectionNavItemActive");
+    expect(active).toHaveLength(1);
+    expect(active[0].textContent).toContain("Health");
+    expect(screen.getByRole("button", { name: /Health/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("selects on click", async () => {
+    const onSelect = vi.fn();
+    render(<SectionNav title="Portfolio" items={ITEMS} active="a" onSelect={onSelect} />);
+    await userEvent.click(screen.getByRole("button", { name: /Breakdown/ }));
+    expect(onSelect).toHaveBeenCalledWith("c");
+  });
+
+  it("does not select a gated item, and says why", async () => {
+    /* The one behaviour Plan needs and the other two must not have: a path to a
+       target nobody has chosen is not a screen anyone can render. */
+    const onSelect = vi.fn();
+    render(
+      <SectionNav
+        title="Plan"
+        active="a"
+        onSelect={onSelect}
+        items={[
+          { key: "a", label: "Build" },
+          { key: "b", label: "Getting there", disabled: true, hint: "Choose a target first" },
+        ]}
+      />,
+    );
+    const gated = screen.getByRole("button", { name: /Getting there/ });
+    expect(gated).toBeDisabled();
+    expect(gated).toHaveAttribute("title", "Choose a target first");
+    await userEvent.click(gated);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("renders every item reachable when nothing is gated", () => {
+    render(<SectionNav title="Research" items={ITEMS} active="a" onSelect={() => {}} />);
+    for (const item of ITEMS) {
+      expect(screen.getByRole("button", { name: new RegExp(item.label) })).not.toBeDisabled();
+    }
+  });
+
+  it("labels itself for screen readers by the tab it belongs to", () => {
+    render(<SectionNav title="Research" items={ITEMS} active="a" onSelect={() => {}} />);
+    expect(screen.getByRole("navigation", { name: "Research sections" })).toBeInTheDocument();
+  });
+});

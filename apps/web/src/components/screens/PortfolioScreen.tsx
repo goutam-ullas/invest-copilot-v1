@@ -14,6 +14,7 @@ import { useRedesign } from "@/lib/useRedesign";
 import { ConvictionCapture } from "@/components/symbol/hero/ConvictionCapture";
 import { supabase } from "@/lib/supabase";
 import { WhatMovedYou } from "@/components/portfolio/WhatMovedYou";
+import { SectionNav } from "@/components/nav/SectionNav";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
@@ -77,13 +78,17 @@ function isSampleHoldings(holdings: { symbol: string }[]): boolean {
   return SAMPLE_PORTFOLIO_SYMBOLS.every((s) => symSet.has(s));
 }
 
+// Plain words for what each section shows. "Overview" said nothing about a
+// block that is mostly the performance chart; "Exposure" is a term this
+// customer has heard without necessarily knowing, and "Breakdown" is the same
+// idea in a word nobody has to be taught.
 const SECTIONS: { id: SectionId; label: string }[] = [
-  { id: "overview", label: "Overview" },
+  { id: "overview", label: "Performance" },
   { id: "health", label: "Health" },
   // 2026-05-19 — "Performance" jump-bar entry retired. The chart +
   // metric tiles + heatmap now all live inside Overview as one
   // continuous block (PerformanceChart + PerformanceSection).
-  { id: "exposure", label: "Exposure" },
+  { id: "exposure", label: "Breakdown" },
   { id: "risk", label: "Risk" },
   { id: "findings", label: "Findings" },
   // Holdings section moved to dedicated Positions view in the right panel
@@ -211,7 +216,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const rootRef = useRef<HTMLDivElement>(null);
   // Mobile: the section tabs share one row with the title and scroll
   // horizontally, so keep the scroll-spy active tab in view.
-  const sectionTabsRef = useRef<HTMLElement>(null);
+  const sectionTabsRef = useRef<HTMLDivElement>(null);
   // Scroll to section on tab click — find the scrollable .contentZone ancestor
   // Find the nearest scrollable ancestor
   const findScrollParent = (el: HTMLElement | null): HTMLElement | null => {
@@ -319,7 +324,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   useEffect(() => {
     const nav = sectionTabsRef.current;
     if (!nav) return;
-    const active = nav.querySelector<HTMLElement>(".portfolioSectionTabActive");
+    // `.sectionNavItemActive` since the jump bar became the shared SectionNav.
+    // The old selector was `.portfolioSectionTabActive`, which stopped matching
+    // anything the moment the markup changed — leaving the strip silently
+    // failing to centre the active section on mobile, with nothing to notice.
+    const active = nav.querySelector<HTMLElement>(".sectionNavItemActive");
     if (!active) return;
     // The scroll container is now the ScrollHint wrapper (the nav's parent),
     // not the nav itself — scroll THAT so the active pill stays centered.
@@ -1440,36 +1449,30 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           ══════════════════════════════════════════ */}
       <div className="portfolioStickyHeader" ref={stickyHeaderRef} data-tour="portfolio">
         <div className="portfolioTabRow">
-          {/* View title folded into the sticky bar so its bottom divider is the
-              one aligned header line (matches the left panel + other views). */}
-          <span className="viewHeaderTitle rd-display">{holdingsOnly ? "Positions" : "Portfolio"}</span>
-          {/* Positions (holdingsOnly) is a flat holdings list — no section tabs. */}
+          {/* The view title now lives inside SectionNav, to its sections' left —
+              which is the shape every tab shares. Positions keeps its own,
+              because a flat holdings list has no sections to sit beside. */}
+          {holdingsOnly && (
+            <span className="viewHeaderTitle rd-display">Positions</span>
+          )}
           {!holdingsOnly && (
             /* ScrollHint owns the horizontal scroll + fades the right edge so
                Risk / Findings don't hide offscreen on mobile with no affordance
                (mobile review). The nav is a non-scrolling flex child; its mobile
                overflow-x is dropped in CSS to avoid a double-scroll. */
             <ScrollHint className="portfolioSectionTabsScroller" fadeColor="var(--bg)">
-              <nav className="portfolioSectionTabs" ref={sectionTabsRef}>
-                {/* Numbered like the strategy rail, and for the same reason the
-                    strategy rail is allowed to number: these are anchors into
-                    ONE continuous page, in the order they physically appear
-                    down it. The numbers are chapter numbers, and they read as a
-                    narrative — what you own, whether it is healthy, what it is
-                    exposed to, how bad it could get, what we found. Unlike the
-                    strategy rail nothing here is gated; every section is always
-                    reachable, because reading them out of order costs nothing. */}
-                {SECTIONS.map((s, index) => (
-                  <button
-                    key={s.id}
-                    className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
-                    onClick={() => { setActiveSection(s.id); scrollToSection(s.id); }}
-                  >
-                    <span className="portfolioSectionTabNum">{index + 1}</span>
-                    {s.label}
-                  </button>
-                ))}
-              </nav>
+              {/* A plain div, not a <nav>: SectionNav renders its own, and two
+                  nested navs is both wrong markup and two things for a screen
+                  reader to announce. This wrapper exists only to carry the ref
+                  the scroll-spy centres against. */}
+              <div className="portfolioSectionTabs" ref={sectionTabsRef}>
+                <SectionNav
+                  title={holdingsOnly ? "Positions" : "Portfolio"}
+                  active={activeSection}
+                  onSelect={(id) => { setActiveSection(id as SectionId); scrollToSection(id as SectionId); }}
+                  items={SECTIONS.map((sec) => ({ key: sec.id, label: sec.label }))}
+                />
+              </div>
             </ScrollHint>
           )}
           {/* Portfolio value/P&L now lives always-on atop the chat panel (desktop)
