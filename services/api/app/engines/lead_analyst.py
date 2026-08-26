@@ -1069,6 +1069,17 @@ def _build_system_prompt(
     # import, so each run picks up the actual current date.
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
+    return _SYSTEM_PROMPT_TEMPLATE.format(
+        today=today_str,
+        sector=sector or "Unknown",
+        price=f"{price:,.2f}" if price else "N/A",
+        market_cap=f"{market_cap / 1e9:,.1f}B" if market_cap else "N/A",
+        calibration_section=cal_section,
+        tool_sequence_section=tool_sequence_section,
+        view_derivation_section=_view_derivation_section(),
+    )
+
+
 # ---------------------------------------------------------------------------
 # View-derivation prompt section — MUST describe the behaviour that actually runs.
 #
@@ -1121,17 +1132,6 @@ def _view_derivation_section() -> str:
         return _VIEW_DERIVED_SECTION if _reconcile_enabled() else _VIEW_AGENT_CHOSEN_SECTION
     except Exception:  # never break prompt assembly over this
         return _VIEW_AGENT_CHOSEN_SECTION
-
-
-    return _SYSTEM_PROMPT_TEMPLATE.format(
-        today=today_str,
-        sector=sector or "Unknown",
-        price=f"{price:,.2f}" if price else "N/A",
-        market_cap=f"{market_cap / 1e9:,.1f}B" if market_cap else "N/A",
-        calibration_section=cal_section,
-        tool_sequence_section=tool_sequence_section,
-        view_derivation_section=_view_derivation_section(),
-    )
 
 
 # ---------------------------------------------------------------------------
