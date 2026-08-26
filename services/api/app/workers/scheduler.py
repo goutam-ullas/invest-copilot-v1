@@ -2761,6 +2761,38 @@ def job_analyst_research_cleanup():
         return {"ok": False, "error": str(e)}
 
 
+def job_seal_published_verdicts():
+    """Commit a write-once digest of every freshly published verdict.
+
+    `seal_published_verdicts` has existed and worked since 2026-07-30 and had
+    NO caller — not here, not anywhere outside a __main__ dry-run. So the
+    ledger stopped at the 48 verdicts sealed by hand that day, and every call
+    published since was unsealed.
+
+    This is the one job where a missed run is unrecoverable: a verdict can only
+    be sealed BEFORE its outcome exists, so an unsealed call can never be
+    retro-fitted into the track record. It is idempotent, costs no LLM spend,
+    and refuses anything degenerate via its own hygiene gate, so running it
+    often is free and running it late is not.
+    """
+    log.info("scheduler: seal_published_verdicts starting")
+    try:
+        from app.engines.verdict_seal import seal_published_verdicts
+        result = seal_published_verdicts(region="us")
+        log.info(
+            "scheduler: verdict seal: candidates=%s sealed=%s already=%s refused=%s drifted=%s",
+            result.get("n_candidates"), result.get("n_sealed"),
+            result.get("n_already_sealed"), result.get("n_refused"),
+            result.get("n_drifted"),
+        )
+        if result.get("n_drifted"):
+            # A drift means a sealed verdict's content changed after commitment.
+            # That is the tamper signal the ledger exists to surface.
+            log.error("scheduler: verdict seal DRIFT detected: %s", result.get("drifted"))
+    except Exception as e:
+        log.exception("scheduler: seal_published_verdicts failed: %s", e)
+
+
 def job_event_driven_reanalysis():
     """Check for material events and re-analyze triggered symbols via full debate."""
     log.info("scheduler: event_driven_reanalysis starting")
@@ -4572,6 +4604,19 @@ def start_scheduler():
         max_instances=1,
         coalesce=True,
         misfire_grace_time=3600,
+    )
+
+    # Seal every freshly published verdict. Runs an hour after each
+    # reanalysis window so it catches whatever those runs published, and
+    # again nightly as a backstop. Idempotent and free — the cost of a
+    # missed run is permanent, the cost of a redundant one is nothing.
+    sched.add_job(
+        job_seal_published_verdicts,
+        CronTrigger(hour="5,11,14,23", minute=20),
+        id="seal_published_verdicts",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
     )
 
     # Net-new eligible symbols: every 6 hours. Offset +4h from event_driven so
