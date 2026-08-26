@@ -45,13 +45,15 @@ export const metadata: Metadata = {
     type: "website",
     siteName: "Dawo",
     url: SITE_URL,
-    images: [{ url: `${SITE_URL}/og-image.png`, width: 2400, height: 1260, alt: "Dawo — investment research and portfolio strategy, with the working shown" }],
+    // No `images` here on purpose: opengraph-image.tsx is a Next file
+    // convention and overrides anything set in metadata, so a second entry
+    // here is dead config that only drifts out of sync.
   },
   twitter: {
     card: "summary_large_image",
     title: "Dawo - Investment Research & Portfolio Strategy",
     description: DESCRIPTION,
-    images: [`${SITE_URL}/og-image.png`],
+    // See the openGraph note above — twitter-image.tsx supplies this.
   },
 };
 

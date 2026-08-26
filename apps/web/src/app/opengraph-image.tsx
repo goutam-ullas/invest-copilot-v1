@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const runtime = "edge";
-export const alt = "Dawo — AI Portfolio Intelligence";
+export const alt = "Dawo — investment research and portfolio strategy, with the working shown";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -63,12 +63,12 @@ export default function OGImage() {
 
         {/* Tagline */}
         <div style={{ fontSize: 28, fontWeight: 400, color: "#8B949E", marginTop: 20, display: "flex" }}>
-          AI Portfolio Intelligence
+          Investment Research & Portfolio Strategy
         </div>
 
         {/* Feature pills */}
         <div style={{ display: "flex", gap: 16, marginTop: 44 }}>
-          {["Forensic Checks", "Scenario Valuations", "Risk Analytics", "Stress Tests"].map((label) => (
+          {["True Exposure", "Asset Mix", "Tax-Aware Path", "Scenario Valuations"].map((label) => (
             <div
               key={label}
               style={{
