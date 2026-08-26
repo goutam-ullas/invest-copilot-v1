@@ -35,10 +35,17 @@ log = logging.getLogger(__name__)
 ASSUMPTION_LEDGER_ENABLED = os.getenv(
     "ASSUMPTION_LEDGER_ENABLED", "1").lower() in ("1", "true", "yes")
 
-# Fiscal data lands months after the period it describes, so a forecast is only
-# resolvable once a full fiscal year has closed AND been filed. 15 months is the
-# conservative floor for a 1-year read.
-_RESOLVE_LAG_DAYS = int(os.getenv("ASSUMPTION_RESOLVE_LAG_DAYS", "455"))
+# When a forecast becomes checkable is a property of its BASE PERIOD, not of
+# when we happened to publish it. A June-2026 run built on FY2025 (period ending
+# 2025-06-30) needs FY2026 filed to read one year of realised growth — available
+# around September 2026. Gating on `run_ts + 455 days` instead put that same row
+# out of reach until August 2027, because it measured the wait from the wrong
+# anchor and then waited a second time.
+#
+# So: a forecast is resolvable for N years once base_period_end + N years + the
+# filing lag has passed. The lag covers the gap between a fiscal period closing
+# and the 10-K landing in company_facts.
+_FILING_LAG_DAYS = int(os.getenv("ASSUMPTION_FILING_LAG_DAYS", "120"))
 
 _SCENARIOS = ("base", "bull", "bear")
 
@@ -225,7 +232,9 @@ def resolve_forecast_assumptions(region: str = "us", limit: int = 500) -> dict:
     """Fill realised growth/margin for forecasts old enough to be checkable."""
     if not ASSUMPTION_LEDGER_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=_RESOLVE_LAG_DAYS)).isoformat()
+    # A 1-year read needs base_period_end + 1y + filing lag to have passed.
+    latest_base = (datetime.now(timezone.utc)
+                   - timedelta(days=365 + _FILING_LAG_DAYS)).strftime("%Y-%m-%d")
     updated = 0
     try:
         eng = get_engine()
@@ -234,11 +243,11 @@ def resolve_forecast_assumptions(region: str = "us", limit: int = 500) -> dict:
                 SELECT id, symbol, run_ts, base_period_end
                 FROM forecast_assumptions
                 WHERE region = :reg AND base_period_end IS NOT NULL
-                  AND run_ts <= :cut
+                  AND base_period_end <= :latest_base
                   AND (realised_growth_1y IS NULL OR realised_growth_3y IS NULL)
                 ORDER BY run_ts
                 LIMIT :lim
-            """), {"reg": region, "cut": cutoff, "lim": limit}).fetchall()
+            """), {"reg": region, "latest_base": latest_base, "lim": limit}).fetchall()
 
             for rid, symbol, _run_ts, base_pe in rows:
                 vals: dict[str, Any] = {"id": rid}

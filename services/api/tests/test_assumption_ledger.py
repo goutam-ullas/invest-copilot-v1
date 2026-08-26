@@ -143,15 +143,37 @@ def test_accuracy_reports_once_the_sample_is_there(db_engine, monkeypatch):
     assert out["mae_margin_1y"] == pytest.approx(0.010, abs=1e-4)
 
 
-def test_resolver_skips_forecasts_too_young_to_check(db_engine, monkeypatch):
+def test_resolver_skips_forecasts_whose_year_has_not_closed(db_engine, monkeypatch):
     """Fiscal data lands months late; resolving early would mark a forecast
-    against a year that has not closed."""
+    against a year that has not finished."""
     import app.engines.assumption_ledger as al
+    from datetime import datetime, timedelta, timezone
     monkeypatch.setattr(al, "get_engine", lambda: db_engine)
-    from datetime import datetime, timezone
-    _record(monkeypatch, db_engine, run_ts=datetime.now(timezone.utc).isoformat())
+    recent = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+    _record(monkeypatch, db_engine, historical={
+        "latest_revenue": 1e9, "ebitda_margin_latest": 0.3, "latest_period_end": recent})
+    assert al.resolve_forecast_assumptions()["candidates"] == 0
+
+
+def test_readiness_is_measured_from_the_base_period_not_the_run_date(db_engine, monkeypatch):
+    """The bug this replaced: the gate waited N days from `run_ts`, so a run
+    published today on a fiscal year that closed 14 months ago was treated as
+    unresolvable for another year — measuring the wait from the wrong anchor and
+    then waiting a second time. Readiness is a property of the base period."""
+    import app.engines.assumption_ledger as al
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setattr(al, "get_engine", lambda: db_engine)
+    old_period = (datetime.now(timezone.utc) - timedelta(days=560)).strftime("%Y-%m-%d")
+    _record(monkeypatch, db_engine,
+            run_ts=datetime.now(timezone.utc).isoformat(),   # published TODAY
+            historical={"latest_revenue": 1e9, "ebitda_margin_latest": 0.3,
+                        "latest_period_end": old_period})    # on an OLD fiscal year
     r = al.resolve_forecast_assumptions()
-    assert r["ok"] and r["candidates"] == 0
+    assert r["ok"]
+    assert r["candidates"] >= 1, (
+        "a forecast whose base year closed long ago is checkable now, "
+        "however recently it was published"
+    )
 
 
 def test_lead_analyst_actually_calls_the_ledger():
