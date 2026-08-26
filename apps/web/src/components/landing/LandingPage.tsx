@@ -62,7 +62,7 @@ const DEMO_STOCKS = [
 ];
 
 const DEMO_HEALTH_TILES = [
-  { label: "Concentration", value: "HHI 1,847", status: "caution" as const, detail: "Top holding is 22% — how lopsided your bets are" },
+  { label: "Concentration", value: "HHI 1,847", status: "caution" as const, detail: "22% on your statement — 41% counting unvested grants and fund overlap" },
   { label: "Sector coverage", value: "8 / 11 sectors", status: "caution" as const, detail: "Missing energy, utilities, materials" },
   { label: "Valuation", value: "P/E 24.3", status: "good" as const, detail: "In line with the S&P 500" },
   { label: "Beta", value: "1.12x", status: "good" as const, detail: "Moves a bit more than the market" },
@@ -75,6 +75,39 @@ const DEMO_STRESS_ROWS = [
   { scenario: "Tech crash", impact: "-31.2%", loss: "-$15,600", vsSp: "Worse" },
   { scenario: "Rate spike", impact: "-8.1%", loss: "-$4,050", vsSp: "Better" },
   { scenario: "Recession", impact: "-18.7%", loss: "-$9,350", vsSp: "Similar" },
+];
+
+// ─── The "plan half" demo data ───────────────────────────────────────────────
+// One illustrative $420k portfolio runs through all three sections below, so
+// the numbers stay consistent when a reader adds them up: a 41.5% all-in stake
+// in ACME (§1), a mix to move it toward (§2), and what that move costs (§3).
+// Every figure is demonstration-only and each section says so beneath the card.
+const DEMO_EXPOSURE = [
+  { label: "Broker shows", value: "22.0%", tone: null as string | null },
+  { label: "With unvested", value: "38.4%", tone: "var(--tone-warn)" },
+  { label: "Through your funds", value: "3.1%", tone: null as string | null },
+  { label: "All in", value: "41.5%", tone: "var(--tone-warn)" },
+];
+
+const DEMO_MIX = [
+  { label: "Global equity", pct: 68 },
+  { label: "Government bonds", pct: 14 },
+  { label: "Gold", pct: 10 },
+  { label: "Cash", pct: 8 },
+];
+
+const DEMO_MIX_OUTCOMES = [
+  { label: "Per year", value: "+7.2%", tone: null as string | null },
+  { label: "Deepest fall", value: "−31%", tone: "var(--tone-bad)" },
+  { label: "Back to even", value: "4.5 yrs", tone: null as string | null },
+  { label: "In 2022", value: "−11%", tone: "var(--tone-bad)" },
+];
+
+const DEMO_TAX = [
+  { label: "You would sell", value: "$69,000", tone: null as string | null },
+  { label: "Realised gain", value: "$20,700", tone: null as string | null },
+  { label: "Estimated tax", value: "$4,140", tone: "var(--tone-warn)" },
+  { label: "All in", value: "$4,210", tone: "var(--tone-warn)" },
 ];
 
 const DEMO_BRIEF = {
@@ -104,7 +137,7 @@ function BriefMock({ brief, compact = false }: { brief: typeof DEMO_BRIEF; compa
     >
       {/* Dated Today header — mirrors the real Today surface chrome (title + date) */}
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-        <span className="rd-display" style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text)" }}>Your morning brief</span>
+        <span className="rd-display" style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text)" }}>Today</span>
         <span className="rd-num" style={{ fontSize: "0.74rem", color: "var(--muted)" }}>Tue, Jun 15</span>
       </div>
       {/* Pulse verdict + Dawo's authored headline */}
@@ -166,13 +199,15 @@ const FAQS = [
 // Health tiles carry an inline plain-English gloss in the detail line.
 // Illustrative daily brief (the "Today" surface). Real tickers, demonstration
 // figures only (matching the hero) — not a live call or advice.
-// vs-ChatGPT contrast rows: [general chatbot, Dawo].
-const COMPARE_ROWS = [
-  ["Answers from training data", "Pulls live SEC filings and market data on every run"],
-  ["A plausible paragraph", "A verdict, a conviction level, and a fair-value range"],
-  ["No accounting checks", "Beneish, Piotroski, Altman run every time"],
-  ["Can't tell you if it was right", "Scores every call against the outcome — methodology public"],
-  ["You can't open the math", "Every number traces to a dated source"],
+// The comparison that matters. This used to be "vs ChatGPT", which anchored
+// the reader on cheap; the alternative they are actually weighing is a 1%
+// adviser, which anchors on ~$6,000 a year. Rows are [what, adviser, Dawo].
+const ADVISER_ROWS: [string, string, string][] = [
+  ["Cost on a $600k portfolio", "~$6,000 a year", "Free during beta"],
+  ["The plan", "They write it", "You write it — Dawo supplies the evidence and checks the arithmetic"],
+  ["Tax on the move", "Rule of thumb, reviewed quarterly", "Lot by lot, before you act"],
+  ["“What about this name I heard about?”", "Usually deflected", "Two-sided read, plus what it does to your mix"],
+  ["Whether your own calls have been any good", "Not typically shown", "Kept, and shown back to you"],
 ];
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -184,7 +219,22 @@ const statusLabel = (s: "good" | "caution" | "concern") =>
 const vsSpColor = (v: string) =>
   v === "Better" ? "var(--tone-good)" : v === "Worse" ? "var(--tone-bad)" : "var(--muted)";
 
-// Static, no-network render of the "Today" morning brief — the hero artifact.
+// A row of labelled figures inside a proof card. `tone` is a semantic token
+// (warn/bad), never a raw colour, so both themes stay legible.
+function FigRow({ figs }: { figs: { label: string; value: string; tone: string | null }[] }) {
+  return (
+    <div className="landingFigs">
+      {figs.map((f) => (
+        <div key={f.label}>
+          <div className="landingFigLabel">{f.label}</div>
+          <div className="landingFigValue rd-num" style={f.tone ? { color: f.tone } : undefined}>{f.value}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Static, no-network render of the "Today" surface — the hero artifact.
 // `compact` (hero use) drops the "What changed" block for vertical balance and
 // fits the brief into the hero's right column. Token-only; illustrative data.
 // ─── Server Component ───────────────────────────────────────────────────────
@@ -206,12 +256,16 @@ export function LandingPage() {
       <section className="landingSection landingHero">
         <div className="landingHeroLean">
           <h1 className="landingH1 landingH1Lean">
-            Make sharper investment decisions with <span style={{ color: "var(--accent)" }}>data-backed research</span>
+            Your portfolio wasn&apos;t designed. It <span style={{ color: "var(--accent)" }}>accumulated</span>.
           </h1>
           <p className="landingSub landingSubLean">
-            Dawo analyses what you own and what you&apos;re considering — valuation,
-            accounting checks, the downside — then keeps a record of what you decided
-            and tells you when the facts change.
+            RSUs vested. A few names you believed in. An index fund because you were
+            supposed to. It&apos;s big enough to matter now — and too tangled to touch
+            without knowing what you actually own, what it should be, and what the tax
+            would cost.
+          </p>
+          <p className="landingSub landingSubLean">
+            That is the job a 1% adviser does. Dawo does it with you, and shows its working.
           </p>
           <div className="landingCtas">
             <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
@@ -222,6 +276,92 @@ export function LandingPage() {
               ? "Free during beta · Read-only broker access · Not financial advice"
               : "Free during beta · Read-only broker access · Not financial advice"}
           </p>
+        </div>
+      </section>
+
+      {/* ── True exposure: the thing a broker statement cannot tell you ──
+          Leads the page because it is the one number that makes this reader
+          act, and because no statement they already have shows it. */}
+      <section id="exposure" className="landingSection">
+        <h2 className="landingSectionTitle">Your broker is understating your biggest bet.</h2>
+        <p className="landingSectionSub">
+          It reports what has vested. It cannot see what is still vesting, and it does not
+          look inside your index fund.
+        </p>
+        <div style={{ maxWidth: 760, margin: "24px auto 0" }}>
+          <div className="landingProofCard">
+            <div className="landingProofLabel">Your largest position</div>
+            <p className="landingProofLead">
+              Your broker shows 22% in ACME. Unvested grants take it to 38%. Your funds hold another 3.1%.
+            </p>
+            <FigRow figs={DEMO_EXPOSURE} />
+            <p className="landingProofNote">Your salary and 41% of your savings are the same bet.</p>
+          </div>
+          <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>
+            Illustrative $420k portfolio. Yours runs on your actual holdings and the grants you enter.
+          </p>
+        </div>
+      </section>
+
+      {/* ── The plan half: decide the mix, then price the move to it ──
+          Two peers, matching the portfolio/Today pair further down. */}
+      <section id="plan" className="landingSection">
+        <div
+          style={{
+            display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(330px, 1fr))",
+            gap: 28, alignItems: "start", maxWidth: 1180, margin: "0 auto",
+          }}
+        >
+          {/* Left — the strategy lab */}
+          <div>
+            <h2 className="landingColTitle">Decide what it should be, and write down why.</h2>
+            <p className="landingColSub">
+              Start from your own mix, not a blank page. Move the weights and see what that shape
+              lived through — 1973, 2008, 2022 — measured over the window the data honestly
+              supports, and told plainly when that window is shorter than you&apos;d like.
+            </p>
+            <div className="landingProofCard">
+              <div className="landingProofLabel">Your mix</div>
+              {DEMO_MIX.map((m) => (
+                <div key={m.label} className="landingMixRow">
+                  <div className="landingMixTop"><span>{m.label}</span><b>{m.pct}%</b></div>
+                  <div className="landingMixTrack"><div className="landingMixFill" style={{ width: `${m.pct}%` }} /></div>
+                </div>
+              ))}
+            </div>
+            <div className="landingProofCard">
+              <div className="landingProofLabel">What this shape lived through</div>
+              <FigRow figs={DEMO_MIX_OUTCOMES} />
+              <p className="landingProofNote">
+                When one looks right, freeze it as your policy — the document you keep, re-read in
+                two years, and hand to whoever has to decide for you.
+              </p>
+            </div>
+            <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>
+              Illustrative mix and outcomes. Yours are measured over the window your own holdings cover.
+            </p>
+          </div>
+
+          {/* Right — the tax-aware path */}
+          <div>
+            <h2 className="landingColTitle">The reason you haven&apos;t fixed it is the tax. Here&apos;s the number.</h2>
+            <p className="landingColSub">
+              Lot by lot, cheapest gain first — which is the tax-minimising order. Nothing is sold
+              and nothing is recommended. This is the figure, so you can decide whether it&apos;s
+              worth it.
+            </p>
+            <div className="landingProofCard">
+              <div className="landingProofLabel">ACME 41.5% → 25%</div>
+              <FigRow figs={DEMO_TAX} />
+              <p className="landingProofNote">
+                6.1% of what you move. Two lots cross into long-term treatment in 47 days — waiting
+                that long brings it to $3,180.
+              </p>
+            </div>
+            <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>
+              Illustrative. Yours is computed from your own purchase history — and is an estimate, not tax advice.
+            </p>
+          </div>
         </div>
       </section>
 
@@ -275,11 +415,24 @@ export function LandingPage() {
               <span className="landingChatPill">Compare NVDA to AMD and AVGO</span>
               <span className="landingChatPill">What if datacenter growth halves?</span>
             </div>
+            {/* The half only your own book can answer: not "is this a good
+                company" but "is it good for me". Frequently the honest reply
+                to "should I buy into AI" is: you already have, three ways. */}
+            <div className="landingProofCard" style={{ marginTop: 18 }}>
+              <div className="landingProofLabel">You already own this</div>
+              <p className="landingProofLead" style={{ marginBottom: 0 }}>
+                2.0% of your portfolio is NVDA — all of it through funds you hold rather than the
+                share itself.
+              </p>
+              <p className="landingProofNote">
+                Buying $40,000 more takes global equity to 74%, outside the 5-point band you set in March.
+              </p>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ── Two peers: your portfolio (risk-desk view) + your morning brief ── */}
+      {/* ── Two peers: your portfolio (risk-desk view) + Today ── */}
       <section className="landingSection">
         <div
           style={{
@@ -321,15 +474,16 @@ export function LandingPage() {
           </table>
           <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>Illustrative $50k portfolio. Your analysis runs on your actual holdings with live data.</p>
           </div>
-          {/* Right — your morning brief (peer title + image, matching the left) */}
+          {/* Right — Today (peer title + image, matching the left) */}
           <div>
-            <h2 className="landingColTitle">Your morning brief, written for you.</h2>
+            <h2 className="landingColTitle">Today: the one thing worth reading about your money.</h2>
             <p className="landingColSub">
-              Every morning Dawo reads your holdings and the day&apos;s filings, ratings, and moves — then writes
-              what changed, what it means, and which theses to revisit.
+              Dawo reads the day&apos;s filings, ratings and moves against your holdings, and tells you what
+              actually touched your money. Most mornings that is a short list. Some mornings it is nothing,
+              and it says so.
             </p>
             <BriefMock brief={DEMO_BRIEF} />
-            <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>Illustrative brief — yours is written from your actual holdings.</p>
+            <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>Illustrative — yours is written from your actual holdings.</p>
           </div>
         </div>
       </section>
@@ -366,21 +520,32 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── vs ChatGPT ────────────────────────────────────────── */}
+      {/* ── vs a 1% adviser ───────────────────────────────────── */}
       <section className="landingSection">
-        <h2 className="landingSectionTitle">Isn&apos;t this just ChatGPT for stocks?</h2>
-        <p className="landingSectionSub">No. A general model summarizes what it read. Dawo runs the analysis.</p>
-        <div className="landingCompare">
-          <div className="landingCompareCol">
-            <div className="landingCompareHead">A general chatbot</div>
-            {COMPARE_ROWS.map((r) => <div key={r[0]} className="landingCompareRow">{r[0]}</div>)}
-          </div>
-          <div className="landingCompareCol landingCompareColB">
-            <div className="landingCompareHead">Dawo</div>
-            {COMPARE_ROWS.map((r) => <div key={r[1]} className="landingCompareRow">{r[1]}</div>)}
-          </div>
+        <h2 className="landingSectionTitle">What the 1% actually buys.</h2>
+        <p className="landingSectionSub">
+          A percent of everything you own, every year, for a plan you don&apos;t write and math you
+          don&apos;t see.
+        </p>
+        <div className="landingAdviserWrap">
+          <table className="landingAdviser">
+            <thead>
+              <tr><th /><th>A 1% adviser</th><th>Dawo</th></tr>
+            </thead>
+            <tbody>
+              {ADVISER_ROWS.map(([what, adviser, dawo]) => (
+                <tr key={what}>
+                  <td>{what}</td>
+                  <td>{adviser}</td>
+                  <td>{dawo}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <p className="landingDemoDisclaimer">The difference between a friend who reads the news and an analyst who runs the numbers.</p>
+        <p className="landingDemoDisclaimer">
+          Dawo has no discretion over your portfolio and executes nothing. It is research, not advice.
+        </p>
       </section>
 
       {/* ── FAQ ───────────────────────────────────────────────── */}

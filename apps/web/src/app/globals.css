@@ -1415,6 +1415,68 @@ html { scroll-behavior: smooth; }
 .landingTrustHeroTitle { font-size: 1.15rem; font-weight: 700; color: var(--text); margin: 0 0 8px; }
 .landingTrustHeroBody { font-size: 0.9rem; color: var(--muted); line-height: 1.6; margin: 0 auto 14px; max-width: 600px; }
 
+/* ── Proof cards (true exposure / asset mix / tax path) ──────────────
+   One card shape shared by the three "plan half" sections. A lead line
+   states the finding in a sentence, a figure row carries the numbers,
+   and a note lands the consequence. Tokens only — these render on both
+   themes and the figure values take semantic tones, never raw hex. */
+.landingProofCard {
+  background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+  padding: 18px 20px; box-shadow: var(--elev-1);
+}
+.landingProofCard + .landingProofCard { margin-top: 10px; }
+.landingProofLabel {
+  font-size: 0.62rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 8px;
+}
+.landingProofLead {
+  font-size: 1rem; font-weight: 600; color: var(--text); line-height: 1.5; margin: 0 0 14px;
+}
+.landingFigs { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+.landingFigLabel {
+  font-size: 0.6rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 2px;
+}
+.landingFigValue { font-size: 1.1rem; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.landingProofNote { font-size: 0.82rem; color: var(--muted); line-height: 1.55; margin: 12px 0 0; }
+
+/* Asset-mix sliders — a still image of the lab, not a live control. */
+.landingMixRow { display: grid; gap: 5px; margin-bottom: 10px; }
+.landingMixRow:last-child { margin-bottom: 0; }
+.landingMixTop { display: flex; justify-content: space-between; font-size: 0.84rem; color: var(--text-2); }
+.landingMixTop b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.landingMixTrack { height: 5px; border-radius: 3px; background: var(--border-soft); overflow: hidden; }
+.landingMixFill { height: 100%; background: var(--accent); border-radius: 3px; }
+
+/* Three-column comparison (vs a 1% adviser). Distinct from .landingCompare,
+   which is the two-column stacked-row variant. */
+.landingAdviser {
+  width: 100%; border-collapse: collapse; max-width: 880px; margin: 20px auto 0;
+  border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+  font-size: 0.86rem;
+}
+.landingAdviser th, .landingAdviser td {
+  text-align: left; padding: 11px 16px; border-top: 1px solid var(--border-soft);
+  line-height: 1.45; vertical-align: top;
+}
+.landingAdviser thead th {
+  border-top: none; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted);
+}
+.landingAdviser td:first-child { color: var(--text-2); font-weight: 500; }
+.landingAdviser td:nth-child(2) { color: var(--muted); }
+.landingAdviser th:last-child, .landingAdviser td:last-child {
+  background: var(--accent-bg); color: var(--text);
+}
+.landingAdviser thead th:last-child { color: var(--accent-text); }
+.landingAdviserWrap { overflow-x: auto; }
+
+@media (max-width: 640px) {
+  .landingAdviser { font-size: 0.8rem; }
+  .landingAdviser th, .landingAdviser td { padding: 9px 11px; }
+  .landingFigs { gap: 10px 20px; }
+}
+
 @media (max-width: 860px) {
   .landingHeroGrid { grid-template-columns: 1fr; gap: 28px; text-align: center; }
   .landingHeroGrid .landingH1, .landingHeroGrid .landingSub { text-align: center; margin-left: auto; margin-right: auto; }
