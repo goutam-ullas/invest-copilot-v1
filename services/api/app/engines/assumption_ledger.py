@@ -243,12 +243,20 @@ def _realised(conn, symbol: str, since_period_end: str | None, years: int) -> tu
 
     margin = None
     try:
+        from .forward_model import _CONCEPT_MAP, _fetch_concept
         oi = _fetch_concept(symbol, conn, _CONCEPT_MAP["operating_income"], limit=8)
         oi_at = dict((str(pe)[:10], v) for pe, v in oi).get(str(end_pe)[:10])
         if oi_at is not None and end_val:
             margin = oi_at / end_val
-    except Exception:
-        pass
+    except Exception as e:
+        # Was a bare `except: pass`, which is how this went unnoticed: swapping
+        # the revenue read to `_revenue_series` removed the import these two
+        # names came from, and the resulting NameError was swallowed. Every
+        # growth figure resolved and every margin came back null, silently.
+        log.warning(
+            "assumption_ledger: margin unresolved for %s at %s: %s",
+            symbol, end_pe, e,
+        )
     return cagr, margin
 
 

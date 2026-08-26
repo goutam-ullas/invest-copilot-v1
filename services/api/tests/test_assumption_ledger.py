@@ -234,3 +234,30 @@ def test_reads_the_concept_that_carries_the_newest_data(db_engine, monkeypatch):
         f"read a series ending {newest} while a fresher one exists — "
         "first-match-wins hid two years of actuals"
     )
+
+
+def test_realised_returns_a_margin_not_just_growth(db_engine, monkeypatch):
+    """Growth resolving while margin silently returns None is what a swallowed
+    NameError looks like from the outside: 15 rows updated, every margin null.
+    `_realised` must produce both when both series are present."""
+    import app.engines.assumption_ledger as al
+
+    with db_engine.connect() as c:
+        c.execute(text("""
+            CREATE TABLE IF NOT EXISTS company_facts (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, concept TEXT,
+              unit TEXT, value REAL, period_end TEXT, fy INTEGER, fp TEXT,
+              form TEXT, filed TEXT)"""))
+        for pe, rev, oi in [("2023-12-31", 100e9, 15e9), ("2024-12-31", 110e9, 18e9)]:
+            c.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form, filed) "
+                "VALUES ('MRG','Revenues','USD',:v,:pe,2024,'FY','10-K',:pe)"), {"v": rev, "pe": pe})
+            c.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form, filed) "
+                "VALUES ('MRG','OperatingIncomeLoss','USD',:v,:pe,2024,'FY','10-K',:pe)"), {"v": oi, "pe": pe})
+        c.commit()
+        g, m = al._realised(c, "MRG", "2023-12-31", 1)
+
+    assert g == pytest.approx(0.10, abs=0.01), "revenue growth 100B -> 110B is ~10%"
+    assert m is not None, "margin came back None while growth resolved — a swallowed error"
+    assert m == pytest.approx(18e9 / 110e9, abs=1e-4)
