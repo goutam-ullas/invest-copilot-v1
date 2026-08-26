@@ -197,3 +197,40 @@ def test_the_hook_passes_a_real_timestamp_and_scenarios():
     assert "per_scenario_assumptions=" in call
     assert "datetime.now(timezone.utc).isoformat()" in call, \
         "run_ts must be a real timestamp — a forecast without one cannot be resolved"
+
+
+def test_reads_the_concept_that_carries_the_newest_data(db_engine, monkeypatch):
+    """`_fetch_concept` is FIRST-MATCH-WINS across the concept list, so it
+    returns the first tag with any rows and never looks at the rest. Production
+    case: CMCSA has `Revenues` running to 2023-12-31 at position 0 and
+    `RevenueFromContractWithCustomerExcludingAssessedTax` running to 2025-12-31
+    at position 1. Reading the first match makes two years of actuals invisible
+    and the resolver concludes there is nothing to mark."""
+    import app.engines.assumption_ledger as al
+
+    with db_engine.connect() as c:
+        # company_facts is a Postgres-only migration, so the runner does not
+        # create it on sqlite (same as analyst_rankings).
+        c.execute(text("""
+            CREATE TABLE IF NOT EXISTS company_facts (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, concept TEXT,
+              unit TEXT, value REAL, period_end TEXT, fy INTEGER, fp TEXT,
+              form TEXT, filed TEXT
+            )"""))
+        for pe, v in [("2022-12-31", 1.0e11), ("2023-12-31", 1.1e11)]:
+            c.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form, filed) "
+                "VALUES ('CMCSA','Revenues','USD',:v,:pe,2023,'FY','10-K',:pe)"), {"v": v, "pe": pe})
+        for pe, v in [("2024-12-31", 1.2e11), ("2025-12-31", 1.3e11)]:
+            c.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form, filed) "
+                "VALUES ('CMCSA','RevenueFromContractWithCustomerExcludingAssessedTax','USD',:v,:pe,2025,'FY','10-K',:pe)"),
+                {"v": v, "pe": pe})
+        c.commit()
+        series = al._revenue_series(c, "CMCSA")
+
+    newest = max(str(pe)[:10] for pe, _ in series)
+    assert newest == "2025-12-31", (
+        f"read a series ending {newest} while a fresher one exists — "
+        "first-match-wins hid two years of actuals"
+    )

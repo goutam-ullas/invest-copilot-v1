@@ -76,17 +76,16 @@ def _baseline(conn, symbol: str, anchor_date: str | None = None) -> dict:
     """
     out: dict[str, Any] = {}
     try:
-        from .forward_model import _CONCEPT_MAP, _extract_historical, _fetch_concept
+        from .forward_model import _extract_historical
         # `anchor_date` restricts to filings visible on that date. It matters
         # only for backfill: recording a 2026-06 forecast against today's
         # fundamentals would credit it with a starting point it never saw.
         h = _extract_historical(symbol, conn, anchor_date=anchor_date) or {}
         out.update({k: h.get(k) for k in
                     ("latest_revenue", "ebitda_margin_latest", "ebitda_margin_avg")})
-        rev = _fetch_concept(symbol, conn, _CONCEPT_MAP["revenue"], limit=2,
-                             anchor_date=anchor_date)
+        rev = _revenue_series(conn, symbol, anchor_date=anchor_date)
         if rev:
-            out["latest_period_end"] = str(rev[0][0])[:10]
+            out["latest_period_end"] = max(str(pe)[:10] for pe, _ in rev)
     except Exception as e:
         log.debug("assumption_ledger: baseline unavailable for %s: %s", symbol, e)
     return out
@@ -181,18 +180,43 @@ def record_forecast_assumptions(
 # Resolve — once the fiscal years have closed
 # ---------------------------------------------------------------------------
 
+def _revenue_series(conn, symbol: str, anchor_date: str | None = None) -> list[tuple[str, float]]:
+    """Revenue history from whichever concept actually carries the newest data.
+
+    `_fetch_concept` is FIRST-MATCH-WINS across the concept list: it returns the
+    first tag with any rows and never looks at the rest. For CMCSA that is
+    `Revenues`, whose newest FY is 2023-12-31, while
+    `RevenueFromContractWithCustomerExcludingAssessedTax` runs to 2025-12-31.
+    A resolver reading the first match would conclude the actuals do not exist
+    and mark nothing, for two years.
+
+    Deliberately local rather than a change to `_fetch_concept`: that function
+    feeds every DCF in the forward model, and changing which series a valuation
+    reads is a far bigger decision than fixing a scorer. Flagged separately.
+    """
+    from .forward_model import _CONCEPT_MAP, _fetch_concept
+    best: list[tuple[str, float]] = []
+    best_newest = ""
+    for concept in _CONCEPT_MAP["revenue"]:
+        try:
+            rows = _fetch_concept(symbol, conn, [concept], limit=8, anchor_date=anchor_date)
+        except Exception:
+            continue
+        if not rows:
+            continue
+        newest = max(str(pe)[:10] for pe, _ in rows)
+        if newest > best_newest:
+            best, best_newest = rows, newest
+    return best
+
+
 def _realised(conn, symbol: str, since_period_end: str | None, years: int) -> tuple[float | None, float | None]:
     """Annualised revenue growth and latest margin, `years` after the forecast.
 
     Reads the same concepts the forecast was built from, so the comparison is
     like for like — a differently-sourced actual would not be a fair mark.
     """
-    from .forward_model import _CONCEPT_MAP, _fetch_concept
-    try:
-        rev = _fetch_concept(symbol, conn, _CONCEPT_MAP["revenue"], limit=8)
-    except Exception as e:
-        log.debug("assumption_ledger: revenue fetch failed for %s: %s", symbol, e)
-        return None, None
+    rev = _revenue_series(conn, symbol)
     if not rev or since_period_end is None:
         return None, None
 
