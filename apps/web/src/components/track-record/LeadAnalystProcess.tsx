@@ -40,12 +40,33 @@ export function LeadAnalystProcess() {
     <section style={{ display: "flex", flexDirection: "column", gap: 20, marginBottom: 32 }}>
       <div>
         <h2 style={{ fontSize: "1.5rem", fontWeight: 800, margin: 0 }}>How Dawo analyses a company</h2>
+        {/* Rewritten 2026-08-26. The previous version said "one model (currently
+            Claude Opus) works through a fixed, staged pipeline", which was wrong
+            twice over: several models do different parts of the job, and the
+            valuation arithmetic is not a model at all. Naming a specific model
+            was also a promise to keep this page in step with a config value it
+            has no way of tracking — so it describes the shape of the work
+            instead, which is the part that stays true. */}
         <p style={{ ...sub, fontSize: "0.9rem" }}>
-          Every company gets the same analysis. One model (currently Claude Opus) works through a fixed,
-          staged pipeline — the same tools in the same order, whatever the company. The output is an
-          Undervalued / Fairly valued / Overvalued assessment with a conviction score, bear, base and bull
-          price scenarios, and a stated view on what the market may be missing. It is an assessment of
-          value, not an instruction to buy or sell.
+          Every company gets the same analysis: the same stages, in the same order, whatever
+          the company. The valuation itself is arithmetic, not a language model — the discounted
+          cash flow, the multiples, the peer regression and the forensic-accounting checks are
+          ordinary code, and they produce the same number twice from the same inputs.
+        </p>
+        <p style={{ ...sub, fontSize: "0.9rem" }}>
+          Language models do the parts that are genuinely reading and judgement, and more than
+          one is involved because the jobs are not alike. Pulling the risks, guidance and
+          commitments out of a filing or an earnings call is careful extraction, and runs on
+          smaller, faster models. Weighing what all of it means — choosing the assumptions,
+          arguing the bear case against the bull case, and settling on a view — is the hard part,
+          and runs on the most capable model available. We do not publish which model does which,
+          because that changes as better ones ship and a page naming them would be out of date
+          before it was useful.
+        </p>
+        <p style={{ ...sub, fontSize: "0.9rem" }}>
+          The output is an Undervalued / Fairly valued / Overvalued assessment with a conviction
+          score, bear, base and bull price scenarios, and a stated view on what the market may be
+          missing. It is an assessment of value, not an instruction to buy or sell.
         </p>
       </div>
 
