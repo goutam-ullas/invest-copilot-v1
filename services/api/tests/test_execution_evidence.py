@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app.fund_policy.execution_evidence import (
+    LEGACY_EXECUTION_IMPLEMENTATION_LINEAGES,
     build_execution_observation,
     ibkr_liquid_session_or_none,
     parse_ibkr_liquid_session,
@@ -312,3 +313,35 @@ def test_private_validator_rejects_self_declared_lineage(tmp_path):
             expected_owner_profile_id="pilot_project_owner_personal_fund",
             expected_lineage=expected,
         )
+
+
+def test_private_validator_replays_exact_legacy_quote_age_semantics(tmp_path):
+    quote = {
+        **_build()["simultaneous_quote"],
+        "exchange_at": "2026-08-06T11:14:00+00:00",
+        "received_at": "2026-08-06T11:15:10+00:00",
+    }
+    for derived in (
+        "quote_age_seconds", "quote_age_semantics", "bid_ask_timestamp_skew_seconds",
+        "spread_bps",
+    ):
+        quote.pop(derived, None)
+    legacy = LEGACY_EXECUTION_IMPLEMENTATION_LINEAGES[0]
+    lineage = dict(_build()["lineage"])
+    for key in (
+        "execution_evidence_builder_sha256", "adapter_sha256", "collector_sha256",
+    ):
+        lineage[key] = legacy[key]
+    payload = _build(quote=quote, lineage=lineage)
+    payload["simultaneous_quote"].pop("quote_age_semantics")
+    payload["methodology_state"]["blockers"] = ["quote_age_exceeds_methodology_limit"]
+    payload["methodology_state"]["development_observation"] = False
+    path, _digest = write_private_observation(tmp_path, payload)
+    validated = validate_private_observation(
+        path,
+        expected_owner_profile_id="pilot_project_owner_personal_fund",
+        expected_lineage=_expected_lineage(payload),
+    )
+    assert validated["methodology_state"]["blockers"] == [
+        "quote_age_exceeds_methodology_limit"
+    ]
