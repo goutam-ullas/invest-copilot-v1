@@ -2584,6 +2584,27 @@ def run_lead_analyst(
         except Exception as _cal_e:
             log.warning("run_lead_analyst(%s): calibration record failed: %s", symbol, _cal_e)
 
+        # Record what this run FORECAST, so the DCF can be marked on its own
+        # claim rather than on price. A present value predicts no price on a
+        # date; revenue compounding and a year-5 margin are what it actually
+        # says, and they are checkable against realised fundamentals with no
+        # reference to price at all. Written at publish time for the same
+        # reason verdicts are sealed then — a forecast recorded after the
+        # outcome is not a forecast.
+        try:
+            from .assumption_ledger import record_forecast_assumptions
+            _psa = (verdict.get("_tool_derived") or {}).get("per_scenario_assumptions")
+            if not _psa:
+                _psa = verdict.get("per_scenario_assumptions")
+            record_forecast_assumptions(
+                symbol=symbol,
+                run_ts=datetime.now(timezone.utc).isoformat(),
+                per_scenario_assumptions=_psa,
+                model_version="lead_analyst:v1",
+            )
+        except Exception as _fa_e:
+            log.warning("run_lead_analyst(%s): assumption ledger failed: %s", symbol, _fa_e)
+
         # 2026-05-20 Phase B — terminal-success transition. Flips the
         # progress row to status='complete' so the frontend swaps to
         # the full research card on its next poll. No-op when run_id

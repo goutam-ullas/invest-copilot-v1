@@ -1,0 +1,177 @@
+"""A DCF is marked on what it forecast, not on where the price went.
+
+Scoring a present value against price at any horizon is a category error, and
+it is most of why the DCF read worst in production (MAPE 0.544) while the
+sell-side price target read best (0.261) — the PT being the only method whose
+output IS the quantity measured. What a DCF claims is revenue compounding and a
+year-5 margin, and those are checkable against realised fundamentals with no
+reference to price at all.
+"""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.migrations.runner import run_migrations
+
+PSA = {
+    "base": {"growth_cagr": 0.138, "margin_y5": 0.5703,
+             "terminal_growth": 0.035, "wacc_risk_premium_bps": 40},
+    "bull": {"growth_cagr": 0.186, "margin_y5": 0.5956},
+    "bear": {"growth_cagr": 0.085, "margin_y5": 0.515},
+}
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path/'al.db'}")
+    run_migrations(engine=eng)
+    return eng
+
+
+def _record(monkeypatch, eng, **kw):
+    import app.engines.assumption_ledger as al
+    monkeypatch.setattr(al, "get_engine", lambda: eng)
+    args = dict(symbol="MSFT", run_ts="2026-08-26T19:07:34+00:00",
+                per_scenario_assumptions=PSA,
+                historical={"latest_revenue": 281_700_000_000.0,
+                            "ebitda_margin_latest": 0.456,
+                            "latest_period_end": "2025-06-30"})
+    args.update(kw)
+    return al.record_forecast_assumptions(**args)
+
+
+def test_records_every_scenario(db_engine, monkeypatch):
+    r = _record(monkeypatch, db_engine)
+    assert r["ok"] and r["written"] == 3
+    with db_engine.connect() as c:
+        rows = dict(c.execute(text(
+            "SELECT scenario, growth_cagr FROM forecast_assumptions")).fetchall())
+    assert rows["base"] == pytest.approx(0.138)
+    assert rows["bull"] == pytest.approx(0.186)
+    assert rows["bear"] == pytest.approx(0.085)
+
+
+def test_records_the_starting_point_not_just_the_forecast(db_engine, monkeypatch):
+    """Without a base revenue and period, 'growth since we said it' is not
+    computable after the fact — the row would be unresolvable forever."""
+    _record(monkeypatch, db_engine)
+    with db_engine.connect() as c:
+        rev, pe = c.execute(text(
+            "SELECT base_revenue, base_period_end FROM forecast_assumptions "
+            "WHERE scenario='base'")).fetchone()
+    assert rev == pytest.approx(281_700_000_000.0)
+    assert pe == "2025-06-30"
+
+
+def test_a_scenario_with_nothing_forecastable_is_not_written(db_engine, monkeypatch):
+    """An unscoreable row only dilutes the denominator."""
+    r = _record(monkeypatch, db_engine, per_scenario_assumptions={
+        "base": {"catalyst": "words, no numbers"},
+        "bull": {"growth_cagr": 0.20},
+    })
+    assert r["written"] == 1
+
+
+def test_re_persisting_the_same_run_does_not_duplicate(db_engine, monkeypatch):
+    _record(monkeypatch, db_engine)
+    _record(monkeypatch, db_engine)
+    with db_engine.connect() as c:
+        n = c.execute(text("SELECT count(*) FROM forecast_assumptions")).scalar()
+    assert n == 3, "a re-persist of the same run created duplicate forecasts"
+
+
+def test_a_new_run_is_a_new_forecast(db_engine, monkeypatch):
+    """Re-running a symbol makes a fresh claim; the old one stays as its own
+    observation rather than being overwritten."""
+    _record(monkeypatch, db_engine)
+    _record(monkeypatch, db_engine, run_ts="2026-11-01T00:00:00+00:00")
+    with db_engine.connect() as c:
+        n = c.execute(text("SELECT count(*) FROM forecast_assumptions")).scalar()
+    assert n == 6
+
+
+def test_never_raises_on_a_bad_payload(db_engine, monkeypatch):
+    assert _record(monkeypatch, db_engine, per_scenario_assumptions=None)["ok"] is True
+    assert _record(monkeypatch, db_engine, per_scenario_assumptions={"base": "not a dict"})["written"] == 0
+
+
+def test_disabled_flag_is_a_no_op(db_engine, monkeypatch):
+    import app.engines.assumption_ledger as al
+    monkeypatch.setattr(al, "ASSUMPTION_LEDGER_ENABLED", False)
+    monkeypatch.setattr(al, "get_engine", lambda: db_engine)
+    r = al.record_forecast_assumptions("MSFT", "2026-08-26T00:00:00+00:00", PSA)
+    assert r["skipped"] is True
+    with db_engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM forecast_assumptions")).scalar() == 0
+
+
+def test_accuracy_refuses_to_report_a_mean_it_has_not_earned(db_engine, monkeypatch):
+    """The whole point of replacing an asserted conviction score: a figure below
+    the sample floor must read 'not yet measured', not a confident number."""
+    import app.engines.assumption_ledger as al
+    monkeypatch.setattr(al, "get_engine", lambda: db_engine)
+    _record(monkeypatch, db_engine)
+    with db_engine.connect() as c:
+        c.execute(text("UPDATE forecast_assumptions SET realised_growth_1y = 0.131, "
+                       "realised_margin_1y = 0.554 WHERE scenario='base'"))
+        c.commit()
+    out = al.forecast_accuracy(min_sample=5)
+    assert out["ok"]
+    assert out["by_scenario"]["base"]["sufficient_sample"] is False
+    assert out["by_scenario"]["base"]["note"] == "not yet measured"
+    assert "mae_growth_1y" not in out["by_scenario"]["base"]
+
+
+def test_accuracy_reports_once_the_sample_is_there(db_engine, monkeypatch):
+    import app.engines.assumption_ledger as al
+    monkeypatch.setattr(al, "get_engine", lambda: db_engine)
+    with db_engine.connect() as c:
+        for i in range(6):
+            c.execute(text(
+                "INSERT INTO forecast_assumptions "
+                "(symbol, region, run_ts, scenario, growth_cagr, margin_y5, "
+                " base_revenue, base_period_end, realised_growth_1y, realised_margin_1y) "
+                "VALUES (:s,'us',:t,'base',0.140,0.570,1e9,'2025-06-30',0.130,0.560)"
+            ), {"s": f"SYM{i}", "t": f"2026-0{i+1}-01T00:00:00+00:00"})
+        c.commit()
+    out = al.forecast_accuracy(min_sample=5)["by_scenario"]["base"]
+    assert out["sufficient_sample"] is True
+    assert out["n"] == 6
+    # forecast 14.0% vs realised 13.0% -> 1.0pp mean absolute error
+    assert out["mae_growth_1y"] == pytest.approx(0.010, abs=1e-4)
+    assert out["mae_margin_1y"] == pytest.approx(0.010, abs=1e-4)
+
+
+def test_resolver_skips_forecasts_too_young_to_check(db_engine, monkeypatch):
+    """Fiscal data lands months late; resolving early would mark a forecast
+    against a year that has not closed."""
+    import app.engines.assumption_ledger as al
+    monkeypatch.setattr(al, "get_engine", lambda: db_engine)
+    from datetime import datetime, timezone
+    _record(monkeypatch, db_engine, run_ts=datetime.now(timezone.utc).isoformat())
+    r = al.resolve_forecast_assumptions()
+    assert r["ok"] and r["candidates"] == 0
+
+
+def test_lead_analyst_actually_calls_the_ledger():
+    """The engine working is not the same as it being wired. The verdict sealer
+    worked for four weeks with no caller and nobody noticed, so assert the call
+    site exists rather than trusting that it does."""
+    import inspect
+    from app.engines import lead_analyst
+    src = inspect.getsource(lead_analyst)
+    assert "record_forecast_assumptions" in src, \
+        "lead_analyst never records what it forecast — the ledger will stay empty"
+    assert "from .assumption_ledger import record_forecast_assumptions" in src
+
+
+def test_the_hook_passes_a_real_timestamp_and_scenarios():
+    import inspect
+    from app.engines import lead_analyst
+    src = inspect.getsource(lead_analyst)
+    i = src.find("record_forecast_assumptions(")
+    call = src[i:i + 400]
+    assert "per_scenario_assumptions=" in call
+    assert "datetime.now(timezone.utc).isoformat()" in call, \
+        "run_ts must be a real timestamp — a forecast without one cannot be resolved"

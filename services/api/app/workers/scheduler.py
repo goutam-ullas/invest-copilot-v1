@@ -2761,6 +2761,27 @@ def job_analyst_research_cleanup():
         return {"ok": False, "error": str(e)}
 
 
+def job_resolve_forecast_assumptions():
+    """Mark past forecasts against what the business actually did.
+
+    Weekly is ample: fiscal data lands months after the period it describes, so
+    nothing becomes resolvable quickly. Unlike sealing, a missed run here costs
+    nothing — the actuals do not expire.
+    """
+    log.info("scheduler: resolve_forecast_assumptions starting")
+    try:
+        from app.engines.assumption_ledger import (
+            forecast_accuracy, resolve_forecast_assumptions,
+        )
+        result = resolve_forecast_assumptions(region="us")
+        log.info("scheduler: forecast assumptions resolved: %s", result)
+        acc = forecast_accuracy(region="us")
+        if acc.get("ok"):
+            log.info("scheduler: forecast accuracy so far: %s", acc.get("by_scenario"))
+    except Exception as e:
+        log.exception("scheduler: resolve_forecast_assumptions failed: %s", e)
+
+
 def job_seal_published_verdicts():
     """Commit a write-once digest of every freshly published verdict.
 
@@ -4614,6 +4635,16 @@ def start_scheduler():
         job_seal_published_verdicts,
         CronTrigger(hour="5,11,14,23", minute=20),
         id="seal_published_verdicts",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Resolve forecasts whose fiscal years have closed and been filed.
+    sched.add_job(
+        job_resolve_forecast_assumptions,
+        CronTrigger(day_of_week="sun", hour=6, minute=10),
+        id="resolve_forecast_assumptions",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

@@ -1,0 +1,296 @@
+"""What each valuation forecast, marked against what the business actually did.
+
+A DCF returns a present value. It predicts no price on a date, so scoring it
+against price at any horizon is a category error rather than a poor result —
+which is most of why the DCF read worst in production (MAPE 0.544) while the
+sell-side price target read best (0.261): the PT is the only method whose output
+IS the quantity being measured.
+
+What a DCF genuinely claims is a forecast about the business — revenue
+compounding at some rate, a margin at year five. That is checkable against
+realised fundamentals with no reference to price, and it is the only fair basis
+for saying whether the analysis was right.
+
+It also separates the two things that get conflated when a name runs away from
+its valuation: whether our forecasts were accurate, and whether the multiple
+re-rated. A run whose growth and margin calls landed while price went elsewhere
+was not wrong about the business, and this ledger is what lets us say so with a
+number instead of offering it as an excuse.
+
+Engine pattern: every entry point returns `{"ok": bool, ...}` and never raises.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+ASSUMPTION_LEDGER_ENABLED = os.getenv(
+    "ASSUMPTION_LEDGER_ENABLED", "1").lower() in ("1", "true", "yes")
+
+# Fiscal data lands months after the period it describes, so a forecast is only
+# resolvable once a full fiscal year has closed AND been filed. 15 months is the
+# conservative floor for a 1-year read.
+_RESOLVE_LAG_DAYS = int(os.getenv("ASSUMPTION_RESOLVE_LAG_DAYS", "455"))
+
+_SCENARIOS = ("base", "bull", "bear")
+
+
+def _f(v: Any) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and abs(f) != float("inf") else None
+
+
+def _i(v: Any) -> int | None:
+    f = _f(v)
+    return int(f) if f is not None else None
+
+
+# ---------------------------------------------------------------------------
+# Write — at publish time
+# ---------------------------------------------------------------------------
+
+def _baseline(conn, symbol: str) -> dict:
+    """Where the forecast started: latest revenue, margin, and the period they
+    belong to. `_extract_historical` gives the first two but not the period end,
+    and without a period end nothing can be resolved later — "growth since we
+    said it" needs to know when we said it, in fiscal terms rather than wall
+    clock, because that is the axis the actuals arrive on.
+    """
+    out: dict[str, Any] = {}
+    try:
+        from .forward_model import _CONCEPT_MAP, _extract_historical, _fetch_concept
+        h = _extract_historical(symbol, conn) or {}
+        out.update({k: h.get(k) for k in
+                    ("latest_revenue", "ebitda_margin_latest", "ebitda_margin_avg")})
+        rev = _fetch_concept(symbol, conn, _CONCEPT_MAP["revenue"], limit=2)
+        if rev:
+            out["latest_period_end"] = str(rev[0][0])[:10]
+    except Exception as e:
+        log.debug("assumption_ledger: baseline unavailable for %s: %s", symbol, e)
+    return out
+
+
+def record_forecast_assumptions(
+    symbol: str,
+    run_ts: str,
+    per_scenario_assumptions: dict | None,
+    historical: dict | None = None,
+    model_version: str = "lead_analyst:v1",
+    region: str = "us",
+    conn: Any = None,
+) -> dict:
+    """Persist what this run forecast, per scenario.
+
+    `historical` supplies the starting point. Without it the row is still
+    written — a forecast we cannot resolve is better recorded than lost — but
+    `base_revenue` stays NULL and the resolver will skip it, so the caller
+    should pass it whenever the DCF had it.
+    """
+    if not ASSUMPTION_LEDGER_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+    if not per_scenario_assumptions:
+        return {"ok": True, "written": 0, "reason": "no_assumptions"}
+
+    owns = False
+    try:
+        if conn is None:
+            conn = get_engine().connect()
+            owns = True
+
+        # Fetch our own baseline rather than having it threaded through the
+        # caller: `run_lead_analyst` has no historical dict in scope (the DCF's
+        # lives inside the tool handlers), and self-fetching also lets a
+        # backfill script reuse this without reconstructing a run.
+        h = historical or _baseline(conn, symbol)
+        base_revenue = _f(h.get("latest_revenue"))
+        base_margin = _f(h.get("ebitda_margin_latest")) or _f(h.get("ebitda_margin_avg"))
+        base_period_end = h.get("latest_period_end")
+
+        written = 0
+        for scenario in _SCENARIOS:
+            a = per_scenario_assumptions.get(scenario)
+            if not isinstance(a, dict):
+                continue
+            growth = _f(a.get("growth_cagr"))
+            margin = _f(a.get("margin_y5"))
+            if growth is None and margin is None:
+                # Nothing forecastable — do not write a row that can never
+                # be scored, it would only dilute the denominator.
+                continue
+            try:
+                conn.execute(text("""
+                    INSERT INTO forecast_assumptions
+                        (symbol, region, run_ts, model_version, scenario,
+                         growth_cagr, margin_y5, terminal_growth, wacc_premium_bps,
+                         base_revenue, base_margin, base_period_end)
+                    VALUES
+                        (:sym, :reg, :ts, :mv, :scen,
+                         :g, :m, :tg, :wp, :brev, :bmar, :bpe)
+                """), {
+                    "sym": symbol.upper(), "reg": region, "ts": run_ts,
+                    "mv": model_version, "scen": scenario,
+                    "g": growth, "m": margin,
+                    "tg": _f(a.get("terminal_growth")),
+                    "wp": _i(a.get("wacc_risk_premium_bps")),
+                    "brev": base_revenue, "bmar": base_margin,
+                    "bpe": str(base_period_end) if base_period_end else None,
+                })
+                written += 1
+            except Exception as e:
+                # A duplicate (same symbol+run+scenario) is a re-persist of the
+                # same run, not an error worth failing the caller over.
+                log.debug("assumption_ledger(%s/%s): %s", symbol, scenario, e)
+        if written:
+            conn.commit()
+        return {"ok": True, "written": written}
+    except Exception as e:
+        log.warning("record_forecast_assumptions(%s) failed: %s", symbol, e)
+        return {"ok": False, "error": str(e)}
+    finally:
+        if owns and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------------------
+# Resolve — once the fiscal years have closed
+# ---------------------------------------------------------------------------
+
+def _realised(conn, symbol: str, since_period_end: str | None, years: int) -> tuple[float | None, float | None]:
+    """Annualised revenue growth and latest margin, `years` after the forecast.
+
+    Reads the same concepts the forecast was built from, so the comparison is
+    like for like — a differently-sourced actual would not be a fair mark.
+    """
+    from .forward_model import _CONCEPT_MAP, _fetch_concept
+    try:
+        rev = _fetch_concept(symbol, conn, _CONCEPT_MAP["revenue"], limit=8)
+    except Exception as e:
+        log.debug("assumption_ledger: revenue fetch failed for %s: %s", symbol, e)
+        return None, None
+    if not rev or since_period_end is None:
+        return None, None
+
+    start = next((v for (pe, v) in rev if str(pe)[:10] <= str(since_period_end)[:10]), None)
+    if not start or start <= 0:
+        return None, None
+    # Newest period at least `years` on from the forecast's base period.
+    try:
+        base_dt = datetime.strptime(str(since_period_end)[:10], "%Y-%m-%d")
+    except ValueError:
+        return None, None
+    target = (base_dt + timedelta(days=365 * years)).strftime("%Y-%m-%d")
+    later = [(pe, v) for (pe, v) in rev if str(pe)[:10] >= target and v and v > 0]
+    if not later:
+        return None, None
+    end_pe, end_val = sorted(later, key=lambda r: str(r[0]))[0]
+    try:
+        elapsed = (datetime.strptime(str(end_pe)[:10], "%Y-%m-%d") - base_dt).days / 365.25
+    except ValueError:
+        return None, None
+    if elapsed <= 0:
+        return None, None
+    cagr = (end_val / start) ** (1.0 / elapsed) - 1.0
+
+    margin = None
+    try:
+        oi = _fetch_concept(symbol, conn, _CONCEPT_MAP["operating_income"], limit=8)
+        oi_at = dict((str(pe)[:10], v) for pe, v in oi).get(str(end_pe)[:10])
+        if oi_at is not None and end_val:
+            margin = oi_at / end_val
+    except Exception:
+        pass
+    return cagr, margin
+
+
+def resolve_forecast_assumptions(region: str = "us", limit: int = 500) -> dict:
+    """Fill realised growth/margin for forecasts old enough to be checkable."""
+    if not ASSUMPTION_LEDGER_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=_RESOLVE_LAG_DAYS)).isoformat()
+    updated = 0
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT id, symbol, run_ts, base_period_end
+                FROM forecast_assumptions
+                WHERE region = :reg AND base_period_end IS NOT NULL
+                  AND run_ts <= :cut
+                  AND (realised_growth_1y IS NULL OR realised_growth_3y IS NULL)
+                ORDER BY run_ts
+                LIMIT :lim
+            """), {"reg": region, "cut": cutoff, "lim": limit}).fetchall()
+
+            for rid, symbol, _run_ts, base_pe in rows:
+                vals: dict[str, Any] = {"id": rid}
+                sets = []
+                for yrs in (1, 2, 3):
+                    g, m = _realised(conn, symbol, base_pe, yrs)
+                    if g is not None:
+                        sets.append(f"realised_growth_{yrs}y = :g{yrs}")
+                        vals[f"g{yrs}"] = g
+                    if m is not None:
+                        sets.append(f"realised_margin_{yrs}y = :m{yrs}")
+                        vals[f"m{yrs}"] = m
+                if not sets:
+                    continue
+                sets.append("resolved_at = :now")
+                vals["now"] = datetime.now(timezone.utc).isoformat()
+                conn.execute(text(
+                    f"UPDATE forecast_assumptions SET {', '.join(sets)} WHERE id = :id"
+                ), vals)
+                updated += 1
+            if updated:
+                conn.commit()
+        return {"ok": True, "candidates": len(rows), "updated": updated}
+    except Exception as e:
+        log.warning("resolve_forecast_assumptions failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def forecast_accuracy(region: str = "us", min_sample: int = 5) -> dict:
+    """Per-scenario forecast accuracy: how close the calls were, on n names.
+
+    Deliberately reports the sample beside every figure and refuses to publish
+    a mean below `min_sample`. A conviction number a method has not earned is
+    the thing this ledger exists to replace.
+    """
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT scenario,
+                       count(*) AS n,
+                       avg(abs(realised_growth_1y - growth_cagr)) AS mae_growth_1y,
+                       avg(abs(realised_margin_1y - margin_y5)) AS mae_margin_1y
+                FROM forecast_assumptions
+                WHERE region = :reg AND realised_growth_1y IS NOT NULL
+                GROUP BY scenario
+            """), {"reg": region}).fetchall()
+        out = {}
+        for scen, n, mg, mm in rows:
+            out[scen] = {
+                "n": int(n),
+                "sufficient_sample": bool(n >= min_sample),
+                "mae_growth_1y": round(float(mg), 4) if mg is not None else None,
+                "mae_margin_1y": round(float(mm), 4) if mm is not None else None,
+            } if n >= min_sample else {"n": int(n), "sufficient_sample": False,
+                                       "note": "not yet measured"}
+        return {"ok": True, "by_scenario": out}
+    except Exception as e:
+        log.warning("forecast_accuracy failed: %s", e)
+        return {"ok": False, "error": str(e)}
