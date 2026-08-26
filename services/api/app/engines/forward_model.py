@@ -46,6 +46,15 @@ DCF_MIDYEAR_DISCOUNTING_ENABLED = _v2_flag("DCF_MIDYEAR_DISCOUNTING_ENABLED")
 DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED = _v2_flag("DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED")
 DCF_SECTOR_EXIT_MULTIPLE_ENABLED = _v2_flag("DCF_SECTOR_EXIT_MULTIPLE_ENABLED")
 
+# Reverse-DCF premium-attribution channels. NOT part of DCF_INSTITUTIONAL_V2 —
+# these change the implied-growth BAR that value gaps are measured against, so
+# they carry their own switches and default OFF (off → the previous solve,
+# bit-for-bit). See `_reverse_dcf`.
+REVERSE_DCF_BUYBACK_ENABLED = os.getenv(
+    "REVERSE_DCF_BUYBACK_ENABLED", "0").lower() in ("1", "true", "yes")
+REVERSE_DCF_EXIT_MULTIPLE_ENABLED = os.getenv(
+    "REVERSE_DCF_EXIT_MULTIPLE_ENABLED", "0").lower() in ("1", "true", "yes")
+
 
 # Phase 3A — sector mid-cycle EV/EBITDA defaults for the exit-multiple FALLBACK,
 # used only when the calibrator hasn't supplied a peer-median multiple AND
@@ -1827,22 +1836,66 @@ def _reverse_dcf(
     net_debt = total_debt - cash
     tg = WACC_TERMINAL_GROWTH_BASE
 
+    # --- Premium-attribution channels (2026-08-26) -------------------------
+    # Without these, this solve has exactly ONE lever for the market's
+    # valuation premium — `g` — because share count is fixed, the terminal is
+    # pure Gordon at a module constant, and margin is flat. So a premium name's
+    # entire multiple lands in revenue growth: the audited MSFT run implied
+    # 29.1%/yr for five years against ~12-14% realistic.
+    #
+    # The forward DCF in this same file already models both channels; the
+    # reverse DCF simply never used them. This mirrors it rather than
+    # inventing anything — same `_sector_exit_multiple`, same terminal-share
+    # bridge, same blend weights (see _project_scenario).
+    #
+    # Equivalent fixes were built and prod-validated for the *other* reverse
+    # DCF (app/evals/expectations_inversion.py) under XE_INVERSION_*. Those
+    # flags do not reach this code path; these are its own.
+    #
+    # Both default OFF → byte-identical to the previous solve.
+    share_growth = historical.get("share_growth_annual") or 0.0
+    if not REVERSE_DCF_BUYBACK_ENABLED:
+        share_growth = 0.0
+    # Terminal shares after H years of drift. Buybacks (share_growth < 0)
+    # accrete per-share value that previously had nowhere to go but `g`.
+    terminal_shares = shares * ((1.0 + share_growth) ** 5) if shares > 0 else shares
+
+    # is_high_growth is FROZEN from HISTORICAL growth, never from the solved
+    # `g`. Deriving it from `g` would flip the blend weight mid-solve and put a
+    # step discontinuity in a function the bisection assumes is monotonic.
+    # (Same lesson recorded when the XE kernel was repaired.)
+    hist_cagr = historical.get("rev_cagr_5y") or 0.05
+    is_high_growth = hist_cagr > 0.15
+    exit_multiple = None
+    if REVERSE_DCF_EXIT_MULTIPLE_ENABLED:
+        exit_multiple = _sector_exit_multiple(
+            historical.get("sector"), historical.get("hist_roic"), is_high_growth,
+        )
+    tv_gordon_w = 0.3 if is_high_growth else 0.5
+
     def _implied_price_at_growth(g: float) -> float:
         """Compute implied price for a given constant revenue growth rate."""
         rev = rev0
         pv_fcfs = 0.0
         last_fcf = 0.0
+        last_ebitda = 0.0
         for t in range(1, 6):
             rev = rev * (1.0 + g)
             ebitda = rev * margin_avg
             fcf = ebitda * (1.0 - tax_rate) - rev * capex_pct - rev * nwc_pct
             pv_fcfs += fcf / ((1.0 + wacc) ** _de(t))
             last_fcf = fcf
+            last_ebitda = ebitda
         tg_eff = min(tg, wacc - 0.01)
         tv = last_fcf * (1.0 + tg_eff) / (wacc - tg_eff)
+        if exit_multiple is not None:
+            # Blend Gordon with an EV/EBITDA exit, exactly as _project_scenario
+            # does: a quality name's richer terminal multiple gets somewhere to
+            # live other than `g`.
+            tv = tv * tv_gordon_w + (last_ebitda * exit_multiple) * (1.0 - tv_gordon_w)
         pv_tv = tv / ((1.0 + wacc) ** _de(5))
         equity = pv_fcfs + pv_tv - net_debt
-        return equity / shares if shares > 0 else 0.0
+        return equity / terminal_shares if terminal_shares > 0 else 0.0
 
     # Bisection: find g in [-0.20, 0.50] where implied_price ≈ current_price
     lo, hi = -0.20, 0.50

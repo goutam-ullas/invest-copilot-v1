@@ -2609,6 +2609,44 @@ _register(
 # Tool 3b: run_tornado_analysis (Phase 5d)
 # ===========================================================================
 
+# ---------------------------------------------------------------------------
+# Tornado baselines
+# ---------------------------------------------------------------------------
+# A ±10% shock is only meaningful relative to the value _project_scenario would
+# have used anyway. These mirror its uncalibrated defaults; if those tiers move
+# in forward_model, these move with them (the test below pins them together).
+
+def _baseline_terminal_growth(historical: dict) -> float:
+    """The tiered terminal growth _project_scenario defaults to (no override)."""
+    from .forward_model import _clamp as _fm_clamp
+    hist_cagr = historical.get("rev_cagr_5y") or 0.05
+    # No consensus anchor is passed by the tornado, so effective_base_cagr
+    # reduces to hist_cagr * 0.9 (forward_model.py:1293).
+    eff = _fm_clamp(hist_cagr * 0.9, -0.10, 0.40)
+    if eff > 0.20:
+        return 0.045
+    if eff > 0.10:
+        return 0.035
+    if eff > 0.0:
+        return 0.025
+    return 0.015
+
+
+def _baseline_exit_multiple(historical: dict) -> float:
+    """The exit multiple _project_scenario defaults to (no override)."""
+    from .forward_model import (
+        DCF_SECTOR_EXIT_MULTIPLE_ENABLED, _sector_exit_multiple, _clamp as _fm_clamp,
+    )
+    hist_cagr = historical.get("rev_cagr_5y") or 0.05
+    eff = _fm_clamp(hist_cagr * 0.9, -0.10, 0.40)
+    is_high_growth = eff > 0.15
+    if DCF_SECTOR_EXIT_MULTIPLE_ENABLED:
+        return _sector_exit_multiple(
+            historical.get("sector"), historical.get("hist_roic"), is_high_growth,
+        )
+    return 18.0 if is_high_growth else 14.0
+
+
 def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
     """Per-assumption sensitivity analysis. For each of {base_growth,
     margin_y5, terminal_growth, exit_multiple, wacc}, shock ±10% and
@@ -2707,6 +2745,15 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
             hist = dict(historical)
             wacc = base_wacc
             sign = 1.0 if direction == "up" else -1.0
+            # `terminal_growth` and `exit_multiple` are read by
+            # _project_scenario from its `assumptions` argument, NOT from
+            # `historical` (forward_model.py: `a = assumptions or {}`).
+            # Shocking them into `hist` wrote a key nothing reads, so both
+            # reported span 0.00 in every direction and the tornado ranked two
+            # real levers as irrelevant. `base_growth` / `margin_y5` / `wacc`
+            # only appeared to work because those ARE sourced from `historical`
+            # or passed directly.
+            overrides: dict = {}
 
             if assumption == "base_growth":
                 cur = hist.get("rev_cagr_5y") or 0.05
@@ -2716,23 +2763,25 @@ def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
                 hist["ebitda_margin_latest"] = cur * (1 + sign * shock_pct)
                 hist["ebitda_margin_avg"] = (hist.get("ebitda_margin_avg") or 0.15) * (1 + sign * shock_pct)
             elif assumption == "terminal_growth":
-                cur = hist.get("terminal_growth") or 0.03
-                hist["terminal_growth"] = max(0.0, cur * (1 + sign * shock_pct))
+                cur = _baseline_terminal_growth(historical)
+                overrides["terminal_growth"] = max(0.0, cur * (1 + sign * shock_pct))
             elif assumption == "exit_multiple":
-                # Exit-multiple sensitivity: approximate by shocking terminal
-                # growth in the same direction (higher TG → higher exit mult
-                # via Gordon growth). Fuller implementation would plumb
-                # exit_multiple through to _project_scenario; this is the
-                # first-order approximation.
-                cur = hist.get("terminal_growth") or 0.03
-                hist["terminal_growth"] = max(0.0, cur * (1 + sign * shock_pct * 0.5))
+                # Shock the exit multiple itself now that it can be passed
+                # through. This replaces a half-magnitude terminal-growth proxy
+                # that the code flagged as a first-order approximation and that
+                # was, in fact, inert.
+                cur = _baseline_exit_multiple(historical)
+                overrides["exit_multiple"] = max(1.0, cur * (1 + sign * shock_pct))
             elif assumption == "wacc":
                 wacc = base_wacc * (1 + sign * shock_pct)
             else:
                 return None
 
             try:
-                return _project_scenario(hist, "base", None, wacc=wacc).get("implied_price")
+                return _project_scenario(
+                    hist, "base", None, wacc=wacc,
+                    assumptions=overrides or None,
+                ).get("implied_price")
             except Exception:
                 return None
 
