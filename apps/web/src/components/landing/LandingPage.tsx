@@ -200,15 +200,33 @@ const FAQS = [
 // Illustrative daily brief (the "Today" surface). Real tickers, demonstration
 // figures only (matching the hero) — not a live call or advice.
 // The comparison that matters. This used to be "vs ChatGPT", which anchored
-// the reader on cheap; the alternative they are actually weighing is a 1%
-// adviser, which anchors on ~$6,000 a year. Rows are [what, adviser, Dawo].
+// the reader on cheap; the alternative they are weighing is paying a slice of
+// everything they own, which anchors on thousands a year.
+//
+// The column is the FEE MODEL, not the professional. Two reasons: a reader
+// whose adviser charges 0.5% or a flat fee can falsify a point estimate from
+// their own statement, on the one page that promises every claim is sourced;
+// and naming the role edges toward marketing the product as an adviser
+// substitute, which is not a claim this product should make.
+//
+// The range is sourced — see FEE_SOURCE below. Do not restate it as a single
+// number without updating that citation.
 const ADVISER_ROWS: [string, string, string][] = [
-  ["Cost on a $600k portfolio", "~$6,000 a year", "Free during beta"],
-  ["The plan", "They write it", "You write it — Dawo supplies the evidence and checks the arithmetic"],
+  ["Cost on a $600k portfolio", "0.5–1% a year — $3,000 to $6,000", "Free during beta"],
+  ["The plan", "Written for you", "You write it — Dawo supplies the evidence and checks the arithmetic"],
   ["Tax on the move", "Rule of thumb, reviewed quarterly", "Lot by lot, before you act"],
   ["“What about this name I heard about?”", "Usually deflected", "Two-sided read, plus what it does to your mix"],
   ["Whether your own calls have been any good", "Not typically shown", "Kept, and shown back to you"],
 ];
+
+// Substantiation for the fee range above. 2026 State of Financial Planning
+// Fees (Datos Insights for Envestnet | MoneyGuide, n=491 advisers): the
+// bundled AUM fee averages 0.96%, down from 1.05%.
+const FEE_SOURCE = {
+  text: "Advice is usually charged as a percentage of what you own. The 2026 State of Financial Planning Fees study puts the average bundled AUM fee at 0.96%; flat-fee and lower-cost models exist too.",
+  href: "https://resources.envestnet.com/whitepapers/2026-state-of-financial-planning-fees",
+  label: "2026 State of Financial Planning Fees",
+};
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -265,7 +283,8 @@ export function LandingPage() {
             would cost.
           </p>
           <p className="landingSub landingSubLean">
-            That is the job a 1% adviser does. Dawo does it with you, and shows its working.
+            It&apos;s work that usually costs a percentage of everything you own, every
+            year — or never gets done at all. Dawo does it with you, and shows its working.
           </p>
           <div className="landingCtas">
             <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
@@ -359,7 +378,8 @@ export function LandingPage() {
               </p>
             </div>
             <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>
-              Illustrative. Yours is computed from your own purchase history — and is an estimate, not tax advice.
+              Illustrative, showing US treatment; UK Section 104 pooling is handled too. Yours is
+              computed from your own purchase history — an estimate, not tax advice.
             </p>
           </div>
         </div>
@@ -520,17 +540,17 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── vs a 1% adviser ───────────────────────────────────── */}
+      {/* ── vs paying a percentage of everything you own ─────── */}
       <section className="landingSection">
-        <h2 className="landingSectionTitle">What the 1% actually buys.</h2>
+        <h2 className="landingSectionTitle">What paying a percentage actually buys.</h2>
         <p className="landingSectionSub">
-          A percent of everything you own, every year, for a plan you don&apos;t write and math you
+          A slice of everything you own, every year — for a plan you don&apos;t write and math you
           don&apos;t see.
         </p>
         <div className="landingAdviserWrap">
           <table className="landingAdviser">
             <thead>
-              <tr><th /><th>A 1% adviser</th><th>Dawo</th></tr>
+              <tr><th /><th>Advice charged on assets</th><th>Dawo</th></tr>
             </thead>
             <tbody>
               {ADVISER_ROWS.map(([what, adviser, dawo]) => (
@@ -544,7 +564,15 @@ export function LandingPage() {
           </table>
         </div>
         <p className="landingDemoDisclaimer">
-          Dawo has no discretion over your portfolio and executes nothing. It is research, not advice.
+          {FEE_SOURCE.text}{" "}
+          <a href={FEE_SOURCE.href} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text)" }}>
+            {FEE_SOURCE.label}
+          </a>
+          .
+        </p>
+        <p className="landingDemoDisclaimer">
+          Dawo is not a financial adviser, has no discretion over your portfolio, and executes
+          nothing. It is research, not advice.
         </p>
       </section>
 
