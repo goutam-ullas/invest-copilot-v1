@@ -4890,10 +4890,18 @@ html { scroll-behavior: smooth; }
    vertical padding, 0.95rem/700 primary text, baseline align, --border-soft)
    so the two dividers land at the same y-offset by construction. Sticky inside
    the desktop scroll container. */
+/* The distance every view's header starts from the left edge of the content
+   column. Portfolio, Plan, Research and Today each set this independently and
+   Research set it to nothing, so the four headers began at three different x
+   positions. Named once here; referenced by all four. */
+:root { --view-inset: 16px; }
+@media (max-width: 768px) { :root { --view-inset: 12px; } }
+@media (max-width: 640px) { :root { --view-inset: 10px; } }
+
 .viewHeader {
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: baseline; gap: 10px;
-  padding: 8px 16px;
+  padding: 8px var(--view-inset);
   border-bottom: 1px solid var(--border-soft, var(--border));
   background: color-mix(in srgb, var(--bg) 60%, transparent);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
@@ -8151,7 +8159,7 @@ html { scroll-behavior: smooth; }
    (the left panel's line) so the two dividers align. */
 .portfolioTabRow {
   display: flex; align-items: baseline; gap: 12px;
-  padding: 8px 16px;
+  padding: 8px var(--view-inset);
   border-bottom: 1px solid var(--border-soft, var(--border));
 }
 /* baseline (not center) so the title's text baseline lines up with the section
@@ -8907,15 +8915,17 @@ html { scroll-behavior: smooth; }
   .researchCardGrid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
-/* OpportunitiesScreen page gutter. 28px on desktop (matches the
-   original inline padding); tightened on mobile so the single-column
-   card grid keeps full width and doesn't push content past 375px. */
-.opportunitiesScreenRoot { padding-left: 28px; padding-right: 28px; }
+/* OpportunitiesScreen page gutter — now the shared `--view-inset`, so Research
+   starts where Portfolio, Plan and Today start. It used to be 28px here and
+   16px everywhere else, which is most of why the four headers began at
+   different x positions.
+
+   The mobile tightening it had is preserved, but as a change to the VARIABLE
+   (see the breakpoints below the token) rather than to this one screen — so at
+   375px all four narrow together instead of Research narrowing alone. */
+.opportunitiesScreenRoot { padding-left: var(--view-inset); padding-right: var(--view-inset); }
 @media (max-width: 768px) {
-  .opportunitiesScreenRoot { padding-left: 10px; padding-right: 10px; overflow-x: hidden; width: 100%; min-width: 0; box-sizing: border-box; }
-}
-@media (max-width: 640px) {
-  .opportunitiesScreenRoot { padding-left: 2px; padding-right: 2px; }
+  .opportunitiesScreenRoot { overflow-x: hidden; width: 100%; min-width: 0; box-sizing: border-box; }
 }
 
 /* Report preview card */

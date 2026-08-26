@@ -165,7 +165,17 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
   }, [view, watched]);
 
   return (
-    <div className="opportunitiesScreenRoot" style={{ paddingBottom: 48, maxWidth: 1280, margin: "0 auto" }}>
+    /* Left-aligned with the shared inset, like the other three. It had no
+       horizontal padding at all AND `margin: 0 auto`, so its header started at
+       the container edge on a narrow screen and drifted further right as the
+       window grew — the only one of the four that moved with viewport width. */
+    <div
+      className="opportunitiesScreenRoot"
+      /* Horizontal gutter comes from `.opportunitiesScreenRoot`, which reads
+         `--view-inset` — an inline value here would beat the class and silently
+         undo the responsive tightening. */
+      style={{ paddingBottom: 48, maxWidth: 1280 }}
+    >
       {/* The sections sit ABOVE the search box now, and use the same control
           Portfolio and Plan use — title on the left, numbered items beside it.
           They were a row of pills underneath, which made this the one tab whose

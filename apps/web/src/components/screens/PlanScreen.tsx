@@ -176,7 +176,12 @@ export function PlanScreen({
 /** The content column already provides the scroll and the chrome; this just
  *  sets the reading measure so long prose does not run the full width. */
 function Frame({ children }: { children: React.ReactNode }) {
-  return <div style={{ padding: "0 16px 16px", maxWidth: 1100 }}>{children}</div>;
+  // `--view-inset`, not a literal 16 — this is the same distance from the left
+  // edge that Today's and Portfolio's headers use, and the four were drifting
+  // because each screen set it independently.
+  return (
+    <div style={{ padding: "0 var(--view-inset) 16px", maxWidth: 1100 }}>{children}</div>
+  );
 }
 
 const cta: React.CSSProperties = {
