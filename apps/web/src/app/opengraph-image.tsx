@@ -22,11 +22,19 @@ export default function OGImage() {
           overflow: "hidden",
         }}
       >
-        {/* White border matching logo style */}
+        {/* White border matching logo style.
+            Longhand offsets, NOT `inset: 20`: Satori does not resolve the
+            shorthand, so the div collapsed to zero size and painted its 4px
+            border as an 8px white square in the middle of the card — which
+            sat unnoticed in a gap until the tagline grew long enough to run
+            underneath it. */}
         <div
           style={{
             position: "absolute",
-            inset: 20,
+            top: 20,
+            right: 20,
+            bottom: 20,
+            left: 20,
             border: "4px solid white",
             display: "flex",
           }}
