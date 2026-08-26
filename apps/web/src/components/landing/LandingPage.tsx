@@ -273,18 +273,27 @@ export function LandingPage() {
           come to use it. */}
       <section className="landingSection landingHero">
         <div className="landingHeroLean">
+          {/* Hero says what Dawo does; the subline does the recognising.
+              This reader already knows the portfolio is a mess — that is not
+              the news. That it is fixable without paying a percentage is.
+
+              Subline paragraph 2 is the table of contents for the three
+              sections below it: what you own (#exposure), what it should be
+              and what the move costs (#plan). Keep those in the same order —
+              if the sections are reordered, reorder the promise with them. */}
           <h1 className="landingH1 landingH1Lean">
-            Your portfolio wasn&apos;t designed. It <span style={{ color: "var(--accent)" }}>accumulated</span>.
+            Make sharper investment decisions — with research and a plan you can{" "}
+            <span style={{ color: "var(--accent)" }}>check line by line</span>.
           </h1>
           <p className="landingSub landingSubLean">
-            RSUs vested. A few names you believed in. An index fund because you were
-            supposed to. It&apos;s big enough to matter now — and too tangled to touch
-            without knowing what you actually own, what it should be, and what the tax
-            would cost.
+            Your portfolio wasn&apos;t designed. It accumulated — a job, a few
+            convictions, and whatever you did with the rest. Every piece made sense on
+            its own; together they were never a plan.
           </p>
           <p className="landingSub landingSubLean">
-            It&apos;s work that usually costs a percentage of everything you own, every
-            year — or never gets done at all. Dawo does it with you, and shows its working.
+            Dawo shows you what you actually own, helps you decide what it should be,
+            and prices the way there. Work that usually costs a percentage of everything
+            you own, every year — or never gets done at all.
           </p>
           <div className="landingCtas">
             <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
