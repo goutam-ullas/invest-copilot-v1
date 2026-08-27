@@ -23,6 +23,7 @@ const METHOD_LABELS: Record<string, string> = {
   dcf: "DCF",
   forward_pe: "Forward P/E",
   peer: "Peer multiples",
+  segment_sotp: "Sum of the parts",
   peg: "Growth-adjusted P/E",
   reverse_dcf: "Reverse DCF",
   consensus_pt: "Street target",

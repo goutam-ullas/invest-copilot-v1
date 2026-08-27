@@ -53,6 +53,11 @@ _METHOD_META: dict[str, dict[str, Any]] = {
         "horizon_months": None,
         "claims": "what comparable companies trade at, applied to this one",
     },
+    "segment_sotp": {
+        "label": "Sum of the parts",
+        "horizon_months": 0,
+        "claims": "what the segments are worth valued separately, then added up",
+    },
     "reverse_dcf": {
         "label": "Reverse DCF",
         "horizon_months": None,
@@ -147,10 +152,17 @@ def build_valuation_matrix(checklist: dict | None, spot: float | None, conn: Any
             limits[str(entry["method"]).lower()] = entry.get("why")
 
     # Which methods actually produced a number, in any scenario.
+    #
+    # `consensus_pt` is excluded here on purpose. It is the street's target,
+    # not one of our methods, and it already appears in `comparison` below —
+    # listing it in both made it read as an ingredient of our work, which is
+    # the exact thing this module exists to stop.
     families: list[str] = []
     for scen in _SCENARIOS:
         for fam in (prices.get(scen) or {}):
             f = str(fam).lower()
+            if f == "consensus_pt":
+                continue
             if f not in families:
                 families.append(f)
 
@@ -198,6 +210,10 @@ def build_valuation_matrix(checklist: dict | None, spot: float | None, conn: Any
     # it into an average turns a comparison into an ingredient.
     comparison = None
     pt = _f(checklist.get("sell_side_pt"))
+    if pt is None:
+        # Fall back to the consensus target recorded per scenario, so pulling
+        # it out of `methods` never loses it from the page entirely.
+        pt = _f((prices.get("base") or {}).get("consensus_pt"))
     if pt:
         comparison = {
             "consensus_pt": {

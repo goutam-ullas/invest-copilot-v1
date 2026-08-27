@@ -977,6 +977,7 @@ export function ValuationTab(props: ValuationTabProps) {
     dcf: "DCF",
     forward_pe: "Forward P/E",
     peer: "Peer multiples",
+    segment_sotp: "Sum of the parts",
     peg: "Growth-adjusted P/E",
     reverse_dcf: "Reverse DCF",
   };

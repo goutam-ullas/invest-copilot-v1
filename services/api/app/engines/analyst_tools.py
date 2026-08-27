@@ -3157,6 +3157,13 @@ def _handle_segment_model(params: dict, **kwargs) -> dict:
     run_overrides = kwargs.get("run_overrides")
     if isinstance(run_overrides, dict) and implied_price:
         run_overrides["_segment_model_called"] = True
+        # Record the valuation itself, not just the fact that it ran. A
+        # sum-of-parts IS a method, and it was computed and then left out of
+        # the per-method view — MSFT's SOTP came to $740.68 against a DCF of
+        # $380.43, so the published range said $380-$513 when the analysis
+        # actually spanned $380-$741. Recording it here is what lets the
+        # finalize backfill, the range and the matrix all see the same set.
+        run_overrides["segment_implied_price"] = round(float(implied_price), 2)
 
     return {
         "segments": segment_results,
@@ -9649,6 +9656,9 @@ def _variant_commodity_spot_errors(params, current_price):
 # method with a measured forecast record behind it, and it states a present
 # value rather than a dated price. `consensus_pt` is deliberately absent — the
 # street's target is a comparison, never our valuation.
+# `segment_sotp` is deliberately absent: it produces a single valuation with
+# no bear/bull of its own, so it cannot supply a triad. It still appears in the
+# matrix and widens the published range.
 _PRIMARY_METHOD_PREFERENCE = ("dcf", "forward_pe", "peer")
 
 
@@ -9769,6 +9779,13 @@ def _backfill_numerics_from_run(params: dict, run_overrides: dict) -> dict:
             except (TypeError, ValueError):
                 pass
         out["per_scenario_blended_prices"] = recorded_blended
+    # Sum-of-parts produces ONE valuation, not a scenario triad — it belongs
+    # in the base column only. `_valuation_range` and the matrix both read
+    # from here, so adding it in one place keeps them from disagreeing.
+    seg_price = run_overrides.get("segment_implied_price")
+    if isinstance(seg_price, (int, float)) and seg_price > 0:
+        recorded_methods.setdefault("base", {})["segment_sotp"] = float(seg_price)
+
     if recorded_methods:
         out["per_scenario_method_prices"] = recorded_methods
 

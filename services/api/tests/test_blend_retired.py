@@ -91,3 +91,53 @@ def test_one_method_alone_publishes_no_range():
     """A range needs two readings; one method is a point, and saying otherwise
     would manufacture a disagreement that does not exist."""
     assert _valuation_range({"base": {"dcf": 352.37}}) is None
+
+
+# --- every computed method reaches the published view ----------------------
+
+def test_sum_of_parts_joins_the_methods_and_widens_the_range():
+    """The segment model valued MSFT at $740.68 while the DCF said $380.43,
+    and it appeared nowhere in the per-method view — so the published range
+    read $380-$513 when the analysis actually spanned $380-$741."""
+    run = dict(MSFT)
+    run["segment_implied_price"] = 740.68
+    out = _backfill_numerics_from_run({}, run)
+    assert out["per_scenario_method_prices"]["base"]["segment_sotp"] == 740.68
+    r = out["valuation_range"]
+    assert (r["high"], r["high_method"]) == (740.68, "segment_sotp")
+    # 740.68 / 352.37 - 1 = 1.102 on this fixture's DCF base
+    assert r["spread_pct"] == pytest.approx(1.102, abs=1e-3)
+    # and the old range topped out at forward P/E, understating the spread
+    assert r["high"] != 505.92
+
+
+def test_a_base_only_method_never_anchors_the_triad():
+    """Sum-of-parts produces one valuation with no bear or bull of its own, so
+    it cannot supply a triad — even when it is the only other method present."""
+    run = {"scenario_valuation_base": {"dcf_price": 380.43, "blended_price": 400.0},
+           "segment_implied_price": 740.68}
+    out = _backfill_numerics_from_run({}, run)
+    assert out["primary_method"] == "dcf"
+    assert _pick_primary_method({"base": {"segment_sotp": 740.68}}) is None
+
+
+def test_the_street_target_is_not_listed_among_our_methods():
+    """It already appears in `comparison`. Listing it in both made it read as
+    an ingredient of our work, which is what this whole change removes."""
+    from app.engines.valuation_matrix import build_valuation_matrix
+    vm = build_valuation_matrix(
+        {"per_scenario_method_prices": {
+            "base": {"dcf": 380.43, "consensus_pt": 547.74, "segment_sotp": 740.68}}},
+        505.43)
+    assert "consensus_pt" not in [m["family"] for m in vm["methods"]]
+    assert vm["comparison"]["consensus_pt"]["mean"] == 547.74
+
+
+def test_dropping_consensus_from_methods_does_not_lose_it_from_the_page():
+    """When no sell_side_pt is stored, the per-scenario consensus still has to
+    reach `comparison` — otherwise removing it from `methods` deletes it."""
+    from app.engines.valuation_matrix import build_valuation_matrix
+    vm = build_valuation_matrix(
+        {"per_scenario_method_prices": {"base": {"dcf": 380.43, "consensus_pt": 547.74}}},
+        505.43)
+    assert vm["comparison"]["consensus_pt"]["mean"] == 547.74
