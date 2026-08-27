@@ -480,8 +480,24 @@ def _fetch_concept(
     fp: str = "FY",
     limit: int = 6,
     anchor_date: str | None = None,
+    prefer_freshest: bool = False,
 ) -> list[tuple[str, float]]:
     """Fetch (period_end, value) pairs for the first matching concept, annual FY only.
+
+    `prefer_freshest` (default False -> unchanged first-match-wins) picks the
+    concept whose series runs latest instead of the first one with any rows.
+
+    Opt-in rather than the default because the concept ORDER encodes priority,
+    not just alternatives: the operating-income list is tiered by meaning (a
+    true `OperatingIncomeLoss` ahead of an EBT proxy), and `_which_concept_matched`
+    reads that order to decide whether the interest add-back fires. A fresher
+    EBT is not a better operating income.
+
+    Revenue is the opposite case — its concepts are alternative TAGS for the
+    same quantity, and ASC 606 moved many filers from `Revenues` to
+    `RevenueFromContractWithCustomer*` mid-history. First-match-wins then reads
+    the abandoned tag forever: CMCSA's DCF was built on revenue ending
+    2023-12-31 while 2025-12-31 sat in the same table under the newer tag.
 
     Returns at most `limit` rows, newest first, with **one row per fiscal period**.
 
@@ -514,6 +530,7 @@ def _fetch_concept(
         "period_end DESC, (filed IS NULL) ASC, filed DESC",
         "period_end DESC",
     )
+    candidates: list[list[tuple[str, float]]] = []
     for concept in concepts:
         for order_by in order_variants:
             try:
@@ -551,8 +568,13 @@ def _fetch_concept(
                 if len(out) >= limit:
                     break
             if out:
-                return out
+                if not prefer_freshest:
+                    return out
+                candidates.append(out)
             break
+    if candidates:
+        # Latest period wins; ties keep the earlier (higher-priority) concept.
+        return max(candidates, key=lambda rows: rows[0][0])
     return []
 
 
@@ -637,7 +659,10 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
     """
     sym = symbol.upper()
 
-    rev_series = _fetch_concept(sym, conn, _CONCEPT_MAP["revenue"], anchor_date=anchor_date)
+    # Revenue tags are same-meaning alternates and filers migrated between them,
+    # so read whichever runs latest rather than whichever appears first.
+    rev_series = _fetch_concept(sym, conn, _CONCEPT_MAP["revenue"],
+                                anchor_date=anchor_date, prefer_freshest=True)
     if len(rev_series) < 3:
         return None
 
