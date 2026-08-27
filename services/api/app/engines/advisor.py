@@ -2768,9 +2768,39 @@ def build_symbol_context_block(symbol: str, is_pro: bool = True) -> str | None:
         view_line_parts.append(piece)
     parts.append(" — ".join(view_line_parts))
 
+    # `triad_source` is an internal identifier ("single_method:dcf",
+    # "blended_multi_method") and was being printed raw into advisor prose.
+    # Say which method the base case rests on, and where our methods land.
     triad_source = ck.get("triad_source")
+    # Hoisted: the valuation-range block below also reads this, and defining it
+    # inside the `if` would NameError on any row without a triad_source.
+    _method_names = {
+        "dcf": "discounted cash flow", "forward_pe": "forward P/E",
+        "peer": "peer multiples", "peg": "growth-adjusted P/E",
+        "reverse_dcf": "reverse DCF",
+    }
     if triad_source:
-        parts.append(f"Methodology: {triad_source}")
+        if str(triad_source).startswith("single_method:"):
+            fam = str(triad_source).split(":", 1)[1]
+            parts.append(
+                f"Base case method: {_method_names.get(fam, fam)} "
+                "(methods are reported separately, not averaged)"
+            )
+        elif triad_source == "blended_multi_method":
+            parts.append(
+                "Base case method: legacy weighted blend of several methods "
+                "(superseded — newer runs report each method separately)"
+            )
+        else:
+            parts.append(f"Base case method: {triad_source}")
+    vr = ck.get("valuation_range") or {}
+    if isinstance(vr, dict) and vr.get("low") and vr.get("high"):
+        lo_m = _method_names.get(vr.get("low_method"), vr.get("low_method"))
+        hi_m = _method_names.get(vr.get("high_method"), vr.get("high_method"))
+        parts.append(
+            f"Our methods span ${vr['low']:.2f} ({lo_m}) to "
+            f"${vr['high']:.2f} ({hi_m}) — the gap is the live question"
+        )
 
     # ── Scenario triad (bear / base / bull) ─────────────────────────
     scenarios = ck.get("scenarios") or {}
