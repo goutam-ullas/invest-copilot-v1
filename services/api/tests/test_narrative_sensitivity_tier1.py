@@ -277,3 +277,92 @@ def test_real_return_claims_are_still_caught():
     assert f("implies a bull case of 28% upside") == [28.0]
     assert f("-10.9% downside to the bear case") == [-10.9]
     assert f("implying 24.6% to target") == [24.6]
+
+
+# --- the narrative headlines the methods, not a blend --------------------
+
+def _msft_verdict() -> dict:
+    """The MSFT staged run: DCF $378.62, forward P/E $486.46, spot $496.37."""
+    return {
+        "per_scenario_method_prices": {
+            "bear": {"dcf": 332.41, "forward_pe": 356.56},
+            "base": {"dcf": 378.62, "forward_pe": 486.46},
+            "bull": {"dcf": 526.31, "forward_pe": 609.70},
+        },
+        "expected_price": 458.84,
+        "target_base": 452.23,
+    }
+
+
+def test_the_payload_shows_each_method_and_the_gap_between_them():
+    """The narrative could only ever headline the blend because the blend was
+    the only valuation in front of it."""
+    from app.engines.narrative_composer import _method_block
+    block = _method_block(_msft_verdict(), 496.37)
+    assert "Discounted cash flow" in block and "$378.62" in block
+    assert "Forward P/E" in block and "$486.46" in block
+    assert "-23.7%" in block                      # DCF base vs spot
+    assert "DISAGREEMENT" in block and "28.5% apart" in block
+    assert "NOT averaged" in block
+
+
+def _narrative(first_line: str) -> dict:
+    """A narrative that passes every other rule, so only the opener varies.
+
+    Both length floors are 80 chars; a short fixture dies before the headline
+    rule runs and the test then passes for the wrong reason.
+    """
+    return {
+        "thesis": first_line + " Cloud growth remains the swing factor into "
+                  "next year, and the capex line is what separates the two "
+                  "readings. The primary risk is that spending outruns "
+                  "realised demand.",
+        "explanation_short": "Our methods disagree on this name.",
+        "why_now": "Earnings land in three weeks and capex guidance moves both readings.",
+        "primary_risk": "Capex outruns cloud demand and the payback period stretches.",
+        "variant_perception": "Consensus underweights the capex drag on near-term "
+                              "free cash flow and treats the buildout as fully funded.",
+    }
+
+
+def test_a_method_anchored_opener_is_accepted():
+    """An opener citing the DCF's own -23.7% used to be rejected for not
+    matching the probability-weighted -7.6% — the one number we no longer
+    publish as THE valuation."""
+    from app.engines.narrative_composer import _validate_narrative, NarrativeValidationError
+    # Phrased so BOTH guards actually fire: "$378.62" hits the dollar-anchor
+    # check and "implying -23.7%" is upside-language the percent check reads.
+    nar = _narrative(
+        "Our DCF puts Microsoft at $378.62, implying -23.7% against the "
+        "$496.37 price, while a normal forward multiple on next year's "
+        "earnings puts it at $486.46.")
+    try:
+        _validate_narrative(nar, _msft_verdict(), "MSFT", current_price=496.37,
+                            source_pool=None)
+    except NarrativeValidationError as e:
+        raise AssertionError(f"method-anchored opener rejected: {e}")
+
+
+def test_an_upside_matching_no_computed_number_is_still_rejected():
+    """The guard's real job survives: a figure that traces to nothing."""
+    from app.engines.narrative_composer import _validate_narrative, NarrativeValidationError
+    nar = _narrative("We see Microsoft implying +64.0% upside from here.")
+    try:
+        _validate_narrative(nar, _msft_verdict(), "MSFT", current_price=496.37,
+                            source_pool=None)
+        raise AssertionError("an untraceable upside should be rejected")
+    except NarrativeValidationError as e:
+        assert "+64.0%" in str(e), e
+
+
+def test_a_negative_upside_keeps_its_sign():
+    """"implying -8.9% to target" used to extract as +8.9: between a space and
+    a minus there is no word boundary, so the match started at the digit and
+    dropped the sign. A correctly stated downside then read as an upside of the
+    same size, and the sign-sensitive headline check rejected it."""
+    from app.engines.narrative_composer import _extract_upside_percent_figures as f
+    assert f("implying -8.9% to target") == [-8.9]
+    assert f("implying -23.7% against the price") == [-23.7]
+    assert f("implying +23.7% upside") == [23.7]
+    # and the narrowing that keeps business facts out still holds
+    assert f("guidance implying 15% revenue growth") == []

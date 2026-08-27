@@ -287,6 +287,7 @@ CRITICAL RULES:
    2a. Dollar figures ($NN): match target_low / target_base / target_high / expected_price / current_price within ±2%. Do NOT introduce dollar figures not in the input. Do NOT cite a "current price" other than the one given.
    2b. Percentages (+N% / -N%): every cited upside / downside / growth / margin / probability must match a specific input number within ±1 percentage point absolute. Allowed sources:
         - upside_base / upside_bull / downside_bear / upside_expected (computed from target_X vs current_price; given to you in the payload as "Upside vs current")
+        - any per-method price in `### VALUATION BY METHOD`, and its stated "base vs current" percentage
         - scenario_probabilities.bull / base / bear (×100)
         - per_scenario_assumptions.{growth_cagr, terminal_growth, wacc, margin_y5, margin_expansion_bps} (×100 where applicable)
         - method weights (DCF / Forward P/E / peer / consensus_pt) when describing the modeling frame
@@ -296,18 +297,18 @@ CRITICAL RULES:
 2e. COMMODITY SPOT PRICES ARE NOT PER-SHARE VALUES. For miners, energy, and commodity names, the underlying spot price ($/oz gold, $/bbl oil, $/lb copper) is an INPUT to the model, never a per-share anchor. NEVER write a bare "$NNNN" that is the spot price — if you must reference it, always attach the unit ("$2,800/oz gold"). A per-share target that is many times the current share price is an error.
 3. The view (POSITIVE / NEUTRAL / NEGATIVE) is a valuation assessment, NOT a trade recommendation. Never use the words BUY, SELL, or HOLD.
 3a. PLAIN ENGLISH ONLY — write for a smart non-technical investor. NEVER leak internal system vocabulary or naming conventions: do NOT write "Lead Analyst", "modeling_frame", "triad_source", "scenario_dcf", "blended_multi_method", "model_version", "evidence ledger", "checklist", or a raw ledger id like "E007". Refer to the analysis as "our analysis" / "we". Cite sources by their `[^N]` superscript only — never write the internal id text. When a SOURCES entry gives you a verbatim `excerpt` or a concrete `datapoint`, ground the relevant claim in that exact wording/number and cite it.
-4. Probability-weighted expected_price is the single most important headline number. Cite it at least once in the thesis.
+4. HEADLINE THE METHODS, NOT A BLEND. When a `### VALUATION BY METHOD` block is present, the thesis must open on what our own methods say and what separates them — e.g. "our DCF puts it at $379, roughly 24% below the $496 price, while a normal forward multiple on next year's earnings puts it at $486." A weighted average of these measured roughly three times the error of its own components and hid the disagreement, which is the part a reader cannot get anywhere else. Do NOT present a blended or probability-weighted figure as THE valuation. Where the methods disagree materially, say which assumption drives the gap. When no per-method block is present, fall back to citing target_base.
 5. Style: crisp, declarative, sell-side analyst voice. No filler ("It's worth noting...", "I believe..."). No hedging adverbs unless the probabilities themselves warrant it.
 6. Length discipline is strict — respect the per-field char/sentence limits.
 
 CROSS-CHECK PASS (mandatory before submission):
-After drafting all five fields, walk through every $ / % / Nx anchor in your prose and verify each one comes from a specific input field listed above. If an anchor doesn't trace, REPLACE it with the correct value or remove the claim. The same metric must be cited consistently across fields — thesis upside must equal why_now upside must equal the headline expected upside.
+After drafting all five fields, walk through every $ / % / Nx anchor in your prose and verify each one comes from a specific input field listed above. If an anchor doesn't trace, REPLACE it with the correct value or remove the claim. The same metric must be cited consistently across fields. Where you cite a method's valuation, name the method — an unattributed number reads as a single house view, and that is exactly what this report is not.
 
 YOUR JOB:
 Regenerate the entire narrative set from scratch using the reconciled inputs. The agent's original draft is provided as context only — if it contradicts the reconciled numbers (e.g., cites a blended target that no longer matches target_base), IGNORE it. Your output will replace it verbatim.
 
 FIELDS TO PRODUCE:
-• thesis: 4–6 sentences. Open with the view + expected_price. Cite target_base + upside_pct vs current. Name the primary catalyst per scenario. Close with the key risk.
+• thesis: 4–6 sentences. Open with what our methods say and where they disagree (see Rule 4); cite at least one method's own base valuation and its % vs the current price. Name the primary catalyst per scenario. Close with the key risk. Do not lead with a single blended number.
 • explanation_short: ≤140 characters. One-liner summary fit for a list view.
 • why_now: ≤200 characters. What makes this assessment timely — the specific catalyst + time horizon.
 • primary_risk: ≤160 characters. The single risk that would most damage the thesis if it played out.
@@ -524,6 +525,63 @@ def _format_source_pool_block(pool: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _method_block(verdict: dict[str, Any], current_price: float | None) -> str:
+    """Each method's own base valuation, for the narrative to cite by name.
+
+    The payload used to carry only the blended targets and the
+    probability-weighted expected price, so the only headline the model could
+    write was the blend — and the blend measured roughly three times the error
+    of its own components while hiding the disagreement. A narrative that can
+    say "our DCF says $379 and the forward multiple says $486" needs those two
+    numbers in front of it.
+    """
+    prices = verdict.get("per_scenario_method_prices")
+    if not isinstance(prices, dict) or not prices:
+        return ""
+    labels = {
+        "dcf": "Discounted cash flow (what it is worth today)",
+        "forward_pe": "Forward P/E (price in a year on a normal multiple)",
+        "peer": "Peer multiples (what comparable companies trade at)",
+        "consensus_pt": "Street price target (comparison only — not ours)",
+    }
+    fams: list[str] = []
+    for scen in ("bear", "base", "bull"):
+        for f in (prices.get(scen) or {}):
+            if f not in fams:
+                fams.append(f)
+    rows, bases = [], {}
+    for f in fams:
+        cells = []
+        for scen in ("bear", "base", "bull"):
+            v = (prices.get(scen) or {}).get(f)
+            if isinstance(v, (int, float)):
+                cells.append(f"{scen}=${float(v):.2f}")
+                if scen == "base":
+                    bases[f] = float(v)
+        if not cells:
+            continue
+        line = f"  - {labels.get(f, f)}: " + ", ".join(cells)
+        b = bases.get(f)
+        if b is not None and isinstance(current_price, (int, float)) and current_price > 0:
+            line += f"  (base vs current: {(b / current_price - 1.0) * 100:+.1f}%)"
+        rows.append(line)
+    if not rows:
+        return ""
+    out = ["", "### VALUATION BY METHOD (each on its own terms — deliberately NOT averaged)"]
+    out += rows
+    ours = {k: v for k, v in bases.items() if k != "consensus_pt"}
+    if len(ours) >= 2:
+        lo_f, lo = min(ours.items(), key=lambda kv: kv[1])
+        hi_f, hi = max(ours.items(), key=lambda kv: kv[1])
+        out.append(
+            f"  DISAGREEMENT: {labels.get(lo_f, lo_f).split(' (')[0]} ${lo:.2f} vs "
+            f"{labels.get(hi_f, hi_f).split(' (')[0]} ${hi:.2f} "
+            f"({(hi / lo - 1.0) * 100:.1f}% apart). This gap is the live question "
+            f"on this name — say what separates them."
+        )
+    return "\n".join(out)
+
+
 def _build_prompt_payload(
     verdict: dict[str, Any],
     symbol: str,
@@ -551,6 +609,7 @@ def _build_prompt_payload(
     risk_reward = verdict.get("risk_reward_ratio")
     ttc_days = verdict.get("time_to_catalyst_days")
     agent_draft_thesis = verdict.get("thesis") or verdict.get("_thesis_finalize_draft") or ""
+    method_block = _method_block(verdict, current_price)
 
     # Upside / downside percentages against current price.
     def _pct(x):
@@ -656,6 +715,7 @@ Time to next catalyst: {ttc_days} days
 ### METHODOLOGY
 {methodology_str}
 {rev_dcf_str}{sens_str}
+{method_block}
 
 ### AGENT'S ORIGINAL DRAFT (reference only — may contradict reconciled numbers; IGNORE if it does)
 {agent_draft_thesis[:1200]}
@@ -668,8 +728,8 @@ Compose the FINAL narrative set (thesis, explanation_short, why_now, primary_ris
 
 Rules:
 1. NUMERIC CONSISTENCY (system-prompt Rule 2 — repeated for emphasis):
-   - Every $ figure must match target_low / base / high / expected_price / current_price within ±2%.
-   - Every +N% / -N% must match upside_expected ({_fmt_pct(upside_expected)}), upside_base ({_fmt_pct(upside_base)}), upside_bull ({_fmt_pct(upside_bull)}), or downside_bear ({_fmt_pct(downside_bear)}) within ±1pp absolute. ANY OTHER UPSIDE % is wrong by definition. If two prose fields cite the same upside, they MUST cite the same number.
+   - Every $ figure must match target_low / base / high / expected_price / current_price, or a price in `### VALUATION BY METHOD`, within ±2%.
+   - Every +N% / -N% must match upside_expected ({_fmt_pct(upside_expected)}), upside_base ({_fmt_pct(upside_base)}), upside_bull ({_fmt_pct(upside_bull)}), or downside_bear ({_fmt_pct(downside_bear)}), or a "base vs current" figure in `### VALUATION BY METHOD`, within ±1pp absolute. ANY OTHER UPSIDE % is wrong by definition. If two prose fields cite the SAME method's upside, they MUST cite the same number.
    - Every Nx multiple must match a value in valuation_metrics (when given) or in per_scenario forward_pe.multiple / peer.ev_ebitda.
 2. Never mention BUY/SELL/HOLD.
 3. Respect the per-field length limits in the schema.
@@ -856,7 +916,12 @@ _UPSIDE_PCT_PATTERN = re.compile(
     r"to\s+the\s+(?:bull|bear|base)|"
     r"(?:bull|bear|base)\s+case\s+(?:of|at|to)?|"
     r"return(?:ing)?\s+(?:of)?|"
-    r"to\s+target)\s*[^.;%]{0,40}\b"
+    # `\b` alone never held at the position before a leading "-": between a
+    # space and a minus there is no word boundary, so the match started at the
+    # digit and the sign was dropped. "implying -8.9% to target" came back as
+    # +8.9, turning a correctly stated downside into an upside of the same
+    # size. Allow the boundary OR the position immediately before a sign.
+    r"to\s+target)\s*[^.;%]{0,40}?(?:\b|(?=[+\u2212-]\d))"
     r"([+−-]?\d+(?:\.\d+)?)\s*%" + _BUSINESS_PCT_SUFFIX +
     r"|"
     r"([+−-]?\d+(?:\.\d+)?)\s*%\s+"
@@ -1119,6 +1184,17 @@ def _validate_narrative(
     if isinstance(current_price, (int, float)) and current_price > 0:
         anchors.append(float(current_price))
 
+    # Each method's own price. The thesis is now asked to name a method and
+    # quote its valuation, so those figures have to be citeable — the blended
+    # targets alone were the whole anchor set, which is the shape being retired.
+    psmp_anchor = verdict.get("per_scenario_method_prices")
+    if isinstance(psmp_anchor, dict):
+        for _row in psmp_anchor.values():
+            if isinstance(_row, dict):
+                for _price in _row.values():
+                    if isinstance(_price, (int, float)) and _price > 0:
+                        anchors.append(float(_price))
+
     # Per-scenario blended prices (may duplicate target_low/base/high; cheap).
     psbp = verdict.get("per_scenario_blended_prices") or {}
     if isinstance(psbp, dict):
@@ -1218,6 +1294,20 @@ def _validate_narrative(
                 v = blob.get(k)
                 if isinstance(v, (int, float)):
                     pct_anchors.append(float(v) * 100.0)
+    # Each method's own valuation vs the current price. The narrative is now
+    # asked to headline the methods rather than a blend, so these have to be
+    # anchors — otherwise the prose is instructed to cite a number the
+    # validator then rejects, which is what sent AAPL, AMZN and TSM to the
+    # canonical template.
+    psmp = verdict.get("per_scenario_method_prices")
+    if isinstance(psmp, dict) and isinstance(current_price, (int, float)) and current_price > 0:
+        for _scen, _row in psmp.items():
+            if not isinstance(_row, dict):
+                continue
+            for _fam, _price in _row.items():
+                if isinstance(_price, (int, float)) and _price > 0:
+                    pct_anchors.append((_price / current_price - 1.0) * 100.0)
+
     # Risk reward / downside / probability_bull.
     for k in ("risk_reward_ratio_pct", "downside_pct"):
         v = verdict.get(k)
@@ -1290,6 +1380,19 @@ def _validate_narrative(
     # +14%"); a qualitative opener is left to the system-prompt requirement,
     # not hard-rejected (avoids false positives).
     if isinstance(current_price, (int, float)) and current_price > 0:
+        # Each method's own base valuation is a legitimate headline. The rule
+        # used to admit only the probability-weighted blend, which forced the
+        # prose to lead with the one number we no longer publish as THE
+        # valuation — and rejected openers that correctly cited a method. It
+        # still rejects a figure that traces to nothing the model computed,
+        # which is the part worth keeping.
+        method_upsides: list[float] = []
+        _psmp = verdict.get("per_scenario_method_prices")
+        if isinstance(_psmp, dict):
+            for _fam, _p in (_psmp.get("base") or {}).items():
+                if isinstance(_p, (int, float)) and _p > 0:
+                    method_upsides.append((_p - current_price) / current_price * 100.0)
+
         headline_price = verdict.get("expected_price")
         anchored_on_expected = (
             isinstance(headline_price, (int, float)) and headline_price > 0
@@ -1303,15 +1406,15 @@ def _validate_narrative(
             first_line_upsides.extend(_extract_parenthetical_upside(first_line))
             material = [p for p in first_line_upsides if abs(p) >= 0.5]
             if material:
+                def _near(p: float, target: float) -> bool:
+                    if abs(p - target) <= 1.0:
+                        return True
+                    return target != 0 and abs(p - target) / abs(target) <= 0.02
+
                 def _matches_headline(p: float) -> bool:
-                    if abs(p - upside_headline) <= 1.0:
+                    if _near(p, upside_headline):
                         return True
-                    if (
-                        upside_headline != 0
-                        and abs(p - upside_headline) / abs(upside_headline) <= 0.02
-                    ):
-                        return True
-                    return False
+                    return any(_near(p, m) for m in method_upsides)
 
                 if not any(_matches_headline(p) for p in material):
                     anchor_label = (
@@ -1319,12 +1422,17 @@ def _validate_narrative(
                         if anchored_on_expected
                         else "target_base"
                     )
+                    _allowed = ", ".join(
+                        f"{m:+.1f}%" for m in sorted(set(round(x, 1) for x in method_upsides))
+                    )
                     raise NarrativeValidationError(
                         f"thesis first line cites headline upside "
-                        f"{material[0]:+.1f}% which does not match the card's "
-                        f"{anchor_label} upside {upside_headline:+.1f}% "
-                        f"(within 1pp / 2%) — the prose headline must agree with "
-                        f"the probability-weighted upside the card displays"
+                        f"{material[0]:+.1f}% which matches neither the card's "
+                        f"{anchor_label} upside {upside_headline:+.1f}% nor any "
+                        f"per-method base valuation"
+                        + (f" ({_allowed})" if _allowed else "")
+                        + " (within 1pp / 2%) — lead with a number the model "
+                        "actually produced, and name the method it came from"
                     )
 
     # Phase 7.26/D3 — citation validation. Every [^N] marker in thesis or
