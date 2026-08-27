@@ -2467,6 +2467,14 @@ def _handle_run_reverse_dcf(params: dict, **kwargs) -> dict:
     [-20%, +50%]) and adds a consensus-comparison block: gap vs.
     consensus NTM growth, sign of the gap, and a one-line interpretation.
     """
+    # `text` is not a module-level name in this file — every query imports it
+    # locally, and this function had two call sites that did not. Both raised
+    # NameError on every run and both were swallowed: the price lookup by a
+    # bare `except`, the consensus cross-check by the same until it was
+    # un-silenced. The cross-check is the one guard that would catch an
+    # implausible implied-growth bar, and it had never once executed.
+    from sqlalchemy import text
+
     symbol = kwargs.get("symbol", "UNKNOWN")
     from .forward_model import _extract_historical, _compute_wacc, _reverse_dcf
     from ..db import get_engine
@@ -2509,18 +2517,46 @@ def _handle_run_reverse_dcf(params: dict, **kwargs) -> dict:
 
         # Consensus comparison
         consensus_g: float | None = None
+        consensus_horizon_years: float | None = None
         consensus_unavailable: str | None = None
         try:
-            row = conn.execute(text(
-                "SELECT ntm_rev_est FROM consensus_estimates "
-                "WHERE symbol = :s ORDER BY as_of DESC LIMIT 1"
-            ), {"s": symbol}).fetchone()
+            # The column and the sort key were both wrong: `consensus_estimates`
+            # has no `ntm_rev_est` and no `as_of`. With the NameError above
+            # fixed this query still could not run, so the check failed twice
+            # over before ever comparing anything.
+            #
+            # It also compared a ONE-year consensus growth against a FIVE-year
+            # implied CAGR. Take the furthest annual estimate inside the
+            # reverse-DCF's own 5y window and annualise it, so the two numbers
+            # describe the same horizon.
+            rows = conn.execute(text(
+                "SELECT period_end, rev_est_mean FROM consensus_estimates "
+                "WHERE symbol = :s AND period_type = 'annual' "
+                "AND rev_est_mean IS NOT NULL "
+                "ORDER BY period_end ASC"
+            ), {"s": symbol}).fetchall()
             rev0 = historical.get("latest_revenue") or 0
-            if row and row[0] and rev0 > 0:
-                consensus_g = max(-0.10, min(0.40, float(row[0]) / rev0 - 1.0))
+            from datetime import date as _date
+            today = _date.today()
+            best = None                      # (years_out, revenue)
+            for _pe, _rev in rows:
+                try:
+                    y, m, d = str(_pe)[:10].split("-")
+                    yrs = (_date(int(y), int(m), int(d)) - today).days / 365.25
+                except (ValueError, TypeError):
+                    continue
+                if 0.5 <= yrs <= 5.5 and _rev and float(_rev) > 0:
+                    if best is None or yrs > best[0]:
+                        best = (yrs, float(_rev))
+            if best and rev0 > 0:
+                yrs, rev_n = best
+                cagr = (rev_n / rev0) ** (1.0 / yrs) - 1.0
+                consensus_g = max(-0.10, min(0.40, cagr))
+                consensus_horizon_years = round(yrs, 1)
             else:
                 consensus_unavailable = (
-                    "no ntm_rev_est" if not (row and row[0]) else "no latest_revenue")
+                    "no annual revenue estimate inside 5y" if not best
+                    else "no latest_revenue")
         except Exception as _e:
             # A bare `except: pass` made a missing estimate and a broken query
             # indistinguishable, and left implied_minus_consensus_bps null —
@@ -2540,7 +2576,11 @@ def _handle_run_reverse_dcf(params: dict, **kwargs) -> dict:
             "interpretation": rdcf.get("interpretation"),
         }
         if consensus_g is not None:
-            out["consensus_growth_ntm"] = round(consensus_g, 4)
+            # Named for the horizon it is actually measured over. It used to
+            # be labelled `_ntm` while being differenced against a 5y CAGR.
+            out["consensus_growth_cagr"] = round(consensus_g, 4)
+            out["consensus_growth_horizon_years"] = consensus_horizon_years
+            out["consensus_growth_ntm"] = round(consensus_g, 4)   # legacy key
             out["implied_minus_consensus_bps"] = int(
                 round((rdcf["implied_revenue_cagr"] - consensus_g) * 10000)
             )
@@ -7630,6 +7670,8 @@ def _build_canonical_thesis(
     target_high: float | None,
     probs: dict | None,
     per_scenario_assumptions: dict | None = None,
+    primary_method: str | None = None,
+    valuation_range: dict | None = None,
 ) -> str:
     """Phase 7.10a — deterministic thesis sentence consistent with the
     reconciler's derived view + the scenario math. Used when the agent's
@@ -7663,13 +7705,50 @@ def _build_canonical_thesis(
     }.get((view or "NEUTRAL").upper(), "fairly valued")
 
     headline = view.upper() if view else "NEUTRAL"
-    if ep is not None:
+
+    # Lead with the base case from the named method. This used to open on the
+    # probability-weighted expected price, which is a weighted average across
+    # scenarios of a number that was itself a weighted blend of methods. Once
+    # the triad was re-anchored to a single method the sentence also became
+    # WRONG, not merely old: it printed the DCF's own base case under the
+    # words "our probability-weighted expected price".
+    _METHOD_PROSE = {
+        "dcf": "discounted cash flow", "forward_pe": "forward P/E",
+        "peer": "peer multiples", "peg": "growth-adjusted P/E",
+        "reverse_dcf": "reverse DCF",
+    }
+    base_pct = ""
+    if tb is not None and cp and cp > 0:
+        base_pct = f" ({(tb - cp) / cp * 100:+.1f}% vs ${cp:.2f})"
+
+    if tb is not None and primary_method:
+        method_name = _METHOD_PROSE.get(primary_method, primary_method)
+        lead = (
+            f"{headline} — our {method_name} values it at ${tb:.2f}{base_pct}, "
+            f"which indicates {view_phrase}."
+        )
+    elif tb is not None:
+        lead = f"{headline} — our base case of ${tb:.2f}{base_pct} indicates {view_phrase}."
+    elif ep is not None:
+        # Legacy rows: no single-method triad to name.
         lead = (
             f"{headline} — our probability-weighted expected price of "
             f"${ep:.2f}{pct_str} indicates {view_phrase}."
         )
     else:
         lead = f"{headline} — {view_phrase}."
+
+    # Where the methods disagree, that gap is the finding — so the fallback
+    # prose says it rather than presenting one figure as settled.
+    vr = valuation_range if isinstance(valuation_range, dict) else {}
+    lo, hi = vr.get("low"), vr.get("high")
+    if isinstance(lo, (int, float)) and isinstance(hi, (int, float)) and hi > lo:
+        lo_m = _METHOD_PROSE.get(vr.get("low_method"), vr.get("low_method") or "one method")
+        hi_m = _METHOD_PROSE.get(vr.get("high_method"), vr.get("high_method") or "another")
+        lead += (
+            f" Our methods span ${lo:.2f} ({lo_m}) to ${hi:.2f} ({hi_m}); "
+            f"they are reported separately rather than averaged."
+        )
 
     lines: list[str] = [lead]
 
@@ -10274,6 +10353,8 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
             target_high=params.get("target_high"),
             probs=params.get("scenario_probabilities") or {},
             per_scenario_assumptions=per_scenario or None,
+            primary_method=params.get("primary_method"),
+            valuation_range=params.get("valuation_range"),
         )
         enriched["thesis_canonical"] = canonical
         # Phase 7.23: snapshot the agent's draft ahead of any downstream

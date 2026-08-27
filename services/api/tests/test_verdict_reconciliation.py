@@ -612,8 +612,14 @@ def test_build_canonical_thesis_leads_with_view_and_math():
     )
     # Headline leads with view + math anchor
     assert thesis.startswith("NEGATIVE")
-    assert "$180.00" in thesis or "180.0" in thesis
-    assert "-14." in thesis  # (180-210)/210 ≈ -14.3%
+    # The lead now cites the BASE CASE from a consistent method, not the
+    # probability-weighted expected price. That figure was a weighted average
+    # across scenarios of a number that was itself a weighted blend of
+    # methods, and once the triad was re-anchored to one method the old
+    # sentence printed that method's base case under the words "our
+    # probability-weighted expected price" — wrong, not merely stale.
+    assert "$195.00" in thesis
+    assert "-7.1" in thesis  # (195-210)/210 ≈ -7.1%, the base case vs price
     assert "overvalued" in thesis.lower()
 
 

@@ -524,7 +524,7 @@ def test_canonical_rebuild_produces_clean_narrative():
     )
     assert built
     assert "2800" not in built and "2,800" not in built
-    assert "$24.50" in built  # expected price cited
+    assert "$25.72" in built  # base case from the named method, not the blend
     # All dollar figures in the rebuilt thesis are sane per-share values.
     for f in _extract_dollar_figures(built):
         assert f <= 17.63 * 8.0, f"rebuilt thesis leaked implausible figure ${f}"

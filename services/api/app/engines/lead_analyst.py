@@ -2402,6 +2402,8 @@ def run_lead_analyst(
                 target_high=verdict.get("target_high"),
                 probs=verdict.get("scenario_probabilities") or {},
                 per_scenario_assumptions=verdict.get("per_scenario_assumptions"),
+                primary_method=verdict.get("primary_method"),
+                valuation_range=verdict.get("valuation_range"),
             )
             verdict["_canonical_source"] = "run_context_reconciled"
         except Exception as exc:
